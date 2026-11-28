@@ -9,7 +9,8 @@ Covers:
      it does the same and never raises;
   4  a paired board with a fresh list: the list chooses the cards and their order, one card per listed machine, joined to the machine's own readings by name (or by hostname), the versions inside that card; a machine with no letter in the
      list is still joined; no retired machine has a card; a card repeats no hostname, has no letter or role line and no hover text; a listed machine nothing has read has its name and one `offline` line; a fleet machine the list does
-     not name has no card; a failure of a machine with no card keeps its own alert card; a failure line stays inside its machine's card; an ssh host is joined by name; the names not read are one note under the cards (20 named, then
+     not name has no card; a failure of a machine with no card keeps its own alert card; a failure line stays inside its machine's card; the card is drawn from the board's own readings first (puller check-in for online, the fleet's files for versions) and the list's only where the machine has none (no blank
+     version row, no flipped online state, no card missing or twice); a listed machine no fleet machine stands behind is drawn from the list alone; an old `ssh_hosts` reading draws nothing; the names not read are one note under the cards (20 named, then
      how many more); no age line while the list is fresh;
   5  a stale list (older than 15 minutes, 899 s fresh and 901 s stale) is still drawn, with one amber line of its age in its own words; a very old list reads its age in days;
   6  every stored text is escaped: a `<script>`, a quote, an ampersand and a `javascript:` text in a name, a hostname and `not_read` draw as text and add no tag, no attribute and no link to the panel, in the block and in the whole page;
@@ -19,10 +20,10 @@ Covers:
   10 a revoked pairing returns the board to its unpaired state at once;
   11 the sender's four optional readings (`online`, `last_seen`, `versions`, `checked`): the view gives a machine a `reported` object only when its entry has one of them (an old list is viewed as before), unknown is None and
      never "no" (`{}` is "read nothing"), a reading is fresh for 900 s counted from the list's age plus how much older `checked` is than `written` and unknown past it, a stored reading of the wrong type is unknown, `fallback`
-     takes the board's own reading field by field and the sender's only where there is none and it is fresh, and the Machines block and the page are byte for byte the same whatever the readings hold.
+     takes the board's own reading field by field and the sender's only where there is none and it is fresh, and a stale or null reading leaves the Machines block and the page byte for byte as they are without it.
 
     tests/run-suite machines_panel        -> exit 0 / 1"""
-import datetime, html.parser, json, os, pathlib, re, sys, time, logging
+import datetime, html.parser, json, os, pathlib, re, shutil, sys, time, logging
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -40,8 +41,11 @@ os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off"
 for d in ("store/a", "fleet/a", "fleet/b", "fleet/c", "state/site", "secrets", "brain/projects", "home", "touch"): (T / d).mkdir(parents=True)
 for L, nm, cv in (("a", "testbox", "1.0.0"), ("b", "box-b", "0.9.0"), ("c", "box-c", "1.0.0")):
     (T / f"fleet/{L}/sessions.json").write_text("{}"); (T / f"fleet/{L}/machine.json").write_text(json.dumps({"letter": L, "fleet": nm, "claude": cv}))
-VERS = {"packages": [{"name": "claude code", "installed": "1.0.0", "latest": "1.0.0", "state": "latest", "machines": {"a": "1.0.0", "b": "0.9.0", "c": "1.0.0"}, "machine_state": {}}], "ssh_hosts": []}
-def write_versions(ssh=()): (T / "state/site/versions.json").write_text(json.dumps({**VERS, "ssh_hosts": list(ssh)}))
+VERS = {"packages": [{"name": "claude code", "installed": "1.0.0", "latest": "1.0.0", "state": "latest", "machines": {"a": "1.0.0", "b": "0.9.0", "c": "1.0.0"}, "machine_state": {}}]}
+def write_versions(state=None, **extra):
+    """versions.json as the publisher writes it; `state` is the packages' machine_state, `extra` any key beside `packages` (an old file may still carry ssh_hosts)."""
+    doc = json.loads(json.dumps(VERS)); doc["packages"][0]["machine_state"] = dict(state or {}); doc.update(extra)
+    (T / "state/site/versions.json").write_text(json.dumps(doc))
 write_versions()
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("1"); (T / "store/anchors.json").write_text("{}")
 
@@ -193,56 +197,6 @@ check("4 no note on names not read when none are", "fl-nr" not in h and "not rea
 store([mach("BOX-B"), mach("elsewhere", hostname="box-c"), mach("other-name", hostname="box-b")], 30.0)
 h = block()
 check("4 a name joins whatever its case; the hostname joins when the name does not; a reading is drawn once", machs(h) == ["box-b", "box-c", "other-name"] and 'class="mr offline"' in card(h, "other-name") and 'class="mr update"' in card(h, "box-b"), machs(h))
-# an ssh host (one that is no fleet machine) is joined by name, whatever the case, or by hostname; its reading is drawn once; one the list does not name has no card
-def host(name, ver, ok=True): return {"name": name, "reachable": ok, "checked": "2026-11-25T00:00:00Z", "packages": {"claude code": ver}}
-write_versions([host("spare-box", "7.7.7"), host("Mixed-Host", "6.6.6")])
-store([mach("spare-box"), mach("testbox")], 30.0)
-h = block()
-check("4 an ssh host named by the list has its one card, with its own versions", machs(h) == ["spare-box", "testbox"] and "7.7.7" in card(h, "spare-box") and 'class="mr offline"' not in card(h, "spare-box") and h.count("7.7.7") == 1, card(h, "spare-box"))
-check("4 …and the other host, which the list does not name, has none", "6.6.6" not in h and "Mixed-Host" not in h)
-store([mach("mixed-host"), mach("testbox")], 30.0)
-h = block()
-check("4 an ssh host is joined whatever the case of its name", machs(h) == ["Mixed-Host", "testbox"] and "6.6.6" in card(h, "Mixed-Host") and h.count("6.6.6") == 1, machs(h))
-store([mach("elsewhere", hostname="MIXED-host")], 30.0)
-h = block()
-check("4 an ssh host is joined by the hostname when the name finds none, whatever the case", machs(h) == ["Mixed-Host"] and "6.6.6" in h, machs(h))
-store([mach("spare-box"), mach("other", hostname="spare-box"), mach("SPARE-BOX")], 30.0, post=False)      # a hand-edited file: a post refuses a name twice
-h = block()
-check("4 an ssh host's reading is drawn once: a second entry that names it by hostname, or by name in another case, gets no copy", machs(h) == ["spare-box", "other"] and h.count("7.7.7") == 1 and 'class="mr offline"' in card(h, "other"), machs(h))
-store([mach("elsewhere", hostname="spare-box"), mach("spare-box")], 30.0)
-h = block()
-check("4 …in the other order: the entry that names the host has its card; the one whose hostname is that name gets the offline line, not the host's card", machs(h) == ["elsewhere", "spare-box"] and "7.7.7" in card(h, "spare-box") and 'class="mr offline"' in card(h, "elsewhere"), machs(h))
-check("4 …and its version is on the panel once", h.count("7.7.7") == 1, h.count("7.7.7"))
-store([mach("testbox")], 30.0)
-check("4 an ssh host the list does not name has no card", machs(block()) == ["testbox"])
-clear()
-check("4 paired with no list: the ssh hosts' cards are there as before", "spare-box" in machs(block()) and "Mixed-Host" in machs(block()))
-# an ssh host that is also a fleet machine is that machine's one card: a name, a hostname or a second entry never draws it again
-write_versions([host("box-b", "8.8.8")])
-check("4 (setup) the fleet machine box-b and an ssh host of that name are one card with no list", machs(block()).count("box-b") == 1, machs(block()))
-for what, lst, want in (("the name, then another entry whose hostname is the same", [mach("box-b"), mach("zzz", hostname="box-b")], ["box-b", "zzz"]),
-                        ("the same name twice", [mach("box-b"), mach("box-b")], ["box-b"]),
-                        ("the same name in another case", [mach("box-b"), mach("BOX-B")], ["box-b"]),
-                        ("the other entry first, the name second", [mach("zzz", hostname="box-b"), mach("box-b")], ["zzz", "box-b"]),
-                        ("two entries whose hostname is that name, neither named so", [mach("aaa", hostname="box-b"), mach("bbb", hostname="box-b")], ["box-b", "bbb"]),
-                        ("the name twice around another", [mach("box-b"), mach("testbox"), mach("box-b", hostname="box-b")], ["box-b", "testbox"])):
-    store(lst, 30.0, post=False); h = block()
-    check(f"4 a fleet machine with an ssh host of its name, listed as {what}: one card titled box-b", machs(h) == want and h.count('<b class="lbl mh">box-b</b>') == 1, machs(h))
-# the merged card keeps the ssh host's live package rows (its own version text), in the list path too
-store([mach("box-b")], 30.0, post=False); h = block()
-check("4 a fleet machine merged with an ssh host of its name shows the host's versions on its one card", machs(h) == ["box-b"] and "8.8.8" in card(h, "box-b") and h.count("8.8.8") == 1, card(h, "box-b"))
-# a plain ssh host (no fleet machine) read by two entries' hostname is drawn once, for the first
-write_versions([host("spare-box", "7.7.7")])
-store([mach("aaa", hostname="spare-box"), mach("bbb", hostname="Spare-Box")], 30.0, post=False); h = block()
-check("4 two entries whose hostname is one ssh host: the first has its card, the second an offline line, its versions once", machs(h) == ["spare-box", "bbb"] and h.count("7.7.7") == 1 and 'class="mr offline"' in card(h, "bbb"), machs(h))
-# the merge finds the ssh host whatever the case of its name, and draws it once
-write_versions([host("Box-B", "8.8.8")])
-for what, lst, want in (("the name, then an entry whose hostname is the host's name in its own case", [mach("box-b"), mach("zzz", hostname="Box-B")], ["box-b", "zzz"]),
-                        ("an entry whose hostname is the host's name first", [mach("zzz", hostname="Box-B"), mach("box-b")], ["zzz", "box-b"]),
-                        ("the name alone", [mach("box-b")], ["box-b"])):
-    store(lst, 30.0, post=False); h = block()
-    check(f"4 a fleet machine with an ssh host of its name in another case, listed as {what}: the host's versions once, no second card of it", machs(h) == want and h.count("8.8.8") == 1 and "8.8.8" in card(h, "box-b") and "Box-B" not in machs(h), machs(h))
-write_versions()
 # the hostname only joins when the name found nothing, and never takes a machine another entry names: every listed entry ends with exactly one card, in list order
 for what, lst, want in (("a hostname that is another entry's name, that entry later", [mach("aaa", hostname="box-b"), mach("box-b")], ["aaa", "box-b"]),
                         ("…and that entry first", [mach("box-b"), mach("aaa", hostname="box-b")], ["box-b", "aaa"]),
@@ -268,11 +222,61 @@ store([mach("testbox"), mach("box-c", retired=True)], 30.0); h = block()
 check("4 a failure of a machine the list leaves without a card keeps its own alert card", machs(h) == ["testbox"] and h.count("pc alert bad") == 1 and "Install Claude Code" in h, h[-600:])
 store([mach("testbox")], 30.0); h = block()
 check("4 …and so for a fleet machine the list does not name", h.count("pc alert bad") == 1)
-write_versions([host("c", "5.5.5")])      # an ssh host named like the fleet machine's letter: the letters and the host names are two sets, so it does not hide that machine's alert
 store([mach("testbox"), mach("c")], 30.0); h = block()
-check("4 an ssh host named `c`, listed, has its card and does not hide the alert of the unlisted fleet machine c", machs(h) == ["testbox", "c"] and "5.5.5" in card(h, "c") and h.count("pc alert bad") == 1 and "Install Claude Code" in h, machs(h))
-write_versions()
+check("4 a listed name that is only a fleet letter (`c`) is a listed machine of its own and does not hide the alert of the unlisted fleet machine c", machs(h) == ["testbox", "c"] and h.count("pc alert bad") == 1 and "Install Claude Code" in h, machs(h))
 (T / "fleet/c/machine.json").write_text(mj)
+
+# ---- the card is drawn from the board's own readings first and the list's only where the machine has none (puller check-in for online, the fleet's files for versions)
+def read(**kw): return {"checked": time.time() - 10, **kw}                 # a fresh reading of the sender's
+def set_machine(L, name, claude, **extra): (T / f"fleet/{L}/machine.json").write_text(json.dumps({"letter": L, "fleet": name, "claude": claude, **extra}))
+def states(h, name): return re.findall(r'<div class="mr (\w+)">', card(h, name))
+def vtexts(h, name): return re.findall(r'<span class="val">([^<]*)</span>', card(h, name))
+PULL_OK = {"online": {"ok": True, "since": "2026-10-20T00:00:00Z"}}; PULL_DOWN = {"online": {"ok": False, "since": "2026-10-20T00:00:00Z"}}
+# versions: the puller's win, the list's fill a machine that has none, and no row is blank
+store([mach("box-b", **read(online=True, versions={"claude code": "9.9.9"}))], 30.0); h = block()
+check("4 a machine with its own versions shows them, not the list's", vtexts(h, "box-b") == ["0.9.0"] and "9.9.9" not in h and states(h, "box-b") == ["update"], card(h, "box-b"))
+(T / "fleet/d").mkdir(); (T / "fleet/d/sessions.json").write_text("{}"); set_machine("d", "box-d", "")          # a fleet machine the versions file has no reading of
+store([mach("box-d", **read(online=True, versions={"claude code": "0.5.0"}))], 30.0); h = block()
+check("4 a fleet machine with no versions of its own shows the list's, in the config's rows (never a blank row)", vtexts(h, "box-d") == ["0.5.0"] and states(h, "box-d") == ["update"] and machs(h) == ["box-d"], card(h, "box-d"))
+store([mach("box-d", **read(online=True))], 30.0); h = block()
+check("4 …and with no versions in the list either it has its name and no row, not a blank one", machs(h) == ["box-d"] and states(h, "box-d") == [] and vtexts(h, "box-d") == [], card(h, "box-d"))
+store([mach("box-d", **read(online=False, versions={"claude code": "0.5.0"}))], 30.0); h = block()
+check("4 …the list's online False makes them offline rows (the machine has no puller)", states(h, "box-d") == ["offline"] and vtexts(h, "box-d") == ["0.5.0"], card(h, "box-d"))
+# a listed machine with no fleet machine behind it is drawn from the list alone, in the list's order
+store([mach("spare-box", **read(online=True, versions={"claude code": "0.5.0"})), mach("testbox"), mach("old-spare", retired=True, **read(online=True, versions={"claude code": "0.5.0"}))], 30.0); h = block()
+check("4 a listed machine no fleet machine stands behind has its card from the list's versions, in the list's order; a retired one has none", machs(h) == ["spare-box", "testbox"] and vtexts(h, "spare-box") == ["0.5.0"] and states(h, "spare-box") == ["update"] and "old-spare" not in h, machs(h))
+store([mach("spare-box", **read(online=False, versions={"claude code": "1.0.0"}))], 30.0); h = block()
+check("4 …offline when the list says so, its versions kept", states(h, "spare-box") == ["offline"] and vtexts(h, "spare-box") == ["1.0.0"], card(h, "spare-box"))
+store([mach("spare-box", **read(versions={"claude code": "1.0.0"}))], 30.0); h = block()
+check("4 …online unknown shows its versions with the latest check, not offline", states(h, "spare-box") == ["latest"], card(h, "spare-box"))
+store([mach("spare-box", checked=time.time() - 5000, online=True, versions={"claude code": "1.0.0"})], 30.0); h = block()
+check("4 …a reading older than the list's fresh window is no reading: the name and the one offline line", states(h, "spare-box") == ["offline"] and vtexts(h, "spare-box") == [], card(h, "spare-box"))
+# online: the puller's check-in wins over the list, and the list answers only where there is no puller
+set_machine("b", "box-b", "0.9.0", **PULL_OK)
+store([mach("box-b", **read(online=False))], 30.0); h = block()
+check("4 a puller that checks in keeps the machine online whatever the list says", states(h, "box-b") == ["update"], card(h, "box-b"))
+set_machine("b", "box-b", "0.9.0", **PULL_DOWN); write_versions({"b": "offline since 10-20 00:00 +04"})
+store([mach("box-b", **read(online=True))], 30.0); h = block()
+check("4 a puller that stopped checking in keeps the machine offline whatever the list says", states(h, "box-b") == ["offline"], card(h, "box-b"))
+set_machine("b", "box-b", "0.9.0"); write_versions({"b": "offline since 10-20 00:00 +04"})
+store([mach("box-b", **read(online=True))], 30.0); h = block()
+check("4 a machine with no puller on record is online when the fresh list says so", states(h, "box-b") == ["update"], card(h, "box-b"))
+store([mach("box-b", **read(online=False))], 30.0); h = block()
+check("4 …offline when it says so", states(h, "box-b") == ["offline"], card(h, "box-b"))
+store([mach("box-b")], 30.0); h = block()
+check("4 …and with no reading from the list the fleet file's own `offline since` still stands", states(h, "box-b") == ["offline"], card(h, "box-b"))
+write_versions(); set_machine("b", "box-b", "0.9.0")
+# one card per listed machine: no card missing, none twice, each reading on its own card once
+store([mach("box-b", **read(online=True, versions={"claude code": "9.9.9"})), mach("zzz", hostname="box-b", **read(online=True, versions={"claude code": "9.9.9"})), mach("spare-box", **read(online=True, versions={"claude code": "9.9.9"})), mach("box-d")], 30.0); h = block()
+check("4 each listed machine has exactly one card: an entry that reaches a machine another entry has gets the one offline line, never its readings", machs(h) == ["box-b", "zzz", "spare-box", "box-d"] and h.count("0.9.0") == 1 and h.count("9.9.9") == 1 and states(h, "zzz") == ["offline"] and vtexts(h, "zzz") == [], machs(h))
+shutil.rmtree(T / "fleet/d")
+# the ssh reading is gone: a versions file of an older publisher that still carries `ssh_hosts`, and a config that still lists them, draw nothing, with or without a list
+write_versions(ssh_hosts=[{"name": "spare-box", "reachable": True, "checked": "x", "packages": {"claude code": "7.7.7"}}])
+clear(); h = block()
+check("4 no list: the fleet's cards only, an old `ssh_hosts` reading draws nothing", "7.7.7" not in h and "spare-box" not in h and machs(h)[:3] == ["testbox", "box-b", "box-c"], machs(h))
+store([mach("testbox"), mach("spare-box")], 30.0); h = block()
+check("4 a list: the ssh reading is not the list-only machine's versions", "7.7.7" not in h and machs(h) == ["testbox", "spare-box"] and states(h, "spare-box") == ["offline"], card(h, "spare-box"))
+write_versions()
 
 # ================================================================ 5. a stale list
 for ago_s, stale, word in ((899, False, "14m ago"), (901, True, "15m ago"), (20 * 60, True, "20m ago"), (3 * 3600, True, "3h ago"), (5 * 86400, True, "5d ago")):
@@ -426,20 +430,18 @@ check("11 …and an own `versions` stays while online and last_seen come from th
 fb = MP.fallback({"last_seen": 7.0, "versions": {}}, {**FRESH, "versions": None})
 check("11 an own `{}` is a reading (it is kept); a sender's unknown field is unknown, not borrowed: last_seen own, versions own {}, online from the sender", (fb["last_seen"], fb["versions"], fb["online"]) == ({"value": 7.0, "source": "own"}, {"value": {}, "source": "own"}, {"value": True, "source": "list"}), fb)
 check("11 no own readings at all (None) and no `reported` (None): unknown for all three", all(v == {"value": None, "source": None} for v in MP.fallback(None, None).values()))
-# ---- the page: nothing is drawn from the readings, byte for byte, whatever they hold
+# ---- the page: a stale or null reading draws nothing, byte for byte; a fresh one only where the board has no reading of its own
 def with_readings(over): return [{**m, **over(i)} for i, m in enumerate([mach("testbox"), mach("demo-b"), mach("lone-box", hostname=None, letter=None)])]
-for label, over in (("fresh readings on every machine", lambda i: {"online": i != 1, "last_seen": None if i != 1 else RW - 99, "versions": {"cli": "9.9.9"} if i == 0 else {}, "checked": RW}),
-                    ("stale readings", lambda i: {"online": False, "last_seen": 1, "versions": {"cli": "0.0.1"}, "checked": RW - 5000}),
-                    ("null readings", lambda i: {"online": None, "last_seen": None, "versions": None, "checked": None}),
-                    ("every machine told online with versions by the sender, those with a reading of their own and those with none", lambda i: {"online": True, "last_seen": None, "versions": {"cli": "1.0.0"}, "checked": RW})):
+for label, over in (("stale readings", lambda i: {"online": False, "last_seen": 1, "versions": {"claude code": "0.0.1"}, "checked": RW - 5000}),
+                    ("null readings", lambda i: {"online": None, "last_seen": None, "versions": None, "checked": None})):
     put(with_readings(over)); h2 = block(); p2 = steady(page())
-    check(f"11 {label}: the Machines block and the page (but for the two stamps of when it was drawn) are byte for byte those of the same list without them (nothing is drawn from the readings)", h2 == old_html and p2 == old_page and "9.9.9" not in p2 and "0.0.1" not in p2, [i for i, (a, b) in enumerate(zip(h2, old_html)) if a != b][:1])
+    check(f"11 {label}: the Machines block and the page (but for the two stamps of when it was drawn) are byte for byte those of the same list without them", h2 == old_html and p2 == old_page and "0.0.1" not in p2, [i for i, (a, b) in enumerate(zip(h2, old_html)) if a != b][:1])
+put(with_readings(lambda i: {"online": True, "last_seen": None, "versions": {"claude code": "9.9.9"}, "checked": RW})); h2 = block()
+check("11 fresh readings: the fleet machine's own card is unchanged (its readings win), the list-only machines draw the sender's version", card(h2, "testbox") == card(old_html, "testbox") and "9.9.9" not in card(h2, "testbox") and "9.9.9" in card(h2, "lone-box") and "9.9.9" in card(h2, "demo-b"), h2)
 put([mach("lone-box", hostname=None, letter=None, online=True, last_seen=None, versions={"cli": "9.9.9"}, checked=RW)]); h2 = block()
-put([mach("lone-box", hostname=None, letter=None)]); h3 = block()
-check("11 a listed machine nothing has read still draws its one offline line when the sender says it is online", h2 == h3 and 'class="mr offline"' in h2 and "9.9.9" not in h2, h2)
+check("11 a version of a package the board does not list draws no row (the sender's other names are not shown)", "9.9.9" not in h2 and machs(h2) == ["lone-box"] and 'class="mr ' not in h2, h2)
 unpair(fp)
 check("11 unpaired again: the view is None whatever the readings", MP.view(RW + 30) is None)
-check("11 the page's renderer reads nothing of `reported` or `fallback` yet", not re.search(r"""["']reported["']|_mpanel\.fallback""", pathlib.Path(STACK, "stackshot", "web", "ui", "render.py").read_text(encoding="utf-8")))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
