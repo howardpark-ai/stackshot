@@ -12,12 +12,17 @@ A board lives in one folder, `<boards_dir>/<name>`:
     secrets/brain-db.password         the password of the brain's login (0600); the board's own secrets folder
     data/                             the data repository (git, RULES.md)
     stackshot-board-<name>.service    the unit text of the board's process: written here, never installed, enabled or started
+    stackshot-brain-<name>.service    the unit text of the board's own `gbrain serve --http` on loopback, pointed at its brain database: the same
+    secrets/brain.env                 the one line `GBRAIN_DATABASE_URL=...` (with the login's password) that unit reads (0600)
+    secrets/brain.token               a bearer token of read and write scope only (no admin), made by `gbrain auth create`, for the front door's `token_file` (0600)
 
 and its members are entries of the front door's members file, written by `invites.register`. Nothing else is written, and no mail is sent.
 
 The database server sits behind `BrainServer` (stage 3 builds the real cluster; until then a test runs `PsqlServer` against a throwaway server). Its address is
-read from the owner's config, `[board_create.brain_server]`; nothing here names a machine or a port. The spend cap (stage 6) is written as an unset key, and
-the front door's brain entry (stage 5) is not written: a second `kind = "brain"` backend is dropped by the front door today.
+read from the owner's config, `[board_create.brain_server]`; nothing here names a machine or a port. The token is made by `TokenMinter` (`GbrainMinter` runs
+`gbrain init`, `gbrain apply-migrations` and `gbrain auth create --scopes read,write` against the board's own database, on the server this command already
+reaches, and starts no server). The spend cap (stage 6) is written as an unset key, and the front door's brain entry is printed and not written: a second
+`kind = "brain"` backend is dropped by the front door today.
 """
 from __future__ import annotations
 
@@ -142,6 +147,49 @@ class PsqlServer:
         return f"postgresql://{login}@{host}:{self.s.port}/{database}{extra}"
 
 
+# ------------------------------------------------------------------------------------------------ the token
+
+TOKEN = re.compile(r"gbrain_[A-Za-z0-9_-]{16,}")
+
+
+class TokenMinter(Protocol):
+    def mint(self, name: str, url: str, gbrain_home: Path) -> str:
+        """Make a bearer token of read and write scope only on the brain database at `url` (its password in it) and return it. May raise CreateError; the message holds no secret."""
+
+
+class GbrainMinter:
+    """TokenMinter over the gbrain program. The database address goes in the environment, never in an argument; the token is read from the program's output and returned, never printed."""
+
+    STEPS = (("init", "--non-interactive", "--no-embedding"), ("apply-migrations", "--yes", "--no-autopilot-install"))
+
+    def __init__(self, program: str = "gbrain"):
+        self.program = program
+
+    def mint(self, name: str, url: str, gbrain_home: Path) -> str:
+        env = {**os.environ, "GBRAIN_DATABASE_URL": url, "GBRAIN_HOME": str(gbrain_home)}
+        env.pop("DATABASE_URL", None)
+        _private_dir(gbrain_home)
+        password = url.split("//", 1)[-1].split("@", 1)[0].split(":", 1)[-1]
+        out = ""
+        for args in (*self.STEPS, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
+            try:
+                r = subprocess.run([self.program, *args], capture_output=True, text=True, env=env, timeout=300, stdin=subprocess.DEVNULL, cwd=str(gbrain_home))
+            except FileNotFoundError:
+                raise CreateError(f"the program {self.program!r} is not found: set [{TABLE}] gbrain_program") from None
+            except subprocess.TimeoutExpired:
+                raise CreateError(f"gbrain {args[0]} did not finish in 300 seconds") from None
+            if r.returncode != 0:
+                line = next((ln for ln in reversed(r.stderr.splitlines()) if ln.strip()), "failed")
+                for secret in (url, password):
+                    line = line.replace(secret, "***") if secret else line
+                raise CreateError(f"gbrain {args[0]} failed: {TOKEN.sub('***', line).strip()[:200]}")
+            out = r.stdout
+        found = TOKEN.search(out)
+        if not found:
+            raise CreateError("gbrain auth create gave no token in a form this command knows")
+        return found.group()
+
+
 # ------------------------------------------------------------------------------------------------ the settings
 
 @dataclass(frozen=True)
@@ -149,6 +197,7 @@ class Settings:
     boards_dir: str
     members_file: str = ""
     server: ServerSettings = ServerSettings()
+    gbrain_program: str = "gbrain"   # the gbrain program: the one that makes the token and the one the brain's unit runs (a name or a path)
 
 
 def _tbl(d: Any, *keys: str) -> dict[str, Any]:
@@ -166,7 +215,8 @@ def settings_of(cfg: dict[str, Any]) -> Settings:
                             admin_user=str(sv.get("admin_user") or ""), admin_password_file=str(sv.get("admin_password_file") or ""),
                             psql=str(sv.get("psql") or "psql"), admin_db=str(sv.get("admin_db") or "postgres"))
     members = str(t.get("members_file") or _tbl(cfg, "frontdoor").get("members_file") or "")
-    return Settings(boards_dir=str(t.get("boards_dir") or DEFAULT_BOARDS_DIR), members_file=members, server=server)
+    return Settings(boards_dir=str(t.get("boards_dir") or DEFAULT_BOARDS_DIR), members_file=members, server=server,
+                    gbrain_program=str(t.get("gbrain_program") or "gbrain"))
 
 
 def check_name(name: str) -> str:
@@ -183,6 +233,11 @@ class Request:
     members: tuple[str, ...]      # addresses as invites.address_of gives them; the first is the board's admin
     port: int
     base_url: str = ""
+    brain_port: int = 0           # the port of the board's own gbrain; 0 = the board's port plus one
+
+    @property
+    def brain(self) -> int:
+        return self.brain_port or self.port + 1
 
 
 # ------------------------------------------------------------------------------------------------ the plan
@@ -217,12 +272,20 @@ class Plan:
 
 def paths_of(home: Path, name: str) -> dict[str, Path]:
     return {"id": home / "board.id", "config": home / "stackshot.toml", "password": home / "secrets" / "brain-db.password", "data": home / "data",
-            "unit": home / f"stackshot-board-{name}.service", "secrets": home / "secrets"}
+            "unit": home / f"stackshot-board-{name}.service", "secrets": home / "secrets",
+            "brain_unit": home / f"stackshot-brain-{name}.service", "brain_env": home / "secrets" / "brain.env", "token": home / "secrets" / "brain.token",
+            "gbrain_home": home / "gbrain"}
 
 
-def edge_text(name: str, port: int, home: Path) -> str:
+def brain_backend_name(name: str) -> str:
+    return f"{name}-brain"
+
+
+def edge_text(name: str, port: int, home: Path, brain_port: int) -> str:
     return (f'[[frontdoor.backends]]\nname = "{name}"\nkind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n'
-            f'token_file = "{home / "secrets" / "frontdoor.token"}"\n')
+            f'token_file = "{home / "secrets" / "frontdoor.token"}"\n\n'
+            f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nurl = "http://127.0.0.1:{brain_port}/mcp"\n'
+            f'health_url = "http://127.0.0.1:{brain_port}/health"\ntoken_file = "{home / "secrets" / "brain.token"}"\n')
 
 
 def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tuple[str, ...], str]:
@@ -241,7 +304,7 @@ def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tupl
 
 
 def _port_holder(base: Path, name: str, port: int) -> str:
-    """The name of another board in `base` whose config holds `[server] port = port`, or "" (a folder with no readable config is skipped)."""
+    """The name of another board in `base` whose config holds `[server] port = port` or `[brain_db] serve_port = port`, or whose `stackshot-brain-*.service` there serves `--port port`, or "" (a folder with no readable config is skipped)."""
     try:
         homes = sorted(d for d in base.iterdir() if d.is_dir() and d.name != name)
     except OSError:
@@ -250,17 +313,29 @@ def _port_holder(base: Path, name: str, port: int) -> str:
         try:
             cfg = tomllib.loads((d / "stackshot.toml").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            continue
-        if _tbl(cfg, "server").get("port") == port:
+            cfg = {}
+        if port in (_tbl(cfg, "server").get("port"), _tbl(cfg, "brain_db").get("serve_port")):
             return d.name
+        for u in sorted(d.glob("stackshot-brain-*.service")):
+            try:
+                text = u.read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                continue
+            if re.search(rf"--port {port}(?!\d)", text):
+                return d.name
     return ""
 
 
-def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Callable[[], str] = lambda: uuid.uuid4().hex) -> Plan:
-    """What exists and what is missing. Reads only (the database server is asked what it holds); raises CreateError for a request that cannot be served."""
+def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Callable[[], str] = lambda: uuid.uuid4().hex, minter: TokenMinter | None = None) -> Plan:
+    """What exists and what is missing. Reads only (the database server is asked what it holds); raises CreateError for a request that cannot be served.
+    `minter` None means no gbrain program was found: a token that is still to make is then `unknown`."""
     name = check_name(req.name)
     if not 0 < req.port < 65536:
         raise CreateError(f"not a TCP port: {req.port}")
+    if not 0 < req.brain < 65536:
+        raise CreateError(f"not a TCP port: {req.brain}")
+    if req.brain == req.port:
+        raise CreateError(f"the brain's port {req.brain} is the board's own port: pass another --brain-port")
     base = Path(os.path.expanduser(s.boards_dir))
     home = base / name
     p = paths_of(home, name)
@@ -272,6 +347,9 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     other = _port_holder(base, name, req.port)
     if other:
         raise CreateError(f"the port {req.port} is already used by the board {other!r} ({base / other / 'stackshot.toml'}): pass a port no other board holds")
+    other = _port_holder(base, name, req.brain)
+    if other:
+        raise CreateError(f"the brain's port {req.brain} is already used by the board {other!r} ({base / other / 'stackshot.toml'}): pass a --brain-port no other board holds")
     id_new = not board_id
     board_id = board_id or make_id()
     login = "brain_" + board_id
@@ -289,6 +367,17 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     lines.append(Line("data repository", f"{p['data']}  (git, RULES.md)", PRESENT if (p["data"] / ".git").exists() and (p["data"] / "RULES.md").exists() else NEW))
     lines.append(Line("process", f"{p['unit']}  (the unit text only: not installed, enabled or started)", has(p["unit"])))
     lines.append(Line("secret", f"{p['password']}  (the brain login's password, 0600)", has(p["password"])))
+    if p["brain_unit"].exists() and f"--port {req.brain} " not in p["brain_unit"].read_text(encoding="utf-8"):
+        raise CreateError(f"the board {name!r} exists with another brain port ({p['brain_unit']}): this command does not change a board; pass its own --brain-port")
+    lines.append(Line("brain process", f"{p['brain_unit']}  (the unit text of `gbrain serve --http` on 127.0.0.1:{req.brain}: not installed, enabled or started)", has(p["brain_unit"])))
+    lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address with its password, read by that unit, 0600)", has(p["brain_env"])))
+    if p["token"].exists():
+        tok_state, tok_where = PRESENT, ""
+    elif minter is None:
+        tok_state, tok_where = UNKNOWN, f"  [the gbrain program {s.gbrain_program!r} is not found: set [{TABLE}] gbrain_program]"
+    else:
+        tok_state, tok_where = NEW, ""
+    lines.append(Line("brain token", f"{p['token']}  (a bearer token of read and write scope only, no admin, 0600; its value is never printed){tok_where}", tok_state))
 
     reached, address, db_state = True, "", NEW
     if not s.server.usable() or server is None:
@@ -311,9 +400,9 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     where = f"{s.members_file or '(none)'}  (+ its .lock file): " + ", ".join(req.members)
     lines.append(Line("members", where + (f"  [{problem}]" if problem else ""), UNKNOWN if problem else (NEW if new_members else PRESENT)))
     lines.append(Line("front door entry", "printed below, not written (add it to the front door's config by hand)", STUB))
-    lines.append(Line("front door brain entry", "not written: the front door serves one brain and routes no second one yet (stage 5)", STUB))
+    lines.append(Line("front door brain entry", f"printed below as the backend {brain_backend_name(name)!r}, not written: the front door drops a second kind = \"brain\" backend until it routes several", STUB))
     lines.append(Line("spend cap", "an unset key in the board's [brain_db] (stage 6 counts and caps)", STUB))
-    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home), address, not home.exists(), reached, new_members)
+    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain), address, not home.exists(), reached, new_members)
 
 
 def render_plan(plan: Plan) -> str:
@@ -354,6 +443,29 @@ def unit_text(name: str, config: Path, checkout: Path) -> str:
             f"ExecReload=/bin/kill -HUP $MAINPID\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n")
 
 
+def _unit_word(text: str, exec_line: bool = False) -> str:
+    """One word of a systemd unit line: `%` is doubled (`$` too on an ExecStart line), and a word with a space, a quote, a backslash, `%` or `$` is put in double quotes with the backslash and the quote escaped."""
+    text = text.replace("%", "%%")
+    if exec_line:
+        text = text.replace("$", "$$")
+    if not text or any(c in text for c in " \t\"'\\%$;"):
+        return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return text
+
+
+def brain_unit_text(name: str, gbrain: str, env_file: Path, gbrain_home: Path, brain_port: int) -> str:
+    # A user unit's own PATH lacks the folder of a gbrain script whose `#!/usr/bin/env bun` finds bun beside it: put the program's folder (the link's, then the real file's) first.
+    dirs: list[str] = []
+    if os.path.isabs(gbrain):
+        dirs = [os.path.dirname(gbrain), os.path.dirname(os.path.realpath(gbrain))]
+    dirs = list(dict.fromkeys(dirs + ["/usr/local/bin", "/usr/bin", "/bin"]))
+    exec_line = " ".join(_unit_word(w, True) for w in (gbrain, "serve", "--http", "--bind", "127.0.0.1", "--port", str(brain_port), "--suppress-bootstrap-token"))
+    return (f"# stackshot-brain-{name}.service: the brain of the board {name!r}. Written by `stackshot board-create`; install it with `systemctl --user link` (or copy it to the user unit folder), then enable and start it.\n"
+            f"[Unit]\nDescription=gbrain for the stackshot board {name}\nAfter=network-online.target\n\n[Service]\n"
+            f"Environment={_unit_word('GBRAIN_HOME=' + str(gbrain_home))}\nEnvironment={_unit_word('PATH=' + ':'.join(dirs))}\nEnvironmentFile={str(env_file).replace('%', '%%')}\n"
+            f"ExecStart={exec_line}\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n")
+
+
 def _git_init(data: Path, rules: str) -> None:
     data.mkdir(parents=True, exist_ok=True)
     if not (data / ".git").exists():
@@ -387,11 +499,13 @@ def _remove_but(home: Path, keep: Path) -> None:
 
 
 def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, render: Callable[[Plan], tuple[str, str]], checkout: Path,
-          say: Callable[[str], None] = print) -> None:
+          say: Callable[[str], None] = print, minter: TokenMinter | None = None) -> None:
     """Make what the plan marks new. CreateError names a step that failed; a board this run began is then taken apart, so nothing is left half made."""
     if not plan.server_reached or server is None:
         raise CreateError("the database server is not reached, so nothing is made: " + next((ln.where for ln in plan.lines if ln.what == "brain database"), ""))
     p = paths_of(plan.home, plan.name)
+    if minter is None and not p["token"].exists():
+        raise CreateError(f"the gbrain program {s.gbrain_program!r} is not found, so nothing is made: set [{TABLE}] gbrain_program")
     fresh = plan.home_is_new
     login = plan.login
     had_login, had_db = server.state(login, login)
@@ -411,6 +525,13 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         _write_new(p["config"], config, 0o600)
         _git_init(p["data"], rules)
         _write_new(p["unit"], unit_text(plan.name, p["config"], checkout), 0o644)
+        _write_new(p["brain_env"], f"GBRAIN_DATABASE_URL={plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1)}\n", 0o600)
+        _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain), 0o644)
+        if not p["token"].exists():
+            assert minter is not None
+            url = p["brain_env"].read_text(encoding="utf-8").strip().split("=", 1)[1]
+            _write_new(p["token"], minter.mint(plan.name, url, p["gbrain_home"]) + "\n", 0o600)
+            say("  brain token (read and write): made")
     except BaseException as e:
         left = ""
         if fresh:
