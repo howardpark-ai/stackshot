@@ -145,10 +145,190 @@ check("another project's front agent still cannot be named", e is not None and "
 cx = router.Context()
 note = {"id": "n1", "kind": "message", "from": "a-script", "target": "projects/golf", "text": "a report", "ts": time.time()}
 line = router.fallback_line(note, "k1", "projects/golf", cx, "unknown")
-check("an inbound notice nothing places is passed to the configured front", cx.main_agent("projects/golf") == CHIEF and line["ruling"] == "passed" and line["target"] == CHIEF, line)
+check("an inbound notice nothing places is passed to the project's lead, unmarked: its keeper, a background agent, and no front", cx.main_agent("projects/golf") == CHIEF and line["ruling"] == "passed" and line["target"] == SOLO and not line["for_owner"], line)
 person = {"id": "n2", "kind": "anchor", "anchor": "slack:C1", "author_kind": "person", "from": "someone", "text": "can you look?", "ts": time.time()}
 line = router.person_hold_line(person, "k2", "projects/golf", cx, "unplaced")
 check("a person's inbound message is held for the project's background agent", line["ruling"] == "passed" and line["target"] == SOLOB, line)
+# ---- a notice nothing places ends at the project's lead, else the configured front, never at nobody
+HOTEL, HOTELB, INN, LODGE = "home-hotel-main", "home-hotel-builder", "home-inn-main", "home-lodge-desk"
+page("projects/hotel", f"  {HOTEL}: talks to the owner about the hotel\n  background:\n    {HOTELB}: builds the hotel")
+page("projects/inn", f"  {INN}: talks to the owner about the inn")
+page("projects/zz")
+page("projects/lodge", f"  background:\n    {LODGE}: answers the front desk")
+pages.cmd_registry(quiet=True)
+RETIRED = set(); real_retired = sr.retired
+sr.retired = lambda n: n in RETIRED or real_retired(n)
+def land(project, **kw):
+    cx = router.Context()
+    return router.fallback_line({"id": "n9", "kind": "message", "from": "a-script", "target": project, "text": "a report", "ts": time.time()}, "k9", project, cx, "unknown")
+def held(project):
+    return router.person_hold_line({"id": "n8", "kind": "anchor", "anchor": "slack:C1", "author_kind": "person", "from": "someone", "text": "can you look?", "ts": time.time()}, "k8", project, router.Context(), "unplaced")
+try:
+    RETIRED.update({HOTEL})
+    ln = land("projects/hotel")
+    check("a project's front is retired and a live lead is left: the notice goes to the lead, not to the retired front, unmarked", ln["target"] == HOTELB and not ln["for_owner"], ln)
+    RETIRED.update({HOTELB})
+    ln = land("projects/hotel")
+    check("front and lead both retired: the notice falls to the configured front, marked for the owner", ln["target"] == CHIEF and ln["for_owner"], ln)
+    RETIRED.clear()
+    ln = land("projects/hotel")
+    check("a project with a live front keeps its notice for that front, as before", ln["target"] == HOTEL and ln["for_owner"], ln)
+    RETIRED.update({SOLO, SOLOB})
+    ln = land("projects/golf")
+    check("a project with no front whose leads are all retired: the notice falls to the configured front", ln["target"] == CHIEF and ln["for_owner"], ln)
+    RETIRED.clear()
+    from stackshot.router import router_live as _rl
+    check("the stand-in of a project whose only agent is a lead is never that lead: the -main chain (here the configured front), the same in both readers", _rl.stand_in("projects/lodge") == CHIEF == _rl.stand_in_of("projects/lodge", anchors.registry()),
+          (_rl.stand_in("projects/lodge"), _rl.stand_in_of("projects/lodge", anchors.registry())))
+    ln = land("projects/zz")
+    check("a project with neither front nor lead: the configured front", ln["target"] == CHIEF, ln)
+    # the act step: a pass with no target at all (a call that named none) ends at the same place, never archived while one can be named
+    real_deliver = _rl._deliver; _rl._deliver = lambda target, text, kind="": "delivered"
+    try:
+        def act(project):
+            nn = {"id": "n6", "kind": "message", "from": "a-script", "target": project, "text": "a report", "ts": time.time()}
+            return _rl._act(nn, "k6", project, {"id": "n6", "ruling": "passed", "target": "", "reason": "x", "source": "call"}, router.Context(), {})
+        cfg.CFG["front"]["agent"] = ""      # with a front configured the act step already falls to it (the page's main agent); the branch is the one that answers when none is
+        a1 = act("projects/golf")
+        check("the act step of a pass with no target at a lead-only project goes to its lead, as a fallback, not archived", a1["ruling"] == "passed" and a1["target"] == SOLO and a1["source"] == "fallback", a1)
+        cfg.CFG["front"]["agent"] = ""
+        a3 = act("projects/zz")
+        check("…and with no agent that can be named, it is archived, with the reason", a3["ruling"] == "archived" and a3["target"] == "", a3)
+        cfg.CFG["front"]["agent"] = CHIEF
+    finally:
+        _rl._deliver = real_deliver
+    RETIRED.update({INN})
+    check("a project whose only front is retired has the configured front as contact", router.Context().contact("projects/inn") == CHIEF, router.Context().contact("projects/inn"))
+    ln = held("projects/inn")
+    check("a person's message for a project with no live agent of its own is held for the configured front, ruled, not left with no target", ln["ruling"] == "passed" and ln["target"] == CHIEF, ln)
+    RETIRED.update({CHIEF})
+    check("with the configured front retired too there is still nobody, so the message stays unruled", router.Context().contact("projects/inn") == "" and held("projects/inn")["target"] == "", held("projects/inn"))
+    RETIRED.clear()
+    cfg.CFG["front"]["agent"] = ""
+    ln = land("projects/golf")
+    check("with no configured front a lead-only project's notice still goes to its lead", ln["target"] == SOLO, ln)
+    check("with no configured front a project with neither has nobody, as before", land("projects/zz")["target"] == "" and router.Context().contact("projects/inn") == INN, land("projects/zz"))
+    # ---- the lead step (router.Context.unplaced_to), the one place a notice nothing placed may end at a lead. It reads the need itself, once: the call's or the line's for_owner mark, the text ([for <owner>],
+    # needs: decision), an open item the notice rests on that waits on his decision. Every route into it, in a project whose only agent is a lead (lodge), with a configured front and with none: a notice that
+    # needs the owner is never the lead's (no front: archived for his digest, by the act step; a front: passed to it, marked); its twin that needs nothing still reaches the lead, unmarked.
+    DEC, PLAIN = "901", "902"           # an item of lodge that waits on his decision, and one that does not; neither has a mover of its own (its mover is the project's stand-in)
+    real_turn, real_deliver = _rl._HOOKS["front_turn"], _rl._deliver
+    sent, TURN = [], [True]
+    try:
+        for i, nd in ((DEC, ["decision"]), (PLAIN, [])):
+            (T / f"store/a/{i}.json").write_text(json.dumps({"id": i, "subject": f"[home] Menu {i}", "description": "- Goal: a menu\n- It lives here\n- Done when picked", "status": "open",
+                                                             "metadata": {"owner": CHIEF, "project": "projects/lodge", **({"needs": nd} if nd else {})}, "updated": 1.0}))
+        (T / "store/anchors.json").write_text(json.dumps({"projects/lodge": [{"url": "slack:C77", "items": [f"a{DEC}"]}]}))
+        _rl._deliver = lambda target, text, kind="": (sent.append(target), "delivered")[1]
+        _rl._HOOKS["front_turn"] = lambda target, subject, needs=True: TURN[0]      # is he with that front agent now: both answers are tried below
+        seq = iter(range(100, 10000))
+
+        def notice(route, kind):
+            """kind: text (needs: decision in its words), item (it rests on the item that waits on his decision), mark (the call or the line marks it for_owner), plain (the twin: no need)."""
+            nid = f"t{next(seq)}"
+            if route == "item route":          # a message that names one board item with no mover: item_route's own reading of it
+                words = {"text": f"needs: decision on a{DEC}", "item": f"a report on a{DEC}", "plain": f"a report on a{PLAIN}"}[kind]
+                return {"id": nid, "kind": "message", "from": "a-script", "target": "projects/lodge", "text": words, "ts": time.time()}
+            return {"id": nid, "kind": "anchor", "anchor": "slack:C77" if kind == "item" else "slack:C78", "bot": True, "who": "a-bot", "from": "a-bot", "target": "projects/lodge",
+                    "text": "needs: decision on the menu" if kind == "text" else "the menu thread moved", "ts": time.time()}
+
+        def call(a, n):
+            return router.call_line({"id": n["id"], **a}, n, "projects/lodge", "projects/lodge", router.Context(), "t")
+
+        def failed(n):
+            return router.call_project("projects/lodge", [("projects/lodge", n)], router.Context(), runner=lambda prompt: {"status": "timeout", "note": "x"})[0][0]
+        ALL, NO_MARK = ("text", "item", "mark", "plain"), ("text", "item", "plain")
+        ROUTES = {          # route → (the kinds it carries: a route with no call has no call mark), (notice, mark) → its ruling line
+            "bad ruling": (ALL, lambda n, m: call({"ruling": "kept", "target": "", "reason": "routine", "for_owner": m}, n)),
+            "bad target": (ALL, lambda n, m: call({"ruling": "passed", "target": "nobody-here", "reason": "routine", "for_owner": m}, n)),
+            "no reason": (ALL, lambda n, m: call({"ruling": "passed", "target": LODGE, "reason": "", "for_owner": m}, n)),
+            "clamp": (("text", "item", "mark"), lambda n, m: call({"ruling": "archived", "target": "", "reason": "routine", "for_owner": m}, n)),      # a clamp needs a need: no twin
+            "call left it out": (NO_MARK, lambda n, m: router.lines_from_answer([{"id": "other", "ruling": "archived", "reason": "x"}], [("projects/lodge", n)], "projects/lodge", router.Context(), "t")[0]),
+            "call failed": (NO_MARK, lambda n, m: failed(n)),
+            "fallback or hold": (NO_MARK, lambda n, m: _rl._fallback_or_hold(n, "projects/lodge", "projects/lodge", router.Context(), "the judging failed")),
+            "act, no target": (ALL, lambda n, m: {"id": n["id"], "key": "projects/lodge", "ruling": "passed", "target": "", "reason": "x", "source": "code", "rule": "", "for_owner": m}),
+            "item route": (NO_MARK, lambda n, m: router.code_rule("projects/lodge", n, "projects/lodge", router.Context(), []) or failed(n)),      # no rule places it (no front: no mover): the call, which fails
+        }
+
+        def act(n, ln, turn):
+            sent.clear(); TURN[0] = turn
+            res = _rl._act(n, "projects/lodge", "projects/lodge", ln, router.Context(), {})
+            return res, list(sent)
+        for route, (kinds, judge) in ROUTES.items():
+            for front in (CHIEF, ""):
+                cfg.CFG["front"]["agent"] = front
+                for kind in kinds:
+                    if kind == "plain" and front and route in ("act, no target", "item route"):
+                        continue        # with a front the act step names the page's -main agent first, and item_route makes the front the item's mover: the twin is no lead's there, as before
+                    n = notice(route, kind)
+                    ln = judge(n, kind == "mark")
+                    want = "lead" if kind == "plain" else "archived" if not front else "merged" if (route, kind) == ("item route", "item") else "front"
+                    cell = f"[{route} / {kind} / {'front ' + front if front else 'no front'}]"
+                    if want == "lead":
+                        res, got = act(n, ln, True)
+                        check(f"lead step {cell}: a notice that needs nothing reaches the lead, unmarked", ln["target"] == LODGE and not ln["for_owner"] if route != "act, no target" else True, ln)
+                        check(f"lead step {cell}: …and the act step delivers it there, unmarked", res["ruling"] == "passed" and res["target"] == LODGE and not res["marked"] and got == [LODGE], (res, got))
+                        continue
+                    check(f"lead step {cell}: a notice that needs the owner is never ruled to the lead", ln["target"] != LODGE and (front == "" or want == "merged" or route == "act, no target" or (ln["target"] == CHIEF and ln["for_owner"])), ln)
+                    for turn in (True, False) if front else (True,):
+                        res, got = act(n, ln, turn)
+                        ok = LODGE not in got and res.get("target") != LODGE and res.get("held_for") != LODGE
+                        if want == "archived":
+                            ok = ok and res["ruling"] == "archived" and got == []
+                        elif want == "merged":
+                            ok = ok and res["ruling"] == "merged" and got == []
+                        elif turn:          # he is with the front agent: it is delivered there, marked
+                            ok = ok and res["ruling"] == "passed" and res["target"] == CHIEF and res["marked"] and got == [CHIEF]
+                        check(f"lead step {cell}{'' if turn else ' (he is not with the front agent)'}: …and the act step " + ("archives it for his digest, delivering nothing" if want == "archived" else "merges it onto the item" if want == "merged" else "never hands it to the lead"), ok, (ln, res, got))
+        # the same need in a notice a script writes (a message), with no front: archived, never the lead's
+        cfg.CFG["front"]["agent"] = ""
+
+        def ruled(project, text, ruling="archived", for_owner=False):
+            nn = {"id": f"t{next(seq)}", "kind": "message", "from": "a-script", "target": project, "text": text, "ts": time.time()}
+            return nn, router.call_line({"id": nn["id"], "ruling": ruling, "target": "", "reason": "routine", "for_owner": for_owner}, nn, project, project, router.Context(), "t")
+        for what, args in (("waits on a decision (clamp path)", ("needs: decision on the menu",)), ("the call marked for the owner", ("a report", "archived", True)), ("names an item that waits on his decision", (f"a report on a{DEC}", "passed"))):
+            nn, ln = ruled("projects/lodge", *args)
+            res, got = act(nn, ln, True)
+            check(f"no front anywhere and a live lead: a script's message that {what} is not ruled to the lead, and the act step archives it with its reason", ln["target"] == "" and res["ruling"] == "archived" and res["reason"] and got == [], (ln, res, got))
+        nn, ln = ruled("projects/lodge", "a report", ruling="passed")
+        check("…while one that does not need the owner still reaches the lead", ln["ruling"] == "passed" and ln["target"] == LODGE and not ln["for_owner"], ln)
+    finally:
+        _rl._HOOKS["front_turn"], _rl._deliver = real_turn, real_deliver
+        (T / "store/anchors.json").write_text("{}")
+        for i in (DEC, PLAIN):
+            (T / f"store/a/{i}.json").unlink(missing_ok=True)
+    cfg.CFG["front"]["agent"] = CHIEF
+    nn, ln = ruled("projects/hotel", "needs: decision on the menu")
+    check("a project with a live front keeps an owner-needing notice for that front", ln["ruling"] == "passed" and ln["target"] == HOTEL and ln["for_owner"], ln)
+    cfg.CFG["front"]["agent"] = ""
+    RETIRED.update({INN})
+    check("with no configured front a retired only front leaves no contact, as before", router.Context().contact("projects/inn") == "", router.Context().contact("projects/inn"))
+    cfg.CFG["front"]["agent"] = CHIEF; RETIRED.clear()
+    # general_<scope> may name a background agent (a lead) and still resolves; an owner-marked message never goes there
+    cfg.CFG.setdefault("router", {})["general_home"] = HOTELB
+    check("general_<scope> naming a background lead resolves for a notice's last place (the lead step's own reading)", anchors.general_main("projects/zz", back=True) == (HOTELB, "projects/hotel"), anchors.general_main("projects/zz", back=True))
+    ln = land("projects/zz")
+    check("…and a notice of a project with nothing of its own goes to that lead, unmarked", ln["target"] == HOTELB and not ln["for_owner"], ln)
+    for front in (CHIEF, ""):
+        cfg.CFG["front"]["agent"] = front
+        for what, text, mark in (("says it needs a decision", "needs: decision on the menu", False), ("the call marked for the owner", "a report", True)):
+            nn = {"id": f"t{next(seq)}", "kind": "message", "from": "a-script", "target": "projects/zz", "text": text, "ts": time.time()}
+            ln = router.call_line({"id": nn["id"], "ruling": "passed", "target": "nobody-here", "reason": "routine", "for_owner": mark}, nn, "projects/zz", "projects/zz", router.Context(), "t")
+            check(f"…but a notice that {what} never goes to that lead: {'passed to the configured front, marked' if front else 'with no front, to nobody, marked, which the act step archives'}",
+                  ln["target"] == front and ln["for_owner"], ln)
+    cfg.CFG["front"]["agent"] = CHIEF
+    check("…but a message marked for the owner (fallback_main) goes to a front agent only, never to the lead", anchors.fallback_main("projects/zz") == CHIEF and anchors.general_main("projects/zz")[0] == "" and anchors.contact_main("projects/zz") == CHIEF, (anchors.fallback_main("projects/zz"), anchors.general_main("projects/zz")))
+    # a lead named by general_<scope> takes a notice only: a line that needs the owner, and a person's message, never reach it as an owner line
+    cxg = router.Context()
+    check("a lead named by general_<scope> is no front agent of a project with nothing of its own", HOTELB not in cxg.agents("projects/zz")[0] and cxg.contact("projects/zz") == CHIEF, (cxg.agents("projects/zz"), cxg.contact("projects/zz")))
+    needs = {"id": "n7", "kind": "anchor", "anchor": "slack:D1", "author_kind": "person", "from": "someone", "text": "needs: decision", "ts": time.time()}
+    pl = router.person_place("k7", needs, "projects/zz", cxg)
+    check("a person's message that needs the owner goes to the configured front, as a held line for the owner, not to that lead", pl is not None and pl["target"] == CHIEF and pl["for_owner"], pl)
+    ln = held("projects/zz")
+    check("a person's message nothing placed is held for the configured front, not for that lead", ln["target"] == CHIEF, ln)
+    check("[front] agent naming a background agent resolves to nothing", (cfg.CFG["front"].__setitem__("agent", HOTELB), anchors.sole_front())[1] == "", anchors.sole_front())
+finally:
+    cfg.CFG["front"]["agent"] = CHIEF; cfg.CFG["router"]["general_home"] = ""; sr.retired = real_retired
 cfg.CFG.setdefault("router", {})["general_home"] = cfg.CFG["router"]["general_ops"] = MAIN
 check("with a general agent too, the contact is the configured front and notices keep the general one", anchors.contact_main("projects/golf") == CHIEF and contacts._contact_of({"project": "projects/golf", "contact": SOLO}) == CHIEF
       and anchors.contact_main("projects/delta") == MAIN, (anchors.contact_main("projects/golf"), anchors.fallback_main("projects/golf")))

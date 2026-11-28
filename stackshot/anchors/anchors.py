@@ -842,8 +842,8 @@ def _general_value(scope: str) -> str:
     return v or GENERAL_DEFAULTS.get(scope, "")
 
 
-def _general_resolve(value: str, reg: dict[str, dict[str, Any]]) -> tuple[str, str]:
-    """A general_<scope> value → (the agent, the page that lists it); ("", "") when no page lists such an agent. A page key whose page lists no
+def _general_resolve(value: str, reg: dict[str, dict[str, Any]], back: bool = False) -> tuple[str, str]:
+    """A general_<scope> value → (the agent, the page that lists it); ("", "") when no page lists such an agent. With `back`, an agent only listed as a background agent resolves too (a general_<scope> may name a project's lead: general_main); `[front] agent` never does. A page key whose page lists no
     front agent but has a `display-name:` line is a one-session page (has_front, session_roles): its agent is that name-line session, the
     same session the rest of this module treats as the one session of such a page."""
     if not value:
@@ -855,19 +855,21 @@ def _general_resolve(value: str, reg: dict[str, dict[str, Any]]) -> tuple[str, s
         main = main_of(e) or ("" if is_id(one) else one)
         return (main, value) if main else ("", "")
     hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in front_agents(e))
+    if not hits and back:
+        hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in (e.get("back_agents") or {}) and value not in surface_agents(e))
     return (value, hits[0][2]) if hits else ("", "")
 
 
-def general_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> tuple[str, str]:
+def general_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None, back: bool = False) -> tuple[str, str]:
     """The general -main agent a page with no agent of its own falls to, and the page that lists it → (agent, page), ("", "") when the scope
-    has none. The scope is the one the project picker shows (projects.derive_scope: the key's prefix, the page's org and tags, the names of
+    has none. With `back`, the value may name a background agent, a project's lead: only the lead step reads it so (router.Context.unplaced_to, for a notice that does not need the owner); every other reader takes front agents only. The scope is the one the project picker shows (projects.derive_scope: the key's prefix, the page's org and tags, the names of
     its agents); a scope with no general agent falls back to the default scope's. `roots`: the pilot roots to read the page's root from (pilot_root's argument; given, the registry file is not read for them)."""
     from stackshot.projects import projects as _prj
     reg = registry() if reg is None else reg
     root = pilot_root(project, roots) or "/".join(str(project or "").strip("/").split("/")[:2])
     scope = _prj.derive_scope(root, reg.get(root) or {}, reg)
     for sc in dict.fromkeys([scope, _prj.default_scope()]):
-        got = _general_resolve(_general_value(sc), reg)
+        got = _general_resolve(_general_value(sc), reg, back=back)
         if got[0]:
             return got
     return "", ""

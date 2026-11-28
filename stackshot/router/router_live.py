@@ -1011,6 +1011,10 @@ def _act(n: dict[str, Any], key: str, root: str, ln: dict[str, Any], cx: "_route
                 why = f"delivery to {tried if rerouted else target} failed {MAX_TRIES} times" if target else "no target"
                 target, reason = main, f"passed to {main}: {why} ({reason})"
                 base["source"] = "fallback"
+            if not target and not ln.get("person"):           # a notice nothing placed: the lead step (router.Context.unplaced_to), which never ends one that needs the owner at a lead; archived below when it names nobody
+                target = cx.unplaced_to(aroot, n, key, ln)[0]
+                if target:
+                    reason, base["source"] = f"passed to {target}: no target ({ln.get('reason', '')})", "fallback"
             if not target and ln.get("person"):               # a person's message is never archived, not even for want of an agent: left unruled, tried again at the next tick (_judge makes no such line: this is the backstop)
                 return {**base, "status": "error", "error": "a person's message with nobody to hold it for: the page lists no live background agent and no front agent; left unruled for the next tick"}
             if not target:                                    # no -main agent anywhere (the page, its hub and the scope's general agent list none): archived, with the reason, never dropped and never handed to a session that is gone

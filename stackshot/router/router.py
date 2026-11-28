@@ -336,12 +336,36 @@ class Context:
             self._surface = surface_names(self.reg)
         return switch_background(root, self.reg, self._surface)
 
-    def contact(self, root: str) -> str:
-        """The page's contact front agent (main_agent) a held line may go to; when that one is gone (retired), the first other front agent that is live; "" when none, since nobody would read the line. A person's message with neither a live background agent nor a contact is held by no one: it stays unruled."""
+    def _live_front(self, root: str) -> str:
+        """The page's contact front agent (main_agent) when it is live, else the first other front agent that is live; "" when none."""
         main = self.main_agent(root)
         if main and not self.gone(main):
             return main
         return next((a for a in self.agents(root)[0] if not self.gone(a)), "")      # the -main agent is retired: any other front agent that is live
+
+    def contact(self, root: str) -> str:
+        """The page's contact front agent (_live_front) a held line may go to; when the page has none that is live, the configured front (anchors.sole_front) if it is live; "" when none, since nobody would read the line. A person's message with neither a live background agent nor a contact is held by no one: it stays unruled."""
+        got = self._live_front(root)
+        if got:
+            return got
+        sole = _anc.sole_front(self.reg)
+        return sole if sole and not self.gone(sole) else ""
+
+    def unplaced_to(self, root: str, n: dict[str, Any], key: str, said: dict[str, Any] | None) -> tuple[str, bool]:
+        """The lead step, the one place a notice nothing placed may end at a lead → (the agent, "" when none can be named; whether the pass is marked [for <owner>]). It decides here, once, whether the notice needs
+        the owner: `said` (the call's answer, or the ruling line, that placed it nowhere) marks it for_owner, its whole text says so (strong_owner), or an open item it rests on waits on his decision (_waits_his_decision).
+        One that needs him goes to a live front agent only (contact), marked; with none it goes to nobody, and router_live._act archives it for his digest. Any other goes to the page's own live front agent,
+        else the project's lead (its keeper mark when that is a live background agent, else live_background), else the scope's general agent when live (general_<scope> may name a lead), else the contact; only a pass to a lead goes unmarked."""
+        aroot = _import_live().agent_root(root, self.reg)
+        if (said or {}).get("for_owner") is True or strong_owner(full_text(n)) or _waits_his_decision(key, n, self):
+            return self.contact(aroot), True
+        to = self._live_front(aroot) if _anc.has_front(aroot, self.reg) else ""
+        mark = _anc.marked_for(aroot, self.reg)
+        to = to or (mark if mark and self.background(mark) and not self.gone(mark) else self.live_background(aroot))
+        if not to:
+            general = _anc.general_main(aroot, self.reg, back=True)[0]
+            to = general if general and not self.gone(general) else self.contact(aroot)
+        return to, bool(to) and not self.background(to)
 
     def live_places(self, root: str) -> list[str]:
         """Every agent of the page a held line may go to, in the order person_hold_line prefers them: the live background agents (ranked, the builder first), then the live front agents (the -main agent first)."""
@@ -475,6 +499,13 @@ def _anchor_items(key: str, n: dict[str, Any], cx: Context) -> list[dict[str, An
             scope = [g for g in (e.get("items") or [])]
             break
     return [cx.index[g] for g in scope if g in cx.index and cx.index[g].get("status") != "completed"]
+
+
+def _waits_his_decision(key: str, n: dict[str, Any], cx: Context) -> bool:
+    """Does an open item a notice rests on wait on the owner's decision: one its anchor is scoped to (an anchor notice), or one its text names, of any project (the items a ruling line's `item` is read from)?"""
+    rests = _anchor_items(key, n, cx) if n.get("kind") == "anchor" else []
+    named = [cx.index[m.group(1)] for m in _TOKEN.finditer(full_text(n)) if m.group(1) in cx.index]
+    return any(waits_decision(t) and t.get("status") != "completed" for t in [*rests, *named])
 
 
 # stackshot's own `[board]` notice to an item's owner (telling.tell_owner): "[board] <id> <subject>: <writer> set next: …" (or
@@ -1591,13 +1622,13 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
     return None
 
 
-def fallback_line(n: dict[str, Any], key: str, root: str, cx: Context, why: str, call: str = "") -> dict[str, Any]:
-    """Step 3: the notice passed to the project's -main agent, with the reason. Marked for <owner>: nobody knows what it is, and
-    the one session that cannot be wrong is the one the owner talks to."""
+def fallback_line(n: dict[str, Any], key: str, root: str, cx: Context, why: str, call: str = "", answer: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Step 3: the notice passed where the lead step (Context.unplaced_to) ends it, with the reason: the page's -main agent, marked for <owner> (nobody knows what it is, and the one session that cannot be
+    wrong is the one the owner talks to); in a project with no front of its own, its lead, unmarked, when it does not need him. `answer` = the call's answer for the notice, when it gave one: its for_owner mark counts."""
     if person_notice(n):     # a failed call is no reason to archive or to start a front turn for a person's message: held for the page's background agent
         return person_hold_line(n, key, root, cx, why, source="fallback", rule="", call=call)
-    main = cx.main_agent(root)
-    return _line(n, key, root, source="fallback", ruling="passed", target=main, call=call, for_owner=True,
+    main, marked = cx.unplaced_to(root, n, key, answer)
+    return _line(n, key, root, source="fallback", ruling="passed", target=main, call=call, for_owner=marked,
                  reason=f"passed to {main or 'nobody (the page names no front agent)'}: {why}")
 
 
@@ -1865,16 +1896,16 @@ def _call_line(a: dict[str, Any], n: dict[str, Any], key: str, root: str, cx: Co
     reason = _clean(a.get("reason"))
     note = _clean(a.get("note") if isinstance(a.get("note"), str) else "", NOTE_CHARS)
     if ruling not in CALL_RULINGS:
-        return fallback_line(n, key, root, cx, f"the call's ruling {ruling[:20]!r} is not one of {' | '.join(CALL_RULINGS)}", call)
+        return fallback_line(n, key, root, cx, f"the call's ruling {ruling[:20]!r} is not one of {' | '.join(CALL_RULINGS)}", call, a)
     if ruling == "passed":
         canon = by_name.get(target.lower())
         if canon is None:
-            return fallback_line(n, key, root, cx, f"the call passed it to {target[:60]!r}, which is no agent of the project ({reason[:120]})", call)
+            return fallback_line(n, key, root, cx, f"the call passed it to {target[:60]!r}, which is no agent of the project ({reason[:120]})", call, a)
         target = canon
     else:
         target = ""
     if not reason:
-        return fallback_line(n, key, root, cx, "the call gave no reason", call)
+        return fallback_line(n, key, root, cx, "the call gave no reason", call, a)
     to_owner = a.get("for_owner") is True
     strong = strong_owner(n.get("text"))
     weak = needs_owner(n.get("text")) and not strong
@@ -1890,7 +1921,7 @@ def _call_line(a: dict[str, Any], n: dict[str, Any], key: str, root: str, cx: Co
         why = (f"the call marked it for {_cfg.owner()}" if to_owner else "it waits on a decision of his" if decision_item else f"its text says it is for {_cfg.owner()} or needs a decision")
         to = _owner_target(item, root, cx)
         if not to:
-            return fallback_line(n, key, root, cx, f"the call ruled it {ruling}, but {why} and the page names no front agent", call)
+            return fallback_line(n, key, root, cx, f"the call ruled it {ruling}, but {why} and the page names no front agent", call, a)
         return _line(n, key, root, source="call", rule="clamp", ruling="passed", target=to, item=item_id, call=call, for_owner=True, note=note,
                      reason=f"the call ruled it {ruling} ({reason[:110]}), but {why}: passed to {to}")
     if ruling in ("dropped", "merged") and weak:
