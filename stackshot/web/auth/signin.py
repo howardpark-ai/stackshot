@@ -245,6 +245,18 @@ def _ui_exchange(code: str, verifier: str) -> tuple[str, str, str]:
     return email, str(claims.get("sub") or ""), _oauth._barred(claims) if _members.person_of_email(email) else ""
 
 
+def _safe_next(v) -> str:
+    """The page sign-in returns to: `v` when it is a path on this board, else "/". A path starts with exactly one "/" and holds no backslash and no control character, also once percent-decoded
+    (a browser reads "/\\host" and "//host" as another site's address)."""
+    import re
+    from urllib.parse import unquote
+    v = str(v or "/")
+    for s in (v, unquote(v)):
+        if not s.startswith("/") or s.startswith("//") or re.search(r"[\\\x00-\x1f\x7f]", s):
+            return "/"
+    return v
+
+
 async def ui_login(request: Request):
     """Start the board's sign-in: send the browser to this server's own /authorize (which hands on to Google)."""
     import base64, hashlib, secrets as _s
@@ -255,9 +267,7 @@ async def ui_login(request: Request):
         return RedirectResponse("/", status_code=302)
     if not _ui_is_navigation(request) or not _ui_opened_as_page(request):      # a script's request, or a frame's, starts nothing: no OAuth transaction, and no flow cookie that would replace the one of a sign-in under way in another tab
         return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers={"Cache-Control": "no-store"})
-    nxt = str(request.query_params.get("next") or "/")
-    if not nxt.startswith("/") or nxt.startswith("//"):
-        nxt = "/"
+    nxt = _safe_next(request.query_params.get("next"))
     try:
         cid = await run_in_threadpool(_ui_client_id)
     except Exception as e:  # noqa: BLE001
@@ -290,7 +300,7 @@ async def ui_callback(request: Request):
         return PlainTextResponse(f"{email} is not allowed on this board", status_code=403)
     if why:
         return PlainTextResponse(f"{email} is not let in. {_ident.REFUSALS[why]}", status_code=403)
-    r = RedirectResponse(str(flow.get("next") or "/"), status_code=302)
+    r = RedirectResponse(_safe_next(flow.get("next")), status_code=302)
     _ui_set_session(r, email, _invites.session_account(email, sub))
     r.delete_cookie(_UI_FLOW, path="/ui")
     return r
