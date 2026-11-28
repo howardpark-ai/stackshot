@@ -428,20 +428,12 @@ cooldown_minutes = 60                               # a project that got an agen
 
 [machines_panel]
 latest_lookups = true                               # false: never ask npm or GitHub for the latest versions; the cache as it is (a staging copy)
-ssh_hosts = []                                      # machines with no fleet letter, each shown as one more card on the Machines panel after the fleet's, in this order
-                                                    #, e.g. ["box-c", "box-d"]; an item may be a role word ("host:primary", see [hosts]). The publisher reads each over one `ssh -o BatchMode=yes -o ConnectTimeout=5 <host>`
-                                                    # call (key auth, no prompt, 10 s hard timeout) per refresh; a host that is the publisher's own box (its OS hostname or its fleet name) is
-                                                    # read by running the same commands on it, never over ssh, so the list can be the same wherever the server runs: the timer publish (every [publish] every_minutes) and `bump`
-                                                    # read it afresh, a write-triggered publish in between uses the cache (<state>/site/versions.ssh.json). The call runs each
-                                                    # package's version command (below); a package the host lacks gets no row; an unreachable host shows "offline" with its last versions.
 
 [[machines_panel.packages]]                        # rows of the Machines panel, top to bottom
 name = "claude code"
 owner = ""                                          # the session with jurisdiction; the card links to it
 installed = "fleet"                                 # per machine, from the session and machine state the server keeps of its clients (machine.json `claude`)
 self_cmd = "~/.local/bin/claude --version"          # the publisher's own copy, read from the binary rather than its own fleet file
-ssh_cmd = ""                                        # the command an ssh_hosts machine runs to print this package's version (the first version-shaped token counts);
-                                                    # default: the `cmd:` command of `installed`, else `self_cmd` (here: ~/.local/bin/claude --version). `~` is the host's own home
 latest = "npm:@anthropic-ai/claude-code"
 
 [runners]                                           # the CI runners page, /runners (stackshot/web/runners.py): count cards, then every CI runner GitHub lists by machine: idle, running, disabled or offline,
