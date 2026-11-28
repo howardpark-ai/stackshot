@@ -102,6 +102,16 @@ def _ui_session(request: Request) -> dict[str, Any]:
     return d if good else {}
 
 
+def _ui_signed_in(request: Request) -> bool:
+    """True when the request carries a sign-in this server signed that has not run out, whoever the address is: a person signed in to the host, member of this board or not. The board
+    check of an address with a board's name in it (web/app.py BoardAddress) tells a caller who is not signed in at all from one who is signed in and not on the board."""
+    try:
+        d = json.loads(_ui_unsign(request.cookies.get(_UI_COOKIE, "")) or "{}")
+        return isinstance(d, dict) and bool(d.get("email")) and float(d.get("exp") or 0) > _ui_now()
+    except Exception:
+        return False
+
+
 def _ui_email(request: Request) -> str:
     """Who is signed in to the board, '' when nobody (no cookie, a forged or expired one, an address no longer allowed)."""
     return str(_ui_session(request).get("email") or "")

@@ -27,6 +27,7 @@ from stackshot.web import i18n as _i18n, render as _rmod
 from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
+from stackshot.web.ui import under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_slot, use_viewer as _use_viewer, viewer as _viewer
 from stackshot.web.routes.answers import _watch_box
 
@@ -116,7 +117,7 @@ def _item_page(request: Request, gid: str):
         return g
     email = _signin._ui_email(request)
     rmod = _ui_mods()[0]
-    box = {"action": f"/items/{_gh.href_id(gid)}/answer", "token": _answer_token(email, gid),
+    box = {"action": under(f"/items/{_gh.href_id(gid)}/answer"), "token": _answer_token(email, gid),
            "sent": str(request.query_params.get("sent") or ""), "member": _viewer()} if email else None
     try:
         try:
@@ -182,12 +183,12 @@ def _page_at(request: Request, name: str):
         at = _gh.href_id(gid)             # where the page lives: the id, an issue-numbered one at its number (/items/g<n> redirects to /items/<n>),
                                           # a temporary one at board-tmp-<machine>-<n> (/items/l<n> redirects there)
         if m.group(2) or at != raw:
-            return RedirectResponse("/items/" + at, status_code=301)
+            return RedirectResponse(under("/items/" + at), status_code=301)
         return _item_page(request, gid)
     key = _details_key(name)
     if key:                               # /<page key>: the project's details page; /<key>.html and /<key>/ → 301 to /<key>
         if name != key:
-            return RedirectResponse("/" + key, status_code=301)
+            return RedirectResponse(under("/" + key), status_code=301)
         return _details_page(request, key)
     return None
 
