@@ -127,6 +127,23 @@ mcp.example.com {
 - On the board the service asks, `[auth] base_url` is the public address (`https://mcp.example.com` here), so that the metadata's `resource` and the `resource_metadata` of a 401 name the URL a connector uses. The board's Google OAuth client lists `https://mcp.example.com/auth/callback` as a redirect URI.
 - The board's own browser sign-in (`[auth] ui_open = false`) is built on `base_url` too and ends at `/ui/callback`, which this block does not send to the board, so with `base_url` at the front door's address that sign-in does not work.
 
+### A board at an address of its own
+
+`[web] path_prefix = "<name>"` serves a board at `/<name>/...` (its pages, forms, redirects and links all carry the prefix; the old root addresses of the same board keep answering). With the key empty nothing changes. The board strips the prefix itself, so the proxy passes the path on as it arrived: use `handle`, not `handle_path`, which would strip it first and make the board's check see a different path.
+
+A request at `/<name>/...` is answered only for a person signed in to the board and on its member list. Logged out, any first segment that is no route of the server gets the sign-in redirect, whether or not a board of that name exists. Signed in, a name no board has, a board the person is not on and a path the board lacks all get one 404, byte for byte. The machines' routes (`/mcp`, `/client/*`, the sign-in, the OAuth routes) are not served under a name. The sign-in stays at the root: `/ui/login` and `/ui/callback` are the root addresses of `[auth] base_url`, the cookie is `Path=/`, and the way back is the prefixed address that was asked.
+
+Set `[instance] board_url` to the address with the prefix. Add the block inside the `route` of the site block that fronts the board, after the check for `/mcp`, with the port of the board that has this name:
+
+```
+	# One block per board served under a name (documentation: it is applied by a person, never by the board).
+	handle /<name>/* {
+		reverse_proxy 127.0.0.1:<that board's port>
+	}
+```
+
+A board on another port signs people in with its own cookie key, so a person signed in at the main board is signed out there until the boards share the one `ui-session.key`.
+
 ### What it answers
 
 `GET /verify` reads one thing of the request, the caller's `Authorization: Bearer <token>`. It sends that token to the board's [token check](#the-token-check-for-the-sign-in-service) with the signed header `x-stackshot-verify`, and answers by what the board says:

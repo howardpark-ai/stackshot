@@ -22,6 +22,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_guard, _ui_key, _ui_open
 from stackshot.service.projects import _FORM_MACHINES, _cfg_names, _form_call
 from stackshot.web.publish import _publish
+from stackshot.web.ui import under
 from stackshot.web.routes.board_pages import _details_key, _ui_mods
 from stackshot.web.routes.client_api import _client_machine
 
@@ -296,7 +297,7 @@ async def landed_moved(request: Request):
     """The Landed page is now the Closed page, at /closed: an old address (a bookmark, a link from a message) goes there with its query (?page=N) kept. A permanent redirect, never cached ("no-store"), so a later move needs no
     cache purge. Not behind the sign-in: it says nothing but where the page is, and the page itself asks."""
     q = request.url.query
-    return RedirectResponse("/closed" + (f"?{q}" if q else ""), status_code=301, headers={"Cache-Control": "no-store"})
+    return RedirectResponse(under("/closed") + (f"?{q}" if q else ""), status_code=301, headers={"Cache-Control": "no-store"})
 
 
 async def landed_page(request: Request):
@@ -348,7 +349,7 @@ async def _landed_change(request: Request, change):
         _publish()
     if "application/json" in str(request.headers.get("accept") or "").lower():
         return JSONResponse({"ok": True, "changed": n}, headers={"Cache-Control": "no-store"})
-    return RedirectResponse("/closed", status_code=303, headers={"Cache-Control": "no-store"})
+    return RedirectResponse(under("/closed"), status_code=303, headers={"Cache-Control": "no-store"})
 
 
 async def _landed_clear(request: Request):
@@ -452,7 +453,7 @@ async def site_routing(request: Request):
     key = _details_key(str(request.path_params.get("key", "")))
     if not key:
         return PlainTextResponse("not found", status_code=404)
-    return RedirectResponse("/" + key, status_code=301)
+    return RedirectResponse(under("/" + key), status_code=301)
 
 
 # The daily board audit: the board's "Audit now" button and its "last audit ran" line. Both sit

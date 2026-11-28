@@ -7,10 +7,12 @@ What the pages share with the rest of the server: the data and logic modules (ho
 and switch, render.py's markdown, brief and address helpers, the icons, the font and the manifest (static files at their root addresses), and the server's write routes: a form or
 fetch on a page posts to the handler, which redirects back to the page.
 
-PREFIX is the one place the path is named, and it is empty: every link, form action, redirect target and fetch address a page carries goes through under(), so an address of a page
-is the bare root address. Shared static files keep their root addresses (/favicon.svg, /fonts/..., /manifest.webmanifest, /apple-touch-icon.png).
+PREFIX is the one place the path is named. It is empty unless [web] path_prefix names the board ("/<name>"): every link, form action, redirect target and fetch address a page carries goes
+through under(), so with it empty an address of a page is the bare root address, and with it set the same address starts with the board's name. Shared static files keep their root addresses (/favicon.svg, /fonts/..., /manifest.webmanifest, /apple-touch-icon.png).
 """
-PREFIX = ""
+from stackshot.core import config as _cfg
+
+PREFIX = _cfg.path_prefix()      # "" (the root address, as ever) or "/<name>"; read once, at import (RESTART_ONLY: web.path_prefix)
 
 
 def under(path: str) -> str:
