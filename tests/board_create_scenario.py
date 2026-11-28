@@ -39,7 +39,7 @@ MEMBERS = T / "members.json"
 BOARDS = T / "boards"
 OWNER_CFG = T / "owner.toml"
 OWNER_CFG.write_text(owner_toml(f'\n[frontdoor]\nidentity_secret_file = "{T}/identity.key"\nmembers_file = "{MEMBERS}"\n'
-                                f'[board_create]\nboards_dir = "{BOARDS}"\n'), encoding="utf-8")
+                                f'[board_create]\nboards_dir = "{BOARDS}"\ngbrain_program = "{sys.executable}"\n'), encoding="utf-8")
 os.environ["STACKSHOT_CONFIG"] = str(OWNER_CFG)
 
 
@@ -97,11 +97,25 @@ class Fake:
         return f"postgresql://{login}@127.0.0.1:5999/{database}"
 
 
+class FakeMinter:
+    """A stand-in TokenMinter: a different token per call, every call kept (the database address it was given too), one failure on request."""
+
+    def __init__(self):
+        self.calls, self.fail = [], None
+
+    def mint(self, name, url, gbrain_home):
+        self.calls.append((name, url, gbrain_home))
+        if self.fail:
+            raise bc.CreateError(self.fail)
+        return "gbrain_" + f"{len(self.calls):02d}" + "t" * 30
+
+
+MINT = FakeMinter()
 SERVER = bc.ServerSettings(host="127.0.0.1", port=5999, admin_user="admin")
 
 
 def settings(server=SERVER):
-    return bc.Settings(boards_dir=str(BOARDS), members_file=str(MEMBERS), server=server)
+    return bc.Settings(boards_dir=str(BOARDS), members_file=str(MEMBERS), server=server, gbrain_program="/opt/fake/gbrain")
 
 
 def render(plan, req):
@@ -118,12 +132,13 @@ def tree(root):
     return out
 
 
-def make(name="lab", members=("alice@example.com", "bob@example.com"), port=8051, fake=None, st=None, ident=lambda: "a" * 32, sink=None):
+def make(name="lab", members=("alice@example.com", "bob@example.com"), port=8051, fake=None, st=None, ident=lambda: "a" * 32, sink=None, minter=None, brain_port=0):
     st = st or settings()
-    req = bc.Request(name, tuple(members), port)
-    plan = bc.make_plan(st, req, fake, ident)
+    minter = minter or MINT
+    req = bc.Request(name, tuple(members), port, "", brain_port)
+    plan = bc.make_plan(st, req, fake, ident, minter)
     lines = []
-    bc.apply(plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), sink if sink is not None else lines.append)
+    bc.apply(plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), sink if sink is not None else lines.append, minter)
     return plan
 
 
@@ -149,11 +164,11 @@ def part_plan():
     st = settings()
     req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
     before = sorted(str(p) for p in T.rglob("*"))
-    plan = bc.make_plan(st, req, fake, lambda: "b" * 32)
+    plan = bc.make_plan(st, req, fake, lambda: "b" * 32, MINT)
     check("plan: planning writes nothing", before == sorted(str(p) for p in T.rglob("*")) and not BOARDS.exists())
     check("plan: the login and database are brain_ plus the id", plan.login == "brain_" + "b" * 32 and plan.board_id == "b" * 32, plan.login)
     s = states(plan)
-    check("plan: everything is new on an empty tree", all(s[k] == "new" for k in ("board id", "config", "data repository", "process", "secret", "brain database", "members")), s)
+    check("plan: everything is new on an empty tree", all(s[k] == "new" for k in ("board id", "config", "data repository", "process", "secret", "brain process", "brain secret", "brain token", "brain database", "members")), s)
     check("plan: the later stages are stubs", s["front door entry"] == s["front door brain entry"] == s["spend cap"] == "stub", s)
     text = bc.render_plan(plan)
     check("plan: the text names the login, the unit and the entry", plan.login in text and "stackshot-board-lab.service" in text and "[[frontdoor.backends]]" in text, text)
@@ -162,6 +177,19 @@ def part_plan():
     check("plan: the front door entry parses", entry["name"] == "lab" and entry["kind"] == "board" and entry["url"] == "http://127.0.0.1:8051/mcp"
           and entry["health_url"] == "http://127.0.0.1:8051/healthz" and entry["token_file"].endswith("/secrets/frontdoor.token"), entry)
     check("plan: no server is asked to make anything", fake.calls and set(fake.calls) == {"state"}, fake.calls)
+    check("plan: planning mints no token", not MINT.calls, MINT.calls)
+    backends = tomllib.loads(plan.edge)["frontdoor"]["backends"]
+    brain = backends[1]
+    check("plan: the front door text has the brain backend, named for the board, on the brain's port, with the token file",
+          len(backends) == 2 and brain["name"] == "lab-brain" and brain["kind"] == "brain" and brain["url"] == "http://127.0.0.1:8052/mcp"
+          and brain["health_url"] == "http://127.0.0.1:8052/health" and brain["token_file"].endswith("/lab/secrets/brain.token"), backends)
+    check("plan: the brain unit line names the loopback port and says it is not started", "127.0.0.1:8052" in text and "stackshot-brain-lab.service" in text and "never printed" in text, text)
+    check("plan: --brain-port is taken", "http://127.0.0.1:8099/mcp" in bc.make_plan(st, bc.Request("lab", ("a@example.com",), 8051, "", 8099), fake, lambda: "b" * 32, MINT).edge)
+    nogb = bc.make_plan(st, req, fake, lambda: "b" * 32, None)
+    check("plan: no gbrain program makes the token unknown, and the plan is not done", states(nogb)["brain token"] == "unknown" and "gbrain_program" in bc.render_plan(nogb) and not nogb.done)
+    for bad, word in ((8051, "own port"), (70000, "not a TCP port")):
+        e = raised(bc.make_plan, st, bc.Request("lab", ("a@example.com",), 8051, "", bad), fake)
+        check(f"plan: brain port {bad} is refused", isinstance(e, bc.CreateError) and word in str(e), e)
     none = bc.make_plan(settings(bc.ServerSettings()), req, None, lambda: "b" * 32)
     check("plan: a server that is not set is unknown, not done", states(none)["brain database"] == "unknown" and not none.server_reached and not none.done)
     down = Fake(); down.fail_on = "state"
@@ -197,6 +225,36 @@ def part_run():
     git = subprocess.run(["git", "-C", str(home / "data"), "log", "--format=%s"], capture_output=True, text=True)
     check("run: the data repository has its first commit", git.stdout.strip() == "stackshot board-create", git)
     unit = (home / "stackshot-board-lab.service").read_text()
+    sec = home / "secrets"
+    tok = (sec / "brain.token").read_text().strip()
+    check("run: the token is in a 0600 file, minted once with the board's name and the database address with the login's password",
+          tok == "gbrain_01" + "t" * 30 and stat.S_IMODE((sec / "brain.token").stat().st_mode) == 0o600 and len(MINT.calls) == 1
+          and MINT.calls[0][0] == "lab" and MINT.calls[0][1] == f"postgresql://{login}:{pw}@127.0.0.1:5999/{login}" and MINT.calls[0][2] == home / "gbrain", MINT.calls[0][0:1])
+    check("run: the database address with the password is in a 0600 env file only", (sec / "brain.env").read_text() == f"GBRAIN_DATABASE_URL=postgresql://{login}:{pw}@127.0.0.1:5999/{login}\n"
+          and stat.S_IMODE((sec / "brain.env").stat().st_mode) == 0o600 and pw not in (home / "stackshot.toml").read_text())
+    check("run: no output holds the token or the password", tok not in "\n".join(out) and pw not in "\n".join(out) and "  brain token (read and write): made" in out, out)
+    bu = (home / "stackshot-brain-lab.service").read_text()
+    check("run: the brain unit serves http on loopback, hides the bootstrap token, reads the env file and holds no secret",
+          "gbrain serve --http --bind 127.0.0.1 --port 8052 --suppress-bootstrap-token" in bu and f"EnvironmentFile={sec / 'brain.env'}" in bu and f"GBRAIN_HOME={home / 'gbrain'}" in bu
+          and "ExecStart=/opt/fake/gbrain " in bu and pw not in bu and tok not in bu and "[Install]" in bu, bu)
+    check("run: the brain unit has a PATH with the program's folder first", "Environment=PATH=/opt/fake:/usr/local/bin:/usr/bin:/bin\n" in bu, bu)
+    check("run: the config records the brain's port", cfg["brain_db"]["serve_port"] == 8052, cfg["brain_db"])
+    if True:
+        t = _scratch.mkdtemp("brain-unit-")
+        real = pathlib.Path(t) / "real dir"; real.mkdir(); link = pathlib.Path(t) / "links"; link.mkdir()
+        prog = real / "gbrain"; prog.write_text("#!/usr/bin/env bun\n"); prog.chmod(0o755)
+        (link / "gbrain").symlink_to(prog)
+        std = ":/usr/local/bin:/usr/bin:/bin"
+        text = bc.brain_unit_text("lab", str(prog), pathlib.Path("/e/brain.env"), pathlib.Path("/h/gbrain"), 8052)
+        check("unit: a program given as a path puts its folder first in PATH", f'Environment="PATH={real}{std}"\n' in text, text)
+        text = bc.brain_unit_text("lab", str(link / "gbrain"), pathlib.Path("/e/brain.env"), pathlib.Path("/h/gbrain"), 8052)
+        check("unit: a symlinked program puts the link's folder, then the real file's, first", f'Environment="PATH={link}:{real}{std}"\n' in text, text)
+        text = bc.brain_unit_text("lab", "/opt/a b/gbrain", pathlib.Path("/e/100%/brain.env"), pathlib.Path("/h/my home/gbrain"), 8052)
+        check("unit: a space is quoted and a percent sign doubled in ExecStart, GBRAIN_HOME and EnvironmentFile",
+              'ExecStart="/opt/a b/gbrain" serve --http --bind 127.0.0.1 --port 8052 --suppress-bootstrap-token\n' in text and 'Environment="GBRAIN_HOME=/h/my home/gbrain"\n' in text
+              and "EnvironmentFile=/e/100%%/brain.env\n" in text, text)
+        text = bc.brain_unit_text("lab", "/opt/50%/gbrain", pathlib.Path("/e/brain.env"), pathlib.Path("/h/gbrain"), 8052)
+        check("unit: a percent sign in the program path is doubled and quoted", 'ExecStart="/opt/50%%/gbrain" serve' in text and 'Environment="PATH=/opt/50%%:' in text, text)
     check("run: the unit text points at the board's config", f"STACKSHOT_CONFIG={home / 'stackshot.toml'}" in unit and "ExecStart=" in unit and "[Install]" in unit)
     m = json.loads(MEMBERS.read_text())
     check("run: both members are on the board as invite entries, the first by the command", m["alice@example.com"]["boards"] == ["lab"] and m["bob@example.com"]["boards"] == ["lab"]
@@ -209,26 +267,29 @@ def part_repeat():
     shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
     fake = Fake()
     make(fake=fake)
-    snap, mem, calls = tree(BOARDS), MEMBERS.read_bytes(), list(fake.calls)
+    snap, mem, calls, minted = tree(BOARDS), MEMBERS.read_bytes(), list(fake.calls), len(MINT.calls)
     st = settings()
     req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
-    plan = bc.make_plan(st, req, fake)
+    plan = bc.make_plan(st, req, fake, minter=MINT)
     check("repeat: the plan says there is nothing to do", plan.done and "nothing to do" in bc.render_plan(plan) and plan.board_id == "a" * 32, states(plan))
     check("repeat: it reads the id it made, not a new one", plan.login == "brain_" + "a" * 32)
     for _ in range(2):
-        bc.apply(plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), lambda m: None)
+        bc.apply(plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), lambda m: None, MINT)
     check("repeat: no file changed, none was added", tree(BOARDS) == snap)
+    check("repeat: the token was not minted twice", len(MINT.calls) == minted and states(plan)["brain token"] == "present", (len(MINT.calls), minted))
+    nomint = bc.make_plan(st, req, fake)
+    check("repeat: with the gbrain program gone a board that has its token is still done", nomint.done)
     check("repeat: the members file is the same bytes", MEMBERS.read_bytes() == mem)
     check("repeat: the server was only asked, never told", all(c == "state" for c in fake.calls[len(calls):]), fake.calls[len(calls):])
-    plan2 = bc.make_plan(st, bc.Request("lab", ("alice@example.com", "bob@example.com", "carol@example.com"), 8051), fake)
+    plan2 = bc.make_plan(st, bc.Request("lab", ("alice@example.com", "bob@example.com", "carol@example.com"), 8051), fake, minter=MINT)
     check("repeat: a member added later is the only thing new", states(plan2)["members"] == "new" and plan2.new_members == ("carol@example.com",) and
           all(v in ("present", "stub") for k, v in states(plan2).items() if k != "members"), (states(plan2), plan2.new_members))
     out = []
-    bc.apply(plan2, st, bc.Request("lab", ("alice@example.com", "bob@example.com", "carol@example.com"), 8051), fake, lambda p: ("", ""), pathlib.Path(STACK), out.append)
+    bc.apply(plan2, st, bc.Request("lab", ("alice@example.com", "bob@example.com", "carol@example.com"), 8051), fake, lambda p: ("", ""), pathlib.Path(STACK), out.append, MINT)
     check("repeat: the new member is written and the others are left", json.loads(MEMBERS.read_text())["carol@example.com"]["boards"] == ["lab"] and [m for m in out if "member" in m] == ["  member carol@example.com: written"], out)
     check("repeat: the board's own files stayed as they were", tree(BOARDS) == snap)
     # a second board beside the first
-    make(name="lab-two", members=("alice@example.com",), port=8052, fake=fake, ident=lambda: "c" * 32)
+    make(name="lab-two", members=("alice@example.com",), port=8061, fake=fake, ident=lambda: "c" * 32)
     check("repeat: a second board has a login and a database of its own", sorted(fake.roles) == ["brain_" + "a" * 32, "brain_" + "c" * 32], sorted(fake.roles))
     check("repeat: and a person on both boards has one entry on both", json.loads(MEMBERS.read_text())["alice@example.com"]["boards"] == ["lab", "lab-two"])
 
@@ -244,11 +305,11 @@ def part_refusals():
     e = raised(bc.make_plan, st, bc.Request("held", ("a@example.com",), 8060), held, lambda: "d" * 32)
     check("refuse: a held login with no password file", isinstance(e, bc.CreateError) and "password" in str(e) and not (BOARDS / "held").exists(), e)
     plan = bc.make_plan(settings(bc.ServerSettings()), bc.Request("other", ("a@example.com",), 8070), None)
-    e = raised(bc.apply, plan, settings(bc.ServerSettings()), bc.Request("other", ("a@example.com",), 8070), None, lambda p: ("", ""), pathlib.Path(STACK), lambda m: None)
+    e = raised(bc.apply, plan, settings(bc.ServerSettings()), bc.Request("other", ("a@example.com",), 8070), None, lambda p: ("", ""), pathlib.Path(STACK), lambda m: None, MINT)
     check("refuse: no server set, nothing is made", isinstance(e, bc.CreateError) and not (BOARDS / "other").exists(), e)
     down = Fake(); down.fail_on = "state"
     plan = bc.make_plan(st, bc.Request("other", ("a@example.com",), 8070), down)
-    e = raised(bc.apply, plan, st, bc.Request("other", ("a@example.com",), 8070), down, lambda p: ("", ""), pathlib.Path(STACK), lambda m: None)
+    e = raised(bc.apply, plan, st, bc.Request("other", ("a@example.com",), 8070), down, lambda p: ("", ""), pathlib.Path(STACK), lambda m: None, MINT)
     check("refuse: a server not reached, nothing is made", isinstance(e, bc.CreateError) and not (BOARDS / "other").exists(), e)
     # a port another board holds is refused, in the plan, before anything is written
     snap = tree(BOARDS)
@@ -256,20 +317,38 @@ def part_refusals():
     check("refuse: a port another board holds, naming that board", isinstance(e, bc.CreateError) and "'lab'" in str(e) and "8051" in str(e) and not (BOARDS / "lab-two").exists(), e)
     e = raised(make, name="lab-two", port=8051, fake=fake, ident=lambda: "c" * 32)
     check("refuse: that port with a run writes nothing and makes no login", isinstance(e, bc.CreateError) and tree(BOARDS) == snap and sorted(fake.roles) == ["brain_" + "a" * 32], e)
-    check("refuse: a port no board holds is taken", raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8052), fake) is None)
+    e = raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8070, "", 8052), fake)
+    check("refuse: a brain port another board's brain holds, naming that board", isinstance(e, bc.CreateError) and "'lab'" in str(e) and "8052" in str(e), e)
+    e = raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8052), fake)
+    check("refuse: a board port another board's brain holds", isinstance(e, bc.CreateError) and "'lab'" in str(e), e)
+    e = raised(bc.make_plan, st, bc.Request("lab", ("alice@example.com",), 8051, "", 8098), fake)
+    check("refuse: another brain port for an existing board", isinstance(e, bc.CreateError) and "another brain port" in str(e), e)
+    (BOARDS / "stray").mkdir()
+    (BOARDS / "stray" / "stackshot-brain-stray.service").write_text("[Service]\nExecStart=/x/gbrain serve --http --bind 127.0.0.1 --port 8077 --suppress-bootstrap-token\n")
+    e = raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8070, "", 8077), fake)
+    check("refuse: a brain port a brain unit file of another board names, even with no config", isinstance(e, bc.CreateError) and "'stray'" in str(e) and "8077" in str(e), e)
+    check("refuse: a port that only starts like that unit's port is taken", raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8070, "", 807), fake) is None)
+    shutil.rmtree(BOARDS / "stray")
+    old = Fake(); old.roles["brain_" + "a" * 32] = "x"; old.dbs["brain_" + "a" * 32] = {}
+    (BOARDS / "lab" / "secrets" / "brain.token").rename(BOARDS / "lab" / "secrets" / "brain.token.bak")
+    nogb = bc.make_plan(st, bc.Request("lab", ("alice@example.com",), 8051), old)
+    e = raised(bc.apply, nogb, st, bc.Request("lab", ("alice@example.com",), 8051), old, lambda p: ("", ""), pathlib.Path(STACK), lambda m: None)
+    check("refuse: no gbrain program, a token still to make: nothing is made", isinstance(e, bc.CreateError) and "gbrain_program" in str(e) and not (BOARDS / "lab" / "secrets" / "brain.token").exists(), e)
+    (BOARDS / "lab" / "secrets" / "brain.token.bak").rename(BOARDS / "lab" / "secrets" / "brain.token")
+    check("refuse: a port no board holds is taken",raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8062), fake) is None)
     (BOARDS / "lab" / "board.id").write_text("not an id\n")
     e = raised(bc.make_plan, st, bc.Request("lab", ("alice@example.com",), 8051), fake)
     check("refuse: a board.id that is no id", isinstance(e, bc.CreateError) and "board id" in str(e), e)
 
 
 def part_failures():
-    for where in ("create", "render", "git", "unit"):
+    for where in ("create", "render", "git", "unit", "mint"):
         shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
         before = MEMBERS.read_bytes()
         fake = Fake()
         st = settings()
         req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
-        plan = bc.make_plan(st, req, fake, lambda: "e" * 32)
+        plan = bc.make_plan(st, req, fake, lambda: "e" * 32, MINT)
         if where == "create":
             fake.fail_on = "create"
             r = lambda p: render(p, req)
@@ -282,11 +361,16 @@ def part_failures():
             bc._git_init = lambda *a, **k: (_ for _ in ()).throw(subprocess.CalledProcessError(1, "git"))
         if where == "unit":
             bc.unit_text = lambda *a, **k: (_ for _ in ()).throw(OSError(13, "Permission denied"))
+        if where == "mint":
+            MINT.fail = "gbrain auth create failed: the stand-in refused"
         try:
-            e = raised(bc.apply, plan, st, req, fake, r, pathlib.Path(STACK), lambda m: None)
+            e = raised(bc.apply, plan, st, req, fake, r, pathlib.Path(STACK), lambda m: None, MINT)
         finally:
             bc._git_init, bc.unit_text = real_git, real_unit
+            MINT.fail = None
         fake.fail_on = None
+        if where == "mint":
+            check("fail mint: the database was made and dropped again, and the error says what the minter said", "the stand-in refused" in str(e) and "drop" in fake.calls, (fake.calls, e))
         check(f"fail {where}: the command says it failed and that it took its work away", isinstance(e, bc.CreateError) and "taken away" in str(e), e)
         check(f"fail {where}: no folder, no login, no database", not (BOARDS / "lab").exists() and not fake.roles and not fake.dbs, (fake.roles, fake.dbs))
         check(f"fail {where}: the members file is untouched", MEMBERS.read_bytes() == before)
@@ -295,10 +379,10 @@ def part_failures():
     # a drop that fails during the rollback: the rest is taken away, the error says what is left, the password file stays
     shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
     fake = Fake(); st = settings(); req = bc.Request("lab", ("alice@example.com",), 8051)
-    plan = bc.make_plan(st, req, fake, lambda: "e" * 32)
+    plan = bc.make_plan(st, req, fake, lambda: "e" * 32, MINT)
     fake.fail_on = "drop"
     def boom(p): raise OSError(28, "No space left on device")
-    e = raised(bc.apply, plan, st, req, fake, boom, pathlib.Path(STACK), lambda m: None)
+    e = raised(bc.apply, plan, st, req, fake, boom, pathlib.Path(STACK), lambda m: None, MINT)
     home = BOARDS / "lab"; pwf = home / "secrets/brain-db.password"
     check("fail drop: the error names the database and login left and says to remove them by hand",
           isinstance(e, bc.CreateError) and plan.login in str(e) and "by hand" in str(e) and "taken away again" not in str(e) and "could not be dropped" in str(e), e)
@@ -312,11 +396,11 @@ def part_failures():
     fake = Fake(); make(fake=fake)
     (BOARDS / "lab" / "stackshot-board-lab.service").unlink()
     st = settings(); req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
-    plan = bc.make_plan(st, req, fake)
+    plan = bc.make_plan(st, req, fake, minter=MINT)
     real = bc.unit_text
     bc.unit_text = lambda *a, **k: (_ for _ in ()).throw(OSError(13, "Permission denied"))
     try:
-        e = raised(bc.apply, plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), lambda m: None)
+        e = raised(bc.apply, plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), lambda m: None, MINT)
     finally:
         bc.unit_text = real
     check("fail rerun: an existing board is not taken apart", isinstance(e, bc.CreateError) and "run it again" in str(e) and (BOARDS / "lab" / "stackshot.toml").exists() and fake.dbs, e)
@@ -331,7 +415,8 @@ def part_failures():
 
 def run_cli(*argv, server=None):
     out, err = io.StringIO(), io.StringIO()
-    real = bc.PsqlServer
+    real, real_minter = bc.PsqlServer, bc.GbrainMinter
+    bc.GbrainMinter = lambda program: MINT
     if server is not None:
         bc.PsqlServer = lambda s: server
     try:
@@ -341,7 +426,7 @@ def run_cli(*argv, server=None):
             except SystemExit as e:
                 code = e.code
     finally:
-        bc.PsqlServer = real
+        bc.PsqlServer, bc.GbrainMinter = real, real_minter
     return code, out.getvalue() + err.getvalue()
 
 
@@ -354,6 +439,9 @@ def part_cli():
     check("cli: the dry run exits 0, prints the plan and writes nothing", code == 0 and "[new" in out and "dry run: nothing was written" in out and not BOARDS.exists() and not fake.roles, (code, out))
     code, out = run_cli("lab", "alice@example.com", "bob@example.com", "--port", "8051", "--yes", server=fake)
     check("cli: --yes makes the board and says what is left to the owner", code == 0 and "is made" in out and "Nothing is started and nothing was sent" in out and (BOARDS / "lab/stackshot.toml").exists(), (code, out))
+    tok = (BOARDS / "lab/secrets/brain.token").read_text().strip()
+    check("cli: --yes made the brain's token and unit, and the output holds the token nowhere", tok.startswith("gbrain_") and tok not in out and (BOARDS / "lab/stackshot-brain-lab.service").exists()
+          and "stackshot-brain-lab.service" in out and "[[frontdoor.backends]]" in out and 'kind = "brain"' in out, out)
     snap, mem = tree(BOARDS), MEMBERS.read_bytes()
     code, out = run_cli("lab", "alice@example.com", "bob@example.com", "--port", "8051", "--yes", server=fake)
     check("cli: a second run says there is nothing to do and changes nothing", code == 0 and "nothing to do" in out and tree(BOARDS) == snap and MEMBERS.read_bytes() == mem, (code, out))
@@ -374,10 +462,19 @@ def part_cli():
     check("cli: a port another board holds is refused in a dry run, exit 2", code == 2 and "'lab'" in out and not (BOARDS / "lab-two").exists(), (code, out))
     code, out = run_cli("lab", "alice@example.com", "--port", "9000", "--yes", server=fake)
     check("cli: another port for an existing board is a failure", code == 1 and "another port" in out, (code, out))
-    code, out = run_cli("other", "alice@example.com", "--port", "8052", "--yes", server=Fake())
+    code, out = run_cli("other", "alice@example.com", "--port", "8062", "--yes", server=Fake())
     check("cli: a second board is made beside it", code == 0 and (BOARDS / "other/stackshot.toml").exists(), (code, out))
     code, out = run_cli("third", "alice@example.com")
     check("cli: --port is required", code == 2, (code, out))
+    # no gbrain program
+    good = OWNER_CFG.read_text()
+    OWNER_CFG.write_text(good.replace(f'gbrain_program = "{sys.executable}"', 'gbrain_program = "/no/such/gbrain"'))
+    code, out = run_cli("fifth", "alice@example.com", "--port", "8070", server=Fake())
+    check("cli: with no gbrain program the dry run says the token is unknown and why", code == 0 and "brain token" in out and "[unknown" in out and "gbrain_program" in out, (code, out))
+    nfake = Fake()
+    code, out = run_cli("fifth", "alice@example.com", "--port", "8070", "--yes", server=nfake)
+    check("cli: with no gbrain program --yes makes nothing and exits 1", code == 1 and "gbrain_program" in out and not (BOARDS / "fifth").exists() and not nfake.roles, (code, out))
+    OWNER_CFG.write_text(good)
     # no server set
     OWNER_CFG.write_text(OWNER_CFG.read_text().replace(served, ""))
     code, out = run_cli("fourth", "alice@example.com", "--port", "8053")
