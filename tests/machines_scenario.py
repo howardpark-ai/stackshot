@@ -36,7 +36,6 @@ def part_machines():
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^latest_lookups = true', 'latest_lookups = false', toml); assert n == 1                  # never npm or GitHub
-    toml, n = re.subn(r'(?m)^ssh_hosts = \[\]', 'ssh_hosts = ["box-d", "box-g"]', toml); assert n == 1
     toml += '\n[[machines_panel.packages]]\nname = "gbrain"\nowner = ""\ninstalled = "cmd:~/.bun/bin/gbrain --version"\nmachines = ["a"]\nlatest = "github-release:x/y"\n'
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
@@ -126,7 +125,7 @@ def part_machines():
     check("own host: the OS hostname and the names table's hostname and fleet name are this box; another name is not",
           flt.is_own_host("box-z") and flt.is_own_host("HOST-Z") and flt.is_own_host("host-z.example.net") and not flt.is_own_host("box-d") and not flt.is_own_host(""), flt.own_names())
     check("panel order: the publisher's name first, then the fleet by letter",
-          flt.machines_order({"a": "box-a", "z": "box-z", "b": "box-c"}, []) == ["box-z", "box-a", "box-c"], flt.machines_order({"a": "box-a", "z": "box-z", "b": "box-c"}, []))
+          flt.machines_order({"a": "box-a", "z": "box-z", "b": "box-c"}) == ["box-z", "box-a", "box-c"], flt.machines_order({"a": "box-a", "z": "box-z", "b": "box-c"}))
     flt.own_hostname = own_was; NAMES.unlink(missing_ok=True)
     return ran, fails
 
@@ -143,7 +142,6 @@ def part_retired_box():
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^latest_lookups = true', 'latest_lookups = false', toml); assert n == 1                  # never npm or GitHub
-    toml, n = re.subn(r'(?m)^ssh_hosts = \[\]', 'ssh_hosts = []', toml); assert n == 1
     toml += '\n[[machines_panel.packages]]\nname = "claude code"\nowner = ""\ninstalled = "fleet"\nlatest = "github-release:x/y"\n'
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     FLEET = T / "state/clients/fleet"                                    # the one folder the server writes and the readers read
