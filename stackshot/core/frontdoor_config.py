@@ -30,6 +30,7 @@ DEFAULT_HEALTH_CACHE_SECONDS = 5.0
 DEFAULT_BACKEND_TIMEOUT_SECONDS = 10.0
 DEFAULT_PREFACE = ("FRONT DOOR: one connection to the boards and the brain you are a member of, with this connector's own credential. "
                    "Tools that are not in your tool list are not available to this connection.")
+TITLE_MAX = 80                    # the longest title of a backend ([[frontdoor.backends]] title)
 KINDS = ("board", "brain")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")        # a backend's name: it is also the value of a call's `board` argument
 HEADER = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")        # an HTTP header name, as the proxy writes it
@@ -49,6 +50,7 @@ class Backend:
     client_id_file: str = ""      # ... OAuth client credentials (the three below), never both
     client_secret_file: str = ""
     scopes: str = ""              # the OAuth scopes, space separated ("" asks for none)
+    title: str = ""               # what the my-boards page calls a board ("" = its name); words for a person, shown only there
 
     @property
     def oauth(self) -> bool:
@@ -157,7 +159,11 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
         token = ""
     else:
         return None, out + [f"{label} has no token_file and no oauth, so it is left out: the front door calls a backend with its own credential"]
-    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes), out
+    title = raw.get("title")
+    if title is not None and not (isinstance(title, str) and _text(title) and len(_text(title)) <= TITLE_MAX and not any(ord(c) < 32 or ord(c) == 127 for c in title)):
+        out.append(f"{label} title is not one line of text of at most {TITLE_MAX} characters, so the name is shown instead")
+        title = None
+    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, " ".join(_text(title).split())), out
 
 
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:

@@ -144,6 +144,14 @@ Set `[instance] board_url` to the address with the prefix. Add the block inside 
 
 A board on another port signs people in with its own cookie key, so a person signed in at the main board is signed out there until the boards share the one `ui-session.key`.
 
+### My boards
+
+`GET /boards` is one screen: the boards the signed-in person is on, each a link to `/<name>/` showing the board's `title` (the name when it has none; `[[frontdoor.backends]] title`, one line of at most 80 characters). A person on exactly one board sees the list too. A person the file lists on no board gets one sentence and no board name. The page is read only and holds no script.
+
+The board server at the root address answers it, not the front door: a browser never reaches the front door (the proxy sends it `/mcp` only, and the identity header it sets comes from a bearer token), so the caller is known from the board's own sign-in cookie, and the boards are the ones the members file lists for that sign-in address. The file is read at each request (by stamp), so a person taken off a board, or struck from the file, sees it at the next request in a session that is still open, with no restart. Titles are read from the `[[frontdoor.backends]]` of the config of the board server that answers (on the live host that is the front door's own config); a board that table does not name shows its name. A brain is no board of the list.
+
+The page and the link exist only on a board that reads its members from the front door's file (`[behind_frontdoor] members_file`) and asks for its own browser sign-in (`[auth] ui_open = false`): with `ui_open = true` the edge decides who comes in and the server does not know the caller, so `/boards` answers 404 and no page carries the link. After sign-in with no page asked for, the person lands on `/boards` (on the home page where there is no such page). The all-boards view of what waits on a person is not built. The path is the root address: the edge sends `/boards` to the board that answers it, as it does `/mcp`, and no board's prefix is put in front of it.
+
 ### What it answers
 
 `GET /verify` reads one thing of the request, the caller's `Authorization: Bearer <token>`. It sends that token to the board's [token check](#the-token-check-for-the-sign-in-service) with the signed header `x-stackshot-verify`, and answers by what the board says:

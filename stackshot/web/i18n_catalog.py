@@ -60,6 +60,9 @@ CATALOG: dict[str, str] = {
     "join.refused.title": "If the sign-in is refused",
     "join.refused": "The refusal names the address that signed in. Sign in with the invited address, or ask the person who invited you.",
     "join.busy": "Too many requests: try again in a minute.",
+    # ------------------------------------------------------------------ the my-boards page (/boards) and the link to it at the top of every board page
+    "boards.title": "My boards",
+    "boards.none": "You are not on any board yet.",
     "invite.mail.subject": "You are invited to a shared board",
     "invite.mail.body": "You are invited to a shared board. Paste the next two lines to your own AI agent (claude.ai, Claude Code, ChatGPT or Cursor):\n\n"
                         "Open {link} and add that board's MCP connection to the app you run in, or tell me how.\n"
