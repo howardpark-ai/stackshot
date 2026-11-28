@@ -148,7 +148,7 @@ def part_list():
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
     BACK, OTHER, FRONT = "team-back", "home-other", "home-front"
     UB, UO, UF = U["team-back"], U["home-other"], U["home-front"]
-    OWN = model.owner_display()
+    OWN = model.item_person().name
     CFG = _cfg.CFG.setdefault("model", {})
     def sent(tag=None): return [x for x in SENT if tag is None or x[3] == tag]
     def reset(): SENT.clear(); NOTES.clear()

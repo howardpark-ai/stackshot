@@ -31,6 +31,7 @@ import re
 import time
 from typing import Any, Callable
 
+from stackshot.core import members as _members
 from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
 from stackshot.core import runner_files as _files
@@ -578,7 +579,7 @@ def turn_to_owner(meta: dict[str, Any], then: str, ask: str, options: list[dict[
     meta["ask"], meta["options"] = ask, options
     if who:
         meta["mover"] = who
-    meta["woke"] = {"what": what, "to": who or _model.owner_display(), "at": now}
+    meta["woke"] = {"what": what, "to": who or _members.first().name, "at": now}
 
 
 def woke_line(meta: dict[str, Any], label=str) -> str:

@@ -788,7 +788,7 @@ def part_own_steps():
     complete(36)
     check("a step the closer wrote for another session is the closer's own (writer stored as a pane name)", rd(36)["status"] == "completed" and kinds(36) == ["done"], sts(36))
 
-    # the owner's step in any form the model reads as his (config.owner_opener_rx: his name, an alias, a non-Latin alias, `you:`, `<owner> to …`) never holds a close up; a step of another session still does
+    # the owner's step in any form the model reads as his (members.opener_rx: his name, an alias, a non-Latin alias, `you:`, `<owner> to …`) never holds a close up; a step of another session still does
     from stackshot.core import config as _cfg
     ALIASES = _cfg.owner_aliases()
     check("the instance has a Latin and a non-Latin alias for the owner (the forms below are read from it, never typed here)", len(ALIASES) >= 2 and ALIASES[0].isascii() and not ALIASES[1].isascii(), ALIASES)

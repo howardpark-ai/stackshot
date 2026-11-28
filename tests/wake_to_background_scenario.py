@@ -194,7 +194,7 @@ check("6 a session no page lists is not a front agent: it keeps the item", mt(11
 check("6 …so the background agent was told of its own item only", not to(U[F_A]), SENT)
 
 # ================================================================ 7. unchanged: the person himself as the post-wake mover (a ready question, nobody told)
-item(12, wait_kind="time", hold=True, wake=day(-1), mover=model.owner_display(), needs=[], subject="[home] his item")
+item(12, wait_kind="time", hold=True, wake=day(-1), mover=model.item_person().name, needs=[], subject="[home] his item")
 reset(); wakes_svc.wake_pass()
 m = mt(12)
 check("7 the person as the post-wake mover: the item asks him, no session is told", m.get("needs") == ["decision"] and not m.get("mover") and not SENT, (m, SENT))

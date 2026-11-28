@@ -97,7 +97,7 @@ BACK, OTHER, GONE = "team-back", "home-other", "home-gone"      # as the update 
 UB, UO = U["team-back"], U["home-other"]
 
 from stackshot.model.model import Model, Wait   # noqa: E402
-OWN = model.owner_display()            # the owner as the instance names him ("the owner" in the example config)
+OWN = model.item_person().name            # the owner as the instance names him ("the owner" in the example config)
 NOW = now0
 FUT, PAST = day(5), day(-3)
 ASK = "Decide: ship the thing now · Recommend: yes · Stakes: a week of delay · By: no date"
@@ -446,12 +446,12 @@ from stackshot.core import members as _mem5
 _mem5._seen = (_mem5._inputs(None), [_mem5.Person("Oliver"), _mem5.Person("Sam", ("SM",))])
 try:
     check("stage 5: with two members an item's member is the one its stored mover names (an alias too), else the first",
-          model.owner_display({"mover": "SM"}) == "Sam" and model.owner_display({"mover": "Sam"}) == "Sam" and model.owner_display({}) == "Oliver", None)
+          model.item_person({"mover": "SM"}).name == "Sam" and model.item_person({"mover": "Sam"}).name == "Sam" and model.item_person({}).name == "Oliver", None)
     check("stage 5: the default mover of a decision is the item's member, and its kind stays the generic word",
           W.mover_of({"needs": ["decision"], "mover": "SM", "project": "projects/alpha"}) == {"kind": "owner", "who": "Sam"}, W.mover_of({"needs": ["decision"], "mover": "SM", "project": "projects/alpha"}))
 finally:
     _mem5._seen = None
-check("stage 5: with one member again every item's member is that one", model.owner_display({"mover": "SM"}) == "Oliver" and model.owner_display({}) == "Oliver", None)
+check("stage 5: with one member again every item's member is that one", model.item_person({"mover": "SM"}).name == "Oliver" and model.item_person({}).name == "Oliver", None)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model scenario,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

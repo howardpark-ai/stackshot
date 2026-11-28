@@ -197,7 +197,7 @@ upd(13, NOBODY, wake=FUT)
 check("9 unknown: a sender no page lists is allowed (the rule fails open)", wk_(mt(13)) == FUT, mt(13))
 item(14, needs=[BACK])
 check("9 front test: home-front is front, team-back and home-nobody and the owner are not", telling.front_sender(FRONT) and not telling.front_sender(BACK) and not telling.front_sender(NOBODY)
-      and not telling.front_sender(model.owner_display()) and not telling.front_sender(""), None)
+      and not telling.front_sender(model.item_person().name) and not telling.front_sender(""), None)
 
 def _boom(*a, **k): raise RuntimeError("boom")
 _real_others = gates._watch_others

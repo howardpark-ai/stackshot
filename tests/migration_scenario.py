@@ -153,7 +153,7 @@ from stackshot.service import wakes as wakes_svc, watching as watching_svc
 from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
 from stackshot.tools import migrate_model as MM
-OLIVER = model.owner_display()
+OLIVER = model.item_person().name
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
 SENT: list[tuple[str, str, str, str]] = []

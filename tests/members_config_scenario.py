@@ -5,7 +5,7 @@ Covers, for each way a config can name its members:
   * only the old keys (`[instance] owner`, `owner_aliases`, `[auth] allowed_emails`): one person, the aliases cleaned (no empty one, no repeat, never the name or `you`), every address that person's;
   * neither: one person called "the owner" with no alias and no address, a line of next opened by the word `the owner:` is no opener, `you:` is, and the start warns;
   * the answers: `person_of` (a name or an alias, any case, white space collapsed), `person_of_email` (the address as written: a different case is another address), `opener_person`,
-    `names`, `names_cf`, `emails`, and the thin wrappers config.owner(), owner_aliases(), owner_names(), owner_opener_rx() and model.is_owner() / model_guards.owner_names_cf() that answer through it;
+    `names`, `names_cf`, `emails`, and the thin wrappers config.owner(), owner_aliases(), owner_names(), opener_rx() and model.is_owner() that answer through it;
   * an alias written as a mover is the person: the same answer as the name (model.is_owner);
   * a list that is refused (at the start, by a reload that keeps the running config, and by `doctor`): a duplicate name or alias without regard to case, a duplicate address, an entry with no name,
     a value that is no list of tables, and the table's first name `[[people]]` (no longer read);
@@ -70,16 +70,16 @@ def run(path, code, *args):
 REPORT = r"""
 import json, sys
 from stackshot.core import config, members
-from stackshot.model import model, model_guards
+from stackshot.model import model
 probes = json.loads(sys.argv[1]); mails = json.loads(sys.argv[2]); lines = json.loads(sys.argv[3])
 def name(p): return p.name if p else None
 print(json.dumps({
     "members": [[p.name, list(p.aliases), list(p.emails), p.declared] for p in members.members()],
     "owner": config.owner(), "aliases": config.owner_aliases(), "names": members.names(), "owner_names": config.owner_names(), "cf": sorted(members.names_cf()),
-    "guards_cf": sorted(model_guards.owner_names_cf()), "emails": members.emails(), "openers": config.owner_openers(),
+    "emails": members.emails(), "openers": config.owner_openers(),
     "of": {t: name(members.person_of(t)) for t in probes}, "is_owner": {t: model.is_owner(t) for t in probes},
     "mail": {m: name(members.person_of_email(m)) for m in mails},
-    "line": {l: [name(members.opener_person(l)), bool(config.owner_opener_rx().match(l)), bool(config.owner_opener_rx(False).match(l))] for l in lines},
+    "line": {l: [name(members.opener_person(l)), bool(members.opener_rx().match(l)), bool(members.opener_rx(False).match(l))] for l in lines},
     "notes": config.notes(), "first": members.first().name,
 }))
 """
@@ -111,7 +111,7 @@ if d:
     check("person_of_email: either address of the person, as written (another case is another address), none for a stranger or empty",
           d["mail"] == {"pat@example.com": "Pat", "pat2@example.com": "Pat", "PAT@example.com": None, "Pat@Example.com": None, "a@example.com": None, "you@example.com": None, "": None}, d["mail"])
     check("emails() lists the addresses in the order written", d["emails"] == ["pat@example.com", "pat2@example.com"], d["emails"])
-    check("names_cf() and owner_names_cf() hold the casefolded names (the same set)", d["cf"] == sorted(["pat", "pj", "パット"]) and d["guards_cf"] == d["cf"], (d["cf"], d["guards_cf"]))
+    check("names_cf() holds the casefolded names", d["cf"] == sorted(["pat", "pj", "パット"]), d["cf"])
     check("owner_openers() is the aliases with `you` after the first", d["openers"] == ["PJ", "you", "パット", "pat"], d["openers"])
     L = d["line"]
     check("opener_person: `<name>:`, `<alias>:` (as written) and `<name> to` are the person's; `you:` and `You:` too, and the person is the first", all(L[l][0] == "Pat" for l in ("Pat: take it", "PJ: take it", "パット: 別の行", "Pat to review it", "PJ to review it", "you: take it", "You: take it")), L)
@@ -149,7 +149,7 @@ d, r = report(config("none", owner="", aliases=[], emails=[]), PROBES + ["The Ow
 check("a config that names nobody loads", d is not None, r.stderr[-600:])
 if d:
     check("one placeholder person: the name `the owner`, no alias, no address, not declared", d["members"] == [["the owner", [], [], False]], d["members"])
-    check("owner() says `the owner`; names() (the free-text matchers) has no name, names_cf() (the stored mover) has it", d["owner"] == "the owner" and d["names"] == [] and d["owner_names"] == [] and d["cf"] == ["the owner"] and d["guards_cf"] == ["the owner"], d)
+    check("owner() says `the owner`; names() (the free-text matchers) has no name, names_cf() (the stored mover) has it", d["owner"] == "the owner" and d["names"] == [] and d["owner_names"] == [] and d["cf"] == ["the owner"], d)
     check("a mover `the owner` (any case) is the person, as before; nothing else is", d["of"]["the owner"] == "the owner" and d["of"]["Pat"] is None and d["is_owner"]["the owner"] is True and d["is_owner"]["Alex"] is False, d["of"])
     check("`the owner:` and `the owner's` are no opener, `you:` is (the placeholder is the person), and no address signs in", d["line"]["the owner: x"][0] is None and d["line"]["the owner's step"][0] is None and d["line"]["you: take it"][0] == "the owner" and not any(d["mail"].values()), d["line"])
     check("notes() warns that the board names its person by a placeholder", any("has no owner" in n for n in d["notes"]), d["notes"])

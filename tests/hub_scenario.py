@@ -162,10 +162,10 @@ r = create("projects/example", "falcon-main"); h3 = r.split()[1]
 r = _update_svc._update(h3, mover="falcon-anchors", sender="falcon-main")
 check("mover: a plain mover change within the project leaves the creator alone", _service_store._load(h3)["metadata"]["mover"] == "falcon-anchors" and own_of(h3) == SID("falcon-main") and "keeper of record" not in r, r)
 r = _update_svc._update(h3, mover="OLIVER", project="projects/side", sender="falcon-main")
-check("mover: Oliver as mover leaves the creator alone, and the project written is the project stored (no refile)", own_of(h3) == SID("falcon-main") and _service_store._load(h3)["metadata"]["project"] == "projects/side" and _service_store._load(h3)["metadata"]["mover"] == _model.owner_display(), r)
+check("mover: Oliver as mover leaves the creator alone, and the project written is the project stored (no refile)", own_of(h3) == SID("falcon-main") and _service_store._load(h3)["metadata"]["project"] == "projects/side" and _service_store._load(h3)["metadata"]["mover"] == _model.item_person().name, r)
 facts_ = json.loads(client_reads_svc._client_item_facts("falcon-anchors", h1 + "," + h3)[2])["items"]
 check("item-facts: says who moves each item, and whether it is the asking session (the hook's note on a Board line leaves that session's own item out)",
-      facts_[h1]["mover"] == "home-side-main" and facts_[h1]["mover_me"] is False and facts_[h3]["mover"] == _model.owner_display(), facts_)
+      facts_[h1]["mover"] == "home-side-main" and facts_[h1]["mover_me"] is False and facts_[h3]["mover"] == _model.item_person().name, facts_)
 r = _update_svc._update(h3, mover="falcon-anchors", sender="falcon-main")
 facts_ = json.loads(client_reads_svc._client_item_facts("falcon-anchors", h3)[2])["items"][h3]
 check("item-facts: the mover that is not in needs is told it moves the item", facts_["mover_me"] is True and facts_["agent"] is False, facts_)

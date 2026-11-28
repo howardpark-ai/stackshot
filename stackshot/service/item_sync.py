@@ -19,6 +19,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.core import members as _members
 from stackshot.core.instance import OWNER
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
@@ -211,7 +212,7 @@ def _itemsync_close(gid: str, marker: str, reason: str, sender: str, by: str) ->
 
 def _itemsync_answer(gid: str, marker: str, action: str, repeat: bool) -> dict[str, Any]:
     meta = _svcstore._load(gid).get("metadata") or {}
-    return {"item": _gh.shown(gid), "marker": marker, "action": action, "project": str(meta.get("project") or ""), "mover": _model.owner_display(),
+    return {"item": _gh.shown(gid), "marker": marker, "action": action, "project": str(meta.get("project") or ""), "mover": _members.first().name,
             "then": _sr._session_label(str(meta.get("then") or "")), "owner": _sr._session_label(str(meta.get("owner") or "")), "repeat": repeat}
 
 

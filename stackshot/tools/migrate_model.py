@@ -456,10 +456,10 @@ def summary_of(plan: Any, after_reading: dict[str, dict[str, str]], residue: lis
     for g, (who, src) in plan.relay_post.items():
         by_src[src] = by_src.get(src, 0) + 1
         proj = M.clean(((items.get(g) or {}).get("metadata") or {}).get("project"))
-        role = "nobody" if not who else M._model.owner_display() if M._model.is_owner(who) else "a front agent" if env.is_front(who, proj) else "a background agent" if env.ctx.background_of(who, proj) else "another session (the board's owner or a live session)"
+        role = "nobody" if not who else M._model.item_person().name if M._model.is_owner(who) else "a front agent" if env.is_front(who, proj) else "a background agent" if env.ctx.background_of(who, proj) else "another session (the board's owner or a live session)"
         by_role[role] = by_role.get(role, 0) + 1
     return {"open_by_state": dict(sorted(states.items())), "waits_by_kind": dict(sorted(kinds.items())), "backstops_added": [M.shown(r.gid) for r in residue if r.kind == "default_end"],
-            "relay_post_by_source": dict(sorted(by_src.items())), "relay_post_by_role": dict(sorted(by_role.items())), "relay_post_owner": by_role.get(M._model.owner_display(), 0), "owner_name": M._model.owner_display(),
+            "relay_post_by_source": dict(sorted(by_src.items())), "relay_post_by_role": dict(sorted(by_role.items())), "relay_post_owner": by_role.get(M._model.item_person().name, 0), "owner_name": M._model.item_person().name,
             "reassigned": [M.shown(g) for g in plan.reassigned]}
 
 

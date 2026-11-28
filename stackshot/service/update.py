@@ -668,7 +668,7 @@ def _answered_since_note(gid: str, item: dict[str, Any], sender: str) -> str:
         words = _save_hooks().answers_mod()._answer_words(rec, 200)
         where = "on GitHub" if rec.get("via") == "github" else "on the board"
         shared = _mgates.many()
-        by = _members.recorded_by(rec) if shared else _model.owner_display(item.get("metadata"))      # several members: whose it is, which need not be the item's member
+        by = _members.recorded_by(rec) if shared else _model.item_person(item.get("metadata")).name      # several members: whose it is, which need not be the item's member
         return f"\n(note: {by} {verb} {_gh.shown(gid)} {where} at {at} {_cfg.tz_abbr()}{': ' + words if words else ''}. You have not written to the item since {'that' if shared else 'his answer'}, so what you hold of it may be out of date: read it again before you rely on it)"
     except Exception as e:  # noqa: BLE001  — the write goes on; a note that fails is a stderr line
         print(f"update: {gid} answer note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)

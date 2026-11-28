@@ -90,7 +90,7 @@ CFG = _cfg.CFG.setdefault("model", {}); CFG.update(guards=False, watchers=True, 
 ZONE_HOURS = 4
 day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
 BACK, HELP, FRONT = "zed-back", "zed-helper", "zed-front"
-OWN = model.owner_display()
+OWN = model.item_person().name
 LEG = "post_wake_mover"      # the retired key: stored data may still carry it, and nothing reads or writes it
 FUT = day(5)
 D = lambda **m: model.derive({"status": "open", "metadata": {"project": "projects/zedwork", **m}}, now0)

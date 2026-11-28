@@ -227,7 +227,7 @@ def mover_of(m: dict[str, Any]) -> dict[str, str]:
     ns = needs_of(m)
     low = [x.lower() for x in ns]
     if "decision" in low:
-        return {"kind": OWNER_KIND, "who": _model.owner_display(m)}
+        return {"kind": OWNER_KIND, "who": _model.item_person(m).name}
     if "external" in low:
         return {"kind": "outside", "who": "an outside party"}
     named = [s for s in ns if s.lower() not in _KINDS]
