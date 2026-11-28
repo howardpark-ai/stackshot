@@ -213,7 +213,7 @@ CLOSE_MARKS_BY = "stackshot (backfill)"
 def _close_marks_pass(apply: bool = True) -> list[dict[str, Any]]:
     """a closed item shows no open step. A close marks the steps still open since an earlier change (see _update); this marks those of the items closed before: every closed item whose checklist has an
     open step gets them marked, done when its outcome is done, dropped otherwise (dropped, superseded, unrecorded, none), by CLOSE_MARKS_BY at the time the item closed (state_updated, else updated).
-    Once per start, before the server serves; idempotent (an item with no open step is not read twice and not written, a store with none writes nothing); only metadata.steps changes, the clocks stay;
+    Once per start, in a thread once the server answers (web/server.py `_late_passes`); idempotent (an item with no open step is not read twice and not written, a store with none writes nothing); only metadata.steps changes, the clocks stay;
     nothing is posted to GitHub (mirror off). `apply=False` is the dry run (tools/close_marks_backfill.py): the same rows, nothing written. One stderr line when something was marked.
     → [{gid, item, outcome, status, at, steps: [(position, first line)]}] in id order, the items marked (apply) or that would be."""
     out: list[dict[str, Any]] = []
@@ -273,7 +273,7 @@ def _nested_record(gid: str, m: dict[str, Any]) -> bool:
 
 def _nested_steps_pass(apply: bool = True) -> list[dict[str, Any]]:
     """an open item whose long step was split into flat lines of next, a lead-in that ends with a colon and each item of its list a line of its own, has the list read in the new shape: the lead-in one line with the items
-    as indented `- ` lines under it, ticked as one step (model/nested_repair.py says which lines, and the one guess). Once per start, before the server serves; idempotent (the merged line has sub-lines and starts no list, so a store
+    as indented `- ` lines under it, ticked as one step (model/nested_repair.py says which lines, and the one guess). Once per start, in a thread once the server answers (web/server.py `_late_passes`); idempotent (the merged line has sub-lines and starts no list, so a store
     already repaired writes nothing); only metadata.next, next_by, steps, step_lines, step and owner_step change (the summary's `(+N more)` follows the lines), the clocks stay (the QUIET write context), no issue mirror job is made and nobody is told.
     Before an item is rewritten its old fields are appended to `<state>/migration/nested_steps.jsonl` (`_nested_record`, the undo record); an item whose record cannot be written is left as it is and counted in the one stderr line.
     An item file that is no object, or whose metadata is none, is passed over: one bad item never skips the others. `apply=False` is the dry run (tools/nested_steps_report.py): the same rows, nothing written, no record.
