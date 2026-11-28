@@ -172,6 +172,52 @@ check("the configured front is not offered to a sub-page that lists its own", e 
 check("a sub-page's items are kept by its own front agent, else its hub's, else the configured one", (item_read._front_keepers("projects/golf/club"), item_read._front_keepers("projects/golf/range"), item_read._front_keepers("projects/golf/shop"))
       == ([CLUB], sorted([MAIN, SIDE], key=lambda n: (not n.endswith("-main"), n)), [CHIEF]), (item_read._front_keepers("projects/golf/club"), item_read._front_keepers("projects/golf/range"), item_read._front_keepers("projects/golf/shop")))
 
+# ---- then: a lead hands a decision step to the configured front
+from stackshot.web.tools import update as _wt_update
+from stackshot.service import answer_handover as ah
+from stackshot.model import model_guards as mguards
+ASK = "Decide: whether to book the early slot · Recommend: yes · Stakes: none · By: no date"
+def decision(**kw): return mk(**{"subject": "[home] a decision to hand on", "mover": OWNER, "needs": ["decision"], "ask": ASK, "then": SOLOB, "next": "", **kw})
+r = decision(then=CHIEF); g = r.split()[1] if r.startswith("created") else ""
+check("then=<configured front> from the project's background agent is kept as sent on create, with no swap note", g and rd(g)["metadata"].get("then") == CHIEF and "fixed" not in r and not rd(g)["metadata"].get("server_fixed"), r)
+r = decision(); g = r.split()[1] if r.startswith("created") else ""
+r = _wt_update.stackshot_update(item_id=g, sender=SOLOB, then=CHIEF)
+check("then=<configured front> from the project's background agent is kept as sent on update, with no swap note and no fix on the item", rd(g)["metadata"].get("then") == CHIEF and "fixed" not in r and "Refused" not in r and not rd(g)["metadata"].get("server_fixed"), (r, rd(g)["metadata"]))
+r = _wt_update.stackshot_update(item_id=g, sender=SOLOB, then=MAIN)
+check("then=<another project's front> from the background agent is still swapped for the builder", "fixed" in r and rd(g)["metadata"].get("then") == SOLOB, (r, rd(g)["metadata"].get("then")))
+r = decision(); g = r.split()[1]
+r = _wt_update.stackshot_update(item_id=g, sender=SIDE, then=CHIEF)
+check("then=<configured front> from a session that is no background agent of the project is still swapped for the builder", "fixed" in r and rd(g)["metadata"].get("then") == SOLOB, (r, rd(g)["metadata"].get("then")))
+r = mk(subject="[home] a mover to hand", mover=SOLOB, next=f"{SOLOB}: build it"); g = r.split()[1]
+r = _wt_update.stackshot_update(item_id=g, sender=SOLOB, mover=CHIEF, next=f"{SOLOB}: build it")
+check("mover=<configured front> from the background agent is still turned back to the builder", "fixed" in r and telling.holder(rd(g)) == SOLOB, (r, rd(g)["metadata"].get("mover")))
+r = decision(); g = r.split()[1]
+r = _wt_update.stackshot_update(item_id=g, sender=SOLOB, post_wake_mover=CHIEF)
+check("post_wake_mover=<configured front> from the background agent is still swapped for the builder", "fixed" in r and rd(g)["metadata"].get("post_wake_mover") in (SOLOB, None, ""), (r, rd(g)["metadata"].get("post_wake_mover")))
+cfg.CFG["front"]["agent"] = ""
+r = decision(); g = r.split()[1]
+r = _wt_update.stackshot_update(item_id=g, sender=SOLOB, then=CHIEF)
+check("with no configured front the same then is swapped as before", "fixed" in r and rd(g)["metadata"].get("then") == SOLOB, (r, rd(g)["metadata"].get("then")))
+cfg.CFG["front"]["agent"] = CHIEF
+meta = {"project": "projects/golf", "mover": OWNER, "then": CHIEF, "needs": ["decision"]}
+check("the owner's answer hands the item to the configured front named as then, and clears then", ah._then_live(CHIEF, meta) and ah._decision_hand_over(meta, OWNER, CHIEF) == CHIEF and meta.get("mover") == CHIEF and "then" not in meta, meta)
+check("a name no session lists is not live as then", not ah._then_live("home-golf-nobody", {"project": "projects/golf"}))
+real_state = mguards.Ctx.session_state
+mguards.Ctx.session_state = lambda self, who: "retired"
+try:
+    meta = {"project": "projects/golf", "mover": OWNER, "then": CHIEF, "needs": ["decision"]}
+    check("the configured front, once retired, never becomes the mover", not ah._then_live(CHIEF, meta) and ah._decision_hand_over(meta, OWNER, CHIEF) != CHIEF and meta.get("mover") != CHIEF, meta)
+finally:
+    mguards.Ctx.session_state = real_state
+for st_read in ("gone", "unknown"):      # the configured front counts as live for a stored then whatever its own row reads, short of retired: only the front branch of _then_live says so
+    mguards.Ctx.session_state = lambda self, who, _s=st_read: _s
+    try:
+        meta = {"project": "projects/golf", "mover": OWNER, "then": CHIEF, "needs": ["decision"]}
+        check(f"the configured front whose row reads {st_read} still takes the owner's answer as then", ah._then_live(CHIEF, meta) and ah._decision_hand_over(meta, OWNER, CHIEF) == CHIEF and meta.get("mover") == CHIEF and "then" not in meta, meta)
+        check(f"a name that is not the configured front is not live as then when rows read {st_read}", not ah._then_live("home-golf-nobody", {"project": "projects/golf"}))
+    finally:
+        mguards.Ctx.session_state = real_state
+
 # ---- repoint
 now0 = time.time()
 def put(i, status="open", **meta):
@@ -313,6 +359,21 @@ put(10, contact=SIDE, owner=MAIN); put(11, contact=SIDE, owner=CHIEF); put(12, c
 move(SIDE, CHIEF); move(SOLO, CHIEF)
 check("repoint to another project's front agent: the contact falls to the -main agent, unless that session created the item or is the configured front of a project with none",
       (who(10), who(11), who(12)) == (MAIN, CHIEF, CHIEF), (who(10), who(11), who(12)))
+
+# no front is made from a lone name-line session while a front is configured
+for key, lines in (("projects/lone", "display-name: home-lone-main\n"), ("projects/lead", "display-name: home-lead-main\nagents:\n  background:\n    home-lead-builder: builds the lead's work\n")):
+    (T / f"brain/{key}.md").write_text(f"---\ntype: project\ntitle: {key[9:].title()}\n{lines}status: active\n---\n\n# x\n", encoding="utf-8")
+pages.cmd_registry(quiet=True)
+configured = cfg.CFG["front"]["agent"]
+cfg.CFG["front"]["agent"] = ""
+free = {n: anchors.file_roles().get(n, {}).get("role") for n in ("home-lone-main", "home-lead-main", "home-lead-builder", "home-golf-main")}
+check("a lone name-line session is front when no front is configured, as before", free == {"home-lone-main": "front", "home-lead-main": "front", "home-lead-builder": "back", "home-golf-main": "back"}, free)
+cfg.CFG["front"]["agent"] = configured
+FR = anchors.file_roles()
+check("a lone name-line session is no front while a front is configured: it keeps its name-line role, on its project",
+      FR["home-lone-main"] == {"role": "keeper", "project": "projects/lone"} and FR["home-lead-main"] == {"role": "keeper", "project": "projects/lead"}, (FR.get("home-lone-main"), FR.get("home-lead-main")))
+check("…a background agent stays back, the configured front stays front, and no session of those projects is listed as front",
+      FR["home-lead-builder"]["role"] == "back" and FR[CHIEF]["role"] == "front" and FR[SOLO]["role"] == "back" and not [n for n, r in FR.items() if r["role"] == "front" and r["project"] in ("projects/lone", "projects/lead")], FR)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()
