@@ -167,8 +167,8 @@ r = sub("club", contact=CLUB)
 check("a sub-page's own front agent can be named as its contact", r.startswith("created") and who(r.split()[1]) == CLUB, r)
 r = sub("range", contact=MAIN)
 check("a sub-page's hub front agent can be named as its contact", r.startswith("created") and who(r.split()[1]) == MAIN, r)
-e = refused(lambda: sub("club", contact=CHIEF))
-check("the configured front is not offered to a sub-page that lists its own", e is not None and "not a front agent" in str(e), e)
+r = sub("club", contact=CHIEF)
+check("the configured front is accepted as the contact of a sub-page that lists its own front agent", r.startswith("created") and who(r.split()[1]) == CHIEF, r)
 check("a sub-page's items are kept by its own front agent, else its hub's, else the configured one", (item_read._front_keepers("projects/golf/club"), item_read._front_keepers("projects/golf/range"), item_read._front_keepers("projects/golf/shop"))
       == ([CLUB], sorted([MAIN, SIDE], key=lambda n: (not n.endswith("-main"), n)), [CHIEF]), (item_read._front_keepers("projects/golf/club"), item_read._front_keepers("projects/golf/range"), item_read._front_keepers("projects/golf/shop")))
 
@@ -357,8 +357,8 @@ check("repoint on the command line: a failure part way says what stays moved, a 
 clear()
 put(10, contact=SIDE, owner=MAIN); put(11, contact=SIDE, owner=CHIEF); put(12, contact=SOLO, owner=SOLOB, project="projects/golf")
 move(SIDE, CHIEF); move(SOLO, CHIEF)
-check("repoint to another project's front agent: the contact falls to the -main agent, unless that session created the item or is the configured front of a project with none",
-      (who(10), who(11), who(12)) == (MAIN, CHIEF, CHIEF), (who(10), who(11), who(12)))
+check("repoint to another project's front agent: the contact follows where an update would take it: the configured front is taken in any project",
+      (who(10), who(11), who(12)) == (CHIEF, CHIEF, CHIEF), (who(10), who(11), who(12)))
 
 # no front is made from a lone name-line session while a front is configured
 for key, lines in (("projects/lone", "display-name: home-lone-main\n"), ("projects/lead", "display-name: home-lead-main\nagents:\n  background:\n    home-lead-builder: builds the lead's work\n")):
@@ -374,6 +374,39 @@ check("a lone name-line session is no front while a front is configured: it keep
       FR["home-lone-main"] == {"role": "keeper", "project": "projects/lone"} and FR["home-lead-main"] == {"role": "keeper", "project": "projects/lead"}, (FR.get("home-lone-main"), FR.get("home-lead-main")))
 check("…a background agent stays back, the configured front stays front, and no session of those projects is listed as front",
       FR["home-lead-builder"]["role"] == "back" and FR[CHIEF]["role"] == "front" and FR[SOLO]["role"] == "back" and not [n for n, r in FR.items() if r["role"] == "front" and r["project"] in ("projects/lone", "projects/lead")], FR)
+
+# ---- the configured front is accepted as an item's contact in any project
+r = mk(subject="[home] aaron on a project with its own fronts", project="projects/delta", contact=CHIEF)
+check("the configured front can be named as the contact of an item of a project that lists its own front agents", r.startswith("created") and who(r.split()[1]) == CHIEF, r)
+r = mk(subject="[home] its own front", project="projects/delta", contact=MAIN)
+check("…and the project's own front agent still can", r.startswith("created") and who(r.split()[1]) == MAIN, r)
+for what, name in (("a background agent of the project", BUILD), ("a session no page lists", "home-nobody-here"), ("the person himself", OWNER)):
+    e = refused(lambda: mk(subject="[home] refused", project="projects/delta", contact=name))
+    check(f"{what} is still refused as a contact", e is not None and "not a front agent" in str(e) and CHIEF in str(e), e)
+cfg.CFG["front"]["agent"] = ""
+e = refused(lambda: mk(subject="[home] refused", project="projects/delta", contact=CHIEF))
+check("with no front configured, a front agent of another project is refused as before, and the refusal names none configured", e is not None and "not a front agent" in str(e) and "configured" not in str(e), e)
+cfg.CFG["front"]["agent"] = CHIEF
+
+# ---- a contact that turns background moves as a retire moves it: to the project's other front, else the configured front
+DUO, DM, DS, DB = "projects/duo", "home-duo-main", "home-duo-side", "home-duo-builder"
+(T / f"brain/{DUO}.md").parent.mkdir(parents=True, exist_ok=True)
+(T / f"brain/{DUO}.md").write_text(f"---\ntype: project\ntitle: Duo\nagents:\n  {DM}: talks to the owner\n  {DS}: answers at the side desk\n  background:\n    {DB}: builds duo\nstatus: active\n---\n\n# x\n", encoding="utf-8")
+pages.cmd_registry(quiet=True)
+clear()
+put(20, project=DUO, contact=DM, owner=DB); put(21, project=DUO, contact=DS, owner=DB); put(22, project=DUO, contact=CHIEF, owner=DB); put(23, "completed", project=DUO, contact=DM, owner=DB)
+check("before: the contacts read as stored", (who(20), who(21), who(22)) == (DM, DS, CHIEF), (who(20), who(21), who(22)))
+pv.agent_background(DUO, DM, io=IO, by="cli"); pages.cmd_registry(quiet=True)
+check("a front turned background reads at once as the project's other front agent", contacts._contact_of(rd(20)["metadata"]) == DS, contacts._contact_of(rd(20)["metadata"]))
+s, d = contacts._contact_after_agent((200, {"result": "background"}), "background", DM)
+check("the pass after a front turned background moves its open items' contacts to the project's other front, names them, and leaves a closed item and another contact",
+      s == 200 and d.get("contact_moved") == ["a20"] and who(20) == DS and who(21) == DS and who(22) == CHIEF and who(23) == DM, (d, [who(g) for g in (20, 21, 22, 23)]))
+pv.agent_background(DUO, DS, io=IO, by="cli"); pages.cmd_registry(quiet=True)
+check("with no front agent left the contact reads as the configured front, not the project's background agent", not anchors.has_front(DUO) and contacts._contact_of(rd(20)["metadata"]) == CHIEF and anchors.contact_main(DUO) == CHIEF, anchors.contact_main(DUO))
+s, d = contacts._contact_after_agent((200, {"result": "background"}), "background", DS)
+check("…and the pass moves the contact there", d.get("contact_moved") == ["a20", "a21"] and who(20) == CHIEF and who(21) == CHIEF, (d, who(20), who(21)))
+s, d = contacts._contact_after_agent((200, {"result": "background"}), "background", CHIEF)
+check("a pass for a session that is still a front agent moves nothing", s == 200 and "contact_moved" not in d and who(22) == CHIEF, d)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()

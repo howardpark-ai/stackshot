@@ -7,7 +7,9 @@ Who is the contact:
   - an item created by a front agent (a user-facing agent: the sessions the person talks to): that agent;
   - an item created by a background agent: the front agent the creator names, one of the project's front agents (the server lists them with their mandates and refuses any other
     name), else the project's -main agent;
-  - when the contact retires, or the item moves to another project, it falls to the project's -main agent (server.py `_contact_fall_retired`, `_contact_after_move` in service/update.py);
+  - when the contact retires or turns background, or the item moves to another project, it falls to the project's -main agent, else the configured one front (service/contacts.py `_contact_fall_retired`,
+    `_contact_fall_background`, `_contact_after_move` in service/update.py);
+  - the configured one front (anchors.sole_front) may be named as the contact of an item of any project;
   - every open item without one is given one by `tools/backfill_contact.py` (the creator when that was a front agent, else the project's -main).
 
 Why `contact` and not `owner`: `owner` is a retired term (tests/retired_terms.toml: it once meant the item's mover, then the keeper of record), `metadata.owner` is still the stored
@@ -64,13 +66,14 @@ def listing(choices: dict[str, str]) -> str:
     return "; ".join(f"{n} ({m})" if m else n for n, m in choices.items()) or "none listed"
 
 
-def refusal(name: str, project: str, choices: dict[str, str], main: str = "") -> str:
-    """The text of a refused contact: the name is no front agent of the project; the allowed ones, each with its mandate."""
+def refusal(name: str, project: str, choices: dict[str, str], main: str = "", sole: str = "") -> str:
+    """The text of a refused contact: the name is no front agent of the project; the allowed ones, each with its mandate, and the configured one front (`sole`) when there is one: it is accepted for any project."""
+    also = f" The configured front agent {sole} is accepted for any project." if sole else ""
     if not choices:
         return (f"Refused: contact={name} is not a front agent of {project}, and the project lists none of its own"
-                + (f" (its -main agent is {main}: leave contact out and it is the contact)" if main else "") + ".")
+                + (f" (its -main agent is {main}: leave contact out and it is the contact)" if main else "") + "." + also)
     return (f"Refused: contact={name} is not a front agent (a user-facing agent) of {project}. A contact is the front agent the item's person talks to about it; "
-            f"{project}'s are: {listing(choices)}." + (f" Leave contact out and it is {main}." if main else ""))
+            f"{project}'s are: {listing(choices)}." + also + (f" Leave contact out and it is {main}." if main else ""))
 
 
 def plan(item: dict[str, Any], *, creator_front: bool, main: str, alive: Callable[[str], bool]) -> tuple[str, str]:

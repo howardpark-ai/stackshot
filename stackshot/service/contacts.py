@@ -1,5 +1,5 @@
 """contacts.py: an item's contact (model/contact.py has the rules): the front agent the person the board is for talks to about the item, stored in `metadata.contact`, a filing field. The readers of it (`_contact_of`,
-`_contact_label`, `_contact_default`), the write of one (`_contact_set`), what follows a retired or renamed agent (`_contact_fall_retired`, `_contact_follow_rename`, `_contact_after_agent`), the backfill and its dry run
+`_contact_label`, `_contact_default`), the write of one (`_contact_set`), what follows a retired, background or renamed agent (`_contact_fall_retired`, `_contact_fall_background`, `_contact_follow_rename`, `_contact_after_agent`), the backfill and its dry run
 (`_contact_backfill`) and the project's -main agent as the pages will list it once an agent is off the map (`_main_agent_without`).
 
 A service module: it reads the store and the registry, writes a contact through the write path (`service/writes.py`), and tells nobody."""
@@ -106,8 +106,21 @@ def _contact_set(gid: str, new: str, was: str, why: str) -> bool:
 
 
 def _contact_fall_retired(name: str) -> list[str]:
-    """`name` left its project (retired): every open item whose stored contact is that session falls to its project's -main agent (the one the pages will list without it).
-    → the ids of the items changed. Never raises: a retire is not failed over it."""
+    """`name` left its project (retired): every open item whose stored contact is that session falls to its project's -main agent (the one the pages will list without it), the configured one front for a
+    project left with none. → the ids of the items changed. Never raises: a retire is not failed over it."""
+    return _contact_fall(name, "retired")
+
+
+def _contact_fall_background(name: str) -> list[str]:
+    """`name` turned background (front → back, still listed): its stored contacts move as a retire moves them, unless it is still a front agent of some project (a front agent of another project stays the
+    contact wherever the item is filed). Run once the registry is read again. → the ids of the items changed. Never raises."""
+    if _contact_alive(name):
+        return []
+    return _contact_fall(name, "turned background")
+
+
+def _contact_fall(name: str, why: str) -> list[str]:
+    """Every open item whose stored contact is `name` takes the project's -main agent as the pages list it without `name`, else the configured one front, else no contact; `why` is the History word. → the ids changed."""
     moved: list[str] = []
     try:
         for gid, _p in _item_files():
@@ -121,7 +134,7 @@ def _contact_fall_retired(name: str) -> list[str]:
                 continue
             main = _main_agent_without(str(meta.get("project") or ""), name)
             new = _store_ref(main) if main and not _contact_same(main, name) else ""
-            if _contact_set(gid, new, str(meta.get("contact") or ""), f"contact {_sr._session_label(c)} retired: now {_sr._session_label(new) if new else 'none'}"):
+            if _contact_set(gid, new, str(meta.get("contact") or ""), f"contact {_sr._session_label(c)} {why}: now {_sr._session_label(new) if new else 'none'}"):
                 moved.append(_gh.shown(gid))
     except Exception as e:  # noqa: BLE001
         print(f"contact: retire pass for {name} stopped: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -147,12 +160,12 @@ def _contact_follow_rename(old: str, new: str) -> list[str]:
 
 
 def _contact_after_agent(out: tuple[int, dict[str, Any]], kind: str, *names: str) -> tuple[int, dict[str, Any]]:
-    """The contacts follow a page's agent entry that was retired (`kind` "retire", names = (the agent,)) or renamed ("rename", names = (old, new)): run after the page write answered 200,
+    """The contacts follow a page's agent entry that was retired (`kind` "retire", names = (the agent,)), turned background ("background", the same) or renamed ("rename", names = (old, new)): run after the page write answered 200,
     and name the items changed in the answer as `contact_moved` (left out when none). Any other answer passes through untouched."""
     status, body = out
     if status != 200 or not isinstance(body, dict):
         return out
-    moved = _contact_fall_retired(names[0]) if kind == "retire" else _contact_follow_rename(names[0], names[1])
+    moved = _contact_fall_retired(names[0]) if kind == "retire" else _contact_fall_background(names[0]) if kind == "background" else _contact_follow_rename(names[0], names[1])
     return (status, {**body, "contact_moved": moved}) if moved else out
 
 
