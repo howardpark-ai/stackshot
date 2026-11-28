@@ -51,10 +51,16 @@ class Backend:
     client_secret_file: str = ""
     scopes: str = ""              # the OAuth scopes, space separated ("" asks for none)
     title: str = ""               # what the my-boards page calls a board ("" = its name); words for a person, shown only there
+    board: str = ""               # a brain's: the board it belongs to (the value of a brain tool's `board` argument); "" = the brain's own name
 
     @property
     def oauth(self) -> bool:
         return bool(self.client_id_file)
+
+    @property
+    def label(self) -> str:
+        """What a call's `board` argument says to reach this brain: the board it belongs to, else its own name."""
+        return self.board or self.name
 
 
 @dataclass(frozen=True)
@@ -75,6 +81,9 @@ class Settings:
 
     def brain(self) -> Backend | None:
         return next((b for b in self.backends if b.kind == "brain"), None)
+
+    def brains(self) -> tuple[Backend, ...]:
+        return tuple(b for b in self.backends if b.kind == "brain")
 
 
 def _table(cfg: dict[str, Any] | None) -> Any:
@@ -134,6 +143,12 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
     if not _http_url(url):
         return None, [f"{label} url is not an http(s) URL with a host (no user name or password in it), so it is left out: write url = \"http://127.0.0.1:8010/mcp\""]
     out: list[str] = []
+    belongs = ""
+    if kind == "brain" and raw.get("board") is not None:
+        belongs = _text(raw.get("board"))
+        if not NAME.fullmatch(belongs):
+            return None, [f"{label} board = {str(raw.get('board'))[:40]!r} is not a usable board name (letters, digits, '.', '_' and '-', starting with a letter or digit), so it is left out: "
+                          f"it is the value of a brain tool's board argument"]
     health = raw.get("health_url")
     if health is not None and not _http_url(health):
         out.append(f"{label} health_url is not an http(s) URL with a host, so {_default_health(url.strip())} is used")
@@ -163,7 +178,7 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
     if title is not None and not (isinstance(title, str) and _text(title) and len(_text(title)) <= TITLE_MAX and not any(ord(c) < 32 or ord(c) == 127 for c in title)):
         out.append(f"{label} title is not one line of text of at most {TITLE_MAX} characters, so the name is shown instead")
         title = None
-    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, " ".join(_text(title).split())), out
+    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, " ".join(_text(title).split()), belongs), out
 
 
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
@@ -237,8 +252,9 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
             out += why
             if be is None:
                 continue
-            if be.kind == "brain" and any(x.kind == "brain" for x in backends):
-                out.append(f"[[frontdoor.backends]] {be.name!r} is a second brain, so it is left out: a front door serves at most one brain (its tools carry no board argument to choose by)")
+            if be.kind == "brain" and any(x.kind == "brain" and x.label == be.label for x in backends):
+                out.append(f"[[frontdoor.backends]] {be.name!r} is a brain of the board {be.label!r}, which an earlier brain already serves, so it is left out: "
+                           f"a brain tool's board argument reaches one brain, so give each brain its own board = \"<board name>\"")
                 continue
             seen.add(be.name)
             backends.append(be)

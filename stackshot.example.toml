@@ -756,7 +756,8 @@ to_background_senders = []                          # the front agents that send
 # preface = "..."                                   # the text the instructions of the front door begin with (a built-in one when unset). Restart-only
 # [[frontdoor.backends]]                            # one table per backend; REQUIRED, at least one; a wrong one is left out and named in the config notes. Restart-only
 # name = "main"                                     #   the value of a call's board argument: letters, digits, '.', '_' and '-'
-# kind = "board"                                    #   "board" (default) or "brain" (at most one brain)
+# kind = "board"                                    #   "board" (default) or "brain"
+# board = "main"                                    #   a brain's only: the board it belongs to (the value of a brain tool's board argument when several brains are configured; default: the name)
 # url = "http://127.0.0.1:8010/mcp"                 #   the backend's MCP endpoint
 # health_url = "http://127.0.0.1:8010/healthz"      #   an open route that answers 200 when it is up (default: /healthz on the url's host)
 # token_file = "~/.config/stackshot/frontdoor-main.token"   #   the front door's own bearer for this backend, OR instead of it:
