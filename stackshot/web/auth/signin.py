@@ -112,6 +112,18 @@ def _ui_signed_in(request: Request) -> bool:
         return False
 
 
+def _ui_signed_address(request: Request) -> str:
+    """The address of a sign-in this server signed that has not run out, '' when there is none, whatever board the address is on (the host's sign-in, as `_ui_signed_in` says). An invited address
+    needs its account still (`session_holds`). Who the address is, and which boards it is on, is for the caller to ask the members file."""
+    try:
+        d = json.loads(_ui_unsign(request.cookies.get(_UI_COOKIE, "")) or "{}")
+        email = str(d.get("email") or "") if isinstance(d, dict) else ""
+        good = bool(email) and float(d.get("exp") or 0) > _ui_now() and _invites.session_holds(email, str(d.get("sub") or ""))
+        return email if good else ""
+    except Exception:
+        return ""
+
+
 def _ui_email(request: Request) -> str:
     """Who is signed in to the board, '' when nobody (no cookie, a forged or expired one, an address no longer allowed)."""
     return str(_ui_session(request).get("email") or "")
@@ -257,6 +269,12 @@ def _safe_next(v) -> str:
     return v
 
 
+def _landing() -> str:
+    """Where sign-in returns to when no page was asked for: the person's list of boards on a board that has one (web/routes/my_boards.py), else the home page, as ever."""
+    from stackshot.web.routes import my_boards as _mb      # at the call: that module reads this one
+    return _mb.PATH if _mb.enabled() else "/"
+
+
 async def ui_login(request: Request):
     """Start the board's sign-in: send the browser to this server's own /authorize (which hands on to Google)."""
     import base64, hashlib, secrets as _s
@@ -267,7 +285,7 @@ async def ui_login(request: Request):
         return RedirectResponse("/", status_code=302)
     if not _ui_is_navigation(request) or not _ui_opened_as_page(request):      # a script's request, or a frame's, starts nothing: no OAuth transaction, and no flow cookie that would replace the one of a sign-in under way in another tab
         return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers={"Cache-Control": "no-store"})
-    nxt = _safe_next(request.query_params.get("next"))
+    nxt = _safe_next(request.query_params.get("next")) if request.query_params.get("next") else _landing()
     try:
         cid = await run_in_threadpool(_ui_client_id)
     except Exception as e:  # noqa: BLE001

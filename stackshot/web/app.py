@@ -39,6 +39,7 @@ from stackshot.web.routes import answers as _routes_answers
 from stackshot.web.routes import memo_files as _routes_memo_files
 from stackshot.web.routes import door_verify as _routes_door_verify
 from stackshot.web.routes import join as _routes_join
+from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import ui_api as _routes_ui_api
 from stackshot.web.routes import board_pages as _routes_board_pages
 from stackshot.web.routes import answer_frame as _routes_answer_frame
@@ -371,6 +372,7 @@ def build(
     _routes_memo_files.register(mcp)      # the files of a memo-box note: upload and the two downloads (web/routes/memo_files.py)
     _routes_ui_api.register(mcp, contact_label=contact_label, runner_status=runner_status, phase_sweep_status=phase_sweep_status)
     _routes_join.register(mcp)      # `GET /join`, the setup page an invite's link names, only on a board that can invite (web/routes/join.py); before the catch-all
+    _routes_my_boards.register(mcp)      # `GET /boards`, the signed-in person's boards; a 404 on a board that reads no front door's members file (web/routes/my_boards.py); before the catch-all
     _routes_answer_frame.register(mcp)      # before the catch-all of board_pages, which answers the address while [ui] answer_frame_origins is empty
     _routes_canvas.register(mcp)      # before the catch-all too
     _routes_board_pages.register(mcp, contact_label=contact_label)
