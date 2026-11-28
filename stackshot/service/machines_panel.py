@@ -1,5 +1,5 @@
 """machines_panel.py: what the board's Machines panel takes from the machine list a fleet manager posts (service/machines_list.py), and only while a fleet manager is paired. The list chooses which machines get a card and in what
-order (the page joins each to its own readings by name); it adds no card of its own and no text to a card.
+order (the page joins each to its own readings by name, and draws a machine that has none from the list's); it adds no text of its own to a card.
 
 `view(now)` answers None for a board that is not paired (`fleet/caller_keys.py` `paired()`: an approved key and a machine token), so such a board draws nothing from the list. For a paired board it answers
 {"list": None} when there is no readable list yet, else
@@ -13,8 +13,8 @@ viewed exactly as before. It is {"online": bool | None, "last_seen": epoch s | N
 The readings are `fresh` only while the reading is no older than `STALE_S`: its age is how much older `checked` is than the post's own `written` (the sender's clock against itself) plus the age of the list on the server's clock
 (`age` above); an entry with no usable `checked` is never fresh. A reading that is not fresh is viewed as unknown (online, last_seen and versions None), so no reader can take it for a fact; `checked` stays for display.
 
-The page does not draw `reported` yet: the cards show only the board's own readings. `fallback(own, reported)` is the rule for the day it does, field by field: the board's own reading wins wherever it has one, and the sender's is used
-only where the own one is missing and `reported` is fresh.
+The page draws `reported` through `fallback(own, reported)`, field by field: the board's own reading (a puller's check-in for online, the fleet's files for versions) wins wherever it has one, and the sender's is used
+only where the own one is missing and `reported` is fresh. A listed machine with no fleet machine behind it is drawn from `reported` alone.
 
 The age is the server's own clock at the post (`received`), never the sender's `written`, which a wrong clock on the sender would make wrong. A list is stale once it is older than `STALE_S`: the sender posts when
 the list changes and at least every few minutes, so a quarter of an hour of silence is a sender that stopped; the list is still shown, with its age.
@@ -77,7 +77,7 @@ def _machine(m: dict[str, Any], written: float, age: float) -> dict[str, Any]:
 
 def fallback(own: dict[str, Any] | None, reported: dict[str, Any] | None) -> dict[str, Any]:
     """The reading to show for each of `online`, `last_seen` and `versions`, field by field: {field: {"value", "source"}}. Source "own": the board's own reading, which wins wherever it has one (not None). Source "list": the
-    sender's, only where the own reading is None and `reported` is fresh and has a value for the field. Otherwise (None, None): unknown. `own` maps a field to the board's reading, None or left out for none. Nothing draws this yet."""
+    sender's, only where the own reading is None and `reported` is fresh and has a value for the field. Otherwise (None, None): unknown. `own` maps a field to the board's reading, None or left out for none. The Machines panel draws through it."""
     out: dict[str, Any] = {}
     fresh = isinstance(reported, dict) and reported.get("fresh") is True
     for key in ("online", "last_seen", "versions"):

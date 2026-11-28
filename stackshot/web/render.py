@@ -872,11 +872,9 @@ class Board:
         try: _vdoc = json.load(open(VERSIONS_FILE, encoding="utf-8"))       # written by versions.py; absent = no versions shown
         except Exception: _vdoc = {}
         versions = _vdoc.get("packages", []) if isinstance(_vdoc, dict) else []
-        ssh_hosts = [h for h in (_vdoc.get("ssh_hosts") or []) if isinstance(h, dict) and h.get("name")] if isinstance(_vdoc, dict) else []   # machines with no fleet letter, read over ssh
         self.data_dir = data_dir
         self.now, self.title, self.pub, self.fleet, self.pkg_order, self.owner, self.scopes = now, TITLE, PUB, FLEET, PKG_ORDER, OWNER, SCOPES
         self.rows, self.sess, self.proj, self.anchors, self.versions = rows, SESS, _PROJ, _ANCHORS, versions
-        self.ssh_hosts = ssh_hosts
         self.hub_status, self.anchor_status, self.anchor_since = _st, _ANCH_STATUS, _ANCH_SINCE        # anchor-hub's status.json, its per-anchor part, the start of its change record
         self.needs, self.n_call, self.n_relay, self.agent, self.done, self.n_open, self.by_proj = needs, n_call, n_relay, agent, done, n_open, by_proj
         self.held = held                               # on-hold items, by wake: drawn as on agent (muted, a pause mark) but never in the queue,

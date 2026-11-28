@@ -90,9 +90,7 @@ for L, nm, cv in (("a", "box-a", "2.1.140"), ("b", "machine-with-a-very-long-exa
 (T / "state/site/versions.json").write_text(json.dumps({"checked": "x", "packages": [
     {"name": "claude code", "installed": "2.1.140", "latest": "2.1.140", "state": "latest",
      "machines": {"a": "2.1.140", "b": "2.1.139", "d": "2.1.140", "x": "2.1.120"}, "machine_state": {"a": "live", "b": "live", "d": "live", "x": "offline 3 d"}},
-    {"name": "gbrain", "installed": "1.4.1-home.20310301.longbuildtag", "latest": "1.9.12-build.3", "state": "latest", "hosts": ["a"]}],
-    "ssh_hosts": [{"name": "machine-d", "reachable": True, "checked": "2031-03-02 09:00 +04", "packages": {"claude code": "2.1.139", "gbrain": "1.4.0-home.20310301.longbuildtag"}},      # machine cards read over ssh: one behind, and one that does not answer
-                  {"name": "machine-with-a-very-long-example-hostname-g", "reachable": False, "checked": "2031-03-02 09:00 +04", "last_ok": "2031-03-01 09:00 +04", "packages": {"gbrain": "1.4.1-home.20310301.longbuildtag"}}]}))
+    {"name": "gbrain", "installed": "1.4.1-home.20310301.longbuildtag", "latest": "1.9.12-build.3", "state": "latest", "hosts": ["a"]}]}))
 _ck = now.strftime("%Y-%m-%d %H:%M:%S")
 (T / "state/anchor-hub/status.json").write_text(json.dumps({"started": _ck, "anchors": {}, "receivers": {
     "slack": {"ok": True, "checked": _ck}, "gworkspace-gmail-and-drive-and-docs": {"ok": True, "checked": _ck},

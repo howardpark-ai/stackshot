@@ -1887,11 +1887,9 @@ class Board:
         try: _vdoc = json.load(open(VERSIONS_FILE, encoding="utf-8"))       # written by versions.py; absent = no versions shown
         except Exception: _vdoc = {}
         versions = _vdoc.get("packages", []) if isinstance(_vdoc, dict) else []
-        ssh_hosts = [h for h in (_vdoc.get("ssh_hosts") or []) if isinstance(h, dict) and h.get("name")] if isinstance(_vdoc, dict) else []   # machines with no fleet letter, read over ssh
         self.data_dir = data_dir
         self.now, self.title, self.pub, self.fleet, self.pkg_order, self.owner, self.scopes = now, TITLE, PUB, FLEET, PKG_ORDER, OWNER, SCOPES
         self.rows, self.sess, self.proj, self.anchors, self.versions = rows, SESS, _PROJ, _ANCHORS, versions
-        self.ssh_hosts = ssh_hosts
         self.hub_status, self.anchor_status, self.anchor_since = _st, _ANCH_STATUS, _ANCH_SINCE        # anchor-hub's status.json, its per-anchor part, the start of its change record
         self.needs, self.n_call, self.n_relay, self.agent, self.done, self.n_open, self.by_proj = needs, n_call, n_relay, agent, done, n_open, by_proj
         self.held = held                               # on-hold items, by wake: drawn as on agent (muted, a pause mark) but never in the queue,
@@ -4446,9 +4444,9 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
             else: st = f'<span class="st">{esc(_t("panel.mach.unknown"))}</span>'
             lab = (f'<a class="lbl" href="{esc(u)}" target="_blank" rel="noopener">{esc(name)}</a>' if u else f'<span class="lbl">{esc(name)}</span>')
             return f'<div class="mr {state}">{lab}<span class="val">{esc(inst)}</span>{st}</div>'
-        def fleet_rows(L):
+        def fleet_rows(L, off=None):
             """The package rows of fleet machine L, in the config's order, as (package, html): only the packages that run there (a host-only package
-            shows under the publisher; c = cloud sessions carries no versions)."""
+            shows under the publisher; c = cloud sessions carries no versions). `off` is the caller's online reading of the machine (False: offline); None leaves it to the versions file's machine state."""
             out = []
             for name in PKG_ORDER:
                 v = _PKG.get(name) or {}
@@ -4456,26 +4454,25 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                 if isinstance(v.get("machines"), dict):
                     inst = (v.get("machines") or {}).get(L); st = str((v.get("machine_state") or {}).get(L, ""))
                     if not inst: continue
-                    latest = v.get("latest"); off = st.startswith("offline")
-                    state = "offline" if off else ("update" if cli_behind(inst, latest) else "latest")   # a box whose puller is not checking in is offline
+                    latest = v.get("latest"); gone = st.startswith("offline") if off is None else off is False
+                    state = "offline" if gone else ("update" if cli_behind(inst, latest) else "latest")   # a box whose puller is not checking in is offline
                 else:
                     if L != PUB: continue
                     inst, latest, state = v.get("installed", ""), v.get("latest"), v.get("state", "")
                 out.append((name, mrow(name, inst, latest, state)))
             return out
-        def host_rows(h):
-            """The package rows of an ssh-read host, as (package, html): the packages its version command found, in the config's order,
-            against the same latest as the fleet's. An unreachable host shows the versions it last had as offline, or one `offline` row (package "")."""
-            pk = h.get("packages") if isinstance(h.get("packages"), dict) else {}
-            up = h.get("reachable") is not False
+        def list_rows(vers, up):
+            """The package rows of a machine the machine list read, as (package, html): the packages in `vers` (package -> version text), in the config's order,
+            against the same latest as the fleet's. `up` False shows them as offline, or one `offline` row (package "") when there is no version to show."""
+            pk = vers if isinstance(vers, dict) else {}
             out = []
             for name in PKG_ORDER:
                 inst = str(pk.get(name) or "")
                 if not inst: continue
                 latest = (_PKG.get(name) or {}).get("latest"); latest = latest if latest and latest != "?" else ""
-                state = "offline" if not up else ("update" if cli_behind(inst, latest) else ("latest" if latest else "unknown"))
+                state = "offline" if up is False else ("update" if cli_behind(inst, latest) else ("latest" if latest else "unknown"))
                 out.append((name, mrow(name, inst, latest, state)))
-            if not out and not up:
+            if not out and up is False:
                 out.append(("", f'<div class="mr offline"><span class="st">{esc(_t("panel.mach.offline"))}</span></div>'))
             return out
         def mcard(name, rows, fails=""):
@@ -4483,20 +4480,24 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
             name is the bold first label and a row per package follows. The only hover text on it is a failure line's reason
             (fail_lines, under the rows); a card with a failure line has the alert border."""
             return f'<div class="pc mach{" bad" if fails else ""}"><b class="lbl mh">{esc(name)}</b>{"".join(rows)}{fails}</div>'
-        def fleet_card(L, h=None):
-            """Fleet machine L's card. A machine that is also in [machines_panel] ssh_hosts (h, found by its full hostname) is this one card, not a second
-: per package the ssh-probed row wins while the host answers (it is read live from the machine), else the fleet's row; when the probe
-            failed (the host is unreachable) the fleet's own row wins and the host's last-known row fills only a package the fleet does not know; the host's lone
-            `offline` row only when neither has a package."""
+        def fleet_card(L, rep=None):
+            """Fleet machine L's card. The board's own readings win, field by field (_mpanel.fallback): online from the machine's puller check-in (the publisher is always online; a machine with no puller on record has no reading),
+            its versions from the fleet's files; the machine list's reading (`rep`, the entry's `reported`) is used only for what the machine has none of. With neither, the versions file's machine state says if it is offline."""
             name = FLEET.get(L, _t("panel.mach.cloud") if L == "c" else L)
-            fails = fail_lines(L)
-            if h is None: return mcard(name, [r for _, r in fleet_rows(L)], fails)
-            f, p = dict(fleet_rows(L)), host_rows(h); hostd = dict(p)
-            up = h.get("reachable") is not False
-            merged = [((hostd.get(n) or f[n]) if up else (f.get(n) or hostd[n])) for n in PKG_ORDER if n in hostd or n in f]
-            return mcard(name, merged or [r for _, r in p], fails)
-        def host_card(h):
-            return mcard(str(h["name"]), [r for _, r in host_rows(h)])
+            on = (self.mfacts.get(L) or {}).get("online")
+            puller = True if L == PUB else (bool(on.get("ok")) if isinstance(on, dict) and on else None)
+            mine = fleet_rows(L)
+            fb = _mpanel.fallback({"online": puller, "versions": {n: n for n, _ in mine} or None}, rep)
+            up = fb["online"]["value"]
+            if fb["versions"]["source"] == "list": rows = [r for _, r in list_rows(fb["versions"]["value"], up)]
+            else: rows = [r for _, r in (mine if up is None else fleet_rows(L, up))]
+            return mcard(name, rows, fail_lines(L))
+        def list_card(name, rep):
+            """The card of a listed machine with no fleet machine behind it: what the machine list read of it (`rep`), else its name and one `offline` line."""
+            fb = _mpanel.fallback(None, rep); up = fb["online"]["value"]
+            rows = [r for _, r in list_rows(fb["versions"]["value"], up)]
+            if not rows and up is not True: rows = [r for _, r in list_rows({}, False)]
+            return mcard(name, rows)
         _AST = self.hub_status
         _RCV = _AST.get("receivers") or {}
         def delivery(k): return receiver_type(_AST, k)
@@ -4560,48 +4561,38 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         # one card per machine, its name inside as the card's first label, the cards stacked one to a row in the side
         # panel and side by side as wide as they fit elsewhere, wrapping onto a second band on a narrow screen. A machine's failed
         # setup step or update is a line inside its card, under its version rows (the card's border marks it); only a failure of a machine that has
-        # no card gets a separate alert card, in a column of its own at the end. The fleet's machines come first, then the
-        # ssh-read hosts of [machines_panel] ssh_hosts that are not fleet machines, in config order (one with a fleet name is merged into that card).
-        # An ssh host that is also a fleet machine is that machine's one card, found by its full hostname.
-        _HOSTS = {}
-        for h in self.ssh_hosts: _HOSTS.setdefault(str(h["name"]), h)
+        # no card gets a separate alert card, in a column of its own at the end. The cards are the fleet's machines (the publisher, then the others by letter), or, while a machine list is drawn, the list's.
         _fleet_cards = [FLEET.get(L, _t("panel.mach.cloud") if L == "c" else L) for L in _COLS]
         _orphans = [c for L in sorted(self.mfacts) if L not in _COLS for c in orphan_alert_cards(L)]       # a failed machine the panel draws no card for
         _lv = _mpanel.view(now.timestamp())      # None: no fleet manager is paired, the panel is what it was
         _head, _foot = self.fleet_list_notes(_lv)
         if _lv and _lv["list"]:
-            # The machine list chooses the cards and their order; each listed machine has exactly one card, its own (versions, failure lines) or, when nothing has read it, its name and one `offline` line. A retired
-            # machine has none. A failure of a machine that got no card keeps its own alert card. A name is drawn once (case-insensitive, the first entry wins; a name blank after strip is nameless).
-            # The join is two passes: every entry claims by its NAME first (the fleet's name, then the ssh hosts'); only an entry whose name found nothing may then try its hostname; by then every listed name has its machine, so
-            # a hostname only ever takes a machine no listed entry names. The fleet letters and the ssh host names each have their own set of what has a card: a fleet machine merged with the
-            # ssh host of its name (whatever the case) has drawn that host too.
+            # The machine list chooses the cards and their order (retired last in it; a retired machine has none); each listed machine has exactly one card: its fleet machine's (the board's own readings first, the list's only
+            # where the machine has none: fleet_card), else the list's own reading of it, else its name and one `offline` line. A failure of a machine that got no card keeps its own alert card. A name is drawn once
+            # (case-insensitive, the first entry wins; a name blank after strip is nameless).
+            # The join is two passes: every entry claims by its NAME first (the fleet's name); only an entry whose name found nothing may then try its hostname; by then every listed name has its machine, so
+            # a hostname only ever takes a machine no listed entry names. An entry that reaches a fleet machine another entry already has gets the one `offline` line, never that machine's readings twice.
             _fname = dict(zip(_COLS, _fleet_cards))
-            _by_name = {n.casefold(): L for L, n in _fname.items()}; _by_host = {}
-            for n, h in _HOSTS.items(): _by_host.setdefault(n.casefold(), h)
-            _used_L, _used_H, _seen, _ents = set(), set(), set(), []
+            _by_name = {n.casefold(): L for L, n in _fname.items()}
+            _used_L, _seen, _ents = set(), set(), []
             for m in _lv["machines"]:
                 name = m["name"].strip()
                 if m["retired"] or not name or name.casefold() in _seen: continue
-                _seen.add(name.casefold()); _ents.append([name, m["hostname"].strip().casefold(), None])
-            def _claim(key):
+                _seen.add(name.casefold()); _ents.append([name, m["hostname"].strip().casefold(), None, m.get("reported")])
+            def _claim(e, key):
                 L = _by_name.get(key)
-                if L is not None and L not in _used_L:
-                    _used_L.add(L); h = _by_host.get(_fname[L].casefold())
-                    if h is not None: _used_H.add(str(h["name"]))
-                    return fleet_card(L, h)
-                h = _by_host.get(key)
-                if h is not None and str(h["name"]) not in _used_H: _used_H.add(str(h["name"])); return host_card(h)
-                return None
-            for e in _ents: e[2] = _claim(e[0].casefold())
+                if L is None: return
+                e[2] = mcard(e[0], [r for _, r in list_rows({}, False)]) if L in _used_L else fleet_card(L, e[3])
+                _used_L.add(L)
+            for e in _ents: _claim(e, e[0].casefold())
             for e in _ents:
-                if e[2] is None and e[1]: e[2] = _claim(e[1])
-            _cols = [e[2] or mcard(e[0], [r for _, r in host_rows({"reachable": False})]) for e in _ents]      # no reading at all: the lone offline line
+                if e[2] is None and e[1]: _claim(e, e[1])
+            _cols = [e[2] or list_card(e[0], e[3]) for e in _ents]
             _orphans = [c for L in sorted(self.mfacts) if L not in _used_L for c in orphan_alert_cards(L)]
             matrix_html = '<div class="matrix">' + "".join(f'<div class="mcol">{c}</div>' for c in _cols) + (f'<div class="mcol">{"".join(_orphans)}</div>' if _orphans else "") + '</div>'
         else:
-            matrix_html = ('<div class="matrix">' + "".join(f'<div class="mcol">{fleet_card(L, _HOSTS.get(n))}</div>' for L, n in zip(_COLS, _fleet_cards))
-                           + "".join(f'<div class="mcol">{host_card(h)}</div>' for n, h in _HOSTS.items() if n not in _fleet_cards)
-                           + (f'<div class="mcol">{"".join(_orphans)}</div>' if _orphans else "") + '</div>')
+            matrix_html = ('<div class="matrix">' + "".join(f'<div class="mcol">{fleet_card(L)}</div>' for L in _COLS)
+                           +(f'<div class="mcol">{"".join(_orphans)}</div>' if _orphans else "") + '</div>')
         return {"machines": _top_fold("machines", f'<h2 class="hdr">{esc(panel_label("machines"))}</h2>', f'\n{self.recycle_html()}{_head}{matrix_html}{_foot}', is_open=True),
                 "runners": runners_html(), "anchorhub": receivers_html(),
                 "audit-panel": _top_fold("audit-panel", f'<h2 class="hdr">{esc(panel_label("audit-panel"))}</h2>', self.audit_line() + self.gh_calls_card(), is_open=True),
