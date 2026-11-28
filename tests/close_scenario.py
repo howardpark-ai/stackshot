@@ -18,7 +18,7 @@ Four parts (formerly four suites), each with its own fixture and its own process
   2  the server's own closes (a done check, the owner's "drop" on a watcher ask) mark the open steps the same way (done / dropped), by the server
   3  reopening is unchanged: the marks stay, the steps an OLD close left open are dropped, the new next is the open step; a closed item's checklist still refuses a mark
   4  the text agents learn it from (complete and update) says it
-  5  the backfill: the server's start-up pass (migsvc._close_marks_pass, once before it serves) marks the open steps of the items closed before (done for outcome done, dropped otherwise) by "stackshot (backfill)" at the item's close time,
+  5  the backfill: the server's start-up pass (migsvc._close_marks_pass, once, in a thread after the server answers) marks the open steps of the items closed before (done for outcome done, dropped otherwise) by "stackshot (backfill)" at the item's close time,
      changes nothing else in the store, logs one line, and a second start does nothing; tools/close_marks_backfill.py is its read-only report (dry run, --json, no --apply, no --live)
 
 3. a close that keeps the item's description (formerly close_keeps_description): a close used to tell the closing session to rewrite the description to the end state, so a closed item no longer said what it was about. Now the close's summary is its own
