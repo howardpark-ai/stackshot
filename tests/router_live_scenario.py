@@ -623,6 +623,11 @@ check("(c) …a general page that lists an agent keeps its -main agent, not its 
       a.general_main("projects/work-solo", reg3))
 reg3["projects/work-commons"] = page("Work general", "work-commons", agents={"work-commons-bg": "builds"}, back_agents={"work-commons-bg": "builds"})
 check("(c) …a general page that lists background agents only has no front agent: its name-line session", a.general_main("projects/work-solo", reg3) == ("work-commons", "projects/work-commons"), a.general_main("projects/work-solo", reg3))
+cfg(general_work="work-commons-bg")
+check("(c) …a general_<scope> that names a background agent (a lead) resolves for a notice's last place (back=True, the lead step's own reading), and for nothing else: the -main chain stays front agents only",
+      a.general_main("projects/work-solo", reg3, back=True) == ("work-commons-bg", "projects/work-commons")
+      and a.general_main("projects/work-solo", reg3)[0] != "work-commons-bg" and a.fallback_main("projects/work-solo", reg3) == "home-commons-main", (a.general_main("projects/work-solo", reg3, back=True), a.general_main("projects/work-solo", reg3)))
+cfg()
 reg3["projects/work-commons"] = page("Work general", "work-commons", role="inherited")
 check("(c) …a page whose session line is an agent's or inherited from its parent is no name line: the work page falls on to home's general -main", a.fallback_main("projects/work-solo", reg3) == "home-commons-main", a.fallback_main("projects/work-solo", reg3))
 reg3["projects/work-commons"] = page("Work general", "cse_0123456789abcdef")
