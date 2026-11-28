@@ -807,7 +807,7 @@ to_background_senders = []                          # the front agents that send
 # [board_create.brain_server]                       # the boards' Postgres server; the command makes a login and a database per board there. Unset = the command prints its plan and makes nothing
 # host = "127.0.0.1"                                #   a host name, an address or a folder (a unix socket)
 # port = 5440                                       #   the server's port
-# admin_user = "postgres"                           #   the login that may create logins and databases
+# admin_user = "postgres"                           #   a superuser of this server only (private to the owner): makes each board's login, database and vector extension, runs gbrain's setup, then hands the tables to the board's login
 # admin_password_file = "~/.config/stackshot/brain-admin.password"   #   private to the owner (mode 600); empty = the admin signs in with no password (a socket, a throwaway server)
 # psql = "psql"                                     #   the program the command talks to the server through
 

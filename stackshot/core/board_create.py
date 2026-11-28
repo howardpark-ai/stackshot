@@ -15,13 +15,15 @@ A board lives in one folder, `<boards_dir>/<name>`:
     stackshot-brain-<name>.service    the unit text of the board's own `gbrain serve --http` on loopback, pointed at its brain database: the same
     secrets/brain.env                 the one line `GBRAIN_DATABASE_URL=...` (with the login's password) that unit reads (0600)
     secrets/brain.token               a bearer token of read and write scope only (no admin), made by `gbrain auth create`, for the front door's `token_file` (0600)
+    gbrain/                           the brain's GBRAIN_HOME (0700); `gbrain init` writes the admin's database address into its config, and this command removes that key again
 
 and its members are entries of the front door's members file, written by `invites.register`. Nothing else is written, and no mail is sent.
 
 The database server sits behind `BrainServer` (stage 3 builds the real cluster; until then a test runs `PsqlServer` against a throwaway server). Its address is
-read from the owner's config, `[board_create.brain_server]`; nothing here names a machine or a port. The token is made by `TokenMinter` (`GbrainMinter` runs
-`gbrain init`, `gbrain apply-migrations` and `gbrain auth create --scopes read,write` against the board's own database, on the server this command already
-reaches, and starts no server). The spend cap (stage 6) is written as an unset key, and the front door's brain entry is printed and not written: a second
+read from the owner's config, `[board_create.brain_server]`; nothing here names a machine or a port. gbrain's schema needs a superuser (the `vector` extension,
+row-level-security backfills, an event trigger), so the cluster admin login does that part over its own connection: it makes the extension (`BrainServer.prepare`),
+`TokenMinter` (`GbrainMinter`) runs `gbrain init`, `gbrain apply-migrations` and `gbrain auth create --scopes read,write` as the admin and starts no server, and
+`BrainServer.hand_over` gives every object the admin made to the board's login. The brain process then runs as that login alone: no superuser, no BYPASSRLS. The spend cap (stage 6) is written as an unset key, and the front door's brain entry is printed and not written: a second
 `kind = "brain"` backend is dropped by the front door today.
 """
 from __future__ import annotations
@@ -69,6 +71,15 @@ class BrainServer(Protocol):
     def address(self, login: str, database: str) -> str:
         """The connection address of the database, with no password in it."""
 
+    def admin_address(self, database: str) -> str:
+        """The connection address of the database as the admin login, password included (a secret: for gbrain's setup steps only, never printed or stored)."""
+
+    def prepare(self, database: str) -> None:
+        """What gbrain's setup needs a superuser for before it runs: the `vector` extension in the database. Safe to repeat."""
+
+    def hand_over(self, login: str, database: str) -> None:
+        """After the admin ran gbrain's setup: give every table, sequence, view and function the admin owns in the database to `login`, so the brain runs as it with no extra right. Safe to repeat."""
+
 
 @dataclass(frozen=True)
 class ServerSettings:
@@ -94,13 +105,30 @@ def _lit(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
+_HAND_OVER = """DO $do$ DECLARE r record; BEGIN
+  FOR r IN SELECT format('ALTER TABLE %I.%I @WHO@ TO %I', schemaname, tablename, @LOGIN@) AS q FROM pg_tables
+           WHERE schemaname NOT IN ('pg_catalog', 'information_schema') AND tableowner = current_user LOOP EXECUTE r.q; END LOOP;
+  FOR r IN SELECT format('ALTER SEQUENCE %s.%I @WHO@ TO %I', c.relnamespace::regnamespace::text, c.relname, @LOGIN@) AS q FROM pg_class c
+           WHERE c.relkind = 'S' AND c.relnamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema') AND pg_get_userbyid(c.relowner) = current_user
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('i', 'e')) LOOP EXECUTE r.q; END LOOP;
+  FOR r IN SELECT format('ALTER VIEW %I.%I @WHO@ TO %I', schemaname, viewname, @LOGIN@) AS q FROM pg_views
+           WHERE schemaname NOT IN ('pg_catalog', 'information_schema') AND viewowner = current_user LOOP EXECUTE r.q; END LOOP;
+  FOR r IN SELECT format('ALTER MATERIALIZED VIEW %I.%I @WHO@ TO %I', schemaname, matviewname, @LOGIN@) AS q FROM pg_matviews
+           WHERE schemaname NOT IN ('pg_catalog', 'information_schema') AND matviewowner = current_user LOOP EXECUTE r.q; END LOOP;
+  FOR r IN SELECT format('ALTER FUNCTION %s @WHO@ TO %I', p.oid::regprocedure, @LOGIN@) AS q FROM pg_proc p
+           WHERE p.prokind = 'f' AND p.pronamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema') AND pg_get_userbyid(p.proowner) = current_user
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') LOOP EXECUTE r.q; END LOOP;
+  EXECUTE format('ALTER SCHEMA public @WHO@ TO %I', @LOGIN@);
+END $do$;"""
+
+
 class PsqlServer:
     """BrainServer over the `psql` program: one call per question, the SQL on its standard input, the admin's password in the environment."""
 
     def __init__(self, s: ServerSettings):
         self.s = s
 
-    def _run(self, sql: str, *, hide: str = "") -> str:
+    def _run(self, sql: str, *, hide: str = "", db: str = "") -> str:
         from stackshot.core import frontdoor_files as files
         env = {**os.environ, "PGCONNECT_TIMEOUT": "5"}
         env.pop("PGPASSWORD", None)
@@ -109,7 +137,7 @@ class PsqlServer:
                 env["PGPASSWORD"] = files.read_secret(self.s.admin_password_file, "admin_password_file", min_len=1)
             except files.FileError as e:
                 raise BrainServerError(str(e)) from None
-        cmd = [self.s.psql, "-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-h", self.s.host, "-p", str(self.s.port), "-U", self.s.admin_user, "-d", self.s.admin_db, "-f", "-"]
+        cmd = [self.s.psql, "-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-h", self.s.host, "-p", str(self.s.port), "-U", self.s.admin_user, "-d", db or self.s.admin_db, "-f", "-"]
         try:
             r = subprocess.run(cmd, input=sql, capture_output=True, text=True, env=env, timeout=60)
         except FileNotFoundError:
@@ -146,15 +174,38 @@ class PsqlServer:
         extra = f"?host={self.s.host}" if self.s.host.startswith("/") else ""
         return f"postgresql://{login}@{host}:{self.s.port}/{database}{extra}"
 
+    def admin_address(self, database: str) -> str:
+        from urllib.parse import quote
+        from stackshot.core import frontdoor_files as files
+        password = ""
+        if self.s.admin_password_file:
+            try:
+                password = files.read_secret(self.s.admin_password_file, "admin_password_file", min_len=1)
+            except files.FileError as e:
+                raise BrainServerError(str(e)) from None
+        who = quote(self.s.admin_user, safe="") + (":" + quote(password, safe="") if password else "")
+        host = self.s.host if not self.s.host.startswith("/") else ""
+        extra = f"?host={quote(self.s.host, safe='/')}" if self.s.host.startswith("/") else ""
+        return f"postgresql://{who}@{host}:{self.s.port}/{database}{extra}"
+
+    def prepare(self, database: str) -> None:
+        self._run("CREATE EXTENSION IF NOT EXISTS vector;", db=database)
+
+    def hand_over(self, login: str, database: str) -> None:
+        # Everything the admin made is the admin's: without this the login is refused on every table ("permission denied for table config"). Extension members are left alone.
+        self._run(_HAND_OVER.replace("@WHO@", _SQL_OWNER).replace("@LOGIN@", _lit(login)), db=database)
+
 
 # ------------------------------------------------------------------------------------------------ the token
 
 TOKEN = re.compile(r"gbrain_[A-Za-z0-9_-]{16,}")
+ERROR_TEXT_MAX = 6000      # the most of gbrain's error text an error message carries
 
 
 class TokenMinter(Protocol):
     def mint(self, name: str, url: str, gbrain_home: Path) -> str:
-        """Make a bearer token of read and write scope only on the brain database at `url` (its password in it) and return it. May raise CreateError; the message holds no secret."""
+        """Set the brain database at `url` up (the admin login's address, its password in it) and make a bearer token of read and write scope only on it; return the token.
+        May raise CreateError; the message holds no secret."""
 
 
 class GbrainMinter:
@@ -165,29 +216,55 @@ class GbrainMinter:
     def __init__(self, program: str = "gbrain"):
         self.program = program
 
+    def _mask(self, text: str, *secrets_: str) -> str:
+        from urllib.parse import quote
+        for secret in secrets_:
+            for form in (secret, quote(secret, safe="")):
+                text = text.replace(form, "***") if form else text
+        text = re.sub(r"(postgres(?:ql)?://[^/@\s:]*:)[^/@\s]*@", r"\1***@", text)
+        return TOKEN.sub("***", text)
+
     def mint(self, name: str, url: str, gbrain_home: Path) -> str:
         env = {**os.environ, "GBRAIN_DATABASE_URL": url, "GBRAIN_HOME": str(gbrain_home)}
         env.pop("DATABASE_URL", None)
         _private_dir(gbrain_home)
-        password = url.split("//", 1)[-1].split("@", 1)[0].split(":", 1)[-1]
+        password = url.split("//", 1)[-1].split("@", 1)[0].split(":", 1)[-1] if "@" in url else ""
         out = ""
-        for args in (*self.STEPS, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
-            try:
-                r = subprocess.run([self.program, *args], capture_output=True, text=True, env=env, timeout=300, stdin=subprocess.DEVNULL, cwd=str(gbrain_home))
-            except FileNotFoundError:
-                raise CreateError(f"the program {self.program!r} is not found: set [{TABLE}] gbrain_program") from None
-            except subprocess.TimeoutExpired:
-                raise CreateError(f"gbrain {args[0]} did not finish in 300 seconds") from None
-            if r.returncode != 0:
-                line = next((ln for ln in reversed(r.stderr.splitlines()) if ln.strip()), "failed")
-                for secret in (url, password):
-                    line = line.replace(secret, "***") if secret else line
-                raise CreateError(f"gbrain {args[0]} failed: {TOKEN.sub('***', line).strip()[:200]}")
-            out = r.stdout
+        try:
+            for args in (*self.STEPS, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
+                try:
+                    r = subprocess.run([self.program, *args], capture_output=True, text=True, env=env, timeout=300, stdin=subprocess.DEVNULL, cwd=str(gbrain_home))
+                except FileNotFoundError:
+                    raise CreateError(f"the program {self.program!r} is not found: set [{TABLE}] gbrain_program") from None
+                except subprocess.TimeoutExpired:
+                    raise CreateError(f"gbrain {args[0]} did not finish in 300 seconds") from None
+                if r.returncode != 0:
+                    # All of gbrain's stderr (its last line alone is a documentation link), secrets masked, and its stdout when stderr is empty.
+                    text = self._mask((r.stderr.strip() or r.stdout.strip() or "failed"), url, password)
+                    raise CreateError(f"gbrain {args[0]} failed (exit {r.returncode}):\n" + "\n".join("    " + ln for ln in text[-ERROR_TEXT_MAX:].splitlines()))
+                out = r.stdout
+        finally:
+            _forget_database_address(gbrain_home)
         found = TOKEN.search(out)
         if not found:
             raise CreateError("gbrain auth create gave no token in a form this command knows")
         return found.group()
+
+
+def _forget_database_address(gbrain_home: Path) -> None:
+    """`gbrain init` keeps the address it was given (the admin's, password included) in `<home>/.gbrain/config.json`; the brain reads its own from the environment, so the key goes."""
+    import json
+    path = gbrain_home / ".gbrain" / "config.json"
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(cfg, dict) and cfg.pop("database_url", None) is not None:
+            fd, part = tempfile.mkstemp(dir=str(path.parent), prefix=".bc-", suffix=".part")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                os.fchmod(f.fileno(), 0o600)
+                json.dump(cfg, f, indent=2)
+            os.replace(part, path)
+    except (OSError, ValueError):
+        pass
 
 
 # ------------------------------------------------------------------------------------------------ the settings
@@ -377,6 +454,8 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         tok_state, tok_where = UNKNOWN, f"  [the gbrain program {s.gbrain_program!r} is not found: set [{TABLE}] gbrain_program]"
     else:
         tok_state, tok_where = NEW, ""
+    lines.append(Line("brain schema", f"`gbrain init` and `gbrain apply-migrations` run by the database server's admin login ({s.server.admin_user or 'admin'}: the vector extension, row-level-security and event-trigger steps need a superuser), "
+                                      f"then every object it made is handed to {login}, so the brain runs as that login alone (no superuser, no BYPASSRLS)", tok_state))
     lines.append(Line("brain token", f"{p['token']}  (a bearer token of read and write scope only, no admin, 0600; its value is never printed){tok_where}", tok_state))
 
     reached, address, db_state = True, "", NEW
@@ -529,8 +608,12 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain), 0o644)
         if not p["token"].exists():
             assert minter is not None
-            url = p["brain_env"].read_text(encoding="utf-8").strip().split("=", 1)[1]
-            _write_new(p["token"], minter.mint(plan.name, url, p["gbrain_home"]) + "\n", 0o600)
+            server.prepare(login)
+            say("  brain extension vector: made by the admin login")
+            token = minter.mint(plan.name, server.admin_address(login), p["gbrain_home"])
+            server.hand_over(login, login)
+            say(f"  brain schema: made by the admin login and handed to {login}")
+            _write_new(p["token"], token + "\n", 0o600)
             say("  brain token (read and write): made")
     except BaseException as e:
         left = ""
