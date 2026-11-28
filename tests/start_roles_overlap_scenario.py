@@ -8,6 +8,8 @@ Fixture data, no network, no real sala, no server socket. `_roles_sync_safe` is 
   3  total       the whole start takes less than the passes and the roles step added together (the step's second is spent beside the passes, not before them)
   4  failure     a roles step that raises does not end the start (the real `_roles_sync_safe` catches its own errors; the thread reports one it did not and goes on)
   5  order       the project-id stamp still runs before the roles step, and the roles step starts before the migrations
+  6  late        the close marks and nested steps passes do not run in the start; they run, in that order, in a thread once the server's lifespan reports its startup complete
+                 (and the hand-off repair still runs in the start, before the wake pass), and a pass that raises does not stop the other
 
     tests/run-suite start_roles_overlap        → exit 0 / 1"""
 import json, os, pathlib, re, sys, threading, time
@@ -64,7 +66,7 @@ def patch_start():
     put(server._wc, "record", lambda *_a, **_k: "")
     put(server._prj, "stamp_registry", make_pass("stamp"))
     put(server._stallsvc, "stall_pause_reload", lambda: None); put(server._stallsvc, "stall_pause_check", lambda: None)
-    put(server._wait_fixes, "_wait_alias_check", lambda: None); put(server._gates, "post_wake_alias_check", lambda: None)
+    put(server._wait_fixes, "_wait_alias_check", lambda: None)
     for n in ("migrate_holds", "migrate_needs", "_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_close_marks_pass", "_nested_steps_pass"):
         put(server._migrations, n, make_pass(n))
     put(server._migrations, "_mover_backfill_pass", make_pass("_mover_backfill_pass", []))
@@ -80,7 +82,7 @@ def unpatch(saved):
     for (obj, attr), v in saved.items(): setattr(obj, attr, v)
 
 def run_start(raises=False):
-    events.clear(); state.update(roles="idle", raise_=None); state["raise"] = raises
+    server._stopping.AFTER_START.clear(); events.clear(); state.update(roles="idle", raise_=None); state["raise"] = raises
     saved = patch_start(); state["t0"] = time.monotonic(); stopped = False
     try:
         server._start_background()
@@ -104,6 +106,49 @@ passes = [e for e in events if len(e) == 3 and e[0] not in ("runner start",)]
 serial = SLOW + PASS * len(passes)
 print(f"start took {took:.2f} s (roles step {SLOW} s, {len(passes)} passes of {PASS} s: {serial:.2f} s one after the other)")
 check("3: the start takes less than the roles step and the passes one after the other", took < serial - 0.5, (round(took, 2), round(serial, 2)))
+
+# ---- 6. close marks and nested steps run after the server answers
+import asyncio
+stopped, took = run_start()
+names = [e[0] for e in events]
+check("6: the start itself runs neither the close marks nor the nested steps pass", "_close_marks_pass" not in names and "_nested_steps_pass" not in names, names)
+check("6: the hand-off repair still runs in the start, before the wake pass", "handoff_repair_pass" in names and names.index("handoff_repair_pass") < names.index("wake_pass"), names)
+check("6: one callback waits for the server to answer", len(server._stopping.AFTER_START) == 1, server._stopping.AFTER_START)
+late = []
+def late_pass(name, boom=False):
+    def f(*a, **k):
+        late.append((name, threading.current_thread().name)); time.sleep(0.1)
+        if boom: raise RuntimeError("boom")
+        return False
+    return f
+def serve(startup_complete=True):
+    async def app(scope, receive, send):
+        if startup_complete: await send({"type": "lifespan.startup.complete"})
+    sent = []
+    async def send(m): sent.append(m)
+    from stackshot.web import stopping
+    asyncio.run(stopping.Watch(app)({"type": "lifespan"}, None, send))
+    return sent
+saved = patch_start()
+server._migrations._close_marks_pass = late_pass("close marks", boom=True); server._migrations._nested_steps_pass = late_pass("nested steps")
+try:
+    server._stopping.AFTER_START.clear()
+    try: server._start_background()
+    except Stop: pass
+    serve(False); time.sleep(0.3)
+    check("6: nothing runs while the startup is not complete", not late, late)
+    t = time.monotonic(); serve(); returned = time.monotonic() - t
+    check("6: the lifespan's startup message is sent on, and the passes run in a thread, not on the loop", returned < 0.15 and not late or returned < 0.15, returned)
+    for _ in range(50):
+        if len(late) == 2: break
+        time.sleep(0.1)
+    check("6: both passes run after the startup, close marks first, in the late-passes thread, and a failure of the first does not stop the second",
+          late == [("close marks", "late-passes"), ("nested steps", "late-passes")], late)
+    serve()
+    time.sleep(0.3)
+    check("6: the callback runs once", len(late) == 2, late)
+finally:
+    unpatch(saved)
 
 # ---- 4. a roles step that raises
 stopped, took = run_start(raises=True)

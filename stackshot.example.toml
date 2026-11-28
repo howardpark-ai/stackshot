@@ -801,6 +801,7 @@ to_background_senders = []                          # the front agents that send
 # [board_create]                                    # `stackshot board-create` (docs/front-door.md, "Creating a board"): where the new boards live and the database server their brains use. Read by that command only
 # boards_dir = "~/.config/stackshot/boards"         # one folder per board: its config, secrets, data repository and unit text (default as shown)
 # members_file = "~/.config/stackshot/frontdoor-members.json"   # the front door's members file the new board's members are written to (default: [frontdoor] members_file). It must exist
+# gbrain_program = "gbrain"                         # the gbrain program: it makes the board's read-and-write-only token (`gbrain auth create`) and is what the board's brain unit runs (default as shown; a name or a path)
 # [board_create.brain_server]                       # the boards' Postgres server; the command makes a login and a database per board there. Unset = the command prints its plan and makes nothing
 # host = "127.0.0.1"                                #   a host name, an address or a folder (a unix socket)
 # port = 5440                                       #   the server's port
@@ -909,12 +910,6 @@ owner_param_until = "2099-12-31"
 # (until_write.ALIAS_UNTIL) and the server says so once at its start. An instance's own file lists the key, so the start is silent. (The test suites start from this file with the window held open
 # by their own fixture, so no suite starts failing on this date.)
 wait_alias_until = "2026-11-25"
-#
-# The old parameter post_wake_mover is an alias of `mover`: on an item that waits it is stored as `mover` (the one who takes the item when the wait ends), on an item that waits on nothing it is dropped
-# with a note naming `mover`, and a call that passes both with different values is refused. It is accepted up to and including this date (the date as first set is 14 days after the release that opens
-# the window), and the notice in the reply names it. Read at every call, so moving the date needs no release. With no key the code's default stands (model.PICKER_ALIAS_UNTIL) and the server says so
-# once at its start. An instance's own file lists the key, so the start is silent.
-post_wake_alias_until = "2026-11-29"
 
 # [handoff.builder_by_page]                         # the builder of an area: a new item with no mover is handed to the project's FIRST builder (the first background agent whose mandate builds); this table
                                                     # sends the items filed on a page to another builder of the same project. Key = a project page key, matched as a prefix on the page the item is filed on (the page itself and

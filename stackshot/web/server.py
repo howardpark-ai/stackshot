@@ -120,11 +120,11 @@ from stackshot.service import stall as _stallsvc  # noqa: E402  — the stall pa
 from stackshot.service import stamp as _stamp_svc  # noqa: E402  — the stored phase sweep the start and a reload run (service/stamp.py)
 from stackshot.service import migrations as _migrations  # noqa: E402  — the start-up migrations (service/migrations.py)
 from stackshot.service import wait_fixes as _wait_fixes  # noqa: E402  — the one warning for a missing [model] wait_alias_until (service/wait_fixes.py)
-from stackshot.service import gates as _gates  # noqa: E402  — the one warning for a missing [model] post_wake_alias_until (service/gates.py)
 from stackshot.web import runners as _runners  # noqa: E402  — the Runners page: its snapshot and its rebuild are set up by `_start_background` (runners.py)
 from stackshot.web import search as _search  # noqa: E402  — the board's search index: its loop is started by `_start_background` (search.py)
 from stackshot.core import store as _store  # noqa: E402  — the store's path, for the standby backstop and the store directory below (core/store.py)
 from stackshot.service import create as _create_svc  # noqa: E402  — the request map's folder, made below (service/create.py)
+from stackshot.web import stopping as _stopping  # noqa: E402  — its AFTER_START callbacks run once the server answers (the late start passes)
 from stackshot.web import publish as _pubmod  # noqa: E402  — the debounced publish: the start and a reload call `_pubmod._publish()`
 from stackshot.web.publish import _publish_if_idle  # noqa: E402  — the idle test the board's runner rebuild asks (`_runners.ON_CHANGE` in `_start_background`)
 from stackshot.router import router_live as _router_live  # noqa: E402  — the router: its loop is started by `_start_background`
@@ -215,6 +215,24 @@ async def _serve() -> None:
                         **({"sockets": [_LISTEN]} if _LISTEN is not None else {}))   # the socket bound before the passes
 
 
+def _late_passes() -> None:
+    """The two repairs of old items the start no longer waits for, run in a thread of their own once the server answers (web/stopping.py AFTER_START). Each scans every item file (about 0.9 s of a 3.6 s
+    start) and, on a store already repaired, writes nothing, so the usual start only paid for the scan. A request in the first seconds meets an old item as it was stored: a closed item with a step still
+    open (steps.view_rows already reads a closed item as stored, "except an old one the backfill has not reached") or an open item whose list is still flat lines; nothing else reads their result (the
+    wake pass, the phase tick, the runner and the router do not), each pass takes the item lock and re-reads the item before it writes, and a publish follows a change as before. The hand-off repair stays
+    before serving: the wake pass, the runner and the router act on hand-off records, which it ends. Times go on one line when both are done."""
+    laps: list[str] = []
+    for name, run, fail in (("close marks", _migrations._close_marks_pass, "close marks pass failed"), ("nested steps", _migrations._nested_steps_pass, "nested steps pass failed")):
+        t = time.monotonic()
+        try:
+            if run():
+                _pubmod._publish()
+        except Exception as e:  # noqa: BLE001
+            print(f"{fail}: {e}", file=sys.stderr, flush=True)
+        laps.append(f"{name} {time.monotonic() - t:.1f}")
+    print("start timing, after serving: " + ", ".join(laps), file=sys.stderr, flush=True)
+
+
 def _start_background() -> list[str]:
     """The start-time passes and the background threads, in the order they have always run; → the names of the threads started.
     on a warm standby copy (STACKSHOT_READ_ONLY=1) nothing here runs and nothing starts: no record of the tools' text, no project-id
@@ -243,7 +261,6 @@ def _start_background() -> list[str]:
     for _n in _cfg.notes():                 # a setting missing from the one-file config that changes behaviour silently (the page rules off): a pause of the stall pass, with its end
         print(f"config: {_n}", file=sys.stderr, flush=True)
     _wait_fixes._wait_alias_check()                     # one warning when [model] wait_alias_until is missing: the code's default end of the alias window stands
-    _gates.post_wake_alias_check()                      # one warning when [model] post_wake_alias_until is missing: the code's default end of the alias window stands
     _lap("config notes")
     try:
         if _migrations.migrate_holds():                # status on_hold → open + metadata.hold, before the first publish and the runner
@@ -281,17 +298,8 @@ def _start_background() -> list[str]:
             _pubmod._publish()
     except Exception as e:
         print(f"hand-off record repair failed: {e}", file=sys.stderr, flush=True)
-    try:
-        if _migrations._close_marks_pass():             # the closed items still showing an open step get them marked (done / dropped by outcome); idempotent, so every start runs it
-            _pubmod._publish()
-    except Exception as e:
-        print(f"close marks pass failed: {e}", file=sys.stderr, flush=True)
-    try:
-        if _migrations._nested_steps_pass():            # a long step once split into flat lines (a lead-in with a colon, its list items each a line) is read as one line with sub-lines; idempotent, so every start runs it
-            _pubmod._publish()
-    except Exception as e:
-        print(f"nested steps pass failed: {e}", file=sys.stderr, flush=True)
-    _lap("hand-off repair, close marks, nested steps")
+    _lap("hand-off repair")
+    _stopping.AFTER_START.append(lambda: threading.Thread(target=_late_passes, name="late-passes", daemon=True).start())  # close marks and nested steps run once the server answers, not before (_late_passes says why that is safe)
     try:
         if _wakes.wake_pass():                    # items whose wake passed while the server was down are open before the first publish
             _pubmod._publish()

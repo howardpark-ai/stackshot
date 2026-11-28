@@ -371,9 +371,6 @@ check("then=<configured front> from a session that is no background agent of the
 r = mk(subject="[home] a mover to hand", mover=SOLOB, next=f"{SOLOB}: build it"); g = r.split()[1]
 r = _wt_update.stackshot_update(item_id=g, sender=SOLOB, mover=CHIEF, next=f"{SOLOB}: build it")
 check("mover=<configured front> from the background agent is still turned back to the builder", "fixed" in r and telling.holder(rd(g)) == SOLOB, (r, rd(g)["metadata"].get("mover")))
-r = decision(); g = r.split()[1]
-r = _wt_update.stackshot_update(item_id=g, sender=SOLOB, post_wake_mover=CHIEF)
-check("post_wake_mover=<configured front> from the background agent is still swapped for the builder", "fixed" in r and rd(g)["metadata"].get("post_wake_mover") in (SOLOB, None, ""), (r, rd(g)["metadata"].get("post_wake_mover")))
 cfg.CFG["front"]["agent"] = ""
 r = decision(); g = r.split()[1]
 r = _wt_update.stackshot_update(item_id=g, sender=SOLOB, then=CHIEF)

@@ -149,7 +149,7 @@ item(11, "Fix the report", HOME)
 item(12, "[work] Closed with an old tag", WORK, status="completed", needs=[], next="", outcome="done", close_reason="shipped it", outcome_text="- shipped")
 item(13, "[work] Hold a question", WORK, needs=["decision"], ask="Decide: ship it? · Recommend: yes · Stakes: low · By: Fri", next="Oliver: answer the ask")
 import datetime
-item(14, "[work] Waits on the vendor", WORK, needs=["falcon-main"], wait_kind="relay", wait_event="the vendor reply", ask_by=(datetime.date.today() + datetime.timedelta(days=5)).isoformat(), post_wake_mover=MAIN)
+item(14, "[work] Waits on the vendor", WORK, needs=["falcon-main"], wait_kind="relay", wait_event="the vendor reply", ask_by=(datetime.date.today() + datetime.timedelta(days=5)).isoformat(), mover=MAIN)
 bd = ui_render.Board(f"{tmp}/store")
 h10, h11, h12 = (bd.item_html(f"a{i}") for i in (10, 11, 12))
 def side(h): return strip(h[h.find('<aside class="iside"'):h.find("</aside>")])
