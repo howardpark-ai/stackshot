@@ -184,12 +184,12 @@ check("anchor_hit: any notice counts; a routine line counts for a merge or close
       and not wk.anchor_hit("PR merged", "CI passed on the PR", True) and wk.anchor_hit("PR merged", "PR merged: x", True) and wk.anchor_hit("a reply", "CI passed", True), None)
 
 # ================================================================ time
-item(10, wait_kind="time", hold=True, wake=day(-1), post_wake_mover=BACK, needs=[], subject="[home] time wait")
-item(11, wait_kind="time", hold=True, wake=day(3), post_wake_mover=BACK, needs=[], subject="[home] time wait not yet")
+item(10, wait_kind="time", hold=True, wake=day(-1), mover=BACK, needs=[], subject="[home] time wait")
+item(11, wait_kind="time", hold=True, wake=day(3), mover=BACK, needs=[], subject="[home] time wait not yet")
 reset()
 woke = wakes_svc.wake_pass()
 m = mt(10)
-check("time: the wake that passed turns the item alive with the post-wake mover", "a10" in woke and m.get("mover") == BACK and "wake" not in m and "hold" not in m and "wait_kind" not in m and "post_wake_mover" not in m and m.get("needs") == [BACK], m)
+check("time: the wake that passed turns the item alive with the post-wake mover", "a10" in woke and m.get("mover") == BACK and "wake" not in m and "hold" not in m and "wait_kind" not in m and m.get("needs") == [BACK], m)
 mod = _item_read._model_of({**rd(10), "gid": "a10"})
 check("time: …the model reads it as alive, the mover the post-wake mover", mod.state == "alive" and mod.mover == BACK and mod.mover_explicit and not mod.conflicts, mod)
 check("time: …and records what arrived, once", m.get("woke", {}).get("what") == f"its wake {day(-1)} came" and m["woke"]["to"] == BACK, m.get("woke"))
@@ -201,47 +201,47 @@ check("time: the next pass tells nobody again and moves nothing", not sent() and
 check("time: the next moment of an item still waiting is its wake", wakes_svc.next_wake() is not None and wakes_svc.next_wake().strftime("%Y-%m-%d") == day(3), wakes_svc.next_wake())
 
 # ================================================================ item
-item(20, wait_kind="item", after=["a21", "a22"], post_wake_mover=BACK, ask_by=day(9), needs=[], subject="[home] item wait")
+item(20, wait_kind="item", after=["a21", "a22"], mover=BACK, ask_by=day(9), needs=[], subject="[home] item wait")
 item(21, subject="[home] first blocker"); item(22, subject="[home] second blocker")
 def close(g, outcome="done"):
     it = rd(g); it["status"] = "completed"; it["metadata"].update(outcome=outcome, reason="r"); (T / f"store/a/{g}.json").write_text(json.dumps(it))
     return wakes_svc.release_after(f"a{g}", outcome, "", "home-front")
 reset(); close(21)
-check("item: one `after` item closing, another still open: the wait goes on", mt(20).get("wait_kind") == "item" and not mt(20).get("mover") and not sent("watch"), mt(20))
+check("item: one `after` item closing, another still open: the wait goes on", mt(20).get("wait_kind") == "item" and not sent("watch"), mt(20))
 close(22)
 m = mt(20)
 check("item: the last `after` item closing turns the item alive with the post-wake mover", m.get("mover") == BACK and "wait_kind" not in m and "after" not in m and "ask_by" not in m and m.get("needs") == [BACK], m)
 check("item: …told in one line, with what closed", len(sent("watch")) == 1 and sent("watch")[0][1] == UB and "a22" in sent("watch")[0][2] and "closed" in sent("watch")[0][2], sent())
-item(30, wait_kind="item", after=["a31"], post_wake_mover=BACK, ask_by=day(-1), needs=[], subject="[home] backstop")
+item(30, wait_kind="item", after=["a31"], mover=BACK, ask_by=day(-1), needs=[], subject="[home] backstop")
 item(31, subject="[home] never closes")
 reset(); woke = wakes_svc.wake_pass()
 m = mt(30)
 check("item: the backstop passing first turns it alive with the post-wake mover and the note that the item is still open", "a30" in woke and m.get("mover") == BACK and "a31" in m["woke"]["what"] and "still open" in m["woke"]["what"], m)
-item(32, wait_kind="item", after=["a33", "a34"], post_wake_mover=BACK, ask_by=day(9), needs=[], subject="[home] superseded blocker")
+item(32, wait_kind="item", after=["a33", "a34"], mover=BACK, ask_by=day(9), needs=[], subject="[home] superseded blocker")
 item(33, subject="[home] old"); item(34, subject="[home] replacement")
 it = rd(33); it["status"] = "completed"; it["metadata"].update(outcome="superseded", reason="r", superseded_by="a34"); (T / "store/a/33.json").write_text(json.dumps(it))
 wakes_svc.release_after("a33", "superseded", "a34", "home-front")
-check("item: a superseded blocker is followed to its open replacement and the wait goes on", mt(32).get("wait_kind") == "item" and "a34" in mt(32).get("after") and not mt(32).get("mover"), mt(32))
-item(35, wait_kind="item", after=["a36"], post_wake_mover=BACK, ask_by=day(9), needs=[], subject="[home] catch-up")
+check("item: a superseded blocker is followed to its open replacement and the wait goes on", mt(32).get("wait_kind") == "item" and "a34" in mt(32).get("after"), mt(32))
+item(35, wait_kind="item", after=["a36"], mover=BACK, ask_by=day(9), needs=[], subject="[home] catch-up")
 item(36, status="completed", outcome="done", reason="r")
 reset(); woke = wakes_svc.wake_pass()
 check("item: a close nobody saw (every `after` item already closed) is found by the next pass", "a35" in woke and mt(35).get("mover") == BACK, mt(35))
 
 # the runner's ten-minute catch-up finds the same close even with the ask-by days away (the minute tick's due-wake gate does not see such a wait)
 from stackshot.core import runner as RUN
-item(94, wait_kind="item", after=["a95"], post_wake_mover=BACK, ask_by=day(9), needs=[], subject="[home] catch-up through the runner")
+item(94, wait_kind="item", after=["a95"], mover=BACK, ask_by=day(9), needs=[], subject="[home] catch-up through the runner")
 item(95, status="completed", outcome="done", reason="r")
 reset(); wakes_svc.minute_wake_pass()
-check("item: the minute tick's gate (no wake due) leaves a wait whose blockers all closed unseen, with a far ask-by", mt(94).get("wait_kind") == "item" and not mt(94).get("mover"), mt(94))
+check("item: the minute tick's gate (no wake due) leaves a wait whose blockers all closed unseen, with a far ask-by", mt(94).get("wait_kind") == "item", mt(94))
 ten_ticks = [t for t in runner_svc.ticks() if t.pace == "tenmin" and t.name == "wake_catchup"]
 check("item: the runner's table has the ten-minute wake catch-up", len(ten_ticks) == 1 and ten_ticks[0].group == "tenmin", [t.name for t in runner_svc.ticks()])
 reset(); RUN.Runner(ten_ticks).run_round()
 check("item: …and its tick, run by the runner, releases that wait to the post-wake mover", mt(94).get("mover") == BACK and "wait_kind" not in mt(94), mt(94))
 
 # ================================================================ anchor
-item(40, wait_kind="anchor", wait_anchor=AURL, wait_event="PR merged", ask_by=day(5), post_wake_mover=BACK, needs=[], subject="[home] anchor wait")
-item(41, wait_kind="anchor", wait_anchor=AURL, wait_event="PR merged", ask_by=day(5), post_wake_mover=BACK, needs=[], project="projects/beta", subject="[home] same anchor, another project")
-item(42, wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/6", wait_event="PR merged", ask_by=day(5), post_wake_mover=BACK, needs=[], subject="[home] another anchor")
+item(40, wait_kind="anchor", wait_anchor=AURL, wait_event="PR merged", ask_by=day(5), mover=BACK, needs=[], subject="[home] anchor wait")
+item(41, wait_kind="anchor", wait_anchor=AURL, wait_event="PR merged", ask_by=day(5), mover=BACK, needs=[], project="projects/beta", subject="[home] same anchor, another project")
+item(42, wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/6", wait_event="PR merged", ask_by=day(5), mover=BACK, needs=[], subject="[home] another anchor")
 reset()
 wakes_svc.anchor_release("projects/alpha", notice("old comment", ts=now0 - 20 * DAY))
 check("anchor: a notice older than the item's last move does not count", mt(40).get("wait_kind") == "anchor", mt(40))
@@ -255,18 +255,18 @@ check("anchor: a notice the keeper passed turns the item alive with the post-wak
 check("anchor: …told in one line", len(sent("watch")) == 1 and sent("watch")[0][1] == UB and "PR #5 merged" in sent("watch")[0][2], sent())
 check("anchor: another project's item and another anchor's item are not touched", mt(41).get("wait_kind") == "anchor" and mt(42).get("wait_kind") == "anchor", (mt(41), mt(42)))
 check("anchor: a notice again does nothing (the item is alive now)", wakes_svc.anchor_release("projects/alpha", notice("PR #5 merged again")) == [], None)
-item(43, wait_kind="anchor", wait_anchor=AURL, wait_event="PR merged", ask_by=day(5), post_wake_mover=BACK, needs=[], subject="[home] anchor wait, merged routine line")
+item(43, wait_kind="anchor", wait_anchor=AURL, wait_event="PR merged", ask_by=day(5), mover=BACK, needs=[], subject="[home] anchor wait, merged routine line")
 reset()
 rel = wakes_svc.anchor_release("projects/alpha", notice("PR #5 merged by home-front", log_only=True, ruled_by=released_svc.AUTO_RULER, ruling="merged", to=""))
 check("anchor: …but a routine line that says merged does", "a43" in rel and mt(43).get("mover") == BACK, (rel, mt(43)))
-item(44, wait_kind="anchor", wait_anchor=AURL, wait_event="a reply", ask_by=day(5), post_wake_mover=BACK, needs=[], project="projects/beta", subject="[home] no keeper")
+item(44, wait_kind="anchor", wait_anchor=AURL, wait_event="a reply", ask_by=day(5), mover=BACK, needs=[], project="projects/beta", subject="[home] no keeper")
 rel = wakes_svc.anchor_release("projects/beta", notice("someone replied", ruling=None, to="", live=True), by="")
 check("anchor: in a project nobody rules, a notice that arrived turns the items waiting on it there (a line the live router holds counts)", set(rel) == {"a41", "a44"}, (rel, mt(44)))
-item(45, wait_kind="anchor", wait_anchor=AURL, wait_event="a reply", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] silent")
+item(45, wait_kind="anchor", wait_anchor=AURL, wait_event="a reply", ask_by=day(-1), mover=BACK, needs=[], subject="[home] silent")
 reset(); woke = wakes_svc.wake_pass()
 m = mt(45)
 check("anchor: the backstop passing with no notice turns it alive with the note that the anchor stayed silent", "a45" in woke and m.get("mover") == BACK and "the anchor stayed silent" in m["woke"]["what"], m)
-item(46, wait_kind="anchor", wait_anchor=AURL, wait_event="a reply", ask_by=day(5), post_wake_mover=BACK, needs=[], subject="[home] found by the minute pass", watch={"set_at": now0 - 3600})
+item(46, wait_kind="anchor", wait_anchor=AURL, wait_event="a reply", ask_by=day(5), mover=BACK, needs=[], subject="[home] found by the minute pass", watch={"set_at": now0 - 3600})
 _routing.record("projects/alpha", kind="anchor", to=U["home-stew"], label="github anchor", who="someone", text="a reply on the PR", anchor="github:o/r#5", pilot=True)
 nid = _routing.read("projects/alpha", since=now0 - 60)[-1]["id"]
 _routing.rule(nid, "passed", to=BACK, reason="for the builder", by="home-stew")
@@ -278,11 +278,11 @@ check("anchor: the minute pass finds a keeper-passed notice in the routing log f
 _anc.save({"projects/alpha": [{"url": AURL, "items": None, "added": now0, "by": "x"}]})
 item(47, subject="[home] about to wait on the anchor", su=now0 - 3600, needs=[BACK])
 _routing.record("projects/alpha", kind="anchor", to=U["home-stew"], label="github anchor", who="someone", text="PR #5 got a review comment", anchor="github:o/r#5", pilot=True, ts=now0 - 600)
-out = _update_svc._update("a47", sender=FRONT, wait_kind="anchor", wait_anchor=AURL, wait_event="PR merged", ask_by=day(6), post_wake_mover=BACK, then="", mover="none")
+out = _update_svc._update("a47", sender=FRONT, wait_kind="anchor", wait_anchor=AURL, wait_event="PR merged", ask_by=day(6), mover=BACK, then="")
 check("anchor: at wait-set the reply says what anchor-hub already recorded on the anchor since the item's last move", "anchor-hub already recorded" in out and "PR #5 got a review comment" in out, out)
 check("anchor: …and the wait is stamped (a notice older than it is not its arrival)", mt(47).get("watch", {}).get("set_at", 0) >= now0 and mt(47).get("wait_kind") == "anchor", mt(47))
 item(48, subject="[home] quiet anchor", su=now0 - 3600, needs=[BACK])
-refused("anchor: an anchor that is not on the project's list cannot be set as the wait (anchor_wait_refusal has the rest)", lambda: _update_svc._update("a48", sender=FRONT, wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/9", wait_event="PR merged", ask_by=day(6), post_wake_mover=BACK, mover="none"), "anchors list", "anchors(project=\"projects/alpha\"")
+refused("anchor: an anchor that is not on the project's list cannot be set as the wait (anchor_wait_refusal has the rest)", lambda: _update_svc._update("a48", sender=FRONT, wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/9", wait_event="PR merged", ask_by=day(6), mover=BACK), "anchors list", "anchors(project=\"projects/alpha\"")
 out = wait_gates_svc._watch_anchor_seen("projects/alpha", "https://github.com/o/r/pull/9", now0 - 3600)
 check("anchor: …the report for a stored wait, nothing recorded, says so, and an anchor anchor-hub does not watch for the project is named", "recorded nothing" in out and "does not watch" in out and "anchors(project=\"projects/alpha\"" in out, out)
 out = _update_svc._update("a47", sender=FRONT, ask_by=day(8))
@@ -292,8 +292,8 @@ check("anchor: a notice from before the wait was set is not its arrival", mt(47)
 
 # ================================================================ relay
 RASK = RQ("countersigned NDA")
-item(50, wait_kind="relay", wait_event="countersigned NDA", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] relay wait")
-item(51, wait_kind="relay", wait_event="the lease", ask_by=day(4), post_wake_mover=BACK, needs=[], subject="[home] relay wait not yet due")
+item(50, wait_kind="relay", wait_event="countersigned NDA", ask_by=day(-1), mover=BACK, needs=[], subject="[home] relay wait")
+item(51, wait_kind="relay", wait_event="the lease", ask_by=day(4), mover=BACK, needs=[], subject="[home] relay wait not yet due")
 reset(); woke = wakes_svc.wake_pass()
 m = mt(50)
 check("relay: the ask-by day turns the item to the owner with the fixed ask", "a50" in woke and m.get("ask") == RASK and m.get("needs") == ["decision"] and m.get("then") == BACK and "wait_kind" not in m, m)
@@ -313,7 +313,7 @@ def ymd(n): return (TODAY + datetime.timedelta(days=n)).isoformat()
 def reask(i, event="countersigned NDA", **was):      # the item as a due wait left it, his move and the question up (the stored fields, so a pick is read from them)
     it = rd(i); m = it["metadata"]
     m.pop("wait_kind", None); m.pop("ask_by", None); m.pop("woke", None); m["needs"] = ["decision"]
-    m["watch"] = {"asked": "relay", "was": {"wait_kind": "relay", "wait_event": event, "post_wake_mover": BACK, **was}}; m["ask"] = RQ(event); m["options"] = wk.options()
+    m["watch"] = {"asked": "relay", "was": {"wait_kind": "relay", "wait_event": event, "mover": BACK, **was}}; m["ask"] = RQ(event); m["options"] = wk.options()
     (T / f"store/a/{i}.json").write_text(json.dumps(it))
 out = answer_svc._answer("a50", "Not yet: wait until a typed date", "later please", "answer")      # a button an earlier version offered, from a page drawn before
 m = mt(50)
@@ -324,7 +324,7 @@ check("relay answer: …the page has lines for a late pick", "stalenote" in rend
 out = answer_svc._answer("a50", WEEK, "", "answer")
 m = mt(50)
 check("relay answer: wait 1 more week puts the wait back a week from today, the same wait with its mover", out == "decision" and m.get("wait_kind") == "relay" and ab_(m) == ymd(7) and m.get("wait_event") == "countersigned NDA" and m.get("mover") == BACK
-      and "ask" not in m and "options" not in m and "decision" not in (m.get("needs") or []) and "then" not in m and "post_wake_mover" not in m, (out, m))
+      and "ask" not in m and "options" not in m and "decision" not in (m.get("needs") or []) and "then" not in m, (out, m))
 check("relay answer: …and the loop's next moment is that date", wakes_svc.next_wake().strftime("%Y-%m-%d") <= ymd(7), wakes_svc.next_wake())
 reask(50, ask_by=ymd(-3))
 out = answer_svc._answer("a50", WEEK, "", "answer")
@@ -335,19 +335,19 @@ m = mt(50)
 check("relay answer: any other wait (two weeks, a date) is a note in the box: it goes to the post-wake mover with his words, who judges it; no date is read, none is set",
       out == "decision" and m.get("mover") == BACK and "wait_kind" not in m and "ask_by" not in m and "ask" not in m and "options" not in m and "wait two more weeks please" in m["woke"]["what"]
       and [(a["kind"], a.get("text")) for a in m["answers"]][-1] == ("decision", "wait two more weeks please"), (out, m))
-item(52, wait_kind="relay", wait_event="the parcel", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] relay to arrive")
+item(52, wait_kind="relay", wait_event="the parcel", ask_by=day(-1), mover=BACK, needs=[], subject="[home] relay to arrive")
 wakes_svc.wake_pass(); reset()
 answer_svc._answer("a52", ARR, "", "answer")
 m = mt(52)
 check("relay answer: arrived puts it with the post-wake mover, alive", m.get("mover") == BACK and m.get("needs") == [BACK] and "ask" not in m and "options" not in m and "wait_kind" not in m and m["woke"]["what"] == f"{_core_instance.OWNER} says it happened (waiting for: the parcel)", m)
 check("relay answer: …the mover is told through the answer's own notice", any(x[1] == UB and x[3] == "answer" for x in SENT), sent())
-item(53, wait_kind="relay", wait_event="the quote", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] relay to drop")
-item(54, wait_kind="item", after=["a53"], post_wake_mover=OTHER, ask_by=day(9), needs=[], subject="[home] waits on the one dropped")
+item(53, wait_kind="relay", wait_event="the quote", ask_by=day(-1), mover=BACK, needs=[], subject="[home] relay to drop")
+item(54, wait_kind="item", after=["a53"], mover=OTHER, ask_by=day(9), needs=[], subject="[home] waits on the one dropped")
 wakes_svc.wake_pass(); reset()
 answer_svc._answer("a53", STOP, "", "answer")
 check("relay answer: drop closes it as not planned (dropped), the items that waited on it turn", rd(53)["status"] == "completed" and mt(53).get("outcome") == "dropped" and "dropped on" in mt(53).get("reason", "") and "no longer waited for (waiting for: the quote)" in mt(53).get("reason", "")
       and "ask" not in mt(53) and "chases" not in mt(53) and "watch" not in mt(53) and mt(54).get("mover") == OTHER, (mt(53), mt(54)))
-item(55, wait_kind="relay", wait_event="the review", ask_by=day(-1), post_wake_mover=OWN, needs=[], subject="[home] relay, the owner relays and the owner takes it")
+item(55, wait_kind="relay", wait_event="the review", ask_by=day(-1), mover=OWN, needs=[], subject="[home] relay, the owner relays and the owner takes it")
 wakes_svc.wake_pass()
 answer_svc._answer("a55", ARR, "", "answer")
 check("relay answer: a post-wake mover that is the owner falls back to the project's default holder on 'arrived' (not the creator)", mt(55).get("mover") in (UF, "home-front") and "wait_kind" not in mt(55), mt(55))
@@ -382,7 +382,7 @@ check("dates: of two phrases the first in the text counts (not the first in the 
 check("dates: the day after tomorrow is not tomorrow", pd("the day after tomorrow") == ds(2) and pd("tomorrow") == ds(1), pd("the day after tomorrow"))
 # the answer box: a note that is mostly a date phrase is no longer read as a date on a due wait's question (any other wait is a note for the post-wake mover)
 def fresh_relay(i, ask_by=None):
-    item(i, wait_kind="relay", wait_event="the contract", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] relay for the box")
+    item(i, wait_kind="relay", wait_event="the contract", ask_by=day(-1), mover=BACK, needs=[], subject="[home] relay for the box")
     wakes_svc.wake_pass()
 for i_, txt_ in ((70, "Friday, a day after the review"), (71, "I'll look at it next week, it is a month-end task")):
     fresh_relay(i_)
@@ -393,7 +393,7 @@ out_ = answer_svc._answer("a72", WEEK, "park it until the 9th of March", "answer
 check("answer box: wait 1 more week with a date typed beside it is still one more week (the note is kept)", out_ == "decision" and ab_(mt(72)) == ymd(7) and [a.get("text") for a in mt(72)["answers"]] == ["park it until the 9th of March"], (out_, mt(72)))
 
 # ================================================================ chases
-item(60, wait_kind="relay", wait_event="the signed copy", ask_by=day(4), post_wake_mover=BACK, needs=[], subject="[home] chased relay", chases=[{"at": now0, "by": BACK, "note": "mailed Robin a reminder"}])      # a stored chase: fixture data (no tool logs one any more)
+item(60, wait_kind="relay", wait_event="the signed copy", ask_by=day(4), mover=BACK, needs=[], subject="[home] chased relay", chases=[{"at": now0, "by": BACK, "note": "mailed Robin a reminder"}])      # a stored chase: fixture data (no tool logs one any more)
 reset()
 g = _wt_get.stackshot_get("a60")
 check("chase: get shows chases: n with the last note of a stored chase", "chases: 1 (last by team-back: mailed Robin a reminder)" in g, g)
@@ -408,14 +408,14 @@ check("chase: …nobody is messaged", not sent("watch"), sent())
 answer_svc._answer("a60", WEEK, "", "answer")
 m = mt(60)
 check("chase: wait 1 more week puts the wait back a week from today and starts the chases over", m.get("wait_kind") == "relay" and ab_(m) == ymd(7) and "chases" not in m and "ask" not in m, m)
-item(61, wait_kind="relay", wait_event="the schedule", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] chased then dropped", chases=[{"at": 1.0, "by": BACK, "note": "a"}, {"at": 2.0, "by": BACK, "note": "b"}])
+item(61, wait_kind="relay", wait_event="the schedule", ask_by=day(-1), mover=BACK, needs=[], subject="[home] chased then dropped", chases=[{"at": 1.0, "by": BACK, "note": "a"}, {"at": 2.0, "by": BACK, "note": "b"}])
 wakes_svc.wake_pass()
 answer_svc._answer("a61", STOP, "", "answer")
 check("chase: stop waiting? answered stop closes the item", rd(61)["status"] == "completed" and mt(61).get("outcome") == "dropped", mt(61))
-item(62, wait_kind="relay", wait_event="the form", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] one chase only", chases=[{"at": 1.0, "by": BACK, "note": "a"}])
+item(62, wait_kind="relay", wait_event="the form", ask_by=day(-1), mover=BACK, needs=[], subject="[home] one chase only", chases=[{"at": 1.0, "by": BACK, "note": "a"}])
 wakes_svc.wake_pass()
 check("chase: one chase is not enough: the usual relay question comes", mt(62).get("ask") == RQ("the form"), mt(62))
-item(63, wait_kind="anchor", wait_anchor=AURL, wait_event="a reply", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] anchor chased twice", chases=[{"at": 1.0, "by": BACK, "note": "a"}, {"at": 2.0, "by": BACK, "note": "b"}])
+item(63, wait_kind="anchor", wait_anchor=AURL, wait_event="a reply", ask_by=day(-1), mover=BACK, needs=[], subject="[home] anchor chased twice", chases=[{"at": 1.0, "by": BACK, "note": "a"}, {"at": 2.0, "by": BACK, "note": "b"}])
 reset(); wakes_svc.wake_pass()
 check("chase: an anchor that stayed silent after two chases comes to the owner as stop waiting?, not to the post-wake mover", mt(63).get("ask", "").startswith("Decide: No news after 2 follow-ups. Stop waiting?") and not sent("watch") and "mover" not in mt(63), mt(63))
 answer_svc._answer("a63", WEEK, "", "answer")
@@ -426,9 +426,9 @@ check("chase: a close drops the chases, the arrival and the wait's record", not 
 
 # ================================================================ one message per recipient, and the pause
 for i in (70, 71, 72):
-    item(i, wait_kind="time", hold=True, wake=day(-1), post_wake_mover=BACK, needs=[], subject=f"[home] batch {i}")
-item(73, wait_kind="time", hold=True, wake=day(-1), post_wake_mover=OTHER, needs=[], subject="[home] batch other")
-item(74, wait_kind="time", hold=True, wake=day(-1), post_wake_mover=FRONT, needs=[], subject="[home] batch front")
+    item(i, wait_kind="time", hold=True, wake=day(-1), mover=BACK, needs=[], subject=f"[home] batch {i}")
+item(73, wait_kind="time", hold=True, wake=day(-1), mover=OTHER, needs=[], subject="[home] batch other")
+item(74, wait_kind="time", hold=True, wake=day(-1), mover=FRONT, needs=[], subject="[home] batch front")
 item(75, hold=True, wake=day(-1), needs=[BACK], subject="[home] plain hold, today's wake pass")
 cfg(pause=True); reset()
 check("pause: the wake pass does nothing and the watchers do nothing", wakes_svc.wake_pass() == [] and watching_svc.watch_pass() == [] and not SENT and mt(70).get("wait_kind") == "time" and hd_(mt(75)) is True, (SENT, mt(70)))
@@ -458,17 +458,17 @@ check("pause off: nothing is told twice", len(SENT) == SENT_COUNT, sent())
 # ================================================================ the gate
 now = time.time()
 item(80, hold=True, wake=day(-20), su=now0 - 40 * DAY, needs=[BACK], subject="[home] overdue hold, today's wake pass")
-item(81, wait_kind="time", hold=True, wake=day(-20), su=now0 - 40 * DAY, needs=[BACK], post_wake_mover=BACK, subject="[home] overdue, watched")
-item(85, wait_kind="item", after=["a86"], post_wake_mover=BACK, ask_by=day(9), needs=[], subject="[home] item wait, switch on")
+item(81, wait_kind="time", hold=True, wake=day(-20), su=now0 - 40 * DAY, needs=[BACK], mover=BACK, subject="[home] overdue, watched")
+item(85, wait_kind="item", after=["a86"], mover=BACK, ask_by=day(9), needs=[], subject="[home] item wait, switch on")
 item(86, subject="[home] its blocker")
 item(87, hold=True, after=["a86"], needs=[BACK], subject="[home] a plain after item")
 reset(); close(86)
 check("gate: with the switch on, one close turns the watched item (its mover) and releases today's plain after item (its sessions in needs), each its own way", mt(85).get("mover") == BACK and "woke" in mt(85) and "after" not in mt(87) and "hold" not in mt(87)
       and "woke" not in mt(87) and "mover" not in mt(87), (mt(85), mt(87)))
-item(88, wait_kind="anchor", wait_anchor=AURL, wait_event="x", ask_by=day(9), after=["a89"], post_wake_mover=BACK, needs=[], subject="[home] anchor wait that also names an after")
+item(88, wait_kind="anchor", wait_anchor=AURL, wait_event="x", ask_by=day(9), after=["a89"], mover=BACK, needs=[], subject="[home] anchor wait that also names an after")
 item(89, subject="[home] its blocker")
 close(89)
-check("gate: an `after` close does not turn a watched wait of another kind", mt(88).get("wait_kind") == "anchor" and "mover" not in mt(88), mt(88))
+check("gate: an `after` close does not turn a watched wait of another kind", mt(88).get("wait_kind") == "anchor", mt(88))
 
 # ================================================================ display: the arrival is shown until a session writes
 g = _wt_get.stackshot_get("a10")
@@ -480,7 +480,7 @@ check("display: a closed item shows none of it", "chases:" not in _wt_get.stacks
 # ================================================================ the write guards still read a watched wait (a real write, guards on)
 cfg(guards=True)
 item(90, subject="[home] guarded relay", needs=[BACK], su=now0 - 3600)
-out = _update_svc._update("a90", sender=FRONT, wait_kind="relay", wait_event="the courier's parcel", ask_by=day(6), post_wake_mover=BACK, mover="none", next="team-back: nothing until it comes")
+out = _update_svc._update("a90", sender=FRONT, wait_kind="relay", wait_event="the courier's parcel", ask_by=day(6), mover=BACK, next="team-back: nothing until it comes")
 check("guards: a relay wait with its event, ask-by day and post-wake mover is accepted", mt(90).get("wait_kind") == "relay" and "model: waiting on news" in out, out)
 out = _update_svc._update("a71", sender=BACK, next="team-back: take it from here")
 check("guards: the post-wake mover's first write on the item that turned alive passes the write guards", "updated a71" in out and "model: alive · mover team-back" in out and "model conflict" not in out, out)
@@ -495,7 +495,7 @@ WATCHED = lambda: {"set_at": now0 - 3600}
 
 # --- 1. a held item that stores an anchor wait is the watchers', not today's hold release; the replay gives unwatched held items nothing new
 _anc.save({"projects/alpha": [{"url": A3, "items": ["a56", "a13", "a14"], "added": now0, "by": "x"}]})
-item(56, hold=True, wake=day(9), wait_kind="anchor", wait_anchor=A3, wait_event="PR merged", ask_by=day(9), post_wake_mover=BACK, needs=[], subject="[home] held and watched", watch=WATCHED())
+item(56, hold=True, wake=day(9), wait_kind="anchor", wait_anchor=A3, wait_event="PR merged", ask_by=day(9), mover=BACK, needs=[], subject="[home] held and watched", watch=WATCHED())
 item(13, hold=True, wake=day(9), needs=[BACK], subject="[home] held, no stored wait")
 reset()
 rel = wakes_svc.anchor_release("projects/alpha", notice("PR #65 merged: it landed", anchor="github:o/r#65"), by="home-stew")
@@ -506,7 +506,7 @@ check("review 1: …told once, in the watchers' line", len([x for x in sent() if
 check("review 1: …and the held item with no stored wait is unparked as before, in the same call", "a13" in rel and "hold" not in mt(13) and "wait_kind" not in mt(13) and "mover" not in mt(13), (rel, mt(13)))
 
 _anc.save({"projects/alpha": [{"url": A2, "items": ["a57", "a15"], "added": now0, "by": "x"}]})
-item(57, wait_kind="anchor", wait_anchor=A2, wait_event="a reply", ask_by=day(9), post_wake_mover=BACK, needs=[], subject="[home] replay, watched", watch=WATCHED())
+item(57, wait_kind="anchor", wait_anchor=A2, wait_event="a reply", ask_by=day(9), mover=BACK, needs=[], subject="[home] replay, watched", watch=WATCHED())
 item(15, hold=True, wake=day(9), needs=[BACK], subject="[home] replay, held and unwatched, same anchor")
 nid = _routing.record("projects/alpha", kind="anchor", to=U["home-stew"], label="github anchor", who="someone", text="a reply on PR 77", anchor="github:o/r#77", pilot=True)
 _routing.rule(nid, "passed", to=BACK, reason="for the builder", by="home-stew")
@@ -522,9 +522,9 @@ class _Spy:
         if not writes.ITEM_LOCK._is_owned(): self.bad.append("took the answer lock without the item lock")
         return self.inner.__enter__()
     def __exit__(self, *a): return self.inner.__exit__(*a)
-item(58, wait_kind="relay", wait_event="the badge", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] lock order, arrived")
-item(59, wait_kind="relay", wait_event="the key", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] lock order, drop")
-item(66, wait_kind="relay", wait_event="the card", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] lock order, not yet")
+item(58, wait_kind="relay", wait_event="the badge", ask_by=day(-1), mover=BACK, needs=[], subject="[home] lock order, arrived")
+item(59, wait_kind="relay", wait_event="the key", ask_by=day(-1), mover=BACK, needs=[], subject="[home] lock order, drop")
+item(66, wait_kind="relay", wait_event="the card", ask_by=day(-1), mover=BACK, needs=[], subject="[home] lock order, not yet")
 wakes_svc.wake_pass()
 spy = _Spy(_web_answers._ANSWER_LOCK); _web_answers._ANSWER_LOCK = spy
 try:
@@ -549,15 +549,15 @@ for t in ths: t.join(60)
 check("review 2: an answer and an update on one item at once do not deadlock", not any(t.is_alive() for t in ths) and not errs, errs)
 
 # --- 4. an answer in the box with no button: he took it up
-item(16, wait_kind="relay", wait_event="the lease", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] box-only answer, relay ask")
-item(17, wait_kind="relay", wait_event="the lease", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] box-only answer, stop-waiting ask", chases=[{"at": 1.0, "by": BACK, "note": "a"}, {"at": 2.0, "by": BACK, "note": "b"}])
-item(18, wait_kind="relay", wait_event="the lease", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] a comment on a watcher ask")
+item(16, wait_kind="relay", wait_event="the lease", ask_by=day(-1), mover=BACK, needs=[], subject="[home] box-only answer, relay ask")
+item(17, wait_kind="relay", wait_event="the lease", ask_by=day(-1), mover=BACK, needs=[], subject="[home] box-only answer, stop-waiting ask", chases=[{"at": 1.0, "by": BACK, "note": "a"}, {"at": 2.0, "by": BACK, "note": "b"}])
+item(18, wait_kind="relay", wait_event="the lease", ask_by=day(-1), mover=BACK, needs=[], subject="[home] a comment on a watcher ask")
 wakes_svc.wake_pass(); reset()
 check("review 4: the fixtures are up: the relay ask, and the stop-waiting ask after two chases", mt(16).get("ask", "") == RQ("the lease") and mt(17).get("ask", "") == DQ("the lease"), (mt(16), mt(17)))
 answer_svc._answer("a16", "", "not yet, try next Friday", "answer")
 m = mt(16)
 check("review 4: a box-only answer on the relay ask hands the item to the post-wake mover, alive", m.get("mover") == BACK and m.get("needs") == [BACK] and "then" not in m, m)
-check("review 4: …the ask, the options and watch.asked are gone, the wait's own fields too, and no conflict is left", not any(k in m for k in ("ask", "options", "wait_kind", "post_wake_mover")) and "asked" not in (m.get("watch") or {})
+check("review 4: …the ask, the options and watch.asked are gone, the wait's own fields too, and no conflict is left", not any(k in m for k in ("ask", "options", "wait_kind")) and "asked" not in (m.get("watch") or {})
       and not _item_read._model_of({**rd(16), "gid": "a16"}).conflicts and _item_read._model_of({**rd(16), "gid": "a16"}).mover == BACK, m)
 check("review 4: …the wait's record stays in watch.was, so the mover can put the wait back", (m.get("watch") or {}).get("was", {}).get("wait_kind") == "relay" and m["watch"]["was"].get("wait_event") == "the lease", m.get("watch"))
 check("review 4: …the arrival line is neutral: his words, and nothing claims an arrival", m["woke"]["what"] == f'{_core_instance.OWNER} answered in words: "not yet, try next Friday"' and "arrived" not in m["woke"]["what"].replace("answered", "") and m["woke"]["to"] == BACK, m.get("woke"))
@@ -569,7 +569,7 @@ answer_svc._answer("a18", "", "which lease is this?", "comment")
 check("review 4: a comment (not an answer) on a watcher ask leaves the ask up", mt(18).get("ask", "") == RQ("the lease") and mt(18).get("needs") == ["decision"], mt(18))
 
 # --- 5. a wait stored before the stamp existed: no week-old notice wakes it
-item(19, wait_kind="anchor", wait_anchor=A4, wait_event="PR merged", ask_by=day(9), post_wake_mover=BACK, needs=[], subject="[home] stored before the stamp existed")
+item(19, wait_kind="anchor", wait_anchor=A4, wait_event="PR merged", ask_by=day(9), mover=BACK, needs=[], subject="[home] stored before the stamp existed")
 it = rd(19); it["updated"] = now0 - 2 * DAY; (T / "store/a/19.json").write_text(json.dumps(it))
 check("review 5: with no stamp the floor is the item's last write, not only its state clock", watching_svc.watch_floor(rd(19)) == now0 - 2 * DAY, watching_svc.watch_floor(rd(19)))
 _anc.save({"projects/alpha": [{"url": A4, "items": None, "added": now0, "by": "x"}]})
@@ -601,7 +601,7 @@ item(204, hold=True, wake=day(3), needs=[BACK], subject="[home] a hold the wake 
 item(205, hold=True, after=["a204"], needs=[BACK], subject="[home] held behind an open item")
 item(206, needs=[BACK], ask_by=day(-5), state="doing", subject="[home] alive, a leftover ask_by")
 item(207, hold=True, needs=[BACK], subject="[home] held, an anchor scoped to it")
-item(208, wait_kind="relay", wait_event="the badge", ask_by=day(3), post_wake_mover=BACK, needs=[], subject="[home] a watched relay wait")
+item(208, wait_kind="relay", wait_event="the badge", ask_by=day(3), mover=BACK, needs=[], subject="[home] a watched relay wait")
 item(209, status="completed", needs=["external"], ask_by=day(-5), subject="[home] closed")
 _anchors_before = _anc.load()
 _anc.save({**_anchors_before, "projects/alpha": [*_anchors_before.get("projects/alpha", []), {"url": "https://github.com/o/r/issues/62", "items": ["a207"], "added": now0, "by": "x"}]})
@@ -627,7 +627,7 @@ for i in range(201, 210): (T / f"store/a/{i}.json").unlink()
 
 # --- 8. the item turned to the owner passes the second-mover guard
 cfg(guards=True)
-item(23, wait_kind="relay", wait_event="the badge", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] second-mover guard")
+item(23, wait_kind="relay", wait_event="the badge", ask_by=day(-1), mover=BACK, needs=[], subject="[home] second-mover guard")
 wakes_svc.wake_pass()
 mod = _item_read._model_of({**rd(23), "gid": "a23"})
 check("review 8: the turned item's needs is decision alone, the post-wake mover is `then`, and the model reads no conflict", mt(23).get("needs") == ["decision"] and mt(23).get("then") == BACK and mod.owner_moves and not mod.conflicts, (mt(23), mod))
@@ -636,7 +636,7 @@ check("review 8: a session's write on it passes the write guards", "updated a23"
 cfg(guards=False)
 
 # --- 9. a due wait is read again under the lock
-item(76, wait_kind="time", hold=True, wake=day(5), post_wake_mover=BACK, needs=[], subject="[home] no longer due")
+item(76, wait_kind="time", hold=True, wake=day(5), mover=BACK, needs=[], subject="[home] no longer due")
 _real_due, _once = wk.due, []
 def _fake_due(it, now, ao=None):
     if it.get("subject") == "[home] no longer due" and not _once:
@@ -650,7 +650,7 @@ finally:
 check("review 9: an item that reads as due outside the lock but is not due under it is left alone", "a76" not in moved and mt(76).get("wait_kind") == "time" and hd_(mt(76)) is True and not any("a76" in x[0] for x in sent()), (moved, mt(76)))
 
 # --- 12. a due item that keeps failing is backed off, not retried in a loop
-item(92, wait_kind="time", hold=True, wake=day(-1), post_wake_mover=BACK, needs=[], subject="[home] fails to turn")
+item(92, wait_kind="time", hold=True, wake=day(-1), mover=BACK, needs=[], subject="[home] fails to turn")
 _save0, _fails = writes.save, []
 def _flaky(gid, it, *a, **k):
     if gid == "a92" and not ((it.get("metadata") or {}).get("watch") or {}).get("failed_at"):
@@ -667,7 +667,7 @@ check("review 12: …and its next moment is after the back-off, so the wake loop
 reset(); moved = watching_svc.watch_pass(time.time() + wk.BACKOFF + 5)
 check("review 12: …after the back-off it turns, and the failure note goes", "a92" in moved and mt(92).get("mover") == BACK and "failed_at" not in (mt(92).get("watch") or {}), mt(92))
 
-item(24, wait_kind="time", hold=True, wake=day(-1), post_wake_mover=BACK, needs=[], subject="[home] fails to turn, and to note it")
+item(24, wait_kind="time", hold=True, wake=day(-1), mover=BACK, needs=[], subject="[home] fails to turn, and to note it")
 _save1 = writes.save
 _tries = []
 def _dead(gid, it, *a, **k):
@@ -682,8 +682,8 @@ finally:
 check("review 2nd: a turn that fails and cannot even be noted on the item is not retried in the next pass (the back-off is kept in memory)", n1 >= 1 and n2 == n1 and "failed_at" not in (mt(24).get("watch") or {}), (n1, n2, mt(24)))
 check("review 2nd: …and the wake loop's next moment for it is after the back-off", bool(at_a) and at_a[0] > _pages.zone_now(), at_a)
 watching_svc.WATCH_BACKOFF.pop("a24", None)
-item(25, wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/91", wait_event="a reply", ask_by=day(9), post_wake_mover=BACK, needs=[], subject="[home] bad stamp")
-item(183, wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/96", wait_event="a reply", ask_by=day(9), post_wake_mover=BACK, needs=[], subject="[home] good stamp")
+item(25, wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/91", wait_event="a reply", ask_by=day(9), mover=BACK, needs=[], subject="[home] bad stamp")
+item(183, wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/96", wait_event="a reply", ask_by=day(9), mover=BACK, needs=[], subject="[home] good stamp")
 _stamp0 = watching_svc.watch_stamp
 def _bad_stamp(gid):
     if gid == "a25": raise RuntimeError("unreadable")
@@ -707,22 +707,22 @@ mm = {"needs": ["decision"], "ask": RA, "watch": {"asked": "relay"}, "next": LIN
 check("review 11: …and leaves a watcher's own ask up", asks_svc._lift_ask(mm) == "" and mm.get("ask") == RA, mm)
 
 # --- 12. smaller
-item(190, wait_kind="item", after=["a37"], post_wake_mover=BACK, ask_by=day(9), needs=[], subject="[home] waits on a superseded blocker")
+item(190, wait_kind="item", after=["a37"], mover=BACK, ask_by=day(9), needs=[], subject="[home] waits on a superseded blocker")
 item(37, subject="[home] old blocker"); item(38, status="completed", outcome="done", reason="r", subject="[home] its replacement, already closed")
 it = rd(37); it["status"] = "completed"; it["metadata"].update(outcome="superseded", reason="r", superseded_by="a38"); (T / "store/a/37.json").write_text(json.dumps(it))
 reset(); wakes_svc.release_after("a37", "superseded", "a38", "home-front")
 check("review 12: a superseded blocker whose replacement is closed too: the arrival names the replacement", mt(190).get("mover") == BACK and "a38" in mt(190)["woke"]["what"] and "superseded" in mt(190)["woke"]["what"], mt(190).get("woke"))
-item(93, wait_kind="relay", wait_event="the draft", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] one chase, then not yet", chases=[{"at": 1.0, "by": BACK, "note": "a"}])
+item(93, wait_kind="relay", wait_event="the draft", ask_by=day(-1), mover=BACK, needs=[], subject="[home] one chase, then not yet", chases=[{"at": 1.0, "by": BACK, "note": "a"}])
 wakes_svc.wake_pass()
 answer_svc._answer("a93", WEEK, "", "answer")
 check("review 12: one more week resets the chases as well", ab_(mt(93)) == ymd(7) and "chases" not in mt(93) and mt(93).get("wait_kind") == "relay", mt(93))
 _anc.save({"projects/alpha": [{"url": A5, "items": ["a39", "a49"], "added": now0, "by": "x"}]})
-item(39, wait_kind="anchor", wait_anchor=A5, wait_event="a reply", ask_by=day(9), post_wake_mover=BACK, needs=[], subject="[home] route: watched", watch=WATCHED())
+item(39, wait_kind="anchor", wait_anchor=A5, wait_event="a reply", ask_by=day(9), mover=BACK, needs=[], subject="[home] route: watched", watch=WATCHED())
 item(49, hold=True, wake=day(9), needs=[BACK], subject="[home] route: held")
 nid = _routing.record("projects/alpha", kind="anchor", to=U["home-stew"], label="github anchor", who="someone", text="a reply on PR 79", anchor="github:o/r#79", pilot=True)
 reply = _wt_route._route(nid, "passed", to=BACK, reason="for the builder", sender="home-stew")
 check("review 12: _route's reply says a watched item turned to its mover, and a parked one was unparked", "a39 turned to team-back" in reply and "a49 waited on this anchor and is unparked" in reply and "a39 waited" not in reply, reply)
-item(196, wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/97", wait_event="a reply", ask_by=day(9), post_wake_mover=BACK, needs=[], project="projects/beta", subject="[home] pre-filter", watch={"set_at": now0 - 56})
+item(196, wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/97", wait_event="a reply", ask_by=day(9), mover=BACK, needs=[], project="projects/beta", subject="[home] pre-filter", watch={"set_at": now0 - 56})
 _read0, _since = _routing.read, []
 def _read_spy(project, since=0.0, *a, **k):
     _since.append((project, since)); return _read0(project, since, *a, **k)
@@ -777,7 +777,7 @@ def old_worded(i, event):
     return rd(i)
 OLDS = ((330, "the north lease"), (331, "the south lease"), (332, "the east lease"))
 cfg(guards=True)             # the default: the server keeps the owner's step, which is worded again too
-for i_, ev_ in OLDS: item(i_, wait_kind="relay", wait_event=ev_, ask_by=day(-1), post_wake_mover=BACK, needs=[], subject=f"[home] {i_}: asked in the old words")
+for i_, ev_ in OLDS: item(i_, wait_kind="relay", wait_event=ev_, ask_by=day(-1), mover=BACK, needs=[], subject=f"[home] {i_}: asked in the old words")
 wakes_svc.wake_pass()      # once for all of them, before any is put back: the pass words old questions again
 was330, was331, was332 = [old_worded(i_, ev_) for i_, ev_ in OLDS]
 b = was330["metadata"]
@@ -803,8 +803,8 @@ out = answer_svc._answer("a332", "drop", "", "answer")
 check("reword: an old label sent bare is accepted as the button that replaced it", out == "decision" and mt(332).get("wait_kind") != "relay" and "ask" not in mt(332), (out, mt(332)))
 
 # ================================================================ a page in another language: the question, its buttons, lines, step and history are the string table's; what is stored and posted is not
-item(340, wait_kind="relay", wait_event="the north permit", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] drawn in another language")
-item(341, wait_kind="relay", wait_event="the south permit", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject="[home] answered, then drawn")
+item(340, wait_kind="relay", wait_event="the north permit", ask_by=day(-1), mover=BACK, needs=[], subject="[home] drawn in another language")
+item(341, wait_kind="relay", wait_event="the south permit", ask_by=day(-1), mover=BACK, needs=[], subject="[home] answered, then drawn")
 wakes_svc.wake_pass(); answer_svc._answer("a341", WEEK, "", "answer")
 LOC = T / "locales"; LOC.mkdir(exist_ok=True)
 MARK = lambda k, **f: "[x:" + _i18n.EN[k].format(**f) + "]"
@@ -843,7 +843,7 @@ def three_kinds(base):
     """The three questions a due wait can put, one item each: the plain relay question, the question after chases with no answer, and the ask-back an earlier version put after a date no one could read."""
     for i, kind in ((base, "relay"), (base + 1, "dropit"), (base + 2, "back")):
         chased = [{"at": 1.0, "by": BACK, "note": "a"}, {"at": 2.0, "by": BACK, "note": "b"}] if kind == "dropit" else None
-        item(i, wait_kind="relay", wait_event="the lab report", ask_by=day(-1), post_wake_mover=BACK, needs=[], subject=f"[home] three choices: {kind}", **({"chases": chased} if chased else {}))
+        item(i, wait_kind="relay", wait_event="the lab report", ask_by=day(-1), mover=BACK, needs=[], subject=f"[home] three choices: {kind}", **({"chases": chased} if chased else {}))
     wakes_svc.wake_pass()
     it = rd(base + 2); m = it["metadata"]      # the third is put back into an earlier version's ask-back and its buttons, then refreshed
     m["ask"], m["options"] = OLD_BACK, json.loads(json.dumps(OLD_RELAY_OPTS)); it["metadata"] = m; (T / f"store/a/{base + 2}.json").write_text(json.dumps(it))

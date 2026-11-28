@@ -362,7 +362,7 @@ def handoff_his_over(gid: str, item: dict[str, Any], author: tuple[str, str] | N
 def handoff_follow(gid: str, before: dict[str, Any] | None, item: dict[str, Any], writer: str, author: tuple[str, str] | None, quiet: bool = False) -> str:
     """Called by `writes.save` for every save, after the session's own hand-off record (handoff_on_save) and the owner's (handoff_his_over): the hand-off record follows the item's effective
     mover, whatever path changed it. The invariant: an item has no OPEN record (nobody has taken it) whose `to` differs from its mover, so a record never names a mover the item left.
-    A save of the server's own (no writer, no author: a wake that makes the post-wake mover the mover, an event wake, the stall pass, a release of `after`) that changes the mover to
+    A save of the server's own (no writer, no author: a wake that makes the picker the mover, an event wake, the stall pass, a release of `after`) that changes the mover to
     someone else makes a new record to the new mover, from the server. The record is `no_clock` (the 10-minute take clock runs only on a session's hand-off; a woken mover is timed by the
     stall pass) and is not delivered until a notice reaches the mover (handoff_pushed): one to a front agent, one held, or one that goes to a session in needs other than the mover marks nothing.
     It makes none when the item came
@@ -695,14 +695,14 @@ def handoff_fallback(gid: str, why: str, cold_ok: bool = True, cold_at: float | 
 
 def handoff_write_move(item: dict[str, Any], st: "_ho.Step", now: float) -> None:
     """The item-side write of a `move` step, shared by the minute pass (the builder or the sender takes an item nobody took) and the audit's hand-over to the closest live agent (`via` == "orphan"): the new mover
-    heads `needs` (a stored mover that named the old one follows; for the audit's hand-over, `via` == "orphan", so do `then` and a post-wake mover, which the minute pass has never touched), and an alive item gets the hand-off record, from the server, with the way walked so far. A waiting item has no mover to record
-    a hand-off for: it takes the new session in `needs` (its post-wake mover by default) and keeps no record. The caller saves with the History line. The item is changed in place."""
+    heads `needs` (a stored mover that named the old one follows; for the audit's hand-over, `via` == "orphan", so does `then`, which the minute pass has never touched), and an alive item gets the hand-off record, from the server, with the way walked so far. A waiting item has no mover to record
+    a hand-off for: it takes the new session in `needs` (its picker by default) and keeps no record. The caller saves with the History line. The item is changed in place."""
     alive = st.via != "orphan" or _hooks().model_of({**item, "gid": st.gid}).state == _model.ALIVE       # read before the fields change
     meta = dict(item.get("metadata") or {})
     keep = [x for x in _needs_of(meta) if x.lower() in _NEEDS_KINDS or not (ho_same(x, st.frm) or ho_same(x, st.to))]
     after = [st.frm] if st.keep_frm and st.frm and not ho_same(st.frm, st.to) else []      # the front agent that handed its step on stays named, behind the new mover (`keep_frm`)
     _needs_store(meta, _canon_needs([st.to, *keep, *after]))
-    for key in (("mover", "then", _model.LEGACY_PICKER_KEY) if st.via == "orphan" else ("mover",)):      # the minute pass has only ever followed the stored mover; the audit's hand-over also follows `then` and a post-wake mover
+    for key in (("mover", "then") if st.via == "orphan" else ("mover",)):      # the minute pass has only ever followed the stored mover; the audit's hand-over also follows `then`
         if meta.get(key) and st.frm and ho_same(meta[key], st.frm):
             meta[key] = st.to
     item["metadata"] = meta

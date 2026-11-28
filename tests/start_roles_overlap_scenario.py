@@ -64,7 +64,7 @@ def patch_start():
     put(server._wc, "record", lambda *_a, **_k: "")
     put(server._prj, "stamp_registry", make_pass("stamp"))
     put(server._stallsvc, "stall_pause_reload", lambda: None); put(server._stallsvc, "stall_pause_check", lambda: None)
-    put(server._wait_fixes, "_wait_alias_check", lambda: None); put(server._gates, "post_wake_alias_check", lambda: None)
+    put(server._wait_fixes, "_wait_alias_check", lambda: None)
     for n in ("migrate_holds", "migrate_needs", "_session_ids_pass", "migrate_owner_mover", "_retire_rank_pass", "_close_marks_pass", "_nested_steps_pass"):
         put(server._migrations, n, make_pass(n))
     put(server._migrations, "_mover_backfill_pass", make_pass("_mover_backfill_pass", []))
