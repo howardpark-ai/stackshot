@@ -134,7 +134,16 @@ check("update: a background agent as contact is refused with the list, and the i
 msg = refusal(lambda: _wt_update.stackshot_update(item_id="a1", sender=BUILD, priority="p1", contact=REVIEW))
 check("update: a bad contact beside another field (priority) refuses the whole write: nothing is written", msg.startswith("Refused:") and bytes_of("a1") == before and rd(1)["metadata"].get("priority") != "p1", msg)
 msg = refusal(lambda: _wt_update.stackshot_update(item_id="a1", sender=BUILD, contact=ECHO))
-check("update: a front agent of another project is refused", msg.startswith("Refused:") and "projects/delta" in msg, msg)
+check("update: a front agent of another project is refused", msg.startswith("Refused:") and "projects/delta" in msg and "configured" not in msg, msg)
+_cfg.CFG.setdefault("front", {})["agent"] = ECHO                                      # the configured one front: accepted as the contact in any project
+r = _wt_update.stackshot_update(item_id="a1", sender=BUILD, contact=ECHO)
+check("update: the configured front is accepted in a project that lists its own front agents", "Refused" not in r and ct(1) == ECHO, r)
+r = _wt_update.stackshot_update(item_id="a1", sender=BUILD, contact=SIDE)
+check("update: …and the project's own front agent is still accepted, the contact set back", "Refused" not in r and ct(1) == SIDE, r)
+for what, who_ in (("a background agent", REVIEW), ("a session no page lists", "home-nobody-here"), ("the person himself", OWNER)):
+    msg = refusal(lambda: _wt_update.stackshot_update(item_id="a1", sender=BUILD, contact=who_))
+    check(f"update: with a front configured, {what} is still refused as the contact, the refusal naming the configured front", msg.startswith("Refused:") and ECHO in msg and ct(1) == SIDE, msg)
+_cfg.CFG["front"]["agent"] = ""
 put(2, status="completed", contact=SIDE, outcome="done", reason="done")
 before = bytes_of("a2")
 msg = refusal(lambda: _wt_update.stackshot_update(item_id="a2", sender=BUILD, contact=MAIN))

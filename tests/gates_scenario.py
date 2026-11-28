@@ -155,6 +155,14 @@ def part_gates():
         except ToolError as e: return ("refused", scrub(str(e)))
         except Exception as e: return ("raised", f"{e.__class__.__name__}: {e}")
 
+    def with_front(name, thunk):
+        """Run `thunk` with `[front] agent` set to `name`, the setting put back after."""
+        old = _cfg.CFG.get("front"); _cfg.CFG["front"] = {**(old or {}), "agent": name}
+        try: return thunk()
+        finally:
+            if old is None: _cfg.CFG.pop("front", None)
+            else: _cfg.CFG["front"] = old
+
     OWNER = "Oliver"; BACK = "marsh-builder"; FRONT = "quill-agent"; KEEP = "home-stew"; OTHER = "home-other"
     PROJECT = "projects/quill"
     EMBER = "projects/ember"; EMAIN = "ember-main"; EDESK = "ember-desk"      # a front-only project: two front agents, no background agent
@@ -219,6 +227,11 @@ def part_gates():
         ("gate_contact: a background agent is refused with the project's front agents", lambda: G.gate_contact(BACK, PROJECT), ('refused', "Refused: contact=marsh-builder is not a front agent (a user-facing agent) of projects/quill. A contact is the front agent the item's person talks to about it; projects/quill's are: quill-agent (the front). Leave contact out and it is quill-agent.")),
         ("gate_contact: the owner himself is refused", lambda: G.gate_contact(OWNER, PROJECT), ('refused', "Refused: contact=Oliver is not a front agent (a user-facing agent) of projects/quill. A contact is the front agent the item's person talks to about it; projects/quill's are: quill-agent (the front). Leave contact out and it is quill-agent.")),
         ("gate_contact: a front agent of the project passes", lambda: G.gate_contact(FRONT, PROJECT), ('ok', 'quill-agent')),
+        ("gate_contact: with a front configured, it is accepted in a project that lists its own front, by name in any case", lambda: with_front(EMAIN, lambda: [G.gate_contact(EMAIN, PROJECT), G.gate_contact(EMAIN.upper(), PROJECT)]), ('ok', ['ember-main', 'EMBER-MAIN'])),
+        ("gate_contact: …the project's own front agent still passes beside it", lambda: with_front(EMAIN, lambda: G.gate_contact(FRONT, PROJECT)), ('ok', 'quill-agent')),
+        ("gate_contact: …and a background agent, a session no page lists and the owner are still refused", lambda: with_front(EMAIN, lambda: [outcome(lambda: G.gate_contact(n, PROJECT))[0] for n in (BACK, OTHER, OWNER)]), ('ok', ['refused', 'refused', 'refused'])),
+        ("gate_contact: …the refusal names the configured front", lambda: with_front(EMAIN, lambda: "The configured front agent ember-main is accepted for any project." in outcome(lambda: G.gate_contact(BACK, PROJECT))[1]), ('ok', True)),
+        ("gate_contact: with no front configured, another project's front is refused as before, and the text names no configured front", lambda: [outcome(lambda: G.gate_contact(EMAIN, PROJECT))[0], "configured" in outcome(lambda: G.gate_contact(EMAIN, PROJECT))[1]], ('ok', ['refused', False])),
         ("gate_work_writer: a session that neither moves the item nor is named in needs is refused", lambda: G.gate_work_writer("a1", OTHER, BACK, {"needs": []}), ('refused', "Refused: the status of a step on a1 is written by its mover (marsh-builder) or a session named in its needs (none named); home-other is neither. Have its mover name you in needs (needs=[…, 'home-other']), or pass the step to it.")),
         ("gate_work_writer: the mover passes, and so does a session named in needs, and a writer finishing its own line", lambda: [G.gate_work_writer("a1", BACK, BACK, {}), G.gate_work_writer("a1", OTHER, BACK, {"needs": [OTHER]}), G.gate_work_writer("a1", OTHER, BACK, {}, True)], ('ok', [None, None, None])),
         # ---- the form of an argument
