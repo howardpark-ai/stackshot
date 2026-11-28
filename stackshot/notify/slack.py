@@ -8,7 +8,7 @@ from typing import Any
 
 from stackshot.notify import foryou as _fy
 
-NO_PATH = "no Slack path configured ([for_you] slack_command is empty)"
+NO_PATH = "no Slack path configured (neither the member's slack_command nor [for_you] slack_command is set)"
 
 
 def message(row: dict[str, Any]) -> str:

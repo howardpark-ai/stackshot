@@ -54,7 +54,6 @@ from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import held as _held
 from stackshot.waits import watchers as _watch
 
-_FOR_OWNER = f"[for {OWNER}]"      # the mark a message to a front agent carries on its first line ("[for <owner>]" on the owner's instance), as web/tools/text.py holds it
 _NO_CALL = ("No decision is taken. Answer the question on the item (rewrite its description, saying it answers the question), then put the decision back (needs=decision with its ask): "
             "after that rewrite the same ask line is accepted at once.")      # ends the line that takes a question of his, asked in place of a call, to a session that acts on it
 
@@ -221,8 +220,8 @@ def _answer_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: s
         oid = _session_id(owner)
         front = _telling.front_keeper(owner, project)[0]
         mine = oid == thenid
-        base = acting(to_then(line) if mine else line)
-        tell(oid, f"{_FOR_OWNER} {base}" if front else base, yours=mine)
+        base = acting(to_then(line) if mine else line)      # the mark is the item's member's (as every other notice to a front agent, _telling._mark_of), not the answerer's: the front agent mover is the item's member's, whoever answered
+        tell(oid, f"{_telling._mark_of(item)} {base}" if front else base, yours=mine)
     held: list[str] = []      # front agents named in needs that neither move the item nor take it after this answer: a held line for their next turn (below), never the exempt tell that starts one
     for s in _needs_sessions(meta):
         sid = _session_id(s)
