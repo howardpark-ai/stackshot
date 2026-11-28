@@ -24,6 +24,8 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_guard, _ui_key, _ui_open
 from stackshot.web.board_home import _board_home_drop
 from stackshot.web.publish import _publish
+from stackshot.web import ui as _ui_pkg
+from stackshot.web.ui import under
 
 
 _answer = None      # the server's own, set by register()
@@ -38,6 +40,9 @@ def _answer_back(v: str) -> tuple[str, str] | None:
     single `/` (so not `//` and not `/\\`), has no scheme, backslash, percent escape, control character or query, is `/`, `/index.html`, `/projects/...` or `/items/...`, has no `.` or `..`
     segment, and may end with one `#anchor` (the row's id)."""
     v = str(v or "")
+    pre = _ui_pkg.PREFIX      # a page of a board with an address prefix names itself with it (its address bar); the prefix is dropped to check the page and put back by the caller (under)
+    if pre and (v == pre or v.startswith((pre + "/", pre + "?", pre + "#"))):
+        v = v[len(pre):] or "/"
     path, hash_, frag = v.partition("#")
     frag = hash_ + frag
     if not path.startswith("/") or path.startswith("//") or any(ord(c) < 33 or ord(c) > 126 for c in path + frag) or "\\" in v or "%" in v:
@@ -88,14 +93,14 @@ async def item_answer(request: Request):
         if code in ("done", "donenote", "stepreply"):     # and who takes it from here: a session name, which the page shows only when it is one of the fleet's it knows
             try: q["then"] = _session_label(str(_model.derive(_load(gid)).mover or ""))[:80]
             except Exception: pass
-        to = path + "?" + urlencode(q) + frag
+        to = under(path) + "?" + urlencode(q) + frag
     else:
         to = ""
     if request.headers.get("accept", "").strip().lower() == "application/json":      # a script that asks for the code itself gets it in place of the redirect; every gate above is the same for it. With a `back` (the home page's row) it also gets `to`, the address the redirect would go to, so the page opens it without a second read of the page
         return JSONResponse({"sent": code, **({"to": to} if to else {})}, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
     if to:
         return RedirectResponse(to, status_code=303, headers={"Cache-Control": "no-store"})
-    return RedirectResponse(f"/items/{_gh.href_id(gid)}?" + urlencode({"sent": code}), status_code=303, headers={"Cache-Control": "no-store"})
+    return RedirectResponse(under(f"/items/{_gh.href_id(gid)}") + "?" + urlencode({"sent": code}), status_code=303, headers={"Cache-Control": "no-store"})
 
 
 _ANSWER_TOKENS_MAX = 200
@@ -141,7 +146,7 @@ def _watch_box(email: str, gid: str, item: dict[str, Any]) -> dict[str, Any] | N
     if not email:
         return None
     watched, why = _foryou_watched(gid, item)
-    return {"action": f"/items/{_gh.href_id(gid)}/watch", "token": _watch_token(email, gid), "flag": _fy.flag(gid), "watched": watched, "why": why}
+    return {"action": under(f"/items/{_gh.href_id(gid)}/watch"), "token": _watch_token(email, gid), "flag": _fy.flag(gid), "watched": watched, "why": why}
 
 
 async def item_watch(request: Request):
@@ -173,7 +178,7 @@ async def item_watch(request: Request):
     except ValueError as e:
         return PlainTextResponse(str(e), status_code=400)
     _board_home_drop()                       # the flag is on the home's For you list at its next read
-    return RedirectResponse(f"/items/{_gh.href_id(gid)}", status_code=303, headers={"Cache-Control": "no-store"})
+    return RedirectResponse(under(f"/items/{_gh.href_id(gid)}"), status_code=303, headers={"Cache-Control": "no-store"})
 
 
 async def for_you_seen(request: Request):
@@ -194,7 +199,7 @@ async def for_you_seen(request: Request):
         return PlainTextResponse("id = a row's number, or all", status_code=400)
     _fy.seen(rid)
     _publish()
-    return RedirectResponse("/#for-you", status_code=303, headers={"Cache-Control": "no-store"})
+    return RedirectResponse(under("/") + "#for-you", status_code=303, headers={"Cache-Control": "no-store"})
 
 
 def register(mcp, *, answer) -> None:

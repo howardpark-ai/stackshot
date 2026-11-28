@@ -1015,6 +1015,27 @@ def answer_frame_notes(cfg: dict[str, Any] | None = None) -> list[str]:
             for i, x in enumerate(v, 1) if not frame_origin(x)]
 
 
+def path_prefix(cfg: dict[str, Any] | None = None) -> str:
+    """The address prefix of this board's web pages ([web] path_prefix), written "/<name>" ("" by default and when the value is refused: the pages are at the root address, as ever). The name
+    must pass core/board_names.py (a lower-case slug that is no reserved word); a leading or trailing "/" is allowed and dropped. path_prefix_notes says why a value is refused."""
+    v = get("web", "path_prefix", default="", cfg=cfg)
+    name = v.strip().strip("/") if isinstance(v, str) else ""
+    if not name:
+        return ""
+    from stackshot.core import board_names as _bn      # at the call: board_names reads this module for the page directories
+    return "" if _bn.valid(name) else "/" + name
+
+
+def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:
+    """notes()'s line for [web] path_prefix: a value that is refused, so the board stays at its root address."""
+    v = get("web", "path_prefix", default=None, cfg=cfg)
+    if v is None or v == "" or path_prefix(cfg):
+        return []
+    from stackshot.core import board_names as _bn
+    why = _bn.valid(v.strip().strip("/")) if isinstance(v, str) else f"it is text, not {type(v).__name__}"
+    return [f"[web] path_prefix ({repr(v)[:60]}) is refused, so the pages stay at the root address: {why}"]
+
+
 def owner_aliases() -> list[str]:
     """The other names a session may open a line of next with for the owner's step (the owner's initials, a name in another language): [instance] owner_aliases, or the first person's aliases; [] by default.
     The name `you` is always one (a line `you: …` is the owner's) and is not listed here."""
@@ -1523,6 +1544,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += keyword_notes(cfg)
     out += gmail_names_notes(cfg)
     out += answer_frame_notes(cfg)
+    out += path_prefix_notes(cfg)
     if behind_door_settings(cfg).members:       # the front door's list is the board's members: the keys below name nobody (behind_door.notes says so)
         pass
     elif not _members().build(cfg)[0].declared:
@@ -1808,7 +1830,8 @@ RESTART_ONLY: dict[str, str] = {
     "instance.owner_aliases": "",
     "members": "",                                # the members are read into the tool texts at start (and a sign-in address is a person's: the list is as restart-only as the keys it replaces)
     "steps": "",                                  # the shell rule is written into the create and update descriptions at start
-    "instance.board_url": "",
+    "instance.board_url": "",                     # with [web] path_prefix set, it carries the prefix too (https://host/<name>): every link a tool text, a mail or a GitHub issue holds starts there
+    "web.path_prefix": "",                        # the pages' address prefix is read once, when the web package is imported
     "instance.machine": "",                       # written into a temporary id (board-tmp-<machine>#<n>) and its page address
     "instance.timezone": "after ./install.sh units",   # (and anchor-hub's unit TZ)
     "subject.prefixes": "",

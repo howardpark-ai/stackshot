@@ -188,6 +188,22 @@ with TestClient(app) as c:
     fl = set_cookies(c.get("/ui/login?next=/", headers=NAV, follow_redirects=False), "stackshot_ui_flow")
     check("the sign-in's flow cookie runs ten minutes on the same clock the callback reads", bool(fl) and json.loads(_signin._ui_unsign(fl[0].split(";")[0].split("=", 1)[1].strip('"')))["exp"] == T0 + 600, fl)
     check("a page the browser opens still goes to the sign-in, and the sign-in starts", r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2F" and r2.status_code == 302 and set_cookies(r2, "stackshot_ui_flow") and regs)
+    # ---- the return address after sign-in stays on this board
+    from urllib.parse import quote
+    def flow_next(raw_next):
+        rr = c.get("/ui/login?next=" + quote(raw_next, safe="/%\\"), headers=NAV, follow_redirects=False)
+        fc = set_cookies(rr, "stackshot_ui_flow")
+        return json.loads(_signin._ui_unsign(fc[0].split(";")[0].split("=", 1)[1].strip('"')))["next"] if fc else None
+    for bad in ("/\\evil.example", "/%5Cevil.example", "/%5cevil.example", "//evil.example", "/%2Fevil.example", "/\t/evil", "/\r\nx", "/a\x00b", "/%09/evil", "/%0d%0ax", "/%00x", "https://evil.example", "evil.example"):
+        check(f"the return address {bad!r} is refused, as a missing one is: the board root", _signin._safe_next(bad) == "/", _signin._safe_next(bad))
+    for bad in ("/\\evil.example", "/%5Cevil.example", "/%5cevil.example", "//evil.example", "/%2Fevil.example", "/\t/evil", "/\r\nx", "/a\x00b"):
+        got = flow_next(bad)
+        check(f"/ui/login with next={bad!r} starts the sign-in with the board root as its return address", got == "/", got)
+    for good in ("/", "/pages/12", "/ui/home?x=1", "/projects"):
+        check(f"the return address {good!r} is kept", _signin._safe_next(good) == good and flow_next(good) == good, (_signin._safe_next(good), flow_next(good)))
+    check("a missing return address is the board root", _signin._safe_next(None) == "/" and _signin._safe_next("") == "/")
+    r = c.get("/ui/login", headers=NAV, follow_redirects=False)
+    check("…and so is no next at all", json.loads(_signin._ui_unsign(set_cookies(r, "stackshot_ui_flow")[0].split(";")[0].split("=", 1)[1].strip('"')))["next"] == "/")
     r = c.get("/render-stamp", cookies={"stackshot_ui": cookie()}, headers=FETCH, follow_redirects=False)
     check("a script's request with a good session is served as before", r.status_code in (200, 503), r.status_code)
     r = c.get("/receivers.json", headers=FETCH, follow_redirects=False)

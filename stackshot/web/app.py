@@ -172,6 +172,126 @@ def _custom_route_ro(path, methods, **kw):
     return wrap
 
 
+# ----------------------------------------------------------------------------- the board's address: /<board name>/...
+# With [web] path_prefix set (ui.PREFIX = "/<name>"), the board's pages are also served at /<name>/..., and every other first path segment that is no route of the server is the
+# address of some other board, which this server answers the way it answers a board it does not have. One pure ASGI wrapper does both, around the plain app (so the layers outside it, the
+# frame guard and the request log, treat an answer from here and an answer from a route alike). With the key empty the wrapper is not installed: nothing is served differently.
+_MACHINE_PATHS = frozenset({"mcp", "client", "ui", "frontdoor", ".well-known", "well-known", "authorize", "token", "register", "consent", "auth", "join", "healthz", "login", "verify", "keys", "hook"})   # the machines' and the sign-in's routes: only at the root address, never under a board's name
+
+
+class BoardAddress:
+    """The board check of a request whose first path segment is no route of the server.
+
+    The own prefix ("/<name>"): a signed-in member of this board gets the page, the prefix taken off the path the routes see (so every route, guard and test is the one that serves the root address).
+    Anyone else, a path with a trick in it ("//", ".", "..", an encoded slash or backslash, other case) and every other first segment is one case: "no such board". Not signed in at all, a browser
+    is sent to the sign-in with the address it asked for, a script gets the 401 the sign-in guard gives it; signed in, a person who is no member of this board, a board this server does not have and a
+    path the board lacks all get the one 404 (the same status, headers and body, made by `_not_found`). Root routes (the first segment is a route of the server, a page directory or a file name), the
+    machines' routes and the sign-in are served as before, at the root address only."""
+
+    def __init__(self, app: Any, prefix: str):
+        self.app = app
+        self.prefix = prefix
+
+    def __getattr__(self, name: str) -> Any:      # what the wrapper does not have itself (`state`, `router`, `routes` ...) is the app's
+        return getattr(self.__dict__["app"], name)
+
+    @staticmethod
+    def _root_segment(first: str) -> bool:
+        """True for a first segment that is no board's address: a route of the server (RESERVED), a configured page directory, or a file-like name (a board's name has no dot)."""
+        from stackshot.core import board_names as _bn
+        if first in _bn.RESERVED or first in {d.split("/", 1)[0].lower() for d in _cfg.page_dirs()}:
+            return True
+        return "." in first and first not in (".", "..")
+
+    @staticmethod
+    def _tricked(path: str, raw: str) -> bool:
+        """A path that no browser sends and no page links to: an empty, "." or ".." part inside it, a backslash, a control character, an encoded slash, backslash or dot."""
+        parts = path.split("/")[1:]
+        if any(p in (".", "..") for p in parts) or any(p == "" for p in parts[:-1]) or "\\" in path or any(ord(c) < 32 or ord(c) == 127 for c in path):
+            return True
+        low = raw.lower()
+        return "%2f" in low or "%5c" in low or "%2e" in low or "%00" in low
+
+    def _address(self, scope: dict[str, Any]) -> tuple[str, str]:
+        """("root", "") for a request this wrapper leaves alone, ("own", the path the routes see) for this board's address, ("none", "") for any other board's."""
+        path = str(scope.get("path") or "/")
+        raw = bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
+        if path == "/" or not path.startswith("/"):
+            return "root", ""
+        if path.startswith("//"):
+            return "none", ""
+        first = path[1:].split("/", 1)[0]
+        if first != self.prefix[1:] and self._root_segment(first) and not first.lower().startswith(self.prefix[1:] + "."):      # "<name>." is this board's name with a trick in it, no file's
+            return "root", ""
+        if first != self.prefix[1:] or self._tricked(path, raw):
+            return "none", ""
+        rest = path[len(self.prefix):] or "/"
+        return ("none", "") if rest.split("/")[1] in _MACHINE_PATHS else ("own", rest)
+
+    @staticmethod
+    async def _not_found(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        await PlainTextResponse("not found", status_code=404)(scope, receive, send)
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        where, rest = self._address(scope)
+        if where == "root":
+            await self.app(scope, receive, send)
+            return
+        from starlette.requests import Request
+        request = Request(scope)
+        if _signin._ui_open() or _signin._auth_mode() == "off":      # no sign-in of the board's to read: the edge decides who gets here, and the names are the only check there is
+            if where == "none":
+                await self._not_found(scope, receive, send)
+                return
+        elif not _signin._ui_signed_in(request):
+            from urllib.parse import quote
+            from starlette.responses import RedirectResponse
+            if not _signin._ui_is_navigation(request):
+                resp = PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers={"Cache-Control": "no-store"})
+            else:
+                nxt = str(scope.get("path") or "/") + (("?" + scope["query_string"].decode("latin-1")) if scope.get("query_string") else "")
+                resp = RedirectResponse("/ui/login?next=" + quote(nxt, safe=""), status_code=302)
+            await resp(scope, receive, send)
+            return
+        elif where == "none" or not _signin._ui_email(request):      # signed in, and no member of this board (or this is no board of this server's)
+            await self._not_found(scope, receive, send)
+            return
+        inner = {**scope, "path": rest, "raw_path": rest.encode("utf-8")}
+        swapped = False
+
+        async def answer(message: dict[str, Any]) -> None:
+            """A text answer of 404 from a route says what is missing ("no such item", "no such file", "not found"): here it is the one 404, so a member cannot tell which kind of path the board lacks either."""
+            nonlocal swapped
+            if message.get("type") == "http.response.start" and message.get("status") == 404 and any(
+                    k.lower() == b"content-type" and v.lower().startswith(b"text/plain") for k, v in message.get("headers") or ()):
+                swapped = True
+                canon = PlainTextResponse("not found", status_code=404)
+                await send({"type": "http.response.start", "status": 404, "headers": canon.raw_headers})
+            elif swapped and message.get("type") == "http.response.body":
+                if not message.get("more_body"):
+                    await send({"type": "http.response.body", "body": b"not found"})
+            else:
+                await send(message)
+
+        await self.app(inner, receive, answer)
+
+
+def install_board_address(mcp: Any) -> None:
+    """Make `mcp.http_app(...)` return the app inside the board check, when [web] path_prefix names this board; with the key empty nothing is touched."""
+    from stackshot.web import ui as _ui
+    prefix = _ui.PREFIX
+    if not prefix:
+        return
+    plain = mcp.http_app
+
+    def http_app(*a: Any, **kw: Any) -> Any:
+        return BoardAddress(plain(*a, **kw), prefix)
+    mcp.http_app = http_app
+
+
 def build(
     *,
     handoff_brief,
@@ -222,6 +342,7 @@ def build(
     mcp.add_middleware(_MembersOnly())
     mcp.add_middleware(_ReadOnly())
     mcp.add_middleware(_RetiredInputs())
+    install_board_address(mcp)      # [web] path_prefix: the board's pages at /<name>/..., and the one answer for any other board's address (BoardAddress). Innermost, so the guards outside it treat its answers as a route's
     _door_guard.install(mcp)      # a board behind a front door checks the signed identity of a call to /mcp (web/door_guard.py); with no [behind_frontdoor] identity_secret_file it touches nothing. Before the request log's wrapper, so the log is the outermost and sees a refusal too
     _frame_guard.install(mcp)      # every response says that only this server's own origin may frame it (web/frame_guard.py). Around the guard above, so its refusals say it too; inside the request log
     _canvas_guard.install(mcp)      # the isolation headers of every answer under /canvas and /mockup (web/canvas_guard.py): in front of every route's sign-in guard, and around the frame guard, whose headers it replaces there
