@@ -120,7 +120,7 @@ subscription or payment plan ("the hosting plan renewal"), a software package ("
 A decision
 to change wording quotes the current and the proposed text, labeled before and after, in the description or the
 options' lines. A needs=decision item whose description or next links a mockup (a https://claude.ai/artifact/… page,
-or a /mockup/<n> page of the fleet tool's web UI (host set in the instance config)) puts [mockup](<that link>) in the
+a /mockup/<n> page of the fleet tool's web UI (host set in the instance config), or a /canvas/<n> page of the board itself) puts [mockup](<that link>) in the
 ask's Decide part too, or the write is refused: the home row and the item page show it as Mockup ↗ beside the
 question. A mockup link goes in the ask only: an option label or line holding a markdown link or an http(s) URL is
 refused. The link in an ask is a short decision page made for it (an artifact, a document, or a mockup page of the web UI)

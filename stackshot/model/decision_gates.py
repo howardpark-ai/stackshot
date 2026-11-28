@@ -90,13 +90,13 @@ def _gate_recommend_stance(meta: dict[str, Any]) -> None:
 
 
 # ----------------------------------------------------------------------------- a design decision's mockup rides on the ask
-# A needs=decision item whose text links a mockup (a claude.ai artifact page or a fleet tool's /mockup/<n> page) carries that link on the ask, the line the owner answers, and not only in the
+# A needs=decision item whose text links a mockup (a claude.ai artifact page a fleet tool's /mockup/<n> page or the board's /canvas/<n> page) carries that link on the ask, the line the owner answers, and not only in the
 # background: the home row and the item page draw "Mockup \u2197" beside the question (render.mockup_url), and an ask with no link leaves him to hunt for it.
 _MOCKUP_ASK = "[mockup](<the mockup link>)"
 
 
 def _gate_mockup(meta: dict[str, Any], description: str) -> None:
-    """Refuse a needs=decision item whose description, next or options name a mockup link (a claude.ai artifact page or a /mockup/<n> page) while its ask names none."""
+    """Refuse a needs=decision item whose description, next or options name a mockup link (a claude.ai artifact page a /mockup/<n> page or the board's /canvas/<n> page) while its ask names none."""
     if "decision" not in _needs_kinds(meta) or _rmod.mockup_hit(meta.get("ask")):
         return
     opts = " ".join(f'{o.get("label") or ""} {o.get("line") or ""}' for o in meta.get("options") or [] if isinstance(o, dict))

@@ -443,13 +443,18 @@ def mockup_hosts():
     if isinstance(v, str): v = [v]
     if not isinstance(v, (list, tuple)): return ()
     return tuple(h.strip().lower() for h in v if isinstance(h, str) and re.fullmatch(_HOST_RX, h.strip()))
+def board_canvas_base():
+    """The board's own address without its scheme ([instance] board_url, a path prefix kept), lower case; "" when it is no https address. The board's https://<it>/canvas/<n> pages count as mockups."""
+    u = _inst.BOARD_URL.strip().rstrip("/")
+    return u[len("https://"):].lower() if u.lower().startswith("https://") and re.fullmatch(_HOST_RX + r"(?:/[\w.~-]+)*", u[len("https://"):]) else ""
 @functools.lru_cache(maxsize=8)
-def _mockup_rx(hosts):
+def _mockup_rx(hosts, board=""):
     tail = r"[^\s<>()\[\]\"'`]+"
     alts = ["https://claude\\.ai/(?:code/)?artifact/" + tail]
     # the host ends at the slash (a lookalike such as <host>.evil.example never matches), the id is digits only and ends at a non-word character or a sentence dot; the scheme starts the token,
     # so a link that follows any other character (a word character or / . = ? & % - # @ : , ...) is quoted inside something else and is no mockup; only white space, a bracket, a quote or markdown emphasis may precede it
-    if hosts: alts.append(r"(?<![^\s<>()\[\]\"'`*])https://(?P<sala>(?i:" + "|".join(re.escape(h) for h in hosts) + r")/mockup/[0-9]+(?![\w-]|\.\w)(?:[/\\?#]" + tail + ")?)")
+    pre = [re.escape(h) + "/mockup/" for h in hosts] + ([re.escape(board) + "/canvas/"] if board else [])   # a configured host's /mockup/<n>, and the board's own /canvas/<n>
+    if pre: alts.append(r"(?<![^\s<>()\[\]\"'`*])https://(?P<sala>(?i:" + "|".join(pre) + r")[0-9]+(?![\w-]|\.\w)(?:[/\\?#]" + tail + ")?)")
     return re.compile("|".join(alts))
 def _dot_segment(link):
     """True when the path of a link holds a . or .. segment, spelled plainly or percent-encoded, with a backslash read as a slash as a browser does: it would walk out of /mockup/<n> to another page of the host."""
@@ -457,8 +462,8 @@ def _dot_segment(link):
     path = re.split(r"[?#]", link, maxsplit=1)[0].split("//", 1)[-1]
     return any(seg in (".", "..") for seg in unquote(path).replace("\\", "/").split("/"))
 def mockup_hit(text):
-    """The first mockup link in `text` (a claude.ai artifact page or a configured host's /mockup/<n> page), its trailing sentence punctuation dropped; "" when it has none."""
-    for m in _mockup_rx(mockup_hosts()).finditer(str(text or "")):
+    """The first mockup link in `text` (a claude.ai artifact page, a configured host's /mockup/<n> page or the board's own /canvas/<n> page), its trailing sentence punctuation dropped; "" when it has none."""
+    for m in _mockup_rx(mockup_hosts(), board_canvas_base()).finditer(str(text or "")):
         if m.groupdict().get("sala") is not None and _dot_segment(m.group(0)): continue   # the whole match: a trailing /.. is a dot segment, not sentence punctuation
         return m.group(0).rstrip(".,;:!?")
     return ""
