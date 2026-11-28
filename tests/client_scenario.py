@@ -547,6 +547,47 @@ def part_client():
     check("poll: a held poll cancelled by the server's shutdown answers 200 with no deliveries (and what is current, puller 9, and the repo address, puller 10)", held and resp is not None and resp.status_code == 200
           and _pb.get("deliveries") == [] and _pb.get("machine") == "box-far" and {"puller", "stackshot", "self_update"} <= set(_pb.get("current") or {}) <= {"puller", "stackshot", "self_update", "repo"}, (held, resp and resp.status_code, resp and resp.body))
 
+    # ---- 5b. a held poll when the server is told to stop: it answers at once (uvicorn's graceful stop waits for every open request, and only then sends the lifespan shutdown);
+    # a poll that starts after the stop began answers at once too; with no stop a poll is held to its wait as before
+    import signal, time as _time
+    from stackshot.web import stopping as _stp
+    def _poll_req(wait):
+        body = json.dumps({"sessions": [], "wait": wait}).encode()
+        async def receive(): return {"type": "http.request", "body": body, "more_body": False}
+        return Request({"type": "http", "method": "POST", "path": "/client/poll", "query_string": b"", "path_params": {"what": "poll"},
+                        "headers": [(b"authorization", ("Bearer " + tok).encode()), (b"content-type", b"application/json")]}, receive)
+    async def _stop_scenarios():
+        out = {}
+        async def inner_app(scope, receive, send): pass
+        wrapped = _stp.Watch(inner_app)
+        seen = {}
+        def prev(sig, frame): seen["prev"] = sig
+        old = signal.signal(signal.SIGTERM, prev)       # stands for uvicorn's own handler
+        old_int = signal.getsignal(signal.SIGINT)
+        try:
+            await wrapped({"type": "lifespan"}, None, None)         # the lifespan scope arms the wrapper
+            out["armed"] = not _stp.stopping()
+            t = asyncio.create_task(_rt_client.client_write(_poll_req(2)))
+            t0 = _time.monotonic(); await asyncio.sleep(0.5); out["held"] = not t.done()
+            signal.raise_signal(signal.SIGTERM)                      # the stop signal arrives while the poll is held
+            r = await asyncio.wait_for(t, 2.0); out["stopped_after"] = _time.monotonic() - t0
+            out["body"] = json.loads(r.body); out["status"] = r.status_code
+            out["prev_called"] = seen.get("prev") == signal.SIGTERM        # uvicorn's handler still runs
+            t0 = _time.monotonic(); r2 = await asyncio.wait_for(_rt_client.client_write(_poll_req(30)), 5.0); out["late_after"] = _time.monotonic() - t0      # a poll that starts after the stop began
+            out["late_body"] = json.loads(r2.body)
+            await wrapped({"type": "lifespan"}, None, None); out["rearmed"] = not _stp.stopping()      # a new lifespan starts clear
+            t0 = _time.monotonic(); r3 = await _rt_client.client_write(_poll_req(1.2)); out["normal_after"] = _time.monotonic() - t0
+            out["normal_body"] = json.loads(r3.body)
+        finally:
+            signal.signal(signal.SIGTERM, old); signal.signal(signal.SIGINT, old_int); _stp._LOOP = _stp._EVENT = None; _stp._STOP = False      # the loop ends with this run: later polls wait as when no server runs
+        return out
+    o_ = asyncio.run(_stop_scenarios())
+    check("stop: the lifespan arms the wrapper, a poll is held while no stop was told", o_["armed"] and o_["held"], o_)
+    check("stop: a held poll answers 200 with no deliveries within a second of the stop signal, and uvicorn's own handler still runs", o_["status"] == 200 and o_["body"].get("deliveries") == []
+          and o_["body"].get("machine") == "box-far" and 0.5 <= o_["stopped_after"] < 1.5 and o_["prev_called"], o_)
+    check("stop: a poll that starts after the stop began answers at once, empty", o_["late_after"] < 1.0 and o_["late_body"].get("deliveries") == [], o_)
+    check("stop: with no stop a poll is held to its wait and answers empty", o_["rearmed"] and 1.0 <= o_["normal_after"] < 2.5 and o_["normal_body"].get("deliveries") == [], o_)
+
     # ---- 6. the puller's CLI version probe starts no window on Windows (2026-10-05): pythonw has no console, so a console child
     # would get a fresh one, which Windows 11 shows as a terminal flashing every ten minutes
     import subprocess; from stackshot.fleet import puller

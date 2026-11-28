@@ -39,6 +39,7 @@ from stackshot.service import canvas as _canvas_svc
 from stackshot.service import catches as _catches
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
+from stackshot.web import stopping as _stopping
 from stackshot.service import foryou as _fy
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_open as _item_open
@@ -540,9 +541,9 @@ async def client_write(request: Request):
         try:
             while True:
                 deliveries = await run_in_threadpool(lambda: _inbox.take(live, rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)) if live else []
-                if deliveries or time.time() >= deadline:
+                if deliveries or time.time() >= deadline or _stopping.stopping():      # the server was told to stop: the poll ends now with what it has, the puller polls again once the server is back
                     break
-                await asyncio.sleep(1.0)
+                await _stopping.pause(1.0)
         except asyncio.CancelledError:      # the server is stopping while it holds this poll: answer empty, no traceback, no 500;
             deliveries = []                 # a line taken in that moment is leased, and returns to the inbox when its lease runs out
         return JSONResponse({"deliveries": deliveries, "machine": machine, "current": current}, headers=nocache)
