@@ -274,6 +274,15 @@ shutil.rmtree(T / "fleet/d")
 write_versions(ssh_hosts=[{"name": "spare-box", "reachable": True, "checked": "x", "packages": {"claude code": "7.7.7"}}])
 clear(); h = block()
 check("4 no list: the fleet's cards only, an old `ssh_hosts` reading draws nothing", "7.7.7" not in h and "spare-box" not in h and machs(h)[:3] == ["testbox", "box-b", "box-c"], machs(h))
+mp_cfg = _cfg.CFG.setdefault("machines_panel", {}); mp_cfg["ssh_hosts"] = ["spare-box", "box-d"]      # a config that still holds the retired key
+try:
+    clear(); h = block()
+    check("4 a config that still lists ssh_hosts is read: the fleet's cards only, no card for a listed host", "spare-box" not in h and "box-d" not in h and machs(h)[:3] == ["testbox", "box-b", "box-c"], machs(h))
+    kept = [n for n in _cfg.notes({**_cfg.CFG}) if "ssh_hosts" in n]
+    check("4 ...and the start notes say once that the key is retired", len(kept) == 1 and "retired" in kept[0] and kept[0].startswith("[machines_panel] ssh_hosts"), kept)
+finally:
+    mp_cfg.pop("ssh_hosts", None)
+check("4 a config without the key gets no such note", not [n for n in _cfg.notes({**_cfg.CFG}) if "ssh_hosts" in n])
 store([mach("testbox"), mach("spare-box")], 30.0); h = block()
 check("4 a list: the ssh reading is not the list-only machine's versions", "7.7.7" not in h and machs(h) == ["testbox", "spare-box"] and states(h, "spare-box") == ["offline"], card(h, "spare-box"))
 write_versions()

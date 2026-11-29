@@ -5,7 +5,7 @@ holds their pure parts (the server supplies what needs the project registry):
 
   answer_target(meta, usable, keeper)   who takes the item once the owner's step is answered and the item names no `then`: the session the item's next open step names (the step's
                                         owner line), else the item's stored contact, else "" (the caller falls back to the project's -main agent, as before)
-  handover_allowed(sender, target, front_only, item_project)  may a session name a front agent in `mover=` (a hand-over), `then=` or `post_wake_mover=`: the project the item is filed under is front-only and the target is a
+  handover_allowed(sender, target, front_only, item_project)  may a session name a front agent in `mover=` (a hand-over) or `then=`: the project the item is filed under is front-only and the target is a
                                         live front agent of it (listed on that page or a page above it); the sender is any live session some project page lists, front or background,
                                         of any project
   front_siblings(sender, target, item_project)  both rows are live front agents of the project the item is filed under (a front agent handing the item to a sibling, which the owner's words in `said` allow whatever
@@ -20,6 +20,7 @@ from typing import Any, Callable
 
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 
 
 def front_of(row: dict[str, Any] | None, item_project: str) -> bool:
@@ -43,7 +44,7 @@ def next_named_step(meta: dict[str, Any], keeper: str = "") -> str:
         if s["status"] != _steps.OPEN or _steps.is_bare(s["text"]):
             continue
         nm = _steps.opener(s["text"])
-        if nm and not _model.is_owner(nm):
+        if nm and not _members.is_member(nm):
             return nm
     return ""
 
@@ -55,13 +56,13 @@ def answer_target(meta: dict[str, Any], usable: Callable[[str], bool], keeper: s
     if nm and usable(nm):
         return nm
     contact = _model.clean((meta or {}).get("contact"))
-    if contact and not _model.is_owner(contact) and contact.lower() not in ("none", "-") and usable(contact):
+    if contact and not _members.is_member(contact) and contact.lower() not in ("none", "-") and usable(contact):
         return contact
     return ""
 
 
 def handover_allowed(sender: dict[str, Any] | None, target: dict[str, Any] | None, front_only: bool, item_project: str) -> bool:
-    """May `sender` name `target` in `mover=` (a hand-over), `then=` or `post_wake_mover=` of an item filed under `item_project` although the target is a front agent (a front agent gets no hand-off notice from another session, so the write is
+    """May `sender` name `target` in `mover=` (a hand-over) or `then=` of an item filed under `item_project` although the target is a front agent (a front agent gets no hand-off notice from another session, so the write is
     refused or the builder is substituted; here the target is told instead)? Only when the project is front-only (`front_only`, from anchors.front_only: it has no builder to substitute), the target is a
     live front agent of the project the item is filed under (front_of: a hand-over cannot point at an unrelated project's front agent) and the sender is any live session some project page lists: a front
     agent, a background agent or a one-session project's own session, of this project or of another. Each is a row of the session roles; None for a session no page lists, and a retired row is no session."""

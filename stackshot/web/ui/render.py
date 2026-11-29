@@ -10,8 +10,11 @@ from stackshot.web.ui import PREFIX, under   # the (empty) root prefix: every ad
 from stackshot.web.ui import kit as _ui   # the one item system: the state words and tags, the one row every list draws, the type scale
 from stackshot.web.ui import groups as _grp   # rows in one foldable subsection per scope: home's four lists and the Closed page (groups.py)
 from stackshot.web.ui import explain as _xp   # the "?" control that holds a page's explainer text (explain.py)
+from stackshot.web.ui import attach as _attach   # the files of a note: the attachment module in the note box (attach.py)
+from stackshot.service import memo_files as _memo_files   # the files of a note: the size words and the id check the History uses
 from stackshot.web.ui import releasing as _rel   # which pull requests are in the release script's queue (an item anchored to one is Queued for release)
 RELEASE_LIST = "release"   # the home page's fourth list, beside home.py's three: the agents' items whose pull request is in the release queue (Board.home_lists)
+from stackshot.model import title_label as _tl   # the leading tag an older title still carries, hidden wherever a title is shown (title_label.py)
 from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
 from stackshot.model import ask_ref as _askref   # the reference of an open question, a hidden field of the forms that answer it (ask_ref.py)
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
@@ -1015,6 +1018,10 @@ _HDR_JS = ("(function(){var h=document.querySelector('header.top');if(!h)return;
 # the page's own heading is the h1 (the item's subject, the project's name, Landed, Search), the same markup is a <p>, so a page has one h1. The link takes the
 # text colour and is underlined only on hover and keyboard focus (.site in the CSS). On the home page it also clears a #hash: a click on a link to "/" there
 # loads the page without it. `src` is the logo's address: the home page's is relative (its markup is published as a file), the others' absolute.
+def _my_boards_link() -> str:
+    """The one link to the person's list of boards, at the top of every board page ('' on a board with no such list)."""
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    return _mb.link()
 def _site_title(title: str, src: str, h1: bool = False) -> str:
     tag = "h1" if h1 else "p"
     return f'<{tag} class="site"><a href="{under("/")}"><img class="logo" src="{src}" alt="" aria-hidden="true">{esc(title)}</a></{tag}>'
@@ -1323,7 +1330,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&drag){e.pre
 _ANSWER_JS = r"""<script>(function(){if(!window.fetch||!window.URLSearchParams)return;
 function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.disabled=!on})}
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
-var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);
+var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
 btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true');if(s.name==='act')s.textContent=SST('js.answer.sending')}if(E)E.hidden=true;
 function fail(t){btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
 fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
@@ -1393,6 +1400,7 @@ textarea::placeholder{color:var(--iph);opacity:1}.abox{position:relative}.abox t
 .rsz:hover,.rsz.drag,.rsz:focus-visible{--grip:var(--acc)}.rsz:focus-visible{outline:2px solid var(--acc);outline-offset:0}
 @media(pointer:coarse){.rsz{display:none}.abox textarea{max-height:__CVH__vh;max-height:__CVH__dvh}.abox.js textarea{min-height:0}}
 """.replace("__CVH__", str(_ABOX_COARSE_VH))
+_MFILES_CSS = ".mfiles{margin-top:4px}.mfile{margin-right:10px;display:inline-block}.mimg img{display:block;max-height:160px;max-width:min(100%,320px);border:1px solid var(--line);border-radius:6px}"      # the files under a note in the History (Board.files_html)
 # The answer box's option cards (board answer box rebuilt on the root UI only, from the approved mockup v3). One card per option, a radio input styled as a card, so the form posts the same
 # `choice` field and works with the script off: the card shows the option's label and its whole text; a question with three or more options letters them A, B, C and posts
 # "B · <label>" (the server keeps the letter beside the label); two options carry no letters. The signals have a channel each: selection = filled circle + 2 px accent border + tint;
@@ -1419,9 +1427,10 @@ form.hanswer[data-cards] .acards{margin-top:0}form.hanswer .acard{padding:8px 10
 """
 _CARDS_JS = r"""<script>(function(){
 function pick(f){return f.querySelector('input[name=choice]:checked')}
-function step(f){var t=f.querySelector('textarea'),ok=!!t&&t.value.trim()!=='';[].forEach.call(f.querySelectorAll('button[data-needs-text]:not([data-spent])'),function(b){b.disabled=!ok;if(b.hasAttribute('data-hint')){if(ok)b.removeAttribute('title');else b.title=b.getAttribute('data-hint')}})}
-function sync(f){if(!f||f.hasAttribute('aria-busy'))return;if(f.hasAttribute('data-step'))return step(f);var b=f.querySelector('button[name=act]'),t=f.querySelector('textarea'),h=f.querySelector('.ahint'),ok=!!pick(f)||(!!t&&t.value.trim()!=='');
-if(b)b.disabled=!ok;if(h)h.hidden=ok}
+function step(f){var t=f.querySelector('textarea'),ok=(!!t&&t.value.trim()!=='')||f._nf>0;[].forEach.call(f.querySelectorAll('button[data-needs-text]:not([data-spent])'),function(b){b.disabled=!ok||!!f._up;if(b.hasAttribute('data-hint')){if(ok)b.removeAttribute('title');else b.title=b.getAttribute('data-hint')}});
+if(f._att)[].forEach.call(f.querySelectorAll('button[name=act]:not([data-needs-text]):not([data-spent])'),function(b){b.disabled=!!f._up})}
+function sync(f){if(!f||f.hasAttribute('aria-busy'))return;if(f.hasAttribute('data-step'))return step(f);var b=f.querySelector('button[name=act]'),t=f.querySelector('textarea'),h=f.querySelector('.ahint'),ok=!!pick(f)||(!!t&&t.value.trim()!=='')||f._nf>0;
+if(b)b.disabled=!ok||!!f._up;if(h)h.hidden=ok}
 function all(){[].forEach.call(document.querySelectorAll('form[data-cards],form[data-step]'),function(f){var p=pick(f);f._was=p?p.value:'';sync(f)})}
 document.addEventListener('click',function(e){var i=e.target;if(!i||!i.matches||!i.matches('form[data-cards] input[name=choice]'))return;var f=i.form;
 if(f._was===i.value){i.checked=false;f._was=''}else f._was=i.value;sync(f)},true);
@@ -1518,7 +1527,7 @@ hint();document.addEventListener('stackshot:swapped',hint);document.addEventList
 _HOME_JS = r"""(function(){var T={},SK='ss-home-scroll';
 function run(){var F=[].slice.call(document.querySelectorAll('form.hanswer[data-gid]'));if(!F.length)return;if(!window.fetch){F.forEach(function(f){f.hidden=true});return}
 var need=F.map(function(f){return f.getAttribute('data-gid')}).filter(function(g,i,a){return !(g in T)&&a.indexOf(g)===i});
-function show(){F.forEach(function(f){var t=T[f.getAttribute('data-gid')],i=f.querySelector('input[name=token]');if(t&&i){i.value=t;f.hidden=false;[].forEach.call(f.querySelectorAll('button[disabled]:not([data-spent])'),function(b){b.disabled=false});if(window.ssCards)ssCards.sync(f)}})}
+function show(){F.forEach(function(f){var t=T[f.getAttribute('data-gid')],i=f.querySelector('input[name=token]');if(t&&i){i.value=t;f.hidden=false;[].forEach.call(f.querySelectorAll('button[disabled]:not([data-spent])'),function(b){b.disabled=false});if(window.ssCards)ssCards.sync(f)}});if(window.ssAttach)ssAttach.all()}
 function giveup(){F.forEach(function(f){var i=f.querySelector('input[name=token]');if(!(i&&i.value))f.hidden=true})}
 if(!need.length){show();giveup();return}
 fetch('@ROOT@/answer-tokens?ids='+encodeURIComponent(need.join(',')),{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
@@ -1611,7 +1620,7 @@ _LIVE_JS = r"""(function(){var M=document.querySelector('meta[name="stackshot-re
 var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.querySelector('meta[name="stackshot-blocks"]'),V=bl(document),KY='stackshot.reload.y',KF='stackshot.reload.for',down=false,newer=false,out=false,told=false,timer=null,last=0,tried=0,inflight=null;
 function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 var y=ss(KY);if(y!==null){ss(KY,null);window.addEventListener('load',function(){window.scrollTo(0,+y)})}
-function typed(){var l=document.querySelectorAll('form.hanswer textarea,form.hanswer input[type=text],form.hanswer input:not([type])');for(var i=0;i<l.length;i++)if(l[i].value)return true;return !!document.querySelector('form.hanswer input[name=choice]:checked')}
+function typed(){var l=document.querySelectorAll('form.hanswer textarea,form.hanswer input[type=text],form.hanswer input:not([type])');for(var i=0;i<l.length;i++)if(l[i].value)return true;return !!document.querySelector('form.hanswer input[name=choice]:checked')||!!document.querySelector('form.hanswer .attach-chips .chip')}
 function busy(){var a=document.activeElement,s=window.getSelection?String(window.getSelection()):'';return !!((a&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||(a.matches&&a.matches('.rsz'))))||document.querySelector('.rsz.drag')||document.querySelector('#panel[data-pbusy],#panel-menu:not([hidden])')||s||typed())}
 function draw(){var k=out?'out':down?'down':newer?'new':'';if(out&&!told){told=true;var a=B.querySelector('#conn-signin');if(a)a.setAttribute('href',location.pathname+location.search);document.dispatchEvent(new Event('stackshot:signedout'))}B.className='conn'+(k?' '+k:'');B.hidden=!k}
 function reload(){ss(KY,String(window.scrollY||0));location.reload()}
@@ -1992,7 +2001,7 @@ class Board:
             g = _gh.norm(t) if t.startswith("board") else t   # → g7, board-tmp-<machine>#3 → l3 (another machine's: no item)
             r = self._mids.get(g)
             if r is None or g == own: return t
-            return f'<a href="{item_href(r)}" target="_blank" rel="noopener" title="{esc(r["subject"])}">{esc(shown(g))}</a>'
+            return f'<a href="{item_href(r)}" target="_blank" rel="noopener" title="{esc(self.titled(r))}">{esc(shown(g))}</a>'
         return self._mention_rx().sub(_m, h)
     def linkify(self, text, own=""): return self.mentions(linkify(text), own)   # free text a session wrote → HTML, mentions linked
     def md_html(self, text, own=""):
@@ -2028,11 +2037,11 @@ class Board:
         try:
             mod = r.get("_mod") or _model.derive(r, self.now.timestamp())
             if mod.state == _model.ALIVE:
-                who = mod.then if _model.is_owner(mod.mover) else mod.mover
+                who = mod.then if _members.is_member(mod.mover) else mod.mover
             else:      # waiting: the one who picks it up when the wait ends; when the owner does, his `then`
-                who = (mod.then if _model.is_owner(mod.wait.mover) else mod.wait.mover) if mod.wait else ""
+                who = (mod.then if _members.is_member(mod.wait.mover) else mod.wait.mover) if mod.wait else ""
         except Exception: return ("", "")
-        if not who or _model.is_owner(who): return ("", "")
+        if not who or _members.is_member(who): return ("", "")
         return (who, "")
     def mover_word(self): return "mover"
     def lab(self, r):
@@ -2498,7 +2507,7 @@ class Board:
                 mod = _model.derive(v, self.now.timestamp(), after_open=after_open)
             except Exception: return ""
             return mod.mover if mod.state == _model.ALIVE else ""
-        def mover_show(w): return _t("item.log.no_one") if not w else (w if _model.is_owner(w) else self.mover_name(w))
+        def mover_show(w): return _t("item.log.no_one") if not w else (w if _members.is_member(w) else self.mover_name(w))
         def whose(v):
             if is_held(v): return _t("item.log.on_hold")
             return _t("item.log.completed_word") if v.get("status") == "completed" else list_word((v.get("metadata") or {}).get("state"), needs_kind({"metadata": v.get("metadata") or {}}))
@@ -2513,8 +2522,8 @@ class Board:
         for vi, (ts, v) in enumerate(vs):
             m = v.get("metadata") or {}; ev = []
             if prev is None:
-                ev.append(("created", (_t("item.log.created_mover", subject=e(v.get('subject') or ''), whose=e(whose(v)), mover=e(mover_show(mover_of(v))), owner=e(owner(v))) if mover_of(v)
-                                  else _t("item.log.created", subject=e(v.get('subject') or ''), whose=e(whose(v)), owner=e(owner(v))))   # the subject it was born with
+                ev.append(("created", (_t("item.log.created_mover", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), mover=e(mover_show(mover_of(v))), owner=e(owner(v))) if mover_of(v)
+                                  else _t("item.log.created", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), owner=e(owner(v))))   # the subject it was born with
                            + "".join(" " + self.said_tag(r, n, x["tag"], "", x["checked"]) for n, x in _said.new_entries(None, m))))   # his words the first version already held
                 rl = _gh.refile_line(None, m)          # "Refile itself": filed under another project, moved to the owner's
                 if rl: ev.append(("project", e(rl)))
@@ -2588,7 +2597,7 @@ class Board:
                 if proj_key({"metadata": pm}) != proj_key({"metadata": m}):
                     rl = _gh.refile_line(pm, m)        # "Refile itself": the server moved it to its owner's project
                     ev.append(("project", e(rl) if rl else _t("item.log.project", old=e(proj(prev)), new=f"<b>{e(proj(v))}</b>")))
-                if prev.get("subject") != v.get("subject"): ev.append(("edit", _t("item.log.subject_edited", old=e(prev.get('subject') or ''))))
+                if prev.get("subject") != v.get("subject"): ev.append(("edit", _t("item.log.subject_edited", old=e(_tl.bare(prev.get('subject'))))))
                 who_ = shown_ref(" ".join(str(v.get("written_by") or "").split()))
                 for te in _work.tag_events(pm, m):          # a step's status line set, moved or cleared: folded under the step's one line (below), not a line of its own
                     g = groups.get(te["key"])
@@ -2616,7 +2625,7 @@ class Board:
                         if ch: ch = _ww.label(str(a.get("ask") or ""), ch)
                         if ch and a.get("letter"): ch = _ol.pick_words(ch, a["letter"])      # the letter the answer box drew beside the option
                         ev.append(("answer", _t("item.log.answer_via", owner=e(_members.recorded_by(a)), via=e(a.get('via') or _t("item.log.via_board"))) + (f"<b>{e(ch)}</b>" if ch else "") + (" — " if ch and tx else "")
-                                   + e(tx) + (f' <span class="dim">{_t("item.log.tag_comment")}</span>' if a.get("kind") == "comment" else f' <span class="dim">{_t("item.log.tag_step_note")}</span>' if a.get("kind") == "step-reply" else "")))
+                                   + e(tx) + (f' <span class="dim">{_t("item.log.tag_comment")}</span>' if a.get("kind") == "comment" else f' <span class="dim">{_t("item.log.tag_step_note")}</span>' if a.get("kind") == "step-reply" else "") + self.files_html(r["gid"], a.get("files"))))
                 for w in _work.legacy_changes(pm, m): ev.append(("work", e(w)))   # a line of the old work list added, moved, reassigned or removed, one line each (an item the migration has not reached)
                 new_said = _said.new_entries(pm, m)                          # the trailers: his words recorded by this version, a tag each
                 if new_said: ev.append(("said", e(_said.recorded_words([x for _n, x in new_said])) + "".join(" " + self.said_tag(r, n, x["tag"], "", x["checked"]) for n, x in new_said)))
@@ -2726,6 +2735,18 @@ class Board:
                 + _abox('<textarea id="atext" name="text" rows="3" maxlength="4000"></textarea>', "atext") +
                 f'<div class="abtns"><button type="submit" class="b main" name="act" value="{"answer" if call else "comment"}">{_t("home.send")}</button></div>'
                 '<p class="isent warn aerr" role="alert" hidden></p></form>')
+    def files_html(self, gid, files) -> str:
+        """The files of a note under its History line (service/memo_files.py): an image as a thumbnail that opens it, any other file as a link that downloads it. The address is the item's own files route, which a signed-in person (the page's own rule) may open;
+        an image is sent inline and every other file as a download, never rendered. "" for a note with none."""
+        out = []
+        for f in files if isinstance(files, list) else []:
+            if not isinstance(f, dict) or not _memo_files.valid_id(f.get("id")) or not f.get("name"): continue
+            name = str(f["name"]); href = f'{id_href(gid)}/files/{f["id"]}/{quote(name, safe="")}'
+            if f.get("type") == "image":
+                out.append(f'<a class="mfile mimg" href="{esc(href)}" target="_blank" rel="noopener" title="{esc(_t("page.file_image", name=name))}"><img src="{esc(href)}" alt="{esc(_t("page.file_image", name=name))}" loading="lazy"></a>')
+            else:
+                out.append(f'<a class="mfile" href="{esc(href)}" download rel="noopener">{esc(_t("page.file_download", name=name, size=_memo_files.size_words(int(f.get("size") or 0))))}</a>')
+        return f'<div class="mfiles"><span class="dim">{_t("page.files")}</span> {" ".join(out)}</div>' if out else ""
     def watch_html(self, watch) -> str:
         """The For you control in an item page's sidebar, for a signed-in viewer (`watch` from the server; None draws
         nothing): whether the item is watched now and why, and the three buttons Watch, Mute and Default (his stored flag, if any, is the
@@ -2830,8 +2851,8 @@ class Board:
                         for (kind, (nm_, u, w, _sc, _h)), x in arows)
         mod = _queued.overlay(_model.view(r, _model.derive(r, now=tnow, after_open=after_open, anchored=lambda _i: bool(arows)), tnow, after_open), self.queue_map().get(r["gid"], ""))      # a doing item whose wake is far out with every step dated reads as waiting
         alive, waiting = mod.state == _model.ALIVE, mod.state == _model.WAITING
-        who_html = lambda w: e(w) if (not w or _model.is_owner(w)) else self.sess_html(self.mover_name(w))     # the owner as he is named; a session linked while its pane lives
-        who_text = lambda w: (w if (not w or _model.is_owner(w)) else self.mover_name(w))
+        who_html = lambda w: e(w) if (not w or _members.is_member(w)) else self.sess_html(self.mover_name(w))     # the owner as he is named; a session linked while its pane lives
+        who_text = lambda w: (w if (not w or _members.is_member(w)) else self.mover_name(w))
         # ---- the title and the state line
         goal = _ip.clean(m.get("goal")); title = self.bare(r["subject"])      # the subject as home shows it (no leading "[project]" tag), never the goal; the goal is the line under it
         since = _ip.since_of(r, mod)
@@ -2938,6 +2959,7 @@ class Board:
         wait_html = self.wait_html(r, mod, wtext, ((wlab.capitalize(), self.wait_day(wend)) if wend else None if not (_ip.wait_shows_end(w_) or _model.server_end(m)) else (_t("wait.label.end"), _t("item.no_end_date"))), post, who_html) if waiting and w_ else ""
         # ---- the sidebar: mover, owner and creator first, then project, then, priority, wake, anchors, the GitHub issue (and the For you control)
         tk = proj_top(r) or pk                        # the project it shows is the top-level one; the link stays the page the item is filed on (pk), as the gbrain page link below does
+        has_proj_page = (pk in self.proj or tk in self.proj) and bool(self.label_scope(tk))      # the Project field already names it through proj_label, scope and all, but only on a multi-scope instance (label_scope's own rule): the sidebar's own Group field below is left out then, so the group is read once, not twice; a single-scope instance has no scope on the Project row (label_scope hides it there too), so Group still carries it
         if pk in self.proj: prj = f'<a href="{e(under("/" + pk))}">{e(self.proj_label(tk))}</a>'
         elif tk in self.proj: prj = f'<a href="{e(under("/" + tk))}">{e(self.proj_label(tk))}</a>'      # the filed page has no row of its own: the project's page stands in
         elif pk: prj = (f'<code>{e(tk)}</code> <span class="dim">·</span> ' if tk != pk else "") + f'<code>{e(pk)}</code> <span class="aflag">{_t("item.page_missing")}</span>'      # the flag sits beside the page that is missing, the one the item is filed on
@@ -2959,7 +2981,7 @@ class Board:
         ml, mv = self.mover_row(r)
         who_rows = f'<dt>{ml}</dt><dd>{mv}</dd>' + (f'<dt>{olab}</dt><dd>{ov}</dd>' if ov else "") + f'<dt>{cl}</dt><dd>{cv}</dd>'      # Mover first, then Owner, then Creator, in one group
         acnt = f'<span class="count">{alist.count("<li>")}</span>'
-        side = (f'<dl class="sgrp">{who_rows}</dl>' + grp((_t("item.project"), prj)) + grp((_t("item.then"), then_v)) + grp((_t("item.priority"), prio))
+        side = (f'<dl class="sgrp">{who_rows}</dl>' + grp((_t("item.project"), prj), (_t("item.group"), "" if has_proj_page else e(self.item_group(r)))) + grp((_t("item.then"), then_v)) + grp((_t("item.priority"), prio))
                 + grp((wlabel if waiting else _t("item.wake"), wakev))
                 + (f'<dl class="sgrp"><dt>{_t("item.anchors", count=acnt)}</dt><dd><ul class="alist">{alist}</ul></dd></dl>' if alist else "")
                 + grp(("GitHub", ghl))
@@ -3004,7 +3026,7 @@ class Board:
                 + fold("description", _t("item.background"), dsc, True)
                 + fold("history", _t("item.history", count=f'<span class="count">{len(changes)}{"+" if more else ""}</span>'), hist)
                 + fold("comments", _t("item.comments", count=f'<span class="count">{len(said_)}</span>'), comm)
-                + f'</div></div>' + (f'<script>(function(){{{_LACT_JS}}})();</script>' if act_html else "") + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _SAID_JS + _BFCACHE_JS + (_ANSWER_JS + _CARDS_JS + "<script>" + _ABOX_JS + "</script>" + _SENDKEY_JS if '<form class="ianswer"' in form + cform else "") + '</body></html>')
+                + f'</div></div>' + (f'<script>(function(){{{_LACT_JS}}})();</script>' if act_html else "") + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _SAID_JS + _BFCACHE_JS + (_ANSWER_JS + _CARDS_JS + _attach.bundle() + "<script>" + _ABOX_JS + "</script>" + _SENDKEY_JS if '<form class="ianswer"' in form + cform else "") + '</body></html>')
     def wait_day(self, v) -> str:
         """A wait's end as a person reads it: "Sat Mar 28th" for a date, "Sat Mar 28th 09:00" for a date and a time (the board's zone); the text itself when it reads as neither."""
         t = str(v or "").strip().replace(" ", "T")
@@ -3027,7 +3049,7 @@ class Board:
             opn = set(after_open(r))
             what = ", ".join(f'<a href="{e(id_href(g))}">{e(shown(g))}</a> <span class="dim">{_t("wait.state_open" if (g in opn or w.queued) else "wait.state_closed")}</span>' for g in w.after) or _t("wait.item_none")
             if w.queued: what += f' <span class="dim">· {e(_t("wait.queued"))}</span> ' + _xp.explain("wait-queued", _t("wait.queued_help"), _t("wait.queued"))
-        elif w.kind == "relay": what = self.mentions(e(_wat.subject_of(m)), r["gid"]) + f' <span class="dim">{_t("wait.relay_note", who=e(_model.owner_display()))}</span>'
+        elif w.kind == "relay": what = self.mentions(e(_wat.subject_of(m)), r["gid"]) + f' <span class="dim">{_t("wait.relay_note", who=e(_members.first().name))}</span>'
         else:
             what = e(wtext) if wtext and wtext != _t("wait.a_date") else _t("wait.a_date")
         rows += [(_t("wait.waits_on"), what), (_t("wait.watched_by"), e(_ip.watched_by(w.kind)))] + ([(e(end[0]), e(end[1]) + (f' <span class="dim">({e(_t("wait.end_by_server"))})</span>' if by_server else ""))] if end else []) + [(_t("wait.picks_up"), f'<b>{who_html(post)}</b>')] + ([(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else [])
@@ -3040,7 +3062,7 @@ class Board:
                 try: at = self.when(float(c.get("at") or 0))
                 except (TypeError, ValueError): at = ""
                 return f'<li><span class="dim">{e(at)}</span> · <b>{self.mentions(e(str(c.get("by") or "")), r["gid"])}</b>: {self.mentions(e(str(c.get("note") or "")), r["gid"])}</li>'
-            more = " " + _xp.explain("wait-chases", _t("wait.chase_help", n=_wat.CHASES_MAX, owner=_model.owner_display()), _t("wait.chases")) if w.kind in _wat.CHASE_KINDS else ""
+            more = " " + _xp.explain("wait-chases", _t("wait.chase_help", n=_wat.CHASES_MAX, owner=_members.first().name), _t("wait.chases")) if w.kind in _wat.CHASE_KINDS else ""
             rows.append((_t("wait.chases"), f'{len(ch)}{more}<ul class="ichases">{"".join(one(c) for c in ch)}</ul>'))
         elif w.kind in _wat.CHASE_KINDS: rows.append((_t("wait.chases"), f'<span class="dim">{_t("wait.none_yet")}</span>'))
         return f'<section class="iwait"><h2>{_t("state.wait")}</h2><dl class="iwl">' + "".join(f'<dt>{k}</dt><dd>{v}</dd>' for k, v in rows) + '</dl></section>'
@@ -3134,14 +3156,14 @@ class Board:
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
                 f'<title>{esc(name)}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_PANEL_BODY}<div id="layout"><main id="top">' + self.page_header() +
-                f'<p class="pjback"><a href="{under("/projects")}">{_t("routing.back")}</a></p><h1>{esc(name)}</h1>' + (f'<p class="sub"><a href="{esc(mirror)}" target="_blank" rel="noopener">{_t("routing.gbrain_page")}</a></p>' if mirror else "")
+                f'<p class="pjback"><a href="{under("/projects")}">{_t("routing.back")}</a></p><h1>{esc(name)}</h1>' + (f'<p class="sub pjgroup">{esc(self.landed_scope(self.row_of(k) or k)[0])}</p>' if len(_prj.scopes()) > 1 and not self.label_scope(k) else "") + (f'<p class="sub"><a href="{esc(mirror)}" target="_blank" rel="noopener">{_t("routing.gbrain_page")}</a></p>' if mirror else "")
                 + f'<p class="sub">{_t("routing.sub", summary=esc(summary))}' + ("" if pilot else f' · {_t("routing.no_rulings")}')      # a page the router never rules says so; why is behind the "?"
                 + f' {_xp.explain("routing", _t("routing.help_pilot" if pilot else "routing.help_plain"), _t("routing.sec_notices"))}</p>'
                 + self.sent_notes_html() + fold("items", _t("routing.sec_items"), n_items, items_body, more=(f' <span class="count dim">{_t("routing.verifying", n=n_ver)}</span>' if n_ver else "") + (f' <span class="count dim">{_t("routing.completed", n=n_done)}</span>' if n_done else ""))
                 + fold("sessions", _t("routing.sec_sessions"), n_sess, sess_body or f'<p class="empty">{_t("page.none")}</p>')
                 + fold("anchors", _t("routing.sec_anchors"), len(seen), f'<ul class="alist">{alist}</ul>' if alist else f'<p class="empty">{_t("page.none")}</p>')
                 + fold("notices", _t("routing.sec_notices"), len(notes), f'<div class="rwrap"><table class="rlog"><thead><tr><th>{_t("routing.th_when", tz=_cfg.tz_abbr())}</th><th>{_t("routing.th_source")}</th><th>{_t("routing.th_what")}</th><th>{_t("routing.th_for")}</th><th>{_t("routing.th_ruling")}</th><th>{_t("routing.th_reason")}</th></tr></thead><tbody>{rows}</tbody></table></div>' if rows else f'<p class="empty">{_t("routing.nothing")}</p>', open_=False)
-                + (f'<script>(function(){{{_LACT_JS}}})();</script>' if 'data-at="' in items_body else '') + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + f'<script>{_HOME_JS}</script>' + _ANSWER_JS + _SENDKEY_JS + _BFCACHE_JS + '</body></html>')
+                + (f'<script>(function(){{{_LACT_JS}}})();</script>' if 'data-at="' in items_body else '') + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + _attach.bundle() + f'<script>{_HOME_JS}</script>' + _ANSWER_JS + _SENDKEY_JS + _BFCACHE_JS + '</body></html>')
 
     # ---------------- the emitters ----------------
     def render(self, modes) -> dict:
@@ -3169,10 +3191,10 @@ class Board:
                  + (f" · {stale} stale" if stale else "")
                  + (f" · {len(self.undelivered)} with an undelivered notice" if self.undelivered else "") + "."]
         lines += _wc.lines()                      # step 4b: what changed in the tools in the last 7 days (whatschanged.py)
-        lines += [f"  your move: {rid_full(r)} {r['subject']} [{self.lab(r)}]" for r, _m in pairs[_home.YOUR_MOVE][:5]]
-        lines += [f"  waiting: {rid_full(r)} {r['subject']} [{self.lab(r)}]{' · ' + _home.wait_phrase(m_, 'on', shown_full) if _home.wait_phrase(m_, 'on', shown_full) else ''}" for r, m_ in pairs[_home.WAITING][:5]]
+        lines += [f"  your move: {rid_full(r)} {self.titled(r)} [{self.lab(r)}]" for r, _m in pairs[_home.YOUR_MOVE][:5]]
+        lines += [f"  waiting: {rid_full(r)} {self.titled(r)} [{self.lab(r)}]{' · ' + _home.wait_phrase(m_, 'on', shown_full) if _home.wait_phrase(m_, 'on', shown_full) else ''}" for r, m_ in pairs[_home.WAITING][:5]]
         nh = new_holds(self.held, self.now)       # the holds set in the last 24 hours, with their reason
-        lines += [f"  newly parked (24 h): {rid_full(r)} {r['subject']} [{self.lab(r)}] · {self.new_hold_words(r)}" for r in nh[:8]]
+        lines += [f"  newly parked (24 h): {rid_full(r)} {self.titled(r)} [{self.lab(r)}] · {self.new_hold_words(r)}" for r in nh[:8]]
         if len(nh) > 8: lines.append(f"  … and {len(nh) - 8} more newly parked")
         if T["open"]:
             lines.append(f"  alive {T['alive']} (your move {T['your_move']}, agents {T['agents']}) · waiting {T['waiting']}")
@@ -3181,7 +3203,7 @@ class Board:
             if n_basis: lines.append(f"  {n_basis} of the doing items have a date that states its reason (wait_basis): the board lists them as waiting until that date, whatever the stored state says")
             if ndated: lines.append(f"  {ndated} of the doing items have a date more than {_wt.dated_wait_min_hours():g} h out and every open step dated for a later day: the board lists them as waiting; park each (update until=..., wait_kind='time', wait_basis=...; within the wait cap's days a park needs his recorded words) or write the step that can run now")
         if self.basis_waits and self.basis_due():     # the weekly list: long waits that stand on a real-world date, for a person to look at
-            lines += [f"  waits on a real-world date: {rid_full(r)} {r['subject']} [wake {self.when(wake_of(r))} · {_wt.basis_of(r['metadata'])}]" for r in self.basis_waits[:8]]
+            lines += [f"  waits on a real-world date: {rid_full(r)} {self.titled(r)} [wake {self.when(wake_of(r))} · {_wt.basis_of(r['metadata'])}]" for r in self.basis_waits[:8]]
             if len(self.basis_waits) > 8: lines.append(f"  and {len(self.basis_waits) - 8} more waits on a real-world date (the board's head lists them)")
         return "\n".join(lines) + "\n"
 
@@ -3200,7 +3222,7 @@ class Board:
                      + [f"[{rid_full(r)}](#{anchor(r)}) ({'parked' if is_held(r) else self.after_words(r)})" for r in sorted(held, key=lambda r: (wake_key(r), r["L"], num(r)))])   # parked: after the active ones
             return "<br>".join(", ".join(links[i:i+per]) for i in range(0, len(links), per)) or "—"
         def m_item(r):
-            m = r["metadata"]; out = [f"<a id=\"{anchor(r)}\"></a>**{rid_full(r)} · {r['subject']}**" + (f" ({self.md_hold(r)})" if is_parked(r) else "")]
+            m = r["metadata"]; out = [f"<a id=\"{anchor(r)}\"></a>**{rid_full(r)} · {self.titled(r)}**" + (f" ({self.md_hold(r)})" if is_parked(r) else "")]
             k = "" if is_parked(r) else needs_kind(r)   # parked: its needs field waits with it
             meta = ([f"**Due in {(due_of(r) - now.date()).days} d ({_datewords.numeric_day(due_of(r), now)} {due_of(r):%a})**"] if due_of(r) else []) + [m.get("priority") or "p2"]
             if _home.wait_phrase(self.mod_of(r), "waiting on", shown_full): meta.append(_home.wait_phrase(self.mod_of(r), "waiting on", shown_full))      # the kind of its wait, in the model's words
@@ -3276,7 +3298,7 @@ class Board:
                 print()
                 for r in self.basis_waits:
                     wb = r["metadata"].get("wait_basis") or {}
-                    print(f"- [{rid_full(r)}](#{anchor(r)}) · {r['subject']} — wake {self.when(wake_of(r))} · {_wt.basis_of(r['metadata'])} · set by {wb.get('by') or 'unknown'}")
+                    print(f"- [{rid_full(r)}](#{anchor(r)}) · {self.titled(r)} — wake {self.when(wake_of(r))} · {_wt.basis_of(r['metadata'])} · set by {wb.get('by') or 'unknown'}")
                 print()
             print("## Machines"); print(); print("| package | " + " | ".join(_cols) + " |"); print("|---|" + "---|" * len(_cols))
             for name in PKG_ORDER: print(f"| {name} | " + " | ".join(_cell(name, L) for L in _cols) + " |")
@@ -3317,7 +3339,7 @@ class Board:
             if done:
                 for r in done:
                     oc, why, by = outcome_of(r)   # how it ended
-                    print(f"- <a id=\"{anchor(r)}\"></a>**{rid_full(r)}** {r['subject']}" + (f" · **{outcome_word(oc)}**" + (f" by {shown_full(by)}" if by else "") + (f": {why}" if why else "") if oc else "")
+                    print(f"- <a id=\"{anchor(r)}\"></a>**{rid_full(r)}** {self.titled(r)}" + (f" · **{outcome_word(oc)}**" + (f" by {shown_full(by)}" if by else "") + (f": {why}" if why else "") if oc else "")
                           + (f" · {m_sref(r)}" if lab(r) else "") + f" · {_datewords.numeric_day(r['_updated'], self.now)} {r['_updated']:%H:%M} {_cfg.tz_abbr(r['_updated'])}")
             else: print("_none_")
         return _b.getvalue()
@@ -3363,7 +3385,7 @@ code{font:13px "D2Coding",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;b
 
 .dim{color:var(--mut)}
 h2.hdr{margin:10px 0 12px}#machines,#anchorhub,#by-project{margin:0 0 4px}#machines h2.hdr,#anchorhub h2.hdr,#by-project h2.hdr{margin:32px 0 12px}td.sess{font-size:13px;white-space:nowrap}ul.pagents{list-style:none;margin:0;padding:0}ul.pagents li{padding:1px 0}table.pidx{table-layout:fixed;width:100%;border-collapse:separate;border-spacing:0}.pwrap{max-width:100%}table.pidx col.c-proj{width:30%}@media(max-width:600px){table.pidx td,table.pidx th{padding-left:4px;padding-right:4px}table.pidx th{font-size:11px;overflow-wrap:anywhere}table.pidx col.c-proj{width:36%}table.pidx td.sess{white-space:normal}table.pidx td.sess a,table.pidx td.sess code{display:inline;max-width:none;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}}td.sess{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}td.sess:has(ul.pagents){overflow:visible;white-space:normal}td.proj{white-space:normal;overflow-wrap:break-word}td.sess a,td.sess code{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;white-space:nowrap}tr.scope th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg);padding-top:14px;border-bottom:1px solid var(--mut)}.matrix{display:grid;gap:8px;margin:0 0 6px}#machines .matrix{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}.mcol{display:grid;gap:8px;align-content:start;min-width:0}.mcol .pc.none{padding:6px 10px;border:1px solid transparent}.matrix.rcvs{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:600px){.matrix.rcvs{grid-template-columns:repeat(2,minmax(0,1fr))}}.matrix .mh{display:flex;flex-direction:column;padding:4px 6px 2px;min-width:0}.matrix .mh .name{font-size:12px;color:var(--fg);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.matrix .mh .hi{font-style:normal;font-size:12px;font-weight:600;color:var(--mut)}.pc{display:grid;grid-template-columns:max-content max-content;column-gap:8px;row-gap:2px;align-items:baseline;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}.pc .lbl{font-size:12px;color:var(--mut)}.pc b.lbl{font-weight:600;color:var(--fg)}.pc .val{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}.pc.update{border-color:var(--call)}.pc.update .lbl:not(b){color:var(--call);font-weight:600}.pc.update .val:nth-of-type(n+3){color:var(--call)}.pc.offline{opacity:.6}.pc.none{visibility:hidden;border:0;background:none;padding:0;min-height:0}.pc.bad{border-color:var(--p1)}.tip{position:relative;cursor:default}.tip:hover::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 3px);z-index:40;white-space:nowrap;padding:2px 7px;border-radius:6px;background:var(--fg);color:var(--bg);font-size:11px;font-weight:400;font-style:normal;line-height:1.5;pointer-events:none}.pc .val.ok,.pc .lbl.ok{color:var(--ok);font-weight:600}.pc .val.bad,.pc .lbl.bad{color:var(--p1);font-weight:600}a.pc{text-decoration:none;color:inherit}a.pc:hover{border-color:var(--fg);text-decoration:none}a.pc:hover *{text-decoration:none}
-header.top{position:sticky;top:0;z-index:9;background:var(--bg);margin:0 -16px 32px;padding:14px 16px 8px;border-bottom:2px solid var(--mut);box-shadow:0 6px 14px -8px rgba(0,0,0,.45)}header.top h1,header.top p.site{font-size:18px;margin:0 0 6px}h1 .logo,.site .logo{width:1.2em;height:1.2em;vertical-align:-.2em;margin-right:.4em;border-radius:.25em}header.top .hbar{display:flex;align-items:center;gap:12px;margin:0 0 6px;padding-right:calc(24px + 2 * var(--ico))}header.top .hbar>h1,header.top .hbar>p.site{margin:0;padding-right:0;min-width:0;flex:0 1 auto}header.top .rline{margin:0;flex:none;white-space:nowrap;color:var(--mut);font-size:12px}header.top .rline:has(#rendered.old){color:var(--warn)}section,article.task,li.iline,details.said,details.fold{scroll-margin-top:calc(var(--hdr,0px) + 12px)}@media(max-width:600px){header.top .rline .rw{display:none}header.top{position:relative;margin:0 0 32px;padding:16px 0 0;border:0;box-shadow:none}header.top .theme{top:16px;right:0}header.top .pbtn{top:16px;right:calc(8px + var(--ico))}section,article.task,li.iline,details.said,details.fold{scroll-margin-top:0}}
+header.top{position:sticky;top:0;z-index:9;background:var(--bg);margin:0 -16px 32px;padding:14px 16px 8px;border-bottom:2px solid var(--mut);box-shadow:0 6px 14px -8px rgba(0,0,0,.45)}header.top h1,header.top p.site{font-size:18px;margin:0 0 6px}h1 .logo,.site .logo{width:1.2em;height:1.2em;vertical-align:-.2em;margin-right:.4em;border-radius:.25em}header.top .hbar{display:flex;align-items:center;gap:12px;margin:0 0 6px;padding-right:calc(24px + 2 * var(--ico))}header.top .hbar>a.myb{margin-left:auto;font-size:14px;white-space:nowrap}header.top .hbar>h1,header.top .hbar>p.site{margin:0;padding-right:0;min-width:0;flex:0 1 auto}header.top .rline{margin:0;flex:none;white-space:nowrap;color:var(--mut);font-size:12px}header.top .rline:has(#rendered.old){color:var(--warn)}section,article.task,li.iline,details.said,details.fold{scroll-margin-top:calc(var(--hdr,0px) + 12px)}@media(max-width:600px){header.top .rline .rw{display:none}header.top{position:relative;margin:0 0 32px;padding:16px 0 0;border:0;box-shadow:none}header.top .theme{top:16px;right:0}header.top .pbtn{top:16px;right:calc(8px + var(--ico))}section,article.task,li.iline,details.said,details.fold{scroll-margin-top:0}}
 #totop,.fab{position:fixed;right:calc(20px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));width:44px;height:44px;border-radius:50%;background:var(--card);border:1.5px solid var(--mut);color:var(--fg);display:flex;align-items:center;justify-content:center;text-decoration:none;box-shadow:0 2px 12px rgba(0,0,0,.35);z-index:10;transition:background-color .12s,border-color .12s}#totop:hover,.fab:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--card));text-decoration:none}.fab{bottom:calc(74px + env(safe-area-inset-bottom));padding:0;cursor:pointer;font:inherit}.fab:focus-visible,#totop:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 a.rt{color:var(--fg);font-size:13px;white-space:normal;overflow-wrap:anywhere}a.rt:hover{color:var(--acc)}.aflag{color:var(--call);font-size:11px;font-weight:600;white-space:nowrap;cursor:help}table.rlog{table-layout:auto;font-size:13px}table.rlog td{vertical-align:top}table.rlog td.t{white-space:nowrap;color:var(--mut)}table.rlog td.r,table.rlog td.f{white-space:nowrap}table.rlog td.why{min-width:24ch}table.rlog th{white-space:nowrap}.r-pending{color:var(--call);font-weight:600}.r-dropped,.r-merged{color:var(--mut)}.r-passed{color:var(--ok)}ul.alist{padding-left:18px;font-size:14px;overflow-wrap:anywhere}ul.alist em{font-style:normal;color:var(--mut)}.rwrap{overflow-x:auto;max-width:100%}details.archived{margin-top:12px}details.archived>summary{cursor:pointer;color:var(--mut);font-size:13px}
 .dimline,.dimline code{color:var(--mut)}.dimline code{opacity:.75}.dimline a.sref code{color:var(--mut);border-color:var(--line)}.rtag{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.02em;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:0 6px;line-height:1.5;vertical-align:1px;cursor:help}
@@ -3433,7 +3455,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         css = css.replace("__D2FACE__", _D2_FACE).replace("__DOCK__", str(_PANEL_DOCK_PX)).replace("__ISPIN__", f"{_ITEM_PIN_STRIP_PX - 0.02:g}")
         css = css.replace("__FONT__", str(_cfg.get("instance", "font_stack") or "system-ui,sans-serif"))
         ts = _ui.type_scale      # the page's own rules on the five-size scale; the panel's cards, the machine cards and the Runners page keep theirs
-        return ts(css) + ts(_BTN_CSS) + ts(_ABOX_CSS) + ts(_CARDS_CSS) + _MACH_CSS + _RUN_CSS + ts(_PORDER_CSS) + ts(_search.CSS) + ts(_AUDITS_CSS) + _ui.CSS + _xp.CSS + ts(_brief.CSS)
+        return ts(css) + ts(_BTN_CSS) + ts(_ABOX_CSS) + _MFILES_CSS + ts(_CARDS_CSS) + _MACH_CSS + _RUN_CSS + ts(_PORDER_CSS) + ts(_search.CSS) + ts(_AUDITS_CSS) + _ui.CSS + _xp.CSS + ts(_brief.CSS)
 
     def audit_line(self):
         """HTML: the audit card, the body of the side panel's Audit section. The name row is `Audits ↗`, a link to the Audits page (/audits), with the Audit now text link at its right; under it the shortlist
@@ -3512,7 +3534,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         not his). Inside the machines block, so the block's fingerprint covers it and the in-place update shows or drops it."""
         rs = self.recycle
         if not rs: return ""
-        ids = ", ".join(f'<a class="r-id" href="{item_href(r)}" target="_blank" rel="noopener" title="{esc(r["subject"])}">{esc(rid(r))}</a>' for r in rs)
+        ids = ", ".join(f'<a class="r-id" href="{item_href(r)}" target="_blank" rel="noopener" title="{esc(self.titled(r))}">{esc(rid(r))}</a>' for r in rs)
         return f'<p id="recycle" class="mnote" role="status">{_t("panel.recycle", ids=ids, tool=esc(_cfg.fleet_tool() or _t("panel.fleet_tool")))}</p>\n'
 
     def provision_html(self):
@@ -3524,11 +3546,17 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
 
     @staticmethod
     def bare(t):
-        """The subject as these list lines show it: a leading configured tag ("[work] ") dropped, since the scope sub-heading
-        says it now; the stored subject, the item page, tooltips and board.md keep it."""
-        PFX = [str(p) for p in (_cfg.get("subject", "prefixes") or [])]
-        t = str(t or ""); p = next((p for p in PFX if p and t.startswith(p)), "")
-        return t[len(p):] if p and t[len(p):].strip() else t
+        """The title as every screen and text line shows it: a leading tag an older title still carries ("[work] ") hidden (title_label.bare); the stored subject is never changed. The group is the project's (item_group), never read from the title."""
+        return _tl.bare(t)
+    def item_group(self, r):
+        """The group an item is shown under, once, wherever its title is seen: the scope of the board row its page rolls up to, the reading home's subsections use (scope_groups; never a tag typed in the title).
+        "" on a single-scope instance (projects.label_scope's own rule: there is nothing to tell one group from another, so the word is left out, as proj_title already leaves it out of a project's own label)."""
+        if len(_prj.scopes()) < 2: return ""
+        return self.landed_scope(self.row_of(proj_key(r)) or proj_key(r) or "")[0]
+    def titled(self, r):
+        """The title a text line shows: `<group> · <title>` (item_group, then bare), for board.md and the text digest."""
+        sc = self.item_group(r)
+        return f"{sc} · {self.bare(r['subject'])}" if sc else self.bare(r["subject"])
     # ---------------- the home page's three lists (home.py is the pure half) ----------------
     # Every open item is one of
     # alive or waiting (model.py) and sits in exactly one of Your move, On agent and Waiting. A row is two lines: the goal (the subject,
@@ -3606,10 +3634,10 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         """A mover as a row shows him: the owner by name; a session by name, linked to its view in the fleet tool while its pane lives (sess_html). On a member's Home a member is named as the one it
         is, in the owner's color only when it is the viewer."""
         if not who: return f'<span class="hwho dim">{esc(_t("home.no_mover"))}</span>'
-        if self.viewer and _model.is_owner(who):
+        if self.viewer and _members.is_member(who):
             mine = _model.names_member(who, self.viewer)
             return f'<span class="{"hwho own" if mine else "hwho"}">{esc(_model.norm_who(who))}</span>'
-        if _model.is_owner(who): return f'<span class="hwho own">{esc(_model.norm_who(who))}</span>'
+        if _members.is_member(who): return f'<span class="hwho own">{esc(_model.norm_who(who))}</span>'
         return self.sess_html(self.mover_name(who), cls="hwho")
     def acts_for(self, who) -> str:
         """The member the session `who` acts as (`[[members]] agents`, by its name or any reference to it), "" for every other session: the board's agent."""
@@ -3950,7 +3978,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                     said = _t("wait.list.arrived_sub", what=ln.arrived_what, when=at) if ln.arrived_what and at else ln.arrived_what or arrived_at      # its words and its time; no words → "arrived <time>" alone (never "arrived · arrived <time>")
                     sub = (link + " · " if k == "anchor" else "") + e(said)      # an arrived anchor line keeps its address
                 else:
-                    what = (_t("wait.list.sub.relay", who=_model.owner_display()) if k == "relay" else (link if k == "anchor" else ("" if k != "item" else _t("wait.state_open" if self.item_open(ln.after) else "wait.state_closed"))))
+                    what = (_t("wait.list.sub.relay", who=_members.first().name) if k == "relay" else (link if k == "anchor" else ("" if k != "item" else _t("wait.state_open" if self.item_open(ln.after) else "wait.state_closed"))))
                     sub = _t("wait.list.sub.watched", what=what, who=watcher) if what else _t("home.watched_by", who=watcher)
             tick = f'<span class="wbox on" title="{e(_t("wait.list.box_on"))}" aria-label="{e(_t("wait.list.box_on"))}">✓</span>' if ln.arrived else f'<span class="wbox" title="{e(_t("wait.list.box_off"))}" aria-label="{e(_t("wait.list.box_off"))}"></span>'
             arr = f'<span class="warr">{e(arrived_at)}</span>' if (ln.arrived and not page) else ""
@@ -3968,7 +3996,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         w = mod.wait
         if w is None: return ""
         if not w.mover: bits = [esc(_t("home.nobody_picks"))]
-        elif _model.is_owner(w.mover): bits = [_t("home.owner_then", who=self.home_mover(w.mover), then=self.home_mover(mod.then)) if mod.then else _t("home.picks_up", who=self.home_mover(w.mover))]
+        elif _members.is_member(w.mover): bits = [_t("home.owner_then", who=self.home_mover(w.mover), then=self.home_mover(mod.then)) if mod.then else _t("home.picks_up", who=self.home_mover(w.mover))]
         else: bits = [_t("home.picks_up", who=self.home_mover(w.mover))]
         noticed = {"time": bool(w.until), "relay": bool(w.until), "item": bool(w.after or w.backstop), "anchor": bool(w.anchor or self.scoped_urls(r["gid"]))}.get(w.kind, True)
         if w.kind == "list" and mod.waits: bits.append(_t("home.watched_by", who=", ".join(esc(_home.watcher_word(x)) for x in _ip.list_watchers(mod))))      # each kind of line has its own watcher; the arrived lines need none
@@ -4410,7 +4438,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         counts = self.home_counts(off_home=True) if counts is None else counts
         rl = (_rendered_line(self.stamp(self.now), _t("home.drawn_tip", when=self.when(self.now))) if rstamp is None
               else _rendered_line(rstamp))         # a page drawn per request says when it was drawn; home's line is about the published board
-        return (f'<header class="top">\n{_theme_btn()}{_panel_btn()}\n{conn}<div class="hbar">{_site_title(self.title, icon_href("favicon.svg"), h1=h1)}{rl}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n</header>')
+        return (f'<header class="top">\n{_theme_btn()}{_panel_btn()}\n{conn}<div class="hbar">{_site_title(self.title, icon_href("favicon.svg"), h1=h1)}{rl}{_my_boards_link()}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n</header>')
 
     def panel_tail(self) -> str:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same
@@ -4748,6 +4776,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
 {self.sent_notes_html()}
 {_CARDS_JS}
 <script>{_brief.JS}</script>
+{_attach.bundle()}
 <script>{_HOME_JS}</script>
 {_ANSWER_JS}
 <script>{_ABOX_JS}</script>

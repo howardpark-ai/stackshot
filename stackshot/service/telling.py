@@ -40,12 +40,12 @@ from fastmcp.exceptions import ToolError
 
 from stackshot import paths as _paths
 from stackshot.anchors import anchors as _anc
-from stackshot.core import agentbox as _ab, config as _cfg, interp as _interp, store as _store, xlock as _xlock
+from stackshot.core import agentbox as _ab, config as _cfg, interp as _interp, members as _members, store as _store, xlock as _xlock
 from stackshot.core.instance import NAME, OWNER
 from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index
 from stackshot.github import ghsync as _gh
-from stackshot.model import model as _model, nextlines as _nl, steps as _steps
+from stackshot.model import member_gates as _mgates, model as _model, nextlines as _nl, steps as _steps
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _GID, _item_url
 from stackshot.model.needs import _needs_kinds, _NEEDS_KINDS, _needs_list, _needs_of, _needs_sessions, _observers_of, _waits_decision
@@ -56,6 +56,9 @@ from stackshot.service import foryou as _fy, foryou_events as _fyev, front_turn 
 from stackshot.service.store import _load, _path
 from stackshot.waits import builderless as _bl, handoff as _ho, held as _held, quiet as _frontq
 
+
+
+_title = _anc.notice_title  # the one helper every notice line in this file names an item by (anchors.notice_title): group + bare title, never the raw tag
 
 
 @dataclass(frozen=True)
@@ -102,7 +105,21 @@ def _hooks() -> Hooks:
     return _hooks_
 
 
-_FOR_OWNER = f"[for {OWNER}]"      # the mark a message to a front agent carries on its first line ("[for <owner>]" on the owner's instance), as server.py holds it
+_FOR_OWNER = f"[for {OWNER}]"      # the first member's mark, kept for the suites and the advice texts that name no item; what an item's notice carries is `_mark_of(item)`
+
+
+def _mark_of(item: dict[str, Any]) -> str:
+    """The mark a message to a front agent about `item` carries on its first line: `[for <member>]` for the item's member (the first member's on a board of one: "[for <owner>]" as it has always been)."""
+    return _members.for_mark(_fyev.item_member(item))
+
+
+def _unmark(text: str) -> str:
+    """`text` without any member's mark (the mark is for the pane, not for the board)."""
+    for p in _members.members():
+        text = text.replace(_members.for_mark(p), " ")
+    return text
+
+
 ON_ITEM = "An answer or result asked for belongs on the item, not only in your own pane."
 
 
@@ -117,19 +134,20 @@ def on_item(line: str) -> str:
 _FRONT_QUIET = "\n(its {word} {owner} is a front agent: not told; the board shows it)"
 
 
-def tell_comment(gid: str, item: dict[str, Any], text: str) -> list[str]:
+def tell_comment(gid: str, item: dict[str, Any], text: str, who: str = "") -> list[str]:
     """the owner's comment on GitHub, one line to the item's mover (holder) and to every session named in its needs, each
-    once. A front agent mover hears it marked for the owner (_FOR_OWNER), since it is the owner's own words (the mark is for the agent to read; delivery reads the tag, not the mark). The text is clipped
+    once. `who` is the member who commented (the first member when none). A front agent mover hears it marked for that member (`_members.for_mark`), since it is the member's own words (the mark is for the agent to read; delivery reads the tag, not the mark). The text is clipped
     to one line; the whole comment is on the item and its issue. Each line then says an answer or result belongs on the item (ON_ITEM). → the session ids told."""
     h = _hooks()
     meta = item.get("metadata") or {}
     owner, project = holder(item), str(meta.get("project") or "")
     said = _clip_line(text)
-    note = f"[stackshot] {OWNER} commented on {_gh.shown(gid)} on GitHub: {said}{on_item(said)} → {notice_link(gid)}"
+    by = _members.person_of(who) or _members.first()
+    note = f"[stackshot] {by.name} commented on {_gh.shown(gid)} on GitHub: {said}{on_item(said)} → {notice_link(gid)}"
     told: list[str] = []
     oid = h.session_id(owner) if owner else ""
     if oid:
-        tell_woken(gid, oid, f"{_FOR_OWNER} {note}" if front_keeper(owner, project)[0] else note, tag="comment")
+        tell_woken(gid, oid, f"{_members.for_mark(by)} {note}" if front_keeper(owner, project)[0] else note, tag="comment")
         told.append(oid)
     for s in _needs_sessions(meta):
         sid = h.session_id(s)
@@ -260,14 +278,14 @@ def held_by(item: dict[str, Any], was: dict[str, Any] | None = None) -> tuple[st
             mod = h.model_of({**src, "gid": src.get("gid") or src.get("id") or ""})
             if mod.state == _model.ALIVE:
                 cands = [(mod.mover, "mover"), (mod.then, "then")]
-            elif mod.wait:      # a waiting item: the post-wake mover when the writer named one, else the stored mover / `then` (it relays), else the model's default for who takes it after the wait.
+            elif mod.wait:      # a waiting item: the stored mover / `then` (it relays), else the model's default for who takes it after the wait.
                 # The order is the one the writers that store a wait's picker (_decision_hand_over, release_after in service/wakes.py) use, so the reader finds the same session.
-                cands = [(_model.stored_picker(meta), "then" if _model.norm_who(meta.get(_model.LEGACY_PICKER_KEY)) else "mover"), (_model.norm_who(meta.get("mover")), "mover"), (_model.norm_who(meta.get("then")), "then"), (mod.wait.mover, "then")]
+                cands = [(_model.stored_picker(meta), "mover"), (_model.norm_who(meta.get("mover")), "mover"), (_model.norm_who(meta.get("then")), "then"), (mod.wait.mover, "then")]
     except Exception:  # noqa: BLE001  — a notice's addressee is never worth failing a write over
         cands = []
     cands += [(_model.norm_who(meta.get("mover")), "mover"), (_model.norm_who(meta.get("then")), "then")]      # a stored mover or `then` still holds an item that waits on someone outside (it relays; it is told when the wait ends)
     for who, word in cands:
-        if who and not _model.is_owner(who):
+        if who and not _members.is_member(who):
             return who, word
     return fallback_mover(str(meta.get("project") or "")), "mover"
 
@@ -295,12 +313,12 @@ def _then_who(item: dict[str, Any]) -> tuple[str, str]:
         if mod.state == _model.ALIVE:
             who, word = mod.then, "then"
         elif mod.wait:
-            who, word = (mod.then, "then") if _model.is_owner(mod.wait.mover) else (mod.wait.mover, "mover")
+            who, word = (mod.then, "then") if _members.is_member(mod.wait.mover) else (mod.wait.mover, "mover")
         else:
             who, word = "", ""
     except Exception:  # noqa: BLE001
         who, word = _model.norm_who((item.get("metadata") or {}).get("then")), "then"
-    return ("", "") if (not who or _model.is_owner(who)) else (who, word)
+    return ("", "") if (not who or _members.is_member(who)) else (who, word)
 
 
 def then_label(item: dict[str, Any]) -> str:
@@ -388,7 +406,7 @@ def front_sender(who: str) -> bool:
     no page lists, a background agent and the owner are not: the watch rule fails open (one stderr line when the check itself fails)."""
     h = _hooks()
     who = str(who or "").strip()
-    if not who or _model.is_owner(who):
+    if not who or _members.is_member(who):
         return False
     try:
         roles = _anc.session_roles()
@@ -403,7 +421,7 @@ def front_name(who: str, project: str = "") -> str:
     """The name the roles list `who` under when it is a front agent, as `front_sender` reads it but in any letter case too (`own_step` reads a step's name that way): `who` as a name in any case or as an id; "" for any
     other session, the owner and a failing read. `project`: only a live front agent of that project's page (waits.builderless.front_of: its page or one above it) counts, so a front agent of another project, or a retired one, is ""."""
     who = str(who or "").strip()
-    if not who or _model.is_owner(who):
+    if not who or _members.is_member(who):
         return ""
     try:
         roles = _anc.session_roles()
@@ -420,7 +438,7 @@ def front_role(who: str) -> bool | None:
     """`front_sender` for a caller that must not fail open: True for a front agent, False for any other session and for him, None when the roles could not be read (the caller then
     treats the session as a front agent, so a notice that must never start a turn does not start one on a failed read)."""
     who = str(who or "").strip()
-    if not who or _model.is_owner(who):
+    if not who or _members.is_member(who):
         return False
     try:
         roles = _anc.session_roles()
@@ -745,7 +763,7 @@ def _front_board_line(gid: str, owner: str, told: bool, why: str, note: str) -> 
         label = _session_label(owner) or str(owner)
         own = getattr(FRONT_HINT, "news", None) or {}      # tell_news: an item's own line, not the summary of them all
         for g in [x for x in re.split(r"[,\s]+", str(gid or "")) if _GID.match(x)][:5]:
-            text = _frontq.line(label, told, why, str(own.get(g) or note).replace(_FOR_OWNER, " "))      # the owner mark is for the pane, not for the board
+            text = _frontq.line(label, told, why, _unmark(str(own.get(g) or note)))      # the member's mark is for the pane, not for the board
             with _writes.ITEM_LOCK:
                 it = _load(g)
                 if it.get("status") != "open":
@@ -863,16 +881,16 @@ _FORYOU_FELL: set[str] = set()          # keys of closes told to the mover the o
 
 def close_owner_notice(gid: str, item: dict[str, Any], owner: str, project: str, writer: str, by: str, signal: str) -> bool:
     """The way a close with his words was told to a front agent mover before the For you list, kept as the fallback for a row that could
-    not be written. It is delivered at once with the mark (_FOR_OWNER), router live or not: the router's close-words rule now rules a
+    not be written. It is delivered at once with the mark (the member's mark), router live or not: the router's close-words rule now rules a
     recorded close merged, so a notice left to the router would reach nobody. → True when it was sent."""
     h = _hooks()
     meta = item.get("metadata") or {}
-    who, olabel, subject = by or _session_label(writer) or "a session", _session_label(owner), str(item.get("subject") or "")
+    who, olabel, subject = by or _session_label(writer) or "a session", _session_label(owner), _title(item)
     outcome, sup, reason = str(meta.get("outcome") or "done"), str(meta.get("superseded_by") or ""), _clip_line(meta.get("reason"), 240)
     line = (f"[stackshot] {_gh.shown(gid)} closed by {who} ({outcome}{' by ' + _gh.shown(sup) if sup else ''}): {subject}"
             + (f" — {reason}" if reason else "") + f" → {notice_link(gid)}")
     try:
-        tell_kind("close", gid, h.session_id(owner), f"{_FOR_OWNER} {line}", tag="owner")      # a close takes a turn only under presence plus touched; held, its news is the close revision
+        tell_kind("close", gid, h.session_id(owner), f"{_mark_of(item)} {line}", tag="owner")      # a close takes a turn only under presence plus touched; held, its news is the close revision
         return True
     except Exception as e:  # noqa: BLE001
         print(f"for-you: {gid} fallback notice to {olabel} failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -885,7 +903,7 @@ def tell_owner(gid: str, item: dict[str, Any], what: str, writer: str, decision:
     these itself; a completion or a reopen goes unmarked to the project's keeper instead, which passes it on only if it needs
     the owner. One the keeper made itself is told to nobody (an earlier rule used to tell
     the mover plainly, which woke its pane for nothing he had to do); the board shows it. A move to
-    decision (`decision`) is told to nobody either, neither the front agent mover (it used to hear it marked with _FOR_OWNER)
+    decision (`decision`) is told to nobody either, neither the front agent mover (it used to hear it marked with the member's mark)
     nor its keeper: the board's "Waiting on you" (now Need your call (agents)) view is where he reads it. `heard`, when given, gets the mover's id appended
     when the mover itself was told (not its keeper instead), and when a front agent mover is passed by on a move to decision,
     so a "now needs you" or quiet line in the same write does not double it. → the writer's reply line, or "" (no mover, or the
@@ -902,7 +920,7 @@ def tell_owner(gid: str, item: dict[str, Any], what: str, writer: str, decision:
     if not owner or not _anc.pilot_root(project) or h.session_id(owner) == h.session_id(writer):
         return ""
     who = _session_label(writer) or "a session"
-    note = f"[stackshot] {_gh.shown(gid)} {what} by {who}: {item.get('subject') or ''} → {notice_link(gid)}"
+    note = f"[stackshot] {_gh.shown(gid)} {what} by {who}: {_title(item)} → {notice_link(gid)}"
     front, stew = front_keeper(owner, project)
     if front and decision:                 # the board shows it; nobody is told
         if heard is not None:
@@ -912,10 +930,10 @@ def tell_owner(gid: str, item: dict[str, Any], what: str, writer: str, decision:
         words = tell_close_owner(gid, item, owner, project, writer) if close else ""       # a close with his words on it is the one thing a front agent mover hears
         row_note = f"{OWNER}'s words are on it ({words}), so it is a row on his For you list"     # no "not told;" in it: the mover's part is settled (owner_reached); the mover itself is told by tell_owner_close
         if words and _fyev._foryou_key(gid, "closed", item) in _FORYOU_FELL:
-            row_note = f"{OWNER}'s words are on it ({words}), but the For you list could not be written, so the old notice marked {_FOR_OWNER} was sent to {_session_label(owner)} instead"
+            row_note = f"{OWNER}'s words are on it ({words}), but the For you list could not be written, so the old notice marked {_mark_of(item)} was sent to {_session_label(owner)} instead"
         if not stew or h.session_id(stew) == h.session_id(writer):
             return f"\n(its {word} {_session_label(owner)} is a front agent: {row_note})" if words else quiet_line(item, owner)
-        tell_kind("close" if close else "progress", gid, h.session_id(stew), f"[stackshot] {_gh.shown(gid)} ({word} {_session_label(owner)}, a front agent) {what} by {who}: {item.get('subject') or ''} → {notice_link(gid)}", tag="owner")
+        tell_kind("close" if close else "progress", gid, h.session_id(stew), f"[stackshot] {_gh.shown(gid)} ({word} {_session_label(owner)}, a front agent) {what} by {who}: {_title(item)} → {notice_link(gid)}", tag="owner")
         res, why = gate_result()      # the gate may have held it, or filed it for his next turn there: the reply says what became of it
         klabel = _session_label(stew)
         tail = (f"its keeper {klabel} was not told ({why}); the board carries it" if res == "held" else f"its keeper {klabel} hears of it on his next turn" if res == "fyi"
@@ -954,13 +972,13 @@ def tell_observers(gid: str, item: dict[str, Any], what: str, writer: str) -> st
             if not stew or h.session_id(stew) in (wid, sent):
                 continue
             sent.add(h.session_id(stew))
-            tell_kind("close" if str(what).startswith("was completed") else "progress", gid, h.session_id(stew), f"[stackshot] {_gh.shown(gid)} (observer {_session_label(ob)}, a front agent) {what} by {who}: {item.get('subject') or ''} "
+            tell_kind("close" if str(what).startswith("was completed") else "progress", gid, h.session_id(stew), f"[stackshot] {_gh.shown(gid)} (observer {_session_label(ob)}, a front agent) {what} by {who}: {_title(item)} "
                                                 f"→ {notice_link(gid)} — pass it on only if it needs {_session_label(ob)}", tag="observer")
             if gate_result()[0] != "held":      # held by the gate: not told
                 told.append(f"{_session_label(stew)} for {_session_label(ob)}")
         else:
             sent.add(sid)
-            tell_or_hold(gid, sid, f"[stackshot] {_gh.shown(gid)} {what} by {who}: {item.get('subject') or ''} → {notice_link(gid)} (you observe it)",
+            tell_or_hold(gid, sid, f"[stackshot] {_gh.shown(gid)} {what} by {who}: {_title(item)} → {notice_link(gid)} (you observe it)",
                           "closed" if _done_close(what) and not _owner_words(item) else "", tag="observer")
             told.append(_session_label(ob))
     return f"\n(observers told: {', '.join(told)})" if told else ""
@@ -1063,7 +1081,7 @@ def tell_owner_change(gid: str, item: dict[str, Any], before: dict[str, Any], wr
         return ""
     project, who, olabel = str(meta.get("project") or ""), _session_label(writer) or "a session", _session_label(owner)
     front = front_keeper(owner, project)[0]
-    subject = str(item.get("subject") or "")
+    subject = _title(item)
     line = f"[board] {_gh.shown(gid)} {subject}: {who} {'; '.join(parts)}" + (f" ({word} {olabel} may need to act)" if front else "") + f" → {notice_link(gid)}"
     if not front:
         OWNER_HEARD[(gid, oid)] = now
@@ -1131,7 +1149,7 @@ def tell_needed(gid: str, item: dict[str, Any], added: list[str], writer: str, h
             quiet = quiet_line(item, owner); continue
         nxt = next_head(meta, writer)[:160]
         thn = then_part(item, to=sid)
-        tell_woken(gid, sid, f"[stackshot] {_gh.shown(gid)} now needs you (named in its needs by {who}): {item.get('subject') or ''} ({project}){thn}"
+        tell_woken(gid, sid, f"[stackshot] {_gh.shown(gid)} now needs you (named in its needs by {who}): {_title(item)} ({project}){thn}"
                               + (f"; next: {nxt}" if nxt else "") + f". Do your part and close it or hand it back (sender={_session_label(s)!r}); "
                               f"Your turn-end board check asks about it until then. → {notice_link(gid)}", tag="needs")
         told.append(_session_label(s))
@@ -1158,8 +1176,8 @@ def tell_decided(gid: str, item: dict[str, Any], sessions: list[str], writer: st
             continue
         if owner and sid == hk.session_id(owner) and front_keeper(owner, project)[0]:   # no item notice wakes a front agent mover
             quiet = quiet_line(item, owner); continue
-        tell_woken(gid, sid, f"[stackshot] {_gh.shown(gid)}: {OWNER} has decided (decision left its needs, by {_session_label(writer) or 'a session'}), so the move is yours "
-                              f"as named in its needs: {item.get('subject') or ''} ({project}){thn}" + (f"; next: {nxt}" if nxt else "")
+        tell_woken(gid, sid, f"[stackshot] {_gh.shown(gid)}: {_mgates.asked_member(meta)} has decided (decision left its needs, by {_session_label(writer) or 'a session'}), so the move is yours "
+                              f"as named in its needs: {_title(item)} ({project}){thn}" + (f"; next: {nxt}" if nxt else "")
                               + f". Read its next for his call, do your part and close it or hand it back (sender={_session_label(s)!r}). → {notice_link(gid)}", tag="needs")
         told.append(s)
         if heard is not None and owner and sid == hk.session_id(owner):
@@ -1177,7 +1195,7 @@ def tell_handback(gid: str, item: dict[str, Any], was_needs: list[str], writer: 
     silence), tells that front agent mover one short line, with the first line of `next`. Not on a close or a reopen, not when the mover
     wrote it, not when [board] tell_owner is off. A project the router is live for records it for the router, whose hand-back rule
     passes it straight to the mover (router.py), marked as every delivery to a front agent is; any other project delivers it at once with
-    the mark (_FOR_OWNER), as tell_close_owner does. The mover is added to `heard` and to OWNER_HEARD, so the write's other notices
+    the mark (the member's mark), as tell_close_owner does. The mover is added to `heard` and to OWNER_HEARD, so the write's other notices
     (tell_needed, tell_decided, tell_owner_change) leave it out: it hears the write once. There is no pilot gate, on purpose: a project outside the pilot gets the marked push.
     A front-only project (anchors.front_only) lists no builder to tell instead, so there the front mover itself is told, marked (handback_send); a project that lists a builder is as above. → the writer's reply line, or ""."""
     h = _hooks()
@@ -1192,10 +1210,10 @@ def tell_handback(gid: str, item: dict[str, Any], was_needs: list[str], writer: 
     before = {h.session_id(x) for x in _needs_list(was_needs) if x.lower() not in _NEEDS_KINDS}
     if after != {oid} or not before or before == {oid} or not front_keeper(owner, project)[0]:
         return ""
-    who, olabel, subject = _session_label(writer) or "a session", _session_label(owner), str(item.get("subject") or "")
+    who, olabel, subject = _session_label(writer) or "a session", _session_label(owner), _title(item)
     nxt = _clip_line((str(meta.get("next") or "").strip().splitlines() or [""])[0], 160)
     line = f"[stackshot] {_gh.shown(gid)} is back with you alone (handed back by {who}): {subject}" + (f"; next: {nxt}" if nxt else "") + f" → {notice_link(gid)}"
-    rec = {"gid": gid, "oid": oid, "olabel": olabel, "project": project, "who": who, "wid": wid, "subject": subject, "line": line}
+    rec = {"gid": gid, "oid": oid, "olabel": olabel, "project": project, "who": who, "wid": wid, "subject": subject, "line": line, **({"mark": _mark_of(item)} if _mark_of(item) != _members.for_mark() else {})}      # the mark is kept only when it is not the first member's
     hold = handback_hold_s()
     dest = no_front(oid, project) if front_sender(oid) else oid      # a front agent mover is not handed the item by stackshot: its builder is told, else nobody (except a front-only project: no builder to tell instead, so its front mover is told itself, below)
     if not dest and front_sender(oid) and _anc.front_only(project):
@@ -1339,7 +1357,7 @@ def handback_send(rec: dict[str, Any]) -> bool:
         except Exception:
             pass       # not recorded: told at once below, never lost
     if not delivered:
-        tell_kind("exempt", gid, oid, f"{_FOR_OWNER} {rec['line']}", tag="owner")      # exempt: "it is back with you" asks its mover to act, so a front agent of a front-only project is not held by the presence gate (as a hand-off notice is not)
+        tell_kind("exempt", gid, oid, f"{rec.get('mark') or _members.for_mark()} {rec['line']}", tag="owner")      # exempt: "it is back with you" asks its mover to act, so a front agent of a front-only project is not held by the presence gate (as a hand-off notice is not)
     return True
 
 
@@ -1403,7 +1421,7 @@ def tell_owner_check_closed(gid: str, item: dict[str, Any], told: list[str]) -> 
             or _fyev._foryou_key(gid, "closed", item) in _FORYOU_FELL:
         return False
     by = "stackshot's done check"
-    tell_kind("close", gid, oid, f"[stackshot] {_gh.shown(gid)} {item.get('subject') or ''}: {_closed_by(item, by)} \u2192 {notice_link(gid)}", tag="owner")      
+    tell_kind("close", gid, oid, f"[stackshot] {_gh.shown(gid)} {_title(item)}: {_closed_by(item, by)} \u2192 {notice_link(gid)}", tag="owner")      
     OWNER_HEARD[(gid, oid)] = time.time()
     return gate_result()[0] != "held"      # False when the gate held it: the caller does not count the mover as told
 
@@ -1435,7 +1453,7 @@ def tell_owner_close(gid: str, item: dict[str, Any], writer: str, closing: bool,
         return ""
     if not front_keeper(owner, project)[0] or _fyev._foryou_key(gid, "closed", item) in _FORYOU_FELL:
         return ""
-    who, olabel, subject = _session_label(writer) or "a session", _session_label(owner), str(item.get("subject") or "")
+    who, olabel, subject = _session_label(writer) or "a session", _session_label(owner), _title(item)
     tell_kind("close", gid, oid, f"[stackshot] {_gh.shown(gid)} {subject}: {_closed_by(item, who)} \u2192 {notice_link(gid)}", tag="owner")      
     res, why = gate_result()      # the gate may have held it: the reply says what became of it
     heard.append(oid)
@@ -1459,7 +1477,7 @@ def pilot_relay(project: str, gid: str, item: dict[str, Any], what: str, writer:
     if front_keeper(keeper, project)[0] and not _router_live.holds(project, keeper):      # a front agent gets no page-owed notice; the charge already passed it by (pilot_charge); one that is only the address of a nameless page's notices is the router's
         return ""
     who = _session_label(writer) or "a session"
-    subject = str(item.get("subject") or "")
+    subject = _title(item)
     tail = tail or f"the page update is yours as {'its agent' if role == 'agent' else 'its keeper'}"
     live = _router_live.holds(project, keeper, stand_in_too=(role != "agent"))      # a live project: the router rules this notice, the keeper (or the stand-in standing in for it) is not told; a page's own agent is told directly
     ask = "yours as" in tail          # "…so it is yours as its keeper" (the fallback after the writer left it undone) and "the page update is yours as its keeper" hand the debt to the keeper: an ask, delivered
@@ -1536,7 +1554,7 @@ def pilot_relay_many(keeper: str, rows: list[tuple[str, str, dict[str, Any], str
     held = [] if head else [r for r in rows if _router_live.holds(r[0], keeper, stand_in_too=True)]       # a live project: the router rules these, the keeper (or its stand-in) is not told; a caller that names its recipient (head: the page-debt fallback to the page's agent or -main) is delivered to
     if held:
         for project, gid, item, what, writer in held:
-            who = _session_label(writer) or "a session"; subject = str(item.get("subject") or "")
+            who = _session_label(writer) or "a session"; subject = _title(item)
             try:
                 nid = _routing.record(project, kind="board", to="", label=f"board {_gh.shown(gid)}", who=who, text=f"{what}: {subject}",
                                       url=notice_link(gid), target="for " + who, pilot=True, live=True)
@@ -1550,7 +1568,7 @@ def pilot_relay_many(keeper: str, rows: list[tuple[str, str, dict[str, Any], str
     lines = [head or f"[board] {len(rows)} page updates are yours as its keeper: their writers left them undone past {h.grace_min()} min."]
     for project, gid, item, what, writer in rows:
         who = _session_label(writer) or "a session"
-        subject = str(item.get("subject") or "")
+        subject = _title(item)
         try:
             nid = _routing.record(project, kind="board", to=keeper, label=f"board {_gh.shown(gid)}", who=who, text=f"{what}: {subject}",
                                   url=notice_link(gid), target="for " + who, pilot=True, batch=batch)
@@ -1619,7 +1637,7 @@ def tell_close_mentions(gid: str, outcome: str, reason: str, writer: str, skip: 
             mover = h.model_of({**it, "gid": g}).mover
         except Exception:  # noqa: BLE001
             mover = ""
-        sids = [h.session_id(mover)] if mover and not _model.is_owner(mover) else [s for s, _w in notice_to(m)]
+        sids = [h.session_id(mover)] if mover and not _members.is_member(mover) else [s for s, _w in notice_to(m)]
         for sid in dict.fromkeys(x for x in sids if x):
             if sid != wid:
                 by_sid.setdefault(sid, []).append((g, it))
@@ -1628,7 +1646,7 @@ def tell_close_mentions(gid: str, outcome: str, reason: str, writer: str, skip: 
     why = _clip_line(cm.get("reason") or reason, 160)
     told = []
     me = _gh.shown(gid)
-    cause = f"{me} {_clip_line(closed.get('subject') or '', 100)} closed ({how}" + (f": {why}" if why else "") + f"){' by ' + _session_label(writer) if writer else ''}"
+    cause = f"{me} {_clip_line(_title(closed), 100)} closed ({how}" + (f": {why}" if why else "") + f"){' by ' + _session_label(writer) if writer else ''}"
     for sid, rows in by_sid.items():
         keep: list[tuple[str, dict[str, Any]]] = []
         for g, it in rows:         # the path of wake_tell in service/wakes.py: a recipient the router holds the project for gets the notice through the routing log, the router passes it on
@@ -1638,11 +1656,11 @@ def tell_close_mentions(gid: str, outcome: str, reason: str, writer: str, skip: 
                 keep.append((g, it)); continue
             thn = then_part(it, to=sid)
             try:
-                nid = _routing.record(project, kind="board", to="", label=f"close {me}", who="stackshot", text=f"{cause}; {_gh.shown(g)} names it{thn}: {it.get('subject') or ''}",
+                nid = _routing.record(project, kind="board", to="", label=f"close {me}", who="stackshot", text=f"{cause}; {_gh.shown(g)} names it{thn}: {_title(it)}",
                                       url=notice_link(g), target="for " + _session_label(sid), pilot=True, live=True)
             except Exception:
                 keep.append((g, it)); continue      # not recorded: told as before, never lost
-            _router_live.stash(nid, f"[stackshot] {cause}. {_gh.shown(g)} {it.get('subject') or ''} ({project}){thn}, names it → {notice_link(g)}")
+            _router_live.stash(nid, f"[stackshot] {cause}. {_gh.shown(g)} {_title(it)} ({project}){thn}, names it → {notice_link(g)}")
         if keep != rows or not keep:
             told.append(sid)
         if not keep:
@@ -1656,12 +1674,12 @@ def tell_close_mentions(gid: str, outcome: str, reason: str, writer: str, skip: 
             nid = ""
             if _anc.pilot_root(project) and sid != (h.session_id(owner) if owner else ""):
                 try:
-                    nid = _routing.record(project, kind="board", to=sid, label=f"close {me}", who="stackshot", text=f"{cause}; {_gh.shown(g)} names it{thn}: {it.get('subject') or ''}",
+                    nid = _routing.record(project, kind="board", to=sid, label=f"close {me}", who="stackshot", text=f"{cause}; {_gh.shown(g)} names it{thn}: {_title(it)}",
                                           url=notice_link(g), target="for " + _session_label(sid), pilot=True, batch=batch)
                 except Exception:
                     nid = ""
                 live_pass(project, nid, sid)
-            lines.append(f"- {_gh.shown(g)} {_clip_line(it.get('subject') or '', 100)} (its {'next' if rx.search(str(m_.get('next') or '')) else 'description'} names {me}) → {notice_link(g)}" + (f" · notice {nid}" if nid else ""))
+            lines.append(f"- {_gh.shown(g)} {_clip_line(_title(it), 100)} (its {'next' if rx.search(str(m_.get('next') or '')) else 'description'} names {me}) → {notice_link(g)}" + (f" · notice {nid}" if nid else ""))
         if len(keep) > _MENTION_LINES_MAX:
             lines.append(f"- … and {len(keep) - _MENTION_LINES_MAX} more")
         body = f"[stackshot] {cause}." + (" An open item you move names it:\n" if len(keep) == 1 else f" {len(keep)} open items you move name it:\n") + "\n".join(lines) \
@@ -1688,7 +1706,7 @@ def tell_wait_failed(gid: str, item: dict[str, Any], what: str, why: str, skip: 
         if not kid:
             print(f"waiting: {gid} wait failed ({why}); no keeper to tell", file=sys.stderr, flush=True)
         return ""
-    tell_kind("stuck", gid, kid, f"[stackshot] {_gh.shown(gid)} \"{item.get('subject') or ''}\" ({project}){then_part(item, to=kid)}: its wait ({what}) can no longer end: {why}. "
+    tell_kind("stuck", gid, kid, f"[stackshot] {_gh.shown(gid)} \"{_title(item)}\" ({project}){then_part(item, to=kid)}: its wait ({what}) can no longer end: {why}. "
                           f"The item stays open. As {keeper_words(project, k)}: see that its mover or the session doing the work "
                           f"gives it what it waits on now (a new check, a wake, an item to wait after) or closes it. → {notice_link(gid)}", tag="wait")
     return kid
@@ -1845,7 +1863,7 @@ def tell_check_closed(gid: str, item: dict[str, Any], label: str) -> list[str]:
     oid = h.session_id(owner) if owner else ""
     front = bool(owner) and front_keeper(owner, project)[0]
     if oid and not front:
-        tell_woken(gid, oid, f"[stackshot] {_gh.shown(gid)} closed itself: its done check passed ({label}): {item.get('subject') or ''} ({project}){then_part(item, to=oid)} → {notice_link(gid)}", tag="check")
+        tell_woken(gid, oid, f"[stackshot] {_gh.shown(gid)} closed itself: its done check passed ({label}): {_title(item)} ({project}){then_part(item, to=oid)} → {notice_link(gid)}", tag="check")
         told.append(oid)
     elif not oid:
         print(f"check: {gid} closed, and nobody moves it to tell", file=sys.stderr, flush=True)
@@ -1870,7 +1888,7 @@ def handoff_notify(gid: str, item: dict[str, Any]) -> str:
     try:
         to, at = (getattr(HO_STATE, "fresh", None) or {}).pop(gid, ("", None))
         r = _ho.record_of(item)
-        if not to or not r or r.get("at") != at or not h.handoff_on() or _model.is_owner(to):
+        if not to or not r or r.get("at") != at or not h.handoff_on() or _members.is_member(to):
             return ""
         told = getattr(HO_STATE, "told", set())
         tid = h.session_id(to)

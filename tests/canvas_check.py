@@ -125,6 +125,8 @@ put(PROBE, title="A canvas with a rather long title that has to fit a narrow pho
 TIPS = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>tips</title><body style="min-height:600px"><p id="p">A <span id="t1" data-tip="the first meaning">first idea</span> and a <span id="t2" data-tip="the second meaning">second idea</span>,
 <a id="lnk" href="#nowhere">a link</a>.</p></body>"""
 put(TIPS, number=2)
+SCHEME = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>scheme</title><style>:root{color-scheme:light dark}</style><body><p id="p">Only the color scheme is declared here.</p></body>'
+put(SCHEME, number=3)
 
 fails, ran = [], []
 def check(name, cond, got=None):
@@ -282,6 +284,16 @@ def run(br):
     check("the tip stays inside a 390 px screen", box["x"] >= 0 and box["x"] + box["width"] <= 390, box)
     color = frame.evaluate("() => getComputedStyle(document.getElementById('lnk')).color")
     check("a link of a page with no link color is drawn in the default one", color == "rgb(47, 114, 222)", color)
+
+    # ---- 6c. a page that declares only color-scheme: light dark reads on a dark screen
+    dark = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True, color_scheme="dark")
+    dark.add_cookies([cookie()])
+    dpg = dark.new_page(); dpg.goto(BOARD + "/canvas/3"); dpg.wait_for_load_state("load")
+    dframe = dpg.query_selector("iframe").content_frame(); dframe.wait_for_selector("#p")
+    text_color = dframe.evaluate("() => getComputedStyle(document.getElementById('p')).color")
+    frame_bg = dpg.evaluate("() => getComputedStyle(document.querySelector('iframe')).backgroundColor")
+    check("a page with only color-scheme light dark, on a dark screen: its text color differs from the frame's background", text_color != frame_bg, (text_color, frame_bg))
+    dark.close()
 
     # ---- 7. signed out
     out = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True)

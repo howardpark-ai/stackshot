@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from stackshot.model import ask_read as _ar  # noqa: E402
+from stackshot.model import title_label as _tl  # noqa: E402
 from stackshot.audit import audit as _audit  # noqa: E402
 from stackshot.model import bullet_text as _bt  # noqa: E402
 from stackshot.waits import dated_wait as _dw  # noqa: E402
@@ -47,6 +48,7 @@ from stackshot.waits import watchers as _watch  # noqa: E402
 from stackshot.web import render as _render  # noqa: E402
 from stackshot.model import step_proof as _sp  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
+from stackshot.core import members as _members  # noqa: E402
 from stackshot.waits import wait_end as _we  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 
@@ -99,7 +101,7 @@ def goal_view(item: dict[str, Any]) -> tuple[str, str] | None:
     """(the subject, the sentence after `Goal:`) of an item whose description opens with a Goal bullet, else None: the two texts the goal-unclear check judges. An item filed before the Goal form
     (or by a script) has no such bullet and is no suspect of the daily check."""
     goal = _bt.goal_of(str(item.get("description") or ""))
-    return (str(item.get("subject") or ""), goal) if goal else None
+    return (_tl.bare(item.get("subject")), goal) if goal else None
 
 
 def goal_sig(subject: str, goal: str) -> str:
@@ -134,7 +136,7 @@ def _norm(who: str) -> str:
 def _no_session(who: str) -> bool:
     """A mover that is no session a message can go to: nobody, the owner, or an outside party."""
     w = str(who or "").strip()
-    return not w or w == "-" or _model.is_owner(w) or w.lower().startswith(("an outside", "outside"))
+    return not w or w == "-" or _members.is_member(w) or w.lower().startswith(("an outside", "outside"))
 
 
 def _num(gid: str) -> int:
@@ -207,7 +209,7 @@ def check_stuck_elsewhere(item: dict[str, Any], meta: dict[str, Any], mover: str
     A deliberate wait is no finding while it is on: an item on hold with no wake or a wake still ahead (the rule `check_stale` keeps), and any waiting item whose wait has not ended (a time not yet
     reached, an anchor event or an item's close still to come; `Wait.due` is false), because the first open step is then only what the wake leads to. Nor is the owner's step when it is dated for a
     day after the item's wake (`dated_wait.step_wait_day`): it is not the step in hand. The wait is read at `now` (default the clock)."""
-    if _no_session(mover) and not _model.is_owner(mover):
+    if _no_session(mover) and not _members.is_member(mover):
         return None
     step = first_open_step(meta)
     if not step or not mover:
@@ -219,7 +221,7 @@ def check_stuck_elsewhere(item: dict[str, Any], meta: dict[str, Any], mover: str
     wake = _wt.wake_epoch(_wt.wake_value(meta)) if _wt.wake_value(meta) else None
     if _wt.is_parked(item) and (wake is None or wake > now):
         return None                             # parked or held, its wake ahead (or none): the first step is what the wake leads to
-    if wake is not None and wake > now and _model.is_owner(nm):
+    if wake is not None and wake > now and _members.is_member(nm):
         zone = _cfg.tz()
         day = _dw.step_wait_day(_steps.first_line(step), dt.datetime.fromtimestamp(now, zone).date())
         if day is not None and day > dt.datetime.fromtimestamp(wake, zone).date():
@@ -232,12 +234,12 @@ def check_stuck_elsewhere(item: dict[str, Any], meta: dict[str, Any], mover: str
     w = mod.wait if mod is not None and mod.state == _model.WAITING else None
     if w is not None and not w.due:
         return None                             # a wait that has not ended: nothing is stuck yet
-    if _model.is_owner(nm):
-        if _model.is_owner(mover) or (w is not None and (w.kind == "relay" or _model.is_owner(w.mover))):
+    if _members.is_member(nm):
+        if _members.is_member(mover) or (w is not None and (w.kind == "relay" or _members.is_member(w.mover))):
             return None
     elif _norm(nm) not in known or _norm(nm) == _norm(mover):
         return None
-    elif w is not None and (_norm(nm) == _norm(w.mover) or not w.mover_explicit or _model.is_owner(w.mover)):
+    elif w is not None and (_norm(nm) == _norm(w.mover) or not w.mover_explicit or _members.is_member(w.mover)):
         return None
     elif w is None and mod is not None and mod.owner_moves and (_norm(nm) == _norm(mod.then) or not mod.then_explicit):
         return None                             # the owner moves an alive item: a session's step is the one for after his answer, which `then` names
@@ -254,7 +256,7 @@ def check_step_handover(item: dict[str, Any], meta: dict[str, Any], mover: str, 
         return ""
     keeper = str(meta.get("owner") or "")
     cl = _steps.view(meta, keeper=keeper)
-    skip = lambda nm: _model.is_owner(nm) or _norm(nm) not in known      # noqa: E731  — the owner and a name no role map knows are no session to hand to
+    skip = lambda nm: _members.is_member(nm) or _norm(nm) not in known      # noqa: E731  — the owner and a name no role map knows are no session to hand to
     proofs = meta.get("step_proof") if isinstance(meta.get("step_proof"), dict) else {}
     gaps = _sp.proof_gaps(cl, proofs, _steps.opener, lambda a, b: _norm(a) == _norm(b), _steps.key, skip)
     if gaps:
@@ -264,7 +266,7 @@ def check_step_handover(item: dict[str, Any], meta: dict[str, Any], mover: str, 
     if _hv.skip_reason(meta, mover, lambda a, b: _norm(a) == _norm(b)):
         return ""                               # a held item, a decision wait, needs naming another session: the server leaves them on purpose
     text, nm = _hv.next_open(meta, keeper)
-    if not text or not nm or _model.is_owner(nm) or _norm(nm) == _norm(mover) or _norm(nm) not in known:
+    if not text or not nm or _members.is_member(nm) or _norm(nm) == _norm(mover) or _norm(nm) not in known:
         return ""
     r = next((v for k, v in roles.items() if _norm(k) == _norm(nm)), {}) or {}
     if r.get("role") == "keeper" and not r.get("retired"): _reads.note("role keeper", str(r.get("project") or nm), 1)
@@ -312,7 +314,7 @@ def check_mover_no_session(mover: str, names: set[str] | None) -> bool:
     by `home-agent` while the live session is `home-agent-main`). No case for: nobody, the person, an outside party, a cloud session or an id (`_no_session`, `anchors.is_id`), the instance's own name, or a name any registry row carries as its
     name or alias (a renamed session's old name reads as that session), and none when `names` is None (the registry could not be read)."""
     w = str(mover or "").strip()
-    if names is None or _no_session(w) or _model.is_owner(w) or w.startswith("cse_") or _UUID_RX.match(w):
+    if names is None or _no_session(w) or _members.is_member(w) or w.startswith("cse_") or _UUID_RX.match(w):
         return False
     if w.casefold() == str(_cfg.get("instance", "name") or "stackshot").strip().casefold():
         return False

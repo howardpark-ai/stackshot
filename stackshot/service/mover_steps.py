@@ -16,6 +16,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.core import members as _members
 from stackshot.core import call_log as _calls
 from stackshot.core.instance import NAME, OWNER
 from stackshot.fleet import sessions_registry as _sr
@@ -174,13 +175,13 @@ def _owner_then_default(item_was: dict[str, Any] | None, meta: dict[str, Any], s
     try:
         now_item = {"status": "open", "metadata": meta}
         mod = _item_read._model_of(now_item)
-        if mod.state != _model.ALIVE or not _model.is_owner(mod.mover):
+        if mod.state != _model.ALIVE or not _members.is_member(mod.mover):
             return ""
         after = lambda i_: _item_read._after_open(i_.get("metadata") or {})
         if item_was and _model.stood_his(item_was, after):
             return ""
         before = ""
-        if mover_arg and not _model.is_owner(mover_arg):
+        if mover_arg and not _members.is_member(mover_arg):
             before = mover_arg
         elif item_was and item_was.get("status") == "open":
             wm = _item_read._model_of({**item_was, "gid": ""})
@@ -215,7 +216,7 @@ def _owner_state_mover(item_now: dict[str, Any], meta: dict[str, Any], named: bo
         return ""
     if not ch:
         return ""
-    mover_s, h = _model.norm_who(meta.get("mover")), _model.owner_display()
+    mover_s, h = _model.norm_who(meta.get("mover")), _members.first().name
     if ch.get("mover") == h and not _model.norm_who(meta.get("then")) and ch.get("then") == mover_s and not _holders._is_background(mover_s, str(meta.get("project") or "")):
         better = _owner_then(str(meta.get("project") or ""), mover_s, "", str(meta.get("next") or ""), _needs_sessions(meta), meta)      # D9: a front agent that relayed the ask is not its then when a builder does the work
         if better:

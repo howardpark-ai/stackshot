@@ -191,10 +191,10 @@ import ast as _ast, textwrap
 _start_tree = _ast.parse(textwrap.dedent(inspect.getsource(server._start_background)))
 _start_calls = [_ast.unparse(n.func) for n in sorted((n for n in _ast.walk(_start_tree) if isinstance(n, _ast.Call)), key=lambda n: (n.lineno, n.col_offset))]
 _start_order = [c for c in _start_calls if c in ("_migrations.migrate_holds", "_migrations.migrate_needs", "_migrations._session_ids_pass", "_migrations.migrate_owner_mover", "_migrations._retire_rank_pass",
-                "_migrations._mover_backfill_pass", "_handoff.handoff_repair_pass", "_migrations._close_marks_pass", "_wakes.wake_pass", "_stamp_svc._phase_tick", "_runner.start")]
-check("2 the start passes run in the order they always did (holds, needs, session ids, owner mover, retire ranks, mover backfill, hand-off repair, close marks, wake pass, phase sweep), then the runner starts",
+                "_migrations._mover_backfill_pass", "_handoff.handoff_repair_pass", "_migrations._close_marks_pass", "_migrations._nested_steps_pass", "_wakes.wake_pass", "_stamp_svc._phase_tick", "_runner.start")]
+check("2 the start passes run in the order they always did (holds, needs, session ids, owner mover, retire ranks, mover backfill, hand-off repair, wake pass, phase sweep), then the runner starts; the close marks and nested steps passes are not among them: they run after the server answers",
       _start_order == ["_migrations.migrate_holds", "_migrations.migrate_needs", "_migrations._session_ids_pass", "_migrations.migrate_owner_mover", "_migrations._retire_rank_pass", "_migrations._mover_backfill_pass",
-                       "_handoff.handoff_repair_pass", "_migrations._close_marks_pass", "_wakes.wake_pass", "_stamp_svc._phase_tick", "_runner.start"], _start_order)
+                       "_handoff.handoff_repair_pass", "_wakes.wake_pass", "_stamp_svc._phase_tick", "_runner.start"], _start_order)
 # the order the server's import wires itself in (web/wiring.py: the write path's steps, the GitHub mirror's two hooks, the default mover, the page gate's switch, the router's and the queue's switches, THEN the MCP build, THEN
 # the hand-off clock's name and the thirteen other hook tables) is the order it had in server.py before the move: read from the source of both files, in the order the statements run
 _wiring_tree = _ast.parse(pathlib.Path(STACK, "stackshot/web/wiring.py").read_text(encoding="utf-8"))

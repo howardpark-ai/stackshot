@@ -37,7 +37,7 @@ A temporary id is written for a person as board-tmp-<machine>#<n> (the preface i
 Phase 3, the inbound half: the owner's own comments on an issue reach the item and its sessions, kept
 for an emergency. The reader (comments_loop(), a thread beside the worker's) polls the repo's comments every [github] poll_seconds
 (default 60: one GET an hour per minute, far under GitHub's 5,000; a webhook would need a public path through the access proxy and a
-secret) with `since` at its cursor. A comment is the owner's when its user is [github] owner_login (default: the login the
+secret) with `since` at its cursor. A comment is a member's when its user is that member's `[[members]] github` login (the first member's falls back to [github] owner_login, then to the login the
 mirror's token belongs to, GET /user; the server writes with the owner's own account) and its body carries no `[author: …]`
 header (is_owner_comment()): the header is what told the mirror's old comments from his. The issue number maps to the item
 through the map (item_of_issue()), and the server's hook (on_comment) records the comment on the item (metadata.answers, via github)
@@ -77,6 +77,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.model import title_label as _tl  # noqa: E402  — an issue title is the title as screens show it (no tag)
+from stackshot.core import members as _members  # noqa: E402  — whose login a comment is written from
 from stackshot.model import option_labels as _ol  # noqa: E402  — the letter an option's label repeats from its badge, dropped on read
 from stackshot.core import readonly as _ro  # noqa: E402  — a warm standby copy makes no GitHub write
 from stackshot.core import ghbudget as _gb   # noqa: E402  — the hourly ledger of GitHub calls shared with the other readers of the host's token
@@ -206,12 +208,6 @@ def poll_seconds() -> float:
         return max(MIN_POLL, float(_cfg.get("github", "poll_seconds", default=DEFAULT_POLL)))
     except (TypeError, ValueError):
         return DEFAULT_POLL
-
-
-def owner_login() -> str:
-    """[github] owner_login: the GitHub login the owner comments from (phase 3); "" (the default) = the login the mirror's token
-    belongs to (GitHub.login()), the account the server writes with. Live."""
-    return str(_cfg.get("github", "owner_login") or "").strip()
 
 
 def board_url() -> str:
@@ -784,7 +780,7 @@ _CLIENT: dict[str, GitHub] = {}
 def known_login() -> str:
     """The login the owner writes on GitHub as, without asking GitHub (the router's test of a notice that is the owner's own): [github] owner_login,
     else the login the token of a client of this process already read (GET /user, cached on the client), else ''."""
-    lg = owner_login()
+    lg = _members.login_of()
     return lg or next((c._login for c in _CLIENT.values() if c._login), "")
 
 
@@ -809,7 +805,7 @@ def marker(gid: str, was: str = "") -> str:
 
 
 def title_of(item: dict[str, Any]) -> str:
-    return str(item.get("subject") or "").strip()[:250] or "(no subject)"
+    return _tl.bare(item.get("subject")).strip()[:250] or "(no subject)"      # the title as every screen shows it: a tag an older title carries is not put on the issue
 
 
 def state_of(item: dict[str, Any]) -> tuple[str, str]:
@@ -1404,10 +1400,12 @@ def poll_comments(gh: GitHub | None = None, store: Path | None = None, say: Call
         st = {"since": _iso(t0), "started": _iso(t0), "seen": []}
         _save_comments_state(st)
         say(f"comments: reading from {st['since']} on; what came before is history, never delivered")
-    login = owner_login() or gh.login()
-    if not login:
+    login = _members.login_of() or gh.login()      # the first member's: `[[members]] github`, else `[github] owner_login`, else the token's own
+    others = [(lg, p.name) for lg, p in _members.logins() if p.name != _members.first().name]      # every other member's own login
+    if not login and not others:
         say("comments: whose comments to read is unknown ([github] owner_login is unset and GitHub refused GET /user); nothing read")
         return out
+    names = ([(login, _members.first().name)] if login else []) + others
     if on_comment is None:                           # a process with no server in it (a CLI): the comments are the server's to take
         say("comments: no hook to take them (not the server); nothing read")
         return out
@@ -1425,21 +1423,22 @@ def poll_comments(gh: GitHub | None = None, store: Path | None = None, say: Call
         except (TypeError, ValueError):
             cid = 0
         up = _epoch(c.get("updated_at")); latest = max(latest, up)
-        if not cid or cid in seen or not is_owner_comment(c, login) or _epoch(c.get("created_at")) < started:
+        who = next((nm for nm in names if is_owner_comment(c, nm[0])), None) if cid and cid not in seen else None
+        if who is None or _epoch(c.get("created_at")) < started:
             continue                                 # the mirror's own, another user's, a delivered one edited, or history edited late
         n = issue_number(c); gid = item_of_issue(n, store) if n else ""
         if not gid:
             seen.add(cid); out["skipped"] += 1
-            say(f"comments: {login}'s comment {cid} on #{n or '?'} skipped: no item mirrors that issue"); continue
+            say(f"comments: {who[0]}'s comment {cid} on #{n or '?'} skipped: no item mirrors that issue"); continue
         comment = {"id": cid, "text": str(c.get("body") or "").strip(), "url": str(c.get("html_url") or ""),
-                   "ts": _epoch(c.get("created_at")) or t0, "login": login, "issue": n}
+                   "ts": _epoch(c.get("created_at")) or t0, "login": who[0], "issue": n, "by": who[1]}      # `by`: the member whose login wrote it
         try:
             took = bool(on_comment(gid, comment)) if on_comment is not None else False
         except Exception as e:  # noqa: BLE001  — the next read tries it again
-            failed.append(up); say(f"comments: {gid} did not take {login}'s comment {cid} ({type(e).__name__}: {e}); again at the next read"); continue
+            failed.append(up); say(f"comments: {gid} did not take {who[0]}'s comment {cid} ({type(e).__name__}: {e}); again at the next read"); continue
         seen.add(cid)
         if took:
-            out["new"] += 1; say(f"comments: {gid} ← {login}'s comment {cid} on #{n}")
+            out["new"] += 1; say(f"comments: {gid} ← {who[0]}'s comment {cid} on #{n}")
         else:
             out["skipped"] += 1
     out["failed"] = len(failed)

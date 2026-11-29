@@ -229,6 +229,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("shell: one history control listing the versions, newest first, with their times", r.text.count("<details") == 1 and hrefs == [f"/canvas/7/versions/{V2}", f"/canvas/7/versions/{V1}"]
           and "Until Sun Nov 1st" in r.text and "12:00" in r.text, (hrefs, r.text[-1500:]))
     check("shell: no script of its own, fits a phone", "<script" not in r.text and 'name="viewport"' in r.text)
+    frame_rule = re.findall(r"iframe\{([^}]*)\}", r.text)
+    check("shell: the frame takes the shell's own canvas color, no fixed light one", len(frame_rule) == 1 and "background:Canvas" in frame_rule[0] and not re.search(r"#[0-9a-fA-F]{3,8}\b|\bwhite\b|rgb", frame_rule[0]), frame_rule)
     headers_ok("the shell", r, shell=True)
     r = get(f"/canvas/7/versions/{V1}")
     check("link: /canvas/<n>/versions/<id> opens the imported version", r.status_code == 200 and f'src="/canvas/7/versions/{V1}/raw"' in r.text and 'href="/canvas/7"' in r.text

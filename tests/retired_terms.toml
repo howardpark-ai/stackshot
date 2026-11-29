@@ -100,6 +100,8 @@ allow = [
     "[instance] has no owner, so the board names its person by a placeholder: set owner = ",
     # the start, reload and doctor note for a config that sets [[members]] and still carries the old person keys (config.notes); it names those keys.
     "[[members]] is set, so [instance] owner, owner_aliases and [auth] allowed_emails are not read for a person",
+    # the start, reload and doctor note for a config on the old person keys alone (members.old_key_notes); it names those keys and the [[members]] that replaces them.
+    "[instance] owner, owner_aliases and [auth] allowed_emails are old keys, read as one member",
     # the runners page names the [runners] owner key (the GitHub login of the repos) when a repo has neither it nor an ID; the key keeps its name.
     ": no GitHub owner set; add owner = ",
     # a template slot the code fills with the instance owner's name ([instance] owner), or with the keeper of record's name: the slot keeps its variable's name.
@@ -590,6 +592,22 @@ allow = []
 [[term]]
 retired = "its old name `wake`"
 use = "`until` is the one date of a wait; `wake` is a retired parameter"
+allow = []
+
+# ---- a tag in the title: an item shows ONE group, from its project (the scope of the board row its page rolls up to); no write asks for a tag or adds one, and a title that still opens with one is shown without it (title_label.py).
+[[term]]
+retired = "scope prefix"
+use = "no tag in a title: an item's group is its project's; a leading tag an older title still carries is hidden wherever the title is shown"
+allow = []
+
+[[term]]
+retired = "subject prefix"
+use = "no tag in a title: an item's group is its project's; a leading tag an older title still carries is hidden wherever the title is shown"
+allow = []
+
+[[term]]
+retired = "fallback_prefix"
+use = "nothing adds a tag to a title, so there is no fallback tag to set"
 allow = []
 
 # ---- the wait questions' earlier words: the question spliced the event into a sentence, and the buttons offered a typed date, three days and "keep waiting". A due wait now offers three choices.

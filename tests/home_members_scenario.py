@@ -279,7 +279,7 @@ with group("a project's page keeps the shared reading"):
 
 with group("the words of the model"):
     check("names_member: a name or an alias of that member only", model.names_member("MB", "member-b") and not model.names_member("member-a", "member-b") and not model.names_member("scribe-agent", "member-a"))
-    check("is_owner still means any member", model.is_owner("member-a") and model.is_owner("mb") and not model.is_owner("scribe-agent"))
+    check("is_member means any member", members.is_member("member-a") and members.is_member("mb") and not members.is_member("scribe-agent"))
     alive_b = model.Model(model.ALIVE, mover="member-b")
     check("list_of: no viewer, the viewer, another viewer, a session", [home.list_of(alive_b), home.list_of(alive_b, "member-b"), home.list_of(alive_b, "member-a"), home.list_of(model.Model(model.ALIVE, mover="scribe-agent"), "member-a")]
           == [home.YOUR_MOVE, home.YOUR_MOVE, home.WAITING, home.AGENTS])
@@ -438,12 +438,12 @@ with group("a wait that ends"):
     item(43, "b picks up a dated wait", D, wait_kind="time", until=past, mover="member-b", next="alpha-build: then this")
     m = fire(43, "time")
     check("a dated wait a member picks up turns to that member", m.get("mover") == "member-b" and m["woke"]["to"] == "member-b", m)
-    item(45, "b picks it up, stored under the old key", D, needs=["external"], wait_kind="relay", wait_event="the answer", ask_by=past, post_wake_mover="member-b", next="alpha-build: check it")
+    item(45, "b picks it up, stored under the old key", D, needs=["external"], wait_kind="relay", wait_event="the answer", ask_by=past, mover="member-b", next="alpha-build: check it")
     m = fire(45, "relay")
-    check("a picker stored under the old key is the member asked", m.get("mover") == "member-b" and m["woke"]["to"] == "member-b" and "post_wake_mover" not in m, m)
-    item(46, "a dated wait, its picker under the old key", D, wait_kind="time", until=past, post_wake_mover="member-b", next="alpha-build: then this")
+    check("a picker stored under the old key is the member asked", m.get("mover") == "member-b" and m["woke"]["to"] == "member-b", m)
+    item(46, "a dated wait, its picker under the old key", D, wait_kind="time", until=past, mover="member-b", next="alpha-build: then this")
     m = fire(46, "time")
-    check("…on a dated wait too", m.get("mover") == "member-b" and m["woke"]["to"] == "member-b" and "post_wake_mover" not in m, m)
+    check("…on a dated wait too", m.get("mover") == "member-b" and m["woke"]["to"] == "member-b", m)
     _cfg.CFG["members"] = ONE
     item(44, "one member's outside wait ends", D, needs=["external"], wait_kind="relay", wait_event="the answer", ask_by=past, mover="member-a", next="alpha-build: check it")
     m = fire(44, "relay")

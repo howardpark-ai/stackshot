@@ -68,7 +68,7 @@ for i in range(1, N_OPEN + 1):
     if kind == 0: put(i, subject=f"[home] {ko} {i}", project=prj, owner=owner, owner_name=a)                           # no stored mover: the project's default
     elif kind == 1: put(i, subject=f"[home] {ko} {i}", **base, needs=["decision"], then=a)                              # the decision is the person's, and a session takes it after the answer
     elif kind == 2: put(i, subject=f"[home] {ko} {i}", **base, hold=True, mover=a)                                      # held
-    elif kind == 3: put(i, subject=f"[home] {ko} {i}", **base, wait_kind="time", wake=D(2 + i % 5), then=b, post_wake_mover=b)       # parked to a date
+    elif kind == 3: put(i, subject=f"[home] {ko} {i}", **base, wait_kind="time", wake=D(2 + i % 5), then=b, mover=b)       # parked to a date
     elif kind == 4: put(i, **base, mover=a, after=[f"a{i - 1}"])                                                        # after an open item
     elif kind == 5: put(i, **base, mover=a, after=[f"a{i - 5}"])                                                        # after an item that is open too
     elif kind == 6: put(i, status="completed", **base, mover=a)                                                         # closed
@@ -96,6 +96,7 @@ def age_all():
         for p in root.rglob("*.json"): age(p)
 age_all()
 
+from stackshot.core import members as _members
 from stackshot.web import server
 from stackshot.service import client_reads as cr
 from stackshot.service import update as _update_svc
@@ -139,7 +140,7 @@ def old_items(key):
         m = it.get("metadata") or {}
         linked = any({ag, _anc.canonical(ag, nm)} & me for ag in _needs_sessions(m))
         mv_, alive_ = _item_mover_model(dict(it, gid=gid))
-        is_mover = bool(alive_ and mv_ and not _model.is_owner(mv_) and ({mv_, _anc.canonical(mv_, nm)} & me))
+        is_mover = bool(alive_ and mv_ and not _members.is_member(mv_) and ({mv_, _anc.canonical(mv_, nm)} & me))
         th_ = _then_label_raw(dict(it, gid=gid))
         is_then = bool(th_ and ({th_, _anc.canonical(th_, nm)} & me))
         if not (is_mover or is_then or linked):
@@ -154,7 +155,7 @@ def old_items(key):
             up = None
         st_, st_derived = _states.of(it, lambda i_: _item_read._after_open(i_.get("metadata") or {}))
         roles = ([_ROLE_MOVER] if is_mover else []) + ([_ROLE_THEN] if is_then else []) + ([_ROLE_NEEDS] if linked else [])
-        out.append({"gid": gid, "shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "needs": _hooks().shown_needs(_needs_of(m)),
+        out.append({"gid": gid, "shown": _gh.shown(gid), "subject": _tl.bare(it.get("subject")), "needs": _hooks().shown_needs(_needs_of(m)),
                     **({"state": st_, "state_fields": _states.carry_of(it)} if not st_derived else {}),
                     "contact": _contacts._contact_label(dict(it, gid=gid)),
                     "next": str(m.get("next") or ""), "state_updated": su, "confirmed": _hooks().rmod_confirmed_at(it, p),

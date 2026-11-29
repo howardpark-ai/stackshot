@@ -169,6 +169,18 @@ sala("fail", [])
 check("roles.json: …sala unreadable → the file is rewritten without the field on any entry (not false for everyone), every other key kept", _projects_registry._roles_sync(now=t1 + 100) is True
       and all("live" not in e for e in json.loads(RJ.read_text())["sessions"].values()) and set(json.loads(RJ.read_text())["sessions"]) == set(S), json.loads(RJ.read_text())["sessions"].get("home-act"))
 
+# the start's read, begun before the roles build (anchors.sala_rows_later): the build takes its rows, and sala is run once, by the earlier read
+sala("ok", ["home-act"]); c0 = calls(); later = A.sala_rows_later()
+rows0 = later()
+sala("ok", ["home-act", "home-served-main"])               # sala changed after the early read: the build that is handed it goes by the early rows
+check("start read: the early read gives the rows sala_rows gives, and a second ask gives the same rows without running sala again", rows0 is not None and [r["name"] for r in rows0] == ["home-act"] and later() == rows0 and calls() == c0 + 1, (rows0, calls() - c0))
+check("start read: the roles build handed it writes the file from those rows and runs sala no more", _projects_registry._roles_sync(now=t1 + 1000, rows_of=later) is True
+      and {n for n, e in json.loads(RJ.read_text())["sessions"].items() if e["live"]} == {"home-act"} and calls() == c0 + 1, calls() - c0)
+check("start read: with no early read the build reads sala itself, as before", _projects_registry._roles_sync(now=t1 + 2000) is True
+      and {n for n, e in json.loads(RJ.read_text())["sessions"].items() if e["live"]} == {"home-act", "home-served-main"} and calls() == c0 + 2, calls() - c0)
+sala("fail", [])
+check("start read: sala unreadable → the early read gives None (the roles go without live), never raises", A.sala_rows_later()() is None)
+
 # the readers in the hub repo take an entry by .get("role"), .get("project"), .get("retired"); an extra key changes none of them
 S = json.loads((sala("ok", ["home-act"]), _projects_registry._roles_sync(now=t1 + 120), RJ.read_text())[2])["sessions"]
 check("readers: an entry with `live` still has role, project and (where it applies) retired as strings/booleans of the same shape",

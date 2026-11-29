@@ -39,6 +39,7 @@ from stackshot.web.routes import answers as _routes_answers
 from stackshot.web.routes import memo_files as _routes_memo_files
 from stackshot.web.routes import door_verify as _routes_door_verify
 from stackshot.web.routes import join as _routes_join
+from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import ui_api as _routes_ui_api
 from stackshot.web.routes import board_pages as _routes_board_pages
 from stackshot.web.routes import answer_frame as _routes_answer_frame
@@ -324,8 +325,8 @@ def build(
         icons=[_Icon(src=_ICON, mime_type="image/svg+xml")],
         instructions=(
             f"{NAME} — {OWNER}'s task board (web UI: {_inst.BOARD_URL}). Items are HUMAN-LEVEL: a deliverable a session owns, a decision or "
-            f"input {OWNER} must give, a blocker on someone outside, a handoff — never a working step. Subject starts with "
-            f"{_cfg.CFG['subject']['prefixes']}. Description = the item's background: what the item is + where it lives + what done means, as short `- ` bullets (one fact each, at most "
+            f"input {OWNER} must give, a blocker on someone outside, a handoff — never a working step. Subject = the finished outcome, with no tag (the group comes from the item's project). "
+            f"Description = the item's background: what the item is + where it lives + what done means, as short `- ` bullets (one fact each, at most "
             f"{_DESC_MAX_LINES} lines of {_DESC_LINE_MAX} characters; parallel bullets under one parent, indented two spaces; the server refuses prose), live state only, never steps or commands for {OWNER} (those go in step). metadata.project = the item's gbrain page, projects/<slug> or infra/<slug> for a machine/service item (required; a bare slug is accepted and stored as the full key). sender = your "
             f"own session (cse_… id or name) on a create, an update, a confirm and a complete: the server records it as the item's creator ('created by' in History). mover = who moves it now (with none, the project's builder, else its -main agent) (the item model, docs/design). metadata.needs = decision | external. due = YYYY-MM-DD {_cfg.get('instance', 'timezone')}, only from a real deadline. next = {_NEXT_WORDS} "
             f"An update replaces only your own lines of next, and a line of yours it leaves out stays open unless marked done or dropped (clear_next=true wipes all). Ids read board#<n> for a new item (its GitHub issue number), {_gh.local_prefix()}#<n> for one created while "
@@ -372,6 +373,7 @@ def build(
     _routes_memo_files.register(mcp)      # the files of a memo-box note: upload and the two downloads (web/routes/memo_files.py)
     _routes_ui_api.register(mcp, contact_label=contact_label, runner_status=runner_status, phase_sweep_status=phase_sweep_status)
     _routes_join.register(mcp)      # `GET /join`, the setup page an invite's link names, only on a board that can invite (web/routes/join.py); before the catch-all
+    _routes_my_boards.register(mcp)      # `GET /boards`, the signed-in person's boards; a 404 on a board that reads no front door's members file (web/routes/my_boards.py); before the catch-all
     _routes_answer_frame.register(mcp)      # before the catch-all of board_pages, which answers the address while [ui] answer_frame_origins is empty
     _routes_canvas.register(mcp)      # before the catch-all too
     _routes_brief.register(mcp, contact_label=contact_label)      # /items/<key>/brief, before the catch-all too

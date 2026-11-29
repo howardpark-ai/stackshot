@@ -39,6 +39,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import option_labels as _ol
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.decision_gates import _MOCKUP_ASK, _OPT_FORM
 from stackshot.model.decision_gates import long_link_hit as _dg_long_link_hit, long_link_refusal as _dg_long_link_refusal
@@ -358,17 +359,6 @@ def _anchor_wait_gate(old: dict[str, Any], meta: dict[str, Any], gid: str = "", 
     raise ToolError(f"Refused: wait_anchor {url} is not on {project or 'the project'}'s anchors list, so nothing watches it and the wait would end only at its backstop. Add the anchor first: {fix}")
 
 
-def _old_key_changed(old: dict[str, Any], meta: dict[str, Any], model_set: dict[str, str], model_drop: set[str]) -> bool:
-    """Did the write change the old picker key (`post_wake_mover`) on purpose? The save rule drops a stored old key beside a new `mover` and on `clear_mover` (a clear_wait ends the wait, so it never gets here): that vanishing is the rule's own
-    doing, not a change to the wait (the awaited date, anchor or picker as the writer meant it), so it neither restamps the wait's clock nor starts the chases over, as on main, where the key stayed."""
-    k = _model.LEGACY_PICKER_KEY
-    if meta.get(k) == old.get(k):
-        return False
-    if _model.stored_picker(old) == _model.stored_picker(meta):
-        return False        # the old name restated (the alias stores it as `mover`): the same picker, nothing moved
-    return k in model_set or k in model_drop      # named by the write (set or cleared): on purpose; gone without being named: the save rule dropped it
-
-
 def _watch_on_write(gid: str, item_was: dict[str, Any], meta: dict[str, Any], model_set: dict[str, str], model_drop: set[str], writer: str, session_write: bool) -> str:
     """What an update owes the watchers, on the metadata as the write leaves it: a session's write ends the shown arrival (`woke`); a wait newly set, or whose awaited date or anchor moved,
     stamps its time (a notice older than that is not its arrival) and starts the chases over (they were about the old date); a wait cleared drops both. → the reply's lines."""
@@ -386,7 +376,7 @@ def _watch_on_write(gid: str, item_was: dict[str, Any], meta: dict[str, Any], mo
             meta["watch"] = w
             if not w:
                 meta.pop("watch")
-    elif any(meta.get(k) != old.get(k) for k in ("wait_kind", "wait_anchor", "wait_event", "ask_by", "wake", "until", "waits", "wait_mode")) or _old_key_changed(old, meta, model_set, model_drop):
+    elif any(meta.get(k) != old.get(k) for k in ("wait_kind", "wait_anchor", "wait_event", "ask_by", "wake", "until", "waits", "wait_mode")):
         w = dict(meta.get("watch") or {}) if isinstance(meta.get("watch"), dict) else {}
         w["set_at"] = time.time()
         meta["watch"] = w
@@ -418,14 +408,14 @@ def _watch_answer(item: dict[str, Any], meta: dict[str, Any], eff: dict[str, str
     do = eff["do"]
     if do == "arrived":
         was_post = _watch.was_picker(w.get("was"))
-        post = str(meta.get("then") or ("" if _model.is_owner(was_post) else was_post) or _telling.auto_mover(_telling.fallback_mover(str(meta.get("project") or "")), str(meta.get("project") or "")))      # a fallback is never a front agent when the project has a builder; he is the one answering: a post-wake mover that is he falls back to the project's builder, else its -main agent
+        post = str(meta.get("then") or ("" if _members.is_member(was_post) else was_post) or _telling.auto_mover(_telling.fallback_mover(str(meta.get("project") or "")), str(meta.get("project") or "")))      # a fallback is never a front agent when the project has a builder; he is the one answering: a post-wake mover that is he falls back to the project's builder, else its -main agent
         front, post = post, _watching._front_to_background(post, meta) or post      # a front agent as `then` hands the item to the project's builder, as a wake does (its own step keeps it)
         _watch.turn_alive(meta, post, f"{OWNER} says it happened{what}", now)
         meta.pop("chases", None)
         return f"arrived → {_watching.watch_label(post)}" + _watching.passed_note(front if front != post else "")
     if do == "words":     # his words with no button: never an arrival or a drop; the post-wake mover has the item, the wait's record (watch.was) and his words, and judges
         was_post = _watch.was_picker(w.get("was"))
-        post = str(meta.get("then") or ("" if _model.is_owner(was_post) else was_post) or _telling.auto_mover(_telling.fallback_mover(str(meta.get("project") or "")), str(meta.get("project") or "")))
+        post = str(meta.get("then") or ("" if _members.is_member(was_post) else was_post) or _telling.auto_mover(_telling.fallback_mover(str(meta.get("project") or "")), str(meta.get("project") or "")))
         keep = w.get("was")
         front, post = post, _watching._front_to_background(post, meta) or post
         did = "asked a question" if eff.get("question") else "answered in words"      # a question typed in the box is no answer (model/note_read.py)

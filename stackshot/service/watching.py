@@ -18,10 +18,12 @@ from typing import Any, Callable
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import members as _members
 from stackshot.core.instance import OWNER
 from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _after_of, _waits_decision
@@ -36,7 +38,6 @@ from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
 
 
-_FOR_OWNER = f"[for {OWNER}]"      # the mark a message to a front agent carries on its first line ("[for <owner>]" on the owner's instance)
 
 
 def anchor_key(url: str) -> str:
@@ -67,7 +68,7 @@ def auto_line(n: dict[str, Any]) -> bool:
 # (the wake pass too) until it is false again.
 
 def watch_label(who: str) -> str:
-    return OWNER if _model.is_owner(who) else (_session_label(who) or who)
+    return OWNER if _members.is_member(who) else (_session_label(who) or who)
 
 
 def passed_note(front: str) -> str:
@@ -125,7 +126,7 @@ def watch_failed(gid: str, now: float) -> None:
 
 
 def _ends_on_the_date(meta: dict[str, Any], mod: "_model.Model") -> bool:
-    """A wait on a date alone (no wait_kind) ends with its date (`end_date`: needs and the mover stay as stored, unless the item passes to the builder) rather than turning to its picker (`turn_alive`: the picker has it, needs is the picker). With `external` in needs only the old post_wake_mover key turns it (waits/watchers.py `ends_on_the_date`, which the migration pass reads too)."""
+    """A wait on a date alone (no wait_kind) ends with its date (`end_date`: needs and the mover stay as stored, unless the item passes to the builder) rather than turning to its picker (`turn_alive`: the picker has it, needs is the picker). With `external` in needs it ends on the date (waits/watchers.py `ends_on_the_date`, which the migration pass reads too)."""
     return _watch.ends_on_the_date(meta, mod)
 
 
@@ -185,9 +186,9 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
             ask = _watch.drop_ask(meta) if chased else _watch.relay_ask(meta)
             opts = _watch.options()      # the same three buttons on either question
             _watch.remember(meta, asked, now)
-            _watch.turn_to_owner(meta, mod.then if _model.is_owner(post) else post, ask, opts, what, now, picker=post)
+            _watch.turn_to_owner(meta, mod.then if _members.is_member(post) else post, ask, opts, what, now, picker=post)
             mover = OWNER
-        elif _model.is_owner(post):
+        elif _members.is_member(post):
             ask, opts = watch_ask(gid, meta, what)
             _watch.turn_to_owner(meta, mod.then, ask, opts, what, now, picker=post)      # he picks it up: the `then` that stands beside him survives the wake
             mover = OWNER
@@ -228,9 +229,9 @@ def watch_text(sid: str, rows: list[tuple[str, dict[str, Any], str]]) -> tuple[s
     progress notice (watch_tell)."""
     if not rows:
         return None
-    msg_rows = [(_gh.shown(g), what, f"{it.get('subject') or ''} ({(it.get('metadata') or {}).get('project') or 'no project'})", _telling.notice_link(g)) for g, it, what in rows]
-    marked = any(_telling.front_keeper(sid, str((m := it.get("metadata") or {}).get("project") or ""))[0] and _waits_decision(m) for _g, it, _w in rows)      # per row, as each row's project reads the recipient (a keeper of one project is a front agent of another): the mark is for what he has to decide; a wake that is the agent's own move is not marked
-    return _watch.message(msg_rows), (_FOR_OWNER if marked else ""), [g for g, *_ in rows]
+    msg_rows = [(_gh.shown(g), what, f"{_anc.notice_title(it)} ({(it.get('metadata') or {}).get('project') or 'no project'})", _telling.notice_link(g)) for g, it, what in rows]
+    marked = next((it for _g, it, _w in rows if _telling.front_keeper(sid, str((m := it.get("metadata") or {}).get("project") or ""))[0] and _waits_decision(m)), None)      # per row, as each row's project reads the recipient (a keeper of one project is a front agent of another): the mark is for what he has to decide; a wake that is the agent's own move is not marked
+    return _watch.message(msg_rows), (_members.for_mark(_members.person_of(_mgates.asked_member(marked.get("metadata") or {}))) if marked is not None else ""), [g for g, *_ in rows]
 
 
 def watch_tell(sid: str, rows: list[tuple[str, dict[str, Any], str]]) -> None:

@@ -92,11 +92,13 @@ from typing import Any, Callable
 from stackshot import paths as _paths
 HERE = _paths.ROOT
 from stackshot.audit import audit as _audit  # noqa: E402
+from stackshot.model import title_label as _tl  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import MSG_MAX  # noqa: E402  — the message tool's cap
 from stackshot.model import model as _model  # noqa: E402
 from stackshot.model import states as _states  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
+from stackshot.core import members as _members  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.audit import audit_checks as _ac  # noqa: E402
 # the code checks live in audit_checks.py (the filing pass in the server calls them too); the names stay importable from here
@@ -514,7 +516,7 @@ def prompt(item: dict[str, Any], sus: dict[str, Any], mover: str, now: float) ->
     """The message of one call: the item's facts and the candidate checks with their evidence. The rubric is the system prompt."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     last = sus["write"]
-    lines = [f"Item {sus['id']}: {_clip(item.get('subject'), 160)}",
+    lines = [f"Item {sus['id']}: {_clip(_tl.bare(item.get('subject')), 160)}",
              f"Project: {meta.get('project') or '-'}",
              f"State: {meta.get('state') or '-'} · needs: {', '.join(_wt.needs_of(meta)) or '-'} · mover: {mover or '-'}",
              f"Stored wait (in the item's own fields, whatever the steps say): {stored_wait_text(item)}",
@@ -637,7 +639,7 @@ def recipient(who: str, project: str, env: Env, mover: str = "") -> tuple[str, b
     to the project's -main agent with `[for <owner>]` first, as before. A finding addressed to the owner on an item another session moves (stuck-elsewhere: the first open step is his, the mover is not)
     is no decision for him and follows the mover's rule. A finding with no project has no page key: the -main agent, marked, as before."""
     w = str(who or "").strip()
-    if _model.is_owner(w):
+    if _members.is_member(w):
         if person_moves(w, mover):
             return env.owner_main_of(project), True
         w = _mover_name(mover)
@@ -652,15 +654,15 @@ def recipient(who: str, project: str, env: Env, mover: str = "") -> tuple[str, b
 def _mover_name(mover: Any) -> str:
     """The item's mover as a session name: "" for none, "-" or an outside party (they read alike), the person's own name as it stands."""
     m = str(mover or "").strip()
-    return "" if _no_session(m) and not _model.is_owner(m) else m
+    return "" if _no_session(m) and not _members.is_member(m) else m
 
 
 def person_moves(who: Any, mover: Any) -> bool:
     """Is a finding for `who` on an item the person moves: `who` is the person and so is the item's mover (or it has none)?"""
-    if not _model.is_owner(str(who or "").strip()):
+    if not _members.is_member(str(who or "").strip()):
         return False
     m = _mover_name(mover)
-    return not m or _model.is_owner(m)
+    return not m or _members.is_member(m)
 
 
 def waits_on_person(f: dict[str, Any], items: dict[str, dict[str, Any]] | None, by_shown: dict[str, str], now: float | None = None) -> bool | None:
@@ -822,7 +824,7 @@ def tightening(open_n: int, findings: list[dict[str, Any]], history: list[dict[s
     if open_n and len(flagged) / open_n > TIGHTEN_SHARE:
         out.append(f"{len(flagged)} of {open_n} open items flagged ({len(flagged) / open_n:.0%}, more than {TIGHTEN_SHARE:.0%})")
     days = by_day(findings, history, date)
-    sessions = [_top({w: n for w, n in ses.items() if w.strip().casefold() not in NO_SESSION and not _model.is_owner(w)}) for _cat, ses in days]
+    sessions = [_top({w: n for w, n in ses.items() if w.strip().casefold() not in NO_SESSION and not _members.is_member(w)}) for _cat, ses in days]
     if sessions[0] and sessions[1:].count(sessions[0]) >= 2:
         out.append(f"{sessions[0]} has the most findings on 3 of the last 7 days (at least {TIGHTEN_MIN} on each of those days, no tie)")
     cats = [_top(cat) for cat, _ses in days[:3]]      # `by_day` counts findings, so idle passes are not among them

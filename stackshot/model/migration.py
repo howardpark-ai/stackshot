@@ -31,6 +31,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from stackshot.core import members as _members
 from stackshot.anchors import anchors as _anc
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.model import cold_call as _cold
@@ -46,11 +47,11 @@ from stackshot.waits import waiting as _wt
 # the metadata fields a planned write may set or drop (the server's route refuses any other), split by status: an open item takes the model's fields and never an outcome, a closed one only its
 # outcome. `needs` follows a mover swap (the one session that moves the item now).
 OUTCOME_FIELDS = frozenset({"outcome", "reason", "superseded_by"})
-OPEN_SET_FIELDS = frozenset({"mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "post_wake_mover", "next", "cap_ok", "wait_basis", "wake", "hold", "hold_set", "after",
+OPEN_SET_FIELDS = frozenset({"mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "next", "cap_ok", "wait_basis", "wake", "hold", "hold_set", "after",
                              "needs"})
 SET_FIELDS = OPEN_SET_FIELDS | OUTCOME_FIELDS
-DROP_FIELDS = frozenset({"hold", "hold_set", "state", "mover", "then", _model.LEGACY_PICKER_KEY, *_states.CARRY_FIELDS})
-MODEL_KEYS = ("mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "post_wake_mover")
+DROP_FIELDS = frozenset({"hold", "hold_set", "state", "mover", "then", *_states.CARRY_FIELDS})
+MODEL_KEYS = ("mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by")
 DEFINING = (*MODEL_KEYS, "wake", "hold", "hold_set", "after", "cap_ok", "wait_basis", "needs")     # what defines an item's state: stripped from a write the guards would refuse
 RESIDUE_GUARDS = ("wait_input", "no_end", "snooze", "mover", "post_wake")                   # the guards whose refusal means the state cannot be written whole
 AUTHOR = "migration"
@@ -190,8 +191,8 @@ class Env:
     def label(self, who: str) -> str:
         """A session reference as people write it in a next line: the owner, the registry's name, else the fleet's, else the reference as it stands."""
         w = clean(who)
-        if not w or _model.is_owner(w):
-            return _model.owner_display()
+        if not w or _members.is_member(w):
+            return _members.first().name
         if self._label:
             return self._label(w)
         try:
@@ -237,7 +238,7 @@ class Env:
         rec = _ho.record_of(it) or {}
         cands = [(clean(m.get("mover")), "stored mover"), (clean(rec.get("to")), "hand-off"), (next(iter(_states.sessions_of(m)), ""), "needs"), (clean(m.get("then")), "then"), (clean(m.get("owner")), "owner")]
         for who, src in cands:
-            if who and not _model.is_owner(who) and not self.ctx.mover_problem(who, project):
+            if who and not _members.is_member(who) and not self.ctx.mover_problem(who, project):
                 return who, src
         return "", ""
 
@@ -261,9 +262,9 @@ class Env:
         background agents; only those the guards would accept now."""
         m = it.get("metadata") or {}
         project = clean(m.get("project"))
-        refs = [_model.owner_display()]
+        refs = [_members.first().name]
         if mod is not None:
-            refs += [mod.mover, mod.wait.post_wake_mover if mod.wait else ""]
+            refs += [mod.mover, mod.wait.mover if mod.wait else ""]
         refs += [clean(m.get("owner")), *_states.sessions_of(m), *self.background(project)]
         out: dict[str, str] = {}
         for r in refs:
@@ -305,7 +306,7 @@ def name_next(text: Any, mover_label: str, roster: set[str]) -> tuple[str, list[
     with the owner's name and no colon ("the owner reviews the draft") becomes `<owner>: reviews the draft`; any other nameless line is prefixed `<mover>: `. A name the guard would not know (no
     roster entry) is no name: nothing is written, the reason says so. Lines already named, notes and continuation lines stay as they are."""
     lines = str(text or "").splitlines()
-    names = roster | _mg.owner_names_cf()
+    names = roster | _members.names_cf()
     known = lambda n: bool(n) and (n.casefold() in names or n.casefold().startswith("cse_"))
     changed: list[str] = []
     for i, raw, name in next_lines(text):
@@ -317,7 +318,7 @@ def name_next(text: Any, mover_label: str, roster: set[str]) -> tuple[str, list[
         lead = _owner_lead()
         m = lead.match(plain) if lead else None
         if m and not _mg._NAME_RX.match(plain):
-            new = f"{marker}{_model.owner_display()}: {m.group('rest')}"
+            new = f"{marker}{_members.first().name}: {m.group('rest')}"
         else:
             if not known(mover_label) and roster:
                 return str(text or ""), [], f"its mover {mover_label!r} is no name the guard knows, so a line cannot be given one"
@@ -363,7 +364,7 @@ def cap_ok_from(item: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     co = dict(m["cap_ok"]) if isinstance(m.get("cap_ok"), dict) else {}
     when = dt.datetime.fromtimestamp(float(entry.get("ts") or 0), _tz()).strftime("%a %b %d %H:%M")
     co.update(wake=m.get("wake"), by=f"{AUTHOR} (copied from his stored answer)", quote=_wt.answer_words(entry),
-              source=f"{_model.owner_display()}'s {'comment' if entry.get('kind') == 'comment' else 'answer'} on {'the board' if entry.get('via') == 'board' else 'GitHub'}, {when} {_cfg.tz_abbr()}")
+              source=f"{_members.first().name}'s {'comment' if entry.get('kind') == 'comment' else 'answer'} on {'the board' if entry.get('via') == 'board' else 'GitHub'}, {when} {_cfg.tz_abbr()}")
     return co
 
 
@@ -465,12 +466,6 @@ def _take(env: Env, plan: Plan, gid: str, who: str, project: str, what: str) -> 
     return who, False
 
 
-def _restated(env: Env, old: Any, new: Any) -> bool:
-    """Does `new` name the session the stored old key `old` names (the same name in any letter case, or a session's id and its name, as the pass's labels read them)? Then setting it is no change."""
-    a, b = clean(old), clean(new)
-    return bool(a) and bool(b) and (a.lower() == b.lower() or env.label(a).lower() == env.label(b).lower())
-
-
 def _fill_wait(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.Model") -> tuple[dict[str, Any], list[str]]:
     """The wait fields a waiting item should store, from what the item itself holds: its kind, the post-wake mover (the project's background agent when it is gone), an anchor scoped to it
     (the one, or the one its text names), the party as the event, the chase day or the wake day as the end. → (the fields, notes on what could not be chosen)."""
@@ -480,7 +475,7 @@ def _fill_wait(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.
     project = clean(m.get("project"))
     out: dict[str, Any] = {"wait_kind": w.kind}
     extra: list[str] = []
-    want = w.post_wake_mover
+    want = w.mover
     if w.kind == "relay" and not w.post_explicit:        # the model's default for a relay is the owner; he relays the news and never moves on it: the last agent mover moves on it
         who, src = env.relay_post(it, project)
         if not who:                                      # no agent on its record can move it now: the project's background agent, else nobody is stored and it is listed
@@ -493,7 +488,7 @@ def _fill_wait(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model.
             want = ""
         else:
             plan.relay_post[gid] = ("", "none")
-            plan.note(gid, "post_wake", "a relay wait with no agent on its record that can move it, and no background agent in the project: set its post_wake_mover by hand", fields=("post_wake_mover",))
+            plan.note(gid, "post_wake", "a relay wait with no agent on its record that can move it, and no background agent in the project: set its mover by hand", fields=("mover",))
             want = ""
     if want:
         post, _swapped = _take(env, plan, gid, want, project, "post-wake mover")
@@ -585,10 +580,10 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
             ans = read.get("answer")
             if ans and ans.get("wait") == "yes" and ans.get("confident"):
                 ch = env.choices(gid, it, mod)
-                who_ = ans.get("mover") or ans.get("post_wake_mover") or ""      # a read kept from before the answer was translated at the cold call's edge still holds the old key
+                who_ = ans.get("mover") or ""
                 post = ch.get(who_, who_)
                 kind = ans["kind"]
-                if kind == "relay" and _model.is_owner(post):       # never <owner>: he relays the news, the last agent mover moves on it
+                if kind == "relay" and _members.is_member(post):       # never <owner>: he relays the news, the last agent mover moves on it
                     who, src = env.relay_post(it, project)
                     post = who or post
                     if who:
@@ -605,11 +600,9 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
                 else:
                     set_.update(wait_event=ans["event"], ask_by=ans["end"])
                 drop += [k for k in ("then", "state", *_states.CARRY_FIELDS) if k in m]      # the mover is set above (a set replaces a stored mover)
-                if _model.LEGACY_PICKER_KEY in m and not _restated(env, m.get(_model.LEGACY_PICKER_KEY), post):
-                    drop.append(_model.LEGACY_PICKER_KEY)      # a stored old key that names another picker would outvote the one set here; one that names the same picker stays (a restated picker changes nothing)
                 rec["applied"] = True
                 notes.append("a wait read from its next")
-                _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[kind].format(owner=_model.owner_display())} (read from its next)", set_, drop, notes, env.label(post))
+                _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[kind].format(owner=_members.first().name)} (read from its next)", set_, drop, notes, env.label(post))
                 if plan.outcome.get(gid) == "left":
                     rec["applied"] = False
                     rec["why"] = "the guards would refuse it as read: listed"
@@ -626,10 +619,10 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
         notes.append(f"mover gone, {env.label(mover)} takes it")
         if _wt.needs_of(m) != [mover]:
             set_["needs"] = [mover]                # as watchers.turn_alive does: the one session in needs is the one that moves it, so every reader of needs sees the same mover
-    if _model.is_owner(mover):
+    if _members.is_member(mover):
         if mod.then and clean(m.get("then")) != clean(mod.then):
             set_["then"] = mod.then
-        who = f"{_model.owner_display()} moves it"
+        who = f"{_members.first().name} moves it"
     else:
         who = "an agent moves it"
     _commit(env, plan, gid, it, f"{today_state} → alive, {who}" + (" (mover gone)" if swapped else ""), set_, drop, notes, env.label(mover))
@@ -638,7 +631,7 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
 def _wait_label(env: Env, it: dict[str, Any], today: str, post: str) -> str:
     """The name a nameless line of a waiting item's next gets: the post-wake mover, unless that is the owner (a relay's ask-by day turns the item to him, but the line is the session's own
     step in the meantime: the one who asks him, `then` of section 3's defaults)."""
-    if post and not _model.is_owner(post):
+    if post and not _members.is_member(post):
         return env.label(post)
     return env.label(_model._defaults(it.get("metadata") or {}, today)[1])
 
@@ -702,15 +695,11 @@ def _plan_waiting(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_mod
                     plan.note(gid, "snooze_alive", f"a time wait (wake {m.get('wake')}) with none of his words in its answers and no real date: the park goes, the wake stays as a backstop, "
                                                   f"the item is alive with {env.label(mover)}", hand=False)
                     notes.append("a snooze: the park goes, the wake stays as a backstop")
-                    who = f"{_model.owner_display()} moves it" if _model.is_owner(mover) else "an agent moves it"
+                    who = f"{_members.first().name} moves it" if _members.is_member(mover) else "an agent moves it"
                     _commit(env, plan, gid, it, f"{today_state} → alive, {who} (snooze: none of his words found)", set_, drop, notes, env.label(mover))
                     return
     fill, extra = _fill_wait(env, plan, gid, it, mod)
-    if "mover" in fill and _restated(env, m.get(_model.LEGACY_PICKER_KEY), fill["mover"]):
-        fill = {k: v for k, v in fill.items() if k != "mover"}      # the picker the old key already names: nothing to set, as the plan read before (it dropped a field equal to the stored one), so the old key stays
     set_.update(fill)
-    if "mover" in fill and _model.LEGACY_PICKER_KEY in m:      # the one save rule: a write that sets a different mover on a wait drops a stored old key, which would outvote it
-        drop.append(_model.LEGACY_PICKER_KEY)
     probe = problems(env, gid, after_state(it, set_, drop))
     lacking = [p for p in probe if p.key in ("wait_input", "no_end")]
     read = env.reads.get(gid)
@@ -752,7 +741,7 @@ def _plan_waiting(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_mod
     for k in list(set_):
         if k in MODEL_KEYS and clean(m.get(k)) == clean(set_[k]):
             set_.pop(k)
-    _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[w.kind].format(owner=_model.owner_display())}", set_, drop, notes, _wait_label(env, it, today_state, set_.get("mover") or w.mover))
+    _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[w.kind].format(owner=_members.first().name)}", set_, drop, notes, _wait_label(env, it, today_state, set_.get("mover") or w.mover))
     _anchor_seen(env, plan, gid, it, set_)
     if dflt:
         if plan.outcome.get(gid) == "left":     # the state was not written, so no default is stored: the owner is told what it would have been

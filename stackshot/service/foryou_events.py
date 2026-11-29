@@ -11,9 +11,12 @@ import sys
 import time
 from typing import Any
 
+from stackshot.core import members as _members
+from stackshot.anchors import anchors as _anc
 from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model.ids import _item_url
 from stackshot.notify import foryou_rows as _rows
@@ -41,6 +44,21 @@ def _foryou_key(gid: str, kind: str, item: dict[str, Any]) -> str:
 _FORYOU_FAILED: set[str] = set()         # keys of closes whose row could not be written (the fallback in tell_close_owner reads it)
 
 
+def item_member(item: dict[str, Any], kind: str = "") -> _members.Person:
+    """The member a notice about an item is for: the member a decision asks (`member_gates.asked_member`, for `kind` "decision"), else the member the item's mover names, else the member a session
+    that moves it acts as (`[[members]] agents`), else the item's member (`model.item_person`: a line of next, else the first member). The first member on a board of one."""
+    meta = item.get("metadata") or {}
+    if kind == "decision":
+        return _members.person_of(_mgates.asked_member(meta)) or _members.first()
+    return _members.person_of(_model.clean(meta.get("mover"))) or _members.agent_member(_model.clean(meta.get("mover"))) or _model.item_person(meta)
+
+
+def _row_member(item: dict[str, Any], kind: str) -> str:
+    """The member a row is for, as the row stores it: `item_member`; "" for the first member, whose rows carry no name (a board of one member writes the rows it always wrote)."""
+    name = item_member(item, kind).name
+    return "" if name == _members.first().name else name
+
+
 def _foryou_make(gid: str, item: dict[str, Any], kind: str, what: str, disc: Any, urgent: bool = False) -> dict[str, Any] | None:
     """One row for a watched item's event (None when the item is not watched or the event already has its row). A write that fails is
     raised after a close's key is noted in _FORYOU_FAILED, so the close can still reach someone (tell_close_owner)."""
@@ -48,7 +66,7 @@ def _foryou_make(gid: str, item: dict[str, Any], kind: str, what: str, disc: Any
     if not watched:
         return None
     try:
-        row = _fy.add(**_rows.row_fields(gid, item, kind, what, disc, _gh.shown(gid), _item_url(gid), urgent))
+        row = _fy.add(**_rows.row_fields(gid, item, kind, what, disc, _gh.shown(gid), _item_url(gid), urgent, _row_member(item, kind)))
     except Exception:
         if kind == "closed":
             if len(_FORYOU_FAILED) > 500:
@@ -94,7 +112,14 @@ def _foryou_on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any
     if own:
         return
     who = (_session_label(writer) if writer else "") or "the server"
-    for kind, what, disc in _rows.changes(before, item, who, _gh.shown, _hooks().parse_ask):
+    sc: list[Any] = []                      # scope_ctx() built at most once, and only if rows.changes finds a change that actually makes a row
+    def _sc() -> Any:
+        if not sc:
+            sc.append(_anc.scope_ctx())
+        return sc[0]
+    grp = lambda it_: _anc.group_title(it_, _sc())
+    grp_prefix = lambda it_: (lambda g: f"{g} · " if g else "")(_anc.item_group(it_, _sc()))
+    for kind, what, disc in _rows.changes(before, item, who, _gh.shown, _hooks().parse_ask, grp=grp, grp_prefix=grp_prefix):
         _foryou_make(gid, item, kind, what, disc)
 
 
@@ -105,7 +130,7 @@ def _landed_on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any
     write as him); it lands nothing and takes any record of the item off. A reopen takes the record off too: the item has not landed any more, and its next close is a new record."""
     what = _rows.landing(before, item)
     if what == "close":
-        if own or (writer and (_model.is_owner(writer) or _model.is_owner(_session_label(writer)))):
+        if own or (writer and (_members.is_member(writer) or _members.is_member(_session_label(writer)))):
             _ld.forget(gid)
         else:
             ts, outcome, project = _rows.close_record(item, time.time())
@@ -132,6 +157,7 @@ def _foryou_tick(now: float | None = None) -> list[str]:
         return []
     _FORYOU_LAST[0] = now
     made: list[str] = []
+    sc = _anc.scope_ctx()
     for gid, _p in _item_files():
         try:
             it = _load(gid)
@@ -140,7 +166,7 @@ def _foryou_tick(now: float | None = None) -> list[str]:
                 continue
             when, stored = due
             his = _owner_moves(gid, it)
-            if _foryou_make(gid, it, "due", _rows.due_what(when, _hooks().when_words(_rows.due_day(stored)), it.get("subject")), stored, urgent=his) \
+            if _foryou_make(gid, it, "due", _rows.due_what(when, _hooks().when_words(_rows.due_day(stored)), _anc.group_title(it, sc)), stored, urgent=his) \
                     or (his and _foryou_raise(gid, it, "due", stored)):
                 made.append(gid)
         except Exception as e:  # noqa: BLE001  — one item never stops the pass

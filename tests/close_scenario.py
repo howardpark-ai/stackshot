@@ -18,7 +18,7 @@ Four parts (formerly four suites), each with its own fixture and its own process
   2  the server's own closes (a done check, the owner's "drop" on a watcher ask) mark the open steps the same way (done / dropped), by the server
   3  reopening is unchanged: the marks stay, the steps an OLD close left open are dropped, the new next is the open step; a closed item's checklist still refuses a mark
   4  the text agents learn it from (complete and update) says it
-  5  the backfill: the server's start-up pass (migsvc._close_marks_pass, once before it serves) marks the open steps of the items closed before (done for outcome done, dropped otherwise) by "stackshot (backfill)" at the item's close time,
+  5  the backfill: the server's start-up pass (migsvc._close_marks_pass, once, in a thread after the server answers) marks the open steps of the items closed before (done for outcome done, dropped otherwise) by "stackshot (backfill)" at the item's close time,
      changes nothing else in the store, logs one line, and a second start does nothing; tools/close_marks_backfill.py is its read-only report (dry run, --json, no --apply, no --live)
 
 3. a close that keeps the item's description (formerly close_keeps_description): a close used to tell the closing session to rewrite the description to the end state, so a closed item no longer said what it was about. Now the close's summary is its own
@@ -274,11 +274,11 @@ def part_close():
     check("history: close, reopen, close", hist("a4") == ["completed · dropped — not needed after all", "reopened · needs your call", "completed · superseded by a1 — reworded as a1"]
           or [h.split(" · ")[0] for h in hist("a4")] == ["completed", "reopened", "completed"], hist("a4"))
     md = bd.markdown()
-    check("board.md: the completed list carries outcome and reason", "**a2** [home] item 2 · **superseded** by a3: merged into a3 · " in md and "**a9** [home] item 9 · " in md,
+    check("board.md: the completed list carries outcome and reason", "**a2** home · item 2 · **superseded** by a3: merged into a3 · " in md and "**a9** home · item 9 · " in md,
           [l for l in md.splitlines() if l.startswith("- <a id=\"task-a-")])
     a9md = [l for l in md.splitlines() if l.startswith('- <a id="task-a-9">')]
     check("board.md: a completed item with no session names no one: no backticked label, no stray store letter",
-          len(a9md) == 1 and "`" not in a9md[0] and re.search(r"\*\*a9\*\* \[home\] item 9 · (?:\d{4}-)?\d\d-\d\d \d\d:\d\d \S+$", a9md[0]), a9md)
+          len(a9md) == 1 and "`" not in a9md[0] and re.search(r"\*\*a9\*\* home · item 9 · (?:\d{4}-)?\d\d-\d\d \d\d:\d\d \S+$", a9md[0]), a9md)
 
     # ---- 7. the descriptions say what a close carries
     check("the complete and update descriptions carry the close form", all("outcome: done | dropped" in d and "clears next, ask and needs" in d
@@ -788,9 +788,9 @@ def part_own_steps():
     complete(36)
     check("a step the closer wrote for another session is the closer's own (writer stored as a pane name)", rd(36)["status"] == "completed" and kinds(36) == ["done"], sts(36))
 
-    # the owner's step in any form the model reads as his (config.owner_opener_rx: his name, an alias, a non-Latin alias, `you:`, `<owner> to …`) never holds a close up; a step of another session still does
+    # the owner's step in any form the model reads as his (members.opener_rx: his name, an alias, a non-Latin alias, `you:`, `<owner> to …`) never holds a close up; a step of another session still does
     from stackshot.core import config as _cfg
-    ALIASES = _cfg.owner_aliases()
+    ALIASES = _cfg.first_aliases()
     check("the instance has a Latin and a non-Latin alias for the owner (the forms below are read from it, never typed here)", len(ALIASES) >= 2 and ALIASES[0].isascii() and not ALIASES[1].isascii(), ALIASES)
     check("the fixture names its owner, so the `<owner> to …` case below reads a real name", OWNER == "Robin" and OWNER in _cfg.owner_names(), (OWNER, _cfg.owner_names()))
     for k, owner_line in enumerate((f"{ALIASES[0]}: approve the deploy", f"{ALIASES[1]}: approve the deploy", "you: approve the deploy", f"{OWNER} to run: the deploy script", f"{ALIASES[0]} to review: the deploy",

@@ -1171,7 +1171,7 @@ def label(repo: str) -> str:
 
 
 def _machines(runners: list[dict[str, Any]]) -> list[str]:
-    """The rows, in the Machines panel's order (fleet.machines_order: the publisher, the other fleet machines by letter, then the ssh-read hosts): the machines that are
+    """The rows, in the Machines panel's order (fleet.machines_order: the publisher, then the other fleet machines by letter): the machines that are
     in [runners] boxes or that a runner's labels named, and "other" (a runner no label or name placed) last when such a runner exists. A machine the Machines panel does not
     list goes after those, in the order it had before: the [runners] boxes in config order, then the other machines the labels named (sorted)."""
     have = {x["box"] for x in runners}

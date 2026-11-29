@@ -44,6 +44,7 @@ from stackshot.model import nested_repair as _nested
 from stackshot.model import next_backfill as _nbf
 from stackshot.model import nextlines as _nl
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_of, _needs_sessions
@@ -59,7 +60,6 @@ from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.store import _legacy_hold, _legacy_needs, _load, _path
 from stackshot.waits import handoff as _ho
-from stackshot.waits import mover_pass as _mover_pass
 from stackshot.waits import members_pass as _members_pass
 from stackshot.waits import until_pass as _until_pass
 from stackshot.waits import waiting as _wt
@@ -113,7 +113,7 @@ def migrate_owner_mover() -> list[str]:
                     # the proof that he held it and has let go: an answer of his NEWER than the change of mover to him (his hand-off record's time; with no record, the item's last write, a second before it).
                     # An old answer followed by a mover=the owner a writer set later is a deliberate hand-over, not a hand-back to make.
                     held_by = _model.item_person(it["metadata"]).name      # the member stored as mover (item_person reads it first): with several, only their answer shows they let it go
-                    since = float(rec_.get("at") or 0) if rec_ and _model.is_owner(rec_.get("to")) and (not _mgates.many() or _model.names_member(rec_.get("to"), held_by)) else float(it.get("updated") or 0) - 1
+                    since = float(rec_.get("at") or 0) if rec_ and _members.is_member(rec_.get("to")) and (not _mgates.many() or _model.names_member(rec_.get("to"), held_by)) else float(it.get("updated") or 0) - 1
                     his = any(isinstance(a, dict) and float(a.get("ts") or 0) >= since and _mgates.said_by(a, held_by) for a in (it["metadata"].get("answers") or []))
                     ch = _model.settle(it, his, after)
                     if ch:
@@ -132,7 +132,7 @@ def migrate_owner_mover() -> list[str]:
                         did.append("his hand-off ended (answered)")
                     else:
                         mod = _hooks().model_of({**it, "gid": gid})
-                        if not (mod.state == _model.ALIVE and _model.is_owner(mod.mover)):
+                        if not (mod.state == _model.ALIVE and _members.is_member(mod.mover)):
                             _ho.answered(it, time.time(), f"it is no longer {to}'s to move")
                             did.append("his hand-off ended (not his to move)")
             except Exception as e:  # noqa: BLE001  — one unreadable item never stops the start
@@ -214,7 +214,7 @@ CLOSE_MARKS_BY = "stackshot (backfill)"
 def _close_marks_pass(apply: bool = True) -> list[dict[str, Any]]:
     """a closed item shows no open step. A close marks the steps still open since an earlier change (see _update); this marks those of the items closed before: every closed item whose checklist has an
     open step gets them marked, done when its outcome is done, dropped otherwise (dropped, superseded, unrecorded, none), by CLOSE_MARKS_BY at the time the item closed (state_updated, else updated).
-    Once per start, before the server serves; idempotent (an item with no open step is not read twice and not written, a store with none writes nothing); only metadata.steps changes, the clocks stay;
+    Once per start, in a thread once the server answers (web/server.py `_late_passes`); idempotent (an item with no open step is not read twice and not written, a store with none writes nothing); only metadata.steps changes, the clocks stay;
     nothing is posted to GitHub (mirror off). `apply=False` is the dry run (tools/close_marks_backfill.py): the same rows, nothing written. One stderr line when something was marked.
     → [{gid, item, outcome, status, at, steps: [(position, first line)]}] in id order, the items marked (apply) or that would be."""
     out: list[dict[str, Any]] = []
@@ -274,7 +274,7 @@ def _nested_record(gid: str, m: dict[str, Any]) -> bool:
 
 def _nested_steps_pass(apply: bool = True) -> list[dict[str, Any]]:
     """an open item whose long step was split into flat lines of next, a lead-in that ends with a colon and each item of its list a line of its own, has the list read in the new shape: the lead-in one line with the items
-    as indented `- ` lines under it, ticked as one step (model/nested_repair.py says which lines, and the one guess). Once per start, before the server serves; idempotent (the merged line has sub-lines and starts no list, so a store
+    as indented `- ` lines under it, ticked as one step (model/nested_repair.py says which lines, and the one guess). Once per start, in a thread once the server answers (web/server.py `_late_passes`); idempotent (the merged line has sub-lines and starts no list, so a store
     already repaired writes nothing); only metadata.next, next_by, steps, step_lines, step and owner_step change (the summary's `(+N more)` follows the lines), the clocks stay (the QUIET write context), no issue mirror job is made and nobody is told.
     Before an item is rewritten its old fields are appended to `<state>/migration/nested_steps.jsonl` (`_nested_record`, the undo record); an item whose record cannot be written is left as it is and counted in the one stderr line.
     An item file that is no object, or whose metadata is none, is passed over: one bad item never skips the others. `apply=False` is the dry run (tools/nested_steps_report.py): the same rows, nothing written, no record.
@@ -341,7 +341,7 @@ def _mover_backfill_pass(apply: bool = True) -> list[dict[str, Any]]:
                 if it.get("status") != "open" or _model.norm_who(m.get("mover")) or _needs_sessions(m):
                     continue
                 mod = _item_read._model_of({**it, "gid": gid})
-                if mod.state != _model.ALIVE or _model.is_owner(mod.mover) or mod.wait is not None:
+                if mod.state != _model.ALIVE or _members.is_member(mod.mover) or mod.wait is not None:
                     continue
                 project = str(m.get("project") or "")
                 who = _telling.fallback_mover(project)
@@ -626,7 +626,7 @@ def migrate_one(w: dict[str, Any]) -> dict[str, Any]:
                 for k in drops:
                     meta.pop(k, None)
                 meta.update({k: v for k, v in sets.items() if k not in ("cap_ok", "wait_basis")})
-                _model.settle_picker_keys(meta, sets, drops, _model.waits_stored(json.loads(was)), same=_anc.same_session)      # the one save rule: a mover set on a wait leaves no old key beside it
+                _model.settle_picker_keys(meta, sets, drops, _model.waits_stored(json.loads(was)))      # the one save rule: a clear_wait leaves no owner pick-up standing as the mover
                 if "next" in sets or "next" in drops:
                     _nl.carry(json.loads(was), meta, str(meta.get("owner") or ""))      # the lines it named keep their writers (by position), else the keeper's
                 if "cap_ok" in sets:        # his words are copied from the item's own stored answers, here: a value the caller sends is never taken as it comes
@@ -675,7 +675,7 @@ def migrate_one(w: dict[str, Any]) -> dict[str, Any]:
 
 
 WAKE_HEAD = "[stackshot] The item model migration pass finished."
-WAKE_FIELD_KEYS = ("wait_anchor", "wait_event", "after", "wake", "ask_by", "post_wake_mover", "waits", "wait_mode")
+WAKE_FIELD_KEYS = ("wait_anchor", "wait_event", "after", "wake", "ask_by", "mover", "waits", "wait_mode")
 
 
 WAKE_KINDS = frozenset({"wait_input", "no_end", "post_wake", "default_end", "anchor_seen"})
@@ -744,7 +744,7 @@ def migrate_wake(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         who = _wakes.reminder_to(meta)
         sid, label = (who[0][0], _session_label(who[0][0])) if who else ("", "nobody")
         e = by_owner.setdefault(label, {"sid": sid, "hand": {}, "lines": [], "gids": [], "subject": {}})
-        e["subject"][gid] = str(item.get("subject") or "")
+        e["subject"][gid] = _anc.notice_title(item)
         if gid not in e["gids"]:
             e["gids"].append(gid)
         if res.kind in ("default_end", "anchor_seen"):
@@ -865,7 +865,6 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
       stamp / unstamp   the stamp pass (tools/stamp_phase.py): metadata.phase and metadata.waits_on written on the open items, and put back; no begin, no hold, nothing else written (_stamp_write_op)
       retire / unretire the retire pass (tools/retire_fields_report.py --apply / --undo): the stored state words and carry fields taken out of the open items, each moved to its home, and put back (_retire_write_op)
       until / ununtil   the until pass (tools/until_migrate.py --apply / --undo): the waits stored as wake, ask_by and hold rewritten as `until` (until_pass.py), one History line each, and put back (until_pass.write_op)
-      mover / unmover   the mover pass (tools/mover_migrate.py --apply / --undo): the picker of a waiting item stored as `mover` (the old key post_wake_mover moved, a `then` nothing reads dropped or, where it stood in for a picker, moved), one History line each, and put back (mover_pass.write_op)
       members / unmembers the members pass (tools/members_migrate.py --apply / --undo; its first names, people / unpeople, are read as these for one release): the first person's name stored as `by` on every stored answer with none, open or closed, and on an open item (a decision's mover when it stores none, a `you:` line of its next) where reading it makes no difference, one History line each, and put back (members_pass.write_op)
       lastact / unlastact the last-activity pass (tools/last_activity_backfill.py --apply / --undo): metadata.last_activity filled from the History for the open items that have none, nothing else written, and put back (last_activity_pass.write_op)
       project_id / unproject_id the project-id pass (tools/project_id_report.py --apply / --undo): the permanent id of the item's project stored on every item, open or closed, and put back (_pid_write_op)
@@ -884,8 +883,8 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     op = _members_pass.RENAMED_OPS.get(op, op)     # a pass the earlier script began stays reversible: its undo sends the first names
     state = lambda: {"guards": _hooks().model_guards_on(), "pause": bool(_cfg.get("model", "pause", default=False)), "switchover": _hooks().switchover_on(), "handoff": _handoff.handoff_on(),
                      "held": _watch.holding(), "by": by}
-    if op not in ("begin", "apply", "end", "wake_text", "send_wake", "stamp", "unstamp", "retire", "unretire", "project_id", "unproject_id", "until", "ununtil", "mover", "unmover", "members", "unmembers", "lastact", "unlastact"):
-        raise ToolError("Refused: op = begin | apply | end | wake_text | send_wake | stamp | unstamp | retire | unretire | project_id | unproject_id | until | ununtil | mover | unmover | members | unmembers | lastact | unlastact")
+    if op not in ("begin", "apply", "end", "wake_text", "send_wake", "stamp", "unstamp", "retire", "unretire", "project_id", "unproject_id", "until", "ununtil", "members", "unmembers", "lastact", "unlastact"):
+        raise ToolError("Refused: op = begin | apply | end | wake_text | send_wake | stamp | unstamp | retire | unretire | project_id | unproject_id | until | ununtil | members | unmembers | lastact | unlastact")
     if op in ("stamp", "unstamp"):
         return _hooks().stamp_write_op(spec, op, by)
     if op in ("retire", "unretire"):
@@ -894,8 +893,6 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
         return _hooks().pid_write_op(spec, op, by)
     if op in ("until", "ununtil"):
         return _until_pass.write_op(_hooks().pass_host(), spec, op, by)
-    if op in ("mover", "unmover"):
-        return _mover_pass.write_op(_hooks().pass_host(), spec, op, by, _answer_handover._then_live)
     if op in ("members", "unmembers"):
         return _members_pass.write_op(_hooks().pass_host(), spec, op, by)
     if op in ("lastact", "unlastact"):

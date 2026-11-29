@@ -1,0 +1,734 @@
+"""Scenario test for `stackshot board-create` (stackshot/core/board_create.py, cli.py cmd_board_create; docs/front-door.md, *Creating a board*). Offline and hermetic: fixture
+files in a scratch folder, example.com addresses, a stand-in for the database server and, where PostgreSQL can be started, a throwaway server on a unix socket in the scratch folder.
+
+Covers:
+  * the name: the floor rule, and what board_names.validate says when that module is there;
+  * the plan: every line, `new` on an empty tree, nothing written by planning, the text for the front door's config, an unset server marked `unknown`;
+  * a run: the folder's files and modes, the id and the login named from it, the database made once with the board's name as its comment, the config parses and carries
+    the board's port, name and members, the data repository has its first commit, the members land in the members file as invite entries;
+  * a repeat changes nothing (every file, the members file and the server's calls are the same) and its plan says there is nothing to do; a new member is added alone;
+  * refusals: another port for an existing board, a held login without its password file, a server not set or not reached (nothing is made), a members file that is
+    not there;
+  * a failing database step and a failing file step leave nothing behind (no folder, no login, no members), and a second run then succeeds;
+  * the command through the CLI: the dry run writes nothing, `--yes` makes the board, the exit codes, and that no program that sends mail is touched;
+  * PsqlServer against a real throwaway server when one can be started: state, create twice, the comment, connection rights, drop, and that an error never holds the password.
+
+    tests/run-suite board_create         -> exit 0 / 1"""
+import contextlib, hashlib, io, json, os, pathlib, re, shutil, socket, stat, subprocess, sys, tomllib, traceback
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch, _instance
+
+tmp = _scratch.mkdtemp(prefix="boardcreate-"); T = pathlib.Path(tmp)
+for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
+HOME = T / "home"; HOME.mkdir()
+os.environ["HOME"] = str(HOME)
+for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"): os.environ[k] = os.devnull
+
+
+def owner_toml(extra=""):
+    toml = _instance.apply(_instance.base_toml())
+    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    return toml + extra
+
+
+MEMBERS = T / "members.json"
+BOARDS = T / "boards"
+OWNER_CFG = T / "owner.toml"
+OWNER_CFG.write_text(owner_toml(f'\n[frontdoor]\nidentity_secret_file = "{T}/identity.key"\nmembers_file = "{MEMBERS}"\n'
+                                f'[board_create]\nboards_dir = "{BOARDS}"\ngbrain_program = "{sys.executable}"\n'), encoding="utf-8")
+os.environ["STACKSHOT_CONFIG"] = str(OWNER_CFG)
+
+
+def reset_members():
+    MEMBERS.write_text(json.dumps({"zed": {"boards": ["main"], "emails": ["zed@example.com"]}}), encoding="utf-8"); MEMBERS.chmod(0o640)
+
+
+reset_members()
+
+from stackshot.core import board_create as bc, invites
+from stackshot import cli
+
+fails, ran = [], []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond:
+        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:300]} ... {str(got)[-700:]}" if got is not None else ""), flush=True)
+
+
+def raised(fn, *a, **kw):
+    try:
+        fn(*a, **kw)
+    except Exception as e:      # noqa: BLE001
+        return e
+    return None
+
+
+class Fake:
+    """A stand-in BrainServer: logins and databases in a dict, every call kept, one step made to fail on request."""
+
+    def __init__(self):
+        self.roles, self.dbs, self.calls, self.fail_on, self.extras = {}, {}, [], None, {}
+
+    def _maybe(self, op):
+        self.calls.append(op)
+        if self.fail_on == op:
+            raise bc.BrainServerError(f"the stand-in refused {op}")
+
+    def state(self, login, database):
+        self._maybe("state")
+        return login in self.roles, database in self.dbs
+
+    def create(self, login, database, comment, password):
+        self._maybe("create")
+        self.roles.setdefault(login, password)
+        self.dbs[database] = {"owner": login, "comment": comment, "public_connect": False}
+
+    def drop(self, login, database):
+        self._maybe("drop")
+        self.dbs.pop(database, None); self.roles.pop(login, None)
+
+    def address(self, login, database):
+        return f"postgresql://{login}@127.0.0.1:5999/{database}"
+
+    def admin_address(self, database):
+        self._maybe("admin_address")
+        return f"postgresql://admin:{'A' * 20}@127.0.0.1:5999/{database}"
+
+    def prepare(self, database):
+        self._maybe("prepare")
+        self.extras[database, "vector"] = True
+
+    def hand_over(self, login, database):
+        self._maybe("hand_over")
+        self.extras[database, "handed_to"] = login
+
+
+class FakeMinter:
+    """A stand-in TokenMinter: a different token per call, every call kept (the database address it was given too), one failure on request."""
+
+    def __init__(self):
+        self.calls, self.fail = [], None
+
+    def mint(self, name, url, gbrain_home):
+        self.calls.append((name, url, gbrain_home))
+        if self.fail:
+            raise bc.CreateError(self.fail)
+        return "gbrain_" + f"{len(self.calls):02d}" + "t" * 30
+
+
+MINT = FakeMinter()
+SERVER = bc.ServerSettings(host="127.0.0.1", port=5999, admin_user="admin")
+
+
+def settings(server=SERVER):
+    return bc.Settings(boards_dir=str(BOARDS), members_file=str(MEMBERS), server=server, gbrain_program="/opt/fake/gbrain")
+
+
+def render(plan, req):
+    return cli.board_files(plan, req, tomllib.loads(OWNER_CFG.read_text()), str(MEMBERS))
+
+
+def tree(root):
+    """Every path under root with its mode and content hash: what a repeat must leave as it is."""
+    out = {}
+    for p in sorted(pathlib.Path(root).rglob("*")):
+        if ".git" in p.parts and p.name not in ("HEAD",) and p.is_dir():
+            continue
+        out[str(p.relative_to(root))] = (stat.S_IMODE(p.stat().st_mode), hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else "dir", p.stat().st_mtime_ns if p.is_file() else 0)
+    return out
+
+
+def make(name="lab", members=("alice@example.com", "bob@example.com"), port=8051, fake=None, st=None, ident=lambda: "a" * 32, sink=None, minter=None, brain_port=0):
+    st = st or settings()
+    minter = minter or MINT
+    req = bc.Request(name, tuple(members), port, "", brain_port)
+    plan = bc.make_plan(st, req, fake, ident, minter)
+    lines = []
+    bc.apply(plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), sink if sink is not None else lines.append, minter)
+    return plan
+
+
+def states(plan):
+    return {ln.what: ln.state for ln in plan.lines}
+
+
+def part_name():
+    for good in ("lab", "ab", "a-1", "x" * 32):
+        check(f"name: {good!r} is taken", bc.check_name(good) == good)
+    for bad in ("", "a", "x" * 33, "Lab", "1lab", "-lab", "lab_x", "la b", "lab/..", "../x", "lab\n"):
+        check(f"name: {bad!r} is refused", isinstance(raised(bc.check_name, bad), bc.CreateError))
+    for reserved in ("items", "canvas", "Canvas", "admin", "api"):
+        e = raised(bc.check_name, reserved)
+        check(f"name: reserved {reserved!r} is refused with board_names' reason", isinstance(e, bc.CreateError) and "reserved" in str(e), e)
+    for name in ("lab", "main", "brain"):
+        check(f"name: {name!r} passes board_names.valid", bc.board_names.valid(name) is None and bc.check_name(name) == name)
+
+
+def part_plan():
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    fake = Fake()
+    st = settings()
+    req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
+    before = sorted(str(p) for p in T.rglob("*"))
+    plan = bc.make_plan(st, req, fake, lambda: "b" * 32, MINT)
+    check("plan: planning writes nothing", before == sorted(str(p) for p in T.rglob("*")) and not BOARDS.exists())
+    check("plan: the login and database are brain_ plus the id", plan.login == "brain_" + "b" * 32 and plan.board_id == "b" * 32, plan.login)
+    s = states(plan)
+    check("plan: everything is new on an empty tree", all(s[k] == "new" for k in ("board id", "config", "data repository", "process", "secret", "brain process", "brain secret", "brain token", "brain database", "members")), s)
+    check("plan: the later stages are stubs", s["front door entry"] == s["front door brain entry"] == s["spend cap"] == "stub", s)
+    text = bc.render_plan(plan)
+    check("plan: the text names the login, the unit and the entry", plan.login in text and "stackshot-board-lab.service" in text and "[[frontdoor.backends]]" in text, text)
+    check("plan: the text says the unit is not installed", "not installed, enabled or started" in text)
+    entry = tomllib.loads(plan.edge)["frontdoor"]["backends"][0]
+    check("plan: the front door entry parses", entry["name"] == "lab" and entry["kind"] == "board" and entry["url"] == "http://127.0.0.1:8051/mcp"
+          and entry["health_url"] == "http://127.0.0.1:8051/healthz" and entry["token_file"].endswith("/secrets/frontdoor.token"), entry)
+    check("plan: no server is asked to make anything", fake.calls and set(fake.calls) == {"state"}, fake.calls)
+    check("plan: planning mints no token", not MINT.calls, MINT.calls)
+    backends = tomllib.loads(plan.edge)["frontdoor"]["backends"]
+    brain = backends[1]
+    check("plan: the front door text has the brain backend, named for the board, on the brain's port, with the token file",
+          len(backends) == 2 and brain["name"] == "lab-brain" and brain["kind"] == "brain" and brain["url"] == "http://127.0.0.1:8052/mcp"
+          and brain["health_url"] == "http://127.0.0.1:8052/health" and brain["token_file"].endswith("/lab/secrets/brain.token"), backends)
+    check("plan: the brain unit line names the loopback port and says it is not started", "127.0.0.1:8052" in text and "stackshot-brain-lab.service" in text and "never printed" in text, text)
+    check("plan: --brain-port is taken", "http://127.0.0.1:8099/mcp" in bc.make_plan(st, bc.Request("lab", ("a@example.com",), 8051, "", 8099), fake, lambda: "b" * 32, MINT).edge)
+    nogb = bc.make_plan(st, req, fake, lambda: "b" * 32, None)
+    check("plan: no gbrain program makes the token unknown, and the plan is not done", states(nogb)["brain token"] == "unknown" and "gbrain_program" in bc.render_plan(nogb) and not nogb.done)
+    for bad, word in ((8051, "own port"), (70000, "not a TCP port")):
+        e = raised(bc.make_plan, st, bc.Request("lab", ("a@example.com",), 8051, "", bad), fake)
+        check(f"plan: brain port {bad} is refused", isinstance(e, bc.CreateError) and word in str(e), e)
+    none = bc.make_plan(settings(bc.ServerSettings()), req, None, lambda: "b" * 32)
+    check("plan: a server that is not set is unknown, not done", states(none)["brain database"] == "unknown" and not none.server_reached and not none.done)
+    down = Fake(); down.fail_on = "state"
+    d = bc.make_plan(st, req, down, lambda: "b" * 32)
+    check("plan: a server that is not reached is unknown and says why", states(d)["brain database"] == "unknown" and "stand-in refused state" in bc.render_plan(d))
+    check("plan: a port out of range is refused", isinstance(raised(bc.make_plan, st, bc.Request("lab", ("a@example.com",), 70000), fake), bc.CreateError))
+    check("plan: a members file that is not there is unknown", states(bc.make_plan(bc.Settings(str(BOARDS), str(T / "none.json"), SERVER), req, fake))["members"] == "unknown")
+
+
+def part_run():
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    fake = Fake()
+    out = []
+    plan = make(fake=fake, sink=out.append)
+    home = BOARDS / "lab"
+    login = "brain_" + "a" * 32
+    check("run: the board's files are there", all((home / f).exists() for f in ("board.id", "stackshot.toml", "secrets/brain-db.password", "data/RULES.md", "data/.git", "stackshot-board-lab.service")),
+          sorted(str(p.relative_to(home)) for p in home.rglob("*")))
+    check("run: the id file holds the id", (home / "board.id").read_text().strip() == "a" * 32)
+    check("run: the secrets are private", stat.S_IMODE((home / "secrets").stat().st_mode) == 0o700 and stat.S_IMODE((home / "secrets/brain-db.password").stat().st_mode) == 0o600
+          and stat.S_IMODE(home.stat().st_mode) == 0o700)
+    pw = (home / "secrets/brain-db.password").read_text().strip()
+    check("run: the password is 32 hex digits and is the login's", re.fullmatch(r"[0-9a-f]{32}", pw) and fake.roles.get(login) == pw)
+    check("run: one login and one database, the name as the comment, rights taken from the rest", list(fake.roles) == [login] and fake.dbs == {login: {"owner": login, "comment": "lab", "public_connect": False}}, fake.dbs)
+    check("run: no output holds the password", pw not in "\n".join(out))
+    cfg = tomllib.loads((home / "stackshot.toml").read_text())
+    check("run: the config carries the port, the paths and the members", cfg["server"]["port"] == 8051 and cfg["paths"]["repo"] == str(home / "data") and cfg["paths"]["secrets"] == str(home / "secrets")
+          and "allowed_emails" not in cfg["auth"] and "owner" not in cfg["instance"] and "owner_aliases" not in cfg["instance"] and "members" not in cfg, cfg.get("server"))
+    check("run: it is behind the front door as this board", cfg["behind_frontdoor"]["board_name"] == "lab" and cfg["behind_frontdoor"]["members_file"] == str(MEMBERS)
+          and cfg["behind_frontdoor"]["identity_secret_file"] == f"{T}/identity.key" and cfg["invites"]["admins"] == ["alice@example.com"], cfg.get("behind_frontdoor"))
+    check("run: the brain's address has no password and the cap is unset", cfg["brain_db"]["url"] == fake.address(login, login) and pw not in (home / "stackshot.toml").read_text()
+          and "spend_cap_usd_per_day" not in cfg["brain_db"] and "# spend_cap_usd_per_day" in (home / "stackshot.toml").read_text(), cfg["brain_db"])
+    git = subprocess.run(["git", "-C", str(home / "data"), "log", "--format=%s"], capture_output=True, text=True)
+    check("run: the data repository has its first commit", git.stdout.strip() == "stackshot board-create", git)
+    unit = (home / "stackshot-board-lab.service").read_text()
+    sec = home / "secrets"
+    tok = (sec / "brain.token").read_text().strip()
+    check("run: the token is in a 0600 file, minted once with the board's name and the database address with the login's password",
+          tok == "gbrain_01" + "t" * 30 and stat.S_IMODE((sec / "brain.token").stat().st_mode) == 0o600 and len(MINT.calls) == 1
+          and MINT.calls[0][0] == "lab" and MINT.calls[0][1] == f"postgresql://admin:{'A' * 20}@127.0.0.1:5999/{login}" and MINT.calls[0][2] == home / "gbrain", MINT.calls[0][0:1])
+    check("run: the admin made the extension and the setup, then handed the database to the board's login, in that order",
+          fake.extras.get((login, "vector")) and fake.extras.get((login, "handed_to")) == login
+          and [c for c in fake.calls if c in ("create", "prepare", "admin_address", "hand_over")] == ["create", "prepare", "admin_address", "hand_over"], fake.calls)
+    check("run: the database address with the password is in a 0600 env file only", (sec / "brain.env").read_text() == f"GBRAIN_DATABASE_URL=postgresql://{login}:{pw}@127.0.0.1:5999/{login}\n"
+          and stat.S_IMODE((sec / "brain.env").stat().st_mode) == 0o600 and pw not in (home / "stackshot.toml").read_text())
+    check("run: no output holds the token or the password", tok not in "\n".join(out) and pw not in "\n".join(out) and "  brain token (read and write): made" in out, out)
+    bu = (home / "stackshot-brain-lab.service").read_text()
+    check("run: the brain unit serves http on loopback, hides the bootstrap token, reads the env file and holds no secret",
+          "gbrain serve --http --bind 127.0.0.1 --port 8052 --suppress-bootstrap-token" in bu and f"EnvironmentFile={sec / 'brain.env'}" in bu and f"GBRAIN_HOME={home / 'gbrain'}" in bu
+          and "ExecStart=/opt/fake/gbrain " in bu and pw not in bu and tok not in bu and "[Install]" in bu, bu)
+    check("run: the brain unit has a PATH with the program's folder first", "Environment=PATH=/opt/fake:/usr/local/bin:/usr/bin:/bin\n" in bu, bu)
+    check("run: the config records the brain's port", cfg["brain_db"]["serve_port"] == 8052, cfg["brain_db"])
+    if True:
+        t = _scratch.mkdtemp("brain-unit-")
+        real = pathlib.Path(t) / "real dir"; real.mkdir(); link = pathlib.Path(t) / "links"; link.mkdir()
+        prog = real / "gbrain"; prog.write_text("#!/usr/bin/env bun\n"); prog.chmod(0o755)
+        (link / "gbrain").symlink_to(prog)
+        std = ":/usr/local/bin:/usr/bin:/bin"
+        text = bc.brain_unit_text("lab", str(prog), pathlib.Path("/e/brain.env"), pathlib.Path("/h/gbrain"), 8052)
+        check("unit: a program given as a path puts its folder first in PATH", f'Environment="PATH={real}{std}"\n' in text, text)
+        text = bc.brain_unit_text("lab", str(link / "gbrain"), pathlib.Path("/e/brain.env"), pathlib.Path("/h/gbrain"), 8052)
+        check("unit: a symlinked program puts the link's folder, then the real file's, first", f'Environment="PATH={link}:{real}{std}"\n' in text, text)
+        text = bc.brain_unit_text("lab", "/opt/a b/gbrain", pathlib.Path("/e/100%/brain.env"), pathlib.Path("/h/my home/gbrain"), 8052)
+        check("unit: a space is quoted and a percent sign doubled in ExecStart, GBRAIN_HOME and EnvironmentFile",
+              'ExecStart="/opt/a b/gbrain" serve --http --bind 127.0.0.1 --port 8052 --suppress-bootstrap-token\n' in text and 'Environment="GBRAIN_HOME=/h/my home/gbrain"\n' in text
+              and "EnvironmentFile=/e/100%%/brain.env\n" in text, text)
+        text = bc.brain_unit_text("lab", "/opt/50%/gbrain", pathlib.Path("/e/brain.env"), pathlib.Path("/h/gbrain"), 8052)
+        check("unit: a percent sign in the program path is doubled and quoted", 'ExecStart="/opt/50%%/gbrain" serve' in text and 'Environment="PATH=/opt/50%%:' in text, text)
+    check("run: the unit text points at the board's config", f"STACKSHOT_CONFIG={home / 'stackshot.toml'}" in unit and "ExecStart=" in unit and "[Install]" in unit)
+    m = json.loads(MEMBERS.read_text())
+    check("run: both members are on the board as invite entries, the first by the command", m["alice@example.com"]["boards"] == ["lab"] and m["bob@example.com"]["boards"] == ["lab"]
+          and m["bob@example.com"]["invited"]["by"] == "alice@example.com" and m["alice@example.com"]["invited"]["by"] == "board-create" and m["zed"]["boards"] == ["main"], m)
+    check("run: the registered entries have no mail sent (the command has no such step)", "smtplib" not in sys.modules and "stackshot.fleet.gmail" not in sys.modules)
+    check("run: the plan was new throughout", plan.home_is_new)
+
+
+def part_repeat():
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    fake = Fake()
+    make(fake=fake)
+    snap, mem, calls, minted = tree(BOARDS), MEMBERS.read_bytes(), list(fake.calls), len(MINT.calls)
+    st = settings()
+    req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
+    plan = bc.make_plan(st, req, fake, minter=MINT)
+    check("repeat: the plan says there is nothing to do", plan.done and "nothing to do" in bc.render_plan(plan) and plan.board_id == "a" * 32, states(plan))
+    check("repeat: it reads the id it made, not a new one", plan.login == "brain_" + "a" * 32)
+    for _ in range(2):
+        bc.apply(plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), lambda m: None, MINT)
+    check("repeat: no file changed, none was added", tree(BOARDS) == snap)
+    check("repeat: the token was not minted twice", len(MINT.calls) == minted and states(plan)["brain token"] == "present", (len(MINT.calls), minted))
+    nomint = bc.make_plan(st, req, fake)
+    check("repeat: with the gbrain program gone a board that has its token is still done", nomint.done)
+    check("repeat: the members file is the same bytes", MEMBERS.read_bytes() == mem)
+    check("repeat: the server was only asked, never told", all(c == "state" for c in fake.calls[len(calls):]), fake.calls[len(calls):])
+    plan2 = bc.make_plan(st, bc.Request("lab", ("alice@example.com", "bob@example.com", "carol@example.com"), 8051), fake, minter=MINT)
+    check("repeat: a member added later is the only thing new", states(plan2)["members"] == "new" and plan2.new_members == ("carol@example.com",) and
+          all(v in ("present", "stub") for k, v in states(plan2).items() if k != "members"), (states(plan2), plan2.new_members))
+    out = []
+    bc.apply(plan2, st, bc.Request("lab", ("alice@example.com", "bob@example.com", "carol@example.com"), 8051), fake, lambda p: ("", ""), pathlib.Path(STACK), out.append, MINT)
+    check("repeat: the new member is written and the others are left", json.loads(MEMBERS.read_text())["carol@example.com"]["boards"] == ["lab"] and [m for m in out if "member" in m] == ["  member carol@example.com: written"], out)
+    check("repeat: the board's own files stayed as they were", tree(BOARDS) == snap)
+    # a second board beside the first
+    make(name="lab-two", members=("alice@example.com",), port=8061, fake=fake, ident=lambda: "c" * 32)
+    check("repeat: a second board has a login and a database of its own", sorted(fake.roles) == ["brain_" + "a" * 32, "brain_" + "c" * 32], sorted(fake.roles))
+    check("repeat: and a person on both boards has one entry on both", json.loads(MEMBERS.read_text())["alice@example.com"]["boards"] == ["lab", "lab-two"])
+
+
+def part_refusals():
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    fake = Fake()
+    make(fake=fake)
+    st = settings()
+    e = raised(bc.make_plan, st, bc.Request("lab", ("alice@example.com",), 8099), fake)
+    check("refuse: another port for an existing board", isinstance(e, bc.CreateError) and "another port" in str(e), e)
+    held = Fake(); held.roles["brain_" + "d" * 32] = "x"; held.dbs["brain_" + "d" * 32] = {}
+    e = raised(bc.make_plan, st, bc.Request("held", ("a@example.com",), 8060), held, lambda: "d" * 32)
+    check("refuse: a held login with no password file", isinstance(e, bc.CreateError) and "password" in str(e) and not (BOARDS / "held").exists(), e)
+    plan = bc.make_plan(settings(bc.ServerSettings()), bc.Request("other", ("a@example.com",), 8070), None)
+    e = raised(bc.apply, plan, settings(bc.ServerSettings()), bc.Request("other", ("a@example.com",), 8070), None, lambda p: ("", ""), pathlib.Path(STACK), lambda m: None, MINT)
+    check("refuse: no server set, nothing is made", isinstance(e, bc.CreateError) and not (BOARDS / "other").exists(), e)
+    down = Fake(); down.fail_on = "state"
+    plan = bc.make_plan(st, bc.Request("other", ("a@example.com",), 8070), down)
+    e = raised(bc.apply, plan, st, bc.Request("other", ("a@example.com",), 8070), down, lambda p: ("", ""), pathlib.Path(STACK), lambda m: None, MINT)
+    check("refuse: a server not reached, nothing is made", isinstance(e, bc.CreateError) and not (BOARDS / "other").exists(), e)
+    # a port another board holds is refused, in the plan, before anything is written
+    snap = tree(BOARDS)
+    e = raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8051), fake)
+    check("refuse: a port another board holds, naming that board", isinstance(e, bc.CreateError) and "'lab'" in str(e) and "8051" in str(e) and not (BOARDS / "lab-two").exists(), e)
+    e = raised(make, name="lab-two", port=8051, fake=fake, ident=lambda: "c" * 32)
+    check("refuse: that port with a run writes nothing and makes no login", isinstance(e, bc.CreateError) and tree(BOARDS) == snap and sorted(fake.roles) == ["brain_" + "a" * 32], e)
+    e = raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8070, "", 8052), fake)
+    check("refuse: a brain port another board's brain holds, naming that board", isinstance(e, bc.CreateError) and "'lab'" in str(e) and "8052" in str(e), e)
+    e = raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8052), fake)
+    check("refuse: a board port another board's brain holds", isinstance(e, bc.CreateError) and "'lab'" in str(e), e)
+    e = raised(bc.make_plan, st, bc.Request("lab", ("alice@example.com",), 8051, "", 8098), fake)
+    check("refuse: another brain port for an existing board", isinstance(e, bc.CreateError) and "another brain port" in str(e), e)
+    (BOARDS / "stray").mkdir()
+    (BOARDS / "stray" / "stackshot-brain-stray.service").write_text("[Service]\nExecStart=/x/gbrain serve --http --bind 127.0.0.1 --port 8077 --suppress-bootstrap-token\n")
+    e = raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8070, "", 8077), fake)
+    check("refuse: a brain port a brain unit file of another board names, even with no config", isinstance(e, bc.CreateError) and "'stray'" in str(e) and "8077" in str(e), e)
+    check("refuse: a port that only starts like that unit's port is taken", raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8070, "", 807), fake) is None)
+    shutil.rmtree(BOARDS / "stray")
+    old = Fake(); old.roles["brain_" + "a" * 32] = "x"; old.dbs["brain_" + "a" * 32] = {}
+    (BOARDS / "lab" / "secrets" / "brain.token").rename(BOARDS / "lab" / "secrets" / "brain.token.bak")
+    nogb = bc.make_plan(st, bc.Request("lab", ("alice@example.com",), 8051), old)
+    e = raised(bc.apply, nogb, st, bc.Request("lab", ("alice@example.com",), 8051), old, lambda p: ("", ""), pathlib.Path(STACK), lambda m: None)
+    check("refuse: no gbrain program, a token still to make: nothing is made", isinstance(e, bc.CreateError) and "gbrain_program" in str(e) and not (BOARDS / "lab" / "secrets" / "brain.token").exists(), e)
+    (BOARDS / "lab" / "secrets" / "brain.token.bak").rename(BOARDS / "lab" / "secrets" / "brain.token")
+    check("refuse: a port no board holds is taken",raised(bc.make_plan, st, bc.Request("lab-two", ("alice@example.com",), 8062), fake) is None)
+    (BOARDS / "lab" / "board.id").write_text("not an id\n")
+    e = raised(bc.make_plan, st, bc.Request("lab", ("alice@example.com",), 8051), fake)
+    check("refuse: a board.id that is no id", isinstance(e, bc.CreateError) and "board id" in str(e), e)
+
+
+def part_failures():
+    for where in ("create", "prepare", "hand_over", "render", "git", "unit", "mint"):
+        shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+        before = MEMBERS.read_bytes()
+        fake = Fake()
+        st = settings()
+        req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
+        plan = bc.make_plan(st, req, fake, lambda: "e" * 32, MINT)
+        if where in ("create", "prepare", "hand_over"):
+            fake.fail_on = where
+            r = lambda p: render(p, req)
+        elif where == "render":
+            def r(p): raise OSError(28, "No space left on device")
+        else:
+            r = lambda p: render(p, req)
+        real_git, real_unit = bc._git_init, bc.unit_text
+        if where == "git":
+            bc._git_init = lambda *a, **k: (_ for _ in ()).throw(subprocess.CalledProcessError(1, "git"))
+        if where == "unit":
+            bc.unit_text = lambda *a, **k: (_ for _ in ()).throw(OSError(13, "Permission denied"))
+        if where == "mint":
+            MINT.fail = "gbrain auth create failed: the stand-in refused"
+        try:
+            e = raised(bc.apply, plan, st, req, fake, r, pathlib.Path(STACK), lambda m: None, MINT)
+        finally:
+            bc._git_init, bc.unit_text = real_git, real_unit
+            MINT.fail = None
+        fake.fail_on = None
+        if where == "mint":
+            check("fail mint: the database was made and dropped again, and the error says what the minter said", "the stand-in refused" in str(e) and "drop" in fake.calls, (fake.calls, e))
+        check(f"fail {where}: the command says it failed and that it took its work away", isinstance(e, bc.CreateError) and "taken away" in str(e), e)
+        check(f"fail {where}: no folder, no login, no database", not (BOARDS / "lab").exists() and not fake.roles and not fake.dbs, (fake.roles, fake.dbs))
+        check(f"fail {where}: the members file is untouched", MEMBERS.read_bytes() == before)
+        again = make(fake=fake, ident=lambda: "f" * 32)
+        check(f"fail {where}: a run after it works", (BOARDS / "lab" / "stackshot.toml").exists() and list(fake.roles) == ["brain_" + "f" * 32] and again.home_is_new)
+    # a drop that fails during the rollback: the rest is taken away, the error says what is left, the password file stays
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    fake = Fake(); st = settings(); req = bc.Request("lab", ("alice@example.com",), 8051)
+    plan = bc.make_plan(st, req, fake, lambda: "e" * 32, MINT)
+    fake.fail_on = "drop"
+    def boom(p): raise OSError(28, "No space left on device")
+    e = raised(bc.apply, plan, st, req, fake, boom, pathlib.Path(STACK), lambda m: None, MINT)
+    home = BOARDS / "lab"; pwf = home / "secrets/brain-db.password"
+    check("fail drop: the error names the database and login left and says to remove them by hand",
+          isinstance(e, bc.CreateError) and plan.login in str(e) and "by hand" in str(e) and "taken away again" not in str(e) and "could not be dropped" in str(e), e)
+    check("fail drop: the password file is kept, the folders are 0700, the rest is gone",
+          pwf.is_file() and stat.S_IMODE(pwf.stat().st_mode) == 0o600 and stat.S_IMODE(home.stat().st_mode) == 0o700 and stat.S_IMODE((home / "secrets").stat().st_mode) == 0o700
+          and sorted(str(x.relative_to(home)) for x in home.rglob("*")) == ["secrets", "secrets/brain-db.password"], sorted(str(x.relative_to(home)) for x in home.rglob("*")))
+    check("fail drop: the database is still on the server and the password is the file's", plan.login in fake.dbs and fake.roles[plan.login] == pwf.read_text().strip())
+    fake.fail_on = None
+    # a rerun on an existing board that fails leaves what is there
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    fake = Fake(); make(fake=fake)
+    (BOARDS / "lab" / "stackshot-board-lab.service").unlink()
+    st = settings(); req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
+    plan = bc.make_plan(st, req, fake, minter=MINT)
+    real = bc.unit_text
+    bc.unit_text = lambda *a, **k: (_ for _ in ()).throw(OSError(13, "Permission denied"))
+    try:
+        e = raised(bc.apply, plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), lambda m: None, MINT)
+    finally:
+        bc.unit_text = real
+    check("fail rerun: an existing board is not taken apart", isinstance(e, bc.CreateError) and "run it again" in str(e) and (BOARDS / "lab" / "stackshot.toml").exists() and fake.dbs, e)
+    # a members entry that was written by hand
+    shutil.rmtree(BOARDS, ignore_errors=True)
+    MEMBERS.write_text(json.dumps({"bob@example.com": ["main"]}))
+    fake = Fake()
+    e = raised(make, fake=fake)
+    check("fail members: a hand-written entry is refused in the invite tool's words, the board stays made", isinstance(e, bc.CreateError) and "already written" in str(e) and "bob@example.com" in str(e)
+          and (BOARDS / "lab" / "stackshot.toml").exists(), e)
+
+
+def run_cli(*argv, server=None):
+    out, err = io.StringIO(), io.StringIO()
+    real, real_minter = bc.PsqlServer, bc.GbrainMinter
+    bc.GbrainMinter = lambda program: MINT
+    if server is not None:
+        bc.PsqlServer = lambda s: server
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = cli.main(["board-create", *argv])
+            except SystemExit as e:
+                code = e.code
+    finally:
+        bc.PsqlServer, bc.GbrainMinter = real, real_minter
+    return code, out.getvalue() + err.getvalue()
+
+
+def part_cli():
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    served = f'\n[board_create.brain_server]\nhost = "127.0.0.1"\nport = 5999\nadmin_user = "admin"\n'
+    OWNER_CFG.write_text(OWNER_CFG.read_text() + served)
+    fake = Fake()
+    code, out = run_cli("lab", "Alice@Example.com", "bob@example.com", "--port", "8051", server=fake)
+    check("cli: the dry run exits 0, prints the plan and writes nothing", code == 0 and "[new" in out and "dry run: nothing was written" in out and not BOARDS.exists() and not fake.roles, (code, out))
+    code, out = run_cli("lab", "alice@example.com", "bob@example.com", "--port", "8051", "--yes", server=fake)
+    check("cli: --yes makes the board and says what is left to the owner", code == 0 and "is made" in out and "Nothing is started and nothing was sent" in out and (BOARDS / "lab/stackshot.toml").exists(), (code, out))
+    tok = (BOARDS / "lab/secrets/brain.token").read_text().strip()
+    check("cli: --yes made the brain's token and unit, and the output holds the token nowhere", tok.startswith("gbrain_") and tok not in out and (BOARDS / "lab/stackshot-brain-lab.service").exists()
+          and "stackshot-brain-lab.service" in out and "[[frontdoor.backends]]" in out and 'kind = "brain"' in out, out)
+    snap, mem = tree(BOARDS), MEMBERS.read_bytes()
+    code, out = run_cli("lab", "alice@example.com", "bob@example.com", "--port", "8051", "--yes", server=fake)
+    check("cli: a second run says there is nothing to do and changes nothing", code == 0 and "nothing to do" in out and tree(BOARDS) == snap and MEMBERS.read_bytes() == mem, (code, out))
+    code, out = run_cli("Bad_Name", "alice@example.com", "--port", "8052", server=fake)
+    check("cli: a bad name exits 2", code == 2 and "is not allowed" in out and not (BOARDS / "Bad_Name").exists(), (code, out))
+    # a reserved and an invalid name, with --yes: refused before the server is asked or anything is written
+    quiet, before = Fake(), sorted(p.name for p in BOARDS.iterdir())
+    for bad, word in (("items", "reserved"), ("Canvas", "reserved"), ("Bad_Name", "is not allowed")):
+        code, out = run_cli(bad, "alice@example.com", "--port", "8060", "--yes", server=quiet)
+        check(f"cli: {bad!r} with --yes exits 1 and says why", code == 1 and word in out, (code, out))
+        check(f"cli: {bad!r} touched no server and wrote no folder", not quiet.calls and not quiet.roles and not quiet.dbs
+              and sorted(p.name for p in BOARDS.iterdir()) == before and not (BOARDS / bad).exists(), (quiet.calls, before))
+    code, out = run_cli("other", "not-an-address", "--port", "8052", server=fake)
+    check("cli: a bad address exits 2", code == 2 and "not an address" in out, (code, out))
+    code, out = run_cli("lab-two", "alice@example.com", "--port", "8051", "--yes", server=Fake())
+    check("cli: a port another board holds is a failure naming that board", code == 1 and "'lab'" in out and not (BOARDS / "lab-two").exists(), (code, out))
+    code, out = run_cli("lab-two", "alice@example.com", "--port", "8051", server=Fake())
+    check("cli: a port another board holds is refused in a dry run, exit 2", code == 2 and "'lab'" in out and not (BOARDS / "lab-two").exists(), (code, out))
+    code, out = run_cli("lab", "alice@example.com", "--port", "9000", "--yes", server=fake)
+    check("cli: another port for an existing board is a failure", code == 1 and "another port" in out, (code, out))
+    code, out = run_cli("other", "alice@example.com", "--port", "8062", "--yes", server=Fake())
+    check("cli: a second board is made beside it", code == 0 and (BOARDS / "other/stackshot.toml").exists(), (code, out))
+    code, out = run_cli("third", "alice@example.com")
+    check("cli: --port is required", code == 2, (code, out))
+    # no gbrain program
+    good = OWNER_CFG.read_text()
+    OWNER_CFG.write_text(good.replace(f'gbrain_program = "{sys.executable}"', 'gbrain_program = "/no/such/gbrain"'))
+    code, out = run_cli("fifth", "alice@example.com", "--port", "8070", server=Fake())
+    check("cli: with no gbrain program the dry run says the token is unknown and why", code == 0 and "brain token" in out and "[unknown" in out and "gbrain_program" in out, (code, out))
+    nfake = Fake()
+    code, out = run_cli("fifth", "alice@example.com", "--port", "8070", "--yes", server=nfake)
+    check("cli: with no gbrain program --yes makes nothing and exits 1", code == 1 and "gbrain_program" in out and not (BOARDS / "fifth").exists() and not nfake.roles, (code, out))
+    OWNER_CFG.write_text(good)
+    # no server set
+    OWNER_CFG.write_text(OWNER_CFG.read_text().replace(served, ""))
+    code, out = run_cli("fourth", "alice@example.com", "--port", "8053")
+    check("cli: with no server set the dry run says unknown and exits 0", code == 0 and "[unknown" in out and "no database server is set" in out, (code, out))
+    check("cli: with no server set the dry run does not invite --yes and says what is missing", "Run again with --yes" not in out and "--yes would make nothing yet" in out and "brain_server" in out, (code, out))
+    code, out = run_cli("fourth", "alice@example.com", "--port", "8053", "--yes")
+    check("cli: with no server set --yes makes nothing and exits 1", code == 1 and not (BOARDS / "fourth").exists(), (code, out))
+    # the config the command writes is the board's own, and the code reads it
+    cfgfile = BOARDS / "lab/stackshot.toml"
+    r = subprocess.run([sys.executable, "-m", "stackshot.core.config", "get", "behind_frontdoor.board_name"],
+                       capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(cfgfile)}, cwd=STACK)
+    check("cli: the board's config is read by the code as this board's", r.returncode == 0 and r.stdout.strip() == "lab", (r.returncode, r.stdout, r.stderr[-400:]))
+
+
+# ---------------------------------------------------------------- the gbrain program (a stand-in script)
+FAKE_GBRAIN = """#!/bin/sh
+# stand-in gbrain: init writes the database address into its config, apply-migrations can fail with a long stderr, auth create prints a token
+case "$1" in
+  init) mkdir -p "$GBRAIN_HOME/.gbrain"; if grep -q database_url "$GBRAIN_HOME/.gbrain/config.json" 2>/dev/null; then echo seen > "$GBRAIN_HOME/stale-seen"; fi
+         if [ -n "$FAKE_GBRAIN_ROLE" ]; then echo "FATAL: role $FAKE_GBRAIN_ROLE does not exist" >&2; exit 4; fi
+         printf '{"engine":"postgres","database_url":"%s","other":1}' "$GBRAIN_DATABASE_URL" > "$GBRAIN_HOME/.gbrain/config.json" ;;
+  apply-migrations)
+    if [ -n "$FAKE_GBRAIN_FAIL" ]; then
+      echo "Migration v24 rls_backfill_missing_tables failed: must be superuser (url $GBRAIN_DATABASE_URL)" >&2
+      echo "  detail: password is $FAKE_GBRAIN_SECRET and token gbrain_aaaaaaaaaaaaaaaaaaaaaaaa" >&2
+      echo "Docs: https://example.invalid/error-codes.md#internal_error" >&2
+      exit 3
+    fi ;;
+  auth) echo "created gbrain_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" ;;
+esac
+"""
+
+
+def part_minter():
+    prog = T / "fake-gbrain"
+    prog.write_text(FAKE_GBRAIN); prog.chmod(0o755)
+    secret = "S3cretAdminPw" + "x" * 8
+    url = f"postgresql://admin:{secret}@127.0.0.1:5999/brain_x"
+    home = T / "minter-home"
+    os.environ["FAKE_GBRAIN_SECRET"] = secret
+    try:
+        os.environ.pop("FAKE_GBRAIN_FAIL", None)
+        tok = bc.GbrainMinter(str(prog)).mint("lab", url, home)
+        cfg = json.loads((home / ".gbrain" / "config.json").read_text())
+        check("minter: a token is returned and the admin's address is gone from gbrain's config, its other keys kept", tok.startswith("gbrain_") and "database_url" not in cfg and cfg.get("other") == 1, cfg)
+        check("minter: no file under the brain's home holds the admin's password", secret not in "".join(f.read_text() for f in home.rglob("*") if f.is_file()))
+        os.environ["FAKE_GBRAIN_FAIL"] = "1"
+        e = raised(bc.GbrainMinter(str(prog)).mint, "lab", url, T / "minter-home2")
+        msg = str(e)
+        check("minter: a failure carries every line of gbrain's stderr, not the last one only", isinstance(e, bc.CreateError) and "rls_backfill_missing_tables failed: must be superuser" in msg
+              and "detail: password is" in msg and "#internal_error" in msg and "apply-migrations failed (exit 3)" in msg, msg)
+        check("minter: the failure text holds no password, no address and no token", secret not in msg and url not in msg and "gbrain_aaaa" not in msg and bc.MASK in msg and "***" not in msg, msg)
+        check("minter: the admin's address is gone from the config after a failure too", "database_url" not in (T / "minter-home2" / ".gbrain" / "config.json").read_text())
+        # note 1: a password with characters that are percent-encoded in the address is masked in its decoded form too (gbrain echoes the decoded text)
+        from urllib.parse import quote
+        odd = "p@ss/w:rd%41 +x"
+        os.environ["FAKE_GBRAIN_SECRET"] = odd
+        e = raised(bc.GbrainMinter(str(prog)).mint, "lab", f"postgresql://admin:{quote(odd, safe='')}@127.0.0.1:5999/brain_x", T / "minter-home3")
+        msg = str(e)
+        check("minter: a decoded password is masked in the error text, which says [masked secret]", isinstance(e, bc.CreateError) and odd not in msg and quote(odd, safe="") not in msg and "detail: password is " + bc.MASK in msg, msg)
+        # note 2: a socket admin's address has no password; nothing is mis-parsed as one (the user name stays readable in gbrain's text) and the run goes through
+        sockurl = "postgresql://postgres@:5999/brain_x?host=/run/pg"
+        check("minter: a socket address, a TCP address without a password and one with a password parse as none, none and the password",
+              bc._url_password(sockurl) == "" and bc._url_password("postgresql://admin@127.0.0.1:5999/d") == "" and bc._url_password("postgresql://u:a%40b@h:1/d") == "a%40b" and bc._url_password("postgresql://[::1") == "")
+        os.environ["FAKE_GBRAIN_ROLE"] = "postgres"
+        e = raised(bc.GbrainMinter(str(prog)).mint, "lab", sockurl, T / "minter-home4")
+        check("minter: a socket admin's failure text keeps the user name (no password to mask) and holds no mask", isinstance(e, bc.CreateError) and "role postgres does not exist" in str(e) and bc.MASK not in str(e), e)
+        os.environ.pop("FAKE_GBRAIN_ROLE", None); os.environ.pop("FAKE_GBRAIN_FAIL", None)
+        tok = bc.GbrainMinter(str(prog)).mint("lab", sockurl, T / "minter-home5")
+        check("minter: a socket admin's run makes a token", tok.startswith("gbrain_"), tok)
+        # note 5: a run killed hard left database_url in the config; the next start removes it before gbrain runs, keeps the other keys, and leaves no part file
+        home6 = T / "minter-home6"; (home6 / ".gbrain").mkdir(parents=True)
+        (home6 / ".gbrain" / "config.json").write_text(json.dumps({"engine": "postgres", "database_url": f"postgresql://admin:{secret}@h:1/d", "other": 2}))
+        (home6 / ".gbrain" / "config.json").chmod(0o640)
+        tok = bc.GbrainMinter(str(prog)).mint("lab", url, home6)
+        cfg6 = json.loads((home6 / ".gbrain" / "config.json").read_text())
+        check("minter: a database_url left by a killed run is gone before gbrain init starts", tok.startswith("gbrain_") and not (home6 / "stale-seen").exists(), sorted(x.name for x in home6.iterdir()))
+        check("minter: and gbrain's other keys stay, with no part file and the file's own mode", "database_url" not in cfg6 and cfg6.get("other") == 1 and not list((home6 / ".gbrain").glob(".bc-*"))
+              and stat.S_IMODE((home6 / ".gbrain" / "config.json").stat().st_mode) == 0o640, cfg6)
+        home7 = T / "minter-home7"; (home7 / ".gbrain").mkdir(parents=True)
+        (home7 / ".gbrain" / "config.json").write_text(json.dumps({"database_url": "postgresql://admin:zz@h:1/d", "keep": 3}))
+        bc._forget_database_address(home7)
+        check("minter: the removal alone is atomic: the file is whole JSON without the key", json.loads((home7 / ".gbrain" / "config.json").read_text()) == {"keep": 3})
+        (home7 / ".gbrain" / "config.json").write_text("{broken")
+        bc._forget_database_address(home7)
+        check("minter: a config that is not JSON is left as it is, no error", (home7 / ".gbrain" / "config.json").read_text() == "{broken")
+    finally:
+        os.environ.pop("FAKE_GBRAIN_FAIL", None); os.environ.pop("FAKE_GBRAIN_SECRET", None); os.environ.pop("FAKE_GBRAIN_ROLE", None)
+
+
+def part_handover_text():
+    # notes 3 and 4, without a server: the hand-over SQL names every kind of object, in any non-system schema, and skips extension members on purpose
+    sql = bc._HAND_OVER
+    for kind in ("ALTER TABLE", "ALTER SEQUENCE", "ALTER VIEW", "ALTER MATERIALIZED VIEW", "ALTER FUNCTION", "ALTER PROCEDURE", "ALTER AGGREGATE", "ALTER TYPE", "ALTER SCHEMA %I"):
+        check(f"hand_over text: it hands over with {kind}", kind in sql, kind)
+    check("hand_over text: no relation loop is limited to the public schema", "schemaname = 'public'" not in sql and "nspname = 'public'" in sql and sql.count("'pg_catalog', 'information_schema', 'pg_toast'") >= 8)
+    for kind, anchor in (("function", "p.prokind = 'f'"), ("procedure", "p.prokind = 'p'"), ("aggregate", "p.prokind = 'a'"), ("type", "t.typtype IN"), ("sequence", "c.relkind = 'S'"), ("schema", "pg_get_userbyid(n.nspowner)")):
+        loop = next(ln for ln in sql.split("\n  FOR ") if anchor in ln)
+        check(f"hand_over text: the {kind} loop leaves extension members to the admin", "deptype" in loop and "'e'" in loop, loop)
+    out = sql.replace("@WHO@", bc._SQL_OWNER).replace("@LOGIN@", bc._lit("brain_x"))
+    check("hand_over text: both placeholders are filled", "@" not in out)
+
+
+# ---------------------------------------------------------------- the real server, when one can be started
+def find_pg():
+    for d in [*(os.environ.get("PATH", "").split(":")), *sorted(pathlib.Path("/usr/lib/postgresql").glob("*/bin"), reverse=True)]:
+        if d and os.path.exists(os.path.join(d, "initdb")) and os.path.exists(os.path.join(d, "pg_ctl")):
+            return str(d)
+    return None
+
+
+def part_psql():
+    bindir = find_pg()
+    psql = shutil.which("psql") or (os.path.join(bindir, "psql") if bindir and os.path.exists(os.path.join(bindir, "psql")) else None)
+    if not bindir or not psql or os.geteuid() == 0:
+        print("skipped: no PostgreSQL server can be started here (initdb, pg_ctl and psql, not as root); PsqlServer is covered by the stand-in only")
+        return
+    data, sock = T / "pgdata", T / "pgsock"
+    sock.mkdir(); port = 54000 + os.getpid() % 900
+    run = lambda *a, **k: subprocess.run(a, capture_output=True, text=True, **k)
+    r = run(os.path.join(bindir, "initdb"), "-D", str(data), "-U", "postgres", "-A", "trust", "--no-sync")
+    check("psql: the throwaway server is initialised", r.returncode == 0, r.stderr[-400:])
+    if r.returncode:
+        return
+    started = False
+    try:
+        r = run(os.path.join(bindir, "pg_ctl"), "-D", str(data), "-w", "-t", "60", "-l", str(T / "pg.log"), "-o", f"-c listen_addresses='' -c unix_socket_directories={sock} -p {port} -c fsync=off", "start")
+        started = r.returncode == 0
+        check("psql: the throwaway server starts", started, (r.stderr + r.stdout)[-400:] + (T / "pg.log").read_text()[-400:] if (T / "pg.log").exists() else "")
+        if not started:
+            return
+        srv = bc.PsqlServer(bc.ServerSettings(host=str(sock), port=port, admin_user="postgres", psql=psql))
+        a, b = "brain_" + "1" * 32, "brain_" + "2" * 32
+        check("psql: nothing exists at first", srv.state(a, a) == (False, False))
+        srv.create(a, a, "lab", "p" * 32)
+        srv.create(a, a, "lab", "p" * 32)
+        srv.create(b, b, "other", "q" * 32)
+        check("psql: login and database are there after two creates", srv.state(a, a) == (True, True) and srv.state(b, b) == (True, True))
+
+        def q(sql):
+            return run(psql, "-X", "-tA", "-h", str(sock), "-p", str(port), "-U", "postgres", "-d", "postgres", "-c", sql).stdout.strip()
+        check("psql: the board's name is the comment", q(f"SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '{a}'") == "lab")
+        check("psql: the login owns its database", q(f"SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '{a}'") == a)
+        check("psql: its own login may connect, the other board's may not", q(f"SELECT has_database_privilege('{a}', '{a}', 'CONNECT')") == "t"
+              and q(f"SELECT has_database_privilege('{b}', '{a}', 'CONNECT')") == "f")
+        check("psql: the address has no password", "p" * 32 not in srv.address(a, a) and srv.address(a, a).startswith(f"postgresql://{a}@"))
+        srv.drop(a, a)
+        check("psql: drop takes both away and the other board stays", srv.state(a, a) == (False, False) and srv.state(b, b) == (True, True))
+        srv.drop(a, a)
+        e = raised(bc.PsqlServer(bc.ServerSettings(host=str(sock), port=port, admin_user="nobody-here", psql=psql)).create, "x" + a, "x" + a, "lab", "s" * 32)
+        check("psql: an error is a BrainServerError and never holds the password", isinstance(e, bc.BrainServerError) and "s" * 32 not in str(e), e)
+        e = raised(bc.PsqlServer(bc.ServerSettings(host=str(sock), port=port + 1, admin_user="postgres", psql=psql)).state, a, a)
+        check("psql: a port with no server is a BrainServerError", isinstance(e, bc.BrainServerError), e)
+        e = raised(bc.PsqlServer(bc.ServerSettings(host=str(sock), port=port, admin_user="postgres", psql="/no/such/psql")).state, a, a)
+        check("psql: a missing program is a BrainServerError", isinstance(e, bc.BrainServerError) and "not found" in str(e), e)
+        # the admin's address: user and port in it, a password only when a file names one
+        pwf = T / "admin.pw"; pwf.write_text("p@ss/word\n"); pwf.chmod(0o600)
+        withpw = bc.PsqlServer(bc.ServerSettings(host="db.example", port=5434, admin_user="boards_admin", admin_password_file=str(pwf))).admin_address("brain_x")
+        check("psql: the admin address carries the password, percent-encoded", withpw == "postgresql://boards_admin:p%40ss%2Fword@db.example:5434/brain_x", withpw)
+        check("psql: a socket admin address names the folder and holds no password", srv.admin_address("d") == f"postgresql://postgres@:{port}/d?host={sock}", srv.admin_address("d"))
+        # hand_over: objects the admin made belong to the board's login after it, and the login can use them
+        c = "brain_" + "3" * 32
+        srv.create(c, c, "hand", "r" * 32)
+        sup = lambda sql: run(psql, "-X", "-tA", "-v", "ON_ERROR_STOP=1", "-h", str(sock), "-p", str(port), "-U", "postgres", "-d", c, "-c", sql)
+        made = sup("CREATE TABLE pages (id serial PRIMARY KEY, body text); CREATE TABLE notes (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t text); "
+                   "CREATE VIEW page_view AS SELECT id FROM pages; CREATE FUNCTION f1() RETURNS int LANGUAGE sql AS 'select 1'; "
+                   "CREATE MATERIALIZED VIEW mv AS SELECT id FROM pages;")
+        check("psql: the admin made tables, a view, a function", made.returncode == 0, made.stderr)
+        mine = lambda sql: run(psql, "-X", "-tA", "-h", str(sock), "-p", str(port), "-U", c, "-d", c, "-c", sql)
+        check("psql: before hand_over the board's login is refused", mine("SELECT count(*) FROM pages").returncode != 0)
+        srv.hand_over(c, c)
+        srv.hand_over(c, c)
+        owners = sup("SELECT DISTINCT pg_get_userbyid(relowner) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','S','v','m')").stdout.split()
+        check("psql: after hand_over (twice) every table, sequence and view is the login's", owners == [c], owners)
+        check("psql: and so is the function and the schema", sup("SELECT pg_get_userbyid(proowner) FROM pg_proc WHERE proname = 'f1'").stdout.strip() == c
+              and sup("SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'public'").stdout.strip() == c)
+        use = mine("INSERT INTO pages (body) VALUES ('x'); INSERT INTO notes (t) VALUES ('y'); SELECT count(*) FROM page_view; REFRESH MATERIALIZED VIEW mv")
+        check("psql: the login reads, writes and refreshes after hand_over, and is no superuser", use.returncode == 0
+              and mine("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user").stdout.strip() == "f", use.stderr)
+        # notes 3 and 4: a schema the brain makes besides public, with every kind of object in it, goes to the login too; an extension's members stay with the admin
+        d = "brain_" + "4" * 32
+        srv.create(d, d, "kinds", "r" * 32)
+        ext = next((x for x in ("pg_trgm", "hstore", "citext") if q(f"SELECT count(*) FROM pg_available_extensions WHERE name = '{x}'") == "1"), "")
+        sup_d = lambda sql: run(psql, "-X", "-tA", "-v", "ON_ERROR_STOP=1", "-h", str(sock), "-p", str(port), "-U", "postgres", "-d", d, "-c", sql)
+        made = sup_d("CREATE SCHEMA extra; CREATE TABLE extra.t1 (id serial PRIMARY KEY, c text); CREATE SEQUENCE extra.s1; CREATE VIEW extra.v1 AS SELECT id FROM extra.t1; "
+                     "CREATE TYPE extra.mood AS ENUM ('a','b'); CREATE DOMAIN extra.posint AS int CHECK (VALUE > 0); CREATE TYPE extra.pair AS (x int, y int); CREATE TYPE extra.fr AS RANGE (subtype = float8); "
+                     "CREATE FUNCTION extra.f2(int) RETURNS int LANGUAGE sql AS 'select $1'; CREATE PROCEDURE extra.p1() LANGUAGE sql AS 'select 1'; "
+                     "CREATE AGGREGATE extra.agg1(int) (sfunc = int4pl, stype = int4, initcond = '0'); CREATE AGGREGATE extra.agg0(*) (sfunc = int8inc, stype = int8, initcond = '0'); "
+                     + (f"CREATE EXTENSION {ext};" if ext else ""))
+        check("psql: the admin made a second schema with a table, sequence, view, types, function, procedure and aggregates", made.returncode == 0, made.stderr)
+        srv.hand_over(d, d)
+        srv.hand_over(d, d)
+        left = sup_d("SELECT 'rel ' || c.relname FROM pg_class c WHERE c.relnamespace = 'extra'::regnamespace AND c.relkind IN ('r','S','v','m','c') AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database()) "
+                     "UNION ALL SELECT 'proc ' || proname FROM pg_proc WHERE pronamespace = 'extra'::regnamespace AND proowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database()) "
+                     "UNION ALL SELECT 'type ' || typname FROM pg_type WHERE typnamespace = 'extra'::regnamespace AND typtype IN ('e','d','r','m') AND typowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database()) "
+                     "UNION ALL SELECT 'schema extra' FROM pg_namespace WHERE nspname = 'extra' AND nspowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database())")
+        check("psql: after hand_over every object of the non-public schema, types and aggregates included, is the login's", left.returncode == 0 and left.stdout.strip() == "", left.stdout + left.stderr)
+        if ext:
+            kept = sup_d(f"SELECT count(*) FROM pg_proc p JOIN pg_depend dd ON dd.objid = p.oid AND dd.deptype = 'e' JOIN pg_extension e ON e.oid = dd.refobjid AND e.extname = '{ext}' WHERE pg_get_userbyid(p.proowner) = 'postgres'")
+            check("psql: members of an extension stay with the admin on purpose, and hand_over did not fail on them", kept.returncode == 0 and int(kept.stdout.strip() or 0) > 0, kept.stdout + kept.stderr)
+        else:
+            print("note: this server has no pg_trgm, hstore or citext; the extension skip is pinned by the SQL text only")
+        srv.drop(d, d)
+        srv.drop(c, c)
+        # prepare: the vector extension when this server has it
+        has_vector = q("SELECT count(*) FROM pg_available_extensions WHERE name = 'vector'") == "1"
+        if has_vector:
+            srv.create(c, c, "ext", "r" * 32)
+            srv.prepare(c); srv.prepare(c)
+            check("psql: prepare makes the vector extension, twice", sup("SELECT extname FROM pg_extension WHERE extname = 'vector'").stdout.strip() == "vector")
+            srv.drop(c, c)
+        else:
+            print("note: this server has no pgvector; prepare is covered by the stand-in only")
+            e = raised(srv.prepare, "no_such_db")
+            check("psql: prepare on a missing database is a BrainServerError", isinstance(e, bc.BrainServerError), e)
+
+        class NoVector(bc.PsqlServer):
+            def prepare(self, database):
+                if has_vector:
+                    super().prepare(database)
+        # the whole command on the real server
+        shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+        st = bc.Settings(str(BOARDS), str(MEMBERS), bc.ServerSettings(host=str(sock), port=port, admin_user="postgres", psql=psql))
+        make(st=st, fake=NoVector(st.server), ident=lambda: "9" * 32)
+        again = bc.make_plan(st, bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051), bc.PsqlServer(st.server))
+        check("psql: the command's run on the real server is complete and a repeat is done", again.done and again.login == "brain_" + "9" * 32, states(again))
+    finally:
+        if started:
+            run(os.path.join(bindir, "pg_ctl"), "-D", str(data), "-m", "immediate", "-w", "stop")
+
+
+try:
+    for part in (part_name, part_plan, part_run, part_repeat, part_refusals, part_failures, part_cli, part_minter, part_handover_text, part_psql):
+        try:
+            part()
+        except Exception:      # noqa: BLE001
+            check(f"{part.__name__} ran to its end", False, traceback.format_exc()[-1500:])
+finally:
+    pass
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

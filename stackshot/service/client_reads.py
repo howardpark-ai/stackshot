@@ -27,6 +27,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.model import title_label as _tl
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import passmemo as _passmemo
@@ -41,6 +42,7 @@ from stackshot.model import item_project as _ip
 from stackshot.model import model as _model
 from stackshot.model import queued as _queued
 from stackshot.model import states as _states
+from stackshot.core import members as _members
 from stackshot.model.ids import _GID, _norm_id
 from stackshot.model.needs import _needs_of, _needs_sessions, _observers_of
 from stackshot.projects import page_upstream as _page_upstream
@@ -399,7 +401,7 @@ def _items_pass(stamp: frozenset) -> _ItemsView:
             edge = e
         linked_ids = frozenset().union(*[ids(ag) for ag in _needs_sessions(m)])      # named in its needs
         mv_, alive_ = _item_mover_model(dict(it, gid=gid))
-        mover_ids = ids(mv_) if (alive_ and mv_ and not _model.is_owner(mv_)) else frozenset()      # the item's mover, by its needs, its stored mover or the project's default (builder, else -main agent)
+        mover_ids = ids(mv_) if (alive_ and mv_ and not _members.is_member(mv_)) else frozenset()      # the item's mover, by its needs, its stored mover or the project's default (builder, else -main agent)
         th_ = _then_label_raw(dict(it, gid=gid))
         then_ids = ids(th_) if th_ else frozenset()
         if mover_ids or then_ids or linked_ids:
@@ -426,12 +428,8 @@ def _items_view() -> _ItemsView:
 
 
 def _scope_ctx() -> tuple[dict, dict, dict]:
-    """(the page registry as the home page holds it (the record laid over the pages, then the agents only the record holds: with_pending), key -> id, the marks by id) that an item's group is read from, taken once for a read or a view."""
-    try:
-        ids = _prj.ids_by_key()
-    except ValueError:
-        ids = {}                                   # a damaged id file: the registry's own copy of the id answers
-    return _prj.with_pending(_anc.registry()), ids, _prj.marks()
+    """(the page registry as the home page holds it, key -> id, the marks by id) that an item's group is read from, taken once for a read or a view (`anchors.scope_ctx`)."""
+    return _anc.scope_ctx()
 
 
 def _item_scope(it: dict[str, Any], sc: tuple[dict, dict, dict]) -> str:
@@ -451,7 +449,7 @@ def _item_row(gid: str, p: Any, it: dict[str, Any], ctx: "_agents._WaitCtx", que
     except (TypeError, ValueError):
         up = None
     st_, st_derived = _states.of(it, lambda i_: _item_read._after_open(i_.get("metadata") or {}))     # the item's stored state, or the one derived from its fields (not sent)
-    return {"gid": gid, "shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "needs": _hooks().shown_needs(_needs_of(m)),
+    return {"gid": gid, "shown": _gh.shown(gid), "subject": _tl.bare(it.get("subject")), "needs": _hooks().shown_needs(_needs_of(m)),
             **({"state": st_, "state_fields": _states.carry_of(it)} if not st_derived else {}),      # only an item that stores a state carries it: the word an item reads as is not sent
             "contact": _contacts._contact_label(dict(it, gid=gid)),
             "next": str(m.get("next") or ""), "state_updated": su, "confirmed": _hooks().rmod_confirmed_at(it, p),
@@ -553,10 +551,10 @@ def _then_label_raw(item: dict[str, Any]) -> str:
     """The session id or name an alive item's `then` (stored, else the model's) or a waiting item's post-wake mover names; "" for none or the owner."""
     try:
         mod = _item_read._model_of(dict(item, gid=str(item.get("gid") or item.get("id") or "")))
-        who = mod.then if mod.state == _model.ALIVE else ((mod.then if _model.is_owner(mod.wait.mover) else mod.wait.mover) if mod.wait else "")      # a waiting item's picker takes the role `then` (or, when he picks it up, the `then` beside him)
+        who = mod.then if mod.state == _model.ALIVE else ((mod.then if _members.is_member(mod.wait.mover) else mod.wait.mover) if mod.wait else "")      # a waiting item's picker takes the role `then` (or, when he picks it up, the `then` beside him)
     except Exception:  # noqa: BLE001
         who = ""
-    return "" if (not who or _model.is_owner(who)) else who
+    return "" if (not who or _members.is_member(who)) else who
 
 
 def _item_mover_model(item: dict[str, Any]) -> tuple[str, bool]:
@@ -598,7 +596,7 @@ def _item_mover_label(item: dict[str, Any], names: dict[str, str], who: str | No
     """The mover as a person reads it; "" for a closed item or when the reading fails. `who` = the mover when the caller has read it already (_item_mover)."""
     try:
         who = _item_mover(item) if who is None else who
-        if not who or _model.is_owner(who):
+        if not who or _members.is_member(who):
             return who
         return names.get(_anc.canonical(who, names), "") or _sr._session_label(who)
     except Exception:  # noqa: BLE001

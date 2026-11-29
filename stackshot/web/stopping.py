@@ -14,6 +14,7 @@ from typing import Any
 _STOP = False                              # the stop was noted
 _LOOP: Any = None                          # the loop the lifespan runs on, and the event on it a held request waits on
 _EVENT: Any = None
+AFTER_START: list[Any] = []                # called once, on the loop's thread, when the lifespan startup completes (the server answers from here); each must return at once (start a thread)
 
 
 def stopping() -> bool:
@@ -57,6 +58,19 @@ def arm() -> None:
             pass
 
 
+def _started(send: Any) -> Any:
+    """`send` that, after the app reports its startup complete, calls and empties AFTER_START. A callback that raises is passed over: the server serves either way."""
+    async def wrapped(message: dict[str, Any]) -> None:
+        await send(message)
+        if message.get("type") == "lifespan.startup.complete":
+            while AFTER_START:
+                try:
+                    AFTER_START.pop(0)()
+                except Exception:  # noqa: BLE001
+                    pass
+    return wrapped
+
+
 class Watch:
     """The pure ASGI wrapper: arms at the lifespan scope and changes nothing else."""
 
@@ -69,6 +83,7 @@ class Watch:
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") == "lifespan":
             arm()
+            send = _started(send)
         await self.app(scope, receive, send)
 
 

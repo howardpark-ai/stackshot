@@ -10,7 +10,7 @@ lookups, the effective state, the wake parser, the anchors scoped to an item) an
 runs, so a suite that replaces one there still reaches the gate; a suite that replaces a gate patches it here, on its owner.
 
 The rules of an item's fields and of an ask's options are model/'s (`field_gates.py`, `decision_gates.py`), called on those modules. The metadata gate looks a project's page up in the registry and may rebuild it, so it
-is here (`gate_metadata`) with the registry readers it uses (`registry_hits`, `registry_hit`, `registry_text`) and the scope prefix a project's record gives a subject (`project_subject_prefix`).
+is here (`gate_metadata`) with the registry readers it uses (`registry_hits`, `registry_hit`, `registry_text`).
 
 Imports point down only: this module imports the domain and core and the store's readers beside it (service/store.py), never web/ and never audit/."""
 from __future__ import annotations
@@ -57,6 +57,7 @@ from stackshot.model import step_commands as _sc
 from stackshot.model import step_proof as _sp
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
+from stackshot.core import members as _members
 from stackshot.projects import brains as _brains
 from stackshot.projects import pages as _pages
 from stackshot.projects import projects as _prj
@@ -194,12 +195,12 @@ def _lead_hands_to_front(value: str, sender: str, project: str, nm: Any, same: "
 
 def _front_mover_case(field: str, value: str, sender: str, project: str, current: str = "") -> "tuple[str, str, list[str], str] | None":
     """The case the front-mover rule judges: (the front agent's key, its project, the project's builder list, the project's hub) when a create or update sets mover, then (which becomes the mover after
-    the owner's answer) or post_wake_mover (the mover once a wait ends) to a front agent, sent by another session; None otherwise. A front agent gets no hand-off notice, so the item would sit handed
+    the owner's answer) to a front agent, sent by another session; None otherwise. A front agent gets no hand-off notice, so the item would sit handed
     and not taken until the owner noticed. Not a case: a front agent naming itself, the owner, a background agent, a session no page lists, a value that clears the field, and the value the item
     already stores in `current` (nothing changes hands). A failing roles read is no case, with one stderr line, as front_sender does."""
     h = _hooks()
     v = _model.clean(value)
-    if not v or v.lower() in h.ask_none or _model.is_owner(v):
+    if not v or v.lower() in h.ask_none or _members.is_member(v):
         return None
     try:
         nm = _anc.names()
@@ -265,14 +266,14 @@ def _front_only_why(key: str, project: str, sender: str) -> str:
 
 def _front_mover_refusal(field: str, case: "tuple[str, str, list[str], str]", project: str = "", sender: str = "") -> ToolError:
     """The refusal of a front-mover case. A project that has a builder says the front agent gets no hand-off notice (the explanation is still true there). A front-only project (no builder: anchors.front_only)
-    states only the rule that applies, a live session some project page lists may name a live front agent of the item's project in `mover` (told by a hand-off notice), `then` or `post_wake_mover` (told
+    states only the rule that applies, a live session some project page lists may name a live front agent of the item's project in `mover` (told by a hand-off notice) or `then` (told
     by the answer or the wake), which half of that this call failed (_front_only_why), and the path to the peer for a check: the page key with `For <peer>,` first."""
     key, proj, builder, hub = case
     via = _for_peer(key, proj)
     if not builder:
         what = project or "the project"
         return ToolError(f"Refused: {field}={key} names {key}, a front agent of {proj}, for an item of {what}, and {hub or 'The project'} has no builder to hand it to, so the item stays with its current mover. "
-                         f"A live session some project page lists may name a live front agent of {what} in mover= (told by a hand-off notice), then= or post_wake_mover= (told by the owner's answer or the wake); "
+                         f"A live session some project page lists may name a live front agent of {what} in mover= (told by a hand-off notice) or then= (told by the owner's answer or the wake); "
                          f"this call was refused because {_front_only_why(key, project, sender)}." + (f" To ask {key} for a check or an answer, {via}." if via else ""))
     return ToolError(f"Refused: {key} is a user-facing agent of {proj}, and {field}={key} from another session hands it an item it gets no notice of "
                      f"(the server sends a front agent no hand-off notice, so the item would sit handed and not taken). Hand build work to the project's builder, {builder[0]} ({field}={builder[0]})"
@@ -303,7 +304,7 @@ def step_marks(meta: "dict[str, Any] | None", done: Any = None, dropped: Any = N
 
 
 def handed_back(value: str, sender: str, builder: list[str], meta: "dict[str, Any] | None", item: "dict[str, Any] | None", project: str = "", marked: "frozenset[int] | None" = frozenset(), ends: bool = False) -> bool:
-    """Is a session's `mover`, `then` or `post_wake_mover` = the front agent `value` a hand-back: the item goes back to the front agent that holds its first open named step (past the owner's own lines), as the item
+    """Is a session's `mover` or `then` = the front agent `value` a hand-back: the item goes back to the front agent that holds its first open named step (past the owner's own lines), as the item
     STANDS before this write (`meta`, never a step line the write itself adds). All must hold: the front agent holds that step (telling.step_holder_at, in any letter case, as own_step reads it) and is a front agent of the
     item's `project` (telling.front_name, as the owner's answer reads its holder); the write leaves that step open (`marked`: the positions it ticks, drops or rewords, `step_marks`, None when its refs cannot be read; `ends`: it closes the item or clears next), so the
     notice has a step to read; the sender is the project's builder, or the item's current mover (`item`, read as the board reads it) when that mover is no front agent (a front agent that moves the item hands it to a
@@ -330,12 +331,12 @@ def handed_back(value: str, sender: str, builder: list[str], meta: "dict[str, An
 
 
 def fix_front_mover(field: str, value: str, sender: str, project: str, current: str, meta: "dict[str, Any] | None", said_l: "Callable[[], list[dict[str, Any]]] | None" = None, verb: str = "update", item: "dict[str, Any] | None" = None, marked: "frozenset[int] | None" = frozenset(), ends: bool = False) -> "tuple[str, str, list[tuple[str, str, str]]]":
-    """The front-mover rule as a fix (server_fixes.FRONT_MOVER): a mover, then or post_wake_mover that another session sets to a front agent becomes the project's builder, since the front agent gets
+    """The front-mover rule as a fix (server_fixes.FRONT_MOVER): a mover or then that another session sets to a front agent becomes the project's builder, since the front agent gets
     no hand-off notice. → (the value to use, the note for the reply, the fixes to record on the item: (fix, token, History line), a line of "" = take the mark off). The value is the one sent when it is
     no case (_front_mover_case), or when the server already substituted this very value on this item for this very sender less than a day ago and the sender sends it again: the mover's no, kept as sent with a note, and the server leaves that
-    field alone (another session, or the same one after a day, is substituted as a new case). With no builder to substitute (front-only), a `mover`, `then` or `post_wake_mover` goes through when
+    field alone (another session, or the same one after a day, is substituted as a new case). With no builder to substitute (front-only), a `mover` or `then` goes through when
     `front_handover_ok` says so (the target is a live front agent of the item's project, the sender a live session some project page lists, of any project); a `mover` target is told by a hand-off
-    notice, a `then` or `post_wake_mover` target by the owner's answer or the wake (no write tells it, as before).
+    notice, a `then` target by the owner's answer or the wake (no write tells it, as before).
     One case goes before all of that: the sender is a live front agent of the item's project and the value another live front agent of it (a sibling), and `said_l` (`lazy_said`: the write's `said`, checked) carries the
     owner's words (`sibling_quote`, the wake cap's reading). The value is then kept as sent, builder or none, with a note; the hand-off record carries his quoted words and its notice (handoff_notify) tells the sibling. With no
     such words a sibling's swap note says how to send them (`verb`: the call, update or create, the note names)."""
@@ -344,7 +345,8 @@ def fix_front_mover(field: str, value: str, sender: str, project: str, current: 
     if case is None:
         return value, "", []
     key, proj, builder, _hub = case
-    if handed_back(value, sender, builder, meta, item, project, marked, ends):      # the front agent holds the item's open step and the sender is its builder or its mover (no front agent): the item goes back to it as sent, and it is told (handoff_notify, for this write's hand-back only; a then or post_wake_mover, by the answer or the wake)
+    told_now = field == "mover" and not (meta and _model.waits_stored(meta))      # a mover write on an item that waits names who picks it up when the wait ends: the owner's answer or the wake tells it, no write does
+    if handed_back(value, sender, builder, meta, item, project, marked, ends):      # the front agent holds the item's open step and the sender is its builder or its mover (no front agent): the item goes back to it as sent, and it is told (handoff_notify, for this write's hand-back only; a then, by the answer or the wake)
         if field == "mover":
             hb = getattr(_telling.HO_STATE, "handback", None)
             if hb is None:
@@ -354,7 +356,7 @@ def fix_front_mover(field: str, value: str, sender: str, project: str, current: 
     sib = _front_sibling(sender, key, project)
     if sib and sibling_quote(said_l() if said_l else []):
         return value, (f"\n(note: {field}={key} is kept as you sent it, on {OWNER}'s words in said; {key} is a front agent of {proj}, and "
-                       + (f"is told it is handed the item)" if field == "mover" else "if the item keeps it, the owner's answer or the wake hands it the item and tells it)")), []
+                       + (f"is told it is handed the item)" if told_now else "if the item keeps it, the owner's answer or the wake hands it the item and tells it)")), []
     token = f"{field}={key}"
     by, now = h.session_id(sender) or sender, time.time()
     hit = _sf.marked_by(meta, _sf.FRONT_MOVER, token, by, now)       # the substitution was this session's, within a day: its second send is the mover's no
@@ -362,8 +364,8 @@ def fix_front_mover(field: str, value: str, sender: str, project: str, current: 
         return value, (f"\n(note: {field}={key} is kept as you sent it: {key} is a user-facing agent of {proj} and gets no hand-off notice, so the item sits with it until it looks; "
                        f"the server substituted the builder for this value before, and now leaves the field alone)"), [(_sf.FRONT_MOVER, hit, "")]
     if not builder:
-        if h.front_handover_ok(sender, key, project):      # a front-only project (anchors.front_only): any session a project page lists may name one of its front agents; a mover is told by a notice (handoff_notify), a then or post_wake_mover by the answer or the wake
-            return value, (f"\n(note: {project} has no builder, so mover={key} stays as sent; {key} is a front agent of the project and is told it is handed the item)" if field == "mover" else
+        if h.front_handover_ok(sender, key, project):      # a front-only project (anchors.front_only): any session a project page lists may name one of its front agents; a mover is told by a notice (handoff_notify), a then by the answer or the wake
+            return value, (f"\n(note: {project} has no builder, so mover={key} stays as sent; {key} is a front agent of the project and is told it is handed the item)" if told_now else
                            f"\n(note: {project} has no builder, so {field}={key} is not replaced by one; {key} is a front agent of the project, and if the item keeps it, the owner's answer or the wake hands it the item and tells it)"), []
         raise _front_mover_refusal(field, case, project, sender)
     via = _for_peer(key, proj)
@@ -617,11 +619,10 @@ _NOT_PASSED = ("until", "waits", "wait_mode", "until_server")      # in the wait
 
 
 def gate_model_args(vals: dict[str, str], clears: dict[str, bool], stored: dict[str, Any] | None = None) -> tuple[dict[str, str], set[str]]:
-    """The model fields a write passes (model.py): goal, mover, then, wait_kind, wait_anchor, wait_event, ask_by, post_wake_mover → (the fields to set, whitespace
+    """The model fields a write passes (model.py): goal, mover, then, wait_kind, wait_anchor, wait_event, ask_by → (the fields to set, whitespace
     collapsed and the owner's name and wait_kind normalised, the fields to drop). A value of none, clear or - drops that field; clear_goal, clear_mover, clear_then drop theirs
-    and clear_wait the wait's four (wait_kind, wait_anchor, wait_event, ask_by, and the old picker key stored beside them; the wake and after keep their own flags). A clear does not go with a new value
-    for what it drops. post_wake_mover is the old name of mover (an alias in its window, the service folds it, model.fold_picker_alias): passed beside a different mover it is refused here, naming mover.
-    Only the form is judged here (model.check_fields): whether an alive item names a mover or a wait its mover is for the write guards.
+    and clear_wait the wait's four (wait_kind, wait_anchor, wait_event, ask_by; the wake and after keep their own flags). A clear does not go with a new value
+    for what it drops.     Only the form is judged here (model.check_fields): whether an alive item names a mover or a wait its mover is for the write guards.
     `stored`: the item's metadata as it stands (an update's): the refusal of clear_wait beside a new wait_kind names the stored wait_anchor and wait_event the call to send would keep."""
     h = _hooks()
     faults: list[str] = []
@@ -633,15 +634,7 @@ def gate_model_args(vals: dict[str, str], clears: dict[str, bool], stored: dict[
             drop.add(k)
         elif v:
             setv[k] = v
-    pw_, mv_ = _model.clean(vals.get("post_wake_mover")), _model.clean(vals.get("mover"))
-    if pw_ and mv_ and mv_.lower() not in h.ask_none:      # the old name beside a named mover: the same value is one value, a different one is the one real contradiction (mover=none beside it is the old way to say "no live mover, and this one takes it when the wait ends": the old name then wins as the picker)
-        a_, b_ = ("none" if pw_.lower() in h.ask_none else _model.norm_who(pw_).lower()), _model.norm_who(mv_).lower()
-        if a_ != b_:
-            faults.append(f"Refused: mover and post_wake_mover differ (mover={mv_}, post_wake_mover={pw_}); post_wake_mover is the old name of mover, the one who moves the item "
-                          "(on a waiting item, the one who takes it when the wait ends): pass mover=<who> alone")
-    if clears.get("mover") and pw_ and pw_.lower() not in h.ask_none:      # clear_mover and a named old-name picker contradict each other (the alias would store it as mover, over the explicit clear)
-        faults.append(f"Refused: clear_mover and post_wake_mover={pw_} contradict each other (post_wake_mover is the old name of mover): clear_mover drops the mover, mover=<who> sets one; pass one of them")
-    for flag, fields in (("goal", ("goal",)), ("mover", ("mover",)), ("then", ("then",)), ("wait", (*_model.WAIT_GROUP, _model.LEGACY_PICKER_KEY))):
+    for flag, fields in (("goal", ("goal",)), ("mover", ("mover",)), ("then", ("then",)), ("wait", _model.WAIT_GROUP)):
         if clears.get(flag):
             clash = [k for k in fields if k in setv]
             if clash:
@@ -657,7 +650,7 @@ def gate_model_args(vals: dict[str, str], clears: dict[str, bool], stored: dict[
                 drop.update(fields)
     if "wait_kind" in setv:
         setv["wait_kind"] = setv["wait_kind"].lower()
-    for k in ("mover", "then", "post_wake_mover"):
+    for k in ("mover", "then"):
         if k in setv:
             setv[k] = _sr.named(_model.norm_who(setv[k]))      # a short session id (`sala sessions`) is stored as the session's name: a mover that is an id would not be told from its name
     probs = _model.check_fields(setv)
@@ -666,25 +659,6 @@ def gate_model_args(vals: dict[str, str], clears: dict[str, bool], stored: dict[
     if faults:
         raise _faults.refusals(faults)
     return setv, drop
-
-
-def post_wake_alias_until() -> dt.date:
-    """[model] post_wake_alias_until (YYYY-MM-DD, default the code's, model.PICKER_ALIAS_UNTIL): the last day the parameter post_wake_mover is still accepted as an alias of mover. A value that is not a date reads as
-    the default. Read at each call, so moving it needs no release."""
-    v = str(_cfg.get("model", "post_wake_alias_until", default=_model.PICKER_ALIAS_UNTIL) or _model.PICKER_ALIAS_UNTIL).strip()
-    try:
-        return dt.date.fromisoformat(v)
-    except ValueError:
-        return dt.date.fromisoformat(_model.PICKER_ALIAS_UNTIL)
-
-
-def post_wake_alias_check() -> None:
-    """At the server's start: one stderr warning when [model] post_wake_alias_until is missing or not a date, so the code's own default end of the alias window (model.PICKER_ALIAS_UNTIL) never stands in silently."""
-    v = str(_cfg.get("model", "post_wake_alias_until", default="") or "").strip()
-    try:
-        dt.date.fromisoformat(v)
-    except ValueError:
-        print(f"config: [model] post_wake_alias_until is {'missing' if not v else 'not a date (' + v + ')'}: the old parameter post_wake_mover stays accepted as mover to the code's default, {_model.PICKER_ALIAS_UNTIL}", file=sys.stderr, flush=True)
 
 
 @dataclass
@@ -852,7 +826,7 @@ def owner_waiting(meta: Any) -> bool:
     try:
         if _waits_decision(m) or _model.clean(m.get("state")).lower() in _model.OWNER_STATES or _model.clean(m.get("ask")):
             return True
-        if any(_model.is_owner(x) for x in (m.get("mover"), m.get(_model.LEGACY_PICKER_KEY), *_needs_list(m.get("needs"))) if _model.clean(x)):
+        if any(_members.is_member(x) for x in (m.get("mover"), *_needs_list(m.get("needs"))) if _model.clean(x)):
             return True
         opts = m.get("options")
         if isinstance(opts, list) and opts:
@@ -1000,7 +974,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
 #   5  next may be stale: another session changed needs, state, hold, wake or after and not next (metadata.next_stale), or next names a date that has passed
 #   6  needs decision put back within an hour of the owner's last answer on the item with the ask line unchanged is refused; a question of his is no answer once the description has answered it
 #   7  (gone: an owner's item with no stored state was once told what storing it took; no call stores a state now)
-_REPARK_FIELDS = ("needs", "after", "state", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "post_wake_mover", "waits", "wait_mode")     # the structured fields a re-park may not change (status and hold beside them)
+_REPARK_FIELDS = ("needs", "after", "state", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "waits", "wait_mode")     # the structured fields a re-park may not change (status and hold beside them)
 
 
 def _list_shape(v: Any) -> Any:
@@ -1152,7 +1126,7 @@ def gate_repark(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, 
     meta["repark"] = n
 
 
-_WAIT_STRUCTURE = ("wait_kind", "wait_event", "wait_anchor", "after", "waits", "wait_mode")      # what a wait stands on (the clock fields apart; post_wake_mover is who takes the item after, and the holder rules cover hand-offs; a changed list of waits is a new shape)
+_WAIT_STRUCTURE = ("wait_kind", "wait_event", "wait_anchor", "after", "waits", "wait_mode")      # what a wait stands on (the clock fields apart; the mover is who takes the item after, and the holder rules cover hand-offs; a changed list of waits is a new shape)
 
 
 _STRUCT_KEEP = 5      # earlier signatures of the wait's structure kept in metadata.clock_struct
@@ -1335,7 +1309,7 @@ def _watch_others(item: dict[str, Any], sender: str, handed: list[str]) -> list[
         return []
     others = [h for h in handed if h and not (hk.same_sess(h, sender) or hk.session_id(h) == hk.session_id(sender))]
     mover = mod.mover
-    if mover and not _model.is_owner(mover) and not (hk.same_sess(mover, sender) or hk.session_id(mover) == hk.session_id(sender)):
+    if mover and not _members.is_member(mover) and not (hk.same_sess(mover, sender) or hk.session_id(mover) == hk.session_id(sender)):
         others.append(mover)
     return others
 
@@ -1401,7 +1375,7 @@ def gate_self_wait(gid: str, sender: str, *, next_text: str = "", wake: str = ""
     `gid` = the stored item ("" when `creating` is given: the item a create makes, as `{subject, project}`); the other arguments are the call's own. A failure of the check itself passes the write."""
     hk = _hooks()
     try:
-        if not _cfg.wait_guard_on() or not sender.strip() or _model.is_owner(sender) or str(status or "").strip().lower() in ("completed", "closed"):
+        if not _cfg.wait_guard_on() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
             return
         basis_given = bool(str(wait_basis or "").strip()) and " ".join(str(wait_basis).split()).lower() not in hk.ask_none      # a word that clears (none, clear, -) is no basis: the wake is judged as sent without one
         if wait_kind.strip().lower() in hk.ask_none:
@@ -1450,7 +1424,7 @@ def gate_self_wait(gid: str, sender: str, *, next_text: str = "", wake: str = ""
             if state.strip():
                 meta["state"] = state.strip()
             mod = _model.derive({**item, "metadata": meta}, after_open=lambda i_: hk.after_open(i_.get("metadata") or {}), anchored=lambda i_: False)
-            if mod.state != _model.ALIVE or not mod.mover or _model.is_owner(mod.mover) or not _handoff.ho_same(mod.mover, sender):
+            if mod.state != _model.ALIVE or not mod.mover or _members.is_member(mod.mover) or not _handoff.ho_same(mod.mover, sender):
                 return
             stored_wake = str(_wt.wake_value(item.get("metadata") or {}) or "")
             if basis_given:
@@ -1517,7 +1491,7 @@ def _busy_mover(gid: str, *, mover: str = "", next_text: str = "", clear_needs: 
         meta.pop("after", None)
     mod = _model.derive({**item, "metadata": meta}, after_open=lambda i_: hk.after_open(i_.get("metadata") or {}), anchored=lambda i_: False)
     who = mod.mover or mod.picker
-    if not who or _model.is_owner(who):
+    if not who or _members.is_member(who):
         return item, mod, ""
     if next_text.strip() and not clear_next and [h for h in hk.handoffs_in(next_text, hk.session_roster()) if not _handoff.ho_same(h, who)]:
         return item, mod, ""                                          # a hand-off to another session: the work moves, nothing of the mover's is paused
@@ -1535,7 +1509,7 @@ def gate_busy_hold(gid: str, sender: str, *, hold: bool = False, wake: str = "",
     ticks a step (done=), a hand-off to another session, and anything that cannot be read: a failure of the check itself passes the write, as `gate_self_wait` does. `gid` = the stored item."""
     try:
         hk = _hooks()
-        if live is None or not _cfg.model_busy_hold_guard() or not sender.strip() or _model.is_owner(sender) or str(status or "").strip().lower() in ("completed", "closed"):
+        if live is None or not _cfg.model_busy_hold_guard() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
             return
         wake_set = _given(wake) and wake.strip().lower() not in hk.ask_none
         if not (hold or wake_set) or clear_hold or clear_wake or clear_wait or _given(done):
@@ -1620,7 +1594,7 @@ def gate_contact(name: str, project: str, keep: tuple[str, ...] = ()) -> str:
     h = _hooks()
     v = str(name or "").strip()
     choices = h.contact_fronts(project)
-    if v and v.lower() not in _contact.NONE_WORDS and not _model.is_owner(v):
+    if v and v.lower() not in _contact.NONE_WORDS and not _members.is_member(v):
         for f in choices:
             if h.contact_same(f, v):
                 return h.store_ref(f)
@@ -1641,7 +1615,7 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
     try:
         derive = lambda it: _handoff.ho_derive({**it, "gid": gid})
         to = _ho.detect(before, {**after, "gid": gid}, _session_label(writer) or writer, writer if _anc.is_id(writer) else "", derive, _handoff.ho_same)
-        if not to or _model.is_owner(to):
+        if not to or _members.is_member(to):
             return
         am = after.get("metadata") or {}
         dflt = _telling.fallback_mover(str(am.get("project") or ""))      # D9: a `then` the server defaulted to the project's builder is no hand-off the writer made
@@ -2018,7 +1992,7 @@ def gate_step_gap(meta: dict[str, Any], steps_new: list[dict[str, Any]], steps_o
         return
     had = {_steps.key(x["text"]) for x in steps_old if x["status"] == _steps.OPEN}
     proofs = meta.get("step_proof") if isinstance(meta.get("step_proof"), dict) else {}
-    gaps = [g for g in _sp.proof_gaps(steps_new, proofs, _steps.opener, _handoff.ho_same, _steps.key, skip=lambda nm: _model.is_owner(nm) or h.handover_kind(nm) == _hv.OTHER, own=h.own_repo(),
+    gaps = [g for g in _sp.proof_gaps(steps_new, proofs, _steps.opener, _handoff.ho_same, _steps.key, skip=lambda nm: _members.is_member(nm) or h.handover_kind(nm) == _hv.OTHER, own=h.own_repo(),
                            released={a for r in _cfg.released_repos() for a in _cfg.repo_aliases(r)})
             if _steps.key(steps_new[g[0] - 1]["text"]) not in had]
     if gaps:
@@ -2057,21 +2031,6 @@ def registry_hit(name: str, value: str) -> tuple[str | None, dict[str, Any]]:
     hits = registry_hits(name, value)
     return (hits[0], _registry(name)[hits[0]]) if hits else (None, {})
 
-
-
-def project_subject_prefix(project: str) -> str:
-    """The scope prefix a subject for `project` takes: "[<scope>] " of the project's scope when the instance has that prefix, else [subject] fallback_prefix when it is one of the prefixes;
-    "" when the project does not name one record, the record has no scope, or neither applies (the subject is then refused for its missing prefix, as before)."""
-    try:
-        recs = _prj.refs(project, _registry("projects"))
-    except Exception:  # noqa: BLE001 — a project record that cannot be read: the gate refuses the subject as it always did
-        return ""
-    if len(recs) != 1:
-        return ""
-    prefixes = list(_cfg.CFG["subject"]["prefixes"])
-    fallback = str(_cfg.get("subject", "fallback_prefix") or "")
-    scope = str(recs[0].get("scope") or "")
-    return next((p for p in (f"[{scope}] " if scope else "", fallback) if p and p in prefixes), "")
 
 
 def gate_metadata(meta: dict[str, Any], *, creating: bool) -> None:

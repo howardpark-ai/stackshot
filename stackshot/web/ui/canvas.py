@@ -29,7 +29,7 @@ summary::-webkit-details-marker{display:none}
 ul{position:absolute;right:0;top:100%;z-index:1;margin:0;padding:4px 0;list-style:none;max-height:70vh;overflow:auto;background:Canvas;border:1px solid GrayText;border-radius:8px;white-space:nowrap}
 li a{display:flex;justify-content:flex-start;padding:0 16px}
 li a[aria-current]{font-weight:600}
-iframe{flex:1 1 auto;width:100%;min-height:0;border:0;background:#fff}
+iframe{flex:1 1 auto;width:100%;min-height:0;border:0;background:Canvas}
 """
 _CLOCK = ('<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
           '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>')

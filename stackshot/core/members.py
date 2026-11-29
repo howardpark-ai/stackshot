@@ -4,7 +4,8 @@ Every other module asks here; none reads `[instance] owner`, `[instance] owner_a
 sign-in addresses. The list is built from, in this order:
 
 1. `[[members]]` in the config: one table per person, `name`, `aliases` (a list), `emails` (a list of the Google addresses that sign in as that person) and `agents` (a list of the sessions
-   that act as that person, one that sends as them for example; every other agent is the board's);
+   that act as that person, one that sends as them for example; every other agent is the board's), `github` (the login that person comments from on GitHub) and `slack_command` (the command
+   that posts that person's urgent rows; the shared `[for_you] slack_command` when none);
 2. else the old keys, as a list of one person: `[instance] owner`, `[instance] owner_aliases` and `[auth] allowed_emails` (all the addresses are that person's);
 3. else the placeholder, one person called `the owner` with no alias and no address (the board says so at its start).
 
@@ -14,7 +15,7 @@ the placeholder, which no address matches.
 
 One exception, for what a name means (`naming`, behind `names`, `names_cf`, `person_of` and `opener_person`): on a machine where that members file is not there at all, a line of
 text is still read against the configured `[instance] owner` and `owner_aliases`, so the owner's steps are recognized where only the board's text is read. Whatever asks one of
-those four reads the owner there, the writers' rules among them (`model.is_owner`, `model.norm_who`: whether a mover or a step is the owner's, and the spelling a mover is
+those four reads the owner there, the writers' rules among them (`members.is_member`, `model.norm_who`: whether a mover or a step is the owner's, and the spelling a mover is
 stored with). Who is a member (`members`, `first`) and which address signs in (`person_of_email`) stay with the file: absent means nobody.
 
 The answer is built from the config as it stands: a suite or a reload that changes the inputs is read at the next call. The name is the key a person is
@@ -53,6 +54,8 @@ class Person:
     emails: tuple[str, ...] = ()       # the addresses that sign in as this person, as written
     declared: bool = True              # False for the placeholder made when the config names nobody
     agents: tuple[str, ...] = ()       # the sessions that act as this person (`[[members]] agents`); the old keys and a front door's list name none
+    github: str = ""                   # the GitHub login this person comments from (`[[members]] github`); "" = none written here (the first person then falls back to `[github] owner_login`)
+    slack_command: str = ""            # the command that posts an urgent row for this person (`[[members]] slack_command`); "" = the shared `[for_you] slack_command`
 
     @property
     def placeholder(self) -> bool:
@@ -115,7 +118,8 @@ def _build(raw: tuple[Any, Any, Any, Any, Any]) -> list[Person]:
         for t in listed:
             t = t if isinstance(t, dict) else {}
             name = _one_line(t.get("name"))
-            out.append(Person(name, _alias_list(t.get("aliases"), name), _address_list(t.get("emails")), agents=_agent_list(t.get("agents"))))
+            out.append(Person(name, _alias_list(t.get("aliases"), name), _address_list(t.get("emails")), agents=_agent_list(t.get("agents")),
+                              github=_one_line(t.get("github")), slack_command=_one_line(t.get("slack_command"))))
         return out
     name = _one_line(owner)
     return [Person(name or PLACEHOLDER, _alias_list(aliases, name or PLACEHOLDER), _address_list(emails), declared=bool(name))]
@@ -176,6 +180,11 @@ def person_of(text: Any) -> Person | None:
     return None
 
 
+def is_member(who: Any) -> bool:
+    """Does `who` name a member, any of them: a name or an alias, in any case. Whether it is THIS member's move is model.names_member's question."""
+    return person_of(who) is not None
+
+
 def person_of_email(address: Any) -> Person | None:
     """The person a sign-in address belongs to, the address as written (no case folding, as a sign-in has always been checked); None when no person has it."""
     a = str(address or "")
@@ -233,6 +242,58 @@ def agent_names() -> list[tuple[str, Person]]:
     return list(out.values())
 
 
+def for_mark(person: Person | None = None) -> str:
+    """The mark a message to a front agent carries on its first line for `person`: `[for <name>]` (the first person's when None)."""
+    return f"[for {(person or first()).name}]"
+
+
+def mark_in(text: Any) -> str:
+    """The mark of any member that `text` holds, exactly as `for_mark` writes it (the first member's first, then the others in list order); "" when it holds none."""
+    t = str(text or "")
+    return next((m for m in (for_mark(p) for p in members()) if m in t), "")
+
+
+def mark_person(text: Any) -> Person | None:
+    """The member whose mark `text` holds (see `mark_in`); None when it holds none."""
+    m = mark_in(text)
+    return next((p for p in members() if for_mark(p) == m), None) if m else None
+
+
+def marks_rx() -> "re.Pattern[str]":
+    """A regex that finds the mark of any member, in any letter case (what held.py reads as a notice for a person)."""
+    return re.compile("|".join(re.escape(for_mark(p)) for p in members()), re.I)
+
+
+def login_of(person: Person | None = None) -> str:
+    """The GitHub login a member comments from: the one `[[members]] github` gives; for the first member, when it gives none, `[github] owner_login` (the key a one-person board has always used); else ""."""
+    p = person or first()
+    if p.github:
+        return p.github
+    return " ".join(str(_cfg.get("github", "owner_login") or "").split()) if p.name == first().name else ""
+
+
+def logins() -> list[tuple[str, Person]]:
+    """Every member that has a GitHub login, with it, in list order (see `login_of`); one login written for two members is the first one's (problems() tells that config)."""
+    out: dict[str, tuple[str, Person]] = {}
+    for p in members():
+        lg = login_of(p)
+        if lg:
+            out.setdefault(lg.casefold(), (lg, p))
+    return list(out.values())
+
+
+def person_of_login(login: Any) -> Person | None:
+    """The member a GitHub login belongs to (any letter case, as GitHub reads logins); None when no member has it."""
+    a = str(login or "").strip().casefold()
+    return next((p for lg, p in logins() if lg.casefold() == a), None) if a else None
+
+
+def agent_member(session: Any) -> Person | None:
+    """The member a session acts as (`[[members]] agents`, by name in any letter case); None for any other session (the board's, which falls back to the first member where a person is needed)."""
+    s = _clean(session)
+    return next((p for a, p in agent_names() if _clean(a) == s), None) if s else None
+
+
 _RX: dict[tuple[tuple[str, ...], bool], Any] = {}
 
 
@@ -281,6 +342,9 @@ def _not_text(i: int, t: dict[str, Any]) -> list[str]:
     out: list[str] = []
     if "name" in t and not isinstance(t["name"], str):
         out.append(f"[[members]] entry {i}: name is not text ({_kind_word(t['name'])}): write it as a quoted string")
+    for key in ("github", "slack_command"):
+        if key in t and not isinstance(t[key], str):
+            out.append(f"[[members]] entry {i}: {key} is not text ({_kind_word(t[key])}): write it as a quoted string")
     for key in ("aliases", "emails", "agents"):
         if key not in t:
             continue
@@ -306,6 +370,7 @@ def problems(cfg: dict[str, Any] | None = None) -> list[str]:
     seen_names: dict[str, int] = {}
     seen_mail: dict[str, int] = {}
     seen_agents: dict[str, int] = {}
+    seen_login: dict[str, int] = {}
     member_words = {_clean(w) for t in listed for w in [t.get("name"), *(t["aliases"] if isinstance(t.get("aliases"), list) else [])] if isinstance(w, str) and w.strip()}
     for i, t in enumerate(listed, 1):
         bad = _not_text(i, t)
@@ -339,4 +404,43 @@ def problems(cfg: dict[str, Any] | None = None) -> list[str]:
                 out.append(f'[[members]] entry {i}: "{a}" is already in the agents of entry {seen_agents[a.casefold()]} (a session acts as one person)')
             else:
                 seen_agents[a.casefold()] = i
+        lg = _one_line(t.get("github"))
+        if lg:
+            if lg.casefold() in seen_login:
+                out.append(f'[[members]] entry {i}: the GitHub login "{lg}" is already entry {seen_login[lg.casefold()]}\'s (a login belongs to one member, whatever its letter case)')
+            else:
+                seen_login[lg.casefold()] = i
+    old = " ".join(str(_cfg.get("github", "owner_login", cfg=cfg) or "").split())
+    first_t = listed[0] if listed else {}
+    if old and not _one_line(first_t.get("github")):
+        for i, t in enumerate(listed[1:], 2):         # `[github] owner_login` is the first member's login: no other member may write it as theirs
+            if _one_line(t.get("github")).casefold() == old.casefold():
+                out.append(f'[[members]] entry {i}: the GitHub login "{_one_line(t.get("github"))}" is `[github] owner_login`, which is the first member\'s')
+    return out
+
+
+def old_key_notes(cfg: dict[str, Any] | None = None) -> list[str]:
+    """notes()'s lines about the old keys, the way a retired key is noted: with `[[members]]` set, the old keys are not read for a person (and what they still hold is named); without it, a
+    board on them is read as one person and told the new form. A front door's list is the members, so the keys name nobody (`behind_door.notes` says so). The one place that names the old keys' values."""
+    from stackshot.core import behind_door as _door
+    if _door.people(cfg) is not None:
+        return []
+    out: list[str] = []
+    old_owner = _one_line(_cfg.get("instance", "owner", cfg=cfg))
+    old_aliases = _cfg.get("instance", "owner_aliases", cfg=cfg)
+    old_mail = _cfg.get("auth", "allowed_emails", default=[], cfg=cfg)
+    listed = _cfg.get("members", cfg=cfg)
+    if not (isinstance(listed, list) and listed):
+        if (old_owner and old_owner != PLACEHOLDER) or old_aliases or (isinstance(old_mail, list) and old_mail):
+            out.append("[instance] owner, owner_aliases and [auth] allowed_emails are old keys, read as one member: write [[members]] with name, aliases and emails instead "
+                       '(name = "<first name>", the addresses in emails), then drop them (docs/configuration.md, "Members")')
+        return out
+    owned = {e for p in build(cfg) for e in p.emails}
+    if (old_owner and old_owner != PLACEHOLDER) or old_aliases or (isinstance(old_mail, list) and any(e not in owned for e in old_mail)):
+        out.append("[[members]] is set, so [instance] owner, owner_aliases and [auth] allowed_emails are not read for a person: move what they hold into it, and drop them")
+    first_t = listed[0] if isinstance(listed[0], dict) else {}
+    old_login = _one_line(_cfg.get("github", "owner_login", cfg=cfg))
+    first_login = _one_line(first_t.get("github"))
+    if old_login and first_login and first_login.casefold() != old_login.casefold():
+        out.append("[[members]] gives the first member a github login, so [github] owner_login is not read: drop it")
     return out

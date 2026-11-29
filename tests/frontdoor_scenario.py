@@ -394,7 +394,9 @@ CASES = [
     ("backend with no credential", bad_backend(token_file=None), "no token_file and no oauth"), ("backend token_file not a path", bad_backend(token_file=7), "token_file is not a path"),
     ("backend token_file loose mode", bad_backend(token_file=secret_file("loose.token", "BOARDTOK-loose-0123456789", 0o644)), "token_file"),
     ("oauth without the secret file", bad_backend(token_file=None, oauth={"client_id_file": cid_file}), "oauth needs client_id_file"), ("oauth scopes a number", bad_backend(token_file=None, oauth={"client_id_file": cid_file, "client_secret_file": csec_file, "scopes": 5}), "scopes"),
-    ("a second brain", {"frontdoor": {**good, "backends": [*good["backends"], {**good["backends"][1], "name": "brain2"}]}}, "second brain"),
+    ("a second brain of the same board", {"frontdoor": {**good, "backends": [{**good["backends"][0]}, {**good["backends"][1], "board": "shared"}, {**good["backends"][1], "name": "brain2", "board": "shared"}]}}, "already serves"),
+    ("a second brain with the name as its board", {"frontdoor": {**good, "backends": [*good["backends"], {**good["backends"][1], "name": "brain2", "board": "brain"}]}}, "already serves"),
+    ("a brain whose board is not a name", {"frontdoor": {**good, "backends": [good["backends"][0], {**good["backends"][1], "board": "a/b"}]}}, "not a usable board name"),
     ("a repeated name", {"frontdoor": {**good, "backends": [*good["backends"], {**good["backends"][0]}]}}, "repeats the name"),
 ]
 for name, cfg, want in CASES:
@@ -409,6 +411,9 @@ check("config: backend_timeout_seconds defaults to 10 and health_cache_seconds t
 st_bad, _ = fc.parse(bad_backend(name="a/b"))
 check("config: a wrong backend entry is left out and the others are served", [b.name for b in st_bad.backends] == ["brain"] and fc.blocking(st_bad) == [], st_bad.backends)
 check("config: no backend at all, or no identity_header, or no members_file blocks the start", all(fc.blocking(fc.parse(c)[0]) for c in (with_(backends=[]), {"frontdoor": {k: v for k, v in good.items() if k != "identity_header"}}, {"frontdoor": {k: v for k, v in good.items() if k != "members_file"}}, {})))
+st_two, ns_two = fc.parse({"frontdoor": {**good, "backends": [*good["backends"], {**good["backends"][1], "name": "brain2", "board": "side"}]}})
+check("config: a second brain with a board of its own is served, with no note, and the labels are the board or the name",
+      ns_two == [] and [b.name for b in st_two.brains()] == ["brain", "brain2"] and [b.label for b in st_two.brains()] == ["brain", "side"], (ns_two, st_two.backends))
 try: fdconf.load(with_(backends=[])); check("config: load() raises ConfigError when it cannot serve", False)
 except fdconf.ConfigError as e: check("config: load() raises ConfigError when it cannot serve", "no usable backend" in str(e), str(e))
 check("config: the identity-header and secret-file notes never print a secret value", all(IDENT_SECRET not in n for _, cfg, _ in CASES for n in fc.parse(cfg)[1]))

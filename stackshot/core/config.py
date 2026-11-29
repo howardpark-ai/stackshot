@@ -5,7 +5,7 @@ stackshot.example.toml next to this file — the defaults, enough for a client b
 dir, and for the tests, which patch what they need. Stdlib only (tomllib), so the pane gate on every box reads it.
 
     from stackshot.core.config import CFG, get, path, state, secrets
-    get("instance", "owner")            → "the owner"
+    get("instance", "title")            → "stackshot"
     path("paths", "store")              → Path, ~ expanded
     state("site", "robots.txt")         → <paths.state>/site/robots.txt
     secrets("oauth.env")                → <paths.secrets>/oauth.env
@@ -576,6 +576,12 @@ def audit_hand_idle() -> bool:
     return get("audit", "hand_idle", default=True) is True
 
 
+def audit_mover_tell() -> bool:
+    """[audit] mover_tell: the mover of an item on an agent whose newest audit line says idle, nothing verified, is told once an hour until it works on the item or hands it back (audit/hand_idle.py `tell_all`). It does not hand the item to anyone and
+    runs whether or not `hand_idle` is on. Default true; a TOML false, or any value that is not a TOML true, switches it off, read at use."""
+    return get("audit", "mover_tell", default=True) is True
+
+
 AUDIT_BUSY_TELL_HOURS = 4.0
 
 
@@ -1036,8 +1042,8 @@ def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     return [f"[web] path_prefix ({repr(v)[:60]}) is refused, so the pages stay at the root address: {why}"]
 
 
-def owner_aliases() -> list[str]:
-    """The other names a session may open a line of next with for the owner's step (the owner's initials, a name in another language): [instance] owner_aliases, or the first person's aliases; [] by default.
+def first_aliases() -> list[str]:
+    """The other names a session may open a line of next with for the owner's step (the owner's initials, a name in another language): the first member's aliases; [] by default.
     The name `you` is always one (a line `you: …` is the owner's) and is not listed here."""
     return list(_members().first().aliases)
 
@@ -1049,14 +1055,8 @@ def owner_names() -> list[str]:
 
 def owner_openers() -> list[str]:
     """What a line of next may open with, as the tool text lists it: the aliases with `you` after the first one (`<alias>`, `you`, `<alias>`), or just `you` when none is set."""
-    al = owner_aliases()
+    al = first_aliases()
     return al[:1] + ["you"] + al[1:]
-
-
-def owner_opener_rx(to: bool = True):
-    """A compiled regex for a who-takes-it opener of a line of next that names the owner: `<name>:` (name, alias or `you`, any case for `you`), and with `to` also `<name> to …` for the names
-    (never `the owner's`, `ACME-1` or "the owner approved …"). Cached per set of names, so a reload is read at once."""
-    return _members().opener_rx(to)
 
 
 # ---------------------------------------------------------------------------------------------------------------- [keywords]: the words of another language
@@ -1538,7 +1538,7 @@ def server_box(cfg: dict[str, Any] | None = None) -> bool | None:
 def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """Settings problems that do not stop the start but change behaviour silently: one line each, [] when the file is fine. The config
     is exactly one file with no defaults merged in (see the head), so a [page_gate] without keeper_currency means the page rules
-    are off. the old key steward_currency is no longer read, so a file holding only that one lands here too. a file that still carries the retired [runner] enabled, [model] watchers, [page_rule] mode or [router] page_debt_hour is told it can go; the key changes nothing. a [presence] minutes that is
+    are off. the old key steward_currency is no longer read, so a file holding only that one lands here too. a file that still carries the retired [runner] enabled, [model] watchers, [page_rule] mode, [machines_panel] ssh_hosts or [router] page_debt_hour is told it can go; the key changes nothing. a [presence] minutes that is
     not a number above 0 is read as 30 (the default), so it is said here, at the start and on a reload, instead of changing silently. a paused stall pass is named first."""
     out: list[str] = stall_notes(cfg)
     out += keyword_notes(cfg)
@@ -1549,13 +1549,8 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
         pass
     elif not _members().build(cfg)[0].declared:
         out.append('[instance] has no owner, so the board names its person by a placeholder: set owner = "<first name>" (the example config has it)')
-    elif get("members", cfg=cfg):
-        pe = _members()
-        owned = {e for p in pe.build(cfg) for e in p.emails}
-        old_owner = str(get("instance", "owner", cfg=cfg) or "").strip()
-        old_mail = get("auth", "allowed_emails", default=[], cfg=cfg)
-        if (old_owner and old_owner != pe.PLACEHOLDER) or get("instance", "owner_aliases", cfg=cfg) or (isinstance(old_mail, list) and any(e not in owned for e in old_mail)):
-            out.append("[[members]] is set, so [instance] owner, owner_aliases and [auth] allowed_emails are not read for a person: move what they hold into it, and drop them")
+    else:
+        out += _members().old_key_notes(cfg)
         listed = get("members", cfg=cfg)
         if isinstance(listed, list) and len(listed) > 1 and not any(isinstance(t, dict) and "agents" in t for t in listed):
             out.append('[[members]] names several members and none lists agents, so no row of Home says an agent acts for a person: add agents = ["<session name>"] to the member a session acts as '
@@ -1579,6 +1574,9 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     pr_ = get("page_rule", cfg=cfg)
     if isinstance(pr_, dict) and "mode" in pr_:
         out.append("[page_rule] mode is retired and read by nothing: a board write is never refused or held for a page debt (the reply says the page is still owed); drop the line")
+    mp = get("machines_panel", cfg=cfg)
+    if isinstance(mp, dict) and "ssh_hosts" in mp:
+        out.append("[machines_panel] ssh_hosts is retired and read by nothing: the Machines panel draws a machine with no fleet letter from the machine list a fleet manager posts, never over ssh; drop the line")
     ro = get("router", cfg=cfg)
     if isinstance(ro, dict) and "page_debt_hour" in ro:
         out.append("[router] page_debt_hour is retired and read by nothing: the page-debt call runs with each audit run ([audit] at), no longer from an hour of its own; drop the line")

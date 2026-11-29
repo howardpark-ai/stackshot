@@ -92,7 +92,7 @@ def _next_names_lines(item: dict[str, Any]) -> list[str]:
             continue
         try:
             mod = _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {}))      # the same view as the home page, so a long-doing item reads as waiting here too
-            who = lambda w: _sr._session_label(w) if w and not _model.is_owner(w) else (w or "no one")
+            who = lambda w: _sr._session_label(w) if w and not _members.is_member(w) else (w or "no one")
             if mod.state == _model.WAITING:
                 left = _item_read._after_open(cm)
                 lines.append(f"- {_gh.shown(g)}: open, waiting" + (f" after {', '.join(_gh.shown(x) for x in left)}" if left else ""))
@@ -121,7 +121,7 @@ def stall_lines(m: dict[str, Any], now: float) -> list[str]:
 
 def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     m = item.get("metadata") or {}
-    out = [f"{_gh.shown(item.get('gid') or item['id'])} [{item.get('status')}{' · parked' if _item_read._is_parked(item) else ''}] {item.get('subject')}"]
+    out = [f"{_gh.shown(item.get('gid') or item['id'])} [{item.get('status')}{' · parked' if _item_read._is_parked(item) else ''}] {_anc.notice_title(item)}"]
     if not brief:                            # step 4b: get leads with the mover (and then); the brief's item lines carry the `model:` line, which names it
         out.extend(_notes._mover_lines(item))
     if item.get("description"):
@@ -180,7 +180,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
                    + (f" {_rmod.when_words(dt.datetime.fromtimestamp(float(wb['at']), _wttext.ZONE))}" if isinstance(wb.get("at"), (int, float)) else "") + ")")
     if item.get("status") == "open" and _wt.words_of(m):   # his words behind the wake, quoted, and where they came from
         ww = _wt.words_of(m)
-        head = "words behind the wake" if _mgates.many() else f"{_model.owner_display(m)}'s words behind the wake"      # several members: the source names whose they are
+        head = "words behind the wake" if _mgates.many() else f"{_model.item_person(m).name}'s words behind the wake"      # several members: the source names whose they are
         out.append(f"{head} {_wt.wake_value(m)}: “{_clip_line(ww['quote'], 300)}”" + (f" ({ww['source']})" if ww["source"] else ""))
     if _after_of(m):                         # what must close first, each with its state
         states = []
@@ -202,14 +202,14 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         if e["kind"] == _said.ACTED:
             out.append(f"{e['tag']}: pasted in {sess_}{when_} · " + ("checked against the transcript" if e["checked"] else "unchecked") + f" (proof of a step, not his words) · “{_clip_line(e['quote'], 200)}”")
             continue
-        out.append(f"{e['tag']}: {_model.owner_display(m)} · {sess_}{when_}" + (" · checked" if e["checked"] else " · unchecked")
+        out.append(f"{e['tag']}: {_model.item_person(m).name} · {sess_}{when_}" + (" · checked" if e["checked"] else " · unchecked")
                    + f" · “{_clip_line(e['quote'], 200)}”")
     ans = _rmod.answers_of(item)
     if ans:                                  # phase 3: his answers from the board, the last three, oldest first; with several members each line names who recorded it and the heading claims nobody's
         shared = _mgates.many()
         by = lambda a: f"{_members.recorded_by(a)}, " if shared else ""
         step_note = "note on their step" if shared else "note on his step"
-        out.append(("answers on the board" if shared else f"{_model.owner_display(m)}'s answers on the board") + (f" (last 3 of {len(ans)})" if len(ans) > 3 else "") + ":\n" + "\n".join(
+        out.append(("answers on the board" if shared else f"{_model.item_person(m).name}'s answers on the board") + (f" (last 3 of {len(ans)})" if len(ans) > 3 else "") + ":\n" + "\n".join(
             f"- {_rmod.when_words(dt.datetime.fromtimestamp(float(a.get('ts') or 0), _wttext.ZONE))} {by(a)}{'comment' if a.get('kind') == 'comment' else step_note if a.get('kind') == 'step-reply' else 'answer'}: "
             + _answer_words(a, 1200) + (f" [chosen option: {a['choice']}: {a['choice_line']}]" if a.get("choice") and a.get("choice_line") else "") for a in ans[-3:]))
     if _memo.listing(item):                  # the files he sent with a note: where a machine fetches each (the client route, with its token)

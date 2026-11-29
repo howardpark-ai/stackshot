@@ -45,6 +45,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from stackshot.core import members as _members
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
@@ -70,7 +71,7 @@ def clean(v: Any) -> str:
 def default_same(a: Any, b: Any) -> bool:
     """Two session references are one session: the same text in any case, or both the owner. The server passes a stronger one (names, ids and the registry)."""
     a, b = clean(a), clean(b)
-    return bool(a and b) and (a.casefold() == b.casefold() or (_model.is_owner(a) and _model.is_owner(b)))
+    return bool(a and b) and (a.casefold() == b.casefold() or (_members.is_member(a) and _members.is_member(b)))
 
 
 def record_of(item: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -104,7 +105,7 @@ def _is_system(name: str) -> bool:
 def is_session_name(name: str) -> bool:
     """Can `name` be a session a hand-off goes to or comes back to: not the owner, the server, the cold call or a script's label."""
     n = clean(name)
-    return bool(n) and not _model.is_owner(n) and not _is_system(n)
+    return bool(n) and not _members.is_member(n) and not _is_system(n)
 
 
 def _add_event(r: dict[str, Any], now: float, text: str) -> None:
@@ -175,7 +176,7 @@ def touch(item: dict[str, Any], name: str, wid: str, now: float, same: Callable[
 def pending_his(item: dict[str, Any] | None) -> dict[str, Any] | None:
     """The hand-off record of an open item when it went to the owner and nobody has taken it yet (so `get` still reads "handed to the owner, not yet taken"), else None."""
     r = record_of(item)
-    if not r or (item or {}).get("status") != "open" or r.get("taken_at") or not _model.is_owner(r.get("to")):
+    if not r or (item or {}).get("status") != "open" or r.get("taken_at") or not _members.is_member(r.get("to")):
         return None
     return r
 
@@ -206,7 +207,7 @@ push_history = _push_history
 
 def new_record(to: str, to_id: str, frm: str, now: float, **extra: Any) -> dict[str, Any]:
     r: dict[str, Any] = {"to": clean(to), "to_id": clean(to_id), "from": clean(frm), "at": now, "delivered_at": None, "taken_at": None}
-    if _model.is_owner(to):
+    if _members.is_member(to):
         r["no_clock"] = True
     r.update({k: v for k, v in extra.items() if v not in (None, "", [], False)})
     if not r["to_id"]:
@@ -460,7 +461,7 @@ def plan(items: dict[str, dict[str, Any]], env: Env) -> list[Step]:
         if item.get("status") != "open":
             continue
         who = mover_of(item, env.derive)
-        if not who or _model.is_owner(who):
+        if not who or _members.is_member(who):
             continue
         r = record_of(item)
         if not (r and (env.same(r.get("to"), who) or env.same(r.get("to_id"), who))):
@@ -519,7 +520,7 @@ def gone_unrecorded(items: dict[str, dict[str, Any]], env: Env) -> list[str]:
         if item.get("status") != "open":
             continue
         who = mover_of(item, env.derive)
-        if not who or _model.is_owner(who) or not is_session_name(who):
+        if not who or _members.is_member(who) or not is_session_name(who):
             continue
         r = record_of(item)
         if r and (env.same(r.get("to"), who) or env.same(r.get("to_id"), who)):
@@ -681,7 +682,7 @@ def awaiting_session(item: dict[str, Any], mover: Any = None, same: Callable[[An
     list shows the age instead). With `mover` the record must be addressed to that mover (compared with `same`, default: names equal ignoring case). The home page's Agents row and the
     item page's "handed over, not yet taken" both ask this, so the two cannot drift apart."""
     r = record_of(item)
-    if not r or not pending(item) or r.get("no_clock") or _model.is_owner(r.get("to")):
+    if not r or not pending(item) or r.get("no_clock") or _members.is_member(r.get("to")):
         return False
     if mover is None:
         return True
@@ -701,7 +702,7 @@ def words(item: dict[str, Any], now: float, tz: dt.tzinfo | None = None, label: 
     r = record_of(item)
     if not r:
         return []
-    to = label(r.get("to") or "") if not _model.is_owner(r.get("to")) else _model.owner_display()
+    to = label(r.get("to") or "") if not _members.is_member(r.get("to")) else _members.first().name
     since = _hhmm(float(r.get("at") or now), now, tz)
     reason = clean(r.get("reason"))
     out: list[str] = []
@@ -748,7 +749,7 @@ def closed_words(item: dict[str, Any], now: float, tz: dt.tzinfo | None = None, 
     r = last_record(item)
     if not r or not r.get("at"):
         return []
-    to = label(r.get("to") or "") if not _model.is_owner(r.get("to")) else _model.owner_display()
+    to = label(r.get("to") or "") if not _members.is_member(r.get("to")) else _members.first().name
     taken = f"taken {_hhmm(float(r['taken_at']), now, tz)}" if r.get("taken_at") else "not taken"
     live = float(r.get("closed_at") or 0)
     parts = [f"handed to {to} at {_hhmm(float(r['at']), now, tz)}", taken] + ([f"live {_hhmm(live, now, tz)}"] if live else [])
@@ -766,7 +767,7 @@ def brief_lines(items: dict[str, dict[str, Any]], now: float, tz: dt.tzinfo | No
         who = clean(r.get("to"))
         if r.get("recovery_at"):
             continue
-        if not r.get("taken_at") and not _model.is_owner(who) and not exempt(it, who):
+        if not r.get("taken_at") and not _members.is_member(who) and not exempt(it, who):
             waiting.append(f"{shown(gid)} → {label(who)} (since {_hhmm(float(r.get('at') or now), now, tz)}" + ("" if r.get("delivered_at") else ", not delivered") + ")")
     out = []
     if waiting:
