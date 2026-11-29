@@ -124,4 +124,42 @@ check("3 parts: an empty brief has no parts", BT.parts("") == [] and BT.kept({"m
 import inspect
 check("4 text: the create tool takes brief and the update tool takes brief and clear_brief", "brief: Annotated" in inspect.getsource(_wt_create) and "brief: Annotated" in inspect.getsource(_wt_update) and "clear_brief" in inspect.getsource(_wt_update))
 
+# ================================================================ 5. the refusal: a session's write that puts a decision carries its brief
+from stackshot.service import writes as _writes
+from stackshot.core import config as _cfg
+_cfg.CFG.setdefault("model", {})["brief_required"] = True      # the suites' base config switches the rule off; this one is about it
+SDESC = "- Goal: the export change ships\n- It lives here\n- Done when done"
+def screate(**kw): return _wt_create._create(description=SDESC, project="projects/alpha", owner="home-front", **kw)
+def sess(f):
+    with _writes.session_write():
+        return f()
+WANT = ("needs a brief", "brief=<text>", "Question", "How to check", "2000 characters", "Nothing was written")
+refused("5 create: a decision with no brief is refused, naming what to add and how", lambda: sess(lambda: screate(subject="[home] refused with no brief", needs=["decision"], ask=ASK)), *WANT)
+out = sess(lambda: screate(subject="[home] accepted with a brief", needs=["decision"], ask=ASK, brief=BRIEF))
+g5 = made(out)
+check("5 create: the same decision with a brief is created and stores it", out.startswith("created") and rd(key(g5))["metadata"].get("brief") == BRIEF, out[:300])
+out = sess(lambda: screate(subject="[home] plain work, no decision", mover="team-back", next="team-back: do it"))
+check("5 create: an item that puts no decision needs no brief", out.startswith("created"), out[:300])
+# an old decision (stored before the rule, no brief): reads and writes that leave its ask alone keep working; only a write that sets the decision asks for the brief
+old = made(create(subject="[home] old decision from before the rule", needs=["decision"], ask=ASK))
+check("5 old decision: stored with no brief", bool(old) and "brief" not in rd(key(old))["metadata"], old)
+check("5 old decision: get still reads it", "Decide: whether to ship it" in _wt_get.stackshot_get(old))
+r = sess(lambda: upd(old, next="team-back: look again"))
+check("5 old decision: a session's write that leaves its ask alone is not refused (hint only)", r.startswith("updated") and HINT in r, r[-300:])
+ASK2 = "Decide: whether to ship it on Friday · Recommend: yes · Stakes: none · By: no date"
+refused_nw("5 old decision: a write that changes its ask is refused without a brief", key(old), lambda: sess(lambda: upd(old, ask=ASK2)), *WANT)
+r = sess(lambda: upd(old, ask=ASK2, brief=BRIEF))
+check("5 old decision: the write that changes the ask with a brief is accepted", r.startswith("updated") and rd(key(old))["metadata"].get("brief") == BRIEF, r[-300:])
+plain = made(create(subject="[home] plain item to turn into a decision", mover="team-back", next="team-back: do it"))
+refused_nw("5 update: making an item a decision without a brief is refused", key(plain), lambda: sess(lambda: upd(plain, needs=["decision"], ask=ASK)), *WANT)
+r = sess(lambda: upd(plain, needs=["decision"], ask=ASK, brief=BRIEF))
+check("5 update: with a brief it is accepted", r.startswith("updated") and rd(key(plain))["metadata"].get("brief") == BRIEF, r[-300:])
+# a write that is not a session's (a script, the server) is not judged
+out = create(subject="[home] script write with no brief", needs=["decision"], ask=ASK)
+check("5 not a session's write: a decision with no brief is created", out.startswith("created"), out[:200])
+D = {"status": "open", "metadata": {"needs": ["decision"], "ask": "a"}}
+check("5 owed(): a decision set by the write; not one left alone, one with a brief or a closed one",
+      BT.owed(D) and not BT.owed(D, D) and BT.owed({"status": "open", "metadata": {"needs": ["decision"], "ask": "b"}}, D)
+      and not BT.owed({"status": "open", "metadata": {"needs": ["decision"], "brief": "x"}}) and not BT.owed({"status": "completed", "metadata": {"needs": ["decision"]}}))
+
 print(("ok" if not fails else "FAILED") + f": item brief scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

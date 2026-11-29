@@ -132,7 +132,7 @@ got = names(skip=FLAG_READS)
 check("1 the whole order of a session's create, from the subject gate to the last note of the reply", got == [
     "gate_subject", "gate_recycle_item", "gate_description", "gate_goal", "gate_next", "gate_bare_urls", "gate_options", "session_id", "gate_said", "wait_alias_gate", "gate_model_args",
     "gate_waits", "contact_default", "gate_brief_args", "gate_draft_args", "owing_note", "next_put", "gate_step_gap", "evwait_gate", "then_stands", "owner_then_default", "gate_metadata", "lift_ask", "ask_owed", "gate_one_decision", "gate_alternatives",
-    "gate_open_question", "gate_recommend_stance", "gate_mockup", "gate_own_action", "options_note", "actor_note", "gate_model", "anchor_wait_gate", "gate_owner_step", "model_guards_on",
+    "gate_open_question", "gate_recommend_stance", "gate_mockup", "gate_own_action", "gate_brief_owed", "options_note", "actor_note", "gate_model", "anchor_wait_gate", "gate_owner_step", "model_guards_on",
     "gate_front_step", "record_fixes", "save", "pilot_charge", "owed_mark", "tell_needed", "handoff_notify", "publish", "machine_note", "fmt", "said_note", "form_notes",
     "similar_note", "nag"], got)
 check("1 …and the reply opens with the created line, then the item as get shows it", reply.startswith(f"created {gh.shown(gid)} — it is being published to the board (") and "<item>" in reply, reply[:200])

@@ -331,9 +331,10 @@ can decide from the item's panel without reading the item. Write it as these lab
 Recommendation: (what you advise and why), Now: (what happens today), After: (what happens after, each as one real scenario with real names and numbers, never a
 description of the change), Risk: (what could go wrong and how likely), How to check: (what he can open or run to see it for himself), First said: (where he first said it:
 his own words, the session or item). At most {{BRIEF_MAX}} characters, kept as written; a longer one is refused with the limit. Give it on a create, or on an update
-that puts the decision to him (needs="decision" with an ask). It is optional for now: a write of a decision that has no brief returns a hint line, nothing is refused. Later writes that do not
+that puts the decision to him (needs="decision" with an ask). A create or update that puts a decision to him without a brief is refused, and the refusal says to add brief= to the same call. An update that leaves an
+already open decision's ask alone is not refused (an old decision gets its brief when its ask next changes; until then a write returns a hint line). Later writes that do not
 pass brief keep it; brief="none" (or update clear_brief=true) removes it. The panel on his home page shows the brief under the item's canvas (when it has one) and no longer repeats the
-home row's line; get prints it as a `brief:` block (the `brief` tool only says it is there). An old decision keeps no brief until its next write gives one.
+home row's line; get prints it as a `brief:` block (the `brief` tool only says it is there). An old decision keeps no brief until a write that changes its ask gives one.
 
 ## param STEP_PROOF
 The event that finishes a step, so the server ticks it: [{step: its 1-based position or exact first line, proof:

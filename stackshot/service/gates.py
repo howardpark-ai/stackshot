@@ -571,6 +571,15 @@ def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
     return (text if text.strip() else ""), bool(clear)
 
 
+def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None) -> None:
+    """A session's write (the create and update tools' own call) that puts a decision to the owner carries its brief (brief_text.owed): refused with what to add and how, nothing written.
+    Scripts, the router and the server's own writes are not judged; [model] guards = false skips it as it does the other write guards."""
+    if not _writes.session_next() or not _hooks().model_guards_on() or not _cfg.model_brief_required():
+        return
+    if _brief_text.owed(item, was):
+        raise ToolError(_brief_text.REFUSAL.format(max=_brief_text.MAX))
+
+
 def gate_draft(item: dict[str, Any], gid: str = "", saved: dict[str, Any] | None = None) -> None:
     """The draft guard (draft.py): an item this write leaves in state your-step with the owner as the mover, whose step names text to post, send or paste, carries the text as a draft or
     links the document that holds it. Refused with one line naming the draft field and the link alternative. The caller runs it only for a write that sets the step, the state, the mover

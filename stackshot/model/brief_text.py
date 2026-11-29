@@ -6,8 +6,9 @@ It is one string of plain text, many lines, stored and shown as written. Its sev
 real scenario each, the risk, how he can check it, and where he first said it. A mover writes it in one go and a person can read it raw; the panel (ui/brief.py) draws each labeled part under
 its own label and any other text as it is. At most MAX characters; this module is the one place that reads, cuts and measures it.
 
-Optional: only a decision (needs=decision) is hinted when it has none (hint), and nothing is refused for lacking one. A later write that does not pass it keeps it; clear_brief=true, or
-brief="none", removes it.
+Required on a session's write that puts a decision to the owner (owed, REFUSAL): a create or update through the tools that leaves an open decision with no brief, and that sets the decision (the
+need is new, or its ask changes), is refused. A decision already open keeps working: a write that leaves its ask alone is not refused, only hinted (hint). A later write that does not pass the
+brief keeps it; clear_brief=true, or brief="none", removes it.
 """
 from __future__ import annotations
 
@@ -77,3 +78,23 @@ def hint(item: dict[str, Any]) -> str:
     """The one line a write's reply adds when the item is an open decision with no brief; "" otherwise (an item that is not put to him, a closed item, an item that has one)."""
     deciding = "decision" in [x.lower() for x in _needs_of(item.get("metadata") or {})]
     return HINT if item.get("status") == "open" and deciding and not kept(item) else ""
+
+
+REFUSAL = ("Refused: a decision put to him needs a brief, and this write leaves none. Add brief=<text> to this same call: labeled lines Question (what he is asked to decide), Recommendation, "
+           "Now, After (each a real scenario with names and numbers), Risk, How to check, First said (his own words, the session or item); at most {max} characters. It is the item's own field "
+           "(not the `brief` tool); his panel shows it. Nothing was written.")
+
+
+def deciding(item: dict[str, Any] | None) -> bool:
+    """Is this an open item that holds the owner's decision (needs has decision)?"""
+    return bool(item) and item.get("status") == "open" and "decision" in [x.lower() for x in _needs_of(item.get("metadata") or {})]
+
+
+def owed(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
+    """Does this write owe a brief? The item as the write leaves it is an open decision with no brief, and the write sets the decision: it was not one open before, or its ask changes.
+    A decision already open whose ask this write leaves alone is not owed (an old decision is given its brief when someone next changes its ask, never on an unrelated write)."""
+    if not deciding(item) or kept(item):
+        return False
+    if not deciding(was):
+        return True
+    return str((item.get("metadata") or {}).get("ask") or "").strip() != str((was.get("metadata") or {}).get("ask") or "").strip()
