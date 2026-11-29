@@ -13,7 +13,7 @@ from stackshot.waits import wait_list_write as _wlw, waiting as _wt
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _off_map_note, _owner_param
-from stackshot.web.tools.text import _AFTER_PARAM, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _MODEL_PAGE, _MOVER_PARAM, _OPTIONS_PARAM, _SAID_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text
+from stackshot.web.tools.text import _AFTER_PARAM, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _MODEL_PAGE, _MOVER_PARAM, _OPTIONS_PARAM, _SAID_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text
 
 _evwait_preread = None      # set by register: the server's own, looked up at each call
 _sender_not_owner = None      # set by register: the server's own, looked up at each call
@@ -43,7 +43,7 @@ _CREATE_DESC = (
 
 
 def stackshot_create(
-    subject: str,
+    subject: _SUBJECT_PARAM,
     description: _DESCRIPTION_PARAM,
     project: str,
     owner: str = "",

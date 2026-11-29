@@ -461,7 +461,7 @@
           "type": "array<object> | string | null"
         },
         "subject": {
-          "description": "",
+          "description": "The item's title, as a task; setting it on an update renames the item.",
           "required": true,
           "type": "string"
         },
@@ -1064,7 +1064,7 @@
         },
         "subject": {
           "default": "",
-          "description": "",
+          "description": "The item's title, as a task; setting it on an update renames the item.",
           "required": false,
           "type": "string"
         },

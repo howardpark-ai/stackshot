@@ -144,6 +144,7 @@ _GMAIL_TERMS = _T.piece("GMAIL_TERMS")
 _AFTER_PARAM = Annotated[list[str] | str | None, Field(description=_T.param("AFTER"))]
 _OUTCOME_PARAM = Annotated[str, Field(description=_T.param("OUTCOME"))]
 _REASON_PARAM = Annotated[str, Field(description=_T.param("REASON"))]
+_SUBJECT_PARAM = Annotated[str, Field(description=_T.param("SUBJECT"))]
 _DESCRIPTION_PARAM = Annotated[str, Field(description=_T.param("DESCRIPTION"))]
 _OPTIONS_PARAM = Annotated[list[dict[str, Any]] | str | None, Field(description=_T.param("OPTIONS"))]
 _CHECK_PARAM = Annotated[str, Field(description=_T.param("CHECK"))]
