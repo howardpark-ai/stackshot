@@ -808,6 +808,20 @@ check("12 his hand-off: …and his board answer ends it, with the mover back on 
       and mt(26)["mover"] == "team-back" and "then" not in mt(26), (mt(26), ho(26)))
 g_aa = _wt_get.stackshot_get("a26")
 check("12 his hand-off: …get no longer says not yet taken and the brief does not list it", "not yet taken" not in g_aa and f"handoff: handed to {OWN}, taken" in g_aa and "a26" not in "\n".join(handoff_svc.handoff_brief()), g_aa)
+# 12.1 an answer taken ends the record (ended_at, once) and its mover is told once
+to_him(3001); clear_pushes()
+check("12 ended: (setup) the record to him has no ended_at before his answer", "ended_at" not in ho(3001), ho(3001))
+answer_svc._answer("a3001", "Yes", "", "answer"); drain()
+ended_3001 = ho(3001).get("ended_at")
+check("12 ended: his answer taken sets ended_at on the record, beside taken_at", isinstance(ended_3001, float) and isinstance(ho(3001).get("taken_at"), float), ho(3001))
+check("12 ended: …and its mover got exactly one message about it", len(pushes_to("team-back", "a3001")) == 1, pushes())
+try:
+    answer_svc._answer("a3001", "No", "", "answer")      # a second answer on the same item
+except Exception:
+    pass
+drain(); writes.save("a3001", rd(3001)); drain()      # and a re-run: a plain save of the item
+check("12 ended: a second answer or a re-run does not set ended_at again and does not message again",
+      ho(3001).get("ended_at") == ended_3001 and len(pushes_to("team-back", "a3001")) == 1, (ho(3001), pushes()))
 to_him(161)
 upd(161, "team-back", needs=["team-back"], clear_hold=True)
 check("12 his hand-off: a session relaying his answer (needs without decision) ends it, and the mover is the agent again, with a note in the reply", isinstance(ho(161).get("taken_at"), float)
