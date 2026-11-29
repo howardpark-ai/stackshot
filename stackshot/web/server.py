@@ -72,6 +72,7 @@ from stackshot.core import readonly as _ro  # noqa: E402  — the read-only mode
 # (install.sh), so a production start passes (1) wherever its checkout lives; only a bare run outside ~/stackshot is refused.
 PRODUCTION_CHECKOUT = "~/stackshot"
 _LISTEN: Any = None                     # the socket bound at start (__main__ only); None when the module is imported
+_SALA_ROWS: Any = None                  # the start's read of `sala sessions --json`, begun with the port (__main__ only, not a standby copy): a function that waits for the rows; None → the roles build reads sala itself
 
 
 def _refuse_unconfigured() -> None:
@@ -109,6 +110,12 @@ def _take_port() -> Any:
 if __name__ == "__main__":
     _refuse_unconfigured()
     _LISTEN = _take_port()
+    if not _ro.is_read_only():
+        # The one slow read of the roles build, `sala sessions --json` (over ssh when the agents live on another box, mostly waiting), starts now and runs beside every import, the app build and the start passes;
+        # `_start_background` hands its rows to the roles build, which used to start the read itself after the imports and then be waited for. The two modules are imported here, not in the thread, so the read imports nothing.
+        from stackshot.anchors import anchors as _anchors
+        from stackshot.fleet import clients as _clients  # sala_rows looks it up for the session links (imported here so the thread imports nothing)
+        _SALA_ROWS = _anchors.sala_rows_later()
 
 from stackshot.github import ghsync as _gh  # noqa: E402  — the GitHub mirror: its worker and its comment reader are started in `_start_background`
 from stackshot.web import whatschanged as _wc  # noqa: E402  — the record of the tools' text a start makes (`_start_background`)
@@ -253,7 +260,7 @@ def _start_background() -> list[str]:
     _lap("project ids")
     # roles.json (and projects.json beside it) is current from the first second, before any publish and before the runner. Its one slow read is `sala sessions --json`, over ssh when the agents live on
     # another box (about 2.6 s of a 5.3 s start), and the passes below do not read what it writes: so it runs in a thread beside them and is joined before the runner starts, which is where it used to be done.
-    _roles_start = threading.Thread(target=lambda: _roles_sync_safe(), name="roles-at-start", daemon=True)
+    _roles_start = threading.Thread(target=lambda: _roles_sync_safe(rows_of=_SALA_ROWS), name="roles-at-start", daemon=True)
     _roles_start.start()
     _lap("roles.json and projects.json started")
     _stallsvc.stall_pause_reload()

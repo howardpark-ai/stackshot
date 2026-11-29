@@ -43,7 +43,7 @@ events: list = []   # (name, seconds since the start began)
 state = {"roles": "idle", "t0": 0.0, "raise": False}
 def now(): return round(time.monotonic() - state["t0"], 2)
 
-def fake_roles():
+def fake_roles(**_kw):       # the start passes the early sala read as rows_of=
     events.append(("roles begin", now())); state["roles"] = "running"
     time.sleep(SLOW)
     if state["raise"]:
@@ -157,7 +157,10 @@ check("4: a roles step that raised does not end the start: the runner is still r
 # ---- 5. the order in the source
 src = open(f"{STACK}/stackshot/web/server.py").read().split("def _start_background")[-1]
 check("5: the project-id stamp, then the roles step's start, then the migrations, then the wait for the step, then the runner",
-      src.index("_prj.stamp_registry()") < src.index("_roles_sync_safe()") < src.index("_migrations.migrate_holds()") < src.index("_roles_start.join()") < src.index("_runner.record_server_start()"))
+      src.index("_prj.stamp_registry()") < src.index("_roles_sync_safe(rows_of=_SALA_ROWS)") < src.index("_migrations.migrate_holds()") < src.index("_roles_start.join()") < src.index("_runner.record_server_start()"))
+full = open(f"{STACK}/stackshot/web/server.py").read()
+check("6: the sala read begins in the run of the file itself, after the port is taken and before the app build, and not on a standby copy",
+      full.index("_LISTEN = _take_port()") < full.index("_anchors.sala_rows_later()") < full.index("mcp = _wiring.build()") and "if not _ro.is_read_only():\n        # The one slow read" in full)
 
 print(f"start_roles_overlap: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

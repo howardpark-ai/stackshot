@@ -104,7 +104,7 @@ _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 check("start-time backfill: stamps every page with its existing id (none minted afresh), once", prj.stamp_registry() is True
       and {k: e["id"] for k, e in reg().items()} == ids0 and prj.stamp_registry() is False, {k: e.get("id") for k, e in reg().items()})
 check("the server's start runs the backfill before the first roles/projects write", "_prj.stamp_registry()" in open(f"{STACK}/stackshot/web/server.py").read().split('def _start_background')[-1]
-      and open(f"{STACK}/stackshot/web/server.py").read().split('def _start_background')[-1].index("_prj.stamp_registry()") < open(f"{STACK}/stackshot/web/server.py").read().split('def _start_background')[-1].index("_roles_sync_safe()"))
+      and open(f"{STACK}/stackshot/web/server.py").read().split('def _start_background')[-1].index("_prj.stamp_registry()") < open(f"{STACK}/stackshot/web/server.py").read().split('def _start_background')[-1].index("_roles_sync_safe("))
 A_ID, B_ID, G_ID, SUB_ID, TOOL_ID = (ids0[k] for k in ("projects/alpha", "projects/beta", "projects/gamma", "projects/alpha/sub", "ops/alpha-tool"))
 
 # ---- 2. lookup: one function, id or key
