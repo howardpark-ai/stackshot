@@ -1411,7 +1411,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         pilot = bool(_anc.pilot_root(key))
         kept = _telling.stand_in_keeper(key)      # the page's keeper (its builder, else its -main agent; its hub's, else the scope's general one for a page with none): used only when the notice cannot be recorded
         if not kept:
-            raise Refused("no-keeper", f"Refused: no agent can take a message for {key}: the page and its hub list no user-facing agent, and the scope's general -main agent ([router] general_*) is on no page")
+            raise Refused("no-keeper", f"Refused: no agent can take a message for {key}: the page and its hub list no user-facing agent, and the scope's general front agent ([router] general_*) is on no page")
         try:
             nid = _routing.record(key, kind="message", to="" if pilot else _session_id(kept), label=f"message to {key}", who=who, text=text, target="project-wide", pilot=pilot, live=pilot,
                                   hold="fyi" if fyi else "")
