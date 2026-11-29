@@ -479,6 +479,17 @@ rb = rs.run_weekly(CW, week="2026-W61", wfile=WF3, deliver=deliver, state=WD / "
 check("weekly: a scan blind to sala (help unreadable) does not record the week", rb is not None and rb["blind"] is True and not WF3.exists(), rb)
 rb2 = rs.run_weekly(CW, week="2026-W61", wfile=WF3, deliver=deliver, state=WD / "s4.json", **SRC)
 check("weekly: …the next run scans again, and a good read records the week", rb2 is not None and rb2["blind"] is False and json.loads(WF3.read_text()) == {"week": "2026-W61"}, rb2)
+# a machine with no sala command (cfg names none that exists, no help file given): the sala checks are skipped with a note, and the week is still recorded
+NOSALA = {"schema": SRC["schema"]}
+WF3n = WD / "nosala" / "last-week.json"
+rn = rs.run_weekly(CW, week="2026-W63", wfile=WF3n, deliver=deliver, state=WD / "s4n.json", **NOSALA)
+check("weekly: no sala command on the machine records the week, and the skipped note stays in the result",
+      rn is not None and rn["no_sala"] is True and any("command on this machine" in n for n in rn["notes"]) and WF3n.is_file() and json.loads(WF3n.read_text()) == {"week": "2026-W63"}, rn)
+check("weekly: ...the next run of that week skips", rs.run_weekly(CW, week="2026-W63", wfile=WF3n, deliver=deliver, state=WD / "s4n.json", **NOSALA) is None)
+check("report: the skipped note is printed", "command on this machine" in rs.report(rn, False))
+WF3h = WD / "nosala-held" / "last-week.json"; _ok = ok[0]; ok[0] = False
+rnh = rs.run_weekly(CB, week="2026-W63", wfile=WF3h, deliver=deliver, state=WD / "s4h.json", **NOSALA); ok[0] = _ok
+check("weekly: no sala but a note held does not record the week", rnh is not None and rnh["held"] and not WF3h.exists(), rnh)
 WF3o = WD / "blind-op" / "last-week.json"
 with contextlib.redirect_stderr(io.StringIO()):
     rbo = rs.run_weekly(CW, week="2026-W61", wfile=WF3o, deliver=deliver, state=WD / "s4o.json", **{**SRC, "help_op": T / "shortop.txt"})

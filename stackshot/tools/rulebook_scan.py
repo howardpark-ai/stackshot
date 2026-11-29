@@ -6,7 +6,7 @@ tools moved to `mover`, and nothing would catch it. Tokenless: no model call, no
     audit.py scan [--dry-run]                          the same, from the audit's own entry point
     --weekly                                           scan only if no scan has finished in this Monday-to-Sunday week (instance timezone); the unit's line.
                                                        <paths.state>/rulebook-scan/last-week.json keeps the week of the last finished scan (a scan with a note
-                                                       not delivered, or blind to sala because its help, or only op's verb table, was unreadable, does not count, so the next run tries again); a run with no --weekly always scans
+                                                       not delivered, or blind to an installed sala because its help, or only op's verb table, was unreadable, does not count (a machine with no sala command does: the skipped note stays in the output), so the next run tries again); a run with no --weekly always scans
 
 What it reads ([rulebook_scan] in stackshot.toml; every path and every keeper is a config value; with no `files` table nothing is scanned):
     files           [[rulebook_scan.files]] glob + keeper, one table per set of files (a rulebook, the role briefs, the skills of a plugin's
@@ -496,6 +496,11 @@ def collect(files: list[dict[str, str]]) -> list[tuple[Path, str]]:
     return sorted(seen.items())
 
 
+def sala_absent(cfg: dict[str, Any], help_main: Path | None = None) -> bool:
+    """True on a machine with no sala command and no help file given: the sala checks cannot run here at all, as opposed to a sala whose help was unreadable."""
+    return not help_main and not find_sala(cfg["sala"])
+
+
 def scan_all(cfg: dict[str, Any], *, schema: Path | None = None, help_main: Path | None = None, help_op: Path | None = None,
              terms: Path | None = None) -> tuple[dict[str, list[Finding]], dict[str, str], list[str], tuple[str, ...]]:
     """→ ({file: findings}, {file: keeper}, the lines of what could not be read, which the caller prints and never turns into a finding,
@@ -509,7 +514,7 @@ def scan_all(cfg: dict[str, Any], *, schema: Path | None = None, help_main: Path
         tools = {k: list(v) for k, v in json.loads(Path(schema).read_text(encoding="utf-8")).items()}
     else:
         tools = server_tools(cfg["server"])
-    no_sala = not help_main and not find_sala(cfg["sala"])      # no sala command on this machine (not on PATH, not in ~/.local/bin): its checks are skipped, said once
+    no_sala = sala_absent(cfg, help_main)      # no sala command on this machine (not on PATH, not in ~/.local/bin): its checks are skipped, said once
     main_help = Path(help_main).read_text(encoding="utf-8") if help_main else ("" if no_sala else run_help(cfg["sala"]))
     op_read = bool(help_op) or ("op" in cfg["help_verbs"] and not no_sala)      # the op help is asked for (a file given counts)
     if help_op:
@@ -633,7 +638,7 @@ def run(cfg: dict[str, Any] | None = None, *, dry: bool = False, deliver: Delive
     today = today or _local_date(dt.datetime.now(_cfg.tz()))
     lib, sala_keeper = cfg.get("sala_lib") or Path(os.path.expanduser(SALA_LIB)), cfg.get("sala_keeper") or SALA_KEEPER
     res: dict[str, Any] = {"files": len(keepers), "findings": sum(len(v) for v in found.values()), "sent": [], "held": [], "quiet": [], "notes": notes,
-                           "blind": bool(unjudged), "found": found, "gap": {path: [f.key for f in fs if code_takes(f, lib)] for path, fs in found.items()}, "gap_to": sala_keeper}
+                           "blind": bool(unjudged), "no_sala": sala_absent(cfg, sources.get("help_main")), "found": found, "gap": {path: [f.key for f in fs if code_takes(f, lib)] for path, fs in found.items()}, "gap_to": sala_keeper}
     nstate: dict[str, Any] = {}          # a file with nothing left forgets what it sent
     stopped = False
     for path, fs in found.items():
@@ -694,7 +699,7 @@ def this_week(now=None) -> str:
 
 def run_weekly(cfg: dict[str, Any] | None = None, *, week: str = "", wfile: Path | None = None, **kw: Any) -> dict[str, Any] | None:
     """run(), but only when no scan has finished in this week; → None when this week's scan is already done. A lock on the week file's folder makes two
-    runs started together scan once (the second waits, then sees the week recorded). A scan with a note held does not record the week."""
+    runs started together scan once (the second waits, then sees the week recorded). A scan with a note held does not record the week; nor does one blind to a sala that exists, but a machine with no sala command does record it."""
     import fcntl  # noqa: PLC0415
     wf = wfile or week_file()
     wk = week or this_week()
@@ -708,7 +713,9 @@ def run_weekly(cfg: dict[str, Any] | None = None, *, week: str = "", wfile: Path
         if done == wk:
             return None
         res = run(cfg, **kw)
-        if not res["held"] and not res["blind"] and not kw.get("dry"):      # a scan blind to sala (its help, or only op's table, unreadable) skipped checks: the week stays open, the next run tries again
+        # a scan blind to sala (its help, or only op's table, unreadable) skipped checks: the week stays open, the next run tries again; a machine with no sala at all
+        # can never read it, so its scan (the skipped note stays in the output) is recorded, or it would rerun at every audit
+        if not res["held"] and (not res["blind"] or res["no_sala"]) and not kw.get("dry"):
             tmp = wf.with_name(f"{wf.name}.{os.getpid()}.tmp")
             tmp.write_text(json.dumps({"week": wk}), encoding="utf-8")
             os.replace(tmp, wf)
