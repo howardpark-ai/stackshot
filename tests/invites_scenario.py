@@ -20,7 +20,7 @@ Covers:
 What each of these callers then reads and writes, tool by tool, is tests/invites_access_scenario.py.
 
     tests/run-suite invites         -> exit 0 / 1"""
-import asyncio, base64, contextlib, hashlib, json, logging, os, pathlib, re, socket, stat, subprocess, sys, threading, time, tomllib
+import asyncio, base64, shutil, contextlib, hashlib, json, logging, os, pathlib, re, socket, stat, subprocess, sys, threading, time, tomllib
 from dataclasses import replace
 from urllib.parse import quote
 
@@ -755,8 +755,53 @@ def part_service():
     check("service: a 200 with the refusal's words is no sign-in either", ask(200, ok)[0] == "down", ask(200, ok))
 
 
+# the walk-through a newcomer's agent leads (the connector's FIRST_USE) and the same walk on the setup page, in English and in the test language
+def part_walk():
+    first = " ".join(_tool._T.piece("FIRST_USE").split())
+    marks = [f"Step {n}, " for n in range(1, 6)]
+    at = [first.find(m) for m in marks]
+    check("walk: FIRST_USE names the five steps once each and in order", all(first.count(m) == 1 for m in marks) and at == sorted(at) and -1 not in at, at)
+    for n, word in enumerate(("make an item", "see it go to an agent", "decide when it asks", "see it close", "the first brain experience"), 1):
+        check(f"walk: step {n} of FIRST_USE is '{word}'", first[at[n - 1]:].startswith(f"Step {n}, {word}"), first[at[n - 1]:at[n - 1] + 60])
+    check("walk: the agent stops after each step and leads in the person's language", "stop until they say to go on" in first and "in the language they write in" in first)
+    check("walk: step 2 says which agent and where to look, step 3 the question, the options and the answer, step 4 where it is kept",
+          all(x in first[at[1]:at[2]] for x in ("which agent", "where to look")) and all(x in first[at[2]:at[3]] for x in ("question", "options", "record it")) and "where it is kept" in first[at[3]:at[4]])
+    step5 = first[at[4]:first.find("Optional, last")]
+    check("walk: step 5 is the brain: with a brain tool save one thing and find it again, with none say the brain is not set up and stop",
+          "brain tool" in step5 and "save it" in step5 and "find it again" in step5 and "this board's brain is not set up yet and stop there" in step5, step5)
+    check("walk: the hook is mentioned once, after step 5, marked optional", first.count("hook") == 1 and first.find("Optional, last") > at[4] and first.find("hook") > first.find("Optional, last"), first[-400:])
+    check("walk: nothing is created that was not asked for: one refusal of anything unasked, and the one item of step 1 the person names",
+          first.count("Create no item, page or project they did not ask for") == 1 and first.lower().replace("create no item, page or project", "").count("create") == 1
+          and "create that one item" in first[at[0]:at[1]] and "ask what they want done" in first[at[0]:at[1]], first)
+    check("walk: the old first look is kept (brief, what the board holds, the invite tool)", "call brief" in first and "which items wait on them" in first and "with the invite tool" in first)
+    (T / "locale").mkdir(exist_ok=True)
+    keys = ["join.guide.title", "join.guide.intro", "join.guide.optional"] + [f"join.guide.{n}" for n in range(1, 6)]
+    (T / "locale/ko.json").write_text(json.dumps({k: "[x:" + _join._i18n.EN[k] + "]" for k in keys}), encoding="utf-8")
+    saved_ui = _cfg.CFG.get("ui")
+    _cfg.CFG["ui"] = {**(saved_ui or {}), "locale_dir": str(T / "locale")}
+    try:
+        for lang in ("en", "ko"):
+            with _join._i18n.use(lang):
+                body = _join.page(LINK.replace("/join", "/mcp"))
+                texts = [_join._i18n.t(f"join.guide.{n}") for n in range(1, 6)]
+                opt = _join._i18n.t("join.guide.optional")
+            esc = [t.replace("&", "&amp;").replace("'", "&#x27;") for t in texts]
+            esc_opt = opt.replace("&", "&amp;").replace("'", "&#x27;")
+            pos = [body.find("<li>" + t + "</li>") for t in esc]
+            check(f"walk: the page ({lang}) has the five steps in order, after the apps and before the refused-sign-in note", -1 not in pos and pos == sorted(pos) and pos[0] > body.find("Cursor") and pos[-1] < body.find(_join._i18n.t("join.refused.title")), pos)
+            check(f"walk: the page ({lang}) says the optional hook once, at the bottom of the guide", body.count("hook") == 1 and body.find(esc_opt) > pos[-1] and body.count(esc_opt) == 1 and "Optional" in opt, (lang, opt))
+            check(f"walk: the page ({lang}) says it creates nothing unasked and names no person, machine or private path", "creates nothing you did not ask for" in body and not re.search(r"\w@\w", body) and "/home/" not in body)
+            if lang == "ko":
+                check("walk: the test language reaches every key of the guide", body.count("[x:") == 8, body.count("[x:"))
+    finally:
+        if saved_ui is None: _cfg.CFG.pop("ui", None)
+        else: _cfg.CFG["ui"] = saved_ui
+        shutil.rmtree(T / "locale", ignore_errors=True)
+    check("walk: FIRST_USE and the guide's English keys hold no Hangul", not re.search("[\uac00-\ud7a3]", first + "".join(_join._i18n.EN[k] for k in keys)))
+
+
 try:
-    for part in (part_settings, part_file, part_admit, part_words, part_service, part_chain, part_direct, part_open, part_off):
+    for part in (part_settings, part_file, part_admit, part_words, part_service, part_chain, part_direct, part_open, part_walk, part_off):
         try:
             part()
         except Exception:      # noqa: BLE001
