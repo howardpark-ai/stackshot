@@ -34,6 +34,7 @@ from stackshot.core import instance as _inst
 from stackshot.core.store import _item_files, _next_id
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model import brief_text as _brief_text
 from stackshot.model import decision_gates as _dg
 from stackshot.model import member_gates as _mgates
 from stackshot.model import faults as _faults
@@ -191,6 +192,7 @@ def create_item(
     ask_by: str = "",
     post_wake_mover: str = "",
     draft: str = "",
+    brief: str = "",
     step_proof: list[dict[str, Any]] | str | None = None,
     contact: str = "",
     extra: dict[str, Any] | None = None,
@@ -307,6 +309,7 @@ def create_item(
     contact_v = fc.call(_gates.gate_contact, contact, project, (owner,), default="") if contact.strip() else h.contact_default(owner, project)     # a named contact is checked against the project's front agents; else the creator when it is one, else the project's -main
     if contact_v:
         meta["contact"] = contact_v
+    brief_txt, _ = fc.call(_gates.gate_brief_args, brief, False, default=("", False))             # the item's brief (brief_text.py): a decision's mover writes it, a create stores it as written
     draft_txt, _ = fc.call(_gates.gate_draft_args, draft, False, default=("", False))             # the verbatim text the owner pastes elsewhere; a create has no state to guard it by (the guard runs when an update sets your-step)
     if anchors:
         fc.add("Refused: anchors belong to the project, not the item — create the item, then anchors(project=<its project>, add=[url…], items=[<its id>]) for a thread about this item, or without items for a project-wide one", text=True)
@@ -345,6 +348,8 @@ def create_item(
     then_note += h.owner_then_default(None, meta, "open", _session_label(owner) or owner, "then" in model_set, mover.strip())      # D9: an item created for his call has the agent doing the work as its then (a builder that files its own decision item is its own then), not the front agent that relayed it
     if draft_txt:
         meta["draft"] = draft_txt
+    if brief_txt:
+        meta["brief"] = brief_txt
     fc.call(_gates.gate_metadata, meta, creating=True)
     lifted = "" if ask else h.lift_ask(meta, writer=owner, keeper=owner)   # a client without the ask parameter: the ask's form as next's first line
     if lifted and not _writes.question():                  # the ask taken from the first line of next is judged as an ask given as a parameter is (a script's question is not)
@@ -438,5 +443,5 @@ def create_item(
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
     return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + offer_note + title_note
-                 + then_note + similar_note(gid, subject, str(meta.get("project") or "")) + told + owing + h.nag("" if by else owner))
+                 + _brief_text.hint(item) + then_note + similar_note(gid, subject, str(meta.get("project") or "")) + told + owing + h.nag("" if by else owner))
 

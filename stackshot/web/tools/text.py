@@ -9,7 +9,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.instance import NAME, OWNER
 from stackshot.core.lines import MSG_MAX      # re-exported: server.py and the tools read it from here
-from stackshot.model import draft as _draft, step_commands as _sc
+from stackshot.model import brief_text as _brief_text, draft as _draft, step_commands as _sc
 from stackshot.waits import event_waits as _ew, waiting as _wt
 from stackshot.web import render as _rmod
 from stackshot.model.decision_gates import _OPT_FORM
@@ -99,6 +99,7 @@ VALUES = {
     "OPTIONS_MAX": str(_rmod.OPTIONS_MAX),
     "OPTION_LINE_MAX": str(_rmod.OPTION_LINE_MAX),
     "DRAFT_MAX": str(_draft.MAX),
+    "BRIEF_MAX": str(_brief_text.MAX),
     "DRAFT_STEMS": str(_draft.STEMS),
 }
 _T = _tf.load("shared", VALUES, common=True)

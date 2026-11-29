@@ -51,7 +51,7 @@ FLAGS = _Flags(session_next=False, reformat=False, terminal_row=False, question=
 RET = {}                                                     # a hook's return value by name, where the default below is not what a case needs
 RAISE = {}                                                   # a hook that refuses (ToolError) by name
 SEEN = {}                                                    # what a hook saw when it ran (the lock, a thread's view)
-BORED = {"ask_owed": "", "gate_options": None, "gate_needs": [], "gate_observers": [], "gate_after": [], "gate_said": [], "gate_state_args": ("", {}, False), "gate_draft_args": ("", False),
+BORED = {"ask_owed": "", "gate_options": None, "gate_needs": [], "gate_observers": [], "gate_after": [], "gate_said": [], "gate_state_args": ("", {}, False), "gate_brief_args": ("", False), "gate_draft_args": ("", False),
          "gate_model_args": ({}, {}), "gate_close": "", "contact_alive": True, "date_parked": False, "is_held": False, "marks_given": False, "name_on_write": None,
          "fmt": "<item>", "nag": "", "holder": "wr3-mover", "session_id": None, "model_guards_on": True, "form_notes": "", "machine_note": "", "watch_on_write": "", "release_after": "",
          "quiet": "", "main_agent": "", "page_keeper": "", "pilot_charge": ("", ""), "writer_owes": False, "pilot_relay": "", "tell_needed": "", "handoff_notify": "", "tell_owner": "",

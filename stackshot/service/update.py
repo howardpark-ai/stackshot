@@ -36,6 +36,7 @@ from stackshot.core.instance import OWNER
 from stackshot.fleet.sessions_registry import _role_name, _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import activity as _activity
+from stackshot.model import brief_text as _brief_text
 from stackshot.model import decision_gates as _dg
 from stackshot.model import draft as _draft
 from stackshot.model import member_gates as _mgates
@@ -766,6 +767,8 @@ def update_unlocked(
     clear_wait: bool = False,
     draft: str = "",
     clear_draft: bool = False,
+    brief: str = "",
+    clear_brief: bool = False,
     clear_next: bool = False,
     clear_check: bool = False,
     done: list[int | str] | int | str | None = None,
@@ -886,6 +889,7 @@ def update_unlocked(
             split_note = _fg.long_step_skipped(step_long)      # a step over the limit that stays as written is refused as ever: the refusal says why it was not split
             step_long = ""
     state_st, state_given, step_withdrawn = fc.call(_gates.gate_state_args, {"expected_by": expected_by, "expected_reason": expected_reason, "step": step, "supplies": supplies}, split_note=split_note, default=("", {}, False))   # a bad value is refused before anything is written
+    brief_set, clear_brief = fc.call(_gates.gate_brief_args, brief, clear_brief, default=("", clear_brief))   # a bad brief is refused before anything is written
     draft_set, clear_draft = fc.call(_gates.gate_draft_args, draft, clear_draft, default=("", clear_draft))   # a bad draft is refused before anything is written
     list_end_words = _list_end_words(waits, wake, clear_wake, meta)      # read on the item as it stands, before the write changes it
     n_wait_args = fc.count
@@ -1505,6 +1509,10 @@ def update_unlocked(
     if said_l:                    # appended, never replaced: every entry keeps its position (the anchor the issue's trailer links)
         meta["said"] = [*(meta.get("said") if isinstance(meta.get("said"), list) else []), *said_l]
         work_note += h.said_note(said_l)
+    if clear_brief:                                                            # the item's brief: a filing edit, no clock moves; a later write that passes none keeps it
+        meta.pop("brief", None)
+    elif brief_set:
+        meta["brief"] = brief_set
     _draft.pin(meta, item_was)                                                 # a draft stored before its record gets one before the write's steps are judged (the guard below reads it)
     if clear_draft:                                                            # the draft: a filing edit like the ask (no clock moves, no page is owed)
         for k in ("draft", *_draft.RECORD):
@@ -1942,7 +1950,7 @@ def update_unlocked(
     if dropped_hold:
         hint += (f"\n(note: {_gh.shown(gid)} waits on {OWNER}'s call (needs decision), so it is never parked: the park is dropped"
                  + (f"; its date {_wt.wake_value(meta)} stays" if _wt.wake_value(meta) else "") + ")")
-    return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
+    return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + _brief_text.hint(item) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
                                                                  cmd=item.get("status") == "open" and bool(ask or next_judged or needs_set),
                                                                  ext="external" in _needs_kinds(meta) and "external" not in [str(x).lower() for x in was_needs]) + desc_note + stale_wait + cue_note + dropped_note + goal_note + wait_note + machine_note + offer_note + (_doing_wait_note(meta, next_judged, busy=busy_note) if item.get("status") == "open" else "") + (_wait_tells(sender, [wait_basis, wait_event, wait_reason], [next_judged], bool(not backstop and (hold or wake or until_wait or after_set or wait_kind.strip() or str(wait_basis or "").strip() or waits))) if item.get("status") == "open" else "") + _retired_note(expected_by, expected_reason) + ((h.wake_window_note(_uw.unfolded(meta) if kept_legacy_wake else meta) if wake and not backstop else "") or (h.wake_step_note({**item, "gid": gid}, (sender, debtor), legacy_wake=kept_legacy_wake) if wake or next_touch else "") if item.get("status") == "open" else "")
             + answered_note + named + told + owing + h.nag(debtor))

@@ -322,6 +322,16 @@ links the document that holds the text (an https:// link to a doc, Drive file, N
 issue, pull request or commit link, or a link to the board, does not count). draft="none" (or update clear_draft=true)
 removes it; a create can store one before the step exists.
 
+## text BRIEF_FORM lead trail
+brief (the item's brief, a field of the item; not the `brief` tool, which lists the board): the text a decision's mover writes when it asks for {{OWNER}}'s call, so he
+can decide from the item's panel without reading the item. Write it as these labeled lines, each on its own line, one go: Question: (what he is asked to decide),
+Recommendation: (what you advise and why), Now and after: (what happens today and what happens after, as one real scenario with real names and numbers, never a
+description of the change), Risk: (what could go wrong and how likely), How to check: (what he can open or run to see it for himself), First said: (where he first said it:
+his own words, the session or item). At most {{BRIEF_MAX}} characters, kept as written; a longer one is refused with the limit. Give it on a create, or on an update
+that puts the decision to him (needs="decision" with an ask). It is optional for now: a write of a decision that has no brief returns a hint line, nothing is refused. Later writes that do not
+pass brief keep it; brief="none" (or update clear_brief=true) removes it. The panel on his home page shows the brief under the item's canvas (when it has one) and no longer repeats the
+home row's line; get prints it as a `brief:` block (the `brief` tool only says it is there). An old decision keeps no brief until its next write gives one.
+
 ## param STEP_PROOF
 The event that finishes a step, so the server ticks it: [{step: its 1-based position or exact first line, proof:
 pr_merged|pr_released <owner>/<repo>#<n> (or none to clear that step's)}], or the string none to clear them all; the

@@ -114,6 +114,12 @@ body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
 .bcanvas>iframe{flex:1 1 auto;width:100%;min-height:360px;border:1px solid var(--line);border-radius:8px;background:#fff;color-scheme:light}
 .bcanvas-open{align-self:flex-end;margin-top:4px;font-size:13px;color:var(--mut)}
 @media(pointer:coarse){.bcanvas-open{display:inline-flex;align-items:center;min-height:44px}}
+.bbody>.bbrief{flex:none;margin:0 0 14px;font-size:14px;line-height:1.5}
+.bbrief .bpart{margin:0 0 8px}.bbrief .bpart:last-child{margin-bottom:0}
+.bbrief .bpl{display:block;font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
+.bbrief .bpart-question .bpt{font-size:16px;font-weight:600;line-height:1.45}
+.bbrief .bpt{overflow-wrap:anywhere}
+.bbrief>.xp{margin-top:4px}
 .bbody .iask,.bbody .draft{margin-bottom:14px}.bbody .isent{margin-bottom:12px}
 """.replace("__NARROW__", _NARROW)
 

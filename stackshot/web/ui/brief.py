@@ -15,6 +15,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
+from stackshot.model import brief_text as _bt
 from stackshot.service import canvas as _canvas
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
@@ -108,6 +109,23 @@ def _canvas_block(gid: str) -> tuple[str, bool]:
             f'<a class="bcanvas-open" href="{esc(_ui_canvas.address(n))}">{esc(_t("brief.canvas_open"))}</a></section>'), True
 
 
+_PART_LABEL = {      # the label of each of the six parts, in the page's language (a literal key each, so the catalog check finds it asked for)
+    "question": lambda: _t("brief.part.question"), "recommendation": lambda: _t("brief.part.recommendation"), "now_after": lambda: _t("brief.part.now_after"),
+    "risk": lambda: _t("brief.part.risk"), "check": lambda: _t("brief.part.check"), "said": lambda: _t("brief.part.said"),
+}
+
+
+def _brief_block(board: Any, gid: str, text: str, more: str) -> str:
+    """The item's own brief (the text its mover wrote for deciding, model/brief_text.py; not the `brief` tool) drawn part by part: each of its six labeled parts under the label the
+    page's language gives it, any other text as it is. The "?" that holds what bears on the item (`more`) ends the block, since the question line it stood beside is not drawn."""
+    out = []
+    for key, body in _bt.parts(text):
+        label = f'<b class="bpl">{esc(_PART_LABEL[key]())}</b>' if key in _PART_LABEL else ""
+        lines = "<br>".join(board.linkify(line, gid) for line in body.split("\n"))
+        out.append(f'<div class="bpart{" bpart-" + key if key else ""}">{label}<div class="bpt">{lines}</div></div>')
+    return f'<section class="bbrief">{"".join(out)}{more}</section>'
+
+
 def _ask(board: Any, r: dict[str, Any], p: dict[str, Any], cards: bool, more: str, mockup: bool = True) -> str:
     """What the item asks, in one line with its "?" (`more`), and the recommendation with its reason on a line under it. Where no cards are drawn the options are listed, as on
     the item's page. Called when the item asks this viewer something, which is the page's own rule (p["ask"])."""
@@ -166,19 +184,25 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
     r = p["r"]
     title = board.bare(r["subject"])
     key = _gh.href_id(r["gid"])
+    written = _bt.kept(r)      # the item's brief: it says the question and the recommendation, so the home row's line and the recommendation under it are not drawn again
     cards = " data-cards " in p["box"]
     whole = "" if p["ask"] or p["step"] else " bwhole"      # with no question and no step, the title is what says what the item is: it wraps instead of being cut at one line
     head = (f'<header class="bhead{whole}"><{heading} class="btitle" id="brief-title"><a href="{esc(_r.item_href(r))}"><span class="ir-id">{esc(_r.rid(r))}</span> {esc(title)}</a>'
             f'</{heading}></header>')      # the item's link, drawn once: nothing else leads to the detail view
     more = _more(board, r, p["pa"] if p["ask"] else None, key)
     shown, has = _canvas_block(r["gid"])
-    if p["ask"]:
+    if p["ask"] and written:
+        top = f'<div class="iask">{"" if cards else p["ol"]}</div>'      # no question line: the brief says it; the options are listed where no cards are drawn
+        shown += _brief_block(board, r["gid"], written, more)      # under the canvas
+    elif p["ask"]:
         top = _ask(board, r, p, cards, more, mockup=not has)
     elif p["step"]:
         top = _step(p["step"], key, more)
     else:
         top = f'<p class="bstate">{p["state"]}{more}</p>'
-    top = top + shown + p["draft"] if p["ask"] else shown + top + p["draft"]      # after the question and the recommendation, before the choices; a step's own form comes after it
+    if written and not p["ask"]:      # a brief on an item that asks this viewer nothing: the canvas and the brief lead, then the step or state
+        shown += _brief_block(board, r["gid"], written, "")
+    top = (shown + top if written else top + shown) + p["draft"] if p["ask"] else shown + top + p["draft"]      # canvas, then the brief, then the choices; without a brief, after the question and the recommendation, before the choices; a step's own form comes after it
     middle = _box(p["box"], key)
     code = str((answer or {}).get("sent") or "")
     codes = board.sent_keys()

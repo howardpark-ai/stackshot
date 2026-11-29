@@ -85,7 +85,10 @@ ART = "https://claude.ai/artifact/00000000-0000-4000-8000-000000000053"       # 
 item("a", 17, description=f"- [mockup]({ART})", needs=["decision"], ask=ASK, options=OPTS)
 ask_(20); ask_(21, description=f"- [mockup]({ART})")       # a20 has a canvas (and an older one), a21 has a mockup link and a canvas
 ask_(22); ask_(23)                                                                # a22's canvas is no page yet, a23's names no readable item
-(T / "store/next-id").write_text("24"); (T / "store/anchors.json").write_text("{}")
+BRIEFTXT = ("Question: whether to ship briefq\nRecommendation: yes, briefreco <b>x</b>\nNow and after: today the nightly run takes 9 minutes;\nafter it ends in 40 seconds.\n"
+            "Risk: briefrisk\nHow to check: open the page briefcheck\nFirst said: in his message briefsaid")
+ask_(24, brief=BRIEFTXT); ask_(25, brief=BRIEFTXT)         # a24 has a brief and a canvas, a25 a brief and none
+(T / "store/next-id").write_text("26"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
@@ -335,6 +338,27 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     a20b = article(brief("a20")[0].text)
     check("a newer canvas of the item changes the block's fingerprint and the frame's address", fp_of(a20b) != fp_of(a20) and f"/canvas/12/raw?v={SHA9[:12]}" in a20b)
     check("the frame's address is one the canvas route serves a signed-in viewer", get("/canvas/12/raw").status_code == 200 and "revisedword" in get("/canvas/12/raw").text)
+
+    # ---- 4c. the item's own brief (the field, not the `brief` tool): its parts, with the canvas on top
+    put_canvas(13, "a24", PAGE("briefcanvasword"))
+    r, d24 = brief("a24"); a24 = article(r.text)
+    check("an item with a brief draws it under the canvas and before the choices",
+          a24.find("<iframe") < a24.find('class="bbrief"') < a24.find('class="acards"') and a24.count('class="bbrief"') == 1, [a24.find(x) for x in ("<iframe", 'class="bbrief"', 'class="acards"')])
+    parts_ = re.findall(r'<b class="bpl">([^<]*)</b>', a24)
+    check("all six parts are drawn, each under its label, in the order of the brief", parts_ == ["Question", "Recommendation", "Now and after", "Risk", "How to check", "First said"], parts_)
+    check("the brief's words are all on the page, as text, its lines kept", all(w in d24.shown() for w in ("briefq", "briefreco", "9 minutes;", "40 seconds.", "briefrisk", "briefcheck", "briefsaid")) and "<b>x</b>" not in a24 and "&lt;b&gt;x&lt;/b&gt;" in a24, d24.shown()[:500])
+    check("the home row's line is not repeated: no question line and no recommendation line, and the item's own ask words are not drawn", 'class="bq"' not in a24 and 'class="breco"' not in a24 and "zebraword" not in d24.shown() and "recoword" not in d24.shown(), d24.shown()[:400])
+    check("the item's link, the choices and the answer box are still there", 'class="btitle"' in a24 and "Ship it now as it is" in a24 and 'class="acards"' in a24, a24[:300])
+    a25 = article(brief("a25")[0].text)
+    check("an item with a brief and no canvas draws the brief and no frame", 'class="bbrief"' in a25 and "<iframe" not in a25)
+    check("an item with no brief draws as before: the question line, the recommendation and no brief block", 'class="bq"' in a20 and 'class="breco"' in a20 and "bbrief" not in a20)
+    before = fp_of(a25)
+    raw25 = (T / "store/a/25.json").read_text(); j = json.loads(raw25); j["metadata"]["brief"] += "\nRisk: anotherrisk"; (T / "store/a/25.json").write_text(json.dumps(j))
+    a25b = article(brief("a25")[0].text)
+    (T / "store/a/25.json").write_text(raw25)      # the fixture as it was, for the check that a GET writes nothing
+    check("a changed brief changes the block's fingerprint and shows its new words", fp_of(a25b) != before and "anotherrisk" in a25b, a25b[:300])
+    from stackshot.web.i18n_catalog import CATALOG as _CAT
+    check("the labels of the six parts are in the catalog, English", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "now_after", "risk", "check", "said")))
 
     # ---- 5. the answer box in the brief
     foot = art.split('<div class="bfoot">', 1)

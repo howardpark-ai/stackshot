@@ -75,6 +75,7 @@ def stackshot_create(
     post_wake_mover: _POST_WAKE_PARAM = "",
     sender: str = "",
     draft: str = "",
+    brief: Annotated[str, Field(description=_T.param("brief"))] = "",
     step_proof: _STEP_PROOF_PARAM = None,
     wait_reason: Annotated[str, Field(description=_T.param("wait_reason"))] = "",
     contact: _CONTACT_PARAM = "",
@@ -102,7 +103,7 @@ def stackshot_create(
         for phrase_ in _wlw.event_phrases(waits):      # …and those of every event line of a list
             _evwait_preread("event", phrase_)
         with _writes.session_write():
-            return _create(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, post_wake_mover=post_wake_mover, draft=draft, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode) + fix_note + gloss_note + note + _off_map_note(owner, project)
+            return _create(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, post_wake_mover=post_wake_mover, draft=draft, brief=brief, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode) + fix_note + gloss_note + note + _off_map_note(owner, project)
 
 
 def _create(
@@ -133,6 +134,7 @@ def _create(
     ask_by: str = "",
     post_wake_mover: str = "",
     draft: str = "",
+    brief: str = "",
     step_proof: list[dict[str, Any]] | str | None = None,
     contact: str = "",
     fixes: "list[tuple[str, str, str]] | None" = None,
@@ -141,7 +143,7 @@ def _create(
     wait_mode: str = "",
 ) -> str:
     """The create tool without its identity check (_who): the reply text of service/create.py's create_item."""
-    return _create_svc.create_item(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, post_wake_mover=post_wake_mover, draft=draft, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode)[1]
+    return _create_svc.create_item(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, post_wake_mover=post_wake_mover, draft=draft, brief=brief, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode)[1]
 
 
 def register(mcp, *, evwait_preread, sender_not_owner) -> None:

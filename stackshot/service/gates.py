@@ -39,7 +39,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
-from stackshot.model import draft as _draft
+from stackshot.model import brief_text as _brief_text, draft as _draft
 from stackshot.model import faults as _faults
 from stackshot.model import field_gates as _fg
 from stackshot.model.ids import _norm_id
@@ -544,6 +544,26 @@ def gate_draft_args(draft: Any, clear: bool) -> tuple[str, bool]:
         faults.append("Refused: clear_draft drops the draft; it does not go with a new one")
     if len(text) > _draft.MAX:
         faults.append(f"Refused: draft is at most {_draft.MAX} characters (got {len(text)}); a longer text goes in a document, and the step links it")
+    if faults:
+        raise _faults.refusals(faults)
+    return (text if text.strip() else ""), bool(clear)
+
+
+def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
+    """create/update(brief=..., clear_brief=...): the item's brief as it is to be stored, and whether the write clears it → (text, clear). The text is kept as written (many lines;
+    only its line breaks are made \\n and its blank lines before and after dropped); at most brief_text.MAX characters, and over the cap is refused with the cap in the line. brief="none"
+    (or clear, or -) clears like clear_brief=true; "" is the default, not passed. A clear does not go with a new text. (The item's brief, not the `brief` tool.)"""
+    if brief is not None and not isinstance(brief, str):
+        raise ToolError("Refused: brief is a string, the item's brief written as lines: question, recommendation, now and after, risk, how to check, where he first said it")
+    raw = brief or ""
+    if _brief_text.is_clear(raw):
+        clear, raw = True, ""
+    text = _brief_text.normalize(raw)
+    faults: list[str] = []
+    if clear and text.strip():
+        faults.append("Refused: clear_brief drops the item's brief; it does not go with a new one")
+    if len(text) > _brief_text.MAX:
+        faults.append(f"Refused: brief is at most {_brief_text.MAX} characters (got {len(text)}); say less, and link a document for the rest")
     if faults:
         raise _faults.refusals(faults)
     return (text if text.strip() else ""), bool(clear)
