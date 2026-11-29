@@ -896,7 +896,7 @@ CATALOG: dict[str, str] = {
     "brief.canvas": "Canvas",
     "brief.canvas_open": "Open the canvas",
     "brief.help": "The session that raised this decision writes the brief. When the decision needs a picture, a canvas appears above it.",
-    "brief.help_name": "About this brief",
+    "brief.help_name": "Who writes this",
     "brief.part.question": "Question",
     "brief.part.recommendation": "Recommendation",
     "brief.part.now": "Now",

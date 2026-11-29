@@ -306,7 +306,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           and 'name="choice"' in article(brief("a18")[0].text), (asked("a18"), article(brief("a18")[0].text)[:1500]))
     check("with no options stored its line keeps all it says", asked("a19") == "has relayword arrived? · Options: tailword or drop", asked("a19"))
     r3, d3 = brief("a3"); a3 = article(r3.text)
-    check("an item that asks nothing shows its state line; one with only its subject to add has no ?", re.search(r'<div class="bbody"><p class="bstate">.+?</p><form', a3) and not d3.tips and 'class="iask"' not in a3, a3)
+    check("an item that asks nothing shows its state line; one with only its subject to add has no ? but the panel's own", re.search(r'<div class="bbody"><p class="bstate">.+?</p><form', a3) and set(d3.tips) == {"xp-brief-help-a3"} and 'class="iask"' not in a3, a3)
     r4, d4 = brief("a4"); a4 = article(r4.text)
     check("a closed item shows its state, no outcome and no answer box", 'class="bstate"' in a4 and "outcomeword" not in a4 and not d4.forms and "zebraword" not in a4 and "pointone" in d4.tips.get("xp-brief-more-a4", ""), a4)
     r5w, d5w = brief("a5"); a5 = article(r5w.text)
@@ -381,11 +381,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
                 and len(popup) == 1 and popup[0].get("role") == "tooltip" and "hidden" in popup[0]
                 and doc.tips.get(tid, "").startswith(words) and words not in doc.shown() and not [a for _, a in doc.tags if words in (a.get("title") or "")])
     check("how to send a pick is behind a ? button, not inline", tooltip_ok(d, "xp-brief-pick-a1", "Pick an option or write a note", "Help: Send"), (d.tips, d.shown()[-600:]))
-    check("the rest of the question's matter is behind a ? button of its own", tooltip_ok(d, "xp-brief-more-a1", "Stakes: stakesword", "Help: Details") and set(d.tips) == {"xp-brief-more-a1", "xp-brief-pick-a1"}, d.tips)
+    check("the rest of the question's matter is behind a ? button of its own", tooltip_ok(d, "xp-brief-more-a1", "Stakes: stakesword", "Help: Details") and set(d.tips) == {"xp-brief-help-a1", "xp-brief-more-a1", "xp-brief-pick-a1"}, d.tips)
     r9, d9 = brief("a9"); a9 = article(r9.text)
     check("what Send note needs is behind a ? button, with no hover title left", tooltip_ok(d9, "xp-brief-note-a9", "Write a note to send it", "Help: Send note") and "data-hint" not in a9 and "data-needs-text" in a9, (d9.tips, a9[-1500:]))
     check("a step is shown with its own ? inside the step's block, ahead of the box", re.search(r'<div class="iask istep"><div class="istepbody">.*?</div><span class="xp" data-xp="brief-more-a9">.*?</span></span></div><form class="ianswer" data-step', a9, re.S)
-          and "nextword step" in d9.shown() and set(d9.tips) == {"xp-brief-more-a9", "xp-brief-note-a9"}, a9)
+          and "nextword step" in d9.shown() and set(d9.tips) == {"xp-brief-help-a9", "xp-brief-more-a9", "xp-brief-note-a9"}, a9)
     css = r.text.split("<style>", 1)[1].split("</style>", 1)[0]
     check("the inline hint is not drawn in a brief", ".bitem .ahint{display:none}" in css)
     check("the ? is the board's shared control: its style and its script are on the brief's page, once", css.count(_explain.CSS) == 1 and Doc(r.text).scripts.count(_explain.JS) == 1)
@@ -464,10 +464,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("the full page: the board's header (the way home), then the view alone, with one link to the item's page and no panel", '<div id="brief-page"><article class="bitem"' in full and full.count('<article class="bitem"') == 1
           and "/" in hrefs and hrefs.count("/items/a1") == 1 and 'class="bpbar"' not in full and 'id="brief"' not in full and 'id="brief-main"' not in full, hrefs[:20])
     from stackshot.web.i18n_catalog import CATALOG
-    named = [k for k, v in CATALOG.items() if "brief" in v.lower() and ("brief" in k)]
+    named = [k for k, v in CATALOG.items() if "brief" in v.lower() and ("brief" in k) and k != "brief.help"]      # the panel's own "?" is the one place that says who writes the brief
     seen = lambda doc, tags: [doc.shown()] + list(doc.tips.values()) + [a.get(n, "") for _, a in tags for n in ("aria-label", "title", "placeholder", "alt")]
     panel = Doc(home.split('<div id="brief-scrim"', 1)[1].split('<div id="brief-toast"', 1)[0])
-    said = [x for x in seen(fd, fd.tags) + seen(panel, panel.tags) + seen(d, d.tags) if "brief" in x.lower()]
+    said = [x for x in seen(fd, fd.tags) + seen(panel, panel.tags) + seen(d, d.tags) if "brief" in x.lower() and x != CATALOG["brief.help"]]
     check("the view names itself nowhere a person reads: not in its words, labels or tab title", not named and not said and "<title>a1 · titleword of item a1</title>" in full, (named, said[:5]))
     ran_by = {"card": "window.ssCards=", "box": ui_render._ABOX_JS, "send-key": "form.ianswer textarea,form.hanswer textarea", "brief": "getElementById('brief-page')"}
     gone = [name for name, mark in ran_by.items() if sum(mark in s for s in fd.scripts) != 1]
