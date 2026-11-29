@@ -123,6 +123,21 @@ def part_client():
         check(f"refused: {bad[:14]!r}", _rt_client._client_machine(bad) == "", bad[:20])
     client.revoke("box-far"); check("a revoked machine is refused", _rt_client._client_machine("Bearer " + tok) == "" and not os.path.exists(path))
     tok = open(client.mint("box-far")).read().strip()
+    # a revoked machine leaves no record in the client state; forget is safe to repeat and leaves other machines alone
+    import io as _io; from stackshot.fleet import clients as _cs
+    _st = _cs.load(); _st["machines"].update({"box-gone": {"letter": "y", "fleet": "box-gone", "puller_version": "1"}, "box-kept": {"letter": "z", "fleet": "box-kept"}}); _cs._write(_cs.STATE, _st)
+    client.mint("box-gone"); client.mint("box-kept")
+    check("revoke: the machine's token is removed", client.revoke("box-gone") is True and "box-gone" not in client._clients())
+    check("revoke: the machine's state record is removed too, another machine's stays", "box-gone" not in _cs.load()["machines"] and "box-kept" in _cs.load()["machines"], list(_cs.load()["machines"]))
+    check("forget: a missing record is False, not an error, and repeating it changes nothing", _cs.forget("box-gone") is False and _cs.forget("box-never") is False and "box-kept" in _cs.load()["machines"])
+    check("forget: a record without a token is removed (True once, then False)", _cs.forget("box-kept") is True and _cs.forget("box-kept") is False and "box-kept" not in _cs.load()["machines"])
+    _st = _cs.load(); _st["machines"]["box-old"] = {"letter": "x", "fleet": "box-old", "puller_version": "1"}; _cs._write(_cs.STATE, _st)
+    _o = _io.StringIO()
+    with _cl.redirect_stdout(_o): _rc = client.main(["client.py", "forget", "box-old"])
+    check("client.py forget removes the record and says so", _rc == 0 and _o.getvalue().strip() == "forgotten" and "box-old" not in _cs.load()["machines"], _o.getvalue())
+    _o = _io.StringIO()
+    with _cl.redirect_stdout(_o): _rc = client.main(["client.py", "forget", "box-old"])
+    check("client.py forget again: exit 0, no record", _rc == 0 and _o.getvalue().strip() == "no record for that machine", _o.getvalue())
 
     # ---- 3. the reads
     st, ct, body = client_reads_svc._client_get("registry", {}); check("registry: the page registry as stored", st == 200 and "projects/alpha" in json.loads(body)["pages"], body[:120])

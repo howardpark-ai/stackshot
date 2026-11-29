@@ -5,7 +5,10 @@ runs on every box.
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
                                 also installs it as <secrets>/client.token and points <secrets>/client.url at the local port.
-  client.py revoke <machine>    forget that machine's token
+  client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
+  client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
+                                a retired box's stale record, whose old puller version would keep it in the provisioning notice. <machine> is the
+                                record's key (the hostname the box registered under). Safe to repeat: no record is not an error.
   client.py list                which machines hold a token (names and dates, nothing secret)
   client.py keys list|approve <fingerprint>|revoke <fingerprint>
                                 on the server box: the public keys callers registered for themselves (`POST /keys/enroll`, docs/client-contract.md,
@@ -532,7 +535,15 @@ def mint(machine: str) -> str:
     return path
 
 
+def forget(machine: str) -> bool:
+    """Delete the machine's record from the server's client state (clients.py `forget`). → True when there was one."""
+    from stackshot.fleet import clients as _state
+    return _state.forget(machine)
+
+
 def revoke(machine: str) -> bool:
+    """Forget the machine's token and its client-state record (a revoked box leaves no record, so it cannot be named stale later). → True when there was a token."""
+    forget(machine)
     d = _clients()
     if machine not in d: return False
     del d[machine]; _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
@@ -1652,6 +1663,8 @@ def main(argv: list[str]) -> int:
         print("usage: client.py keys list | approve <fingerprint> | revoke <fingerprint>", file=sys.stderr); return 1
     if cmd == "revoke" and len(argv) > 2:
         print("revoked" if revoke(argv[2]) else "no token for that machine"); return 0
+    if cmd == "forget" and len(argv) > 2:
+        print("forgotten" if forget(argv[2]) else "no record for that machine"); return 0
     if cmd == "list":
         for name, v in sorted(_clients().items()): print(f"{name}  since {str(v.get('created', ''))[:16]}")
         return 0
