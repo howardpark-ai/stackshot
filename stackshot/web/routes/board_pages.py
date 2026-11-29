@@ -315,6 +315,7 @@ async def board_render_stamp(request: Request):
     if ev is None:
         _board_home_kick()
         return _stamp_answer(_board_home_stamp())
+    gone = asyncio.ensure_future(_disconnected(request))
     try:
         end = time.monotonic() + _STAMP_HOLD_S
         while True:
@@ -328,11 +329,20 @@ async def board_render_stamp(request: Request):
             woke = asyncio.ensure_future(ev.wait())
             stop = asyncio.ensure_future(_stopping.pause(left))
             try:
-                await asyncio.wait({woke, stop}, return_when=asyncio.FIRST_COMPLETED)
+                await asyncio.wait({woke, stop, gone}, return_when=asyncio.FIRST_COMPLETED)
             finally:
                 woke.cancel(); stop.cancel()
+            if gone.done():
+                return _stamp_answer(ts)                 # the client left: free the slot now, not at the next wake or the limit
     finally:
+        gone.cancel()
         _hold_leave(loop, ev)
+
+
+async def _disconnected(request: Request) -> None:
+    """Returns when the client has gone away (the server's disconnect message); a held request does not otherwise notice it."""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
 
 
 def _stamp_answer(ts: int | None):
