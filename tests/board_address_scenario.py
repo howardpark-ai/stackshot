@@ -314,6 +314,13 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the machines' and the sign-in's routes are not served under a board's name, to a member: the one 404", all(shape(req("GET", f"/bd/{p}", ADA)) == shape(req("GET", "/nosuch/items/a1", BEA))
           for p in ("mcp", "client/state", "ui/login", "ui/callback", "frontdoor/verify", "authorize", "token", ".well-known/oauth-authorization-server", "join", "healthz", "register")))
     check("those routes still answer at the root as before", req("GET", "/ui/login", ADA).status_code != 404 and req("GET", "/healthz").status_code == 200, (req("GET", "/ui/login", ADA).status_code, req("GET", "/healthz").status_code))
+    # ---- a person of another board at this board's root addresses: nothing of this board's (the fixture's items carry ZEBRAWORD and "item a")
+    for path in ("/", "/items/a1", "/items/a2", "/closed", "/search?q=item"):
+        r = req("GET", path, BEA)
+        check(f"a person on another board gets nothing of this board's at the root {path}", r.status_code in (302, 401, 403, 404) and "ZEBRAWORD" not in r.text and "item a" not in r.text and "alpha-build" not in r.text, (r.status_code, r.headers.get("location"), r.text[:200]))
+        check(f"the same person's root {path} is not the member's page", r.content != req("GET", path, ADA).content)
+    check("a person on another board gets the same answer for an item that is there and one that is not, at the root (no item is told by its address)", all((lambda x, y: (x.status_code, x.content) == (y.status_code, y.content))(req("GET", f"/items/{i}{t}", BEA), req("GET", f"/items/a99{t}", BEA)) for i in ("a1", "a2") for t in ("", "/")))
+    check("the member's own root pages do show this board's items (the check above can fail)", "item a1" in req("GET", "/", ADA).text and "ZEBRAWORD" in req("GET", "/items/a1", ADA).text)
     check("a file-like name at the root (board.md) is no board's address: it answers as it did", req("GET", "/board.md", ADA).status_code in (200, 503, 404) and req("GET", "/board.md").status_code == 302)
 
     # ================================================================ path tricks, called on the app itself so nothing normalizes them first
