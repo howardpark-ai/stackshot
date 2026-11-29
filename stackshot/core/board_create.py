@@ -561,7 +561,7 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     lines.append(Line("address", f"{web_address}  (the name in the board's web address; printed below as `address`, not written: the board's id {name!r} stays what calls and units use)", STUB))
     lines.append(Line("front door entry", "printed below, not written (add it to the front door's config by hand)", STUB))
     lines.append(Line("front door brain entry", f"printed below as the backend {brain_backend_name(name)!r}, not written: add it to the front door's config by hand", STUB))
-    lines.append(Line("spend cap", "an unset key in the board's [brain_db]: the owner sets spend_cap_usd_per_day to turn the cap on; with no value the brain's model steps are refused", STUB))
+    lines.append(Line("spend cap", "an unset key in the board's [brain_db]: set spend_cap_usd_per_day to turn the cap on; with no value the brain's model steps are refused", STUB))
     return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, web_address), address, not home.exists(), reached, new_members, web_address)
 
 
