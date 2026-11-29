@@ -102,7 +102,7 @@ def _is_decision(item: str) -> bool:
 
 
 def _notices(text: str, item: str) -> list[str]:
-    return _page.notices(text, board(), _is_decision(item))
+    return _page.notices(text, board(), _is_decision(item)) + _page.dark_notices(text)
 
 
 def _now(rec: dict[str, Any]) -> tuple[float, str]:

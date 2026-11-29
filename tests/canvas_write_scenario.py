@@ -250,6 +250,12 @@ out = call(action="add", page=page(9, "<h1>Ship it</h1>" + "<p>" + "word " * 400
 check("notice: a page of an item that is no decision gets none", "notice" not in out, out)
 out = call(action="add", page=f'{link(404)}<h1>Ship it</h1>')
 check("notice: a page of an item the board does not have is saved, no notice", out.split("\n")[0].startswith(BOARD) and "notice" not in out, out)
+out = call(action="add", page=page(9, '<style>body{background:#fff;color:#111}</style><p>Plain page.</p>'))
+check("notice: a page with colors of its own and no dark styles is saved and told, whatever its item", out.split("\n")[0].startswith(BOARD) and "result: added" in out and out.count("notice:") == 1 and "no dark-mode styles" in out, out)
+out = call(action="update", number=int(out.split("\n")[0].rsplit("/", 1)[1]), page=page(9, '<style>body{background:#fff;color:#111}@media (prefers-color-scheme: dark){body{background:#111;color:#eee}}</style><p>Plain page, revised.</p>'))
+check("notice: the same page with dark styles is told nothing", "result: replaced" in out and "notice" not in out, out)
+out = call(action="add", page=page(9, "<p>No colors of its own.</p>"))
+check("notice: a page with no colors of its own is told nothing", "notice" not in out, out)
 check("notice: history and list carry none", "notice" not in call(action="list") and "notice" not in call(action="history", number=1))
 
 # ---------------------------------------------------------------- 10. the standby, and two writers

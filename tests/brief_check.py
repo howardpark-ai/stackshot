@@ -854,6 +854,25 @@ def canvasview(br, errors):
               and pg.evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
         shot(pg, f"{name}-panel-canvas")
         ctx.close()
+        # the canvas follows the board's theme: the switch's choice (stored per browser) wins over the device's, and with none the device's is kept
+        for chosen, device, want in (("dark", "light", "dark"), ("light", "dark", "light"), ("", "dark", "dark"), ("", "light", "light")):
+            ctx = br.new_context(ignore_https_errors=True, viewport=size, color_scheme=device); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+            if chosen:
+                ctx.add_init_script(f"try{{localStorage.setItem('stackshot-theme','{chosen}')}}catch(e){{}}")
+            pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            home(pg); open_(pg, 9)
+            try:
+                if chosen:
+                    pg.wait_for_function(f"() => (document.querySelector('#brief iframe').getAttribute('src') || '').includes('theme={chosen}')")
+                fr = pg.frame_locator("#brief iframe").locator("#cv"); fr.filter(has_text="ranword").wait_for()
+                got = fr.evaluate("e => [getComputedStyle(document.documentElement).colorScheme, getComputedStyle(e).color, matchMedia('(prefers-color-scheme: dark)').matches]")
+            except Exception as e:  # noqa: BLE001  (the check below says it)
+                got = str(e)
+            ink = got[1] if isinstance(got, list) else ""
+            light_ink = ink in ("rgb(255, 255, 255)",)
+            check(f"{name}: the canvas is drawn {want} when the board's choice is {chosen or 'the device'} and the device is {device}", isinstance(got, list) and got[0] == (want if chosen else "light dark") and light_ink == (want == "dark"), got)
+            shot(pg, f"{name}-panel-canvas-{chosen or 'device'}-{device}")
+            ctx.close()
 
 
 def run(br):

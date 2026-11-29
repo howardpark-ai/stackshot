@@ -42,13 +42,13 @@ def _found(request: Request) -> tuple[dict[str, Any], str | None, dict[str, Any]
     return None if entry is None else (rec, version, entry)
 
 
-def _with_defaults(data: bytes) -> bytes:
-    """The page as it is served: the stored bytes, and where the page needs them a default link color and the shared tooltip (service/canvas_page.py); the same bytes for a page that needs neither."""
+def _with_defaults(data: bytes, theme: str = "") -> bytes:
+    """The page as it is served: the stored bytes, the base theme stylesheet (the board's theme when `theme` names it) and where the page needs them a default link color and the shared tooltip (service/canvas_page.py)."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return data
-    out = _canvas_page.served(text)
+    out = _canvas_page.served(text, theme)
     return data if out == text else out.encode("utf-8")
 
 
@@ -81,7 +81,8 @@ async def canvas_raw(request: Request):
     data = None if got is None else _canvas.page(got[0]["number"], got[2])
     if data is None:
         return _not_found()
-    return Response(_with_defaults(data), headers={"Content-Type": "text/html; charset=utf-8"})
+    theme = str(request.query_params.get("theme") or "")      # the board's theme, dark or light, when the page is drawn inside the board; anything else is the device's
+    return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else ""), headers={"Content-Type": "text/html; charset=utf-8"})
 
 
 def register(mcp) -> None:
