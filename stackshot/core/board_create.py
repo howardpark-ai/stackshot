@@ -23,8 +23,7 @@ The database server sits behind `BrainServer` (stage 3 builds the real cluster; 
 read from the owner's config, `[board_create.brain_server]`; nothing here names a machine or a port. gbrain's schema needs a superuser (the `vector` extension,
 row-level-security backfills, an event trigger), so the cluster admin login does that part over its own connection: it makes the extension (`BrainServer.prepare`),
 `TokenMinter` (`GbrainMinter`) runs `gbrain init`, `gbrain apply-migrations` and `gbrain auth create --scopes read,write` as the admin and starts no server, and
-`BrainServer.hand_over` gives every object the admin made to the board's login. The brain process then runs as that login alone: no superuser, no BYPASSRLS. The spend cap (stage 6) is written as an unset key, and the front door's brain entry is printed and not written: a second
-`kind = "brain"` backend is dropped by the front door today.
+`BrainServer.hand_over` gives every object the admin made to the board's login. The brain process then runs as that login alone: no superuser, no BYPASSRLS. The spend cap (stage 6) is written as an unset key, and the front door's brain entry is printed and not written (it names `board = "<name>"`, and each member is listed on the backend `<name>-brain` as well as on `<name>`).
 """
 from __future__ import annotations
 
@@ -399,12 +398,12 @@ def brain_backend_name(name: str) -> str:
 def edge_text(name: str, port: int, home: Path, brain_port: int) -> str:
     return (f'[[frontdoor.backends]]\nname = "{name}"\nkind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n'
             f'token_file = "{home / "secrets" / "frontdoor.token"}"\n\n'
-            f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nurl = "http://127.0.0.1:{brain_port}/mcp"\n'
+            f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nboard = "{name}"\nurl = "http://127.0.0.1:{brain_port}/mcp"\n'
             f'health_url = "http://127.0.0.1:{brain_port}/health"\ntoken_file = "{home / "secrets" / "brain.token"}"\n')
 
 
 def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tuple[str, ...], str]:
-    """(the addresses not yet on the board in the members file, a problem or "")."""
+    """(the addresses not yet on the board and its brain backend in the members file, a problem or "")."""
     from stackshot.core import frontdoor_files as files
     if not path:
         return members, "no members file is named: set [board_create] members_file (or [frontdoor] members_file)"
@@ -414,7 +413,7 @@ def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tupl
         return members, str(e)
     def on_board(address: str) -> bool:
         who = files.member_of_address(records, address)
-        return bool(who) and name in records[who].boards
+        return bool(who) and name in records[who].boards and brain_backend_name(name) in records[who].boards
     return tuple(a for a in members if not on_board(a)), ""
 
 
@@ -514,10 +513,10 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     lines.append(Line("brain database", f"login and database {login}, comment {name!r}, connection rights taken from all others; {address}", db_state))
 
     new_members, problem = _members_state(s.members_file, req.members, name)
-    where = f"{s.members_file or '(none)'}  (+ its .lock file): " + ", ".join(req.members)
+    where = f"{s.members_file or '(none)'}  (+ its .lock file): " + ", ".join(req.members) + f", each on {name!r} and {brain_backend_name(name)!r}"
     lines.append(Line("members", where + (f"  [{problem}]" if problem else ""), UNKNOWN if problem else (NEW if new_members else PRESENT)))
     lines.append(Line("front door entry", "printed below, not written (add it to the front door's config by hand)", STUB))
-    lines.append(Line("front door brain entry", f"printed below as the backend {brain_backend_name(name)!r}, not written: the front door drops a second kind = \"brain\" backend until it routes several", STUB))
+    lines.append(Line("front door brain entry", f"printed below as the backend {brain_backend_name(name)!r}, not written: add it to the front door's config by hand", STUB))
     lines.append(Line("spend cap", "an unset key in the board's [brain_db] (stage 6 counts and caps)", STUB))
     return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain), address, not home.exists(), reached, new_members)
 
@@ -674,10 +673,13 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
     if plan.new_members:
         from stackshot.core import invites
         st = invites.Settings(board=plan.name, members_file=s.members_file)
+        brain_st = invites.Settings(board=brain_backend_name(plan.name), members_file=s.members_file)    # the front door lists a member on the brain backend by its name too
         admin = req.members[0]
         for address in plan.new_members:
             try:
-                invites.register(address, admin if address != admin else "board-create", st)
+                by = admin if address != admin else "board-create"
+                invites.register(address, by, st)
+                invites.register(address, by, brain_st)
             except invites.InviteError as e:
                 raise CreateError(f"member {address}: {e}; the board is made, run the command again once that is fixed") from None
             say(f"  member {address}: written")
