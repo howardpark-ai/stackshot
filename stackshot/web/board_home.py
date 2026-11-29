@@ -57,6 +57,38 @@ def _board_home_slot(lang: str = "en", who: str = "") -> dict[str, Any]:
         return slot
 
 
+# Held /render-stamp requests (the page's long poll, routes/board_pages.py): each waits on an asyncio.Event of its own loop and is woken from any thread by `_board_home_changed`. At most
+# HOLD_MAX are held in this process, so open tabs cannot take every request slot; the next gets the plain stamp answer, no hold. The stop signal frees them (web/stopping.py, read by the route).
+HOLD_MAX = 8
+_HOLDS: "set[tuple[Any, Any]]" = set()          # (loop, event) of each held request
+_HOLDS_LOCK = threading.Lock()
+
+
+def _hold_enter(loop: Any, event: Any) -> bool:
+    """Register a held request; False at HOLD_MAX: the caller answers without holding."""
+    with _HOLDS_LOCK:
+        if len(_HOLDS) >= HOLD_MAX:
+            return False
+        _HOLDS.add((loop, event))
+        return True
+
+
+def _hold_leave(loop: Any, event: Any) -> None:
+    with _HOLDS_LOCK:
+        _HOLDS.discard((loop, event))
+
+
+def _board_home_changed() -> None:
+    """Wake every held request: the kept home was dropped by a write, or a draw ended with a copy held. Safe from any thread."""
+    with _HOLDS_LOCK:
+        held = list(_HOLDS)
+    for loop, event in held:
+        try:
+            loop.call_soon_threadsafe(event.set)
+        except RuntimeError:                    # that loop is closed: nothing waits on it
+            _hold_leave(loop, event)
+
+
 def _board_home_drop() -> None:
     """The root home is drawn again on its next read (a write happened). A render that started before the drop is not kept. A recent failed draw still holds its back-off: a write
     does not make every request draw again."""
@@ -64,3 +96,4 @@ def _board_home_drop() -> None:
         for slot in (_BOARD_HOME, *_BOARD_HOME_OTHER.values(), *_BOARD_HOME_VIEWERS.values()):
             slot["gen"] += 1
             slot["at"] = 0.0
+    _board_home_changed()                       # a held /render-stamp wakes, starts the draw the drop calls for and answers when it ends

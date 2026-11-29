@@ -662,6 +662,64 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         _web_board_home._BOARD_HOME.update(html="<!doctype html><title>no stamp</title>", drawn=0, at=time.time())
         r = get("/render-stamp")
         check("render-stamp with no usable time at all: 503, never ts 0", r.status_code == 503 and "ts" not in r.json(), r.text)
+
+        # the long poll: /render-stamp?after=<stamp> holds while the stamp is still that one, and answers when a draw ends after a write
+        class _Fresh(_Count):
+            """Every draw carries a later stamp, as a draw in a later second does."""
+            n = 0
+            def html(self):
+                _Fresh.n += 1
+                return re.sub(r'(<meta name="stackshot-rendered" content=")\d+(">)', lambda m: f'{m.group(1)}{base + 100 * _Fresh.n}{m.group(2)}', self.b.html(), count=1)
+        r2.Board = _Count; _web_board_home._BOARD_HOME.update(html=None, at=0.0, drawn=0, failed=0.0)
+        get("/render-stamp"); settle(); base = get("/render-stamp").json()["ts"]
+        r2.Board = _Fresh; _Fresh.n = 0
+        _wapp._board_home_drop(); get("/render-stamp"); settle()                      # a held copy with a stamp the writes below move on from
+        cur = get("/render-stamp").json()["ts"]
+        results = {}
+        def hold(key, path):
+            t = time.time(); results[key] = (get(path), time.time() - t)
+        def waiters_held(n, limit=10.0):
+            dl = time.time() + limit
+            while len(_web_board_home._HOLDS) < n and time.time() < dl: time.sleep(0.01)
+            return len(_web_board_home._HOLDS) == n
+        stale = threading.Thread(target=hold, args=("stale", f"/render-stamp?after={cur - 1}")); stale.start(); stale.join(10)
+        check("a stale after: answered at once with the stamp held", results["stale"][0].json() == {"ts": cur} and results["stale"][1] < 2, results["stale"][0].text)
+        th = threading.Thread(target=hold, args=("w", f"/render-stamp?after={cur}")); th.start()
+        held_ok = waiters_held(1); time.sleep(0.3)
+        check("an after that is the stamp held: the request is held, not answered", held_ok and "w" not in results and th.is_alive())
+        t_write = time.time(); _wapp._board_home_drop(); th.join(10)
+        lag = time.time() - t_write
+        check("a held request returns at once when a write is followed by a draw: the new stamp, never the old one", "w" in results and results["w"][0].status_code == 200 and results["w"][0].json()["ts"] > cur and lag < 2, (results.get("w") and results["w"][0].text, lag))
+        print(f"  write to answer: {lag * 1000:.0f} ms")
+        check("...one background draw answered it and the held request is gone", settle() and not _web_board_home._HOLDS, len(_web_board_home._HOLDS))
+        cur = get("/render-stamp").json()["ts"]
+        real_hold = _rt_board._STAMP_HOLD_S; _rt_board._STAMP_HOLD_S = 0.6
+        try:
+            th = threading.Thread(target=hold, args=("t", f"/render-stamp?after={cur}")); th.start(); th.join(10)
+        finally:
+            _rt_board._STAMP_HOLD_S = real_hold
+        check("with no write the hold ends at its limit with the unchanged stamp", results["t"][0].status_code == 200 and results["t"][0].json() == {"ts": cur} and 0.5 < results["t"][1] < 5 and not _web_board_home._HOLDS, (results["t"][0].text, results["t"][1]))
+        real_max = _web_board_home.HOLD_MAX; _web_board_home.HOLD_MAX = 2; real_hold = _rt_board._STAMP_HOLD_S; _rt_board._STAMP_HOLD_S = 3.0
+        try:
+            ths = [threading.Thread(target=hold, args=(f"c{i}", f"/render-stamp?after={cur}")) for i in range(2)]
+            for x in ths: x.start()
+            full = waiters_held(2)
+            th = threading.Thread(target=hold, args=("over", f"/render-stamp?after={cur}")); th.start(); th.join(10)
+            check("over the cap of held requests: the plain stamp answer at once, no hold", full and results["over"][0].json() == {"ts": cur} and results["over"][1] < 2 and len(_web_board_home._HOLDS) == 2, (results["over"][0].text, results["over"][1]))
+            _wapp._board_home_drop()
+            for x in ths: x.join(10)
+            check("...the held ones still answer on a write, and the slots are free again", all(results[f"c{i}"][0].json()["ts"] > cur for i in range(2)) and settle() and not _web_board_home._HOLDS, [results[f"c{i}"][0].text for i in range(2)])
+        finally:
+            _web_board_home.HOLD_MAX = real_max; _rt_board._STAMP_HOLD_S = real_hold
+        cur = get("/render-stamp").json()["ts"]
+        # the stop signal releases a held request at once
+        from stackshot.web import stopping as _stopping
+        th = threading.Thread(target=hold, args=("stop", f"/render-stamp?after={cur}")); th.start(); waiters_held(1)
+        _stopping.begin(); t_stop = time.time(); th.join(10)
+        check("a held request is released when the server is told to stop", "stop" in results and results["stop"][0].json() == {"ts": cur} and time.time() - t_stop < 2, results.get("stop"))
+        _stopping._STOP = False
+        if _stopping._EVENT is not None: _stopping._EVENT.clear()
+        r = get("/render-stamp?after=abc"); check("an after that is no number: the plain answer", r.status_code == 200 and r.json() == {"ts": cur}, r.text)
     finally:
         gate.set(); settle(); r2.Board = real_board; _wapp._board_home_drop(); _web_board_home._BOARD_HOME.update(html=None, drawn=0, failed=0.0)
 
