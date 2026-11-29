@@ -12,8 +12,7 @@ The rule, for each mover separately:
   3. each OTHER candidate with no activity for more than `WINDOW_S` is queued behind that item. One with activity in the last hour stays on agent.
   4. a front agent (the owner talks to it) keeps today's reading: its items are never queued.
 
-It ends by itself, because the same rule is read again every time: the mover moves a queued item (it has the newest activity and becomes the item in hand), the item it waits behind closes, goes idle for an hour or is
-handed to another mover, or the mover's other items thin out to one.
+It ends by itself, because the same rule is read again every time: the mover moves a queued item (it has the newest activity and becomes the item in hand), the item it waits behind closes, is handed to another mover, or the mover's other items thin out to one.
 
 A queued item reads as a wait of the `item` kind (`model.Wait.queued`, `after` = the item it is behind), so the board lists it under Waiting with the reason `queued behind <item>`, and the passes that leave a waiting
 item alone (audit/hourly.py, audit/hand_idle.py, the stall pass) leave it alone too. Pure: no server import, no clock read, no file; the callers supply the candidates and `now`."""
