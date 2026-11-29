@@ -440,7 +440,15 @@ def phone(br, errors, scheme, w=390, h=844):
     check(f"{tag}: the drag starts on the head itself, not on a link or a button", pg.evaluate("p => { const t = document.elementFromPoint(p[0], p[1]); return !!t && !!t.closest('#brief .bhead') && !t.closest('a,button') }", head), head)
     pg.mouse.move(*head); pg.mouse.down(); pg.mouse.move(head[0], head[1] + 40, steps=4); pg.mouse.up()
     check(f"{tag}: a short drag leaves it open", state(pg)["open"])
-    pg.mouse.move(*head); pg.mouse.down(); pg.mouse.move(head[0], head[1] + 180, steps=8); pg.mouse.up(); closed(pg)
+    pg.evaluate("""() => { window.__ev = []; for (const n of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'click'])
+        document.addEventListener(n, e => { const t = e.target, p = document.getElementById('brief'); window.__ev.push([n, e.pointerType || '', Math.round(e.clientY), (t.id || '') + '.' + String(t.className).slice(0, 30), p.style.transform]) }, true) }""")
+    pg.mouse.move(*head); pg.mouse.down(); pg.mouse.move(head[0], head[1] + 180, steps=8); pg.mouse.up()
+    try: closed(pg)
+    except Exception:      # name what the press and the drag met, so one more run says why it stayed
+        seen = pg.evaluate("""p => { const t = document.elementFromPoint(p[0], p[1]), b = document.getElementById('brief');
+            return {hit: t && ((t.id || '') + '.' + String(t.className)), transform: b.style.transform, sheet: document.documentElement.classList.contains('sheet'), inert: document.getElementById('layout').inert,
+                    hidden: b.hidden, active: document.activeElement && document.activeElement.tagName, events: window.__ev.filter(e => e[0] !== 'pointermove').concat(window.__ev.filter(e => e[0] === 'pointermove').slice(-3)).slice(0, 14)} }""", head)
+        check(f"{tag}: a drag down closes it, seen", False, (head, seen, state(pg)))
     check(f"{tag}: a drag down closes it", pg.evaluate("() => !document.documentElement.classList.contains('sheet') && !document.getElementById('layout').inert"))
     pg.tap(f"{row(n)} .bopen"); loaded(pg, n); pg.touchscreen.tap(w / 2, 20); closed(pg)
     check(f"{tag}: a tap on the dimmed page closes it", state(pg)["url"] == "/", state(pg))
