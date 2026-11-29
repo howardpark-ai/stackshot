@@ -71,6 +71,7 @@ from stackshot.model import model as _model
 from stackshot.model import queued as _queued
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
+from stackshot.core import members as _members
 from stackshot.waits import handoff as _ho
 from stackshot.waits import waiting as _wt
 
@@ -327,7 +328,7 @@ def balance_due(items: dict[str, dict[str, Any]], gid: str, now: float, minutes:
     if item.get("status") != "open":
         return None
     it, meta, after_open, mover = _ac._item_view(items, gid)
-    if not mover or _model.is_owner(mover) or _silence.reading(it, mover, after_open, now) != "agent" or _wt.is_parked(it):
+    if not mover or _members.is_member(mover) or _silence.reading(it, mover, after_open, now) != "agent" or _wt.is_parked(it):
         return None
     project = str(meta.get("project") or "")
     if front is not None and front(mover, project):

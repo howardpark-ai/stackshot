@@ -26,6 +26,7 @@ from typing import Any
 from stackshot.model import model as _model
 from stackshot.model import nextlines as _nl
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 
 KEY = "owner_step"                 # metadata: the first line of the step the server made (see THE STORAGE)
 ROUTE_KEY = "item_sync_step"       # metadata: the open step a script's route added itself (service/item_sync.py), as the route sent it; it says which open line is the route's own, and goes when that line is no longer open or the item closes (states.CLOSE_EXTRA)
@@ -43,7 +44,7 @@ WORDS_MAX = 60                      # a text answer shown after the arrow, cut h
 def is_named(text: Any) -> bool:
     """Does the step open with his name (`<owner>:`, or the instance's owner name)? A line naming no one is not counted: whose it is, is not for this module to say (N1 is a later part)."""
     nm = _steps.opener(text)
-    return bool(nm) and _model.is_owner(nm)
+    return bool(nm) and _members.is_member(nm)
 
 
 def line_of(text: Any, meta: dict[str, Any] | None = None) -> str:
@@ -51,7 +52,7 @@ def line_of(text: Any, meta: dict[str, Any] | None = None) -> str:
     opens with a member's name (is_named: any case, a role in parentheses, a list marker or bold marks around it, however many times) gets none put in front: it reads the same written with the
     name or without, and the line keeps the member it opens with."""
     nm = _steps.opener(text)
-    who = _model.norm_who(nm) if nm and _model.is_owner(nm) else _model.item_person(meta).name
+    who = _model.norm_who(nm) if nm and _members.is_member(nm) else _model.item_person(meta).name
     return f"{who}: {_steps.without_owner(text)}"
 
 

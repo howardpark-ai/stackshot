@@ -259,7 +259,7 @@ def owner_steps(item: dict[str, Any]) -> bool:
     if m.get("state") != "your-step":
         return False
     mover = _model.norm_who(m.get("mover"))
-    return not mover or _model.is_owner(mover)
+    return not mover or _members.is_member(mover)
 
 
 def problem(item: dict[str, Any], saved: dict[str, Any] | None = None) -> str:

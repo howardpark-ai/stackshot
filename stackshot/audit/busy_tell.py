@@ -39,6 +39,7 @@ from stackshot.audit import silence as _silence
 from stackshot.core import config as _cfg
 from stackshot.model import last_activity as _la
 from stackshot.model import model as _model
+from stackshot.core import members as _members
 from stackshot.waits import waiting as _wt
 
 KEY = "busy_tell"
@@ -126,7 +127,7 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[
     if item.get("status") != "open":
         return None
     it, meta, after_open, mover = _ac._item_view(items, gid)
-    if not mover or _model.is_owner(mover) or not _silence.reading(it, mover, after_open, now, (queue or {}).get(gid, "")) or _wt.is_parked(it):
+    if not mover or _members.is_member(mover) or not _silence.reading(it, mover, after_open, now, (queue or {}).get(gid, "")) or _wt.is_parked(it):
         return None      # not on an agent as the board shows it (a hold, a park, a stored wait, the owner's or an outsider's move)
     clock = _silence.clock(it, mover)
     if not clock > 0:

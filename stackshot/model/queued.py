@@ -25,6 +25,7 @@ from typing import Any, Callable, Iterable
 from stackshot.core import config as _cfg
 from stackshot.model import last_activity as _la
 from stackshot.model import model as _model
+from stackshot.core import members as _members
 
 WINDOW_S = 3600.0       # an item has "no activity" past this many seconds; the item in hand must have had some within it
 _HOOKS: dict[str, Any] = {"is_front": None}      # the answer to who is a front agent (service/telling.py's front_keeper), for the readers that have no pass environment (the board's own rendering)
@@ -62,7 +63,7 @@ def queue(cands: Iterable[tuple[str, str, str, float]], now: float, is_front: Ca
     by_mover: dict[str, list[tuple[str, str, float]]] = {}
     for gid, mover, project, at in cands:
         who = str(mover or "").strip().casefold()
-        if not who or _model.is_owner(mover):
+        if not who or _members.is_member(mover):
             continue
         try:
             if is_front is not None and is_front(mover, project):
@@ -111,6 +112,6 @@ def board_queue(rows: Iterable[dict[str, Any]], base: Callable[[dict[str, Any]],
             mod = base(r)
         except Exception:  # noqa: BLE001  (an item that cannot be read is no candidate)
             continue
-        if mod.state == _model.ALIVE and mod.mover and not _model.is_owner(mod.mover):
+        if mod.state == _model.ALIVE and mod.mover and not _members.is_member(mod.mover):
             cands.append(candidate(str(r.get("gid") or ""), r, name_of(mod.mover), now))
     return queue(cands, now, is_front)

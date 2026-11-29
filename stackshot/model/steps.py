@@ -203,7 +203,7 @@ def others_open(steps: list[dict[str, Any]], own: Callable[[str], bool], marked:
         if s["status"] != OPEN or i in marked or own(str(s.get("writer") or "")):
             continue
         nm = opener(s["text"])
-        if not nm or _model.is_owner(nm) or nm.casefold() in _members.names_cf() or _members.opener_rx().match(first_line(s["text"]).strip()) or (names is not None and names(nm)):
+        if not nm or _members.is_member(nm) or nm.casefold() in _members.names_cf() or _members.opener_rx().match(first_line(s["text"]).strip()) or (names is not None and names(nm)):
             continue      # no name, the owner's (his display name or an alias in any case, with or without a role in parentheses (`opener` drops it), `you:`, `<owner> to …`: members.opener_rx), or the sender's own
         out.append(i)
     return out
@@ -459,7 +459,7 @@ def opener(text: Any) -> str:
 def is_his(text: Any, unnamed_is_his: bool = True) -> bool:
     """Is the step the owner's: it opens with his name (`<owner>:`, or the instance's owner name, `the owner:`), or with none (`unnamed_is_his`, true unless a caller passes false: a line that names nobody counts as his)?"""
     nm = opener(text)
-    return _model.is_owner(nm) if nm else unnamed_is_his
+    return _members.is_member(nm) if nm else unnamed_is_his
 
 
 def strip_opener(line: Any) -> str:
@@ -472,7 +472,7 @@ def strip_opener(line: Any) -> str:
 
 def _owner_led(text: Any) -> bool:
     nm = opener(text)
-    return bool(nm) and _model.is_owner(nm)
+    return bool(nm) and _members.is_member(nm)
 
 
 def strip_owner(line: Any) -> str:

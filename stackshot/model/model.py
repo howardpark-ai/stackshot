@@ -159,7 +159,7 @@ def settle_picker_keys(meta: dict[str, Any], setv: Any, drop: Any, was_waiting: 
     waited before the write).
       clear_wait (every field of WAIT_GROUP dropped) → a stored `mover` that is the owner goes with it, when the item waited and the write set no mover (he picked the item up when the wait ended:
         no wait, no pick-up); an agent's stored `mover` stays as the live mover."""
-    if set(WAIT_GROUP) <= set(drop) and was_waiting and "mover" not in setv and is_owner(norm_who(meta.get("mover"))):
+    if set(WAIT_GROUP) <= set(drop) and was_waiting and "mover" not in setv and _members.is_member(norm_who(meta.get("mover"))):
         meta.pop("mover", None)
 
 
@@ -235,7 +235,7 @@ class Model:
 
     @property
     def owner_moves(self) -> bool:
-        return self.state == ALIVE and is_owner(self.mover)
+        return self.state == ALIVE and _members.is_member(self.mover)
 
     @property
     def picker(self) -> str:
@@ -283,9 +283,9 @@ def stray_then(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any]
         return False
     mod = derive(item, None, after_open)
     if mod.state == ALIVE:
-        return not is_owner(mod.mover)
+        return not _members.is_member(mod.mover)
     if mod.state == WAITING and mod.wait is not None:
-        return not is_owner(mod.wait.mover)
+        return not _members.is_member(mod.wait.mover)
     return False
 
 
@@ -326,18 +326,18 @@ def _settle_mover(item: dict[str, Any], was_his: bool, after_open: Callable[[dic
         return None
     mod = derive(item, None, after_open)
     if mod.state == ALIVE and owner_state(m, mod.today):
-        if is_owner(mover_s):
+        if _members.is_member(mover_s):
             return None
-        return {"mover": item_person(m).name, "then": then_s if then_s and not is_owner(then_s) else mover_s}
-    if not was_his or not is_owner(mover_s) or mod.state == DEAD:
+        return {"mover": item_person(m).name, "then": then_s if then_s and not _members.is_member(then_s) else mover_s}
+    if not was_his or not _members.is_member(mover_s) or mod.state == DEAD:
         return None
     if mod.state == ALIVE:
-        if then_s and not is_owner(then_s):
+        if then_s and not _members.is_member(then_s):
             return {"mover": then_s, "then": ""}       # the hand-back, as _answer's Done does it: the agent becomes the mover and `then` goes (it would read as a conflict beside an agent mover)
         return {"mover": ""}                           # no agent in then: only the mover goes, a stored then is left as it is
     if not waiting:
         return None
-    if then_s and not is_owner(then_s):
+    if then_s and not _members.is_member(then_s):
         return {"mover": then_s, "then": ""}           # a wait replaces his state: the agent he named to take it picks it up when the wait ends
     return {"mover": ""}                               # only the stale live mover goes; a stored then stays exactly as stored
 
@@ -389,10 +389,10 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
         mover_s, then_s = norm_who(m.get("mover")), norm_who(m.get("then"))
         mover = mover_s or mv_d
         h_state = owner_state(m, today)
-        if mover_s and (h_state or today == "doing") and is_owner(mover_s) != h_state:      # a stored mover against the state it stands in
+        if mover_s and (h_state or today == "doing") and _members.is_member(mover_s) != h_state:      # a stored mover against the state it stands in
             whose = f"{item_person(m).name}'s" if h_state else "an agent's"
             conflicts.append(f"mover={mover_s} on an item whose state is {today}, which is {whose} move")
-        then = (then_s or then_d) if is_owner(mover) else ""         # `then` stands only while the owner is the mover; beside an agent mover a stored one is not read
+        then = (then_s or then_d) if _members.is_member(mover) else ""         # `then` stands only while the owner is the mover; beside an agent mover a stored one is not read
         stray = [k for k in ("wait_anchor", "wait_event", "ask_by") if _first(m, k)]
         if stray:
             conflicts.append(f"{', '.join(stray)} stored on an alive item, which waits on nothing")
@@ -438,7 +438,7 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
     picker_s = stored_picker(m)        # the stored mover is the picker
     post_d = item_person(m).name if kind == "relay" else mv_d       # a relay's ask-by day turns the item to him (section 4); the rest the section 3 chain
     picker = picker_s or post_d
-    then_s = norm_who(m.get("then")) if is_owner(picker) else ""         # `then` stands only while he is the one who picks the item up
+    then_s = norm_who(m.get("then")) if _members.is_member(picker) else ""         # `then` stands only while he is the one who picks the item up
     wait = Wait(kind=kind, kind_explicit=explicit, until=until, backstop=backstop,
                 anchor=_first(m, "wait_anchor") if kind == "anchor" else "",
                 event=(_first(m, "wait_event") or (clean(m.get("party")) if today == "outside" else "")) if kind in ("anchor", "relay") else (_first(m, "wait_event") if kind == "event" else ""),
@@ -493,7 +493,7 @@ def _alive_of(item: dict[str, Any], mod: Model) -> Model:
     mv_d, then_d = _defaults(m, mod.today)
     mover_s, then_s = norm_who(m.get("mover")), norm_who(m.get("then"))
     mover = mover_s or mv_d
-    then = (then_s or then_d) if is_owner(mover) else ""
+    then = (then_s or then_d) if _members.is_member(mover) else ""
     return Model(ALIVE, mod.today, mod.today_derived, mover, bool(mover_s), then, bool(then_s) and bool(then), clean(m.get("wake")), None, mod.conflicts)
 
 
@@ -509,7 +509,7 @@ def _wait_of(item: dict[str, Any], mod: Model, kind: str) -> Model:
                 anchor=_first(m, "wait_anchor") if kind == "anchor" else "", event=_first(m, "wait_event") if kind in ("anchor", "relay", "event") else "",
                 after=tuple(_wt.after_of(m)) if kind == "item" else (), mover=picker, mover_explicit=bool(picker_s), due=False,
                 basis=_wt.basis_of(m) if kind == "time" else "")
-    then = mod.then if is_owner(picker) else ""
+    then = mod.then if _members.is_member(picker) else ""
     return Model(WAITING, mod.today, mod.today_derived, "", False, then, mod.then_explicit and bool(then), "", wait, mod.conflicts, *_list_of(m, kind))
 
 
@@ -585,7 +585,7 @@ def words(mod: Model, label: Callable[[str], str] = str, shown: Callable[[str], 
       model: waiting on a time (wake 2099-03-02) · mover the owner (then my-x)
       model: waiting on several things (all of 3, 1 arrived: [x] the date 2099-03-02 (its date came, <when>); [ ] the close of #5; [ ] news of the lease; until 2099-03-09) · mover my-x
     `label` shows a session reference as people read it, `shown` an item id, `when` an arrival time (epoch seconds; none: the arrival carries no time). A trailing `derived: mover, then` names what the item does not store (derived=False leaves it off: the brief)."""
-    who = lambda w: label(w) if w and not is_owner(w) else (w or "no one")
+    who = lambda w: label(w) if w and not _members.is_member(w) else (w or "no one")
     d = derived_fields(mod) if derived else []
     tail = f" · derived: {', '.join(d)}" if d else ""
     if mod.state == DEAD:
