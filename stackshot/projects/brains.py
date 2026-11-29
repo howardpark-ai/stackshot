@@ -374,7 +374,7 @@ def secret(b: Brain) -> tuple[str, str]:
         return "", ""
     p = b.secret_file
     try:
-        fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))      # O_NONBLOCK: a FIFO opens without waiting for a writer
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))      # O_NONBLOCK: a FIFO opens without waiting for a writer
     except OSError as e:
         return "", f"secret_file {p} cannot be read: {e.strerror or type(e).__name__}"
     try:
