@@ -462,6 +462,7 @@ _KINDS: tuple[tuple[str, str], ...] = (
     (r"a park that waits on a notice from the anchor", "an anchor park with no backstop date"),
     (r"is not on .{0,80}anchors list", "a wait_anchor that is not on the anchors list"),
     (r"wait_kind is one of", "a wait_kind that is none of the kinds"),
+    (r"action is one of add \| update", "a canvas action that is none of its actions"),
     (r"go with a close", "close fields on a write that is no close"),
     (r"status must be open \| completed", "a status that is not open or completed"),
     (r"is not closed and nothing is ticked", "a close with a step still open"),

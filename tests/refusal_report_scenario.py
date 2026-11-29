@@ -1131,6 +1131,10 @@ def part_refusal_report():
           (sorted(names - set(RR.HINTS) - set(RR.NO_HINT)), sorted(set(RR.HINTS) & set(RR.NO_HINT))))
     check("10 daily: every such line is one plain line that opens saying no hint fits, for a kind the log can name", all(v.startswith("no hint fits: ") and "\n" not in v and v == v.strip() for v in RR.NO_HINT.values())
           and all(k in names or k.startswith("message: ") for k in RR.NO_HINT), RR.NO_HINT)
+    from stackshot.web.tools import canvas as _canvas_tool
+    canvas_kind = CL.kind_of("Refused: action is one of " + " | ".join(_canvas_tool.ACTIONS))
+    check("10 daily: the canvas tool's wrong-action refusal is one kind, and its hint names every action the tool takes",
+          canvas_kind in RR.HINTS and all(a in RR.HINTS[canvas_kind] for a in _canvas_tool.ACTIONS) and "canvas(action=" in RR.HINTS[canvas_kind], (canvas_kind, RR.HINTS.get(canvas_kind)))
     # every slug the message tool refuses with is read from its source, so a new one with no line fails here
     tree = ast.parse(pathlib.Path(STACK, "stackshot/service/messaging.py").read_text(encoding="utf-8"))
     raised = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "Refused"]
