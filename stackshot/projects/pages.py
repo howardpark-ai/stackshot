@@ -77,9 +77,11 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 import math, glob, json, os, re, shlex, subprocess, sys, tempfile, time, datetime, unicodedata
+from pathlib import Path
 
 HOME = os.path.expanduser("~")
 from stackshot import paths as _paths
+from stackshot.core import store as _cstore
 HERE = str(_paths.ROOT)      # the checkout: the commands this module prints for a session name this file by its package path (the allow rules match that path)
 from stackshot.core import filecache as _fc   # what the server works out from the registry file is dropped when this writes it
 from stackshot.core import xlock as _xlock   # the owed list's lock, which the server holds while it rewrites that file
@@ -1239,10 +1241,8 @@ def keeper_pages(sid, name):
     me = {x for x in (name, sid) if x}
     keys = [k for k, v in reg.items() if _kp.names_of(v) & me and _active(v)]
     open_n = {}
-    for f in glob.glob(os.path.join(STORE, "*", "*.json")):
-        try: t = json.load(open(f, encoding="utf-8"))
-        except Exception: continue
-        if isinstance(t, dict) and t.get("status") == "open":
+    for _gid, _p, t in _cstore.items(Path(STORE)):          # a test item is in no page's count (core/store.py `items`)
+        if t.get("status") == "open":
             k = norm(_iproj.key_of(t.get("metadata") or {})); open_n[k] = open_n.get(k, 0) + 1
     return sorted(keys, key=lambda k: (-open_n.get(k, 0), k))
 

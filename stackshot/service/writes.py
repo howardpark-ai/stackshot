@@ -339,7 +339,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
             steps.handback_drop(gid, "the item closed")      # the keeper hears the close alone
         except Exception as e:  # noqa: BLE001  — never fails a write
             print(f"hand-back: {gid} held line not dropped: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    if mirror and _gh.enabled():
+    if mirror and _gh.enabled() and not _cstore.is_test(item):      # a test item is never mirrored: no issue is made or changed for it
         try:
             _gh.on_change(gid, before, item, background=background)     # a job only when the subject, open or closed, or the description changed; no comment
         except Exception as e:  # noqa: BLE001  — the mirror never fails a write

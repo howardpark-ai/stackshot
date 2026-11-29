@@ -503,6 +503,15 @@ check("10 mutation `the stall pass no longer asks the queue` is caught: the queu
 with mutate(SL, "reading", lambda item, mover, after_open, now, behind="": "agent"):
     bad_q, bad_agent = waiting_case()
 check("10 mutation `the waiting filter removed (every open item reads on agent)` is caught by the waiting-item check: the held item becomes the item in hand", bad_q != {"a2": "a1"} and "a3" in set(bad_q.values()), bad_q)
+# ---- 11. a test item takes no slot in the queue: the mover's newest activity is on a test item, yet the real items queue behind a real one
+try:
+    wipe(); put(90, act=180, last=180); put(93, act=120, last=100); put(91, act=1, last=1, test=True)
+    on(); QB = board().queue_map(); QM = board(md=True).queue_map(); off()
+    check("11 a test item with the newest activity is never the item in hand: the idle real item queues behind the real one, nothing is queued behind the test item", QB == {"a90": "a93"} == QM, (QB, QM))
+finally:
+    off()
+    for _i in (90, 91, 93): (T / f"store/a/{_i}.json").unlink(missing_ok=True)
+
 mine = stalltick_svc.stall_tick
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

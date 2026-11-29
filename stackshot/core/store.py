@@ -3,13 +3,14 @@
 What reads an item (`_path`, `_load`) is service/store.py's: it resolves a moved item's old id through github/ghsync and reads the item through model/, both layers above this one, and an import
 upward is what tests/layers_scenario.py refuses. `save`, the one writer, is service/writes.py's, with the item lock; the write of the file it ends with is `_write_item` here.
 A suite that points the server at a copy of the store sets `STORE` on this module (`core_store.STORE = ...`), the one place it is read from: the readers in service/store.py and the server's own
-reads (`_store.STORE`) see the same value. `NEXT_ID` is read where this module was imported, as it was when it lived in server.py."""
+reads (`_store.STORE`) see the same value. `NEXT_ID` is read where this module was imported, as it was when it lived in server.py.
+`items()` is the reader of every list, count and brief line a person or a session sees: it leaves test items out (`is_test`), so a new reader built on it is safe."""
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
@@ -19,10 +20,41 @@ LETTER = str(_cfg.get("ids", "letter") or "s")
 NEXT_ID = STORE / "next-id"
 
 
-def _item_files() -> list[tuple[str, Path]]:
-    """Every item file in the store as (gid, path), across all letter dirs."""
+TEST_KEY = "test"      # metadata.test: a test item (model/test_item.py), set at create for the item's whole life
+
+
+def is_test(item: dict[str, Any] | None) -> bool:
+    """Is the item (a stored item, or a board row, whose `metadata` is the item's) a test item?"""
+    meta = (item or {}).get("metadata")
+    return isinstance(meta, dict) and meta.get(TEST_KEY) is True
+
+
+def items(store: Path | None = None, *, include_test: bool = False, mentions: str = "") -> Iterator[tuple[str, Path, dict[str, Any]]]:
+    """The items of the store as (gid, path, the item as stored), in `_item_files` order: the reader for whatever a person or a session's brief
+    is shown (a list, a count, a sheet, a brief line). A test item is left out unless include_test=True. `mentions`: only the files whose text
+    holds it are parsed (a key the reader needs, read as text first). A file that cannot be read or holds no object is skipped, and a store that
+    is not there has no items. `_item_files` lists every file, test items included: tests/test_item_readers_scenario.py names each function that
+    may call it, and why."""
+    try:
+        files = _item_files(store)
+    except OSError:
+        return
+    for gid, p in files:
+        try:
+            text = p.read_text(encoding="utf-8")
+            if mentions and mentions not in text:
+                continue
+            it = json.loads(text)
+        except (OSError, ValueError):
+            continue
+        if isinstance(it, dict) and (include_test or not is_test(it)):
+            yield gid, p, it
+
+
+def _item_files(store: Path | None = None) -> list[tuple[str, Path]]:
+    """Every item file in the store (`STORE`, or `store`) as (gid, path), across all letter dirs, test items included."""
     out = []
-    for d in sorted(STORE.iterdir()):
+    for d in sorted((STORE if store is None else store).iterdir()):
         if not (d.is_dir() and len(d.name) == 1 and d.name.isalpha()):
             continue
         for p in d.glob("*.json"):

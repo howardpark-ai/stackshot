@@ -81,6 +81,7 @@ from stackshot.model import title_label as _tl  # noqa: E402  — an issue title
 from stackshot.core import members as _members  # noqa: E402  — whose login a comment is written from
 from stackshot.model import option_labels as _ol  # noqa: E402  — the letter an option's label repeats from its badge, dropped on read
 from stackshot.core import readonly as _ro  # noqa: E402  — a warm standby copy makes no GitHub write
+from stackshot.core import store as _cstore  # noqa: E402  — a test item (is_test) is never moved onto GitHub
 from stackshot.core import ghbudget as _gb   # noqa: E402  — the hourly ledger of GitHub calls shared with the other readers of the host's token
 from stackshot.core import xlock as _xlock   # noqa: E402  — the item lock: one per name, so XLock("item") is the lock the service layer takes (this module is below it and does not import it)
 
@@ -1496,7 +1497,7 @@ def _gid_key(gid: str) -> tuple[str, int]:
 
 
 def open_items(store: Path) -> list[tuple[str, Path, dict[str, Any]]]:
-    """The open items of the store (on hold included) in id order, the issue letter's own left out."""
+    """The open items of the store (on hold included) in id order, the issue letter's own left out, and a test item (it makes no issue)."""
     out = []
     for d in sorted(store.iterdir()):
         if not (d.is_dir() and len(d.name) == 1 and d.name.isalpha()) or d.name == letter():
@@ -1508,7 +1509,7 @@ def open_items(store: Path) -> list[tuple[str, Path, dict[str, Any]]]:
                 it = json.loads(p.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if isinstance(it, dict) and it.get("status") in ("open", "on_hold"):
+            if isinstance(it, dict) and it.get("status") in ("open", "on_hold") and not _cstore.is_test(it):
                 out.append((f"{d.name}{p.stem}", p, it))
     return sorted(out, key=lambda t: _gid_key(t[0]))
 

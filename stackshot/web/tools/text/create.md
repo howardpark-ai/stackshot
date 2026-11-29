@@ -55,6 +55,9 @@ With no options listed the Recommend is a yes or a no. The ask line never says I
 ## param brief
 The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the decision's mover; the home panel shows it. Optional: a decision without one gets a hint line.
 
+## param TEST_PARAM
+A throwaway item of a proof or test run. It is on no list, count, brief or search a person or a session's brief shows, never makes a For you notice or a Landed record, owes no page and makes no GitHub issue; get and update still read it by its id. It stays hidden for its whole life (closing does not clear it), so close it yourself. Takes no ask, no needs=decision, no due, no said, no next step for a person, no person as mover or then (a session's name is fine) and no wait that comes to a person when it ends (a relay wait, or one a person picks up): a test item asks nothing of a person. update refuses the same things on it. Do not use it for real work; an item cannot be turned into or out of a test item later.
+
 ## param wait_reason
 What the step waits on that is not available now (a reply, a build or test still running, a window the work needs, a
 resource that is down), at least {{WAIT_GUARD_REASON_MIN}} characters: wait_reason="the nightly run finishes at

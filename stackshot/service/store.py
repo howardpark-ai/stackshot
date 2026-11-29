@@ -1,5 +1,5 @@
-"""store.py: the reads of one item by id: the file of one item (`_path`, a moved item's old id read as its id now), an item as `_load` reads it (an old stored form read as the current one),
-and the text of a write with a bare store id (g7) written as the item's shown id (board#N).
+"""store.py: the reads of one item by id: the file of one item (`_path`, a moved item's old id read as its id now), an item as `_load` reads it (an old stored form read as the current one), every item read so
+(`_items`, test items left out), and the text of a write with a bare store id (g7) written as the item's shown id (board#N).
 
 The store's path (`STORE`), the list of its item files, the next item id and the write of an item file are core/store.py's (the owner of `STORE`; a suite that points the server at a copy of the
 store sets it there). The reads of one item are here, in the service layer, because they resolve a moved item's old id through github/ghsync and read the item through model/ (the project it
@@ -12,7 +12,7 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from fastmcp.exceptions import ToolError
 
@@ -37,11 +37,22 @@ def _load(gid: str) -> dict[str, Any]:
     if not p.exists():
         raise ToolError(f"no item {gid}")
     with open(p, encoding="utf-8") as f:
-        it = json.load(f)
+        return _read_through(json.load(f))
+
+
+def _read_through(it: dict[str, Any]) -> dict[str, Any]:
+    """The item as `_load` reads it, in place: an old stored form read as the current one."""
     _legacy_hold(it)                         # a file the start-time migration has not rewritten yet reads as it will be
     _legacy_needs(it)
     _ip.read_through(it)                     # metadata.project is the page the item's project id points at now (a moved or renamed page keeps its items)
     return it
+
+
+def _items(*, include_test: bool = False) -> Iterator[tuple[str, Path, dict[str, Any]]]:
+    """Every item of the store as `_load` reads it, as (gid, path, item): core/store.py `items`, the reader of what a person or a session's brief is shown, so a test item is
+    left out unless include_test=True."""
+    for gid, p, it in _cstore.items(include_test=include_test):
+        yield gid, p, _read_through(it)
 
 
 # The minute passes read every item file to find the few that are open (96% of a store is closed). A file read as not open is remembered by what the file system says about it

@@ -50,6 +50,7 @@ from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import step_commands as _sc
 from stackshot.model import steps as _steps
+from stackshot.model import test_item as _test_item
 from stackshot.model import wait_tells as _wtell
 from stackshot.model import work as _work
 from stackshot.model.bullet_text import RX_MD_LINK, RX_NAKED_URL, _clip_line, goal_of, goal_words, stated_goal
@@ -1827,6 +1828,8 @@ def update_unlocked(
     if end_refusals and _gates.owner_waiting(meta):
         for refusal in end_refusals:
             fc.add(refusal)                # a default end above, on an item this write leaves waiting on the owner: refused as it was before the default existed
+    if _test_item.is_test(item_was) and _test_item.asks_a_person(now_t := {**item, "metadata": meta}, h.model_of({**now_t, "gid": gid})):
+        fc.add(_test_item.ASK_REFUSAL)     # a test item asks nothing of a person: the rule create refuses by, read on the item as this write would leave it
     fc.raise_now()                        # every gate has run: what was found is refused together, nothing is stored
     item["metadata"] = meta
     item["updated"] = time.time()          # the item's own clock (the renderer used to trust the file's mtime, which a migration rewrites)

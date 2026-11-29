@@ -13,11 +13,11 @@ from typing import Any
 
 from stackshot.core import members as _members
 from stackshot.anchors import anchors as _anc
-from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
+from stackshot.model import test_item as _test_item
 from stackshot.model.ids import _item_url
 from stackshot.notify import foryou_rows as _rows
 from stackshot.service import foryou as _fy
@@ -26,7 +26,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import landed as _ld
 from stackshot.service.foryou_hooks import hooks as _hooks
 from stackshot.service.foryou_slack import _foryou_slack
-from stackshot.service.store import _load
+from stackshot.service.store import _items as _svc_items
 
 _FORYOU_LAST = [0.0]
 
@@ -62,6 +62,8 @@ def _row_member(item: dict[str, Any], kind: str) -> str:
 def _foryou_make(gid: str, item: dict[str, Any], kind: str, what: str, disc: Any, urgent: bool = False) -> dict[str, Any] | None:
     """One row for a watched item's event (None when the item is not watched or the event already has its row). A write that fails is
     raised after a close's key is noted in _FORYOU_FAILED, so the close can still reach someone (tell_close_owner)."""
+    if _test_item.is_test(item):          # a test item makes no row and no post, watched or not
+        return None
     watched, _why = _foryou_watched(gid, item)
     if not watched:
         return None
@@ -92,6 +94,8 @@ def _owner_moves(gid: str, item: dict[str, Any], unread: bool = False) -> bool:
 def _foryou_raise(gid: str, item: dict[str, Any], kind: str, disc: Any) -> dict[str, Any] | None:
     """The row of an event that is on the list without the post becomes urgent and is posted, for a watched item (the row `_foryou_make` made, or one that stays on the list for the owner to see). None when
     there is no such row (never made, marked seen: it stays seen) or it is urgent already (posted once or on its retries: never twice)."""
+    if _test_item.is_test(item):
+        return None
     watched, _why = _foryou_watched(gid, item)
     if not watched:
         return None
@@ -128,6 +132,8 @@ def _landed_on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any
     or dropped that the owner did not make is a record, unseen: whoever the writer is (a session, or no one for the server's own done check). The owner's own close is
     `own` (his answer on the board, e.g. "drop it" on a watcher's ask) or a write whose sender is he (the tools refuse that sender, _sender_not_owner, but a server path may
     write as him); it lands nothing and takes any record of the item off. A reopen takes the record off too: the item has not landed any more, and its next close is a new record."""
+    if _test_item.is_test(item):          # a test item lands nothing
+        return
     what = _rows.landing(before, item)
     if what == "close":
         if own or (writer and (_members.is_member(writer) or _members.is_member(_session_label(writer)))):
@@ -158,9 +164,8 @@ def _foryou_tick(now: float | None = None) -> list[str]:
     _FORYOU_LAST[0] = now
     made: list[str] = []
     sc = _anc.scope_ctx()
-    for gid, _p in _item_files():
+    for gid, _p, it in _svc_items():          # a test item has no due date to look at (service/store.py `_items`)
         try:
-            it = _load(gid)
             due = _rows.due_state(it, now)
             if due is None:
                 continue

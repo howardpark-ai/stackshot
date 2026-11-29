@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import store as _cstore
 from stackshot.model import item_project as _iproj
 from stackshot.router import page_debt as _page_debt
 from stackshot.projects import pages as _pages
@@ -53,26 +54,20 @@ def open_items_by_key(keys, reg: dict | None = None) -> dict[str, list[str]]:
     reg = _prj.registry() if reg is None else reg
     want = set(keys); out: dict[str, list[str]] = {k: [] for k in want}
     first = (_cfg.page_dirs() or ["projects"])[0]
-    try: dirs = sorted(d for d in _prj._store().iterdir() if d.is_dir() and len(d.name) == 1 and d.name.isalpha())
-    except OSError: dirs = []
-    for d in dirs:
-        for p in d.glob("*.json"):
-            if p.name.startswith(".") or not p.stem.isdigit(): continue
-            try: it = json.loads(p.read_text(encoding="utf-8"))
-            except Exception: continue
-            if not isinstance(it, dict) or it.get("status") == "completed": continue
-            try: v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # read through the item's project id
-            except AttributeError: continue
-            if v.endswith(".md"): v = v[:-3]
-            if not v: continue
-            if "/" not in v and not _prj.is_id(v): v = first + "/" + v      # a bare slug is a page of the first dir; a project's id (a project with no page) is its own key
-            parts = v.split("/")
-            ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
-            for k in list(ks):          # a page with a hub: line counts for its hub too
-                h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
-                if h and h in reg and h not in ks: ks.append(h)
-            for k in ks:
-                if k in want: out[k].append(f"{d.name}{p.stem}")
+    for gid, _p, it in _cstore.items(_prj._store()):          # a test item holds no project open (core/store.py `items`)
+        if it.get("status") == "completed": continue
+        try: v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # read through the item's project id
+        except AttributeError: continue
+        if v.endswith(".md"): v = v[:-3]
+        if not v: continue
+        if "/" not in v and not _prj.is_id(v): v = first + "/" + v      # a bare slug is a page of the first dir; a project's id (a project with no page) is its own key
+        parts = v.split("/")
+        ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
+        for k in list(ks):          # a page with a hub: line counts for its hub too
+            h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
+            if h and h in reg and h not in ks: ks.append(h)
+        for k in ks:
+            if k in want: out[k].append(gid)
     return {k: sorted(v, key=lambda g: (g[0], int(g[1:]))) for k, v in out.items()}
 
 

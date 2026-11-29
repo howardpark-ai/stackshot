@@ -498,12 +498,12 @@ def flag_lag(st: dict[str, Any] | None = None) -> bool:
 
 def _open_owners() -> set[str] | None:
     """The owners of the open board items, as stored (a transcript uuid or a pane name) and by owner_name, from the items
-    store the server already keeps (anchors.items, imported here so this module stays free of the server side; anchors
-    imports config alone). None when the store cannot be read: then nothing is pruned."""
+    store the server already keeps (core/store.py `items`, which leaves a test item out: a test item keeps no gone session listed).
+    None when the store cannot be read: then nothing is pruned."""
     try:
-        from stackshot.anchors import anchors
+        from stackshot.core import store as _cstore
         out: set[str] = set()
-        for t in anchors.items():
+        for _g, _p, t in _cstore.items():
             if str(t.get("status") or "") not in _OPEN:
                 continue
             m = t.get("metadata") or {}

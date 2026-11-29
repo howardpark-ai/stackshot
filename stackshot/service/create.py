@@ -31,7 +31,8 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
-from stackshot.core.store import _item_files, _next_id
+from stackshot.core import store as _cstore
+from stackshot.core.store import _next_id
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import brief_text as _brief_text
@@ -41,6 +42,7 @@ from stackshot.model import faults as _faults
 from stackshot.model import field_gates as _fg
 from stackshot.model import model as _model
 from stackshot.model import similar as _sim
+from stackshot.model import test_item as _test_item
 from stackshot.model import nextlines as _nl
 from stackshot.model import next_rules as _nr
 from stackshot.model import steps as _steps
@@ -94,14 +96,8 @@ def similar_note(gid: str, subject: str, project: str) -> str:
             return ""
 
         def stored():
-            for g, p in _item_files():
-                try:
-                    with open(p, encoding="utf-8") as f:
-                        it = json.load(f)
-                except Exception:
-                    continue
-                if isinstance(it, dict):
-                    yield g, it
+            for g, _p, it in _cstore.items():      # a test item is no duplicate of real work: items() leaves it out
+                yield g, it
 
         try:
             reg = _anc.registry()
@@ -202,6 +198,7 @@ def create_item(
     until: str = "",
     waits: list[dict[str, Any]] | str | None = None,
     wait_mode: str = "",
+    test: bool = False,
 ) -> tuple[str, str]:
     """Every gate and every write of the create tool, without its identity check (_who: the tool checks it, the client API's
     question write is proved by its machine token instead) -> (the new item's id, the tool's reply). The one place an item is
@@ -260,6 +257,8 @@ def create_item(
     said_bad = fc.count > n_said                                # his words are not known: the cap on a wait, which they lift, is not judged beside it
     chk = fc.call(_checks.parse_check, check, default="") if check.strip() and check.strip().lower() not in h.ask_none else ""   # the done check: gated on its form; a create is never refused for a hand-off
     meta: dict[str, Any] = {"owner": owner, "project": project, **(extra or {})}     # extra = a script route's own marks (the terminal prompt's), written with the item
+    if test:
+        meta[_test_item.KEY] = True      # for the item's whole life: no update sets or clears it
     until_v = _model.clean(until)
     if until_v.lower() in h.ask_none:
         until_v = ""                   # a "none" on a create is nothing to clear
@@ -368,6 +367,8 @@ def create_item(
         fc.call_depending(*_faults.MOVER_FRONT_STEP, fc.marked(_faults.MOVER), _gates.gate_front_step, "", {"status": "open", "subject": subject, "metadata": meta}, [], _steps.view(meta, keeper=owner), owner)     # a step that opens with a front agent on an item another session moves: nothing could wake it for the step
     if meta.get("mover") or meta.get("then") or _needs_sessions(meta):     # step 2: a hand-off at creation to a session with no pane is refused: an item created with no mover is nobody's hand-off, the project's builder or -main agent takes it (D1)
         fc.call_depending(*_faults.MOVER_HANDOFF, fc.marked(_faults.MOVER), _gates.gate_handoff, "", None, {"status": "open", "subject": subject, "metadata": meta}, by or owner)
+    if test and _test_item.asks_a_person({"status": "open", "subject": subject, "description": description, "metadata": meta}):
+        fc.add(_test_item.ASK_REFUSAL)      # the item as it would be stored: nothing on it asks a person, now or when its wait ends (update refuses by the same rule)
     fc.raise_now()                         # every gate has run: what was found is refused together, nothing is stored
     h.record_fixes(meta, fixes)             # what the server fixed in this create (server_fixes.py): the mark and a History line
     if list_note:
@@ -384,7 +385,7 @@ def create_item(
     if by:
         item["filed_by"] = by              # the script that filed it (the creator is the session that answers for it)
     local, local_held = "", False          # phase 2 prep: why the item got a local id (GitHub down, or the write budget spent), "" when it got its issue number
-    if _gh.issue_ids():                    # the id is the issue's number, so the issue comes first (the one write that waits for GitHub)
+    if _gh.issue_ids() and not test:       # the id is the issue's number, so the issue comes first (the one write that waits for GitHub); a test item makes no issue: it takes the store's own id
         try:
             n = _gh.allocate(item, {owner: _session_label(owner)}, max_wait=_gh.CREATE_WAIT)     # a create never waits out the hour's write budget: over a few seconds it takes a temporary id
             gid = f"{_gh.letter()}{n}"
@@ -409,7 +410,9 @@ def create_item(
     stew, role = _telling.pilot_charge(meta.get("project", ""), writer)
     if _writes.terminal_row():
         stew, role = "", ""                # a terminal-prompt row owes the page nothing: no one is charged, the router and the keeper are told nothing
-    if stew and role == "name" and h.writer_owes() and not by:   # the writer owes it; the keeper only past the grace (a script owes none)
+    if test:
+        told = ""                          # a test item owes no page: no one is charged or told
+    elif stew and role == "name" and h.writer_owes() and not by:   # the writer owes it; the keeper only past the grace (a script owes none)
         told = _telling.writer_charge(meta.get("project", ""), gid, owner, stew, "created", loose=False)
     else:
         if by and stew and h.session_id(stew) == h.session_id(owner):
@@ -435,5 +438,5 @@ def create_item(
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
     return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + offer_note + title_note
-                 + _brief_text.hint(item) + then_note + similar_note(gid, subject, str(meta.get("project") or "")) + told + owing + h.nag("" if by else owner))
+                 + _brief_text.hint(item) + then_note + ("" if test else similar_note(gid, subject, str(meta.get("project") or ""))) + told + owing + h.nag("" if by else owner))
 

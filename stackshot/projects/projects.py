@@ -48,6 +48,7 @@ import datetime, errno, fcntl, json, os, re, secrets, shutil, sys, tempfile, thr
 from pathlib import Path
 
 from stackshot.core import config as _cfg
+from stackshot.core import store as _cstore
 from stackshot.core import filecache as _fc      # what is worked out from files is dropped when this module writes one
 from stackshot.projects import project_registry as _pr      # the project entries of the record: the registry reads them first, the page lines are the fallback
 from stackshot.projects import keeper_reads as _reads      # the gauge of the keepers only an old form names
@@ -696,28 +697,21 @@ def recent_items(reg: dict, now: float | None = None, days: int = LISTED_DAYS) -
         return dict(hit)
     first = (_cfg.page_dirs() or ["projects"])[0]
     out: dict = {}
-    try: dirs = sorted(d for d in _store().iterdir() if d.is_dir() and len(d.name) == 1 and d.name.isalpha())
-    except OSError: dirs = []
-    for d in dirs:
-        for p in d.glob("*.json"):
-            if p.name.startswith(".") or not p.stem.isdigit(): continue
-            try: it = json.loads(p.read_text(encoding="utf-8"))
-            except Exception: continue
-            if not isinstance(it, dict): continue
-            try:
-                ts = max(float(it.get("updated") or 0), float(it.get("state_updated") or 0))
-                if now - ts > days * 86400: continue
-                v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # metadata may be anything in a file written by hand; read through the item's project id
-            except (TypeError, ValueError, AttributeError): continue
-            if v.endswith(".md"): v = v[:-3]
-            if not v or _pr.is_id(v): continue         # a project with no page is stored by its id: no page above it to count for
-            if "/" not in v: v = first + "/" + v
-            parts = v.split("/")
-            ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
-            for k in list(ks):          # a page with a hub: line counts for its hub too (it is not a project of its own)
-                h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
-                if h and h in reg and h not in ks: ks.append(h)
-            for k in ks: out[k] = out.get(k, 0) + 1
+    for _gid, _p, it in _cstore.items(_store()):          # a test item is in no project's recent count (core/store.py `items`)
+        try:
+            ts = max(float(it.get("updated") or 0), float(it.get("state_updated") or 0))
+            if now - ts > days * 86400: continue
+            v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # metadata may be anything in a file written by hand; read through the item's project id
+        except (TypeError, ValueError, AttributeError): continue
+        if v.endswith(".md"): v = v[:-3]
+        if not v or _pr.is_id(v): continue         # a project with no page is stored by its id: no page above it to count for
+        if "/" not in v: v = first + "/" + v
+        parts = v.split("/")
+        ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
+        for k in list(ks):          # a page with a hub: line counts for its hub too (it is not a project of its own)
+            h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
+            if h and h in reg and h not in ks: ks.append(h)
+        for k in ks: out[k] = out.get(k, 0) + 1
     _RECENT.clear(); _RECENT[ck] = dict(out)
     return out
 

@@ -15,6 +15,7 @@ from stackshot import paths as _paths
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import members as _members
+from stackshot.core import store as _cstore   # is_test: a test item is in no list, count or notice of the board (Board.rows holds none)
 from stackshot.core import legacy_owner as _lo   # an old version of an item (from the store's history) read as the current code reads it: History only, never written back
 from stackshot.web import item_history as _ihist   # the commits of an item's file in the store's git, kept per item (item_history.py)
 from stackshot.fleet import fleet as _fleet   # the session and machine view, and the one rule for a session's presence (running / present)
@@ -847,6 +848,7 @@ class Board:
         try: _PROJ = json.load(open(os.path.join(data_dir, "projects.json"), encoding="utf-8")).get("pages", {})
         except Exception: _PROJ = {}
         _PROJ = _prj.with_pending(_prj.with_record(_PROJ))               # A form-made agent showed under Unregistered: one whose page line is still owed is the project's agent here too (the page wins; a retired project gains none)
+        all_rows, rows = rows, [r for r in rows if not _cstore.is_test(r)]      # rows: every list, count and notice of the board reads it, and it holds no test item; all_rows: a read by id (the item page, a mention's link, an item a wait line names) finds one too
         live    = [r for r in rows if r.get("status") != "completed" and not is_parked(r)]   # active open items; parked ones (on hold, or after an open item) are kept apart (below)
         held    = sorted([r for r in rows if is_parked(r)], key=lambda r: (wake_key(r), sort_key(r)))
         needs   = sorted([r for r in live if needs_kind(r)], key=sort_key)
@@ -881,6 +883,7 @@ class Board:
         self.data_dir = data_dir
         self.now, self.title, self.pub, self.fleet, self.pkg_order, self.owner, self.scopes = now, TITLE, PUB, FLEET, PKG_ORDER, OWNER, SCOPES
         self.rows, self.sess, self.proj, self.anchors, self.versions = rows, SESS, _PROJ, _ANCHORS, versions
+        self.all_rows = all_rows                       # test items included: for a read by id only (item, the mention map, item_open)
         self.hub_status, self.anchor_status, self.anchor_since = _st, _ANCH_STATUS, _ANCH_SINCE        # anchor-hub's status.json, its per-anchor part, the start of its change record
         self.needs, self.n_call, self.n_relay, self.agent, self.done, self.n_open, self.by_proj = needs, n_call, n_relay, agent, done, n_open, by_proj
         self.held = held                               # on-hold items, by wake: drawn as on agent (muted, a pause mark) but never in the queue,
@@ -959,7 +962,7 @@ class Board:
         is linked for looking like an id. Machine names stay plain: not sessions."""
         if getattr(self, "_mrx", None) is None:
             mach = set(self.fleet.values())
-            self._mids = {r["gid"]: r for r in self.rows}                                      # open, on hold and completed
+            self._mids = {r["gid"]: r for r in self.all_rows}                                  # open, on hold and completed, a test item too: a mention of its id links its page
             self._mnames = {k[5:] for k in self.sess if k.startswith("name:") and k[5:] not in mach
                             and self.sess_href(k[5:])}   # the names with a live pane (sess_href): each links to its view
             alt = "".join(re.escape(n) + "|" for n in sorted(self._mnames, key=len, reverse=True))

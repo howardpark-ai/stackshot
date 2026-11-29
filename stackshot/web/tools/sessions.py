@@ -5,7 +5,7 @@ import datetime as dt
 import json
 
 from stackshot.anchors import anchors as _anc
-from stackshot.core import cloud as _cloud, config as _cfg
+from stackshot.core import cloud as _cloud, config as _cfg, store as _cstore
 from stackshot.fleet import clients as _clients, fleet as _fleet, liveness as _lv, sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.service import telling as _telling
@@ -76,11 +76,11 @@ def _sessions_listing(q: str = "", now: float | None = None) -> str:
             return f" · {label} and keeper of {' and '.join(kept)}"
         return f" · {label}{' and keeper' if r.get('keeper') else ''} of {r['project']}"      # a marked keeper agent: front or background, and the project's keeper
     rows = []
-    seen = set(); owners = set()                     # cloud movers of open items are listed; pane movers of open items keep a gone session listed
-    for t in _anc.items():
+    seen = set(); owners = set()                     # cloud movers of open items are listed; pane movers of open items keep a gone session listed (a test item keeps none: core/store.py `items`)
+    for g, _p, t in _cstore.items():
         m = t.get("metadata") or {}
         if t.get("status") not in ("open", "on_hold"): continue
-        o = _telling.holder({**t, "status": "open"})
+        o = _telling.holder({**t, "gid": g, "status": "open"})
         owners.update(x for x in (o, str(m.get("owner_name") or "")) if x)
         if not o.startswith("cse_") or o in seen: continue
         seen.add(o); ci = _cloud.info(o); nm = ci["title"] or m.get("owner_name") or o

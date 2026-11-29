@@ -20,6 +20,7 @@ from stackshot.model import ask_ref as _askref   # the reference of an open ques
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import members as _members
+from stackshot.core import store as _cstore   # is_test: a test item is in no list, count or notice of the board (Board.rows holds none)
 from stackshot.core import legacy_owner as _lo   # an old version of an item (from the store's history) read as the current code reads it: History only, never written back
 from stackshot.fleet import fleet as _fleet   # the session and machine view, and the one rule for a session's presence (running / present)
 from stackshot.router import routing as _routing   # the routing log: what came in per project and how it was ruled (the pilot)
@@ -1869,6 +1870,7 @@ class Board:
         try: _PROJ = json.load(open(os.path.join(data_dir, "projects.json"), encoding="utf-8")).get("pages", {})
         except Exception: _PROJ = {}
         _PROJ = _prj.with_pending(_prj.with_record(_PROJ))               # A form-made agent showed under Unregistered: one whose page line is still owed is the project's agent here too (the page wins; a retired project gains none)
+        all_rows, rows = rows, [r for r in rows if not _cstore.is_test(r)]      # rows: every list, count and notice of the board reads it, and it holds no test item; all_rows: a read by id (the item page, a mention's link, an item a wait line names) finds one too
         live    = [r for r in rows if r.get("status") != "completed" and not is_parked(r)]   # active open items; parked ones (on hold, or after an open item) are kept apart (below)
         held    = sorted([r for r in rows if is_parked(r)], key=lambda r: (wake_key(r), sort_key(r)))
         needs   = sorted([r for r in live if needs_kind(r)], key=sort_key)
@@ -1904,6 +1906,7 @@ class Board:
         self.data_dir = data_dir
         self.now, self.title, self.pub, self.fleet, self.pkg_order, self.owner, self.scopes = now, TITLE, PUB, FLEET, PKG_ORDER, OWNER, SCOPES
         self.rows, self.sess, self.proj, self.anchors, self.versions = rows, SESS, _PROJ, _ANCHORS, versions
+        self.all_rows = all_rows                       # test items included: for a read by id only (item, the mention map, item_open)
         self.hub_status, self.anchor_status, self.anchor_since = _st, _ANCH_STATUS, _ANCH_SINCE        # anchor-hub's status.json, its per-anchor part, the start of its change record
         self.needs, self.n_call, self.n_relay, self.agent, self.done, self.n_open, self.by_proj = needs, n_call, n_relay, agent, done, n_open, by_proj
         self.held = held                               # on-hold items, by wake: drawn as on agent (muted, a pause mark) but never in the queue,
@@ -1983,7 +1986,7 @@ class Board:
         is linked for looking like an id. Machine names stay plain: not sessions."""
         if getattr(self, "_mrx", None) is None:
             mach = set(self.fleet.values())
-            self._mids = {r["gid"]: r for r in self.rows}                                      # open, on hold and completed
+            self._mids = {r["gid"]: r for r in self.all_rows}                                  # open, on hold and completed, a test item too: a mention of its id links its page
             self._mnames = {k[5:] for k in self.sess if k.startswith("name:") and k[5:] not in mach
                             and self.sess_href(k[5:])}   # the names with a live pane (sess_href): each links to its view
             alt = "".join(re.escape(n) + "|" for n in sorted(self._mnames, key=len, reverse=True))
@@ -2407,7 +2410,7 @@ class Board:
                 f'<span class="smeta">{_t("said.meta", owner=e(_OWNER), sess=sess, when=when, chk=chk)}</span></div></details>')
     def item(self, gid):
         """The item with board id `gid`, open, on hold or completed; KeyError when the store has none."""
-        r = next((r for r in self.rows if r["gid"] == str(gid)), None)
+        r = next((r for r in self.all_rows if r["gid"] == str(gid)), None)
         if r is None: raise KeyError(gid)
         return r
     HISTORY_CAP = 50
@@ -3943,7 +3946,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         return text + (f' <span class="dim">{esc(_t("home.wait.chased", n=n))}</span>' if n else "")
     def item_open(self, g):
         """Is the item `g` open on this board (a line of a wait on a list that waits on an item says so)? The set of open ids is read once per Board."""
-        if getattr(self, "_open_set", None) is None: self._open_set = {x["gid"] for x in self.rows if x.get("status") != "completed"}
+        if getattr(self, "_open_set", None) is None: self._open_set = {x["gid"] for x in self.all_rows if x.get("status") != "completed"}
         return g in self._open_set
     def wait_list_html(self, r, mod, page):
         """A wait on a list as HTML (waits/wait_list.py; model.Model.waits): a head with the mode ("all of 2" / "any of 2") and what has arrived, then one line per wait, in the stored order, each with its kind,

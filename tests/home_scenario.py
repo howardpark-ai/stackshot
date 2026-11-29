@@ -300,6 +300,22 @@ _r1, _m1 = next((r_, m_) for r_, m_ in b.home_pairs()[home.YOUR_MOVE] if str(r_[
 _yx = b.home_row({**_r1, "subject": '[home] R&D <b>"q"</b> > 1'}, _m1, home.YOUR_MOVE)
 check("Your move rows: a subject with & < > \" is escaped in the link text",
       '<span class="hgoal">R&amp;D &lt;b&gt;&quot;q&quot;&lt;/b&gt; &gt; 1</span>' in _yx and "<b>" not in _yx and "R&D" not in _yx, _yx[:500])
+# a test item is in no list and no count: a copy of every item in the store with the flag set (every state: Your move, On agent, Waiting, closed) leaves the lists, the cards and the counts as they were
+_bw = render.Board(str(T / "store"), now=NOW); _made = []
+for _p in sorted(q_ for q_ in (T / "store").glob("?/*.json") if q_.stem.isdigit()):
+    _it = json.loads(_p.read_text(encoding="utf-8")); _it["id"] = str(int(_p.stem) + 7000); _it["metadata"] = {**(_it.get("metadata") or {}), "test": True}
+    _q = _p.with_name(f"{int(_p.stem) + 7000}.json"); _q.write_text(json.dumps(_it), encoding="utf-8"); _made.append(f"{_p.parent.name}{int(_p.stem) + 7000}")
+try:
+    _bt = render.Board(str(T / "store"), now=NOW)
+    _gids = lambda bb: {w_: sorted(str(r_["gid"]) for r_, _m_ in ps_) for w_, ps_ in bb.home_pairs().items()}
+    _cards = lambda bb: (lambda hh: hh[hh.find('<nav class="hcards"'):hh.find("</nav>", hh.find('<nav class="hcards"'))])(bb.html())
+    check("a test item is on no home list: a test copy of every stored item adds nothing to home_pairs", _made and _gids(_bt) == _gids(_bw), (_gids(_bt), _gids(_bw)))
+    check("…nor to the cards and their counts, nor to the lists the home page draws (home_lists)", _cards(_bt) == _cards(_bw)
+          and not any(str(r_["gid"]) in _made for ps_ in _bt.home_lists(_bt.rows).values() for r_, _m_ in ps_), _cards(_bt)[:600])
+    check("…the board's rows hold none of the copies; all_rows (reads by id) holds each, and the item page finds one", not {str(r_["gid"]) for r_ in _bt.rows} & set(_made)
+          and set(_made) <= {str(r_["gid"]) for r_ in _bt.all_rows} and _bt.item(_made[0]) is not None, _made[:3])
+finally:
+    for _g in _made: (T / "store" / _g[0] / f"{_g[1:]}.json").unlink(missing_ok=True)
 _css0 = h[h.find("<style"):h.find("</style>")]
 # ---- Your move: ages ----
 cls = lambda n: re.search(r'<span class="tip ir-age( amber| red)?"', row_of(YM, n)).group(1)
