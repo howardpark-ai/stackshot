@@ -45,6 +45,7 @@ from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.web import publish as _web_publish
 from stackshot.model import similar as _sim
+from stackshot.model import model as _model
 from stackshot.web.tools import create as _wt_create
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
@@ -125,5 +126,33 @@ check("at most 3 items are listed", len(re.findall(r'\[open\]', note(r))) == 3, 
 listed = re.findall(r'(?:: |, )(\S+) "', note(r))
 check("the closest first: equal scores go to the newer item", len(listed) == 3 and [int(_model_ids._norm_id(g)[1:]) for g in listed] == sorted((int(_model_ids._norm_id(g)[1:]) for g in listed), reverse=True), note(r))
 check("(d) created", created(r, last), r)
+
+# ---- the description is read, across projects; a parked match gets the stronger line
+OLD_T, OLD_D = "[home] Hands-free commute talk with the assistant", "- Goal: Let the owner speak with the assistant while driving and hear a spoken summary of what changed overnight\n- Today the summary is only read on a screen\n- Done when a spoken summary plays in the car and a voice answer is filed"
+NEW_T, NEW_D = "[home] Driving companion and listening digest", "- Goal: On the road, hear the overnight changes as speech and reply by voice, no screen needed\n- Needs a speech reader and a voice reply path\n- Done when the digest plays in the car and the voice reply is filed"
+UNREL_T, UNREL_D = "[home] Add a spoken reply to the status page", "- Goal: Let a reader answer a status question with a spoken reply on the page\n- Done when the page accepts a voice reply"
+def create_d(subject, description, project, owner):
+    r = _wt_create.stackshot_create(subject=subject, description=description, project=project, owner=owner, next=f"{owner}: carry on")
+    return r, _model_ids._norm_id(r.split()[1])
+def park(gid):
+    it = _service_store._load(gid); it["metadata"]["until"] = "2099-01-01"; writes.save(gid, it)
+    return _model.shown_waiting(_service_store._load(gid))
+
+check("the title alone shares no word of the pair (so only the description can match)", _sim._similar_score(_sim._subject_words(OLD_T), _sim._subject_words(NEW_T), False, False) == 0.0)
+r, parked = create_d(OLD_T, OLD_D, OTH, OTHER)
+check("fixture: the older item is parked", park(parked), None)
+r, same_goal = create_d(NEW_T, NEW_D, STK, MAIN)
+n = note(r) or (re.search(r"\n\(similar PARKED[^\n]*\)", r) or [""])[0]
+check("a same goal worded differently in another project, the older one parked, is flagged with the stronger line",
+      n.startswith("\n(similar PARKED item, a waiting item may already carry this goal: ") and f'{_gh.shown(parked)} "home · Hands-free commute talk with the assistant" [waiting]' in n
+      and "either supersede or complete one of the two, or say in the new item why both stay)" in n and n.count("\n") == 1, r)
+check("the flagged item is still created, open", created(r, same_goal), r)
+r, unrel_d = create_d(UNREL_T, UNREL_D, STK, MAIN)
+check("an unrelated pair (one shared word family only) is not flagged by the description", _gh.shown(parked) not in r, r)
+unp = _service_store._load(parked); unp["metadata"].pop("until", None); writes.save(parked, unp)
+r, same_goal2 = create_d("[home] Driving companion and listening digest again", NEW_D, STK, MAIN)
+check("the same goal against an item that is not parked keeps the plain note, open", f'{_gh.shown(parked)} "home · Hands-free commute talk with the assistant" [open]' in note(r) and "PARKED" not in r, r)
+r, same_proj = create("[home] Compile similar-items note in the create reply")
+check("a same-project title near-duplicate keeps the plain note and form", note(r).startswith("\n(similar items, check before working this one: ") and "PARKED" not in r, r)
 
 print(("ok" if not fails else "FAILED") + f": similar scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
