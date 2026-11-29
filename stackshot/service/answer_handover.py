@@ -155,14 +155,14 @@ def _decision_hand_over(meta: dict[str, Any], mover_in: str, then_in: str, parke
       `external` in needs, a hold with no wake, any other shape: `then` is dropped (nothing reads it when such a wait ends, and a stale one would sit on the item unread); the wait's own
         mover (the first session in needs, else the project's builder or -main agent) takes it when it ends. A wait already stored as a watcher's keeps its own picker.
     Without this a stored mover=the owner stayed on an item whose state had become doing: "model conflict: mover=the owner on an item whose state is doing", and needs read as the keeper. → who the item was handed to now ("" when to nobody): it is told it is the mover."""
-    then = "" if _model.is_owner(then_in) else then_in
+    then = "" if _members.is_member(then_in) else then_in
     if then and not _then_live(then, meta):      # a `then` that is no live session (free text, retired, unknown) takes nothing, here or at the end of a wait: it is dropped and the item falls back to needs or the project's default mover
         meta.pop("then", None)
         then = ""
     if parked or waiting:
-        if _model.is_owner(mover_in):
+        if _members.is_member(mover_in):
             meta.pop("mover", None)
-        if _model.is_owner(then_in):
+        if _members.is_member(then_in):
             meta.pop("then", None)
         elif then and not _uw.kind_of(meta):               # no wait stored as a kind (an until alone is a wait on the date, with no kind)
             if "external" in _needs_kinds(meta):
@@ -195,9 +195,9 @@ def _decision_hand_over(meta: dict[str, Any], mover_in: str, then_in: str, parke
     if builder:
         _hand_to_mover(meta, builder)      # the builder moves it; the front agent stays named in needs and hears of it at its next turn
         return builder
-    if _model.is_owner(mover_in):
+    if _members.is_member(mover_in):
         meta.pop("mover", None)
-    if _model.is_owner(then_in):      # a `then` that names him follows nobody: it would read as a conflict once the mover is not he
+    if _members.is_member(then_in):      # a `then` that names him follows nobody: it would read as a conflict once the mover is not he
         meta.pop("then", None)
     return ""
 

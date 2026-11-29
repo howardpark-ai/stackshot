@@ -68,7 +68,7 @@ def auto_line(n: dict[str, Any]) -> bool:
 # (the wake pass too) until it is false again.
 
 def watch_label(who: str) -> str:
-    return OWNER if _model.is_owner(who) else (_session_label(who) or who)
+    return OWNER if _members.is_member(who) else (_session_label(who) or who)
 
 
 def passed_note(front: str) -> str:
@@ -186,9 +186,9 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
             ask = _watch.drop_ask(meta) if chased else _watch.relay_ask(meta)
             opts = _watch.options()      # the same three buttons on either question
             _watch.remember(meta, asked, now)
-            _watch.turn_to_owner(meta, mod.then if _model.is_owner(post) else post, ask, opts, what, now, picker=post)
+            _watch.turn_to_owner(meta, mod.then if _members.is_member(post) else post, ask, opts, what, now, picker=post)
             mover = OWNER
-        elif _model.is_owner(post):
+        elif _members.is_member(post):
             ask, opts = watch_ask(gid, meta, what)
             _watch.turn_to_owner(meta, mod.then, ask, opts, what, now, picker=post)      # he picks it up: the `then` that stands beside him survives the wake
             mover = OWNER

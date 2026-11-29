@@ -285,7 +285,7 @@ def held_by(item: dict[str, Any], was: dict[str, Any] | None = None) -> tuple[st
         cands = []
     cands += [(_model.norm_who(meta.get("mover")), "mover"), (_model.norm_who(meta.get("then")), "then")]      # a stored mover or `then` still holds an item that waits on someone outside (it relays; it is told when the wait ends)
     for who, word in cands:
-        if who and not _model.is_owner(who):
+        if who and not _members.is_member(who):
             return who, word
     return fallback_mover(str(meta.get("project") or "")), "mover"
 
@@ -313,12 +313,12 @@ def _then_who(item: dict[str, Any]) -> tuple[str, str]:
         if mod.state == _model.ALIVE:
             who, word = mod.then, "then"
         elif mod.wait:
-            who, word = (mod.then, "then") if _model.is_owner(mod.wait.mover) else (mod.wait.mover, "mover")
+            who, word = (mod.then, "then") if _members.is_member(mod.wait.mover) else (mod.wait.mover, "mover")
         else:
             who, word = "", ""
     except Exception:  # noqa: BLE001
         who, word = _model.norm_who((item.get("metadata") or {}).get("then")), "then"
-    return ("", "") if (not who or _model.is_owner(who)) else (who, word)
+    return ("", "") if (not who or _members.is_member(who)) else (who, word)
 
 
 def then_label(item: dict[str, Any]) -> str:
@@ -406,7 +406,7 @@ def front_sender(who: str) -> bool:
     no page lists, a background agent and the owner are not: the watch rule fails open (one stderr line when the check itself fails)."""
     h = _hooks()
     who = str(who or "").strip()
-    if not who or _model.is_owner(who):
+    if not who or _members.is_member(who):
         return False
     try:
         roles = _anc.session_roles()
@@ -421,7 +421,7 @@ def front_name(who: str, project: str = "") -> str:
     """The name the roles list `who` under when it is a front agent, as `front_sender` reads it but in any letter case too (`own_step` reads a step's name that way): `who` as a name in any case or as an id; "" for any
     other session, the owner and a failing read. `project`: only a live front agent of that project's page (waits.builderless.front_of: its page or one above it) counts, so a front agent of another project, or a retired one, is ""."""
     who = str(who or "").strip()
-    if not who or _model.is_owner(who):
+    if not who or _members.is_member(who):
         return ""
     try:
         roles = _anc.session_roles()
@@ -438,7 +438,7 @@ def front_role(who: str) -> bool | None:
     """`front_sender` for a caller that must not fail open: True for a front agent, False for any other session and for him, None when the roles could not be read (the caller then
     treats the session as a front agent, so a notice that must never start a turn does not start one on a failed read)."""
     who = str(who or "").strip()
-    if not who or _model.is_owner(who):
+    if not who or _members.is_member(who):
         return False
     try:
         roles = _anc.session_roles()
@@ -1637,7 +1637,7 @@ def tell_close_mentions(gid: str, outcome: str, reason: str, writer: str, skip: 
             mover = h.model_of({**it, "gid": g}).mover
         except Exception:  # noqa: BLE001
             mover = ""
-        sids = [h.session_id(mover)] if mover and not _model.is_owner(mover) else [s for s, _w in notice_to(m)]
+        sids = [h.session_id(mover)] if mover and not _members.is_member(mover) else [s for s, _w in notice_to(m)]
         for sid in dict.fromkeys(x for x in sids if x):
             if sid != wid:
                 by_sid.setdefault(sid, []).append((g, it))
@@ -1888,7 +1888,7 @@ def handoff_notify(gid: str, item: dict[str, Any]) -> str:
     try:
         to, at = (getattr(HO_STATE, "fresh", None) or {}).pop(gid, ("", None))
         r = _ho.record_of(item)
-        if not to or not r or r.get("at") != at or not h.handoff_on() or _model.is_owner(to):
+        if not to or not r or r.get("at") != at or not h.handoff_on() or _members.is_member(to):
             return ""
         told = getattr(HO_STATE, "told", set())
         tid = h.session_id(to)

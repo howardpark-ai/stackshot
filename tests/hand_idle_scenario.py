@@ -64,6 +64,7 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:500]}" if got is not None else ""))
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
+from stackshot.core import members as _members
 from stackshot.web import server, wiring
 from stackshot.service import answer as answer_svc
 from stackshot.service import event_activity as event_activity_svc
@@ -246,7 +247,7 @@ _agents._main_agent = lambda p: "Oliver"
 def probe_owner_main():
     wipe(); on(); put(1, act=90); panes["team-back"] = "idle"; tick()
     return not any(x[1] in ("Oliver", _web_page_debts._session_id("Oliver")) for x in sent)
-rule("2 …a page that names the owner as -main tells him nothing", probe_owner_main, [(_model, "is_owner", lambda who: False)])
+rule("2 …a page that names the owner as -main tells him nothing", probe_owner_main, [(_members, "is_member", lambda who: False)])
 _agents._main_agent = _real_main
 
 # ================================================================ 3. what is read

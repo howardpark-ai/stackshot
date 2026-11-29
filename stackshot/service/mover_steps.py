@@ -175,13 +175,13 @@ def _owner_then_default(item_was: dict[str, Any] | None, meta: dict[str, Any], s
     try:
         now_item = {"status": "open", "metadata": meta}
         mod = _item_read._model_of(now_item)
-        if mod.state != _model.ALIVE or not _model.is_owner(mod.mover):
+        if mod.state != _model.ALIVE or not _members.is_member(mod.mover):
             return ""
         after = lambda i_: _item_read._after_open(i_.get("metadata") or {})
         if item_was and _model.stood_his(item_was, after):
             return ""
         before = ""
-        if mover_arg and not _model.is_owner(mover_arg):
+        if mover_arg and not _members.is_member(mover_arg):
             before = mover_arg
         elif item_was and item_was.get("status") == "open":
             wm = _item_read._model_of({**item_was, "gid": ""})

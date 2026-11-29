@@ -30,6 +30,7 @@ from stackshot.model import holders as _holders
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import nextlines as _nl
+from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _item_url, _norm_id
 from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_of, _needs_store
@@ -230,7 +231,7 @@ def _ask_authors(item: dict[str, Any]) -> "list[str]":
     by = str(_askl.rec_of(meta).get("by") or "")
     if by:
         return [by]
-    return [x for x in (_telling.holder(item), str(meta.get("owner") or "")) if x and not _model.is_owner(x)]
+    return [x for x in (_telling.holder(item), str(meta.get("owner") or "")) if x and not _members.is_member(x)]
 
 
 def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "") -> str:
@@ -250,7 +251,7 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "") -> str:
         now = time.time()
         rec = _askl.rec_of(meta)
         authors = _ask_authors(item)
-        back = next((a for a in ([sender.strip()] if sender.strip() else []) + authors if a and not _model.is_owner(a)), "")
+        back = next((a for a in ([sender.strip()] if sender.strip() else []) + authors if a and not _members.is_member(a)), "")
         shown_opts = _hooks().options_of(item)
         offered = _draft.of(item) and (_draft._offer(meta) or not _draft.owner_steps(item))      # did this ask offer the item's draft (the test draft.settle makes for his pick), read before the take-off changes what is open
         meta.pop("ask", None); meta.pop("options", None); meta.pop("idle", None)
