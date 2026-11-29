@@ -316,7 +316,7 @@ check("4 an item with activity 8 minutes ago is not yet queued (the balancer's w
 def probe_queue_read():
     queue_setup()
     return tick() == ["a2"]
-rule("4 a queued item moves", probe_queue_read, [(Q, "queue", lambda cands, now, is_front=None, window=0: {})])
+rule("4 a queued item moves", probe_queue_read, [(Q, "queue", lambda cands, now, is_front=None, window=0, **_kw: {})])
 def probe_window_arg():
     queue_setup(queued_last=30)
     return HI.balance_queue(NR.load_all(None), now0, 600.0, None) == {"a2": "a1"} and Q.queue([("a1", "m", "p", now0 - 300), ("a2", "m", "p", now0 - 400)], now0, None, 600.0) == {} and Q.queue([("a1", "m", "p", now0 - 300), ("a2", "m", "p", now0 - 400)], now0) == {}
@@ -330,7 +330,7 @@ def probe_hand_never():
     wipe(); on(); put(1, act=30, last=3); put(2, act=30, last=30); panes["team-aux"] = "idle"      # a1: its mover's activity record is fresh, though nothing has moved its clocks for 30 minutes
     got = tick()
     return got == ["a2"] and mover_of(1) == "home-peer"
-rule("4 the item in hand never moves, whatever the clock says", probe_hand_never, [(Q, "queue", lambda cands, now, is_front=None, window=0: {c[0]: "z" for c in cands})])
+rule("4 the item in hand never moves, whatever the clock says", probe_hand_never, [(Q, "queue", lambda cands, now, is_front=None, window=0, **_kw: {c[0]: "z" for c in cands})])
 
 # ================================================================ 5. an item its mover started is never taken
 def started_case(name, queued_meta=None, last=30, extra=None, untaken=False):

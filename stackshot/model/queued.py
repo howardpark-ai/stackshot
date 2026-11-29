@@ -8,7 +8,7 @@ The rule, for each mover separately:
 
   1. the candidates are the mover's open items the board shows on an agent (not waiting, not the owner's move). A mover with ONE candidate changes nothing.
   2. the item it is working on is the one with the newest visible activity (`metadata.last_activity`, model/last_activity.py: a step, a state change, a commit, a review, CI or a merge on a tied pull request);
-     a tie goes to the lower item number. That item must itself have had activity within `WINDOW_S` (an hour): a mover whose newest item is idle too is working on none of them, and nothing is queued.
+     a tie goes to the lower item number. That item stays on agent even when it is idle too (no activity within `WINDOW_S`, an hour, or none recorded): a mover keeps ONE item in hand, and the idle-mover tell reaches it about that one.
   3. each OTHER candidate with no activity for more than `WINDOW_S` is queued behind that item. One with activity in the last hour stays on agent.
   4. a front agent (the owner talks to it) keeps today's reading: its items are never queued.
 
@@ -27,7 +27,7 @@ from stackshot.model import last_activity as _la
 from stackshot.model import model as _model
 from stackshot.core import members as _members
 
-WINDOW_S = 3600.0       # an item has "no activity" past this many seconds; the item in hand must have had some within it
+WINDOW_S = 3600.0       # an item has "no activity" past this many seconds
 _HOOKS: dict[str, Any] = {"is_front": None}      # the answer to who is a front agent (service/telling.py's front_keeper), for the readers that have no pass environment (the board's own rendering)
 
 
@@ -57,9 +57,9 @@ def candidate(gid: str, item: dict[str, Any], mover: str, now: float) -> tuple[s
     return gid, str(mover or ""), str(meta.get("project") or ""), min(_la.at(item, now), now)
 
 
-def queue(cands: Iterable[tuple[str, str, str, float]], now: float, is_front: Callable[[str, str], bool] | None = None, window: float = WINDOW_S) -> dict[str, str]:
+def queue(cands: Iterable[tuple[str, str, str, float]], now: float, is_front: Callable[[str, str], bool] | None = None, window: float = WINDOW_S, idle_hand: bool = True) -> dict[str, str]:
     """{queued item: the item it is queued behind} over the on-agent candidates (`candidate`); {} when nothing is queued. See the module doc for the rule. `is_front(mover, project)` → True for a front agent.
-    `window` is the span of "no activity" and of "had activity" (default `WINDOW_S`, the board's reading); the balancer (audit/hand_idle.py) reads the same rule over its own, shorter window."""
+    `window` is the span of "no activity" (default `WINDOW_S`, the board's reading); the balancer (audit/hand_idle.py) reads the same rule over its own, shorter window and with `idle_hand=False`: a mover whose newest item is idle too queues nothing there, as before."""
     by_mover: dict[str, list[tuple[str, str, float]]] = {}
     for gid, mover, project, at in cands:
         who = str(mover or "").strip().casefold()
@@ -76,8 +76,9 @@ def queue(cands: Iterable[tuple[str, str, str, float]], now: float, is_front: Ca
         if len(rows) < 2:
             continue
         hand = max(rows, key=lambda r: (r[2], -_num(r[0])))
-        if hand[2] <= 0 or now - hand[2] > window:
-            continue      # the newest item is idle too: the mover is working on none of them, so every one stays on agent
+        if not idle_hand and (hand[2] <= 0 or now - hand[2] > window):
+            continue
+        # the item in hand is the newest one even when it is idle too: a busy mover keeps one item on agent (the hourly mover tell reaches it about that one) and the rest read queued behind it
         for gid, _mover, at in rows:
             if gid != hand[0] and now - at > window:
                 out[gid] = hand[0]
