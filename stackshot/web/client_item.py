@@ -1,0 +1,80 @@
+"""client_item.py: `GET /client/items/{key}`, one item for a signed-in client caller (a chat strip that shows what an item asks and says), read only.
+
+`payload(key)` -> (status, JSON body): 200 `{key, title, state, mover, needs, ask, step, brief, description, canvases, updated}`, 404 for a key that names no item (a key that is no id too, as the watch route
+answers it). There are no answer fields: what was answered on the item, and who, stay on the item's page.
+
+  key          the id as a person reads it (`board#N`)
+  title        the subject, without its filing prefix (what `your-move` calls `subject`)
+  state        `closed` for a finished item, else the home page's list the item is in: `your-move`, `agents` or `waiting` (the `list` of `items?key=`)
+  mover        who moves it now as a person reads it (the owner's name, a session's name), "" for a closed item
+  needs        the item's needs as `get` shows them (`decision`, `external`, a session by its name), [] for none
+  ask          the open ask line (`your-move`'s `ask`): "" unless the item waits on a decision
+  step         the owner's step as stored, one line, "" for a closed item or one with no step
+  brief, description   the texts as stored, markdown links and ids left in them, never rendered
+  canvases     [{number, title, url}], every canvas shown with the item, lowest number first; `url` is the canvas page under the board's address (the path alone when the instance has none)
+  updated      the item's last write in epoch seconds (the file's time for an old item that stores none)
+
+Who may read: whoever the other `/client` reads let in, and a pass of an approved key besides (web/routes/client_api.py `client_item`). The board shows an item page to anyone signed in and keeps no
+rule that hides one item from another reader, so there is no per-item refusal here; `your-move` lists only the owner's open items because that is its question, not because of who asks."""
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from fastmcp.exceptions import ToolError
+
+from stackshot.anchors import anchors as _anc
+from stackshot.core import instance as _inst
+from stackshot.github import ghsync as _gh
+from stackshot.model import brief_text as _brief_text
+from stackshot.model import states as _states
+from stackshot.model import title_label as _tl
+from stackshot.model.ids import _norm_id
+from stackshot.model.needs import _needs_of
+from stackshot.service import canvas as _canvas
+from stackshot.service import client_reads as _cr
+from stackshot.service.store import _load, _path
+from stackshot.web import render as _rmod
+from stackshot.web.page_debts import _shown_needs
+from stackshot.web.ui import canvas as _ui_canvas
+
+
+def _updated(item: dict[str, Any], gid: str) -> float:
+    try:
+        v = float(item.get("updated") or 0)
+    except (TypeError, ValueError):
+        v = 0.0
+    if v:
+        return v
+    try:
+        return os.stat(_path(gid)).st_mtime
+    except OSError:
+        return 0.0
+
+
+def _canvases(gid: str) -> list[dict[str, Any]]:
+    base = _inst.BOARD_URL.rstrip("/")
+    return [{"number": r["number"], "title": r["title"], "url": base + _ui_canvas.address(r["number"])} for r in _canvas.all_for_item(gid)]
+
+
+def payload(key: str) -> tuple[int, dict[str, Any]]:
+    k = str(key or "").strip()
+    try:
+        gid = _norm_id("board#" + k if k.isdigit() else k)
+        item = _load(gid)
+    except ToolError:
+        return 404, {"error": f"no item {k[:80]!r}: an id as shown, board#<n>, or its store id"}
+    item = dict(item, gid=gid)
+    m = item.get("metadata") or {}
+    closed = item.get("status") == "completed"
+    return 200, {
+        "key": _gh.shown(gid), "title": _tl.bare(item.get("subject")),
+        "state": "closed" if closed else _cr._item_list(item),
+        "mover": "" if closed else _cr._item_mover_label(item, _anc.names()),
+        "needs": [] if closed else _shown_needs(_needs_of(m)),
+        "ask": _rmod.open_ask(item),
+        "step": "" if closed else _states.clean(m.get("step")),
+        "brief": _brief_text.kept(item), "description": str(item.get("description") or ""),
+        "canvases": _canvases(gid), "updated": _updated(item, gid),
+    }
+
