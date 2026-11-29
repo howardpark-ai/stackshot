@@ -7,6 +7,9 @@ A FastMCP `Provider` lists the tools of the caller's own backends and hands out 
     shows only the caller's own backends, each listed and health-checked at the time; a backend that does not answer is named in a warning to the client
     and left out, and the list fails (`none of your boards answered ...`) only when none answers.
   * A call names its board (`board`) or defaults to the caller's only one. The refusals are `ToolError` text a client shows as it is (REFUSALS below).
+  * With several brains configured, a brain tool also takes the optional `board`, which names the board whose brain the call is for (a brain's `board` in the
+    config, else its name). Left out, the call goes to the caller's only brain; a caller on several must name one. With one brain configured, brain tools
+    are listed and called as they always were (no `board`).
   * A tool that is not in the caller's list is not offered: a brain credential limited to read and write lists no admin tool, so the call is refused as one
     the connection does not have (`app.py` maps the NotFoundError FastMCP raises for it).
 
@@ -38,6 +41,8 @@ MISS_RECHECK_SECONDS = 5.0       # a call to a tool the caller's last listing di
 LIST_CACHE_MAX = 256             # callers kept; the oldest are dropped past it
 BOARD_PARAM = {"type": "string", "title": "Board",
                "description": "The board this call is for. Optional when you are on only one board; required when you are on several (the refusal names them)."}
+BRAIN_PARAM = {"type": "string", "title": "Board",
+               "description": "The board whose brain this call is for. Optional when you are on only one brain; required when you are on several (the refusal names them)."}
 
 
 # The text a client shows for each refusal. A refusal is a ToolError: the connection stays usable and the other boards are unaffected.
@@ -80,13 +85,13 @@ def not_offered(tool: str) -> str:
             f"admin-scoped tools are not part of it).")
 
 
-def with_board(schema: dict[str, Any]) -> dict[str, Any] | None:
-    """`schema` (a board tool's input schema) with the optional `board` property added; None when the tool already has a property of that name."""
+def with_board(schema: dict[str, Any], param: dict[str, Any] = BOARD_PARAM) -> dict[str, Any] | None:
+    """`schema` (a tool's input schema) with the optional `board` property added; None when the tool already has a property of that name."""
     s = copy.deepcopy(schema)
     props = s.setdefault("properties", {})
     if "board" in props:
         return None
-    props["board"] = dict(BOARD_PARAM)
+    props["board"] = dict(param)
     return s
 
 
@@ -122,8 +127,30 @@ class Door:
     def boards_of(self, user: str | None) -> list[str]:
         return [n for n in self.backends_of(user) if self.backends.by_name[n].kind == "board"]
 
+    def brains_of(self, user: str | None) -> list[str]:
+        return [n for n in self.backends_of(user) if self.backends.by_name[n].kind == "brain"]
+
     def brain_of(self, user: str | None) -> str | None:
-        return next((n for n in self.backends_of(user) if self.backends.by_name[n].kind == "brain"), None)
+        return next(iter(self.brains_of(user)), None)
+
+    @property
+    def several_brains(self) -> bool:
+        """True when the config has more than one brain: brain tools then carry the `board` argument."""
+        return len(self.settings.brains()) > 1
+
+    def resolve_brain(self, user: str | None, board: Any, tool: str) -> str:
+        """The brain a call of the brain tool `tool` goes to when several brains are configured, or a ToolError whose text the client shows as it is."""
+        mine = self.brains_of(user)
+        if not mine:
+            raise ToolError(not_a_member(user) if not self.backends_of(user) else not_offered(tool))
+        labels = {self.backends.by_name[n].label: n for n in mine}
+        if board is None or board == "":
+            if len(mine) == 1:
+                return mine[0]
+            raise ToolError(board_required(list(labels)))
+        if not isinstance(board, str) or board not in labels:
+            raise ToolError(not_your_board(str(board)[:60], list(labels)))
+        return labels[board]
 
     def resolve(self, user: str | None, board: Any) -> str:
         """The board a call goes to, or a ToolError whose text the client shows as it is."""
@@ -148,9 +175,10 @@ class Door:
 
 
 class DoorTool(ProxyTool):
-    """A backend's tool as the front door lists it: a call is routed by `board` (a board's tool) or goes to the brain (a brain's tool)."""
+    """A backend's tool as the front door lists it: a call is routed by `board` (a board's tool) or goes to the brain (a brain's tool: by `board` too, when several are configured)."""
     _door: Any = None
-    _brain: str | None = None        # the brain a brain tool belongs to; None for a board's tool
+    _brain: str | None = None        # the brain a brain tool was listed from; None for a board's tool
+    _routed: bool = False            # a brain tool of a door with several brains: the call's `board` picks the brain
 
     async def run(self, arguments: dict[str, Any], context: Any = None) -> Any:
         door: Door = self._door
@@ -158,6 +186,8 @@ class DoorTool(ProxyTool):
         args = dict(arguments)
         if self._brain is None:
             name = door.resolve(user, args.pop("board", None))
+        elif self._routed:
+            name = door.resolve_brain(user, args.pop("board", None), self.name)
         else:
             name = self._brain
             if name not in door.backends_of(user):
@@ -239,14 +269,23 @@ class DoorProvider(Provider):
                     continue
                 pt._door, pt._brain = d, None
                 out[pt.name] = pt.model_copy(update={"parameters": schema})
-        brain = d.brain_of(user)
-        if brain in ok:
+        brains = [n for n in d.brains_of(user) if n in ok]
+        if brains:
+            brain, routed = brains[0], d.several_brains
+            if len({tuple(sorted(t.name for t in ok[n])) for n in brains}) > 1:
+                log.warning("the tool sets of the brains differ: %s; the list is the first answering brain's", {n: sorted(t.name for t in ok[n]) for n in brains})
             for t in ok[brain]:
                 if t.name in out:
                     log.warning("brain tool %s has the name of a board tool, so it is not offered", t.name)
                     continue
                 pt = DoorTool.from_mcp_tool(self._factory(), t)
-                pt._door, pt._brain = d, brain
+                if routed:
+                    schema = with_board(pt.parameters, BRAIN_PARAM)
+                    if schema is None:
+                        log.error("brain tool %s has a `board` parameter of its own, so it is not offered: the front door routes by that name", t.name)
+                        continue
+                    pt = pt.model_copy(update={"parameters": schema})
+                pt._door, pt._brain, pt._routed = d, brain, routed
                 out[pt.name] = pt
         self._cache[user] = (time.monotonic(), out)
         if len(self._cache) > LIST_CACHE_MAX:
