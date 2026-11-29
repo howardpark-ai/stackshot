@@ -94,7 +94,7 @@ body.brief-open #panel,body.brief-open #panel-edge,body.brief-open #panel-scrim,
 #brief-scrim{display:none}}
 @media__NARROW__{body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
 #brief{top:auto;left:0;width:auto;height:92vh;height:92dvh;border-left:0;border-radius:16px 16px 0 0;overflow:hidden}
-.brief-top,#brief .bhead{touch-action:none}
+.brief-top,#brief .bhead{touch-action:none;user-select:none;-webkit-user-select:none}
 .bgrab{display:block;width:44px;height:5px;margin:0 auto;border-radius:3px;background:var(--ibd);position:relative;top:6px}
 .brief-bar{flex-wrap:wrap;gap:4px;padding:12px 8px 0}
 .brief-bar .b{min-width:44px;min-height:44px;padding:3px 8px}
