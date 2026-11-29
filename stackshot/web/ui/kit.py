@@ -63,6 +63,17 @@ def esc(x) -> str:
 
 
 # ----------------------------------------------------------------------------- the row
+def top(*, tag_html: str = "", href: str, rid: str, title: str, age_html: str = "", new_tab: bool = True, title_html: str = "", title_attr: str = "", project_html: str = "",
+        heading: str = "", title_id: str = "") -> str:
+    """The top of a row, shared by every list row and the item brief's head so they cannot drift: the project line (`.ir-proj`, only with `project_html`), then `.ir-top` holding the title (`.ir-title`: the one link with `#id` and the
+    title, wrapping, never cut) and the age at the right. `heading` ("h1", "h2") draws `.ir-top` as that heading element, and `title_id` is the id of the `.ir-title` span, which the brief's dialog is labelled by."""
+    link = (f'<a class="ir-link" href="{esc(href)}"{' target="_blank" rel="noopener"' if new_tab else ""}{f" title={chr(34)}{esc(title_attr)}{chr(34)}" if title_attr else ""}>'
+            f'<span class="ir-id">{esc(rid)}</span> <span class="hgoal">{title_html or esc(title)}</span></a>')
+    el = heading or "div"
+    return ((f'<div class="ir-proj">{project_html}</div>' if project_html else "")
+            + f'<{el} class="ir-top"><span class="ir-title"{f" id={chr(34)}{esc(title_id)}{chr(34)}" if title_id else ""}>{tag_html + " " if tag_html else ""}{link}</span>{age_html}</{el}>')
+
+
 def row(*, tag_html: str = "", href: str, rid: str, title: str, age_html: str = "", who_html: str = "", detail_html: str = "", actions_html: str = "",
         li_id: str = "", li_class: str = "", data: str = "", title_attr: str = "", new_tab: bool = True, title_html: str = "", project_html: str = "", edge: str = "", act_html: str = "") -> str:
     """One item as the row every list draws, as an `<li>` for a `<ul class="ir-rows">`.
@@ -72,11 +83,9 @@ def row(*, tag_html: str = "", href: str, rid: str, title: str, age_html: str = 
     wraps; the page never cuts it. The id sits outside `.hgoal` (the title's own span), which the page script reads when it names a row.
     Then, each only when it has something to say: the who line (`.ir-who`), the activity line (`.ir-actl`: On agent rows, the pill and what happened last; `act_html`, already escaped), the detail behind its guide line (`.ir-det`), the actions at the text's left edge (`.ir-act`).
     `title_html` (Search: the typed words marked, already escaped) stands for the escaped `title`; `new_tab=False` (Search) keeps the title's link in the page's own tab. `tag_html`, `age_html`, `who_html`, `detail_html` and `actions_html` are HTML the caller has already escaped; `rid` and `title` are plain text."""
-    link = (f'<a class="ir-link" href="{esc(href)}"{' target="_blank" rel="noopener"' if new_tab else ""}{f" title={chr(34)}{esc(title_attr)}{chr(34)}" if title_attr else ""}>'
-            f'<span class="ir-id">{esc(rid)}</span> <span class="hgoal">{title_html or esc(title)}</span></a>')
+    head = top(tag_html=tag_html, href=href, rid=rid, title=title, age_html=age_html, new_tab=new_tab, title_html=title_html, title_attr=title_attr, project_html=project_html)
     return (f'<li class="irow{" " + li_class if li_class else ""}"{f" id={chr(34)}{esc(li_id)}{chr(34)}" if li_id else ""}{" " + data if data else ""}{f" data-st={chr(34)}{esc(edge)}{chr(34)}" if edge in EDGES else ""}>'
-            + (f'<div class="ir-proj">{project_html}</div>' if project_html else "")
-            + f'<div class="ir-top"><span class="ir-title">{tag_html + " " if tag_html else ""}{link}</span>{age_html}</div>'
+            + head
             + (f'<div class="ir-who">{who_html}</div>' if who_html else "")
             + (f'<div class="ir-actl">{act_html}</div>' if act_html else "")
             + (f'<div class="ir-det">{detail_html}</div>' if detail_html else "")

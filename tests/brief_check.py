@@ -143,7 +143,7 @@ def closed(pg):
 def home(pg, clean=False):
     """the home page; `clean`: with no draft left over from the checks before"""
     if clean: pg.evaluate("() => sessionStorage.clear()")
-    pg.goto(BOARD + "/"); pg.wait_for_selector(f"{row(12)} .bopen", state="attached")
+    pg.goto(BOARD + "/"); pg.wait_for_selector(f"{row(12)} a.ir-link", state="attached")
     pg.evaluate("() => { document.querySelector('#agents-at-work > details').open = true }")      # the list of items under way starts closed
 
 
@@ -185,7 +185,7 @@ def desktop(br, errors):
     ctx = br.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 800}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
     pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     home(pg)
-    check("every row has its button", pg.eval_on_selector_all("li.irow.hrow", "l => l.length > 5 && l.every(x => x.querySelectorAll('.bopen').length === 1)"))
+    check("no row has a button of its own: the title is the way in", pg.eval_on_selector_all("li.irow.hrow", "l => l.length > 5 && l.every(x => x.querySelectorAll('.bopen').length === 0 && x.querySelectorAll('a.ir-link').length === 1)"))
     pg.click(f"{row(2)} .ir-age"); pg.wait_for_timeout(200)
     got = (pg.eval_on_selector_all(".xt-pop", "l => l.length"), state(pg))
     check("a tap on a row's time opens its explanation, not the panel", got[0] == 1 and not got[1]["open"], got)
@@ -208,23 +208,24 @@ def desktop(br, errors):
     shot(pg, "desktop-panel")
     check("the lists stay in use: the page is not inert", pg.evaluate("() => !document.querySelector('#layout').inert && document.getElementById('brief-scrim').hidden"))
     seen = pg.inner_text("#brief")
-    check("the panel shows the question, the recommendation, the choices and the item's link, and no heading, background or stakes",
-          all(w in seen for w in ("whether to ship the next version", "Recommend", "sample question a3", "Ship it now as it is"))
-          and not any(w in seen for w in ("background fact", "another week", "Your answer", "Detail view", "Alpha", "Picked"))
+    check("the panel shows the project line, the question, the recommendation, the choices and the item's link, and no heading or background",
+          all(w in seen for w in ("Alpha", "whether to ship the next version", "Recommend", "sample question a3", "Ship it now as it is"))
+          and not any(w in seen for w in ("background fact", "another week", "Your answer", "Detail view", "Picked"))
           and pg.eval_on_selector_all("#brief h3, #brief .iask > b", "l => l.length") == 0, seen)
     links = pg.eval_on_selector_all("#brief a[href]", "l => l.filter(a => a.getClientRects().length).map(a => a.getAttribute('href'))")
     check("…with one link to the item's page", links.count("/items/a3") == 1, links)
     said = pg.evaluate("() => { const p = document.getElementById('brief'); return [p.innerText, ...[...p.querySelectorAll('[aria-label],[title],[placeholder]')].flatMap(e => ['aria-label', 'title', 'placeholder'].map(a => e.getAttribute(a) || ''))] }")
     check("…and nowhere the panel's inner name", not any("brief" in w.lower() for w in said), said)
 
-    # the "?" beside the question holds the rest
-    check("what bears on the question is put away until asked for", visible(pg, "#xp-brief-more-a3") == "hidden")
-    pg.click("#xpb-brief-more-a3")
-    more = pg.inner_text("#xp-brief-more-a3"); tip = pg.eval_on_selector("#xp-brief-more-a3", "e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom] }")
-    check("…its ? shows the stakes and the first lines of the background, a line each", "another week" in more and "number 5" in more and "number 6" not in more and "…" in more and more.count("\n") >= 5, more)
+    # the panel's "?" only explains
+    check("the panel's ? is put away until asked for", visible(pg, "#xp-brief-help-a3") == "hidden")
+    pg.click("#xpb-brief-help-a3")
+    more = pg.inner_text("#xp-brief-help-a3"); tip = pg.eval_on_selector("#xp-brief-help-a3", "e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom] }")
+    check("…its ? says what the panel is, with no line of the item and no ellipsis", "This is the brief" in more and "another week" not in more and "number 5" not in more and "…" not in more, more)
+    check("…and no popup in the panel holds the background", pg.eval_on_selector_all("#brief .xp-pop", "l => l.filter(e => /background fact|number [0-9]|…/.test(e.textContent)).length") == 0)
     check("…inside the panel and the window", tip[0] >= box["x"] and tip[1] <= 1280 and tip[2] >= 0 and tip[3] <= 800, tip)
     shot(pg, "desktop-more")
-    pg.keyboard.press("Escape"); check("…and Escape puts it away, the panel stays", visible(pg, "#xp-brief-more-a3") == "hidden" and state(pg)["open"])
+    pg.keyboard.press("Escape"); check("…and Escape puts it away, the panel stays", visible(pg, "#xp-brief-help-a3") == "hidden" and state(pg)["open"])
 
     # the "?" beside Send
     check("the explanation is put away until asked for", visible(pg, "#xp-brief-pick-a3") == "hidden")
@@ -248,7 +249,9 @@ def desktop(br, errors):
     check("Back closes it, the list in its place", s["url"] == "/" and not s["open"] and abs(pg.evaluate(top, row(3)) - at3) <= 4, (y, s, at3, pg.evaluate(top, row(3))))
     pg.go_forward(); loaded(pg, 3); check("Forward opens it again", state(pg)["url"] == "/?item=a3", state(pg))
     pg.click("#brief [data-bact=close]"); closed(pg); pg.wait_for_function("() => location.search === ''")
-    open_(pg, 3, ".bopen"); check("the row's button opens it too", state(pg)["open"])
+    pg.click(f"{row(3)} .ir-det", position={"x": 2, "y": 2}); pg.wait_for_timeout(200)
+    check("a click on the row away from its title opens nothing", not state(pg)["open"], state(pg))
+    open_(pg, 3); check("the title opens it", state(pg)["open"])
     at = order.index("/items/a3"); nxt = order[(at + 1) % len(order)].rsplit("/", 1)[1]; after = order[(at + 2) % len(order)].rsplit("/", 1)[1]
     pg.keyboard.press("j"); pg.wait_for_selector(f"#brief article[data-key='{nxt}']"); pg.keyboard.press("j"); pg.wait_for_selector(f"#brief article[data-key='{after}']")
     pg.wait_for_function(f"() => location.search === '?item={after}'")
@@ -388,20 +391,12 @@ def phone(br, errors, scheme, w=390, h=844):
     ctx = br.new_context(ignore_https_errors=True, viewport={"width": w, "height": h}, is_mobile=True, has_touch=True, device_scale_factor=2, color_scheme=scheme); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
     pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
     home(pg); shot(pg, f"phone-home-{tag}")
-    # a row's button lies over none of the row's own words
-    over = pg.evaluate("""() => [...document.querySelectorAll('li.irow.hrow')].filter(li => li.getClientRects().length).flatMap(li => {
-        const b = li.querySelector('.bopen'); if (!b) return ['a row with no button'];
-        const r = b.getBoundingClientRect(), box = li.getBoundingClientRect(), out = r.left < box.left - 1 || r.right > box.right + 1 ? ['outside its row'] : [];
-        const walk = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
-        for (let t = walk.nextNode(); t; t = walk.nextNode()) { if (b.contains(t) || !t.textContent.trim() || !t.parentElement.checkVisibility()) continue;
-            const g = document.createRange(); g.selectNodeContents(t);
-            for (const q of g.getClientRects()) if (q.left < r.right - 1 && r.left < q.right - 1 && q.top < r.bottom - 1 && r.top < q.bottom - 1) { out.push('over: ' + t.textContent.trim().slice(0, 60)); break } }
-        return out })""")
-    check(f"{tag}: the rows' buttons lie over no words, and nothing scrolls sideways", over == [] and pg.evaluate("() => document.documentElement.scrollWidth") <= w, (over[:6], pg.evaluate("() => document.documentElement.scrollWidth")))
-    reach = pg.eval_on_selector(f"{row(20)} .bopen", "b => { b.scrollIntoView({block: 'center'}); const r = b.getBoundingClientRect(), x = r.x + r.width / 2; return [r.height, [-20, 0, 20].every(d => document.elementFromPoint(x, r.y + r.height / 2 + d) === b)] }")
-    check(f"{tag}: the row's button is small to look at and a full target for a finger", reach[0] < 32 and reach[1], reach)
+    over = pg.evaluate("() => document.querySelectorAll('.bopen').length")
+    check(f"{tag}: the rows carry no button, and nothing scrolls sideways", over == 0 and pg.evaluate("() => document.documentElement.scrollWidth") <= w, (over, pg.evaluate("() => document.documentElement.scrollWidth")))
+    reach = pg.eval_on_selector(f"{row(20)} a.ir-link", "a => { a.scrollIntoView({block: 'center'}); const r = a.getClientRects()[0], x = r.x + r.width / 2, y = r.y + r.height / 2; return [r.height, [-8, 0, 8].every(d => a.contains(document.elementFromPoint(x, y + d)))] }")
+    check(f"{tag}: the row's title is a target a finger reaches", reach[1], reach)
     pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", row(20)); y = pg.evaluate("() => window.scrollY")
-    pg.tap(f"{row(20)} .bopen"); loaded(pg, 20); pg.keyboard.press("Escape"); closed(pg)
+    pg.tap(f"{row(20)} a.ir-link"); loaded(pg, 20); pg.keyboard.press("Escape"); closed(pg)
     check(f"{tag}: the list is where it was after the sheet", y > 0 and abs(pg.evaluate("() => window.scrollY") - y) < 2, (y, pg.evaluate("() => window.scrollY")))
     pg.tap(f"{row(n)} a.ir-link"); loaded(pg, n)
     box = pg.eval_on_selector("#brief", "e => { const r = e.getBoundingClientRect(); return {x: r.x, w: r.width, h: r.height, b: r.bottom} }")
@@ -410,15 +405,14 @@ def phone(br, errors, scheme, w=390, h=844):
     check(f"{tag}: nothing scrolls sideways", fit[0] <= w and fit[1] <= fit[2], fit)
     check(f"{tag}: the page behind is dimmed, still and out of reach", pg.evaluate("() => !document.getElementById('brief-scrim').hidden && document.documentElement.classList.contains('sheet') && document.getElementById('layout').inert && document.getElementById('brief').getAttribute('aria-modal') === 'true'"))
     send = pg.eval_on_selector("#brief button[name=act]", "e => e.getBoundingClientRect().bottom")
-    small = pg.eval_on_selector_all("#brief .brief-bar .b, #brief .xp-b, #brief .btitle a", "l => l.filter(e => e.getClientRects().length).map(e => [e.textContent, e.getBoundingClientRect().height]).filter(x => x[1] < 43.9)")
+    small = pg.eval_on_selector_all("#brief .brief-bar .b, #brief .xp-b, #brief .bhead a.ir-link", "l => l.filter(e => e.getClientRects().length).map(e => [e.textContent, e.getBoundingClientRect().height]).filter(x => x[1] < 43.9)")
     check(f"{tag}: Send is in view, the bar's buttons, each ? and the item's link are large enough to tap", send <= h and small == [], (send, small))
     off = pg.evaluate("""() => [...document.querySelectorAll('#brief .brief-bar .b, #brief button[name=act]')].filter(e => e.getClientRects().length)
         .map(e => { const r = e.getBoundingClientRect(); return [e.textContent, r.left, r.right, r.top, r.bottom] }).filter(x => x[1] < -0.5 || x[2] > innerWidth + 0.5 || x[3] < -0.5 || x[4] > innerHeight + 0.5)""")
     check(f"{tag}: the bar's buttons and Send are wholly on the screen", off == [], off)
     shot(pg, f"phone-sheet-{tag}")
-    q = pg.evaluate("""() => { const p = document.querySelector('#brief .bq'), t = p.querySelector(':scope > span').getBoundingClientRect(), b = p.querySelector('.xp-b').getBoundingClientRect(),
-        line = parseFloat(getComputedStyle(p).lineHeight); return {gap: b.left - t.right, off: Math.abs(b.top + b.height / 2 - t.top - line / 2), lines: t.height / line} }""")
-    check(f"{tag}: the question's lines stay close, and its ? stands beside the first of them", q["gap"] >= -0.5 and q["off"] < 4 and abs(q["lines"] - round(q["lines"])) < 0.05, q)
+    q = pg.evaluate("""() => { const p = document.querySelector('#brief .bq'), t = p.querySelector(':scope > span').getBoundingClientRect(), line = parseFloat(getComputedStyle(p).lineHeight); return {lines: t.height / line} }""")
+    check(f"{tag}: the question's lines stay close", abs(q["lines"] - round(q["lines"])) < 0.05, q)
     side = pg.evaluate("() => ['#brief textarea', '#brief button[name=act]'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom] })")
     (_, tr, tt, tb), (bl, br_, bt, bb) = side
     check(f"{tag}: Send stands beside the note box, on its line", tr <= bl and br_ <= w and abs((tt + tb) / 2 - (bt + bb) / 2) < 6, side)
@@ -428,7 +422,7 @@ def phone(br, errors, scheme, w=390, h=844):
     check(f"{tag}: the note box is one line until used, with text large enough not to zoom", low < 50 and tall[0] >= 80 and tall[1] >= 16, (low, tall))
     pg.fill("#brief textarea", "\n".join(["a line of the note"] * 8)); grown = pg.eval_on_selector("#brief textarea", "e => e.getBoundingClientRect().height")
     check(f"{tag}: …and grows with its text", grown > tall[0] + 20, (tall, grown)); pg.fill("#brief textarea", "")
-    for what, name, words in (("the question's", "more", "another week"), ("Send's", "pick", "write a note")):
+    for what, name, words in (("the panel's", "help", "This is the brief"), ("Send's", "pick", "write a note")):
         tid, button = f"#xp-brief-{name}-a{n}", f"#xpb-brief-{name}-a{n}"
         pg.tap(button); pg.wait_for_selector(tid, timeout=5000)
         tip = pg.eval_on_selector(tid, "e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom] }")
@@ -455,17 +449,17 @@ def phone(br, errors, scheme, w=390, h=844):
     except Exception: pass
     check(f"{tag}: a drag down closes it", pg.evaluate("() => !document.documentElement.classList.contains('sheet') && !document.getElementById('layout').inert"),
           pg.evaluate("p => { const t = document.elementFromPoint(p[0], p[1]); return [p, t && t.tagName + '.' + t.className, document.getElementById('brief').style.transform] }", head) + [state(pg)])
-    pg.tap(f"{row(n)} .bopen"); loaded(pg, n); pg.touchscreen.tap(w / 2, 20); closed(pg)
+    pg.tap(f"{row(n)} a.ir-link"); loaded(pg, n); pg.touchscreen.tap(w / 2, 20); closed(pg)
     check(f"{tag}: a tap on the dimmed page closes it", state(pg)["url"] == "/", state(pg))
-    pg.tap(f"{row(n)} .bopen"); loaded(pg, n); pg.go_back(); closed(pg)
+    pg.tap(f"{row(n)} a.ir-link"); loaded(pg, n); pg.go_back(); closed(pg)
     check(f"{tag}: Back closes it", state(pg)["url"] == "/", state(pg))
     pg.goto(BOARD + f"/?item=a{n + 5}"); loaded(pg, n + 5); shot(pg, f"phone-step-{tag}")
-    tid = f"#xp-brief-more-a{n + 5}"
-    pg.tap(f"#xpb-brief-more-a{n + 5}"); pg.wait_for_selector(tid, timeout=5000)
+    tid = f"#xp-brief-help-a{n + 5}"
+    pg.tap(f"#xpb-brief-help-a{n + 5}"); pg.wait_for_selector(tid, timeout=5000)
     tip = pg.eval_on_selector(tid, "e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom] }")
     seen = pg.inner_text("#brief .istep .istepbody")
-    check(f"{tag}: a step is shown with no heading, its ? beside it opens on the screen",
-          "the next step" in seen and "background fact" in pg.inner_text(tid) and pg.query_selector("#brief .istep > b") is None and tip[0] >= 0 and tip[1] <= w and tip[2] >= 0 and tip[3] <= h, (seen, tip))
+    check(f"{tag}: a step is shown with no heading, the panel's ? opens on the screen",
+          "the next step" in seen and "This is the brief" in pg.inner_text(tid) and "background fact" not in pg.inner_text(tid) and pg.query_selector("#brief .istep > b") is None and tip[0] >= 0 and tip[1] <= w and tip[2] >= 0 and tip[3] <= h, (seen, tip))
     shot(pg, f"phone-step-more-{tag}")
     pg.goto(BOARD + "/?item=a42"); loaded(pg, 42)
     fit = pg.evaluate("() => { const b = document.querySelector('#brief .bbody'); return [document.documentElement.scrollWidth, b.scrollWidth, b.clientWidth] }")
@@ -479,7 +473,7 @@ def phone(br, errors, scheme, w=390, h=844):
 def noscript(br):
     ctx = br.new_context(ignore_https_errors=True, java_script_enabled=False); ctx.add_cookies([cookie()])
     pg = ctx.new_page(); pg.goto(BOARD + "/"); pg.wait_for_selector("li.irow.hrow a.ir-link")
-    check("without the script there is no panel button and no panel", pg.query_selector(".bopen") is None and not pg.is_visible("#brief"))
+    check("without the script there is no panel and no button", pg.query_selector(".bopen") is None and not pg.is_visible("#brief"))
     pg.click("#agents-at-work > details > summary")
     with ctx.expect_page() as new:
         pg.click(f"{row(12)} a.ir-link")
@@ -643,7 +637,7 @@ def sc_drafts(pg, say):
     tokened(pg, n); r = rowstate(pg, n)
     say("…and to the row", r["note"] == "kept across the pages" and "Drop" in r["pick"], r)
     say("…and with the draft kept, leaving is not asked about", not pg.evaluate(ARMED))
-    pg.click("#brief .btitle a"); pg.wait_for_url(BOARD + f"/items/a{n}"); pg.go_back(); loaded(pg, n); s = state(pg)
+    pg.click("#brief .bhead a.ir-link"); pg.wait_for_url(BOARD + f"/items/a{n}"); pg.go_back(); loaded(pg, n); s = state(pg)
     say("the item's link and Back keep it", kept(s), s)
     pg.click("#brief [data-bact=full]"); pg.wait_for_url(BOARD + f"/items/a{n}/brief"); pg.wait_for_selector("#brief-page article"); got = pg.evaluate(onpage)
     say("Full screen shows it", got[0] == "kept across the pages" and "Drop" in got[1], got)
@@ -732,7 +726,7 @@ def sc_standalone(pg, say):
     say("in the installed app a title opens the panel, in the same page", got == {"same": True, "url": f"/?item=a{n}", "open": True}, got)
     loaded(pg, n)
     say("…with what was typed in the row", state(pg)["note"] == "typed before the tap", state(pg))
-    pg.click("#brief .btitle a"); pg.wait_for_url(BOARD + f"/items/a{n}"); pg.go_back(); loaded(pg, n)
+    pg.click("#brief .bhead a.ir-link"); pg.wait_for_url(BOARD + f"/items/a{n}"); pg.go_back(); loaded(pg, n)
     say("…and the item's link and Back keep it", state(pg)["note"] == "typed before the tap", state(pg))
     pg.evaluate("() => { const a = document.body.appendChild(document.createElement('a')); a.id = 'other-link'; a.href = '/items/a12'; a.target = '_blank'; a.textContent = 'another'; a.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99' }")
     pages = len(pg.context.pages); pg.click("#other-link"); pg.wait_for_url(BOARD + "/items/a12")
@@ -757,7 +751,7 @@ def sc_next_folded(pg, say):
 
 
 def sc_redrawn_tip(pg, say):
-    n = fresh(); home(pg); open_(pg, n); tid, button = f"#xp-brief-more-a{n}", f"#xpb-brief-more-a{n}"
+    n = fresh(); home(pg); open_(pg, n); tid, button = f"#xp-brief-help-a{n}", f"#xpb-brief-help-a{n}"
     pg.click(button)
     rewrite(n, ask=ASK.replace("next version", "newer version"))
     pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 313131}))")

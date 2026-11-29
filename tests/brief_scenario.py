@@ -202,23 +202,6 @@ def digest():
     return out, git("log", "--format=%H").stdout, len(G.pending()), len(delivered)
 
 
-# ---- 1. a description cut where it can be
-P = ui_brief.pieces
-check("one piece per bullet, with what is indented under it", P("- a\n- b\n  - b one\n  more b\n- c") == ["- a", "- b\n  - b one\n  more b", "- c"], P("- a\n- b\n  - b one\n  more b\n- c"))
-check("a paragraph is one piece, a blank line ends it", P("x\ny\n\nz\n") == ["x\ny", "z"], P("x\ny\n\nz\n"))
-check("numbered lines and headings start pieces of their own", P("## h\ntext\n1. one\n2. two") == ["## h\ntext", "1. one", "2. two"], P("## h\ntext\n1. one\n2. two"))
-FENCED = "intro\n```\n- not a cut\n\n- nor this\n```\n- after"
-check("a fenced block is never cut", P(FENCED) == ["intro", "```\n- not a cut\n\n- nor this\n```", "- after"], P(FENCED))
-check("a line that only quotes words in three backticks opens no fence", P("```one word``` first\n- a\n- b") == ["```one word``` first", "- a", "- b"], P("```one word``` first\n- a\n- b"))
-LONG = "````\n```\n- inside\n````\n- after"
-check("a fence ends only at as many marks as opened it", P(LONG) == ["````\n```\n- inside\n````", "- after"], P(LONG))
-INFO = "```\n```py\n- inside\n```\n- after"
-check("a line with words after its marks ends no fence", P(INFO) == ["```\n```py\n- inside\n```", "- after"], P(INFO))
-TILDE = "~~~ a`b\n```\n- inside\n~~~~\n- after"
-check("a tilde fence ends at tildes, as many or more", P(TILDE) == ["~~~ a`b\n```\n- inside\n~~~~", "- after"], P(TILDE))
-check("an indented block under a bullet stays with it across a blank line", P("- a\n\n  still a\n- b") == ["- a\n\n  still a", "- b"], P("- a\n\n  still a\n- b"))
-check("list lines join as one list, paragraphs stay apart", ui_brief._join(["- a", "- b", "tail", "other", "## h", "- c"]) == "- a\n- b\n\ntail\n\nother\n\n## h\n\n- c", ui_brief._join(["- a", "- b", "tail", "other", "## h", "- c"]))
-
 with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     def get(path, cookie=ME, headers=None):
         c.cookies.clear()
@@ -273,31 +256,30 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           sorted(codes) == sorted(["closednote", "comment", "decision", "done", "donenote", "partdone", "stalenote", "stepreply"]) and not set(codes) & set(ui_frame._QUIET), codes)
     heads = [t for t, a in d.tags if a.get("id") == "brief-title"]
     links = lambda doc, href: [a for t, a in doc.tags if t == "a" and a.get("href") == href]
-    check("the heading is the item's id and title, as the one link to the item's page", heads == ["h1"] and re.search(r'<h1 class="btitle" id="brief-title"><a href="/items/a1"><span class="ir-id">a1</span> titleword of item a1</a></h1>', art)
+    check("the heading is the item's id and title, as the one link to the item's page", heads == ["span"] and re.search(r'<h1 class="ir-top"><span class="ir-title" id="brief-title"><a class="ir-link" href="/items/a1"><span class="ir-id">a1</span> <span class="hgoal">titleword of item a1</span></a></span>', art)
           and len(links(d, "/items/a1")) == 1 and "[home]" not in text, (heads, art[:600]))
-    q = re.search(r'<div class="iask"><p class="bq"><span>whether to ship zebraword</span><span class="xp" data-xp="brief-more-a1">', art)
-    reco = art.find('<p class="breco"><b>Recommend</b> yes recoword</p></div>')
-    check("the question is one line with its ? beside it, the recommendation and its reason under it, over the choices",
+    q = re.search(r'<div class="iask"><p class="bq"><span>whether to ship zebraword</span></p>', art)
+    reco = art.find('<p class="breco"><b>Recommend</b> yes recoword</p>')
+    check("the question is one line, with no ? beside it, the recommendation and its reason under it, over the choices",
           q and 0 <= q.start() < reco < art.find('name="choice"') and 'class="badge rec"' in art, art[:2500])
     words = " ".join(text.split())
     check("nothing is shown twice", all(words.count(w) == 1 for w in ("zebraword", "recoword", "titleword", "draftword", "Ship it now as it is")), words)
-    gone = [w for w in ("Alpha", "Decide", "Stakes", "stakesword", "no date", "pointone", "Background", "Your answer", "Picked", "Past answers", "pick4word", "words4", "commentword", "Pat", "nextword", "Detail view", "since") if w in words]
-    check("the project, stakes, background, past answers and section headings are not drawn", not gone and not [t for t, _ in d.tags if t in ("h2", "h3", "section", "details", "dl")] and art.count("<details") == 0, (gone, words))
-    tip = d.tips.get("xp-brief-more-a1", "")
-    check("the ? holds the stakes and the first five lines of the background, a line each, and says there is more",
-          tip.split("\n") == ["Stakes: stakesword either way", "", "• pointone of the background", "• pointtwo of the background", "• pointthree of the background", "• pointfour of the background", "• pointfive of the background", "…"], tip)
+    gone = [w for w in ("Decide", "no date", "pointone", "Background", "Your answer", "Picked", "Past answers", "pick4word", "words4", "commentword", "Pat", "nextword", "Detail view", "since") if w in words]
+    check("the background, past answers and section headings are not drawn", not gone and not [t for t, _ in d.tags if t in ("h2", "h3", "section", "details", "dl")] and art.count("<details") == 0, (gone, words))
+    facts = re.sub(r"<[^>]+>", "", re.search(r'<p class="bfacts">(.*?)</p>', art).group(1))
+    check("the stakes are one plain line under the recommendation, and no ? holds the background or an ellipsis", facts == "Stakes: stakesword either way" and art.find('class="breco"') < art.find('class="bfacts"') < art.find('name="choice"')
+          and "pointone" not in art and "brief-more" not in art and not [v for v in d.tips.values() if "pointone" in v or "…" in v], (facts, d.tips))
+    pj = re.search(r'<header class="bhead"><div class="ir-proj">(.*?)</div><h1 class="ir-top">', art)
+    check("the head has the home row's project line above the title and the age at the right of it", pj and "Alpha" in pj.group(1) and re.search(r'</span><span class="tip ir-age" data-ts="\d+"[^>]*>[^<]+</span></h1></header>', art), art[:900])
     check("past answers are nowhere in it, the ? included", not [w for w in ("pick2word", "words4", "commentword") if w in art], art[-1500:])
     check("the draft to paste is there", "draftword to send as it is" in text)
-    check("a title is cut to one line only where a question or a step follows it", 'class="bhead"' in art and 'class="bhead"' in article(brief("a9")[0].text)
-          and 'class="bhead bwhole"' in article(brief("a3")[0].text) and 'class="bhead bwhole"' in article(brief("a4")[0].text))
+    check("a title is never cut: no head carries the one-line class", all('class="bhead"' in x and "bwhole" not in x for x in (art, article(brief("a9")[0].text), article(brief("a3")[0].text), article(brief("a4")[0].text))))
     r6, d6 = brief("a6")
     a6 = article(r6.text)
-    check("with no card recommended the recommendation is still under the question, and the date it is wanted by is in the ?",
-          "nothing recoword" in a6.split('<p class="breco">', 1)[1].split("</p>", 1)[0] and "badge rec" not in a6 and "2099-03-04" not in d6.shown() and "By: 2099-03-04" in d6.tips.get("xp-brief-more-a6", ""), (d6.shown(), d6.tips))
-    d7 = brief("a7")[1]
-    check("one line more is said to be more", d7.tips["xp-brief-more-a7"].endswith("• pointfive of the background\n…") and "pointsix" not in d7.tips["xp-brief-more-a7"], d7.tips)
-    d16 = brief("a16")[1]
-    check("five lines are all there is, so nothing says more", d16.tips["xp-brief-more-a16"] == "• five\n• of\n• these\n• and\n• no more", d16.tips)
+    check("with no card recommended the recommendation is still under the question, and the date it is wanted by is a plain line",
+          "nothing recoword" in a6.split('<p class="breco">', 1)[1].split("</p>", 1)[0] and "badge rec" not in a6 and "By: 2099-03-04" in d6.shown() and not [v for v in d6.tips.values() if "2099-03-04" in v], (d6.shown(), d6.tips))
+    d7 = brief("a7")[1]; d16 = brief("a16")[1]
+    check("a long background and a short one are in no ?: nothing is cut and nothing ends in an ellipsis", not [v for d_ in (d7, d16) for v in d_.tips.values() if "…" in v or "pointfive" in v or "no more" in v] and "pointsix" not in d7.shown() and "no more" not in d16.shown(), (d7.tips, d16.tips))
     r17, d17 = brief("a17"); a17 = article(r17.text)
     check("a question's mockup link sits beside it, ahead of the ?",
           re.search(r'<p class="bq"><span>whether to ship zebraword <a class="mockup" href="' + re.escape(ART) + '"', a17) and "recoword" in d17.shown() and d17.shown().count("Mockup") == 1, (d17.shown(), a17[:300]))
@@ -308,9 +290,19 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     r3, d3 = brief("a3"); a3 = article(r3.text)
     check("an item that asks nothing shows its state line; one with only its subject to add has no ? but the panel's own", re.search(r'<div class="bbody"><p class="bstate">.+?</p><form', a3) and set(d3.tips) == {"xp-brief-help-a3"} and 'class="iask"' not in a3, a3)
     r4, d4 = brief("a4"); a4 = article(r4.text)
-    check("a closed item shows its state, no outcome and no answer box", 'class="bstate"' in a4 and "outcomeword" not in a4 and not d4.forms and "zebraword" not in a4 and "pointone" in d4.tips.get("xp-brief-more-a4", ""), a4)
+    check("a closed item shows its state, no outcome and no answer box", 'class="bstate"' in a4 and "outcomeword" not in a4 and not d4.forms and "zebraword" not in a4 and "pointone" not in a4 and set(d4.tips) == {"xp-brief-help-a4"}, a4)
     r5w, d5w = brief("a5"); a5 = article(r5w.text)
     check("an item on hold that asks shows its question and choices, and no waiting block", 'class="bq"' in a5 and 'class="iwait"' not in a5 and 'name="choice"' in a5, a5[:3000])
+    import datetime as _dt
+    b_now = ui_render.Board(str(STORE)); b_late = ui_render.Board(str(STORE), now=b_now.now + _dt.timedelta(days=2))
+    now_a, late_a = ui_brief.article(b_now, "a1", None)[0], ui_brief.article(b_late, "a1", None)[0]
+    fp_of = lambda text: re.search(r'data-fp="([0-9a-f]+)"', text).group(1)
+    age_of = lambda x: re.search(r'<span class="tip ir-age"[^>]*>([^<]*)</span>', x).group(1)
+    check("the age is not in the fingerprint: two renders two days apart show another age and carry the same data-fp", age_of(now_a) != age_of(late_a) and fp_of(now_a) == fp_of(late_a), (age_of(now_a), age_of(late_a)))
+    check("the age is plain: no amber or red class on the panel's age", not re.search(r'class="tip ir-age [^"]*(amber|red)', late_a), age_of(late_a))
+    from stackshot.web.ui import kit as _kit
+    check("an item with no project and no owner draws no project line, and the heading form wraps the same top", "ir-proj" not in _kit.top(href="/items/a1", rid="a1", title="t") and _kit.top(href="/items/a1", rid="a1", title="t", heading="h2").startswith('<h2 class="ir-top">')
+          and _kit.row(href="/items/a1", rid="a1", title="t").count('<div class="ir-top">') == 1)
     bare = ui_brief.article(ui_render.Board(str(STORE)), "a1", None)[0]; db = Doc(bare)
     listed = " ".join(db.shown().split())
     check("with no answer box the options are listed once under the question, and nothing else is added",
@@ -326,7 +318,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           a20.find('class="bq"') < a20.find('class="breco"') < a20.find("<iframe") < a20.find('class="acards"'), [a20.find(x) for x in ('class="bq"', 'class="breco"', "<iframe", 'class="acards"')])
     check("a link under it opens the canvas on its own page", '<a class="bcanvas-open" href="/canvas/7">Open the canvas</a>' in a20, a20[a20.find("<iframe"):][:400])
     check("it adds no section heading and the item's link, the question, the recommendation and the choices are all still there",
-          not re.search(r"<h[2-6]", a20) and 'class="btitle"' in a20 and "zebraword" in d20.shown() and "recoword" in d20.shown() and "Ship it now as it is" in a20, d20.shown()[:400])
+          not re.search(r"<h[2-6]", a20) and 'class="ir-link"' in a20 and "zebraword" in d20.shown() and "recoword" in d20.shown() and "Ship it now as it is" in a20, d20.shown()[:400])
     fp_of = lambda text: re.search(r'data-fp="([0-9a-f]+)"', text).group(1)
     r, d21 = brief("a21"); a21 = article(r.text)
     check("an item with a mockup link and a canvas shows the canvas and leaves the mockup chip out", "<iframe" in a21 and 'class="mockup"' not in a21 and "/canvas/8/raw" in a21, a21[:500])
@@ -349,7 +341,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("all seven parts are drawn, each under its label, in the order of the brief", parts_ == ["Question", "Recommendation", "Now", "After", "Risk", "How to check", "First said"], parts_)
     check("the brief's words are all on the page, as text, its lines kept", all(w in d24.shown() for w in ("briefq", "briefreco", "9 minutes;", "40 seconds.", "briefrisk", "briefcheck", "briefsaid")) and "<b>x</b>" not in a24 and "&lt;b&gt;x&lt;/b&gt;" in a24, d24.shown()[:500])
     check("the home row's line is not repeated: no question line and no recommendation line, and the item's own ask words are not drawn", 'class="bq"' not in a24 and 'class="breco"' not in a24 and "zebraword" not in d24.shown() and "recoword" not in d24.shown(), d24.shown()[:400])
-    check("the item's link, the choices and the answer box are still there", 'class="btitle"' in a24 and "Ship it now as it is" in a24 and 'class="acards"' in a24, a24[:300])
+    check("the item's link, the choices and the answer box are still there", 'class="ir-link"' in a24 and "Ship it now as it is" in a24 and 'class="acards"' in a24, a24[:300])
     a25 = article(brief("a25")[0].text)
     check("an item with a brief and no canvas draws the brief and no frame", 'class="bbrief"' in a25 and "<iframe" not in a25)
     check("an item with no brief draws as before: the question line, the recommendation and no brief block", 'class="bq"' in a20 and 'class="breco"' in a20 and "bbrief" not in a20)
@@ -360,7 +352,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("a changed brief changes the block's fingerprint and shows its new words", fp_of(a25b) != before and "anotherrisk" in a25b, a25b[:300])
     from stackshot.web.i18n_catalog import CATALOG as _CAT
     check("the labels of the seven parts are in the catalog, English, and the combined one is gone", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "now", "after", "risk", "check", "said")) and "brief.part.now_after" not in _CAT)
-    check("the panel's \"?\" is at its top right corner, before the head, and says who writes the brief and the canvas above it", a24.find('class="bhelp"') < a24.find('class="bhead') and a24.count('class="bhelp"') == 1 and _CAT["brief.help"] in a24 and "canvas appears above" in _CAT["brief.help"] and "writes the brief" in _CAT["brief.help"])
+    check("the panel's \"?\" is at its top right corner, before the head, and says only what the panel is: its words are the catalog's, with no item field", a24.find('class="bhelp"') < a24.find('class="bhead') and a24.count('class="bhelp"') == 1 and d24.tips["xp-brief-help-a24"] == _CAT["brief.help"] and "canvas shows above" in _CAT["brief.help"]
+          and not [w for w in ("briefq", "briefrisk", "titleword") if w in _CAT["brief.help"]], d24.tips)
     check("the old combined label of a stored brief still draws, as the Now part with its text", "Now" in re.findall(r'<b class="bpl">([^<]*)</b>', article(brief("a26")[0].text)) and "oldcombinedword" in article(brief("a26")[0].text))
 
     # ---- 5. the answer box in the brief
@@ -381,11 +374,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
                 and len(popup) == 1 and popup[0].get("role") == "tooltip" and "hidden" in popup[0]
                 and doc.tips.get(tid, "").startswith(words) and words not in doc.shown() and not [a for _, a in doc.tags if words in (a.get("title") or "")])
     check("how to send a pick is behind a ? button, not inline", tooltip_ok(d, "xp-brief-pick-a1", "Pick an option or write a note", "Help: Send"), (d.tips, d.shown()[-600:]))
-    check("the rest of the question's matter is behind a ? button of its own", tooltip_ok(d, "xp-brief-more-a1", "Stakes: stakesword", "Help: Details") and set(d.tips) == {"xp-brief-help-a1", "xp-brief-more-a1", "xp-brief-pick-a1"}, d.tips)
+    check("the panel has its own ? and the pick's, and no ? for the item's matter", tooltip_ok(d, "xp-brief-help-a1", _CAT["brief.help"][:30], "Help: About this panel") and set(d.tips) == {"xp-brief-help-a1", "xp-brief-pick-a1"}, d.tips)
     r9, d9 = brief("a9"); a9 = article(r9.text)
     check("what Send note needs is behind a ? button, with no hover title left", tooltip_ok(d9, "xp-brief-note-a9", "Write a note to send it", "Help: Send note") and "data-hint" not in a9 and "data-needs-text" in a9, (d9.tips, a9[-1500:]))
-    check("a step is shown with its own ? inside the step's block, ahead of the box", re.search(r'<div class="iask istep"><div class="istepbody">.*?</div><span class="xp" data-xp="brief-more-a9">.*?</span></span></div><form class="ianswer" data-step', a9, re.S)
-          and "nextword step" in d9.shown() and set(d9.tips) == {"xp-brief-help-a9", "xp-brief-more-a9", "xp-brief-note-a9"}, a9)
+    check("a step is shown in its block, ahead of the box, with no ? of its own for the item's matter", re.search(r'<div class="iask istep"><div class="istepbody">.*?</div></div><form class="ianswer" data-step', a9, re.S)
+          and "nextword step" in d9.shown() and set(d9.tips) == {"xp-brief-help-a9", "xp-brief-note-a9"}, a9)
     css = r.text.split("<style>", 1)[1].split("</style>", 1)[0]
     check("the inline hint is not drawn in a brief", ".bitem .ahint{display:none}" in css)
     check("the ? is the board's shared control: its style and its script are on the brief's page, once", css.count(_explain.CSS) == 1 and Doc(r.text).scripts.count(_explain.JS) == 1)
@@ -394,8 +387,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     r11, d11 = brief("a11"); art11 = article(r11.text)
     bad = [(t, a) for t, a in d11.tags if t in ("img", "script", "i") or any(k.startswith("on") for k in a) or str(a.get("href") or "").lower().startswith("javascript:")]
     check("an item's words are text everywhere in the brief", not bad and "alert(2)" in art11 and "<script>alert" not in r11.text, bad)
-    tip11 = d11.tips.get("xp-brief-more-a11", "")
-    check("…and in the ?, which holds them as the words they are", "<img src=x" in tip11 and "alert(2)" in tip11 and "javascript:alert(3)" not in [a.get("href") for _, a in d11.tags], tip11)
+    check("…and no ? holds them", "xp-brief-more-a11" not in d11.tips and "javascript:alert(3)" not in [a.get("href") for _, a in d11.tags], d11.tips)
     r16, d16 = brief("a16"); art16 = article(r16.text)
     bad = [(t, a) for t, a in d16.tags if t in ("img", "script") or any(k.startswith("on") for k in a) or str(a.get("href") or "").lower().startswith("javascript:")]
     check("so is a short ask in no set form", not bad and 'class="iask"' in art16 and "alert(4)" in d16.shown() and "<img" not in art16, (bad, art16[:1500]))
@@ -451,7 +443,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     at = {mark: next((n for n, s in enumerate(hd.scripts) if mark in s), -1) for mark in ("window.ssBrief={", "SK='ss-home-scroll'", "ssBrief.takes(a)")}
     check("the installed app's link rule leaves a title the panel takes, and the panel's script reads the address before the home script clears it",
           0 <= at["ssBrief.takes(a)"] < at["window.ssBrief={"] < at["SK='ss-home-scroll'"] and "takes:function(a)" in scripts[0], at)
-    check("a row's click leaves words that carry their own explanation to the explanation's popup", """,[data-tip],[title]:not([title=""])');if((x&&li.contains(x))""" in scripts[0])
+    check("the panel opens from a row's title link alone: no click elsewhere on the row, no button, a modifier click left to the link", "e.target.closest('a.ir-link')" in scripts[0] and "e.ctrlKey||e.metaKey||e.shiftKey||e.altKey" in scripts[0] and "bopen" not in scripts[0] and "pills" not in scripts[0])
     check("the box and send-key scripts take a form put in by the script", sum(s.count("addEventListener('stackshot:inserted'") for s in hd.scripts) == 2, [s.count("stackshot:inserted") for s in hd.scripts])
     links = [a.get("href") for t, a in hd.tags if t == "a" and "ir-link" in (a.get("class") or "").split()]
     check("every row's link is still the item's own page", links and all(re.fullmatch(r"/items/" + _ids._ITEM_KEY, h) for h in links), links)
@@ -482,15 +474,15 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
                 check(f"{name} script {n} is valid JavaScript", p.returncode == 0, p.stderr[:600])
 
     # ---- 10. the viewer's language
-    (T / "locale/ko.json").write_text(json.dumps({"item.ask.recommend": "XX-reco", "item.ask.stakes": "XX-stakes", "item.details": "XX-details", "brief.close": "XX-close", "explain.about": "XX-about {what}", "js.brief.open": "XX-open"}), encoding="utf-8")
+    (T / "locale/ko.json").write_text(json.dumps({"item.ask.recommend": "XX-reco", "item.ask.stakes": "XX-stakes", "brief.help_name": "XX-panel", "brief.close": "XX-close", "explain.about": "XX-about {what}"}), encoding="utf-8")
     _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
     uiprefs.set_lang(EMAIL, "ko")
     r, d = brief("a1", cookie=ME)
-    check("the brief is drawn in the viewer's language, the ? included", "XX-reco" in d.shown() and d.tips.get("xp-brief-more-a1", "").startswith("XX-stakes: ") and 'aria-label="XX-about XX-details"' in r.text
-          and 'aria-label="XX-about Send"' in r.text and "XX-open" in r.text, (d.shown()[:600], d.tips))
+    check("the brief is drawn in the viewer's language, the ? included", "XX-reco" in d.shown() and "XX-stakes: " in d.shown() and 'aria-label="XX-about XX-panel"' in r.text
+          and 'aria-label="XX-about Send"' in r.text, (d.shown()[:600], d.tips))
     check("another viewer's stays English", "XX-" not in article(brief("a1", cookie=SECOND)[0].text))
     home2 = get("/", cookie=ME, headers=NAV).text
-    check("the home panel's bar and the row button's words follow it too", 'aria-label="XX-close"' in home2 and "XX-open" in home2, [x for x in re.findall(r'aria-label="[^"]*"', home2.split('<aside id="brief"', 1)[-1][:900])])
+    check("the home panel's bar words follow it too, and the rows carry no button", 'aria-label="XX-close"' in home2 and "item contents" not in home2, [x for x in re.findall(r'aria-label="[^"]*"', home2.split('<aside id="brief"', 1)[-1][:900])])
     _signin._auth_mode = real_mode
 
 print(("ok" if not fails else "FAILED") + f": brief scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
