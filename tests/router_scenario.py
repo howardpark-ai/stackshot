@@ -692,5 +692,28 @@ try:
     check("a lead with no alias and another name stays marked for the owner, unchanged", lead_step("work-osprey-other") == ("work-osprey-other", True), lead_step("work-osprey-other"))
 finally: _sr._dir = _sr_dir; _sr.reset()
 
+# ---- 12. a for-owner notice of a page with no front agent goes to the configured front, never to the stand-in general agent
+def _fo_case():
+    from stackshot.projects import projects as _prj
+    cx = router.Context()
+    cx.reg = {**cx.reg, "projects/fo-bg": page("Fo bg", "work-fo", agents={"work-fo-eng": "builds"}, back_agents={"work-fo-eng": "builds"}),
+              "projects/fo-front": page("Fo front", "work-fo2", agents={"work-fo2-main": "the contact", "work-fo2-eng": "builds"}, back_agents={"work-fo2-eng": "builds"}),
+              "projects/fo-general": page("Fo general", "work-fog", agents={"work-fog-main": "the general contact"})}
+    cx._back = cx._surface = None
+    scope = _prj.derive_scope("projects/fo-bg", cx.reg["projects/fo-bg"], cx.reg)
+    saved = dict(_cfg.CFG.get("router") or {}), dict(_cfg.CFG.get("front") or {})
+    try:
+        _cfg.CFG["router"] = {**saved[0], f"general_{scope}": "projects/fo-general"}; _cfg.CFG["front"] = {"agent": "work-gamma-main"}
+        n = {"id": "fo", "ts": 1.0, "kind": "message", "to": "x", "label": "message", "who": "work-fo-eng", "text": "[for Oliver] needs: decision on the filing"}
+        bg = cx.unplaced_to("projects/fo-bg", n, "", {"for_owner": True}); fr = cx.unplaced_to("projects/fo-front", n, "", {"for_owner": True})
+        gen = (cx.contact("projects/fo-bg"), a.fallback_main("projects/fo-bg", cx.reg))
+        return bg, fr, gen
+    finally:
+        _cfg.CFG["router"], _cfg.CFG["front"] = saved
+_fo_bg, _fo_fr, _fo_gen = _fo_case()
+check("for-owner contact: a page with only a background agent resolves to the configured front, marked for the owner", _fo_bg == ("work-gamma-main", True), _fo_bg)
+check("for-owner contact: the fallback general agent is never the answer (it is what the page's stand-in front is)", _fo_gen[1] == "work-fog-main" and _fo_gen[0] != _fo_gen[1], _fo_gen)
+check("for-owner contact: a page with a real front agent still resolves to it", _fo_fr == ("work-fo2-main", True), _fo_fr)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
