@@ -184,11 +184,12 @@ def pending_his(item: dict[str, Any] | None) -> dict[str, Any] | None:
 def answered(item: dict[str, Any], now: float, why: str, at: float | None = None) -> bool:
     """The owner's hand-off is over: his answer, his step or his comment came, or the item left his hands (a session relayed his answer, a state change). He is no session that "takes" an
     item by writing to it, so nothing else ever closed the record, and it read "handed to the owner, not yet taken" for good. The record stays as history, taken at `at` (default now), with
-    the reason as its last event. → True when it changed."""
+    the reason as its last event, and `ended_at` set to now (once: an ended record is no longer pending, so a second answer or a re-run changes nothing). → True when it changed."""
     r = pending_his(item)
     if r is None:
         return False
     r["taken_at"] = float(at if at is not None else now)
+    r.setdefault("ended_at", now)
     _add_event(r, now, why)
     return True
 

@@ -213,7 +213,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RUN_ID: ${{ github.run_id }}
       RESULTS: ${{ needs.shards.result }} ${{ needs.measure.result }} ${{ needs.refresh.result }}
       TITLE: the suite map refresh failed
     steps:
@@ -223,11 +223,11 @@ jobs:
           case $n in *[!0-9]*) n= ;; esac
           case " $RESULTS " in
             *" failure "*|*" cancelled "*|*" skipped "*)
-              body="The scheduled refresh of the suite map did not finish (shard plan, shards, merge: $RESULTS). Run: $RUN_URL. The last good map stays in use; pull requests pick by it, and pick more suites as it ages."
+              body="The scheduled refresh of the suite map did not finish (shard plan, shards, merge: $RESULTS). Run id: $RUN_ID. The last good map stays in use; pull requests pick by it, and pick more suites as it ages."
               if [ -n "$n" ]; then gh issue comment "$n" --repo "$REPO" --body "$body"; else gh issue create --repo "$REPO" --title "$TITLE" --body "$body"; fi
               exit 1   # the run itself ends red too, so it shows in the Actions list
               ;;
             *)
-              if [ -n "$n" ]; then gh issue close "$n" --repo "$REPO" --comment "A refresh finished green: $RUN_URL"; fi
+              if [ -n "$n" ]; then gh issue close "$n" --repo "$REPO" --comment "A refresh finished green (run id $RUN_ID)."; fi
               ;;
           esac
