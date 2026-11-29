@@ -1033,6 +1033,7 @@ session_horizon_days = 30                           # a gone session's identity 
 # retry_seconds = 15                                # after a call failed to connect the box is not asked again, for any file or lookup, for this long (readers keep the last copy meanwhile)
 # stale_seconds = 120                               # the last copy of pane liveness and prompt stamps stands in this long for a box that no longer answers; then they read as absent (unknown). The lane record goes the same way (the lane check then says it cannot be made). The session
                                                     # registry and links and the lane-names file are kept, however long
+# round_seconds = 20                               # the most one round of the minute set spends on copies of the box's files (seconds); past it a folder with a good copy is served as held until the next round
 # registry_max_age = 86400                          # the oldest copy of the session registry and links the `said` check goes by (seconds); an older one, or none, and the write is refused with the reason
 # max_file_bytes = 8388608                          # a file larger than this is left out of a copy (and logged)
 # path_prepend = "~/.local/bin"                     # added in front of PATH for a command run over ssh (a non-login shell has no ~/.local/bin); "~" is the box's home

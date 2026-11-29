@@ -35,6 +35,26 @@ def scope() -> Iterator[None]:
         _LOCAL.memo = None
 
 
+@contextlib.contextmanager
+def round_scope() -> Iterator[dict[str, Any]]:
+    """Open the round's notes in this thread (the one already open when there is one): a dict that every tick of one round of the minute set shares and that ends with the round. Unlike `scope`
+    it holds no computed value (a tick may write what the next reads); a caller keeps only what is true of the whole round, such as which slow reads were made already and how long they took."""
+    cur = getattr(_LOCAL, "round", None)
+    if cur is not None:
+        yield cur
+        return
+    _LOCAL.round = {}
+    try:
+        yield _LOCAL.round
+    finally:
+        _LOCAL.round = None
+
+
+def round_notes() -> "dict[str, Any] | None":
+    """The notes of the round open in this thread, or None outside one."""
+    return getattr(_LOCAL, "round", None)
+
+
 def active() -> bool:
     """Is a pass memo open in this thread?"""
     return getattr(_LOCAL, "memo", None) is not None

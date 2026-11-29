@@ -211,6 +211,38 @@ check("copy: a changed file is replaced and a new one appears", json.loads((d / 
 (BOX / ".claude/sessions/4.json").unlink()
 settle(); d = ab.mirror_dir(reg, ("*.json",), pid_key="pid")
 check("copy: a file the box no longer has is removed", not (d / "4.json").exists() and (d / "1.json").exists())
+# a pass over many items (the stall pass: one look at the registry for each item, each look after cache_seconds of the one before) pays one copy for the whole pass, not one for each look
+from stackshot.core import passmemo as _pm
+settle(); n = ncalls()
+for _ in range(3): settle(); ab.mirror_dir(reg, ("*.json",), pid_key="pid")
+check("copy: outside a pass, each look past cache_seconds makes its own call", ncalls() == n + 3, (n, ncalls()))
+settle(); n = ncalls()
+with _pm.scope():
+    for _ in range(3): settle(); ab.mirror_dir(reg, ("*.json",), pid_key="pid")
+check("copy: inside a pass the folder is copied once, however many looks and however much time between them", ncalls() == n + 1, (n, ncalls()))
+settle(); n = ncalls()
+with _pm.scope():
+    ab.mirror_dir(reg, ("*.json",), pid_key="pid")
+check("copy: the next pass copies again", ncalls() == n + 1, (n, ncalls()))
+# a round of the minute set: every tick has a pass of its own, and the folder is still copied once for the whole round (the silence tick and the stall tick read the same registry)
+settle(); n = ncalls()
+with _pm.round_scope():
+    for _tick in range(3):
+        with _pm.scope():
+            settle(); ab.mirror_dir(reg, ("*.json",), pid_key="pid")
+check("copy: inside a round the folder is copied once for all of its ticks", ncalls() == n + 1, (n, ncalls()))
+settle(); n = ncalls()
+with _pm.round_scope():
+    settle(); ab.mirror_dir(reg, ("*.json",), pid_key="pid")
+check("copy: the next round copies again", ncalls() == n + 1, (n, ncalls()))
+# a round that has spent round_seconds on copies serves a folder it holds a good copy of as held, and still copies one it never had
+other = pathlib.Path(HOME_LOCAL, ".claude/other"); put(".claude/other/1.json", json.dumps(alive))
+setbox(round_seconds=0.001); settle(); n = ncalls()
+with _pm.round_scope():
+    ab.mirror_dir(other, ("*.json",), pid_key="pid"); n1 = ncalls()
+    ab.mirror_dir(reg, ("*.json",), pid_key="pid"); n2 = ncalls()
+check("copy: past round_seconds a folder with a good copy is served as held (no call), a first copy is still made", n1 == n + 1 and n2 == n1, (n, n1, n2))
+setbox(round_seconds=None)
 check("copy: no half-written file is left in the copy's temp folder", not list((T / "state/agentbox/.tmp").glob("*")))
 # the readers on it
 best = LV.pane_row({"agent-one"}, set(), reg)
