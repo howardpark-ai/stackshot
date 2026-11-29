@@ -1034,6 +1034,7 @@ def early_question(payload):
     untouched = ("" if not due else " Items untouched this turn: " + listed + ". If this turn changes one, "
                  "update it (confirm only if still true); else end your reply with `Board: no change, <reason>` (3+ words) "
                  "for all, or a `Board:` line plus one bullet per item on its own line (`- board#N: no change, <reason>` / `- board#M: updated, <what>`). "
+                 "The reason says what this turn did or did not do (not touched, step ticked), never the item's state. "
                  "Only items you move or are named in the needs of." + still_mover_note(due[:BOARD_LIST]))
     return "[stackshot] Board question (once per turn)." + untouched + asked_lines(asked, alone=not due)
 
@@ -1918,7 +1919,7 @@ def board_ask(why, due, asked=()):
             "an item is still true as it stands). If no, say so in one line. (Next time say it in the reply itself and this question "
             "is not asked: a line `Board: no change, <reason>` for all of them, or a `Board:` line followed by one bullet per item, each on "
             "its own line, `- board#N: no change, <reason>` (in another language the instance has configured, the same lines with its own words); "
-            "the reason is at least three words.)" + still_mover_note(due[:BOARD_LIST]) + asked_lines(asked))
+            "the reason is at least three words. The reason says what this turn did or did not do (not touched, step ticked), never the item's state.)" + still_mover_note(due[:BOARD_LIST]) + asked_lines(asked))
 
 def board_unanswered(due, asked=()):
     """The note kept for the next prompt: the question the session did not answer in its last turn's reply, in one line (the full question
