@@ -97,7 +97,7 @@ def part_gates():
     class _Owner:
         def __getattr__(self, name): return getattr(server if MAIN else gates, _own(name))
     G = _Owner()
-    GATES = ("fix_front_mover", "gate_front_step", "gate_needs_session", "gate_needs", "gate_observers", "gate_work_writer", "gate_draft_args", "gate_draft", "gate_step", "gate_state_args",
+    GATES = ("fix_front_mover", "gate_front_step", "gate_needs_session", "gate_needs", "gate_observers", "gate_work_writer", "gate_brief_args", "gate_draft_args", "gate_draft", "gate_step", "gate_state_args",
              "gate_model_args", "gate_ask_on_wait", "gate_model", "gate_owner_step", "gate_decision_again", "gate_repark", "gate_clock_renewal", "gate_after", "gate_sender_watch", "gate_self_wait", "gate_busy_hold",
              "ask_pre", "gate_contact", "gate_handoff", "until_in", "gate_close", "gate_said", "gate_cap", "gate_wait_basis", "gate_step_gap")      # every gate that moved (the helpers and constants beside them stay private)
 
@@ -239,6 +239,10 @@ def part_gates():
         ("gate_draft_args: a clear with a new text is refused", lambda: G.gate_draft_args("text", True), ('refused', 'Refused: clear_draft drops the draft; it does not go with a new one')),
         ("gate_draft_args: a text over the limit is refused", lambda: G.gate_draft_args("x" * (_draft.MAX + 1), False), ('refused', 'Refused: draft is at most 20000 characters (got 20001); a longer text goes in a document, and the step links it')),
         ("gate_draft_args: none clears; a text is kept with its line breaks made \\n", lambda: [G.gate_draft_args("none", False), G.gate_draft_args("\r\nline one\r\nline two\r\n", False), G.gate_draft_args("", False)], ('ok', [('', True), ('line one\nline two', False), ('', False)])),
+        ("gate_brief_args: not a string is refused", lambda: G.gate_brief_args(5, False), ('refused', "Refused: brief is a string, the item's brief written as lines: question, recommendation, now, after, risk, how to check, where he first said it")),
+        ("gate_brief_args: a clear with a new text is refused", lambda: G.gate_brief_args("text", True), ('refused', "Refused: clear_brief drops the item's brief; it does not go with a new one")),
+        ("gate_brief_args: a text over the cap is refused with the cap", lambda: G.gate_brief_args("x" * 2001, False), ('refused', 'Refused: brief is at most 2000 characters (got 2001); say less, and link a document for the rest')),
+        ("gate_brief_args: a text at the cap passes; none clears; line breaks are made \\n", lambda: [G.gate_brief_args("x" * 2000, False)[1], G.gate_brief_args("none", False), G.gate_brief_args("\r\nQuestion: a\r\nRisk: b\r\n", False), G.gate_brief_args("", False)], ('ok', [False, ('', True), ('Question: a\nRisk: b', False), ('', False)])),
         ("gate_state_args: step and supplies together are refused", lambda: G.gate_state_args({"step": "do it", "supplies": "a2"}), ('refused', 'Refused: step is a step for the person it names and supplies says what another item gives this one (a wait on that item): pass one of them')),
         ("gate_state_args: step=none with supplies is refused", lambda: G.gate_state_args({"step": "none", "supplies": "a2"}), ('refused', 'Refused: step="none" withdraws the step and supplies sets a wait on another item: pass one of them')),
         ("gate_state_args: a step over the limit is refused", lambda: G.gate_state_args({"step": BAD_STEP}), ('refused', 'Refused: step at most 300 characters on one line (408 now); it is a summary, and what the owner runs goes in lines of next that start with his name')),
@@ -421,13 +425,13 @@ def part_gates():
     # the label -> the gates in the order they run (GATES_MAIN=1 prints each ORDER line); a gate that refuses does not stop the ones after it: the write's form and state gates all run, and the refusal holds every fault
     ORDER_WANT = {
         'an update that asks the owner while the item waits':
-            ["until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_needs", "gate_state_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_handoff", "gate_front_step"],
+            ["until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_needs", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_handoff", "gate_front_step"],
         "an update that parks the item with a wake, a hold and the wait's reason":
-            ["until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_state_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_handoff", "gate_front_step"],
+            ["until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_handoff", "gate_front_step"],
         'an update that moves the mover, sets an until and watches':
-            ["fix_front_mover", "fix_front_mover", "until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_state_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_draft", "gate_step", "gate_handoff", "gate_front_step"],
+            ["fix_front_mover", "fix_front_mover", "until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_draft", "gate_step", "gate_handoff", "gate_front_step"],
         'an update that closes the item':
-            ["until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_state_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_close", "gate_ask_on_wait"],
+            ["until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_close", "gate_ask_on_wait"],
     }
 
     # ---------------------------------------------------------------- what a main run prints

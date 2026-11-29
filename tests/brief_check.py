@@ -435,11 +435,26 @@ def phone(br, errors, scheme, w=390, h=844):
         check(f"{tag}: a tap on {what} ? shows the words, on the screen", words in pg.inner_text(tid) and tip[0] >= 0 and tip[1] <= w and tip[2] >= 0 and tip[3] <= h, (tip, pg.inner_text(tid)))
         shot(pg, f"phone-tooltip-{name}-{tag}")
         pg.tap(button); check(f"{tag}: a second tap puts {what} words away", visible(pg, tid) == "hidden")
-    head = pg.eval_on_selector("#brief .bhead", "e => { const r = e.getBoundingClientRect(); return [r.right - 6, r.y + r.height / 2] }")
+    # a press on the head's own bare box (not its title, link or "?") is a drag; find such a spot by looking
+    head = pg.evaluate("""() => { const h = document.querySelector('#brief .bhead'), r = h.getBoundingClientRect(), met = [];
+        for (let y = r.bottom - 3; y >= r.y + 3; y -= 4) for (let x = r.right - 4; x >= r.x + 4; x -= 6) {
+            const t = document.elementFromPoint(x, y);
+            if (t === h) return [x, y];
+            const k = t ? t.tagName + (t.id ? '#' + t.id : '') + (t.className ? '.' + String(t.className).split(' ')[0] : '') : 'none'
+            if (!met.includes(k)) met.push(k) }
+        return [r.x, r.y, r.width, r.height, met.join(' ')] }""")
+    free = len(head) == 2
+    check(f"{tag}: the head has a free spot to press", free, head)
+    if not free: head = [head[0] + head[2] / 2, head[1] + head[3] - 3]      # no free spot: the checks below fail too, the rest still runs
     pg.mouse.move(*head); pg.mouse.down(); pg.mouse.move(head[0], head[1] + 40, steps=4); pg.mouse.up()
     check(f"{tag}: a short drag leaves it open", state(pg)["open"])
-    pg.mouse.move(*head); pg.mouse.down(); pg.mouse.move(head[0], head[1] + 180, steps=8); pg.mouse.up(); closed(pg)
-    check(f"{tag}: a drag down closes it", pg.evaluate("() => !document.documentElement.classList.contains('sheet') && !document.getElementById('layout').inert"))
+    picked = pg.evaluate("() => { const s = getSelection(); return [s.type, String(s).slice(0, 80)] }")
+    check(f"{tag}: a drag on the head selects no text, so a second press there moves the sheet, not the words", picked[0] != "Range", picked)
+    pg.mouse.move(*head); pg.mouse.down(); pg.mouse.move(head[0], head[1] + 180, steps=8); pg.mouse.up()
+    try: closed(pg)
+    except Exception: pass
+    check(f"{tag}: a drag down closes it", pg.evaluate("() => !document.documentElement.classList.contains('sheet') && !document.getElementById('layout').inert"),
+          pg.evaluate("p => { const t = document.elementFromPoint(p[0], p[1]); return [p, t && t.tagName + '.' + t.className, document.getElementById('brief').style.transform] }", head) + [state(pg)])
     pg.tap(f"{row(n)} .bopen"); loaded(pg, n); pg.touchscreen.tap(w / 2, 20); closed(pg)
     check(f"{tag}: a tap on the dimmed page closes it", state(pg)["url"] == "/", state(pg))
     pg.tap(f"{row(n)} .bopen"); loaded(pg, n); pg.go_back(); closed(pg)

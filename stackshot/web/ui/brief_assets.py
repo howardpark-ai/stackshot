@@ -50,8 +50,9 @@ li.irow.hrow>.bnote{clear:both}
 .bfail>p{flex:1 0 100%;margin:0}
 .bfail a.b{text-decoration:none}
 .bchanged{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--warn);background:var(--card);font-size:13px}
-.bitem{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
-.bhead{flex:none;padding:4px 16px 10px;border-bottom:1px solid var(--line);background:var(--card)}
+.bitem{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;position:relative}
+.bitem>.bhelp{position:absolute;top:2px;right:4px;z-index:3}.bitem>.bhelp .xp-pop{left:auto;right:0}
+.bhead{flex:none;padding:4px 40px 10px 16px;border-bottom:1px solid var(--line);background:var(--card)}
 .bitem .btitle{margin:6px 0 0;font-size:13px;font-weight:400;line-height:20px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .btitle a{color:var(--mut);text-decoration:underline;text-decoration-color:var(--ibd);text-underline-offset:3px}
 .btitle a:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
@@ -93,7 +94,7 @@ body.brief-open #panel,body.brief-open #panel-edge,body.brief-open #panel-scrim,
 #brief-scrim{display:none}}
 @media__NARROW__{body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
 #brief{top:auto;left:0;width:auto;height:92vh;height:92dvh;border-left:0;border-radius:16px 16px 0 0;overflow:hidden}
-.brief-top,#brief .bhead{touch-action:none}
+.brief-top,#brief .bhead{touch-action:none;user-select:none;-webkit-user-select:none}
 .bgrab{display:block;width:44px;height:5px;margin:0 auto;border-radius:3px;background:var(--ibd);position:relative;top:6px}
 .brief-bar{flex-wrap:wrap;gap:4px;padding:12px 8px 0}
 .brief-bar .b{min-width:44px;min-height:44px;padding:3px 8px}
@@ -114,6 +115,12 @@ body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
 .bcanvas>iframe{flex:1 1 auto;width:100%;min-height:360px;border:1px solid var(--line);border-radius:8px;background:#fff;color-scheme:light}
 .bcanvas-open{align-self:flex-end;margin-top:4px;font-size:13px;color:var(--mut)}
 @media(pointer:coarse){.bcanvas-open{display:inline-flex;align-items:center;min-height:44px}}
+.bbody>.bbrief{flex:none;margin:0 0 14px;font-size:14px;line-height:1.5}
+.bbrief .bpart{margin:0 0 8px}.bbrief .bpart:last-child{margin-bottom:0}
+.bbrief .bpl{display:block;font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
+.bbrief .bpart-question .bpt{font-size:16px;font-weight:600;line-height:1.45}
+.bbrief .bpt{overflow-wrap:anywhere}
+.bbrief>.xp{margin-top:4px}
 .bbody .iask,.bbody .draft{margin-bottom:14px}.bbody .isent{margin-bottom:12px}
 """.replace("__NARROW__", _NARROW)
 

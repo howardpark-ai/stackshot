@@ -16,6 +16,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import members as _members
 from stackshot.core import instance as _inst
 from stackshot.github import ghsync as _gh
+from stackshot.model import brief_text as _brief_text
 from stackshot.model import draft as _draft
 from stackshot.model import item_project as _ip
 from stackshot.model import member_gates as _mgates
@@ -136,6 +137,9 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
             out.append(f"reason: {m['reason']}" + mark("reason"))
         if m.get("outcome_text") and not brief:    # how it ended, in bullets: the description above stays what the item was about (the brief leaves it out, like the description's length)
             out.append(f"outcome text:{mark('outcome_text')}\n{m['outcome_text']}")
+    b_ = _brief_text.kept(item)              # the item's own brief (not this brief mode): the text its mover wrote for deciding, as stored; the brief mode, which loads into every session, only says it is there
+    if b_:
+        out.append(f"brief: {len(b_.splitlines())} lines, {len(b_)} characters (get shows it)" if brief else "brief:\n" + b_)
     if item.get("status") == "open":         # where it stands: the stored state with the fields it carries; an item that stores none shows no state line (the model line below says alive or waiting)
         out.extend(w for w in [_states.words(item, lambda i_: _item_read._after_open(i_.get("metadata") or {}))] if w)
         out.extend(f"{k}: {v}" for k, v in _states.carry_of(item).items())
