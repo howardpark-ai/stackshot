@@ -1763,6 +1763,7 @@ def update_unlocked(
                     fc.add(e_step)                   # beside other faults the write is refused whole: the writer sends it again with all of them fixed
         if next_touch or state_st or state_given.get("step") or needs_set or clear_needs or ask or "mover" in model_set or "mover" in model_drop:      # several members: a decision, a step or a `you:` line names which member (no check with one)
             fc.call(_mgates.gate_members, meta)
+        fc.call(_gates.gate_brief_owed, item_now, item_was)      # a decision this write sets (the need is new, or its ask changes) carries its brief
         step_draft = bool(state_st or state_given.get("step") or "mover" in model_set or "mover" in model_drop or draft_set or clear_draft)      # the draft guard reads a write that sets the state, the step, the mover or the draft, never an unrelated one
         asked_draft = _draft.question(item_now) != _draft.question(item_was)                        # …and its guard on a decision, a write that changes the question
         if step_draft or asked_draft:

@@ -565,6 +565,12 @@ def model_busy_hold_guard() -> bool:
     return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
 
 
+def model_brief_required() -> bool:
+    """[model] brief_required (default true): a session's create or update that puts a decision to the owner with no brief is refused (gates.gate_brief_owed). false = the check never runs. Read live."""
+    v = get("model", "brief_required")
+    return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
+
+
 def model_queued_behind() -> bool:
     """[model] queued_behind: a mover busy on another item reads waiting, queued behind that item, not on agent (model/queued.py). Default false; only a TOML true switches it on, read at use."""
     return get("model", "queued_behind", default=False) is True

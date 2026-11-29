@@ -53,7 +53,7 @@ A link in the ask goes to a short decision page made for it (an artifact, a docu
 With no options listed the Recommend is a yes or a no. The ask line never says I, you or me.
 
 ## param brief
-The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the decision's mover; the home panel shows it. Optional: a decision without one gets a hint line.
+The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the decision's mover; the home panel shows it. Required when this create puts a decision to him (needs=decision with an ask): without one the create is refused.
 
 ## param wait_reason
 What the step waits on that is not available now (a reply, a build or test still running, a window the work needs, a

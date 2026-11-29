@@ -108,7 +108,7 @@ def stamp(who, age=60.0):
     p.write_text(f"{time.time() - age:.0f}\n")
 def unstamp(who): (T / "state/prompts" / U[who]).unlink(missing_ok=True)
 for n in NAMES: cli_row(n)
-_config.CFG["model"] = {}
+_config.CFG["model"] = {"brief_required": False}      # these decisions are about who is told, not about the brief
 _config.CFG.pop("presence", None)
 
 LOGGED = []
