@@ -3068,6 +3068,9 @@ def toml_items(text):
     return items
 
 
+ARRAY_SECTIONS = ("members",)      # the arrays of tables the example config carries live, the sections of tests/_instance.py that set a key in its first table
+
+
 def instance_names(rev):
     """(paths, pinned) from tests/_instance.py at rev, read as data: `paths` the dotted paths of the settings apply() sets (SETTINGS, KEYWORDS,
     FLAG_SETTINGS) and of the tables it appends (TABLES: a table that holds a value of its own, an array of tables); `pinned` PINNED_TABLES.
@@ -3086,6 +3089,7 @@ def names_from_source(src):
         if set(c) != set(want):
             return None
         paths = {f"{s}.{k}" for d in (c["SETTINGS"], c["KEYWORDS"], *c["FLAG_SETTINGS"].values()) for s, keys in d.items() for k in keys}
+        paths |= {s for d in (c["SETTINGS"], c["KEYWORDS"], *c["FLAG_SETTINGS"].values()) for s in d if s in ARRAY_SECTIONS}      # toml_items sees an array of tables as one value, at its table's own path
         tables = tomllib.loads(c["TABLES"])
 
         def walk(node, path):

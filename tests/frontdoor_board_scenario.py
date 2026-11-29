@@ -45,7 +45,7 @@ def setup(part):
     sys.path.insert(0, SCR); sys.path.insert(0, STACK)
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="doorboard-"); T = pathlib.Path(tmp)
-    toml = _instance.drop_members(_instance.apply(_instance.base_toml()))      # a board that reads its members from the front door lists none of its own
+    toml = _instance.apply(_instance.base_toml())
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                      ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
@@ -68,6 +68,7 @@ def setup(part):
         paths["verify"] = secret("verify.key", "verify-secret-0123456789abcdef")
         toml, n = re.subn(r'(?m)^portal_identity = ""', 'portal_identity = "owner@example.test"', toml); assert n == 1
         toml += f'\n[behind_frontdoor]\nidentity_secret_file = "{paths["secret"]}"\nverify_secret_file = "{paths["verify"]}"\n'
+    if part != "off": toml = _instance.drop_members(toml)      # a board that reads its members from the front door lists none of its own
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
