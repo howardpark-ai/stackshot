@@ -117,6 +117,7 @@ every box (the server never says yes to its own box: `deploy.sh` keeps that chec
 current: its heartbeat fast-forwarded the checkout to `origin/main` every round, and its watchdog provisioned a lagging box
 over ssh (`stackshot/fleet/client.py puller-lag`, still served for the panel); both retire on sala's side, replaced by this. The helper has no
 part in the Claude CLI (it only reports the installed version): the machine's own provisioning step updates it.
+Each poll's facts also carry `gbrain`, the version `gbrain --version` prints for the copy at `~/.bun/bin/gbrain` or on PATH (asked at most every 10 minutes, 10-second timeout); a box without gbrain sends an empty value, and the server drops the old one. A Machines panel package with `installed = "fleet"` and `fact = "gbrain"` draws it per machine.
 
 **A line for a name that is no live session is not left in a queue** (`stackshot/fleet/retired_recipient.py`, called by `push.py` and by the message relay). A message or notice sent to a retired agent, to an old name of a renamed session,
 or to a session whose every pane has been gone longer than `[client] dead_after_minutes` on a machine that is online, used to wait in `queue-msg/<name>.jsonl` for a session that never came back. It now goes to

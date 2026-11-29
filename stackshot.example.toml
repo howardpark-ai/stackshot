@@ -438,6 +438,13 @@ installed = "fleet"                                 # per machine, from the sess
 self_cmd = "~/.local/bin/claude --version"          # the publisher's own copy, read from the binary rather than its own fleet file
 latest = "npm:@anthropic-ai/claude-code"
 
+# [[machines_panel.packages]]                      # optional: gbrain per machine, a row on every machine whose puller finds gbrain (the host-only form is installed = "cmd:~/.bun/bin/gbrain --version" with machines = ["a"])
+# name = "gbrain"
+# installed = "fleet"
+# fact = "gbrain"                                   # the machine fact read (default "claude"); the puller reports gbrain's version when it is installed
+# self_cmd = "~/.bun/bin/gbrain --version"
+# latest = "github-release:<owner/repo>"
+
 [runners]                                           # the CI runners page, /runners (stackshot/web/runners.py): count cards, then every CI runner GitHub lists by machine: idle, running, disabled or offline,
                                                     # with a Disable / Enable button per machine (switch_script below). Every key is optional; what is shown is the default: nothing names a person or a machine, so a fresh install lists no runners until `owner` and `repos` are set. The whole table is optional: no [runners] table, or an empty `repos`, = the board does not use runners (the page and the side panel's Runners section say so in one plain line; nothing is read). Read where used, so a reload applies
 owner = ""                                          # GitHub owner (login) of the repos; "" = none set: only the address of a repo with no ID below, and the fallback for links; where a repo's runners live (the repo, or its organization) is read from GitHub

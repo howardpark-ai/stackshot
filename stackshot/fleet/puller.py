@@ -467,6 +467,29 @@ def cli_version(recs: list[dict]) -> str:
     return _VER["v"] or max((str(r.get("version") or "") for r in recs), default="")
 
 
+_GB = {"at": 0.0, "v": ""}
+_GB_VER = re.compile(r"\d+\.\d+(?:\.[\w-]+)*")
+
+
+def gbrain_version() -> str:
+    """The installed gbrain's version (the first version-shaped token `gbrain --version` prints), or "" when gbrain is not on this box or does not answer: no fact then, never an error.
+    Asked at most every 10 min, with a short timeout (the answer is kept, so a poll never waits on it)."""
+    if time.time() - _GB["at"] <= 600:
+        return _GB["v"]
+    _GB["at"] = time.time(); _GB["v"] = ""
+    for exe in (shutil.which("gbrain"), os.path.expanduser("~/.bun/bin/gbrain")):
+        if not exe or not os.path.isfile(exe):
+            continue
+        env = dict(os.environ); env["PATH"] = os.path.dirname(exe) + os.pathsep + env.get("PATH", "")   # a `#!/usr/bin/env bun` script finds its runtime next to it
+        try:
+            m = _GB_VER.search(subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10, env=env, **_quiet()).stdout or "")
+        except Exception:
+            continue
+        if m:
+            _GB["v"] = m.group(0).lstrip("v"); break
+    return _GB["v"]
+
+
 # ---------------------------------------------------------------------------- keeping the box current (puller 9)
 # The Windows boxes become thin terminals; stackshot's helper is the PC's one service, and it keeps
 # itself current. Until now sala kept a Windows box's ~\stackshot current (its heartbeat fast-forwarded the checkout to
@@ -1196,7 +1219,7 @@ def once(reg: str, only: list[str] | None, wait: float, dry: bool = False) -> in
     """One poll. → 0 fine · 1 a delivery failed · 2 the server was not reached (or refused)."""
     recs = sessions(reg, only)
     by = {str(r.get("sessionId")).lower(): r for r in recs}
-    body = {"sessions": report(recs), "facts": {"claude": cli_version(recs), "platform": sys.platform, "puller_version": VERSION,
+    body = {"sessions": report(recs), "facts": {"claude": cli_version(recs), "gbrain": gbrain_version(), "platform": sys.platform, "puller_version": VERSION,
                                                "stackshot": head(), "stackshot_version": _version.read(CHECKOUT) or "", "updates": attempts()},
             "wait": 0 if dry else wait, "partial": bool(only)}
     global _IN_POLL
