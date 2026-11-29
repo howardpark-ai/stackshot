@@ -1009,7 +1009,7 @@ check("board: the question is the agreed text (its own text; no hint line to sto
       "or confirm(<id>) when an item is still true as it stands). If no, say so in one line. (Next time say it in the reply itself and this question "
       "is not asked: a line `Board: no change, <reason>` for all of them, or a `Board:` line followed by one bullet per item, each on "
       "its own line, `- board#N: no change, <reason>` (in another language the instance has configured, the same lines with its own words); "
-      "the reason is at least three words.) The role beside an item is the server's reading now: if you handed it on and it still says you are its mover, that write was refused."), err)
+      "the reason is at least three words. The reason says what this turn did or did not do (not touched, step ticked), never the item's state.) The role beside an item is the server's reading now: if you handed it on and it still says you are its mover, that write was refused."), err)
 check("board: …and the items it names that store no state get no hint line to store one (the retire pass makes that the usual case)", "Items with no stored state" not in err and "store it with update(state" not in err, err[-500:])
 check("board: the block is logged", blog("block") and blog("block")[-1]["items"] == ["s5", "s6"] and blog("block")[-1]["sid"] == A, blog("block")[-1:])
 rc, err = bstop(A, transcript("ship it", COMMIT), stop_hook_active=True); check("board: stop_hook_active: never asked twice", rc == 0 and err == "", err[:200])
@@ -1237,8 +1237,8 @@ check("early (bullets): the question asks for a `Board:` line and one bullet per
 check("early: bullets go under a `Board:` line, each on its own line; confirm only when still true; the still-mover note is kept",
       "a `Board:` line plus one bullet per item on its own line" in q and "confirm only if still true" in q
       and "The role beside an item is the server's reading now" in q, q)
-check("early: the fixed text is under 400 characters and keeps the three-word reason and the update-or-confirm instruction",
-      300 <= len(q.split(": s5")[0]) + len(q[q.index(". If this turn changes"):q.index("needs of.") + 9]) <= 400 and "(3+ words)" in q and "update it (confirm only if still true)" in q, q)
+check("early: the fixed text is under 500 characters and keeps the three-word reason and the update-or-confirm instruction",
+      300 <= len(q.split(": s5")[0]) + len(q[q.index(". If this turn changes"):q.index("needs of.") + 9]) <= 500 and "(3+ words)" in q and "update it (confirm only if still true)" in q, q)
 rc, q2 = touch(A, tpa, {"item_id": "s6", "next": "and on"}); check("early: once per turn: the next write in the same turn gets nothing", rc == 0 and q2 == "", q2)
 time.sleep(1.1); rc, q3 = touch(A, transcript("next prompt", []), {"item_id": "s5", "next": "again"})
 check("early: a later turn is asked again", q3.startswith("[stackshot]"), q3)
