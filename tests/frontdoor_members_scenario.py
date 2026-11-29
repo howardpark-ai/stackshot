@@ -410,6 +410,32 @@ door.serving()
 check("quiet: serving() marks the process as the server", door._SERVING is True)
 door._SERVING = False
 
+# ---- a Windows client: os has no O_NONBLOCK (nor O_NOCTTY, O_NOFOLLOW, O_DIRECTORY), so a file is still read
+_WIN_ATTRS = ("O_NONBLOCK", "O_NOCTTY", "O_NOFOLLOW", "O_DIRECTORY")
+_gone = {a: getattr(os, a) for a in _WIN_ATTRS if hasattr(os, a)}
+try:
+    for a in _gone:
+        delattr(os, a)
+    for label, text in (("a members file", json.dumps(FILE)), ("a secret file", "s3cret-value-for-test\n")):
+        wp = write(text); os.chmod(wp, 0o600)
+        got = files._read_text(wp, label)
+        check(f"windows: {label} is read without os.O_NONBLOCK", got == text, got[:40])
+finally:
+    for a, v in _gone.items():
+        setattr(os, a, v)
+
+# the puller's import chain (the transcript reader reads the owner through the members file) on a process with none of those attributes or fcntl
+_probe = (
+    "import os, sys\n"
+    "for a in %r:\n    if hasattr(os, a): delattr(os, a)\n" % (_WIN_ATTRS,)
+    + "sys.modules['fcntl'] = None\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import stackshot.fleet.client, stackshot.core.config, stackshot.model.said, stackshot.core.instance\n"
+    "print('imported')\n")
+import subprocess
+_r = subprocess.run([sys.executable, "-c", _probe, STACK], cwd=T, capture_output=True, text=True, timeout=120)
+check("windows: the puller's import chain loads with no os.O_NONBLOCK and no fcntl", _r.returncode == 0 and "imported" in _r.stdout, (_r.stderr or _r.stdout)[-500:])
+
 
 if fails:
     print(f"\n{len(fails)} failures in {len(ran)} checks"); sys.exit(1)

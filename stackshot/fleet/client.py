@@ -1258,7 +1258,7 @@ def _post_file(what: str, noun: str, argv: list[str], usage: str, limit: int, ti
     from_stdin = stdin_ok and path == "-"
     def refuse(why: str) -> int: print(_one_line(f"stackshot: {noun} not sent: {'standard input' if from_stdin else path} {why}", sec), file=sys.stderr); return 1
     try:
-        fd = 0 if from_stdin else os.open(path, os.O_RDONLY | os.O_NONBLOCK)      # non-blocking: a pipe with no writer opens at once instead of waiting for one
+        fd = 0 if from_stdin else os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))      # non-blocking: a pipe with no writer opens at once instead of waiting for one
     except OSError as e: return refuse(f"is not readable ({type(e).__name__})")
     try:
         if not from_stdin and not stat.S_ISREG(os.fstat(fd).st_mode): return refuse("is not a regular file")
