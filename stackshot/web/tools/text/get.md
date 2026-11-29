@@ -3,7 +3,7 @@ A `stall:` line is a step the stall pass took because the item's mover had no tu
 last 7 days, then `N earlier stall lines hidden`; for a background agent as
 mover, follow-ups after the first notice go by the item's step status, not its pane): resend (the notice again), cold
 (a call named who takes it, or closed it), builder (handed to the project's builder), recovery (nobody could take it:
-one message goes to the project's -main agent when the project has no builder, to the fleet's builder
+one message goes to the front agent when the project has no builder, to the fleet's builder
 otherwise, and the item stays with its mover). When a step is wrong: (1) undo it on the item with update: mover and
 next back; status=open with a new next for a close; a notice or a recovery message already sent cannot be unsent and
 needs nothing; (2) fix the cause through a normal PR to {{NAME}} (hand it to the project's builder); (3) if wrong
@@ -24,7 +24,7 @@ characters a message to a project returns ("notice a1b2c3"), which shows the rou
 ## description get
 Read one item by id as shown (board#N, or the older letter-and-number form for an older item). It shows `needs:`
 (whose move it is: decision, external and the sessions named), `after:` (the items that must close first, each with
-its state), `observers:` and `contact:` (the front agent the person talks to about the item). `project:` is the item's
+its state), `observers:` and `contact:` (the front agent the person talks to about the item: the one configured front, or a front agent the project lists). `project:` is the item's
 top-level project; `(filed on <page>)` is the page it is filed on, the one update(project=) takes. It leads with
 `mover:` (who moves the item now) and `then:` (who takes it after his answer or step; shown only while he moves the item or picks it up); History says who created
 it. A `state:` line (with the fields that state carries) shows only for an item that stores a state; an item that

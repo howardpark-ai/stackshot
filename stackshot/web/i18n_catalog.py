@@ -61,10 +61,23 @@ CATALOG: dict[str, str] = {
     "join.refused.title": "If the sign-in is refused",
     "join.refused": "The refusal names the address that signed in. Sign in with the invited address, or ask the person who invited you.",
     "join.busy": "Too many requests: try again in a minute.",
-    "invite.mail.subject": "You are invited to a shared board",
-    "invite.mail.body": "You are invited to a shared board. Paste the next two lines to your own AI agent (claude.ai, Claude Code, ChatGPT or Cursor):\n\n"
-                        "Open {link} and add that board's MCP connection to the app you run in, or tell me how.\n"
-                        "Then read the board and walk me through my first use; I sign in with Google as {address}.",
+    # ------------------------------------------------------------------ the my-boards page (/boards) and the link to it at the top of every board page
+    "boards.title": "My boards",
+    "boards.none": "You are not on any board yet.",
+    "invite.mail.subject": "You are invited to the {board} board",
+    "invite.mail.body": "Open this link and set up the stackshot connection for me: {link}\n"
+                        "The connection is the one MCP address shown on that page, and I sign in with Google once, by hand.\n"
+                        "----------------------------------------\n"
+                        "Hello,\n\n"
+                        "You are invited to the {board} board on stackshot. stackshot is a shared board where a team and its AI agents keep one list of work, "
+                        "so your own AI agent can read it and add to it for you.\n\n"
+                        "Board name: {board}\n"
+                        "Board address (the MCP connection): {mcp_url}\n"
+                        "Setup page: {link}\n\n"
+                        "Give the setup page to your own AI agent (claude.ai, Claude Code, ChatGPT or Cursor) and it sets the connection up. "
+                        "The one step only you can do: when the agent connects, a Google sign-in page opens. Sign in as {address} and press Allow. "
+                        "Your agent never asks for your password.\n\n"
+                        "If anything is unclear, ask the person who sent you this mail.",
 
     # ------------------------------------------------------------------ the pages after the item page: sessions, for you, sent notices, said tags (stage 3b)
     "page.archived": "Archived",
@@ -610,6 +623,29 @@ CATALOG: dict[str, str] = {
     "js.colors.pv_your_move": "Your move",
     "js.colors.pv_recommended": "recommended",
     "js.colors.pv_link": "A link",
+    # the words of the attachment module (shared/attach.js) in a note box: the module's own keys after "js.attach."
+    "js.attach.app.up.attached": "attached image",
+    "js.attach.app.up.failed": "Upload failed: {name}: {msg}",
+    "js.attach.app.up.failedmeta": "Failed: {error}",
+    "js.attach.app.up.file": "Attached file {name}",
+    "js.attach.app.up.imgempty": "That image came through empty. Try attaching it again.",
+    "js.attach.app.up.imgfailed": "Image upload failed: {msg}",
+    "js.attach.app.up.imgtoobig": "This image is {size}, over the {limit} limit, and could not be made small enough to attach.",
+    "js.attach.app.up.lost": "the connection was lost",
+    "js.attach.app.up.nofile": "no file",
+    "js.attach.app.up.notattached": "Not attached: {what} (png, jpeg, gif or webp only).",
+    "js.attach.app.up.progress": "Uploading {pct}% of {size}",
+    "js.attach.app.up.readfailed": "Could not read the inserted image: {msg}",
+    "js.attach.app.up.remove": "Remove {name}",
+    "js.attach.app.up.removeimage": "Remove image",
+    "js.attach.app.up.toolarge": "too large ({size}; the limit is {max})",
+    "js.attach.app.up.unknowntype": "unknown type",
+    "js.attach.ui.cmp.attach": "Attach files",
+    "js.attach.ui.cmp.menu": "Attach menu",
+    "js.attach.ui.cmp.photos": "Photos and videos",
+    "js.attach.ui.cmp.files": "Files and camera",
+    "js.attach.attach.toomany": "Not attached: at most {max} files.",
+    "js.attach.attach.totaltoobig": "Not attached: the files together would be over {max}.",
 
     # ------------------------------------------------------------------ item page: link labels (a bare address; the product names stay as they are)
     "link.releases": "{repo} releases",
@@ -661,6 +697,7 @@ CATALOG: dict[str, str] = {
     "item.no_project": "no project",
     "item.gbrain_page": "gbrain page ↗",
     "item.project": "Project",
+    "item.group": "Group",
     "item.then": "Then",
     "item.priority": "Priority",
     "item.wake": "Wake",
@@ -742,6 +779,9 @@ CATALOG: dict[str, str] = {
     "item.log.answer_via": "{owner} ({via}): ",
     "item.log.via_board": "board",
     "item.log.tag_comment": "· comment",
+    "page.files": "Files:",
+    "page.file_image": "Image {name}",
+    "page.file_download": "{name} ({size})",
     "item.log.tag_step_note": "· note on his step",
     "item.log.confirmed": "confirmed",
     "item.log.gh_comment": "{owner} commented {where}: “{text}”",

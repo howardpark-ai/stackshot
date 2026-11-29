@@ -130,6 +130,11 @@ if os.geteuid() != 0:
     finally: os.chmod(T / "v/b", 0o755)
     check("a folder of the store that cannot be listed: exit 3, the other links printed", rc == 3 and got == ["/mockup/81"], (rc, got, err))
 
+put("c", 1, description="- see https://board.example.invalid/canvas/169 and /mockup/7 and /canvas/0170")
+put("c", 2, status="completed", description="- /canvas/300")                                                                                      # closed: never
+rc, got, err = links_of("c")
+check("--links: a /canvas/<n> link counts beside /mockup/<n>, /mockup/ ones first, each sorted by number, closed items left out", rc == 0 and got == ["/mockup/7", "/canvas/169", "/canvas/170"], (rc, got, err))
+
 check("…and nothing was written by any of it", digest() == d0, None)
 
 print(("ok" if not fails else "FAILED") + f": open_item_text scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

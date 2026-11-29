@@ -6,7 +6,7 @@ Starlette's test client, the real `stackshot standby-copy` as a process; no live
   2  total       every memo file on the server counts together (a file elsewhere that leaves room for 2 MB: 6 MB is refused with 507 and nothing kept, 1 MB fits); the limits are the constants the docs name
   3  send        a note with two files records them on the answer, moves them from pending to the item and names them in the notice and in `get`; a fifth file is refused (400) and nothing is written, the files stay
                  waiting; an id that is not waiting, an id twice and a file of another item are refused; files alone are a comment; a note on a closed item keeps its files
-  4  download    the file comes back byte for byte as an attachment, `application/octet-stream`, nosniff, never inline; a file not on the item's answers, another item's id and an unknown item are 404;
+  4  download    the file comes back byte for byte as an attachment, `application/octet-stream`, nosniff, never inline (an image, told by its first bytes, is the one exception: inline with its own type); the page module's upload (token in the path, `{ok, name}` answers) and the History's thumbnail and link; a file not on the item's answers, another item's id and an unknown item are 404;
                  the machine route takes a client token and refuses one that is wrong
   5  clean       items closed 30 days ago lose their files, an item closed 5 days ago, an open one and one that cannot be read keep them; an upload pending for 24 hours goes, a younger one stays; --dry-run removes nothing;
                  a read-only standby changes nothing; the timer's units and the installer's lines exist
@@ -225,6 +225,39 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("and refuses no token or a wrong one (401), an unknown file (404)", [fetch(f"/client/items/a1/files/{ids[0]}/notes.txt", cookie=None).status_code, fetch(f"/client/items/a1/files/{ids[0]}/notes.txt", auth="w" * 40, cookie=None).status_code,
           fetch(f"/client/items/a1/files/{'0' * 32}/x", auth=CLIENT_TOKEN, cookie=None).status_code] == [401, 401, 404])
 
+    # ---- 4a. the page's module: the upload with the token in the path, an image shown inline and every other file only downloaded
+    def up_ref(g, name, data, token=None, cookie=COOKIE):
+        c.cookies.clear()
+        if cookie: c.cookies.set(_signin._UI_COOKIE, cookie)
+        return c.post(f"/items/{g}/files-up/{tok(g) if token is None else token}", params={"name": name}, content=data, headers=SAME)
+
+    r = up_ref("a2", "ref.txt", b"by the module")
+    j = r.json() if r.status_code == 201 else {}
+    check("the module's upload answers {ok, name: <id>, file, size, type} and the file waits as pending", r.status_code == 201 and j.get("ok") is True and memo.valid_id(j.get("name")) and j.get("name") == j.get("id") and j.get("file") == "ref.txt" and j.get("size") == 13 and j.get("type") == "file"
+          and (MEMO / "pending/a2" / j["id"] / "ref.txt").read_bytes() == b"by the module", (r.status_code, r.text[:200]))
+    bad = [up_ref("a2", "x", b"1", token="0" * 64), up_ref("a2", "x", b"1", cookie=None), up_ref("a99", "x", b"1")]
+    check("a wrong token, no sign-in and an unknown item are refused as JSON {ok: false, error} (403, 403, 404)", [x.status_code for x in bad] == [403, 403, 404] and all(x.json().get("ok") is False and x.json().get("error") for x in bad), [(x.status_code, x.text[:80]) for x in bad])
+    before = pending("a2")
+    other = [up_ref("a2", "x", b"1", token=tok("a1")), up_ref("a2", "x", b"1", token=_web_answers._answer_token("someone-else@example.net", "a2")),
+             c.post("/items/a2/files", params={"name": "x"}, content=b"1", headers={**SAME, "X-Answer-Token": _web_answers._answer_token("someone-else@example.net", "a2")})]
+    check("a valid token for ANOTHER item and a valid token for ANOTHER person on this item are each refused (403), by the path token and by the header, and no file is written",
+          [x.status_code for x in other] == [403] * 3 and pending("a2") == before, [(x.status_code, x.text[:80]) for x in other])
+    over = up_ref("a2", "ten-and-one.bin", b"x" * (10 * MB + 1))
+    check("the module's upload over 10 MB is refused (413) with the sentence as {ok: false, error}, nothing left", over.status_code == 413 and over.json() == {"ok": False, "error": "files are limited to 10 MB"} and pending("a2") == before, (over.status_code, over.text[:200]))
+    ri = up_ref("a2", "pic.png", PNG + b"png body").json()
+    rf = up_ref("a2", "fake.png", b"<html><script>alert(1)</script></html>").json()
+    sent = send("a2", act="comment", text="two files", files=f"{ri['id']},{rf['id']}")
+    check("a note with the module's ids is sent and records both files (image and file by their first bytes, not their names)", sent.status_code == 200 and [(f["name"], f["type"]) for f in rd(2)["metadata"]["answers"][-1]["files"]] == [("pic.png", "image"), ("fake.png", "file")], (sent.status_code, sent.text[:200], rd(2)["metadata"]["answers"][-1:]))
+    im = fetch(f"/items/a2/files/{ri['id']}/pic.png")
+    check("an image is sent inline with its own type, nosniff and a sandbox policy", im.status_code == 200 and im.content == PNG + b"png body" and im.headers["content-type"] == "image/png" and im.headers["content-disposition"].startswith("inline")
+          and im.headers["x-content-type-options"] == "nosniff" and "sandbox" in im.headers["content-security-policy"], (im.status_code, dict(im.headers)))
+    fk = fetch(f"/items/a2/files/{rf['id']}/fake.png")
+    check("a file named like an image whose bytes are not one is still a download, never rendered", fk.status_code == 200 and fk.headers["content-type"].startswith("application/octet-stream") and fk.headers["content-disposition"].startswith("attachment") and fk.headers["x-content-type-options"] == "nosniff", (fk.status_code, dict(fk.headers)))
+    imm = fetch(f"/client/items/a2/files/{ri['id']}/pic.png", auth=CLIENT_TOKEN, cookie=None)
+    check("the machine route sends the same image inline, the same file as a download", imm.status_code == 200 and imm.headers["content-type"] == "image/png" and fetch(f"/client/items/a2/files/{rf['id']}/fake.png", auth=CLIENT_TOKEN, cookie=None).headers["content-disposition"].startswith("attachment"))
+    hist = fetch("/items/a2")
+    check("the item page's History shows the image as a thumbnail and the file as a download link", hist.status_code == 200 and f'src="/items/a2/files/{ri["id"]}/pic.png"' in hist.text and f'href="/items/a2/files/{rf["id"]}/fake.png" download' in hist.text, hist.status_code)
+
     # ---- 4b. the fixes of the review round
     shutil_ = __import__("shutil")
     item(12); item(13); item(14); item(15); item(16)
@@ -386,5 +419,15 @@ check("it holds the locks no longer than the copy without them plus a margin of 
 check("the copy carries the stored files and leaves the partial upload out", all((T / "copy1/state/memo-files/a1" / f"{n:032x}" / "big.bin").stat().st_size == 20 * MB for n in range(3))
       and not list((T / "copy1/state").rglob("upload.tmp")), [str(p) for p in (T / "copy1/state").rglob("upload.tmp")])
 shutil.rmtree(MEMO, ignore_errors=True)
+
+from stackshot.web.ui import attach as _attach_ui
+_ac = _attach_ui.CSS
+_AB = "form[data-attach] .attach-btn.b"
+check("the attach button's reset puts the module's look back over the board's .b fills: rest, hover, active, busy, aria-busy and disabled in both themes",
+      all(x in _ac for x in (_AB + ":hover:not(:disabled){background:none", _AB + ":active:not(:disabled){background:none", _AB + ".busy,", _AB + "[aria-busy=true],", "form[data-attach][aria-busy] .attach-btn.b{background:none",
+                             _AB + ":disabled{opacity:.45", ":root:not([data-theme=light]) " + _AB + ".attach-btn:disabled", ":root[data-theme=dark] " + _AB + ".attach-btn:disabled"))
+      and "!important" not in _ac and not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", _ac), _ac[-900:])
+check("…and the board's busy ring on the button's ::before (12px, bordered, spinning) gives way to the module's 30px square: width, height, border, radius and animation set on a selector above the board's",
+      _AB + "[aria-busy=true]::before{width:30px;height:30px;border:0;border-radius:8px;animation:none}" in _ac and "!important" not in _ac and not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", _ac), _ac[-600:])
 
 print(("ok" if not fails else "FAILED") + f": memo files scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

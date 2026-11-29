@@ -8,6 +8,7 @@
   stackshot autonomy PERSON KIND   print the person's level for a kind of action (auto, when-told, ask-first, hand-on); exit 0, 10, 11, 12
   stackshot client install   store a machine token, start the puller and add the four Claude Code hooks
   stackshot client mint NAME mint a token for another machine (on the server box); prints the token file's path
+  stackshot board-create NAME ADDRESS...  print the plan for one more board with its brain (database, process, token); with --yes make it (docs/front-door.md, Creating a board)
 
   stackshot <program> ...    run one of the package's programs with the arguments it takes: `stackshot pages clear <key>`,
                              `stackshot config get server.port`, `stackshot client get brief`, `stackshot push <session> <text>`,
@@ -113,6 +114,39 @@ def patch(text: str, section: str, key: str, value: str) -> str:
             n += 1
     assert n == 1, f"[{section}] {key}: {n} matches in the example"
     return "\n".join(lines)
+
+
+def drop_key(text: str, section: str, key: str) -> str:
+    """Remove `key = …` from `[section]` with the comment lines that continue it (a line of only white space and a comment, indented past the key). Exactly one line must match."""
+    lines = text.split("\n")
+    start = next((i for i, ln in enumerate(lines) if ln.split("#", 1)[0].strip() == f"[{section}]"), None)
+    assert start is not None, f"[{section}] not in the example"
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
+    hit = [i for i in range(start + 1, end) if re.match(rf"^{re.escape(key)}\s*=", lines[i])]
+    assert len(hit) == 1, f"[{section}] {key}: {len(hit)} matches in the example"
+    i = hit[0]
+    j = i + 1
+    while j < end and re.match(r"^\s{8,}#", lines[j]):
+        j += 1
+    return "\n".join(lines[:i] + lines[j:])
+
+
+def write_members(text: str, name: str | None, emails: list[str]) -> str:
+    """The example, with its old single-person keys (`[instance] owner`, `owner_aliases`, `[auth] allowed_emails`) dropped and the example's commented `[[members]]` block written as one live
+    member: `name` and `emails`, the other keys left as the example's own comments. With no name (a board that names nobody) the block stays as the example's comment."""
+    text = drop_key(drop_key(drop_key(text, "instance", "owner"), "instance", "owner_aliases"), "auth", "allowed_emails")
+    if name is None:
+        return text
+    lines = text.split("\n")
+    i = next(k for k, ln in enumerate(lines) if ln.startswith("# [[members]]"))
+    j = i + 1
+    while j < len(lines) and lines[j].startswith("#"):
+        j += 1
+    rest = [ln for ln in lines[i + 1:j] if re.match(r"^# (aliases|github|slack_command|agents)\b", ln)]
+    live = ["[[members]]                             # one table per person who uses the board (docs/configuration.md, \"Members\"). Restart-only",
+            f"name = {toml_str(name)}                        # the name the board and its tools speak of; the first member is the board's person",
+            f"emails = {toml_list(emails)}                    # the Google addresses that sign in as this person: at least one, or nobody can sign in", *rest]
+    return "\n".join(lines[:i] + live + lines[j:])
 
 
 def run(cmd: list[str], env: dict | None = None, check: bool = False, quiet: bool = False, cwd: str | None = None) -> subprocess.CompletedProcess:
@@ -276,7 +310,7 @@ what the connector's `rules` tool serves.
 ## Items
 - An item is human-level: a deliverable a session owns, a decision {owner} must make, a blocker on someone outside, or a handoff between sessions.
 - Working steps (read, edit, run, check) never go on the board; a session tracks those itself.
-- The subject starts with one of the prefixes ({prefixes}) and says what is to be done, not the area it is in.
+- The subject says what is to be done, not the area it is in. It carries no tag: the item's group comes from its project.
 - Description: what the item is, where it lives, what done means; short `- ` bullets, one fact each (at most {max_lines} lines of {line_max} characters, links by their text), live state only.
 
 ## Fields
@@ -378,8 +412,8 @@ def cmd_setup(a: argparse.Namespace) -> int:
     base = (a.base_url or ask("Public base URL", f"http://127.0.0.1:{port}", interactive)).rstrip("/")
     emails_s = a.emails if a.emails is not None else ask("Google emails allowed to sign in (comma-separated)", "", interactive)
     emails = [e.strip() for e in emails_s.split(",") if e.strip()]
-    prefixes_s = a.prefixes if a.prefixes is not None else ask("Subject prefixes (comma-separated)", "[todo] ", interactive)
-    prefixes = [p.strip() + " " for p in prefixes_s.split(",") if p.strip()] or ["[todo] "]
+    prefixes_s = a.prefixes if a.prefixes is not None else ask("Tags an older title may still open with (comma-separated, none needed)", "", interactive)
+    prefixes = [p.strip() + " " for p in prefixes_s.split(",") if p.strip()]
     data = Path(os.path.expanduser(a.data or ask("Data repository", "~/stackshot-data", interactive))).resolve()
     pages = Path(os.path.expanduser(a.pages or ask("Project pages directory", str(data / "pages"), interactive))).resolve()
 
@@ -389,7 +423,6 @@ def cmd_setup(a: argparse.Namespace) -> int:
     title = f"stackshot: {owner}"
     for sec, key, val in (
         ("instance", "title", toml_str(title)),
-        ("instance", "owner", toml_str(owner)),
         ("instance", "timezone", toml_str(tzname)),
         ("instance", "board_url", toml_str(base)),
         ("paths", "repo", toml_str(home_rel(data))),
@@ -400,12 +433,12 @@ def cmd_setup(a: argparse.Namespace) -> int:
         ("paths", "fleet_names", toml_str(home_rel(data / "session-names.tsv"))),
         ("subject", "prefixes", toml_list(prefixes)),
         ("auth", "base_url", toml_str(base)),
-        ("auth", "allowed_emails", toml_list(emails)),
         ("client", "url", toml_str(base)),
         ("gbrain", "mirror_url", toml_str("")),
         ("server", "port", str(port)),
     ):
         t = patch(t, sec, key, val)
+    t = write_members(t, owner, emails)                      # the person and the addresses that sign in as them: one [[members]] table, never the old single-person keys
     t = re.sub(r"\A(# stackshot\.example\.toml)", f"# stackshot.toml — written by `stackshot setup` on {datetime.date.today().isoformat()} from stackshot.example.toml.\n\\1", t, count=1)
     tomllib.loads(t)                                         # never write a file the code cannot read
     cfg.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -423,7 +456,6 @@ def cmd_setup(a: argparse.Namespace) -> int:
     ensure_identity(data, user)
     (data / "board-data").mkdir(exist_ok=True)
     (data / "RULES.md").write_text(RULES_MD.format(title=str(c.get("instance", {}).get("title") or title), owner=owner, tz=tzname, pages=str(pages),
-                                                   prefixes=", ".join(f"`{p}`" for p in prefixes),
                                                    max_lines=int(c.get("description", {}).get("max_lines", 8)), line_max=int(c.get("description", {}).get("line_max", 120))), encoding="utf-8")
     slug = re.sub(r"[^a-z0-9]+", "-", user.lower()).strip("-") or "owner"
     page = pages / "projects" / "getting-started.md"
@@ -501,6 +533,96 @@ def cmd_setup(a: argparse.Namespace) -> int:
     if linger_off:
         say(f"lingering is off for {user}: the services stop at logout and do not start at boot. Run this once as root:  {LINGER_CMD.format(user=user)}")
     say(f"fill oauth.env ({oauth}), then run bin/stackshot doctor")
+    return 0
+
+
+# ---------------------------------------------------------------------------- board-create
+def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str]:
+    """(the new board's config text, its RULES.md): the example patched for this board, then the tables of a board behind the front door."""
+    inst = owner_cfg.get("instance") or {}
+    tzname = str(inst.get("timezone") or "UTC")
+    from stackshot.core import members as _members
+    owner = _members.build(owner_cfg)[0].name                # the front door's own first member: the board's rulebook speaks of them
+    base = (req.base_url or f"http://127.0.0.1:{req.port}").rstrip("/")
+    home, data = plan.home, plan.home / "data"
+    t = EXAMPLE.read_text(encoding="utf-8")
+    for sec, key, val in (
+        ("instance", "title", toml_str(f"stackshot: {plan.name}")),
+        ("instance", "timezone", toml_str(tzname)),
+        ("instance", "board_url", toml_str(base)),
+        ("paths", "repo", toml_str(str(data))),
+        ("paths", "store", toml_str(str(data / "board-data"))),
+        ("paths", "markdown", toml_str(str(data / "board.md"))),
+        ("paths", "rules", toml_str(str(data / "RULES.md"))),
+        ("paths", "autonomy", toml_str(str(data / "autonomy.toml"))),
+        ("paths", "brain", toml_str(str(data / "pages"))),
+        ("paths", "fleet_names", toml_str(str(data / "session-names.tsv"))),
+        ("paths", "state", toml_str(str(home / "state"))),
+        ("paths", "secrets", toml_str(str(home / "secrets"))),
+        ("auth", "base_url", toml_str(base)),
+        ("client", "url", toml_str(base)),
+        ("gbrain", "mirror_url", toml_str("")),
+        ("server", "port", str(req.port)),
+    ):
+        t = patch(t, sec, key, val)
+    for sec, key in (("instance", "owner"), ("instance", "owner_aliases"), ("auth", "allowed_emails")):
+        t = drop_key(t, sec, key)                            # the board's people are the members the front door's file lists for it: no old single-person key names anyone
+    door = owner_cfg.get("frontdoor") or {}
+    behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}"]
+    if door.get("identity_secret_file"):
+        behind.insert(0, f"identity_secret_file = {toml_str(str(door['identity_secret_file']))}")
+    t += ("\n# --- written by `stackshot board-create` ---\n[behind_frontdoor]\n" + "\n".join(behind) + "\n"
+          f"\n[invites]\nadmins = {toml_list([req.members[0]])}\n"
+          "\n[brain_db]                                        # this board's brain database (the server's own settings are [board_create.brain_server] in the front door's config)\n"
+          f"url = {toml_str(plan.address)}\npassword_file = {toml_str(str(plan.home / 'secrets' / 'brain-db.password'))}\n"
+          f"serve_port = {req.brain}                            # the port of this board's own gbrain (stackshot-brain-{plan.name}.service)\n"
+          "# spend_cap_usd_per_day =                          # unset: stage 6 counts the spend and caps it\n")
+    tomllib.loads(t)                                         # never write a file the code cannot read
+    rules = RULES_MD.format(title=f"stackshot: {plan.name}", owner=owner, tz=tzname, pages=str(data / "pages"), prefixes="`[todo] `", max_lines=8, line_max=120)
+    return t, rules
+
+
+def cmd_board_create(a: argparse.Namespace) -> int:
+    from stackshot.core import board_create as bc
+    from stackshot.core import invites
+    cfg = default_config()
+    if not cfg.exists():
+        say(f"no config at {cfg}: this command runs where the front door's config is (run bin/stackshot setup first)")
+        return 2
+    owner_cfg = load_config(cfg)
+    s = bc.settings_of(owner_cfg)
+    members: list[str] = []
+    for raw in a.members:
+        addr = invites.address_of(raw)
+        if not addr:
+            say(f"not an address: {raw!r}")
+            return 2
+        if addr not in members:
+            members.append(addr)
+    try:
+        req = bc.Request(bc.check_name(a.name), tuple(members), a.port, a.base_url or "", a.brain_port or 0)
+        server = bc.PsqlServer(s.server) if s.server.usable() else None
+        minter = bc.GbrainMinter(s.gbrain_program) if shutil.which(s.gbrain_program) else None
+        plan = bc.make_plan(s, req, server, minter=minter)
+        say(bc.render_plan(plan))
+        if not a.yes:
+            if not plan.server_reached:
+                why = ("no database server is set: put host, port and admin_user in [board_create.brain_server] of the config"
+                       if not s.server.usable() else "the database server was not reached (see the brain database line)")
+                say(f"\ndry run: nothing was written. --yes would make nothing yet: {why}.")
+            else:
+                say("\ndry run: nothing was written. Run again with --yes to make what is marked new.")
+            return 0
+        if plan.done:
+            say("\nnothing to do: the board is as the plan says.")
+            return 0
+        bc.apply(plan, s, req, server, lambda p: board_files(p, req, owner_cfg, s.members_file), HERE, say, minter)
+    except bc.CreateError as e:
+        say(f"board-create: {e}")
+        return 1 if a.yes else 2
+    say(f"\nthe board {req.name!r} is made. Nothing is started and nothing was sent. Next, by hand: add the front door entry above to the front door's config, "
+        f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')} and {plan.home / ('stackshot-brain-' + req.name + '.service')}, "
+        f"and tell each member (the invite mail is the admin's own step).")
     return 0
 
 
@@ -693,8 +815,8 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     filled = sum(oauth.values())
     line(filled == 2, f"oauth.env: {filled} of 2 values set ({secrets / 'oauth.env'})", "put the Google client's id and secret into oauth.env")
     emails = list(loaded.get("emails") or [])
-    line(bool(emails) or c.get("auth", {}).get("mode") == "off", f"auth.allowed_emails: {len(emails)} address(es)",
-         f"add your Google email to [auth] allowed_emails in {cfg}: nobody can sign in, and the server will not start")
+    line(bool(emails) or c.get("auth", {}).get("mode") == "off", f"members' sign-in addresses: {len(emails)} address(es)",
+         f"add your Google email to emails of a [[members]] table in {cfg}: nobody can sign in, and the server will not start")
     gaps = list(loaded.get("autonomy") or [])      # the autonomy profile (core/autonomy.py): gaps read as hand-on, so they warn and fix nothing; nothing reads the profile yet
     if gaps:
         for g in gaps:
@@ -864,7 +986,7 @@ def toml_value(v) -> str:
     return toml_str(str(v))
 
 
-CLIENT_KEYS = (("instance", ("name", "title", "owner", "timezone", "board_url")), ("pages", ("flavor", "dirs")), ("paths", ("brain",)),
+CLIENT_KEYS = (("instance", ("name", "title", "timezone", "board_url")), ("pages", ("flavor", "dirs")), ("paths", ("brain",)),
                ("subject", ("prefixes",)), ("page_gate", ("keeper_currency",)), ("board_check", ("mode",)), ("gbrain", ("mirror_url",)),
                ("server", ("path",)))
 
@@ -881,6 +1003,8 @@ def client_config_text(settings: dict, url: str) -> str:
             if k in got:
                 t = patch(t, sec, k, toml_value(got[k]))
     t = patch(t, "client", "url", toml_str(url))
+    named = str((settings.get("instance") or {}).get("owner") or "").strip()      # the server's first member, as the wire names it; "" = the board names nobody
+    t = write_members(t, named or None, [])
     for b in settings.get("brains") or []:      # the instance's second brains ([[brains]]): their page rules and mirrors, so this box links their pages right
         if isinstance(b, dict) and b.get("name") and b.get("path"):
             t = t.rstrip("\n") + "\n\n[[brains]]\n" + "".join(f"{k} = {toml_value(b[k])}\n" for k in ("name", "path", "mirror_url", "slugs", "prefixes") if k in b) \
@@ -1126,7 +1250,7 @@ def setup_main(argv: list[str]) -> int:
     s.add_argument("--port", type=int, help="the server's local port, [server] port (default 8020); a second person on the same "
                                             "box sets up under their own account with a port of their own")
     s.add_argument("--emails", help="Google emails allowed to sign in, comma-separated (default none)")
-    s.add_argument("--prefixes", help='subject prefixes, comma-separated, e.g. "[work] ,[home] " (default "[todo] ")')
+    s.add_argument("--prefixes", help='tags an older title may still open with, hidden wherever a title is shown, comma-separated, e.g. "[work] ,[home] " (default none)')
     s.add_argument("--data", help="the data repository (default ~/stackshot-data)")
     s.add_argument("--pages", help="the project pages directory (default <data>/pages)")
     s.add_argument("--yes", action="store_true", help="ask nothing: the defaults fill the gaps")
@@ -1150,6 +1274,19 @@ def setup_main(argv: list[str]) -> int:
     au.add_argument("person", help="the member's name or alias")
     au.add_argument("kind", help="the kind of action, e.g. release")
     au.set_defaults(fn=cmd_autonomy)
+
+    b = sub.add_parser("board-create", help="make one more board with its brain database (a plan first; --yes makes it)",
+                       description="Print the plan for a board NAME with its data repository, config, process unit text, brain database login, the unit text of its gbrain, "
+                                   "a read-and-write-only token for it (written to a 0600 file, never printed) and members; "
+                                   "with --yes make what the plan marks new. A second run changes nothing. It sends no mail and starts nothing. "
+                                   "The database server is read from [board_create.brain_server] of the config, the gbrain program from [board_create] gbrain_program.")
+    b.add_argument("name", help="the board's name: 2 to 32 lower-case letters, digits and hyphens, a letter first")
+    b.add_argument("members", nargs="+", metavar="ADDRESS", help="the members' Google addresses; the first is the board's admin")
+    b.add_argument("--port", type=int, required=True, help="the board's local port, [server] port")
+    b.add_argument("--brain-port", type=int, help="the local port of the board's own gbrain (default: --port plus one)")
+    b.add_argument("--base-url", help="the board's public base URL (default http://127.0.0.1:<port>)")
+    b.add_argument("--yes", action="store_true", help="make what the plan marks new (without it the command only prints the plan)")
+    b.set_defaults(fn=cmd_board_create)
 
     c = sub.add_parser("client", help="this machine's client: install, or mint a token for another machine",
                        description="install: store a token, start the puller, add the hooks · mint NAME: a token for another machine")

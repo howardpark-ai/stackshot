@@ -2,7 +2,7 @@
 
 The audit decides in audit/ (the pure halves: audit_checks, audit_run, hourly, busy_tell, hand_idle, front_handon, front_pickup, silence, subagent_tie) and the server writes and sends: this module is the writing half, run by the minute set
 (service/runner.py) through its table. The ten-minute filing pass (`_filing_tick`), the dates pass (`_dates_tick`, with the expected-time look `_dates_expected_tick` and the For you list's due-date look it opens),
-the minute wait-loop walk (`_loop_tick`), the archive sweep (`_archive_tick`) and the audit tick (`_silence_tick`: the hourly audit line `_hourly_tick`, the idle hand-over `_hand_idle_tick`, the hand-on of an idle front agent's item to a free background agent `_front_handon_tick`, its fallback, the idle front agent's turn `_front_pickup_tick`, the long-busy message `_busy_tell_tick`, the anchors' daily pass `_anchor_daily_tick`) are here, and the
+the minute wait-loop walk (`_loop_tick`), the archive sweep (`_archive_tick`) and the audit tick (`_silence_tick`: the hourly audit line `_hourly_tick`, the idle hand-over `_hand_idle_tick`, the idle mover's tell `_mover_tell_tick`, the hand-on of an idle front agent's item to a free background agent `_front_handon_tick`, its fallback, the idle front agent's turn `_front_pickup_tick`, the long-busy message `_busy_tell_tick`, the anchors' daily pass `_anchor_daily_tick`) are here, and the
 balancer (`_balance_tick`, its own minute tick) with the reads it shares: `_silence_env`, the environment every audit pass is built with; `_queue_map`, who is queued behind another item, kept `_QUEUE_TTL` seconds in
 `_QUEUE_CACHE`; `_agent_state` and `_mover_subagents`, a mover's busy or idle and its running subagents as the fleet's session manager last pushed them (service/agent_state.py); and `_BALANCE_LOGGED`, the stderr lines the balancer throttles.
 
@@ -28,8 +28,8 @@ from stackshot.core import readonly as _ro
 from stackshot.core.instance import OWNER
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
-from stackshot.model import model as _model
 from stackshot.model import queued as _queued
+from stackshot.core import members as _members
 from stackshot.projects import project_archive as _archive
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
@@ -159,7 +159,7 @@ def _anchor_daily_tick(now: float | None = None) -> "dict[str, Any] | None":
 
 
 def _silence_tick() -> "dict[str, Any] | None":
-    """The ten-minute audit tick (the name is the runner's key and stays): the hourly audit line (`_hourly_tick`), then the hand-over of the items it found idle (`_hand_idle_tick`), then the hand-on of an idle front agent's item with an open step of its own to a free background agent (`_front_handon_tick`; `[audit] hand_idle` and it rides `[audit] hourly_line`), then, for the items that went to none, the turn started for the idle front agent (`_front_pickup_tick`, its fallback, which rides `[audit] hourly_line`), then the one message about an item whose lines have only said "busy" for hours (`_busy_tell_tick`), then the anchors' daily pass (`_anchor_daily_tick`, once a day). Each is switched by
+    """The ten-minute audit tick (the name is the runner's key and stays): the hourly audit line (`_hourly_tick`), then the hand-over of the items it found idle (`_hand_idle_tick`), then the tell of an idle item's mover (`_mover_tell_tick`, `[audit] mover_tell`, whether or not the hand-over is on), then the hand-on of an idle front agent's item with an open step of its own to a free background agent (`_front_handon_tick`; `[audit] hand_idle` and it rides `[audit] hourly_line`), then, for the items that went to none, the turn started for the idle front agent (`_front_pickup_tick`, its fallback, which rides `[audit] hourly_line`), then the one message about an item whose lines have only said "busy" for hours (`_busy_tell_tick`), then the anchors' daily pass (`_anchor_daily_tick`, once a day). Each is switched by
     its own `[audit]` key and stands still when off (the daily pass has no key of its own: it follows the audit's own switch and mode). Stands still when the audit is off or runs in agent mode. One that raises never stops the other; the first error is printed."""
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
@@ -171,6 +171,10 @@ def _silence_tick() -> "dict[str, Any] | None":
         _hand_idle_tick()
     except Exception as e:  # noqa: BLE001  — handing an idle item on is its own pass: the line above has run
         print(f"audit: idle items not handed on: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        _mover_tell_tick()
+    except Exception as e:  # noqa: BLE001  — the passes below are their own
+        print(f"audit: idle movers not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     acted: set[str] = set()      # the items the front hand-on acted on at this tick (handed on or tried): the pick-up, its fallback, leaves them alone
     try:
         _front_handon_tick(acted=acted)
@@ -318,7 +322,7 @@ def _busy_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                 to = mains[row["project"]]
                 if to and _handoff.ho_same(to, mover):
                     kind = _bt.KIND_FRONT      # the mover is the project's -main agent itself: the front wording, to the same session
-            if not to or _model.is_owner(to):
+            if not to or _members.is_member(to):
                 _balance_log_once(gid, "busy-tell-no-main", now, f"audit: {gid} busy stretch not told: no -main agent to tell")
                 continue
             with _writes.ITEM_LOCK:
@@ -331,7 +335,7 @@ def _busy_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                 _bt.mark(meta, now, to, kind, cur["since"])
                 _stall.note(meta, now, f"{_sr._session_label(mover)}'s item has had {'no write but the hourly audit lines' if kind == _bt.KIND_FRONT else 'only a busy pane for its hourly audit lines'} for about {span}: {_sr._session_label(to)} was told")
                 _writes.save(gid, item, note="audit: busy stretch told")
-            lead = f"{_gh.shown(gid)} \"{items[gid].get('subject') or ''}\" ({row['project']})"
+            lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
             line = (f"{lead}: no write on it but the hourly audit lines for about {span}. If you are at work on it, write a line on it; if you are not, say what blocks it or hand it on" if kind == _bt.KIND_FRONT else
                     f"{lead}: {_sr._session_label(mover)} has looked busy for about {span} (every audit line since said only that its pane is in a turn) with no step change, pull request event or other sign of progress on this item. Please look at what it is doing")
             told.setdefault(to, []).append((gid, kind, line))
@@ -461,7 +465,7 @@ def _front_pickup_tick(now: "float | None" = None, items: "dict[str, dict[str, A
             cur = _fp.due({**items, gid: {**item, "gid": gid}}, gid, now, front, idle, present, _handoff.ho_same, marks, skip)      # read again: the item may have been written, held, closed or handed on since
             if cur is None or not _handoff.ho_same(cur["mover"], row["mover"]):
                 continue
-            lead = f"{_gh.shown(gid)} \"{items[gid].get('subject') or ''}\" ({row['project']})"
+            lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
             text = f"[stackshot] {_fp.words(cur, lead)}.\nNo reply is owed to the audit; nothing here is for {OWNER}. → {_telling.notice_link(gid)}"
             _fp.mark(gid, now, items)      # before the send, so it is at most once an hour; a delivery that fails turns it into a half-hour backoff below
             res: dict[str, Any] = {}
@@ -608,9 +612,9 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                 mains[row["project"]] = _agents._main_agent(row["project"])
             to = _hi.pick_free(builders[row["project"]], busy, status, dead, _handoff.ho_same, row["mover"])
             main = mains[row["project"]]
-            if main and _model.is_owner(main):
+            if main and _members.is_member(main):
                 main = ""      # the owner is told nothing by this pass, whatever the page names as -main
-            lead = f"{_gh.shown(gid)} \"{items[gid].get('subject') or ''}\" ({row['project']})"
+            lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
             if to:
                 def still(item: dict[str, Any], st: "_ho.Step") -> bool:      # under the item lock, on the fresh read: still due, and still with the mover it was found with; the stamp goes on the metadata the move saves
                     cur = _hi.due({**items, st.gid: item}, st.gid, now, front)
@@ -632,7 +636,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                     cur = _hi.due({**items, gid: item}, gid, now, front)
                     if cur is None or not _handoff.ho_same(cur["mover"], row["mover"]):
                         continue
-                    first_none, tell_mover = not cur["told_none"], cur["mover_due"] and not _model.is_owner(cur["mover"])      # under the lock, on the fresh read: what is still owed
+                    first_none, tell_mover = not cur["told_none"], cur["mover_due"] and not _members.is_member(cur["mover"])      # under the lock, on the fresh read: what is still owed
                     if not first_none and not tell_mover:
                         continue
                     meta = item.setdefault("metadata", {})
@@ -672,6 +676,55 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
         except Exception as e:  # noqa: BLE001
             print(f"audit: {mover} not told of its idle items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return handed
+
+
+def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None) -> list[str]:
+    """The idle mover's tell (audit/hand_idle.py `tell_all`, `[audit] mover_tell`, on by default), its own pass of the ten-minute audit tick that runs whether or not `[audit] hand_idle` is on: an open item on an agent that reads neither
+    waiting nor queued behind another of its mover's, whose newest audit line says `idle, nothing verified` and that nothing has moved since, tells its mover that it has had no update for over an hour, at most once per `hand_idle.MOVER_EVERY`
+    (the clock is `metadata.hand_idle.mover_told_at`, the one the free-builder pass shares, so the two never tell twice), until the mover works on the item or hands it back. The item goes to nobody and no builder is looked for; the owner is
+    never told. The record is saved before anything is sent; one History line is written for the first tell of a stretch. Stands still in a read-only copy and while the board is paused. `now`, `items`, `env` are for tests and the tick. → the ids told."""
+    _hi = _hooks().audit_mod("hand_idle")
+    _silence = _hooks().audit_mod("silence")
+    if not _hi.tell_enabled() or _ro.is_read_only() or _handoff.handoff_paused():
+        return []
+    now = time.time() if now is None else now
+    items = items if items is not None else _hooks().next_report_all(None)
+    env = env if env is not None else _silence_env()
+    front = env.is_front if hasattr(env, "is_front") else None
+    queue = _silence.queued(items, now, env)      # read once for the pass
+    rows = _hi.tell_all(items, now, front, queue)
+    if not rows:
+        return []
+    done: list[str] = []
+    told: dict[str, list[tuple[str, str]]] = {}      # mover -> (item, line) of its message
+    for gid, row in rows:
+        try:
+            mover = row["mover"]
+            with _writes.ITEM_LOCK:
+                item = _svcstore._load(gid)
+                cur = _hi.tell_due({**items, gid: item}, gid, now, front, queue.get(gid, ""))      # read again under the lock: the item may have been written, held, handed back or told of since
+                if cur is None or not _handoff.ho_same(cur["mover"], mover):
+                    continue
+                meta = item.setdefault("metadata", {})
+                _hi.mark_mover_told(meta, now)
+                if cur["mover_first"]:      # one History line for the first tell of a stretch; the hourly repeats write none
+                    _stall.note(meta, now, f"no activity for an hour and nothing verified: the audit tells {_sr._session_label(mover)} every hour until it works on the item or hands it back")
+                _writes.save(gid, item, note="audit: idle mover told")
+            lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
+            told.setdefault(mover, []).append((gid, f"{lead}: your item has had no update for over an hour; update it or hand it back"))
+            done.append(gid)
+            print(f"audit: {gid} idle, mover {mover} told", file=sys.stderr, flush=True)
+        except Exception as e:  # noqa: BLE001  — one item never stops the others
+            print(f"audit: {gid} idle mover not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    for mover, pairs in told.items():
+        try:
+            gids, lines = [g for g, _l in pairs], [l for _g, l in pairs]
+            body = lines[0] + "." if len(lines) == 1 else f"{len(lines)} items of yours have had no update for over an hour; update each or hand it back:\n" + "\n".join("- " + x for x in lines)
+            _telling.tell_woken(",".join(gids), _hooks().session_id(mover) or mover, f"[stackshot] {body}\nNo reply is owed to the audit; nothing here is for {OWNER}. → "
+                                + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
+        except Exception as e:  # noqa: BLE001
+            print(f"audit: {mover} not told of its idle items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return done
 
 
 _BALANCE_LOGGED: dict[tuple[str, str], float] = {}   # (item, reason) -> when the balancer last logged it: a stay that lasts is one stderr line an hour, not one a minute
@@ -762,9 +815,9 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                 builders[project] = _balance_builders(project)
                 mains[project] = _agents._main_agent(project)
             main = mains[project]
-            if main and _model.is_owner(main):
+            if main and _members.is_member(main):
                 main = ""      # the owner is told nothing by this pass
-            lead = f"{_gh.shown(gid)} \"{items[gid].get('subject') or ''}\" ({project})"
+            lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({project})"
             if row["capped"]:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
@@ -820,7 +873,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             print(f"balance: {gid} not balanced: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     for frm in dict.fromkeys(f for f, _g, _t in gone):      # the former mover is told once per item it left, in one message however many: only for an item this pass moved
         try:
-            if _telling.front_keeper(frm, "")[0] or _model.is_owner(frm) or not _ho.is_session_name(frm) or dead(frm):
+            if _telling.front_keeper(frm, "")[0] or _members.is_member(frm) or not _ho.is_session_name(frm) or dead(frm):
                 continue      # a front agent is never sent it unmarked; a pane that is gone cannot take it (and a failed send would leave an `undelivered` note on the item that just moved)
             mine = [(g, t) for f, g, t in gone if f == frm]
             if len(mine) == 1:

@@ -33,7 +33,7 @@ anchors(project="projects/widgets", remove=["https://github.com/acme/widgets/pul
 GitHub (an issue, a PR, a fork branch you keep re-fitting) in the same turn, project-wide when it is the project's
 thread (a repo's issues or releases). Anchors belong to the PROJECT, never to an item: a change notice for a pilot
 project goes to the router, which passes it on to the agent it is for (a notice from a project-wide anchor with a
-#mention= filter goes, without the router's call, to the one agent other than -main that the page's lead paragraph
+#mention= filter goes, without the router's call, to the one agent other than the front agent that the page's lead paragraph
 names for the work; none or several named: the router rules it as for any anchor); for any other project it goes to
 the session its page names on its `display-name:` line and to the movers of the open items in the anchor's scope. add:
 URLs to add; items: the item ids the added anchors are about (omit = project-wide); every URL in add is scoped to

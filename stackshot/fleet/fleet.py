@@ -138,7 +138,7 @@ def _names_rows() -> list[tuple[str, str, str]] | None:
 
 def own_names() -> set[str]:
     """Every name this box answers to, compared by `_hkey`: its OS hostname and, when the fleet's names table lists it, the table's hostname and fleet name
-    (the OS hostname `HOST-1` is the fleet's `box-x`). A host in [machines_panel] ssh_hosts that is one of these is read here, not over ssh."""
+    (the OS hostname `HOST-1` is the fleet's `box-x`). A machine name that is one of these is this box."""
     me = _hkey(own_hostname())
     if not me:
         return set()
@@ -150,7 +150,7 @@ def own_names() -> set[str]:
 
 
 def is_own_host(host: str) -> bool:
-    """Whether `host` (a name in ssh_hosts) is this box itself."""
+    """Whether `host` (a machine's name) is this box itself."""
     return _hkey(host) in own_names() if _hkey(host) else False
 
 
@@ -175,34 +175,16 @@ def publisher() -> str:
     return "a" if rows is None else _hkey(own_hostname())
 
 
-def ssh_host_names() -> list[str]:
-    """The names in [machines_panel] ssh_hosts, in config order, a repeat once (the list versions.ssh_hosts_read probes; a bad name there is skipped by it, not here)."""
-    cfg = _cfg.get("machines_panel", "ssh_hosts") or []
-    if isinstance(cfg, str):
-        cfg = [cfg]
-    out: list[str] = []
-    for h in cfg:
-        h = str(h).strip()
-        if h and h not in out:
-            out.append(h)
-    return out
-
-
-def machines_order(fleet: dict[str, str] | None = None, hosts: list[str] | None = None) -> list[str]:
-    """The Machines panel's order, one name per machine: the publisher, then the other fleet machines by letter, then the
-    [machines_panel] ssh_hosts that are not fleet machines, in config order. A host that is also a fleet machine is the fleet machine's one
-    card, keyed by the full hostname. The Runners page and the panel's Runners section follow this order."""
+def machines_order(fleet: dict[str, str] | None = None) -> list[str]:
+    """The Machines panel's order, one name per machine: the publisher, then the other fleet machines by letter, one name each
+    (a machine that is no fleet machine has no place here: the machine list draws it). The Runners page and the panel's Runners section follow this order."""
     fleet = names() if fleet is None else fleet
-    hosts = ssh_host_names() if hosts is None else hosts
     pub = publisher()
     out: list[str] = []
     for L in [pub] + sorted(x for x in fleet if x != pub):
         n = fleet.get(L, L)
         if n not in out:
             out.append(n)
-    for h in hosts:
-        if h not in out:
-            out.append(h)
     return out
 
 

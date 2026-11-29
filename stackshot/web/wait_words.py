@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from stackshot.model import model as _model
 from stackshot.model import owner_steps as _owner_steps
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.waits import watchers as _watch
 from stackshot.web.i18n import t as _t
 
@@ -64,7 +64,7 @@ def step(text: str) -> str:
     """The line of a checklist step: the step the server made for its wait question (`<owner>: <question> ...`, `→ <the pick>` once answered) in the reader's language, any other line as it was."""
     first, sep, rest = str(text).partition("\n")
     who = _steps.opener(first)
-    if not who or not _model.is_owner(who):
+    if not who or not _members.is_member(who):
         return text
     body = _steps.without_owner(first)
     body, arrow, pick = body.rpartition(_owner_steps.ARROW) if _owner_steps.ARROW in body else (body, "", "")

@@ -593,7 +593,7 @@ refused_nw("12 F6: …as a Oliver next line", 140, lambda: upd(140, next="Oliver
 check("12 F7: a bare command with no flag, path or quoted argument is left alone", SC.bare_command("In PowerShell: ssh box-a") == "" and SC.bare_command("run uv sync") == "", None)
 
 # ================================================================ 13. the step is a one-line summary: a command in it is refused
-Hs = f"{model.owner_display()}"
+Hs = f"{model.item_person().name}"
 w = SC.step_carries_command("Run `sala op ready x`")
 check("13 unit: a step with a command is refused, naming the field, the command and the `Oliver:` line of next", w.startswith("step: it carries a command (`sala op ready x`)") and f'"{Hs}:" line of next' in w and "\n" not in w, w)
 check("13 unit: …a fenced block and a `! ` line are commands too; a bold label, a lone word, a path alone and plain words are not",

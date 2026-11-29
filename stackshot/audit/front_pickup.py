@@ -53,6 +53,7 @@ from stackshot.audit import silence as _silence
 from stackshot.core import config as _cfg
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.model.needs import _waits_decision
 from stackshot.waits import waiting as _wt
 
@@ -176,7 +177,7 @@ def own_run(meta: dict[str, Any], mover: str, same: Callable[[Any, Any], bool]) 
     out: list[str] = []
     for text in open_steps(meta):
         nm = _steps.opener(text)
-        if not nm or _model.is_owner(nm) or not same(nm, mover):
+        if not nm or _members.is_member(nm) or not same(nm, mover):
             break
         out.append(text)
     return out
@@ -199,7 +200,7 @@ def eligible(items: dict[str, dict[str, Any]], gid: str, now: float, front: Call
     if item.get("status") != "open" or gid in set(skip):
         return None
     it, meta, after_open, mover = _ac._item_view(items, gid)
-    if _ac._no_session(mover) or _model.is_owner(mover):
+    if _ac._no_session(mover) or _members.is_member(mover):
         return None
     if _silence.reading(it, mover, after_open, now) != "agent" or _wt.is_parked(it) or _waits_decision(meta):
         return None      # not on an agent as the board shows it (a hold, a park, an until, an open after, an anchor or other wait, the owner's move), or it waits on a decision of his

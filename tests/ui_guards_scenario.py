@@ -284,7 +284,9 @@ def part_button_set():
         return xs[0][0] if len(xs) == 1 else (xs and xs[0][0] if xs else None)
     # ---- 1. the pages
     import _colors as _C
-    P = _C.without_colortool      # the shared color tool (shared/colortool.js) draws its own button and a preview strip with two inert Sends from script, which are not the board's buttons: the pages are read without its script blocks
+    from stackshot.web.ui import attach as _attach
+    _ATT_JS = _attach._read("attach.js").replace("</", "<\\/")      # the attachment module's source (shared/attach.js), as the pages inline it: its button is drawn from script, so it is no markup of the page; the page script adds .b to it (GLUE), which the browser check asserts
+    P = lambda t: _C.without_colortool(t).replace(_ATT_JS, "") if _ATT_JS else _C.without_colortool(t)      # the shared color tool (shared/colortool.js) draws its own button and a preview strip with two inert Sends from script, which are not the board's buttons: the pages are read without its script blocks
     home = P(bd.html()); landed = P(bd.landed_html()); foryou = P(bd.for_you_html())
     WQ = {"action": "/items/a1/watch", "token": "W", "flag": "watch", "watched": True, "why": "you asked"}
     pg = {g: P(bd.item_html(g, answer=BOX)) for g in ("a1", "a2", "a3", "a4")}

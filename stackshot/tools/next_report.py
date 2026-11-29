@@ -44,6 +44,7 @@ from stackshot.model import model_guards as _mg  # noqa: E402
 from stackshot.model import next_rules as _nr  # noqa: E402
 from stackshot.model import said as _said  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
+from stackshot.core import members as _members  # noqa: E402
 
 CATEGORY = "next rules"
 PART1_LIVE = 1700000000.0       # (epoch): part 1 of the next rules went live; N4 reports only his steps a session ticked from then on
@@ -150,7 +151,7 @@ def check_item(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any]
         if g is not None:
             out.append(("N3", f"an open step is a step left out of next unmarked, with words added: {_clip(d['text'], 40)} → {_clip(g['text'], 40)}"))
     for s in cl:                                                                          # N4
-        if s["status"] == _steps.DONE and _hs.is_named(s["text"]) and s.get("by") and not _model.is_owner(s["by"]) and _float(s.get("at")) >= PART1_LIVE \
+        if s["status"] == _steps.DONE and _hs.is_named(s["text"]) and s.get("by") and not _members.is_member(s["by"]) and _float(s.get("at")) >= PART1_LIVE \
                 and not owner_words_by(meta, _float(s.get("at")), _steps.member_for(s["text"], meta)) and not owner_acted_by(meta, _float(s.get("at"))):   # his own recorded words at or before the mark are his answer, however the step came to be ticked; a checked acted entry dated at or before the mark, within ACTED_WINDOW of it, proves his steps ticked in that window
             out.append(("N4", f"his step was marked done by {s['by']}: {_clip(s['text'])}"))
     if his_open and not on_him:                                                           # N5

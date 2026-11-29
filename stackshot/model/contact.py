@@ -71,7 +71,7 @@ def refusal(name: str, project: str, choices: dict[str, str], main: str = "", so
     also = f" The configured front agent {sole} is accepted for any project." if sole else ""
     if not choices:
         return (f"Refused: contact={name} is not a front agent of {project}, and the project lists none of its own"
-                + (f" (its -main agent is {main}: leave contact out and it is the contact)" if main else "") + "." + also)
+                + (f" (its front agent is {main}: leave contact out and it is the contact)" if main else "") + "." + also)
     return (f"Refused: contact={name} is not a front agent (a user-facing agent) of {project}. A contact is the front agent the item's person talks to about it; "
             f"{project}'s are: {listing(choices)}." + also + (f" Leave contact out and it is {main}." if main else ""))
 

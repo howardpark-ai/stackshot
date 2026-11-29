@@ -9,9 +9,9 @@
 [instance]
 name = "stackshot"                       # the product, written lowercase in prose; the claude.ai connector's display name is set on claude.ai, not read from here
 title = "stackshot"                      # the board page's title and heading
-owner = "the owner"                      # the person the tools speak of ("<owner>'s task board"); every text a session or the board shows names them by this, never by a fixed name.
-                                         # Set it: the start, a reload and `bin/stackshot doctor` warn when it is missing. A line of next that starts "<owner>:" is the owner's step. Restart-only
-owner_aliases = []                       # the other names a session may open a line of next with for the owner's step, e.g. ["AE", "boss"]; `you` always is one and is not listed. [] = none. Restart-only
+owner = "the owner"                      # OLD KEY, read as one member (the start and `bin/stackshot doctor` say so): the person the tools speak of ("<owner>'s task board"). `bin/stackshot setup` writes a [[members]] table instead (below).
+                                         # Set a name one way or the other: the start, a reload and `doctor` warn when none is. A line of next that starts "<owner>:" is the owner's step. Restart-only
+owner_aliases = []                       # OLD KEY, read as that member's aliases: the other names a session may open a line of next with for the owner's step, e.g. ["AE", "boss"]; `you` always is one and is not listed. Restart-only
 timezone = "UTC"                         # an IANA zone name (e.g. "Europe/Berlin", "America/New_York"): every time the board, the hub or a notice prints, and the zone every date and clock check reads. UTC when unset
 board_url = "https://stackshot.example.com"
 machine = ""                             # the server box's name, e.g. "main-box": an item created while GitHub was down reads board-tmp-<machine>#<n>
@@ -19,11 +19,13 @@ machine = ""                             # the server box's name, e.g. "main-box
 font_css = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
 font_stack = 'Pretendard,-apple-system,"Segoe UI",Roboto,"Apple SD Gothic Neo","Noto Sans KR",sans-serif'
 
-# [[members]]                             # one table per person who uses the board, read instead of [instance] owner and owner_aliases and [auth] allowed_emails (docs/configuration.md, "Members"). Restart-only
+# [[members]]                             # one table per person who uses the board, what `bin/stackshot setup` writes; read instead of the old keys [instance] owner and owner_aliases and [auth] allowed_emails (docs/configuration.md, "Members"). Restart-only
 # name = "member-a"
 # aliases = ["MA"]                        # the other names a line of next may open with for this person
 # emails = ["member-a@example.com"]       # the Google addresses that sign in as this person
-# agents = []                             # the sessions that act as this person, e.g. ["mail-agent"] for one that sends as them: with several members its rows on Home say "acts for member-a"; every other agent is the board's
+# github = ""                             # the GitHub login this person comments from (a comment by it is stored as theirs; a login belongs to one member); the first member's replaces [github] owner_login
+# slack_command = ""                      # an argv that posts this person's urgent For you rows to Slack, instead of [for_you] slack_command ("" = the shared command)
+# agents = []                           # the sessions that act as this person, e.g. ["mail-agent"] for one that sends as them: with several members its rows on Home say "acts for member-a"; every other agent is the board's
 
 [paths]
 repo = "~/stackshot-data"                           # the git checkout the publisher commits into (the store and the rendered board live there)
@@ -120,9 +122,8 @@ deploy_ssh = ""                                     # the ssh host release.sh ru
                                                     # this box's checkout then follows to the same commit and only its puller restarts; a checkout that cannot follow (local changes) pauses the release queue and reports red, `release.sh queue --resume` goes on once it is clean. While it runs, a release also tells that box so (the busy hold and the Queued for release label read it). "" = deploy here (a one-box install). A value naming this box (its name, short name or a loopback name) reads as "" too, unless its user@ part is another user than the one running release.sh (then it is ssh). Set to another box, it also makes `./install.sh units` refuse there (`--force-host` overrides) and `stackshot publish publish`, `bump` and `flush` refuse there (no override; a running server publishes all the same, whatever this value calls its box). Contract: none (a command that is run).
 
 [subject]
-prefixes = ["[work] ", "[home] "]                   # every subject starts with one of these
-fallback_prefix = ""                                # the prefix of an item the server files itself (a pane's terminal prompt, a job gap) for a project whose scope has no prefix of its own; it must be one of `prefixes`, else the first one is used. "" = the first
-max_length = 80                                     # the longest subject (scope prefix counted) a create or an update that sets one takes; a stored longer one is left alone
+prefixes = ["[work] ", "[home] "]                   # tags an older title may still open with: hidden wherever a title is shown; none is asked for or added (an item's group is its project's)
+max_length = 80                                     # the longest subject a create or an update that sets one takes; a stored longer one is left alone
 
 [close]
 reason_max = 120                                    # the longest reason a close takes (complete, or update with status=completed); 0 = no limit. The server's own closes cut to it
@@ -205,30 +206,33 @@ hourly_line = true                                  # the ten-minute audit tick 
                                                     # of its project (needs hand_idle too), and for an item that could not be handed on the front agent's turn is started once an hour.
 hand_idle = true                                    # the ten-minute audit tick (mode "script"), right after the hourly line (needs hourly_line): an item on an agent whose newest audit line is `idle, nothing verified` and
                                                     # that nothing has moved for a full hour goes to a free builder (a background agent of its own project, never another project's; not one whose pane is in a turn or that
-                                                    # moves an open item on an agent), with one History line that says why and names the mover it left; the project's -main agent gets one message that asks nothing,
+                                                    # moves an open item on an agent), with one History line that says why and names the mover it left; the front agent gets one message that asks nothing,
                                                     # and with no builder free (a project with no background agent of its own included) it is told that once per item per day. At most 3 items per pass and one per item per 24 hours. The owner is never told.
                                                     # true (the default): the item is handed on; a TOML false turns it off. See docs/stall-and-ladder.md
+mover_tell = true                                   # the ten-minute audit tick (mode "script"), after the idle hand-over (needs hourly_line): the mover of an item on an agent whose newest audit line is `idle, nothing verified` and that nothing has moved for a full hour
+                                                    # is told once an hour (update the item or hand it back) until it works on it or hands it back; it hands the item to nobody and runs whether or not hand_idle is on. An item that reads waiting or
+                                                    # queued behind another is not told of; the owner never is. true (the default): the mover is told; a TOML false turns it off. See docs/stall-and-ladder.md
 balance = true                                      # the minute tick ahead of the hand-off tick (mode "script"): an item not started (handed to a builder who has not taken it) or queued behind its mover's other item,
                                                     # that has waited `balance_minutes`, goes to the builder of its own project with the fewest open items (never another project's), with one History line, and the mover it left is told to disregard it (once; it owes no
                                                     # reply; at most once: a crash between the save and the send loses it). Only builders (a mandate that says build, maintain, merge or engineer) are moved from and to, never a
                                                     # reviewer's item or a front agent's, and never an item its mover started (a taken hand-off, a step status in progress or done, a subagent, an anchor, a pull request event).
                                                     # An untaken hand-off moves to a builder with no open items, or with at least two fewer than its mover; a queued item when the builder has at least two fewer. At most 3 items per
-                                                    # pass, one move per item per 24 hours (the idle hand-over counts), two in all (then the stall ladders have it and -main is told once); with no usable builder (another builder than its mover exists and none is live) the item stays and
-                                                    # -main is told once per item per day. It reads the queue itself, so it works whether or not [model] queued_behind is on. It needs [audit] enabled = true and mode "script" (not
+                                                    # pass, one move per item per 24 hours (the idle hand-over counts), two in all (then the stall ladders have it and the front agent is told once); with no usable builder (another builder than its mover exists and none is live) the item stays and
+                                                    # the front agent is told once per item per day. It reads the queue itself, so it works whether or not [model] queued_behind is on. It needs [audit] enabled = true and mode "script" (not
                                                     # hand_idle or hourly_line) and [model] handoff on. true (the default): an item is moved; a TOML false turns it off. See docs/stall-and-ladder.md
 balance_minutes = 10                                # how long an item waits, not started or queued, before the balancer moves it; at least 1, read at use
 busy_tell = true                                    # the ten-minute audit tick (mode "script"), after the idle hand-over (needs hourly_line): an item on an agent whose hourly audit lines have said only "the mover's pane is in a turn" for
-                                                    # `busy_tell_hours`, with no commit, pull request event, step change or other write between them, gets ONE message to its project's -main agent (the mover has looked busy that long with no other sign of
+                                                    # `busy_tell_hours`, with no commit, pull request event, step change or other write between them, gets ONE message to its project's front agent (the mover has looked busy that long with no other sign of
                                                     # progress; please look), one History line, once per stretch (real activity, or a line that verified something else, ends it). An item a front agent holds that has had no write but the hourly lines for that long
-                                                    # tells that front agent itself once, never its -main agent. An item whose newest line is idle is the idle hand-over's. The owner is never told. true (the default): it is told; a TOML false turns it off. See docs/stall-and-ladder.md
+                                                    # tells that front agent itself once, never the project's front agent. An item whose newest line is idle is the idle hand-over's. The owner is never told. true (the default): it is told; a TOML false turns it off. See docs/stall-and-ladder.md
 busy_tell_hours = 4                                 # how long a busy stretch lasts before it is told; at least 1, read at use
 orphan_handover = "report"                          # mode "script": an open item whose mover (or post-wake mover) is a session that is gone, a project's last retired agent included, is handed to the closest
-                                                    # live agent (the project's own, then its parent's -main, its hub's, the scope's general one: stackshot/waits/successor.py), with a History line giving the reason; an item
+                                                    # live agent (the project's own, then its parent's front agent, its hub's, the scope's general one: stackshot/waits/successor.py), with a History line giving the reason; an item
                                                     # an owner moves is never moved, and one with no live successor stays and is reported. "report" (the default) = the run only lists them (`stackshot/audit/audit.py orphans`), "apply" = it also moves them (set this to switch on), "off" = no check
 summary_to = "projects/example"                     # mode "script": the page key (or session name) the summary of each run is sent to. The default is the stand-in page of the example config: point
                                                     # it at a page of your own, for example "projects/example-reports"
-builder = "my-engineer"                             # mode "script": who a tripped threshold, and an unmoved finding of a project with no builder, is sent to (a front-only project's own -main agent takes its unmoved findings instead)
-main = "my-main"                                   # mode "script": the -main agent that gets the findings addressed to the owner (marked [for <owner>]) and the run's summary
+builder = "my-engineer"                             # mode "script": who a tripped threshold, and an unmoved finding of a project with no builder, is sent to (a front-only project's own front agent takes its unmoved findings instead)
+main = "my-main"                                   # mode "script": the front agent that gets the findings addressed to the owner (marked [for <owner>]) and the run's summary
 model = ""                                          # mode "script": the model of the per-suspect calls; "" = the [router] model
 lane = ""                                           # mode "script": a sala lane for the per-suspect calls (`salamander lane exec <lane> -- claude …`, e.g. "cloud-lane"); "" = the [router] command's own lane.
                                                     # Only the audit's calls move: the router's other calls keep the [router] command. The model must exist on the lane (an alias like "sonnet" does on a cloud lane)
@@ -429,20 +433,12 @@ cooldown_minutes = 60                               # a project that got an agen
 
 [machines_panel]
 latest_lookups = true                               # false: never ask npm or GitHub for the latest versions; the cache as it is (a staging copy)
-ssh_hosts = []                                      # machines with no fleet letter, each shown as one more card on the Machines panel after the fleet's, in this order
-                                                    #, e.g. ["box-c", "box-d"]; an item may be a role word ("host:primary", see [hosts]). The publisher reads each over one `ssh -o BatchMode=yes -o ConnectTimeout=5 <host>`
-                                                    # call (key auth, no prompt, 10 s hard timeout) per refresh; a host that is the publisher's own box (its OS hostname or its fleet name) is
-                                                    # read by running the same commands on it, never over ssh, so the list can be the same wherever the server runs: the timer publish (every [publish] every_minutes) and `bump`
-                                                    # read it afresh, a write-triggered publish in between uses the cache (<state>/site/versions.ssh.json). The call runs each
-                                                    # package's version command (below); a package the host lacks gets no row; an unreachable host shows "offline" with its last versions.
 
 [[machines_panel.packages]]                        # rows of the Machines panel, top to bottom
 name = "claude code"
 owner = ""                                          # the session with jurisdiction; the card links to it
 installed = "fleet"                                 # per machine, from the session and machine state the server keeps of its clients (machine.json `claude`)
 self_cmd = "~/.local/bin/claude --version"          # the publisher's own copy, read from the binary rather than its own fleet file
-ssh_cmd = ""                                        # the command an ssh_hosts machine runs to print this package's version (the first version-shaped token counts);
-                                                    # default: the `cmd:` command of `installed`, else `self_cmd` (here: ~/.local/bin/claude --version). `~` is the host's own home
 latest = "npm:@anthropic-ai/claude-code"
 
 [runners]                                           # the CI runners page, /runners (stackshot/web/runners.py): count cards, then every CI runner GitHub lists by machine: idle, running, disabled or offline,
@@ -579,7 +575,7 @@ offers = true                                       # true: a reply that sets a 
 
 [pilot]                                             # the router-and-agent model: it holds for EVERY project page of the registry (a top-level page key, projects/ or infra/ ...), its sub-pages with it
                                                     # (the former `projects = [...]` list is gone and ignored if present). Every anchor notice and board notice is held and ruled by the router;
-                                                    # a page with no agent of its own falls to its hub page's -main agent, else to the scope's general -main agent ([router] general_*)
+                                                    # a page with no agent of its own falls to its hub page's front agent, else to the scope's general front agent ([router] general_*)
 waiting_minutes = 60                                # a notice left without a ruling this long is flagged on the board ("N waiting")
 own_repos = []                                      # private repositories only; the fleet's own GitHub repositories, each "owner/repo", "owner/*" or a numeric repository ID (an int or a digit string, e.g. 123456789, from `gh api /repos/<owner>/<repo> --jq .id`: the form that survives a transfer to another owner, matched against the event's repository.id; an event without an ID matches by name only): on these, a PR opened, merged, closed or given
                                                     # new commits, and CI passing again after a failure, is logged by the anchors service and not delivered, ruled merged by `stackshot (auto)` and kept on the
@@ -615,7 +611,7 @@ never_named = []                                    # background agents the serv
                                                     # `claude -p` call per project per tick; it applies the ruling with the same `route` and delivers a pass to the target agent. The rollback is a code revert.
 model = "sonnet"                                    # the call's model (--model)
 command = ["claude"]                                # what starts the call, an argv list (the tests put a fake script here)
-timeout_seconds = 120                               # a call that takes longer is killed; its notices go to the project's -main agent
+timeout_seconds = 120                               # a call that takes longer is killed; its notices go to the project's lead (its background agent) when they do not need the owner, else to the front agent
 max_notices = 25                                    # at most this many notices in one call, the oldest first; the rest wait for the next tick
 max_age_hours = 24                                  # a notice older than this when the router first looks is not judged (a restart does not replay the backlog)
 page_senders = ["nightly-job", "size-watch"]        # sender names (a prefix match, case ignored) of the jobs whose message about a page, with `keeper:` in its text, is archived for the page pass and never delivered to an agent; list your own jobs' sender names here ([] = the rule is off)
@@ -623,7 +619,7 @@ extra_args = []                                     # more arguments for the CLI
 unset_env = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_ENTRYPOINT"]   # variables unset in the call's shell after the login profile (any other ANTHROPIC_* and CLAUDE_CODE_USE_* too), so it runs on the signed-in lane. The call also runs with --safe-mode and --setting-sources project: no user hooks, CLAUDE.md or plugins
 login_shell = true                                  # true = the call starts from a login shell (bash -l), as a pane does; false = `env` directly
 # general_general = "projects/example-general"              # general_<scope>: the agent a page with no agents of its own and no hub falls to, by scope (the scopes of [project_scopes] order; none set by default: the notice then goes to the project's builder or the owner).
-                                                    # A value with "/" is a page key whose -main agent is used ("projects/example-general"); otherwise an agent name that some page lists as a front agent. A scope with none set falls back to the default scope's.
+                                                    # A value with "/" is a page key whose front agent is used ("projects/example-general"); otherwise an agent name that some page lists as a front agent, or as a background agent (a lead: the notices that do not need the owner end there, the others go to a front agent). A scope with none set falls back to the default scope's.
 # [[router.watch]]                                  # a standing ruling: an anchor notice on this anchor goes to the agent, for the owner (any number of rows)
 # page = "projects/mine"
 # anchor = "github:owner/repo#12"
@@ -652,10 +648,10 @@ catalog_commit = false                              # true: a changed catalog is
 [auth]
 mode = "google"                                     # google | off (off = local testing only; never in the unit)
 base_url = "https://stackshot.example.com"
-allowed_emails = ["you@example.com"]
+allowed_emails = ["you@example.com"]                      # OLD KEY, read as the addresses of one member: a [[members]] table's emails replace it (setup writes those)
 allowed_client_redirect_uris = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]
 ui_open = true                                      # true: the web UI is served to whoever reaches it and the edge decides who that is (an access proxy in front);
-                                                    # false: the server asks for a sign-in itself (the same Google sign-in as /mcp), allowed_emails only
+                                                    # false: the server asks for a sign-in itself (the same Google sign-in as /mcp), the members' addresses only
 ui_session_days = 30                                # days a board sign-in lasts; each visit (a browser opening a page) starts them again, so only a machine not opened for this long asks again
 portal_identity = ""                                # who the portal's machine token (STACKSHOT_PORTAL_TOKEN in secrets/oauth.env) acts as
 
@@ -763,7 +759,8 @@ to_background_senders = []                          # the front agents that send
 # preface = "..."                                   # the text the instructions of the front door begin with (a built-in one when unset). Restart-only
 # [[frontdoor.backends]]                            # one table per backend; REQUIRED, at least one; a wrong one is left out and named in the config notes. Restart-only
 # name = "main"                                     #   the value of a call's board argument: letters, digits, '.', '_' and '-'
-# kind = "board"                                    #   "board" (default) or "brain" (at most one brain)
+# kind = "board"                                    #   "board" (default) or "brain"
+# board = "main"                                    #   a brain's only: the board it belongs to (the value of a brain tool's board argument when several brains are configured; default: the name)
 # url = "http://127.0.0.1:8010/mcp"                 #   the backend's MCP endpoint
 # health_url = "http://127.0.0.1:8010/healthz"      #   an open route that answers 200 when it is up (default: /healthz on the url's host)
 # token_file = "~/.config/stackshot/frontdoor-main.token"   #   the front door's own bearer for this backend, OR instead of it:
@@ -798,6 +795,17 @@ to_background_senders = []                          # the front agents that send
 #                                                   # also needs [behind_frontdoor] identity_secret_file
 # admins = ["alice"]                                # REQUIRED: the members (their names in the members file) who may invite and remove
 # mcp_url = "https://board.example.com/mcp"         # the address an app adds (default: [auth] base_url followed by /mcp)
+
+# [board_create]                                    # `stackshot board-create` (docs/front-door.md, "Creating a board"): where the new boards live and the database server their brains use. Read by that command only
+# boards_dir = "~/.config/stackshot/boards"         # one folder per board: its config, secrets, data repository and unit text (default as shown)
+# members_file = "~/.config/stackshot/frontdoor-members.json"   # the front door's members file the new board's members are written to (default: [frontdoor] members_file). It must exist
+# gbrain_program = "gbrain"                         # the gbrain program: it makes the board's read-and-write-only token (`gbrain auth create`) and is what the board's brain unit runs (default as shown; a name or a path)
+# [board_create.brain_server]                       # the boards' Postgres server; the command makes a login and a database per board there. Unset = the command prints its plan and makes nothing
+# host = "127.0.0.1"                                #   a host name, an address or a folder (a unix socket)
+# port = 5440                                       #   the server's port
+# admin_user = "postgres"                           #   a superuser of this server only (private to the owner): makes each board's login, database and vector extension, runs gbrain's setup, then hands the tables to the board's login
+# admin_password_file = "~/.config/stackshot/brain-admin.password"   #   private to the owner (mode 600); empty = the admin signs in with no password (a socket, a throwaway server)
+# psql = "psql"                                     #   the program the command talks to the server through
 
 [step_proof]                                        # a step of an item's next that names the event which finishes it (a pull request merged or released) is ticked by the server (stackshot/model/step_proof.py).
                                                     # Without a switch, the first pass of the server's clock after a start only logs what it would do (and keeps it in <state>/step-proof-dry.json);
@@ -844,7 +852,8 @@ description_guard = "note"                           # a thick description (a pa
                                                     # reply carries the guidance (this release); refuse = the write is refused with it (a later release). Live
 queued_behind = false                               # true: a session that moves several open items is working on the one with its newest visible activity (metadata.last_activity); each of its other items on an agent with no
                                                     # activity for an hour reads WAITING, "queued behind <item>" (an item wait), and the hourly audit line, the idle hand-over and the stall ladder leave it alone as they do a waiting item.
-                                                    # Derived when the board is read, never stored: it ends when the mover moves the item, the item it waits behind closes or goes quiet for an hour, or the mover has one item left.
+                                                    # Derived when the board is read, never stored: it ends when the mover moves the item, the item it waits behind closes or is handed on, or the mover has one item left.
+                                                    # The item in hand stays on agent however long it is idle: the audit tells its mover every hour until it works or hands back.
                                                     # A front agent's items are never queued. Off by default. Live (read at use)
 busy_hold_guard = true                              # true (the default): an update by an item's mover that parks it (a time wait with a wait_basis, or a date alone) is refused while a running subagent of that mover, or a running release of a pull request tied to the item (its unit active, its log written within 15 minutes), is tied to the item (a description
                                                     # or brief that names the item or a pull request anchored to it, as the hourly audit reads it): an item being moved is kept in hand, never paused. Anything that cannot be
@@ -900,12 +909,6 @@ owner_param_until = "2099-12-31"
 # (until_write.ALIAS_UNTIL) and the server says so once at its start. An instance's own file lists the key, so the start is silent. (The test suites start from this file with the window held open
 # by their own fixture, so no suite starts failing on this date.)
 wait_alias_until = "2026-11-25"
-#
-# The old parameter post_wake_mover is an alias of `mover`: on an item that waits it is stored as `mover` (the one who takes the item when the wait ends), on an item that waits on nothing it is dropped
-# with a note naming `mover`, and a call that passes both with different values is refused. It is accepted up to and including this date (the date as first set is 14 days after the release that opens
-# the window), and the notice in the reply names it. Read at every call, so moving the date needs no release. With no key the code's default stands (model.PICKER_ALIAS_UNTIL) and the server says so
-# once at its start. An instance's own file lists the key, so the start is silent.
-post_wake_alias_until = "2026-11-29"
 
 # [handoff.builder_by_page]                         # the builder of an area: a new item with no mover is handed to the project's FIRST builder (the first background agent whose mandate builds); this table
                                                     # sends the items filed on a page to another builder of the same project. Key = a project page key, matched as a prefix on the page the item is filed on (the page itself and

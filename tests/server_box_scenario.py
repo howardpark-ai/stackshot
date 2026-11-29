@@ -253,7 +253,7 @@ flt.own_hostname = lambda: "Newbox.example.net"; FL["publisher_letter"] = "g"
 for first, second in (("Newbox.example.net", "stranger-box"), ("stranger-box", "Newbox.example.net")):
     st = {"machines": {}}; clients._machine(st, first); clients._machine(st, second)
     letters = {k: v["letter"] for k, v in st["machines"].items()}; panel = {v["letter"]: v["fleet"] for v in st["machines"].values()}
-    cards = flt.machines_order(panel, [])
+    cards = flt.machines_order(panel)
     check(f"new server box (publisher_letter set, no names row), {first.split('.')[0]} registers first: the server has the publisher's letter, the other machine another",
           letters["Newbox.example.net"] == "g" and letters["stranger-box"] not in ("g", "a", "e", "c") and flt.publisher() == "g", letters)
     check("…and the Machines panel shows one card for the server and one for the other machine", cards == ["Newbox.example.net", "stranger-box"], cards)

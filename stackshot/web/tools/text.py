@@ -17,14 +17,15 @@ from stackshot.model.field_gates import NEXT_PREFIX_ROOM, _close_reason_max, _su
 from stackshot.web.tools import textfile as _tf
 
 _FOR_OWNER = f"[for {OWNER}]"   # the mark a message to a front agent carries on its first line ("[for <owner>]" on the owner's instance)
-# Tool text that names the owner's names and the shell the owner runs steps in: built here once from [instance] owner_aliases and [steps] owner_shell / bash_host / shell_name.
-_ALIASES = _cfg.owner_aliases()
+# Tool text that names the owner's names and the shell the owner runs steps in: built here once from the owner's aliases and [steps] owner_shell / bash_host / shell_name.
+_ALIASES = _cfg.first_aliases()
 _ALIAS_PAREN = (" (or " + ", ".join(f"`{a}:`" for a in _ALIASES) + ")") if _ALIASES else ""
 _OPENERS_TXT = ", ".join(f"`{o}:`" for o in _cfg.owner_openers())
 # Said only when the board has more than one member (a restart-only setting): empty, so a one-member board reads the text exactly as before.
 _MEMBERS_NOTE = ("" if len(_members.members()) < 2 else
                  f" The board has several members ({', '.join(p.name for p in _members.members())}): where this text says {OWNER}, it means the member the item is for. A decision, a step of a member's "
-                 "or a line that opens `you:` must name that member (mover=<member>, or open the line with the member's name); `you:` alone is refused, and an ask beside a step names the same member as the step.")
+                 "or a line that opens `you:` must name that member (mover=<member>, or open the line with the member's name); `you:` alone is refused, and an ask beside a step names the same member as the step. "
+                 f"A message to a front agent for a member carries that member's mark on its first line ({', '.join(_members.for_mark(p) for p in _members.members())}); the agent takes any member's.")
 
 
 _HOST = _sc.bash_host() or "the Linux host"
@@ -154,7 +155,6 @@ _WAIT_MODE_PARAM = Annotated[str, Field(description=_T.param("WAIT_MODE"))]
 _WAIT_EVENT_PARAM = Annotated[str, Field(description=_T.param("WAIT_EVENT"))]
 _MOVER_PARAM = Annotated[str, Field(description=_T.param("MOVER"))]
 _THEN_PARAM = Annotated[str, Field(description=_T.param("THEN"))]
-_POST_WAKE_PARAM = Annotated[str, Field(description=_T.param("POST_WAKE"))]
 _CONTACT_PARAM = Annotated[str, Field(description=_T.param("CONTACT"))]
 _OUTCOME_TEXT_PARAM = Annotated[str, Field(description=_T.param("OUTCOME_TEXT"))]
 

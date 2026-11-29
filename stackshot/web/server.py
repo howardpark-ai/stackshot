@@ -24,6 +24,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 
 import logging
+import re
 import os
 import signal
 import sys
@@ -72,6 +73,7 @@ from stackshot.core import readonly as _ro  # noqa: E402  — the read-only mode
 # (install.sh), so a production start passes (1) wherever its checkout lives; only a bare run outside ~/stackshot is refused.
 PRODUCTION_CHECKOUT = "~/stackshot"
 _LISTEN: Any = None                     # the socket bound at start (__main__ only); None when the module is imported
+_SALA_ROWS: Any = None                  # the start's read of `sala sessions --json`, begun with the port (__main__ only, not a standby copy): a function that waits for the rows; None → the roles build reads sala itself
 
 
 def _refuse_unconfigured() -> None:
@@ -109,6 +111,12 @@ def _take_port() -> Any:
 if __name__ == "__main__":
     _refuse_unconfigured()
     _LISTEN = _take_port()
+    if not _ro.is_read_only():
+        # The one slow read of the roles build, `sala sessions --json` (over ssh when the agents live on another box, mostly waiting), starts now and runs beside every import, the app build and the start passes;
+        # `_start_background` hands its rows to the roles build, which used to start the read itself after the imports and then be waited for. The two modules are imported here, not in the thread, so the read imports nothing.
+        from stackshot.anchors import anchors as _anchors
+        from stackshot.fleet import clients as _clients  # sala_rows looks it up for the session links (imported here so the thread imports nothing)
+        _SALA_ROWS = _anchors.sala_rows_later()
 
 from stackshot.github import ghsync as _gh  # noqa: E402  — the GitHub mirror: its worker and its comment reader are started in `_start_background`
 from stackshot.web import whatschanged as _wc  # noqa: E402  — the record of the tools' text a start makes (`_start_background`)
@@ -120,11 +128,11 @@ from stackshot.service import stall as _stallsvc  # noqa: E402  — the stall pa
 from stackshot.service import stamp as _stamp_svc  # noqa: E402  — the stored phase sweep the start and a reload run (service/stamp.py)
 from stackshot.service import migrations as _migrations  # noqa: E402  — the start-up migrations (service/migrations.py)
 from stackshot.service import wait_fixes as _wait_fixes  # noqa: E402  — the one warning for a missing [model] wait_alias_until (service/wait_fixes.py)
-from stackshot.service import gates as _gates  # noqa: E402  — the one warning for a missing [model] post_wake_alias_until (service/gates.py)
 from stackshot.web import runners as _runners  # noqa: E402  — the Runners page: its snapshot and its rebuild are set up by `_start_background` (runners.py)
 from stackshot.web import search as _search  # noqa: E402  — the board's search index: its loop is started by `_start_background` (search.py)
 from stackshot.core import store as _store  # noqa: E402  — the store's path, for the standby backstop and the store directory below (core/store.py)
 from stackshot.service import create as _create_svc  # noqa: E402  — the request map's folder, made below (service/create.py)
+from stackshot.web import stopping as _stopping  # noqa: E402  — its AFTER_START callbacks run once the server answers (the late start passes)
 from stackshot.web import publish as _pubmod  # noqa: E402  — the debounced publish: the start and a reload call `_pubmod._publish()`
 from stackshot.web.publish import _publish_if_idle  # noqa: E402  — the idle test the board's runner rebuild asks (`_runners.ON_CHANGE` in `_start_background`)
 from stackshot.router import router_live as _router_live  # noqa: E402  — the router: its loop is started by `_start_background`
@@ -157,21 +165,31 @@ _wiring.install_late()   # the hand-off clock's name and the hook tables of the 
 # does not belong in the journal: `code` (the OAuth authorization code on /auth/callback and /ui/callback), `state` (the
 # OAuth state on /authorize and the callbacks) and `txn_id` (the consent transaction on the consent page). Each is single-use
 # and short-lived, but the value of such a parameter is logged as `[redacted]` on every route; the path and the other
-# parameters stay readable.
+# parameters stay readable. The upload token of the memo box (`/items/<key>/files-up/<token>`) is a path segment, not a parameter,
+# and does not expire: it is logged as `{token}`.
 _REDACTED_PARAMS = frozenset({"code", "state", "txn_id"})
+
+
+_UPLOAD_TOKEN = re.compile(r"(/files-up/)[^/?#\s]+")   # the memo box's upload route carries the page's token as a path segment (routes/memo_files.py)
 
 
 class _RedactCodes(logging.Filter):
     """uvicorn logs `'%s - "%s %s HTTP/%s" %d'` with args (client, method, path?query, http_version, status)."""
     def filter(self, record: logging.LogRecord) -> bool:
         a = record.args
-        if isinstance(a, tuple) and len(a) == 5 and isinstance(a[2], str) and "?" in a[2]:
-            path, _, query = a[2].partition("?")
-            parts = query.split("&")
-            if any(part.partition("=")[0] in _REDACTED_PARAMS for part in parts):
-                query = "&".join(part.partition("=")[0] + "=[redacted]" if part.partition("=")[0] in _REDACTED_PARAMS else part
-                                 for part in parts)
-                record.args = (a[0], a[1], f"{path}?{query}", a[3], a[4])
+        if isinstance(a, tuple) and len(a) == 5 and isinstance(a[2], str):
+            target = a[2]
+            if "/files-up/" in target:                               # the path segment after /files-up/ is a stable token: masked with or without a query string
+                target = _UPLOAD_TOKEN.sub(r"\1{token}", target)
+            if "?" in target:
+                path, _, query = target.partition("?")
+                parts = query.split("&")
+                if any(part.partition("=")[0] in _REDACTED_PARAMS for part in parts):
+                    query = "&".join(part.partition("=")[0] + "=[redacted]" if part.partition("=")[0] in _REDACTED_PARAMS else part
+                                     for part in parts)
+                    target = f"{path}?{query}"
+            if target != a[2]:
+                record.args = (a[0], a[1], target, a[3], a[4])
         return True                                  # never drop a line, only rewrite it
 
 
@@ -215,6 +233,24 @@ async def _serve() -> None:
                         **({"sockets": [_LISTEN]} if _LISTEN is not None else {}))   # the socket bound before the passes
 
 
+def _late_passes() -> None:
+    """The two repairs of old items the start no longer waits for, run in a thread of their own once the server answers (web/stopping.py AFTER_START). Each scans every item file (about 0.9 s of a 3.6 s
+    start) and, on a store already repaired, writes nothing, so the usual start only paid for the scan. A request in the first seconds meets an old item as it was stored: a closed item with a step still
+    open (steps.view_rows already reads a closed item as stored, "except an old one the backfill has not reached") or an open item whose list is still flat lines; nothing else reads their result (the
+    wake pass, the phase tick, the runner and the router do not), each pass takes the item lock and re-reads the item before it writes, and a publish follows a change as before. The hand-off repair stays
+    before serving: the wake pass, the runner and the router act on hand-off records, which it ends. Times go on one line when both are done."""
+    laps: list[str] = []
+    for name, run, fail in (("close marks", _migrations._close_marks_pass, "close marks pass failed"), ("nested steps", _migrations._nested_steps_pass, "nested steps pass failed")):
+        t = time.monotonic()
+        try:
+            if run():
+                _pubmod._publish()
+        except Exception as e:  # noqa: BLE001
+            print(f"{fail}: {e}", file=sys.stderr, flush=True)
+        laps.append(f"{name} {time.monotonic() - t:.1f}")
+    print("start timing, after serving: " + ", ".join(laps), file=sys.stderr, flush=True)
+
+
 def _start_background() -> list[str]:
     """The start-time passes and the background threads, in the order they have always run; → the names of the threads started.
     on a warm standby copy (STACKSHOT_READ_ONLY=1) nothing here runs and nothing starts: no record of the tools' text, no project-id
@@ -235,7 +271,7 @@ def _start_background() -> list[str]:
     _lap("project ids")
     # roles.json (and projects.json beside it) is current from the first second, before any publish and before the runner. Its one slow read is `sala sessions --json`, over ssh when the agents live on
     # another box (about 2.6 s of a 5.3 s start), and the passes below do not read what it writes: so it runs in a thread beside them and is joined before the runner starts, which is where it used to be done.
-    _roles_start = threading.Thread(target=lambda: _roles_sync_safe(), name="roles-at-start", daemon=True)
+    _roles_start = threading.Thread(target=lambda: _roles_sync_safe(rows_of=_SALA_ROWS), name="roles-at-start", daemon=True)
     _roles_start.start()
     _lap("roles.json and projects.json started")
     _stallsvc.stall_pause_reload()
@@ -243,7 +279,6 @@ def _start_background() -> list[str]:
     for _n in _cfg.notes():                 # a setting missing from the one-file config that changes behaviour silently (the page rules off): a pause of the stall pass, with its end
         print(f"config: {_n}", file=sys.stderr, flush=True)
     _wait_fixes._wait_alias_check()                     # one warning when [model] wait_alias_until is missing: the code's default end of the alias window stands
-    _gates.post_wake_alias_check()                      # one warning when [model] post_wake_alias_until is missing: the code's default end of the alias window stands
     _lap("config notes")
     try:
         if _migrations.migrate_holds():                # status on_hold → open + metadata.hold, before the first publish and the runner
@@ -281,17 +316,8 @@ def _start_background() -> list[str]:
             _pubmod._publish()
     except Exception as e:
         print(f"hand-off record repair failed: {e}", file=sys.stderr, flush=True)
-    try:
-        if _migrations._close_marks_pass():             # the closed items still showing an open step get them marked (done / dropped by outcome); idempotent, so every start runs it
-            _pubmod._publish()
-    except Exception as e:
-        print(f"close marks pass failed: {e}", file=sys.stderr, flush=True)
-    try:
-        if _migrations._nested_steps_pass():            # a long step once split into flat lines (a lead-in with a colon, its list items each a line) is read as one line with sub-lines; idempotent, so every start runs it
-            _pubmod._publish()
-    except Exception as e:
-        print(f"nested steps pass failed: {e}", file=sys.stderr, flush=True)
-    _lap("hand-off repair, close marks, nested steps")
+    _lap("hand-off repair")
+    _stopping.AFTER_START.append(lambda: threading.Thread(target=_late_passes, name="late-passes", daemon=True).start())  # close marks and nested steps run once the server answers, not before (_late_passes says why that is safe)
     try:
         if _wakes.wake_pass():                    # items whose wake passed while the server was down are open before the first publish
             _pubmod._publish()

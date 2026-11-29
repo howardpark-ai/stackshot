@@ -2018,7 +2018,7 @@ check("suitemap-refresh.yml: the report job waits for the plan, the shards and t
       sorted(rep_job["needs"]) == ["measure", "refresh", "shards"] and rep_job["if"] == "${{ !cancelled() && needs.shards.outputs.fresh != 'true' }}"
       and rep_job["env"]["RESULTS"] == "${{ needs.shards.result }} ${{ needs.measure.result }} ${{ needs.refresh.result }}" and rep_job["env"]["TITLE"] == "the suite map refresh failed", rep_job.get("env"))
 def alert(results, issue=""):
-    rc, out, _, log = gh_sh(rep_st, calls=True, RESULTS=results, TITLE=rep_job["env"]["TITLE"], RUN_URL="https://example.test/run/1", STUB_GH_ISSUE=issue)
+    rc, out, _, log = gh_sh(rep_st, calls=True, RESULTS=results, TITLE=rep_job["env"]["TITLE"], RUN_ID="12345", STUB_GH_ISSUE=issue)
     return rc, [l for l in log.splitlines() if l.startswith("gh issue") and l.split()[2] != "list"]
 al = {"green, no issue": alert("success success success"), "green, issue open": alert("success success success", "7"),
       "failed, no issue": alert("success failure skipped"), "failed, issue open": alert("success failure skipped", "7"), "a shard cancelled": alert("success cancelled success"), "merge skipped": alert("success success skipped")}
@@ -2027,7 +2027,7 @@ check("suitemap-refresh.yml, the alert: a green run with no issue does nothing, 
       and al["failed, no issue"][0] == 1 and [l.split()[2] for l in al["failed, no issue"][1]] == ["create"]
       and al["failed, issue open"][0] == 1 and [l.split()[2] for l in al["failed, issue open"][1]] == ["comment"]
       and al["a shard cancelled"][0] == 1 and al["merge skipped"][0] == 1, al)
-check("suitemap-refresh.yml, the alert: the issue it opens says the earlier map stays in use (what a person needs to know, in plain words) and links the run", "The last good map stays in use" in rep_st["run"] and "$RUN_URL" in rep_st["run"])
+check("suitemap-refresh.yml, the alert: the issue it opens says the earlier map stays in use (what a person needs to know, in plain words) and names the run by id, never a link", "The last good map stays in use" in rep_st["run"] and "$RUN_ID" in rep_st["run"] and "RUN_URL" not in rep_st["run"])
 # ---- a scheduled run whose commit already has the newest saved map ends after the plan job
 fresh_st = next(st for st in rj["shards"]["steps"] if st.get("id") == "fresh")
 map_st = next(st for st in rj["shards"]["steps"] if st.get("name") == "the suite map")
@@ -2186,6 +2186,7 @@ DOCUSE_ALLOW = {
     ("stackshot/web/tools/rules.py", ".tool("): (2, "the mcp.tool(...)(function) registrations in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
     ("stackshot/web/tools/rules.py", ".resource("): (1, "the mcp.resource(...)(function) registration of the rules resource: given its description in the call"),
     ("tests/requestlog_scenario.py", "@.tool"): (2, "the two tools of a throwaway FastMCP instance, registered to see how a call is named in the request log; no docstring is read"),
+    ("tests/_frontdoor_brains.py", "@.tool"): (4, "the four tools of the throwaway FastMCP stand-in brain the several-brains front door scenario and probe run against (one has an argument named board); no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/frontdoor_scenario.py", "@.tool"): (12, "the twelve tools of the throwaway FastMCP stand-ins (five of a board, five of a brain, two of a board with a clashing argument name) the front door is tested against; no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/release_queue_scenario.py", "import *"): (1, "the release harness's own helpers; no function of the checkout is read through them by a docstring"),
     ("tests/release_scenario.py", "import *"): (1, "the release harness's own helpers; no function of the checkout is read through them by a docstring"),

@@ -24,6 +24,7 @@ import time
 from typing import Any, Callable, Iterable
 
 from stackshot.core import config as _cfg
+from stackshot.core import members as _members
 
 DEFAULT_HOURS = 6.0
 _HEAD = re.compile(r"^(?:\[for [^\]\n]{1,60}\]\s*)?\[stackshot\] ")     # the server's own notices; a session's message opens "[stackshot message]"
@@ -92,8 +93,7 @@ def _is_theirs(item: dict[str, Any], rec: set[str]) -> bool | None:
     if not mover or not rec:
         return None
     try:
-        from stackshot.model import model as _model
-        if _model.is_owner(mover) or mover.lower() == "none":      # the owner moves it: its notices go to the project's builder, who is neither mover, `then` nor in its needs, so it cannot be told from here
+        if _members.is_member(mover) or mover.lower() == "none":      # the owner moves it: its notices go to the project's builder, who is neither mover, `then` nor in its needs, so it cannot be told from here
             return None
     except Exception:  # noqa: BLE001
         return None

@@ -54,7 +54,6 @@ from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import held as _held
 from stackshot.waits import watchers as _watch
 
-_FOR_OWNER = f"[for {OWNER}]"      # the mark a message to a front agent carries on its first line ("[for <owner>]" on the owner's instance), as web/tools/text.py holds it
 _NO_CALL = ("No decision is taken. Answer the question on the item (rewrite its description, saying it answers the question), then put the decision back (needs=decision with its ask): "
             "after that rewrite the same ask line is accepted at once.")      # ends the line that takes a question of his, asked in place of a call, to a session that acts on it
 
@@ -221,8 +220,8 @@ def _answer_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: s
         oid = _session_id(owner)
         front = _telling.front_keeper(owner, project)[0]
         mine = oid == thenid
-        base = acting(to_then(line) if mine else line)
-        tell(oid, f"{_FOR_OWNER} {base}" if front else base, yours=mine)
+        base = acting(to_then(line) if mine else line)      # the mark is the item's member's (as every other notice to a front agent, _telling._mark_of), not the answerer's: the front agent mover is the item's member's, whoever answered
+        tell(oid, f"{_telling._mark_of(item)} {base}" if front else base, yours=mine)
     held: list[str] = []      # front agents named in needs that neither move the item nor take it after this answer: a held line for their next turn (below), never the exempt tell that starts one
     for s in _needs_sessions(meta):
         sid = _session_id(s)
@@ -426,11 +425,11 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             rec["step"] = _states.clean(meta.get("step"))
             _pm = dict(meta); _watch.end_wait(_pm)      # who takes it is read with any leftover wait already ended (a stored wait would make the item read as waiting, with no then)
             then = _model.derive({**item, "metadata": _pm}).then
-            if then and not _model.is_owner(then) and not _model.norm_who(meta.get("then")):      # no stored `then`: the default is the first session in needs; a front agent there is not who takes the item after his step, the project's builder is (a builderless project keeps the front agent)
+            if then and not _members.is_member(then) and not _model.norm_who(meta.get("then")):      # no stored `then`: the default is the first session in needs; a front agent there is not who takes the item after his step, the project's builder is (a builderless project keeps the front agent)
                 then = _handover._builder_for_front(then, meta) or then
-            if not then or _model.is_owner(then):      # no default mover and no session in needs: the front agent that holds the item's next open named step when the project has a builder; a project with no builder hands it to the session its next open step names, else its contact; else the item goes to its project's keeper at once, as mover
+            if not then or _members.is_member(then):      # no default mover and no session in needs: the front agent that holds the item's next open named step when the project has a builder; a project with no builder hands it to the session its next open step names, else its contact; else the item goes to its project's keeper at once, as mover
                 then = _handover._front_step_holder(meta) or _holders._builderless_answer_to(meta, str(meta.get("project") or "")) or _telling.auto_mover(_telling.project_keeper(str(meta.get("project") or ""), ""), str(meta.get("project") or ""))      # never a front agent when the project has a builder
-            if not shared and (not then or _model.is_owner(then)):      # nobody to take it (no default mover, no session in needs, no keeper): not recorded, nothing written
+            if not shared and (not then or _members.is_member(then)):      # nobody to take it (no default mover, no session in needs, no keeper): not recorded, nothing written
                 return "nomover"
         if shared:                      # another member has a part in the step: it stays a step, with one of them
             done = kind == "decision" or bool(_noteread.read(text, _pages.zone_now(), _watch.parse_date)["done"])
@@ -460,12 +459,12 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             _needs_store(meta, _canon_needs([x for x in _needs_of(meta) if x.lower() != "decision"]))      # a needs that named him would read the item as his call again
             if not _draft.his_open({**item, "metadata": meta}) and not _draft.to_send(item):
                 meta.pop("draft", None)     # no line of his stays open: the text he was to post is posted (a note that names a later time, one that leaves a line of his open, or a text a session may still send keeps it; draft.settle says whether it is offered)
-            if then and not _model.is_owner(then):
+            if then and not _members.is_member(then):
                 _handover._hand_to_mover(meta, then)      # mover = then and named first in needs, as the decision path does (else notice_to falls back to the page's keeper)
             if until:                       # a note that names a later time: on hold until then, as a park leaves it; his words are the ones behind the wake (they let it stand past the usual cap)
                 until = _wakes.parse_wake(until)
                 meta["until"] = until           # the one date the wait ends on (until_write.py); no hold and no wake are stored
-                _owner_words._cap_ok_put(meta, "wake", until, "a board note", quote=text, source=f"{sender or _model.owner_display(meta)}'s note on {'their' if sender else 'his'} step, {_hooks().when_words(dt.datetime.fromtimestamp(now, _hooks().zone()))}")
+                _owner_words._cap_ok_put(meta, "wake", until, "a board note", quote=text, source=f"{sender or _model.item_person(meta).name}'s note on {'their' if sender else 'his'} step, {_hooks().when_words(dt.datetime.fromtimestamp(now, _hooks().zone()))}")
             item["state_updated"] = item["confirmed"] = now
         if kind == "decision" and not stepped:          # his call is in, or he asked about it first: off his queue at once; the sessions named in needs stay named
             mover_in, then_in = _model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then"))      # as stored before the call: read now, for the hand-over below
@@ -487,7 +486,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                 _holders._state_end(meta)        # a hold ends a stored state of any kind (it reads as derived: parked)
                 meta["until"] = parked          # the one date the wait ends on (until_write.py); no hold and no wake are stored
                 _owner_words._cap_ok_put(meta, "wake", parked, "a board answer", quote=text or str(rec.get("choice_line") or ""),
-                            source=f"{sender or _model.owner_display(meta)}'s answer on the board, {_hooks().when_words(dt.datetime.fromtimestamp(now, _hooks().zone()))}")   # "Park until <date>" is his own word for that date
+                            source=f"{sender or _model.item_person(meta).name}'s answer on the board, {_hooks().when_words(dt.datetime.fromtimestamp(now, _hooks().zone()))}")   # "Park until <date>" is his own word for that date
             item["state_updated"] = item["confirmed"] = now
             effect = _wait_gates._watch_answer(item, meta, eff, now) if eff["do"] else ""     # arrived, not yet (the date he gave), drop
             if not eff["do"]:           # the watcher asks above move the item themselves (arrived, words, wait, drop); any other call is handed over here
@@ -503,7 +502,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         if kind == "decision" and eff["do"] == "drop":      # the items that waited on this one are released after both locks are let go (_release_dropped): a release tells the waiters
             drop.append(True)
         item["gid"] = gid
-        took = then if then and not _model.is_owner(then) else ""      # the session that takes the item after the step
+        took = then if then and not _members.is_member(then) else ""      # the session that takes the item after the step
         if shared:
             told = _mail_deliver(gid, item, rec, took, stays) if via == "mail" else _answer_deliver(gid, item, rec, also=took, said=_shared_line(gid, rec, stays, done, moved))
         else:
@@ -556,7 +555,7 @@ def _answer_tick(now: float | None = None) -> list[str]:
             at = _hooks().when_words(dt.datetime.fromtimestamp(float(e.get("ts") or now), _hooks().zone()))
             olabel = _sr._session_label(owner) if owner else "none"
             did, see = ("asked a question on", "see that his question is answered on the item") if e.get("question") else ("answered", f"see that {'the' if e.get('by') else 'his'} answer is acted on")
-            tells.append((gid, sid, f"[stackshot] {e.get('by') or _model.owner_display(meta)} {did} {_gh.shown(gid)} on the board at {at} and its mover {olabel} has not written to the item "
+            tells.append((gid, sid, f"[stackshot] {e.get('by') or _model.item_person(meta).name} {did} {_gh.shown(gid)} on the board at {at} and its mover {olabel} has not written to the item "
                                   f"in {_answers()._ANSWER_ESCALATE_S / 60:g} min: {e.get('words') or ''}. As {_telling.keeper_words(project, stew)}: {see} "
                                   f"(by {olabel}, or the session named in its needs). → {_item_url(gid) or _telling.notice_link(gid)}", e))
             out.append(gid)

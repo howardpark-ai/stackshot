@@ -31,6 +31,7 @@ from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _needs_kinds, _waits_decision
 from stackshot.projects import pages as _pages
@@ -90,7 +91,7 @@ def _wake_step_found(item: dict[str, Any], senders: tuple[str, ...], dated_only:
     if not _wake_alone_on_agent(meta) or not any(str(x or "").strip() for x in senders):
         return []
     mod = _item_read._model_of(item)
-    if mod.state != _model.ALIVE or not mod.mover or _model.is_owner(mod.mover) or not any(_handoff.ho_same(mod.mover, x) for x in senders):
+    if mod.state != _model.ALIVE or not mod.mover or _members.is_member(mod.mover) or not any(_handoff.ho_same(mod.mover, x) for x in senders):
         return []
     return _dw.timed_wait_lines(meta.get("next"), _wt.wake_value(meta), _pages.zone_now().date(),
                                 lambda who: _handoff.ho_same(mod.mover, who) or _sr._session_label(mod.mover).casefold() == who.casefold(), dated_only)
@@ -145,7 +146,7 @@ def _wake_park(gid: str, now: float) -> "dict[str, Any]":
         if not isinstance(meta, dict) or item.get("status") != "open" or not _wt.wake_value(meta) or meta.get("hold"):
             return {"parked": False, "why": "not an open item with a wake and no park"}
         mod = _item_read._model_of(item)
-        if not mod.mover or _model.is_owner(mod.mover) or _waits_decision(meta):
+        if not mod.mover or _members.is_member(mod.mover) or _waits_decision(meta):
             return {"parked": False, "why": f"{OWNER} moves it"}
         wake = str(_wt.wake_value(meta))
         if _sf.declined(meta, _sf.WAKE_PARK, wake):
@@ -234,7 +235,7 @@ def _wait_end_fix(gid: str, plan: "dict[str, Any]", now: float) -> "dict[str, An
         mod = _item_read._model_of(item)
         alive = mod.state == _model.ALIVE
         mover = mod.mover if alive else (mod.wait.mover if mod.wait else "")
-        if not mover or _model.is_owner(mover):
+        if not mover or _members.is_member(mover):
             return no(f"{OWNER} moves it")
         if _sf.declined(meta, _sf.WAIT_END, tok) or _sf.marked(meta, _sf.WAIT_END, tok):
             return no("this line was fixed or sent back already")
@@ -269,8 +270,7 @@ def _wait_end_fix(gid: str, plan: "dict[str, Any]", now: float) -> "dict[str, An
                 meta["until"] = back
 
         def waiting_as(kind: str) -> None:
-            # The wait's picker is stored as `mover` (who picks the item up when the wait ends), never the old key: a later `clear_wait`, `clear_hold` or `clear_wake` ends the wait and leaves this agent as the live mover.
-            meta.pop("post_wake_mover", None)
+            # The wait's picker is stored as `mover` (who picks the item up when the wait ends): a later `clear_wait`, `clear_hold` or `clear_wake` ends the wait and leaves this agent as the live mover.
             meta["mover"] = mover
             meta["wait_kind"] = kind
             set_back()
@@ -428,7 +428,7 @@ def _fallback_wait_date(meta: dict[str, Any], next_text: Any, description: Any, 
     try:
         for ln in str(next_text or "").splitlines():
             t = ln.strip().lstrip("-* ").strip()
-            if t and not _model.is_owner(_steps.opener(t) or ""):
+            if t and not _members.is_member(_steps.opener(t) or ""):
                 texts.append(t.split(": ", 1)[1] if _steps.opener(t) and ": " in t else t)
         texts += [ln.strip().lstrip("-* ").strip() for ln in str(description or "").splitlines()]
     except Exception:  # noqa: BLE001  — the words only help to find a date

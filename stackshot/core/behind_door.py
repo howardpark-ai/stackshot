@@ -121,7 +121,7 @@ def parse(cfg: dict[str, Any] | None = None, files: bool = False) -> tuple[Setti
                        f"[[frontdoor.backends]] (letters, digits, '.', '_' and '-')")
         if _cfg.get("members", cfg=cfg) is not None:
             out.append(f"[[members]] is not read while [{TABLE}] members_file is set: the front door's list is the board's one list of members (the older "
-                       f"single-person keys of [instance] and [auth] allowed_emails name nobody to sign in either)")
+                       f"single-person keys of [instance] and [auth] name nobody to sign in either)")
     elif "board_name" in t:
         out.append(f"[{TABLE}] board_name is used only with members_file, which is not set")
     return Settings(identity, secret_file, float(age), members, members_file, board, verify, verify_file), out
@@ -281,3 +281,25 @@ def members(cfg: dict[str, Any] | None = None) -> tuple[str, ...] | None:
     """The identities the front door's members file lists for this board, in the file's order; () when it lists none or cannot be read; None when this board does not read its members from a front door."""
     p = people(cfg)
     return None if p is None else tuple(name for name, _a, _e in p)
+
+
+def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
+    """The boards the member whose sign-in address is `address` is on, each as (name, title), in the file's order; () when the file has no member with that address (or cannot be read); None when this
+    board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The title is the
+    one `[[frontdoor.backends]]` gives the board in this config (its name when there is none, or when this config has no such table). A brain, and a name that cannot be an address, is not a board of the list."""
+    from stackshot.core import frontdoor_config as _fc
+    s = settings(cfg)
+    if not s.members or not s.members_file:
+        return None
+    records = _read_members(s.members_file)
+    who = _files.member_of_address(records, address)
+    if not who:
+        return ()
+    known = {b.name: b for b in _fc.parse(cfg)[0].backends}
+    out = []
+    for name in records[who].boards:
+        b = known.get(name)
+        if (b is not None and b.kind != "board") or _names.valid(name):
+            continue
+        out.append((name, (b.title if b is not None else "") or name))
+    return tuple(out)

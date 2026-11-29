@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.anchors import anchors as _anc
 from stackshot.anchors import machine_anchor as _ma
 from stackshot.core import config as _cfg
 from stackshot.core import ghbudget as _gb
@@ -24,8 +25,8 @@ from stackshot.core.store import _item_files
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import liveness as _lv
 from stackshot.github import ghsync as _gh
-from stackshot.model import model as _model
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.service import checks as _checks
 from stackshot.service import proofs as _proofs
 from stackshot.service import released_live as _live
@@ -337,7 +338,7 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
                     continue
                 who, alive = _hooks().item_mover_model(it)
                 sid = _hooks().session_id(_telling.holder(it))
-                if _model.is_owner(who) or not sid:
+                if _members.is_member(who) or not sid:
                     continue                  # the owner moves it now (alive) or takes it when its wait ends (waiting): an agent-facing notice never stands in for his queue
                 own = _watching.event_spec(meta.get("wait_event")) if _watch.stored_kind(meta) == "event" else None
                 steps = [_steps.first_line(s["text"])[:140] for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN]
@@ -347,7 +348,7 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
                         continue                  # its own box_online wait on this machine tells its mover when the wait ends
                     step = next((t for t in steps if _ma.names_in(t, machine_state(fleet, boxes)[3])), "")
                     if scoped or step:
-                        out.setdefault(sid, []).append((fleet, gid, str(it.get("subject") or ""), step or (steps[0] if steps else ""), bool(alive) or not who))      # a failed reading of the item (no mover) is unsure: told as asking, as before
+                        out.setdefault(sid, []).append((fleet, gid, _anc.notice_title(it), step or (steps[0] if steps else ""), bool(alive) or not who))      # a failed reading of the item (no mover) is unsure: told as asking, as before
             except Exception as e:  # noqa: BLE001  — one item never stops the others
                 print(f"machine anchor: {gid} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         told: list[str] = []

@@ -37,7 +37,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-toml = _instance.set_person(toml)
+toml = _instance.as_member(toml)
 toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
@@ -491,11 +491,11 @@ cli_row("home-front")
 
 # (5) [presence] minutes that is no number above 0 is said at load, and still reads as 30
 for bad in (0, -5, 0.0, "soon", True, [1]):
-    nn = _config.notes({"instance": {"owner": "Oliver"}, "page_gate": {"keeper_currency": "keepers"}, "presence": {"minutes": bad}}); set_presence(minutes=bad)
+    nn = _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"keeper_currency": "keepers"}, "presence": {"minutes": bad}}); set_presence(minutes=bad)
     check(f"10 presence minutes: {bad!r} is named in config.notes() and still reads as 30", len(nn) == 1 and "[presence] minutes" in nn[0] and "30" in nn[0] and telling.presence_minutes() == 30.0, (nn, telling.presence_minutes()))
 for good in (1, 5, 30, 60, 0.5):
-    check(f"10 presence minutes: {good!r} says nothing", _config.notes({"instance": {"owner": "Oliver"}, "page_gate": {"keeper_currency": "keepers"}, "presence": {"minutes": good}}) == [], good)
-check("10 presence minutes: no [presence] section says nothing", _config.notes({"instance": {"owner": "Oliver"}, "page_gate": {"keeper_currency": "keepers"}}) == [])
+    check(f"10 presence minutes: {good!r} says nothing", _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"keeper_currency": "keepers"}, "presence": {"minutes": good}}) == [], good)
+check("10 presence minutes: no [presence] section says nothing", _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"keeper_currency": "keepers"}}) == [])
 set_presence()
 
 # ================================================================ 11. a stall summary to -main asks nothing: news, never a turn of its own

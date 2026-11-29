@@ -265,6 +265,28 @@ try:
         check(f"4 config: a value with no usable host ({bad!r}) means no host and does not crash", r1.mockup_hosts() == () and r1.mockup_hit(SALA) == "" and r1.mockup_hit(ART) == ART, r1.mockup_hosts())
     _cfg.CFG.pop("client", None)
     check("4 config: no [client] section at all means no host", r1.mockup_hosts() == () and r1.mockup_hit(SALA) == "" and r1.mockup_hit(ART) == ART, r1.mockup_hosts())
+    # the board's own /canvas/<n> page counts like a /mockup/<n> page of a configured host; the board host is [instance] board_url, a canvas page of another host is no mockup
+    from stackshot.core import instance as _inst
+    was_board = _inst.BOARD_URL
+    try:
+        BH = "board.example.invalid"; CV = f"https://{BH}/canvas/169"
+        _cfg.CFG["client"] = cfgc; cfgc["mockup_hosts"] = [HOST]; _inst.BOARD_URL = f"https://{BH}/"
+        check("4 canvas: the board's /canvas/<n> page counts, with its path, dot and case rules", r1.mockup_hit(f"see {CV}.") == CV and r1.mockup_hit(f"[m]({CV}?x=1)") == CV + "?x=1"
+              and r1.mockup_hit(CV.replace(BH, BH.upper())) != "" and r1.mockup_hit(f"{CV}/../x") == "" and r1.mockup_hit(f"x#{CV}") == "", None)
+        check("4 canvas: another host, http, a lookalike host, a port, a bad id and another path are no mockup", all(r1.mockup_hit(u) == "" for u in (
+            "https://other.example.invalid/canvas/169", f"http://{BH}/canvas/169", f"https://{BH}.evil.example/canvas/169", f"https://{BH}:8443/canvas/169", f"https://{BH}/canvas/abc",
+            f"https://{BH}/canvas/", f"https://{BH}/canvases/1", f"https://{BH}/x/canvas/1", f"https://{BH}/canvas/12x")), None)
+        check("4 canvas: the /mockup/<n> page of a configured host is as before", r1.mockup_hit(SALA) == SALA and r1.mockup_hit(f"https://{BH}/mockup/7") == "", None)
+        refused("4 canvas create: a decision whose description links the board's canvas page and whose ask does not is refused", lambda: mk(description=f"- A new layout, drawn at {CV}\n- Done when picked"), *WANT, CV, "description")
+        out = mk(description=f"- A new layout, drawn at {CV}\n- Done when picked", ask=f"Decide: ship the new layout [mockup]({CV})? · Recommend: yes · Stakes: low · By: Fri")
+        check("4 canvas create: …and one whose ask carries it is accepted", bool(re.match(r"created \w\d+", out)), out[:300])
+        out = mk(description="- A new layout, drawn at https://other.example.invalid/canvas/169\n- Done when picked", ask=ASK)
+        check("4 canvas create: a canvas link of another host needs no link in the ask", bool(re.match(r"created \w\d+", out)), out[:300])
+        _inst.BOARD_URL = f"https://{BH}/work"
+        check("4 canvas: a board url with a path prefix keeps the prefix", r1.mockup_hit(f"https://{BH}/work/canvas/3") == f"https://{BH}/work/canvas/3" and r1.mockup_hit(CV) == "", None)
+        _inst.BOARD_URL = ""
+        check("4 canvas: a board with no address has no canvas mockup", r1.mockup_hit(CV) == "" and r1.mockup_hit(SALA) == SALA, None)
+    finally: _inst.BOARD_URL = was_board
 finally:
     _cfg.CFG["client"] = cfgc
     if had_key: cfgc["mockup_hosts"] = was_key
@@ -274,7 +296,7 @@ finally:
 snap = json.loads(pathlib.Path(STACK, "tests/tool_text.snapshot.json").read_text(encoding="utf-8"))["tools"]
 for tool in ("create", "update"):
     d = snap[tool]["description"]
-    check(f"3 text: {tool} names the /mockup/<n> page beside the claude.ai artifact page", "claude.ai/artifact/… page, or a /mockup/<n> page of the fleet tool's web UI (host set in the instance config)) puts [mockup]" in d, d[:200])
+    check(f"3 text: {tool} names the /mockup/<n> page beside the claude.ai artifact page", "claude.ai/artifact/… page, a /mockup/<n> page of the fleet tool's web UI (host set in the instance config), or a /canvas/<n> page of the board itself) puts [mockup]" in d, d[:200])
     check(f"3 text: {tool} says a decision's mockup link goes in the ask's Decide part", "puts [mockup](<that link>) in the ask's Decide part too, or the write is refused" in d and "Mockup ↗ beside the question" in d, d[:200])
     check(f"3 text: {tool} says a mockup link goes in the ask only and an option holding a link is refused", "goes in the ask only" in d and "markdown link" in d and "http(s) URL" in d and "is refused" in d, d[:200])
     check(f"3 text: {tool} no longer lets the options carry the mockup link", "description, next or options link a mockup" not in d, d[:200])

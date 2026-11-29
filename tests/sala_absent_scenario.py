@@ -144,6 +144,7 @@ def run_pass(label: str, tripwire: bool) -> None:
         check(f"[{label}] the item page renders and names the owner session as plain text", st == 200 and OWNER in owner_cell and "<a " not in owner_cell, (st, owner_cell[:300], page[:200]))
         check(f"[{label}] the item page: no link to a fleet tool, no sala, no decoy link", "fleet-tool.invalid" not in page and "sala" not in page.lower(), [m.group(0) for m in re.finditer(r".{30}sala.{30}", page, re.I)][:3])
         st, page = get("/projects/alpha")
+        page = page.replace("SalaAttach", "")        # the attach module the project page inlines names its own script object SalaAttach; that is not a fleet tool
         check(f"[{label}] the project page renders; its session names carry no link", st == 200 and OWNER in page and not re.search(rf'<a [^>]*>\s*{re.escape(OWNER)}', page)
               and "fleet-tool.invalid" not in page and "sala" not in page.lower(), (st, [m.group(0) for m in re.finditer(r".{30}sala.{30}", page, re.I)][:3]))
         # ---- 5. nothing tried to run sala

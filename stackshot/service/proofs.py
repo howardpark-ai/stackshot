@@ -38,6 +38,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import states as _states
 from stackshot.model import step_proof as _sp
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_of, _needs_store
 from stackshot.service import checks as _checks
@@ -205,7 +206,7 @@ def told_recent(now: float | None = None) -> dict[str, str]:
 def handover_kind(name: str, project: str = "") -> str:
     """What a step's opener is, for handover.decide: the owner, a front agent or a retired session or a page's keeper (never moved to by this rule), a session of the fleet (a page lists it, or the fleet knows the name), else no session.
     With the item's `project` given, a live front agent of that project in a front-only project (handover.peer_opener) is a session: the item moves to it (the hand-over's call; the gap check passes none)."""
-    if _model.is_owner(name):
+    if _members.is_member(name):
         return _hv.OWNER
     try:
         roles = _anc.session_roles()
@@ -271,14 +272,14 @@ def _handover_locked(gid: str, now: float, done: list[str], dry: bool, sends: li
         if plan["action"] == "none" or dry:
             return {**row, "action": plan["action"] if dry else "none"}
         to, h = plan["to"], plan["hash"]
-        frm, project, subject = mover, str(meta.get("project") or ""), str(it.get("subject") or "")
+        frm, project, subject = mover, str(meta.get("project") or ""), _anc.notice_title(it)
         did = "; ".join(_clip_line(x, 80) for x in done) or "a step"
         if plan["action"] == "fallback":
             _hv.mark(meta, h, _hv.FALLBACK, to, now, plan["why"])
             it["metadata"] = meta
             _writes.save(gid, it, note=f"step hand-over: the next step is {_session_label(to)}'s but it cannot take the item now ({_clip_line(plan['why'], 100)}), so the item stays with {_session_label(frm) or 'its mover'}: {step}")
             row.update(action="fallback")
-            if frm and not _model.is_owner(frm) and not _telling.front_keeper(frm, project)[0]:
+            if frm and not _members.is_member(frm) and not _telling.front_keeper(frm, project)[0]:
                 sends.append((gid, _hooks().session_id(frm), f"[stackshot] {_gh.shown(gid)}: the next step is {_session_label(to)}'s ({step}), but {_session_label(to)} cannot take the item now ({_clip_line(plan['why'], 100)}), "
                             f"so it stays with you. Do the step yourself, hand the item to another session, or reword the step. {subject} ({project}) → {_telling.notice_link(gid)}", False))
                 row["told"] = _session_label(frm)
@@ -337,7 +338,7 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
     ref = _live.pr_shown(key)
     tests = " and main's tests passed" if kind == _sp.PR_RELEASED and key.rsplit("#", 1)[0] == _cfg.canon_repo(_hooks().own_repo()) else ""      # only this repository's release is gated on main's full run
     mover = _telling.holder(it)
-    row: dict[str, Any] = {"item": gid, "shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "mover": _session_label(mover) if mover else "", "kind": kind, "ref": ref}
+    row: dict[str, Any] = {"item": gid, "shown": _gh.shown(gid), "subject": _anc.notice_title(it), "mover": _session_label(mover) if mover else "", "kind": kind, "ref": ref}
     why = _live.released_skip(it, meta, mover)
     if why:
         proof_log_once(gid, key, why)
@@ -357,7 +358,7 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
         _writes.save(gid, it, note=f"{NAME}: {ref} was closed without being merged, so the step \"{step}\" cannot be ticked by it" + ("" if mover else " (no mover to tell)"), activity=_activity.EVENT)
         if mover:
             send(_telling.tell_woken, gid, _hooks().session_id(mover), f"[stackshot] {_gh.shown(gid)}: {ref} was closed without being merged, so its step \"{step}\" will never be ticked by it. "
-                 f"Reword or drop the step, or give it another proof. {it.get('subject') or ''} → {_telling.notice_link(gid)}", tag="release")
+                 f"Reword or drop the step, or give it another proof. {_anc.notice_title(it)} → {_telling.notice_link(gid)}", tag="release")
             row["told"] = _session_label(mover)
         else:
             row["told"] = ""
@@ -413,7 +414,7 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
         _writes.save(gid, it, note=(f"step done: {step} ({ref} is {word}{tests}; ticked by {NAME})" if pure
                              else f"{NAME}: told its mover {ref} is {word}{tests}"), activity=_activity.EVENT)
     note = (f"[stackshot] {_gh.shown(gid)}: {ref} is {word}; its step is " + ("ticked" if pure else "not ticked (it names a follow-up)") + "; the item's other open steps remain. "
-            + (f"Next step: {nxt}. " if nxt else "") + f"{it.get('subject') or ''} → {_telling.notice_link(gid)}")
+            + (f"Next step: {nxt}. " if nxt else "") + f"{_anc.notice_title(it)} → {_telling.notice_link(gid)}")
     if tell:
         sid = _hooks().session_id(mover)
         send(_telling.tell_woken, gid, sid, note, tag="release", sent=lambda: PROOF_TOLD_SID.__setitem__(gid, (sid, now)))      # a real notice, not the log-only result: the mover's next step waits on it; told is recorded once it was sent

@@ -58,7 +58,7 @@ GUARDS = ("mover", "wait_input", "post_wake", "snooze", "filler", "no_end", "dec
 LABELS = {"mover": "mover", "wait_input": "wait input", "post_wake": "post-wake mover", "snooze": "snooze", "filler": "filler", "no_end": "wait with no end",
           "decision_hold": "decision that is parked", "mover_state": "agent mover on his state", "owner_mover": f"{_cfg.owner()} as mover with no step or ask", "second_mover": "second mover", "next_unnamed": "next line with no name", "next_wait": "wait in next", "next_windows": "his next line with a command that is not in backticks, does not say where it runs, runs on the wrong machine or is a `! ` line", "alarm": "alarming word", "description": "description not in bullets"}
 CLOSED_NO_OUTCOME = "closed_no_outcome"
-STATE_FIELDS = frozenset({"needs", "hold", "wake", "after", "state", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "post_wake_mover", "cap_ok", "wait_basis", "waits", "wait_mode"})
+STATE_FIELDS = frozenset({"needs", "hold", "wake", "after", "state", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "cap_ok", "wait_basis", "waits", "wait_mode"})
 WAIT_SETTING = STATE_FIELDS - {"mover", "then", "cap_ok"}      # the fields that make or restate a wait: an update that sets none of them leaves an old ask_by with no kind standing as the wait's end (no_end)
 FIELD_GUARDS = frozenset({"subject", "goal", "next", "ask", "wait_event", "description"})       # the fields a text guard reads
 _STATE_GUARDS = frozenset({"mover", "wait_input", "post_wake", "snooze", "no_end", "decision_hold", "mover_state", "owner_mover", "second_mover"})
@@ -635,11 +635,6 @@ def description_problem(text: Any) -> str:
             "A fenced code block or a `>` quote is not counted.")
 
 
-def owner_names_cf() -> set[str]:
-    """The names a line of next may open with for the owner, casefolded: [instance] owner and owner_aliases."""
-    return _members.names_cf()
-
-
 def next_openers(text: Any) -> list[tuple[str, str]]:
     """[(line, name)] for every top-level next line: the name before its colon ("" when it opens with none). Server notes in parentheses, indented continuation lines and
     blank lines are not lines of the item's own next."""
@@ -656,11 +651,11 @@ def next_openers(text: Any) -> list[tuple[str, str]]:
 
 
 def owner_next_lines(text: Any, roster: "set[str] | None" = None) -> list[tuple[str, str]]:
-    """[(line, text)] for every top-level next line that starts with the owner's name: the same lines that read as his in next_openers (`<owner>:` and the [instance] owner_aliases) and the
+    """[(line, text)] for every top-level next line that starts with the owner's name: the same lines that read as his in next_openers (`<owner>:` and the owner's aliases) and the
     opener states.next_names_owner knows (`you:`, "<owner> to …"). `line` is the opening line as written, `text` the line without its marker and opener plus its indented continuation lines and any
     closed fenced block under it (an unclosed fence is no fence, as in next_openers), the text the step's command check reads. An indented line that starts with another session's `<name>:` (`roster`,
     casefolded names) ends his line, and so does everything indented under it. Lines for other sessions, server notes in parentheses and the owner's name inside a line's body are not his lines."""
-    owners = owner_names_cf()
+    owners = _members.names_cf()
     src = str(text or "")
     in_fence: set[int] = set()
     for fm in _FENCE_RX.finditer(src):
@@ -690,7 +685,7 @@ def owner_next_lines(text: Any, roster: "set[str] | None" = None) -> list[tuple[
         m = _NAME_RX.match(c)
         if m and m.group("name").casefold() in owners:
             body = c[m.end():].strip()
-        elif _cfg.owner_opener_rx().match(c):
+        elif _members.opener_rx().match(c):
             body = c
         else:
             continue
@@ -821,7 +816,7 @@ class Ctx:
         w = clean(who)
         if not w:
             return "is no one"
-        if _model.is_owner(w) or self.background_of(w, project):
+        if _members.is_member(w) or self.background_of(w, project):
             return ""
         st = self.session_state(w)
         if st in ("live", "cloud", "blind"):
@@ -834,7 +829,7 @@ def owner_mover_gap(m: dict[str, Any], mod: "_model.Model") -> str:
     this refuses him beside an agent's). Only an alive item with him as the mover is judged: a waiting item (outside, blocked, parked, verifying) has no mover, a closed one is never judged.
     He acts on a step (state your-step with its step), an ask (state your-call or needs decision; the ask line itself is the ask rule's, [ask] refuse_after) and nothing else: an item that
     is doing or queued (stored or derived) with him as the mover shows him no Your step and no ask on its page."""
-    if mod.state != _model.ALIVE or not _model.is_owner(mod.mover):
+    if mod.state != _model.ALIVE or not _members.is_member(mod.mover):
         return ""
     if not _model.owner_state(m, mod.today):
         return f"its state is {mod.today or 'doing'}, an agent's"
@@ -844,7 +839,7 @@ def owner_mover_gap(m: dict[str, Any], mod: "_model.Model") -> str:
 
 
 def _owner_display() -> str:
-    return _model.owner_display()
+    return _members.first().name
 
 
 # ---------------------------------------------------------------------------------------------------------------- the judgement
@@ -982,7 +977,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
                              f"and at the date it is his call again, needs decision with its ask, if it had one, and its options, no rewrite. Or keep the item on his move and release the park (clear_hold=true).")
     if mod.state == _model.ALIVE:
         clash = next((c for c in mod.conflicts if c.startswith("mover=")), "")
-        if clash and mod.mover_explicit and not _model.is_owner(mod.mover) and _model.owner_state(m, mod.today):
+        if clash and mod.mover_explicit and not _members.is_member(mod.mover) and _model.owner_state(m, mod.today):
             who_ = ctx.label(mod.mover)
             add("mover_state", f"{what} has {clash}. An item that is {H}'s makes him the mover: leave mover out, or set mover={H}, and name {who_} in then={who_} "
                                f"(his answer or Done hands the item to them). To give the item to {who_} now, take decision out of needs and name a session as mover instead.")
@@ -1125,7 +1120,7 @@ def report(items: dict[str, dict[str, Any]], ctx: Ctx | None = None, *, anchors:
         if mod.state == _model.ALIVE and not mod.mover_explicit:
             rep.defaulted["mover"] = rep.defaulted.get("mover", 0) + 1
         if mod.state == _model.WAITING and mod.wait is not None and not mod.wait.mover_explicit:
-            rep.defaulted["post_wake_mover"] = rep.defaulted.get("post_wake_mover", 0) + 1
+            rep.defaulted["picker"] = rep.defaulted.get("picker", 0) + 1
     return rep
 
 

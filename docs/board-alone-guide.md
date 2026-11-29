@@ -68,7 +68,7 @@ Setup asks for these. The defaults are in brackets.
 - Your timezone.
 - The public base URL, for example `https://board.example.com`. Use the final public name now. The default is the local address.
 - The Google emails allowed to sign in, comma-separated. Give at least one. With none, the server will not start.
-- Subject prefixes, comma-separated, for example `[work] ,[home] `. Every item subject must start with one. The default is `[todo] `.
+- Subject tags still hidden when a title opens with one, comma-separated, for example `[work] ,[home] `. No subject needs a tag and none is added. The default is none.
 - Where the data repository lives (default `~/stackshot-data`).
 - Where the project pages live (default `~/stackshot-data/pages`, inside the data repository).
 
@@ -206,7 +206,7 @@ Good result: `all good`, exit 0.
 
 In a new Claude Code session, or in a claude.ai chat with the connector, ask for something like this:
 
-> Create a board item with the Stackshot connector. Subject: `[todo] The board shows its first item` (use your own prefix). Project: `projects/getting-started`. Description: one `- ` bullet that opens `Goal:` and states the outcome you want (for example `- Goal: the board shows this first item`); the server refuses a description whose first bullet does not start `Goal:`. Sender and mover: the same short name for this session. Add one `next` line that starts with that session name and a colon.
+> Create a board item with the Stackshot connector. Subject: `The board shows its first item` (no tag: the board shows its group from its project). Project: `projects/getting-started`. Description: one `- ` bullet that opens `Goal:` and states the outcome you want (for example `- Goal: the board shows this first item`); the server refuses a description whose first bullet does not start `Goal:`. Sender and mover: the same short name for this session. Add one `next` line that starts with that session name and a colon.
 
 Good result, all of these:
 
@@ -343,7 +343,7 @@ The repository takes ordinary pull requests, so a clean checkout always fast-for
 
 ### Changing the config later
 
-Edit `~/.config/stackshot/stackshot.toml` and save. A watcher reloads the server. A valid file takes effect at once. A broken file is refused with a reason in `journalctl --user -u stackshot.service` (lines starting `config reload:`) and the old config stays. A setting only a start can apply (the server's bind address and port, `[auth]` `mode`, `base_url`, `allowed_client_redirect_uris` and `portal_identity` (not `ui_open` or `allowed_emails`, which are live), every `[paths]` entry, `[ids] letter`, and the text the connector's tool descriptions carry: `[instance]` name, owner, board URL and timezone, `[subject] prefixes`) keeps its running value until you restart. The journal logs `<key> changed: takes effect at the next restart`. `[server] port` and `[instance] timezone` also need `./install.sh units` first, because the units carry them. The full list is `RESTART_ONLY` in `stackshot/core/config.py`. Restart with `systemctl --user restart stackshot.service`.
+Edit `~/.config/stackshot/stackshot.toml` and save. A watcher reloads the server. A valid file takes effect at once. A broken file is refused with a reason in `journalctl --user -u stackshot.service` (lines starting `config reload:`) and the old config stays. A setting only a start can apply (the server's bind address and port, `[auth]` `mode`, `base_url`, `allowed_client_redirect_uris` and `portal_identity` (not `ui_open` or the members' `emails`, which are live), every `[paths]` entry, `[ids] letter`, and the text the connector's tool descriptions carry: `[instance]` name, board URL and timezone, the first member's name, `[subject] prefixes`) keeps its running value until you restart. The journal logs `<key> changed: takes effect at the next restart`. `[server] port` and `[instance] timezone` also need `./install.sh units` first, because the units carry them. The full list is `RESTART_ONLY` in `stackshot/core/config.py`. Restart with `systemctl --user restart stackshot.service`.
 
 ## 7. Left out of this guide
 
@@ -365,7 +365,7 @@ This guide installs the board only. Later options, none needed now:
 | `doctor` says `OAuth metadata reachable ... missing` | The HTTPS front does not reach port 8020 | Step 9 |
 | The board shows nothing new on GitHub | The data repo never got `main` on the remote | Step 5 |
 | Google says `redirect_uri_mismatch` | The URI in the Google client differs from `<base>/auth/callback` | Fix it in the Google console, character for character |
-| claude.ai refuses to sign in, lists no tools, or says "not allowed on this board" | Your Google email is not in `[auth] allowed_emails` | Add it in the config; it reloads by itself |
+| claude.ai refuses to sign in, lists no tools, or says "not allowed on this board" | Your Google email is not in the `emails` of your `[[members]]` table | Add it in the config; it reloads by itself |
 | Services stop when you log out | Lingering is off | `sudo loginctl enable-linger <your user>` |
 | `systemctl --user` says it cannot reach your user manager | You are in a shell that was not a login | `export XDG_RUNTIME_DIR=/run/user/$(id -u)` or log in again |
 | A write's reply says a project-page update is still owed | The page rule: the session changed the board and has not edited the page for longer than `grace_minutes` | Edit the page, commit, push; no write is refused for it, and the debt settles by itself once the server's copy has the edit. With the default (`false`) the page's keeper is charged |

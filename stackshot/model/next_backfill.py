@@ -64,7 +64,7 @@ def audit(meta: dict[str, Any] | None, status: str = "open", keeper: str = "") -
         base = _base(rec)
         ans = _hs.answer_words(rec.get("choice"), rec.get("text"))
         shared = _mgates.many()
-        who = _members.recorded_by(rec) if shared else _model.owner_display()      # who decided: the step is theirs
+        who = _members.recorded_by(rec) if shared else _members.first().name      # who decided: the step is theirs
         asked = f"{who}: {_steps.strip_owner(base)}" if shared else _hs.line_of(base)
         line = _hs.with_answer(asked, ans)
         theirs = [s for s in his if _steps.member_for(s["text"], m) == who] if shared else his

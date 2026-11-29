@@ -30,6 +30,7 @@ import textwrap
 from dataclasses import dataclass, field
 from typing import Any
 
+from stackshot.core import members as _members
 from stackshot.core import config as _cfg
 from stackshot.model import draft as _draft
 from stackshot.model import model as _model
@@ -890,12 +891,12 @@ def pane_problem(text: Any, where: str = "step") -> str:
     if not cmds:
         return ""
     if sala_shell():
-        return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_model.owner_display()} is written in backticks "
+        return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_members.first().name} is written in backticks "
                 f"(or a fenced block) as typed in {shell_place()} (`{other_host_form()}` for another machine), never as a `! ` line")
     if not shell_rule():
-        return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_model.owner_display()} is written in backticks "
+        return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_members.first().name} is written in backticks "
                 "(or a fenced block), never as a `! ` line")
-    return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_model.owner_display()} is written \"In PowerShell:\" "
+    return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_members.first().name} is written \"In PowerShell:\" "
             f"`{bash_fix()}` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line")
 
 
@@ -980,8 +981,8 @@ def step_carries_command(step: Any) -> str:
     cmds = step_commands(step) or ([bare_command(step)] if bare_command(step) else [])      # a command in backticks or a fence, or one written bare after a run cue or a place phrase
     if not cmds:
         return ""
-    return (f"step: it carries a command (`{_clip(cmds[0])}`); the step is a one-line summary of what {_model.owner_display()} does and holds no command: put the command, with the place it runs, in a "
-            f"\"{_model.owner_display()}:\" line of next (in backticks or a ``` block; his Your step block shows that line in full, with a Copy button) and let the step say what he does; "
+    return (f"step: it carries a command (`{_clip(cmds[0])}`); the step is a one-line summary of what {_members.first().name} does and holds no command: put the command, with the place it runs, in a "
+            f"\"{_members.first().name}:\" line of next (in backticks or a ``` block; his Your step block shows that line in full, with a Copy button) and let the step say what he does; "
             "a button or menu label is not a command: use bold or quotes, not backticks")
 
 
@@ -1001,18 +1002,18 @@ def command_problem(step: Any, where: str = "step", roster: "set[str] | None" = 
     if sala_shell():
         for c in step_commands(step, bodies=False):      # the lines inside a quote or heredoc an ssh line opened are the other machine's
             if windows_only(c):
-                return (f"{where}: `{_clip(c)}` is PowerShell or Windows, and {_model.owner_display()}'s steps run in {shell_place()}, which is bash on {host}; write it as a bash command, "
+                return (f"{where}: `{_clip(c)}` is PowerShell or Windows, and {_members.first().name}'s steps run in {shell_place()}, which is bash on {host}; write it as a bash command, "
                         f"or for another machine as `{other_host_form()}` (the command in quotes is that machine's); a button or menu label is not a command: use bold or quotes, not backticks")
         return ""
     if not shell_rule():
         return ""
     for c in cmds:
         if bash_for_host(c):
-            return (f"{where}: `{_clip(c)}` is bash for {host}, and {_model.owner_display()}'s steps run in PowerShell on the owner's Windows machine; write it \"In PowerShell:\" `{bash_fix()}` (or, if this is a Windows path, say so); a button or menu label is not a command: use bold or quotes, not backticks")
+            return (f"{where}: `{_clip(c)}` is bash for {host}, and {_members.first().name}'s steps run in PowerShell on the owner's Windows machine; write it \"In PowerShell:\" `{bash_fix()}` (or, if this is a Windows path, say so); a button or menu label is not a command: use bold or quotes, not backticks")
     prose = prose_of(step)
     shell = [c for c in cmds if not is_pane_line(c)]
     if shell and not _win_rx().search(prose):
-        start = "start with \"In PowerShell:\"" if where == "step" else f"write `{_model.owner_display()}: In PowerShell: …`"
+        start = "start with \"In PowerShell:\"" if where == "step" else f"write `{_members.first().name}: In PowerShell: …`"
         return (f"{where}: it has a command but does not say where it runs; {start} (the owner's Windows machine, the default for every shell command of the owner's; "
                 f"for {host} write the command as `{bash_fix()}`), a terminal on {host} is not a place; a button or menu label is not a command: use bold or quotes, not backticks")
     return ""
@@ -1032,7 +1033,7 @@ def owner_facing(item: dict[str, Any]) -> bool:
     from stackshot.model import states as _states      # states imports this module, so it is read when called
     m = item.get("metadata") or {}
     s, _derived = _states.of(item)
-    return s in OWNER_STATES or _model.is_owner(_model.norm_who(m.get("mover"))) or "decision" in _states.kinds_of(m)
+    return s in OWNER_STATES or _members.is_member(_model.norm_who(m.get("mover"))) or "decision" in _states.kinds_of(m)
 
 
 def _outside_fences(description: Any) -> list[str]:
@@ -1091,19 +1092,19 @@ def problem(item: dict[str, Any], prior_description: Any = None, step_set: bool 
     if owner:
         cmds = description_commands(item.get("description")) if prior_description is None else added_commands(item.get("description"), prior_description)
     if cmds:
-        return (f"description: it holds a shell command (`{_clip(cmds[0])}`); a command {_model.owner_display()} runs goes in a \"{_model.owner_display()}:\" line of next, in backticks or a fenced block "
+        return (f"description: it holds a shell command (`{_clip(cmds[0])}`); a command {_members.first().name} runs goes in a \"{_members.first().name}:\" line of next, in backticks or a fenced block "
                 "(his Your step block draws it there with a Copy button), never in the description; if it is not a command he runs, drop the backticks or the fence")
     if numbered:
-        return (f"description: it holds numbered steps (\"{_clip(numbered[0], 40)}\"); the description is the item's Background and never holds steps: what {_model.owner_display()} does goes in \"{_model.owner_display()}:\" lines of next (his page draws them first, in Your step, under the state line) and step= is a one-line summary of them; "
+        return (f"description: it holds numbered steps (\"{_clip(numbered[0], 40)}\"); the description is the item's Background and never holds steps: what {_members.first().name} does goes in \"{_members.first().name}:\" lines of next (his page draws them first, in Your step, under the state line) and step= is a one-line summary of them; "
                 "if these are not steps for him, write them as `- ` bullets without numbers")
     if bangs:
-        return (f"description: it holds a `! ` line (\"{_clip(bangs[0], 40)}\"), a command typed into a session's pane, and the board takes none; a command for {_model.owner_display()} goes in a \"{_model.owner_display()}:\" line of next" + (f", written \"In PowerShell:\" `{bash_fix()}`" if shell_rule() else f", written as typed in {shell_place()} (`{other_host_form()}` for another machine)" if sala_shell() else "") + ", "
+        return (f"description: it holds a `! ` line (\"{_clip(bangs[0], 40)}\"), a command typed into a session's pane, and the board takes none; a command for {_members.first().name} goes in a \"{_members.first().name}:\" line of next" + (f", written \"In PowerShell:\" `{bash_fix()}`" if shell_rule() else f", written as typed in {shell_place()} (`{other_host_form()}` for another machine)" if sala_shell() else "") + ", "
                 "never in the description")
     if not owner:
         return ""
     step = (item.get("metadata") or {}).get("step")
     hit = points_elsewhere(step)
     if hit:
-        return (f"step: it points elsewhere (\"{hit}\"); the step is a one-line summary of what {_model.owner_display()} does and may name his Next line, but never the description or \"below\": "
-                f"say what he does in the step, and put what he runs in a \"{_model.owner_display()}:\" line of next")
+        return (f"step: it points elsewhere (\"{hit}\"); the step is a one-line summary of what {_members.first().name} does and may name his Next line, but never the description or \"below\": "
+                f"say what he does in the step, and put what he runs in a \"{_members.first().name}:\" line of next")
     return step_carries_command(step) if step_set else command_problem(step)

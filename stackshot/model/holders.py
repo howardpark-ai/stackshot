@@ -20,6 +20,7 @@ from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
+from stackshot.core import members as _members
 from stackshot.model.needs import _waits_decision
 from stackshot.waits import builderless as _bl
 
@@ -50,7 +51,7 @@ def _role_of(name: str, nm: dict[str, str] | None = None) -> tuple[dict[str, Any
 
 
 def _front_handover_ok(sender: str, key: str, project: str) -> bool:
-    """May `sender` name the front agent `key` in mover, then or post_wake_mover of an item of `project` (builderless.handover_allowed): the project the item is filed under is front-only (anchors.front_only), `key` is a live front agent of it, and `sender` is any live session some project page lists (of this project or another). A project with no agents map has no front agent to name."""
+    """May `sender` name the front agent `key` in mover or then of an item of `project` (builderless.handover_allowed): the project the item is filed under is front-only (anchors.front_only), `key` is a live front agent of it, and `sender` is any live session some project page lists (of this project or another). A project with no agents map has no front agent to name."""
     try:
         s = str(sender or "").strip()
         if not s:
@@ -65,7 +66,7 @@ def _front_handover_ok(sender: str, key: str, project: str) -> bool:
 def _is_background(who: str, project: str) -> bool:
     """Is `who` a background agent of the project's hub? False for a front agent, the owner, a session no page lists and "" (the test the hand-off gate uses, model_guards.Ctx)."""
     w = _model.norm_who(who)
-    if not w or _model.is_owner(w):
+    if not w or _members.is_member(w):
         return False
     try:
         return bool(_mg.Ctx().background_of(w, project))

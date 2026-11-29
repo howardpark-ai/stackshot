@@ -131,7 +131,7 @@ def addresses(h):
     out += [m.group(1) for m in re.finditer(r"""content=["']\d+;\s*url=([^"']+)""", h)]
     for s in re.findall(r"<script[^>]*>(.*?)</script>", h, re.S):
         out += [m.group(2) for m in re.finditer(r"""(["'`])(/[A-Za-z0-9_.][^"'`\s]*|/)\1""", s)]
-        out += [m.group(2) for m in re.finditer(r"""(?:fetch|open|assign|replace)\(\s*(["'`])([^"'`]+)\1""", s)]
+        out += [m.group(2) for m in re.finditer(r"""(?:fetch|open|assign|replace)\(\s*(["'`])([^"'`]+)\1""", s) if m.group(2) not in ("GET", "POST")]      # xhr.open("POST", url): the method is no address (the attachment module's upload)
         out += [m.group(2) for m in re.finditer(r"""location(?:\.href)?\s*=\s*(["'`])([^"'`]+)\1""", s)]
     return out
 with TestClient(server.mcp.http_app(), base_url=BOARD) as c:

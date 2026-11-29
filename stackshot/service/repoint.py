@@ -21,10 +21,10 @@ from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import migration as _mig
-from stackshot.model import model as _model
 from stackshot.model import needs as _nd
 from stackshot.model import nextlines as _nl
 from stackshot.model import steps as _st
+from stackshot.core import members as _members
 from stackshot.projects import keeper as _kp
 from stackshot.projects import project_registry as _pr
 from stackshot.service import contacts as _contacts
@@ -34,7 +34,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 
-ONE_NAME = ("mover", "then", _model.LEGACY_PICKER_KEY)      # the fields that hold one session
+ONE_NAME = ("mover", "then")      # the fields that hold one session
 HOLDS = {*ONE_NAME, "needs", "next"}                        # a change of one of these gives the new session something to do
 NOTICE_IDS = 40                                             # the most items one notice names
 
@@ -162,7 +162,7 @@ def repoint(frm: str, to: str, apply: bool = False) -> dict[str, Any]:
     if not frm or not to:
         raise ToolError("from and to = two session names")
     for n in (frm, to):
-        if _model.is_owner(n) or n.casefold() in _nd._NEEDS_KINDS:
+        if _members.is_member(n) or n.casefold() in _nd._NEEDS_KINDS:
             raise ToolError(f"{n} is not a session name")
     if _contacts._contact_same(frm, to):
         raise ToolError(f"{frm} and {to} are one session")

@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
+from stackshot.core import members as _members
 from stackshot.web import i18n as _i18n
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.waits import handoff as _ho
@@ -44,7 +45,7 @@ def list_of(mod: "_model.Model", viewer: str = "", meta: dict[str, Any] | None =
     if mod.state == _model.WAITING:
         return WAITING
     if mod.state == _model.ALIVE:
-        if not _model.is_owner(mod.mover):
+        if not _members.is_member(mod.mover):
             return AGENTS
         if not viewer:
             return YOUR_MOVE
@@ -61,7 +62,7 @@ def wait_words(mod: "_model.Model") -> str:
     """The kind of a wait in words, as board.md and the brief say it ("a time", "an anchor event", "another item's close", "news only <owner> relays", "a fleet event"): the model's own KIND_WORDS. "" for an item that is not waiting."""
     if mod.state != _model.WAITING or mod.wait is None:
         return ""
-    return _model.KIND_WORDS.get(mod.wait.kind, "").format(owner=_model.owner_display())
+    return _model.KIND_WORDS.get(mod.wait.kind, "").format(owner=_members.first().name)
 
 
 def wait_phrase(mod: "_model.Model", prefix: str, shown: Callable[[str], str] = str) -> str:
@@ -81,7 +82,7 @@ def is_mover_name(name: str, known: tuple = ()) -> bool:
     n = _model.clean(name)
     if not n:
         return False
-    return _model.is_owner(n) or n.casefold() in {_model.clean(k).casefold() for k in known if k}
+    return _members.is_member(n) or n.casefold() in {_model.clean(k).casefold() for k in known if k}
 
 
 def first_next(text: Any, known: tuple = ()) -> tuple[str, str]:

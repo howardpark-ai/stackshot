@@ -55,7 +55,7 @@ put_item(8, phase="alive", mover=BUILDER, needs=[])
 put_item(9, phase="alive", mover=MAIN, then=BUILDER)                                  # the builder takes it after: still its notice
 put_item(10, phase="alive", mover="gone-session", needs=[])                          # the queue key of the pane that is not live below
 
-OWNER = _model.owner_display()
+OWNER = _model.item_person().name
 put_item(11, phase="alive", mover=OWNER, needs=["decision"])                         # the owner moves it: its notices go to the project's builder, who is neither its mover, its then nor in its needs
 put_item(12, phase="alive", mover="none", needs=[])                                   # no one moves it
 put_item(13, phase="alive", mover="other-session", then=MAIN, needs=["decision"])     # a different session moves it, the builder is nowhere in it

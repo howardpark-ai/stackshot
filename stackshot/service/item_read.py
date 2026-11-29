@@ -15,6 +15,7 @@ from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.model import model as _model
+from stackshot.core import members as _members
 from stackshot.model.ids import _GID, _norm_id
 from stackshot.model.needs import _after_of
 from stackshot.service import store as _svcstore
@@ -157,7 +158,7 @@ def parked_for_owner(item: dict[str, Any]) -> bool:
         mod = _model_of(item)
     except Exception:
         return False
-    return mod.state == _model.WAITING and mod.wait is not None and _model.is_owner(mod.picker)
+    return mod.state == _model.WAITING and mod.wait is not None and _members.is_member(mod.picker)
 
 
 def _model_of(item: dict[str, Any]) -> "_model.Model":

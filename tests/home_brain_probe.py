@@ -8,7 +8,9 @@ point 1 builds a gbrain from a source tree on a remote test host). One command p
      printed, with the count the default admin-rights token gets). Runs the verify-gbrain skill's harness (its --verify path), which builds the brain from the source tree on a remote test host and takes it down; the journey is
      tests/home_brain_probe_journey.py. What it covers: gbrain's own tools/list for that token. What it does not: the front door in front of it (see
      docs/front-door.md, *The home brain probe*).
-  2. NOT TESTABLE today: a front door serves at most one brain, and a brain tool takes no `board`, so there is no per-board routing to probe.
+  2. A front door over two stand-in brains routes a brain tool by its `board`: runs tests/frontdoor_brains_scenario.py (a page written through one board is found through
+     that board and not through the other; a non-member's call is refused and writes nothing). Runs where --runner says, or in this process with none. The brains are
+     stand-ins, not gbrain: it covers the door's routing only.
   3. The board's publisher commits a page file under pages/ with the signed-in person as git author and the board's bot as committer, pushed to a
      local bare repository. `publish.publish_pages()` is driven directly, [publish] pages on in the config the probe writes. Runs where --runner says
      (git and the stackshot code only, no gbrain), or in this process with none.
@@ -18,7 +20,6 @@ Everything the probe makes is removed when it ends (the harness's scratch, this 
 import argparse, os, pathlib, re, shlex, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-NOT_TESTABLE = "NOT TESTABLE: a front door serves at most one brain (frontdoor_config.py:234-235), brain tools take no board"
 SKILL_NOTE = "the harness's own verdict line"
 
 
@@ -108,13 +109,23 @@ def point3_run(runner: list[str]) -> tuple[str, str]:
     return "NO VERDICT", (out.strip().splitlines() or [""])[-1][:300]
 
 
+def point2_run(runner: list[str]) -> tuple[str, str]:
+    """Point 2 through `runner` (as point 3): the several-brains scenario's own verdict line."""
+    inner = ["uv", "run", "--locked", "--project", ".", "--only-group", "tests", "python", os.path.join("tests", "frontdoor_brains_scenario.py")]
+    r = subprocess.run([*runner, *inner], capture_output=True, text=True, cwd=STACK, stdin=subprocess.DEVNULL, timeout=900)
+    line = next((x for x in (r.stdout + r.stderr).splitlines() if x.startswith(("ok: front door several brains", "FAILED: front door several brains"))), None)
+    if line:
+        return ("PASS" if line.startswith("ok") else "FAIL"), line.split(": ", 1)[1]
+    return "NO VERDICT", ((r.stdout + r.stderr).strip().splitlines() or [""])[-1][:300]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--gbrain-source", help="a gbrain checkout or worktree (only read), for point 1")
     ap.add_argument("--gbrain-ref", default="", help="the branch, tag or commit of it to send (default: its working tree)")
     ap.add_argument("--verify", help="the verify-gbrain skill's verify.py (point 1)")
-    ap.add_argument("--runner", default="", help="a command prefix that runs point 3 on the test host, e.g. a remote runner's name and its flags, ending in `--`")
-    ap.add_argument("--point", choices=("1", "3"), help="run one point only")
+    ap.add_argument("--runner", default="", help="a command prefix that runs points 2 and 3 on the test host, e.g. a remote runner's name and its flags, ending in `--`")
+    ap.add_argument("--point", choices=("1", "2", "3"), help="run one point only")
     ap.add_argument("--here", action="store_true", help="point 3 in this process (what dio-run runs)")
     a = ap.parse_args()
     if a.point == "3" and a.here:
@@ -124,11 +135,11 @@ def main() -> int:
     if a.point in (None, "1"):
         if not (a.gbrain_source and a.verify): ap.error("--gbrain-source and --verify are required for point 1")
         results[1] = point1(a.gbrain_source, a.gbrain_ref, a.verify)
-    if a.point is None: results[2] = ("NOT TESTABLE", NOT_TESTABLE.removeprefix("NOT TESTABLE: "))
+    if a.point in (None, "2"): results[2] = point2_run(shlex.split(a.runner))
     if a.point in (None, "3"): results[3] = point3_run(shlex.split(a.runner))
     for n in sorted(results):
         v, nums = results[n]
-        print(NOT_TESTABLE if n == 2 else f"{v} point {n}: {nums}")
+        print(f"{v} point {n}: {nums}")
     verdicts = [v for v, _ in results.values()]
     return 2 if "NO VERDICT" in verdicts else 1 if "FAIL" in verdicts else 0
 

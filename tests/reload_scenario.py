@@ -22,7 +22,7 @@ that is not found, a first lookup that fails, and a lookup that is a host word i
 line, stripped; an empty line, spaces inside, a colon, a leading "-" and a non-zero exit are failures); a lookup that never answers is ended within the timeout and its process is gone, and so is a child it left holding its output (the process group is killed); a lookup that prints without end is cut at 4096 bytes and ended; the lookup runs without
 a shell (a template word with shell characters runs nothing, {role} is replaced inside a longer word, `~` is expanded); the role's own characters (a role with a space, a colon, `;`, `$(`, a leading `-` is no
 host word and runs nothing); two threads asking one role cause one lookup, and a slow role does not hold up another; one stderr line per failure streak; reload() makes every answer due, clears the failure marks, keeps the last good hosts and takes the new lookup; each of the four
-readers resolves (`[project_agent] form_machines` through the form gate's helper, `[steps] bash_host`, `[agents_box] ssh`, `[machines_panel] ssh_hosts`), and `config.py get` on the command line.
+readers resolves (`[project_agent] form_machines` through the form gate's helper, `[steps] bash_host`, `[agents_box] ssh`, `[project_agent] bg_machines`), and `config.py get` on the command line.
 
 The two parts set up two different instances, and each part changes module state of the code under test that the other would meet, so each part runs in a process of its own;
 the file runs them one after the other, adds their check counts and exits 1 when a part fails.
@@ -39,7 +39,7 @@ def part_reload():
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="reloadtest-"); T = pathlib.Path(tmp)
     CONF = T / "stackshot.toml"
-    toml = _instance.apply(_instance.base_toml())
+    toml = _instance.as_member(_instance.apply(_instance.base_toml()))      # the person is a [[members]] table: a clean reload logs nothing, no old key adds a line
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                      ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
@@ -153,18 +153,18 @@ def part_reload():
     RS = edit(LIVE, (r"(?m)^port = 8020", "port = 9999"),
               (r'(?m)^store = "[^"]*"', f'store = "{tmp}/elsewhere"'), (r'(?m)^at = \["05:00", "20:00"\]', 'at = "06:30"'),
               (r"(?m)^call_days = 1", "call_days = 2"), (r"(?m)^slack_seconds = 120", "slack_seconds = 90"))
-    RS = _instance.set_person(RS, "Someone Else")
+    RS = edit(RS, (r'(?m)^name = "Oliver"', 'name = "Someone Else"'))
     out, log = reload_with(RS)
     check("restart-only: only the live key is applied", out == ["page_rule.slack_seconds"] and _pdebts._page_slack() == 90, out)
-    check("restart-only: the running values stay in CFG", config.get("server", "port") == 8020 and config.get("instance", "owner") == "the owner"
+    check("restart-only: the running values stay in CFG", config.get("server", "port") == 8020 and config.get("members")[0]["name"] == "Oliver"
           and str(config.path("paths", "store")) == f"{tmp}/store" and config.audit_at() == ["05:00", "20:00"] and config.freshness_days()["call_days"] == 1.0,
-          (config.get("server", "port"), config.get("instance", "owner"), config.path("paths", "store")))
-    check("restart-only: what was wired at import agrees with CFG", _core_instance.OWNER == "the owner" and _core_store.STORE == T / "store")
-    for k in ("instance.owner", "paths.store", "freshness.call_days"):
+          (config.get("server", "port"), config.get("members"), config.path("paths", "store")))
+    check("restart-only: what was wired at import agrees with CFG", _core_instance.OWNER == "Oliver" and _core_store.STORE == T / "store")
+    for k in ("members", "paths.store", "freshness.call_days"):
         check(f"restart-only: {k} is logged as waiting for the restart", f"config reload: {k} changed: takes effect at the next restart\n" in log, log)
     for k in ("audit.at", "server.port"):
         check(f"restart-only: {k}, which the units carry, says install.sh too", f"config reload: {k} changed: takes effect at the next restart (after ./install.sh units)\n" in log, log)
-    check("restart-only: PENDING lists them", sorted(config.PENDING) == ["audit.at", "freshness.call_days", "instance.owner", "paths.store", "server.port"], config.PENDING)
+    check("restart-only: PENDING lists them", sorted(config.PENDING) == ["audit.at", "freshness.call_days", "members", "paths.store", "server.port"], config.PENDING)
     out, log = reload_with(RS)
     check("restart-only, unchanged file: still pending, said again, nothing applied", out == [] and "server.port changed" in log and len(config.PENDING) == 5, (out, log))
     out, log = reload_with(edit(RS, (r'(?m)^\[portal\]', '[portal]\nextra = 1')))
@@ -340,7 +340,7 @@ echo "host-of-$1"
     toml = _instance.set_person(toml)
     toml, n = re.subn(r'(?m)^bash_host = "[^"]*"', 'bash_host = "host:primary"', toml); assert n == 1
     toml, n = re.subn(r'(?m)^form_machines = \[[^\]]*\]', 'form_machines = ["host:primary", "db-primary"]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^ssh_hosts = \[\]', 'ssh_hosts = ["host:spare", "box-d", "host:spare"]', toml); assert n == 1
+    toml, n = re.subn(r'(?m)^bg_machines = \[\]', 'bg_machines = ["host:spare", "box-d", "host:spare"]', toml); assert n == 1
     CONF = T / "stackshot.toml"
     BASE_TOML = toml
     def write_conf(lookup: str) -> None:
@@ -606,13 +606,13 @@ echo "host-of-$1"
         check("…a role that moved to this very machine reads as one box (local), as its name always did", AB.host() == "" and AB.enabled() is False, AB.host())
         fresh(lookup=None); C.CFG["agents_box"] = {"ssh": "host:agents"}
         check("…with no lookup it stays as written: ssh to it fails visibly, it is never read as local", AB.host() == "host:agents" and AB.enabled() is True)
-        fresh(); C.CFG["machines_panel"] = {"ssh_hosts": ["host:spare", "box-d", "host:spare"]}
-        check("machines_panel.ssh_hosts resolves item by item (a repeat once)", FL.ssh_host_names() == ["host-of-spare", "box-d"], FL.ssh_host_names())
-        check("…and the panel's order lists the resolved name", "host-of-spare" in FL.machines_order({"a": "box-a"}, FL.ssh_host_names()))
-        C.CFG["machines_panel"] = {"ssh_hosts": "host:spare"}
-        check("…a bare string is one host, resolved", FL.ssh_host_names() == ["host-of-spare"])
-        fresh(lookup=None); C.CFG["machines_panel"] = {"ssh_hosts": ["host:spare", "box-d"]}
-        check("…with no lookup the word is listed as written (an unreachable card, never a missing one)", FL.ssh_host_names() == ["host:spare", "box-d"])
+        bg = lambda: C.get("project_agent", "bg_machines")
+        fresh(); C.CFG["project_agent"] = {"bg_machines": ["host:spare", "box-d", "host:spare"]}
+        check("project_agent.bg_machines resolves item by item", bg() == ["host-of-spare", "box-d", "host-of-spare"], bg())
+        C.CFG["project_agent"] = {"bg_machines": "host:spare"}
+        check("...a bare string is one host, resolved", bg() == "host-of-spare", bg())
+        fresh(lookup=None); C.CFG["project_agent"] = {"bg_machines": ["host:spare", "box-d"]}
+        check("...with no lookup the word is listed as written", bg() == ["host:spare", "box-d"], bg())
 
         # ---- the colors routes look a host word up off the event loop
         import asyncio
@@ -645,7 +645,7 @@ echo "host-of-$1"
 
         # ---- reload and the command line
         C.reload(); forget(); LOG.write_text(""); MODE.write_text("ok"); CLOCK[0] += 1000
-        check("after a reload the config is the file's", C.get("machines_panel", "ssh_hosts") == ["host-of-spare", "box-d", "host-of-spare"] and calls() == 1, (C.get("machines_panel", "ssh_hosts"), calls()))
+        check("after a reload the config is the file's", C.get("project_agent", "bg_machines") == ["host-of-spare", "box-d", "host-of-spare"] and calls() == 1, (C.get("project_agent", "bg_machines"), calls()))
         CLOCK[0] += 1; C.host("host:spare")
         check("an answer is cached", calls() == 1)
         write_conf(f"{STUB2} {{role}}")
@@ -663,7 +663,7 @@ echo "host-of-$1"
         env["STACKSHOT_CONFIG"] = str(CONF)
         r = subprocess.run([sys.executable, "-I", f"{STACK}/stackshot/core/config.py", "get", "steps.bash_host"], capture_output=True, text=True, env=env, timeout=60, cwd=tmp)
         check("`config.py get steps.bash_host` prints the host the word names", r.returncode == 0 and r.stdout.strip() == "host-of-primary", (r.returncode, r.stdout, r.stderr[-300:]))
-        r = subprocess.run([sys.executable, "-I", f"{STACK}/stackshot/core/config.py", "get", "machines_panel.ssh_hosts"], capture_output=True, text=True, env=env, timeout=60, cwd=tmp)
+        r = subprocess.run([sys.executable, "-I", f"{STACK}/stackshot/core/config.py", "get", "project_agent.bg_machines"], capture_output=True, text=True, env=env, timeout=60, cwd=tmp)
         check("…a list is printed with its words resolved", r.returncode == 0 and json.loads(r.stdout) == ["host-of-spare", "box-d", "host-of-spare"], (r.returncode, r.stdout, r.stderr[-300:]))
     finally:
         if HOME_WAS is None: os.environ.pop("HOME", None)

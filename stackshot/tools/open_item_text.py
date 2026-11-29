@@ -5,7 +5,7 @@ Reads the config and the items in the store the way the other report tools do (n
 text and each stored step) and its stored ask, one per line, prefixed by the item's id. Closed items print nothing. It writes nothing and makes no network or model call. Stdlib plus the repo's modules.
 
   tools/open_item_text.py                 `<id>: <line>` for every line of text of every open item
-  tools/open_item_text.py --links         the distinct `/mockup/<n>` links found anywhere in an open item (every string of its whole JSON: description, next, steps, ask,
+  tools/open_item_text.py --links         the distinct `/mockup/<n>` and `/canvas/<n>` links found anywhere in an open item (every string of its whole JSON: description, next, steps, ask,
                                           wait basis, work, answers, said, options, subject, ...), one per line, sorted by number, lowercase, no leading zeros
   tools/open_item_text.py --store DIR     read the items from DIR (a copy of the store) instead of [paths] store
 
@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 from stackshot.core import config as _cfg  # noqa: E402  ([paths] store)
 from stackshot.tools import next_report as _nr  # noqa: E402  (its load_all, shown and num: the store reader the report tools share)
 
-LINK_RX = re.compile(r"/mockup/([0-9]+)", re.IGNORECASE | re.ASCII)    # ASCII digits only; a prefix match on purpose (fail-safe: an extra link only keeps a page longer)
+LINK_RX = re.compile(r"/(mockup|canvas)/([0-9]+)", re.IGNORECASE | re.ASCII)    # ASCII digits only; a prefix match on purpose (fail-safe: an extra link only keeps a page longer)
 
 
 def _lines(text: Any) -> Iterator[str]:
@@ -83,10 +83,10 @@ def open_text(items: dict[str, dict[str, Any]]) -> list[tuple[str, str]]:
 
 
 def links(items: dict[str, dict[str, Any]]) -> list[str]:
-    """The distinct `/mockup/<n>` links in any string of any open item, sorted by number, `/mockup/019` and `/mockup/19` being one. The number is compared as digits without leading zeros
-    (an int() of a very long digit run would raise)."""
-    found = {m.lstrip("0") or "0" for _, it in open_items(items) for s in all_strings(it) for m in LINK_RX.findall(s)}
-    return [f"/mockup/{n}" for n in sorted(found, key=lambda n: (len(n), n))]
+    """The distinct `/mockup/<n>` and `/canvas/<n>` links in any string of any open item, `/mockup/` ones first, each sorted by number, `/mockup/019` and `/mockup/19` being one. The number is
+    compared as digits without leading zeros (an int() of a very long digit run would raise)."""
+    found = {(k.lower(), n.lstrip("0") or "0") for _, it in open_items(items) for s in all_strings(it) for k, n in LINK_RX.findall(s)}
+    return [f"/{k}/{n}" for k, n in sorted(found, key=lambda t: (t[0] != "mockup", len(t[1]), t[1]))]
 
 
 def unlistable(store: Path) -> list[Path]:
@@ -99,8 +99,8 @@ def unlistable(store: Path) -> list[Path]:
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description="The text of the open items, one line each, or only their /mockup/<n> links (read only). Exit 2: no store folder; 3: some item file could not be read.")
-    ap.add_argument("--links", action="store_true", help="print only the distinct /mockup/<n> links found anywhere in an open item, sorted by number")
+    ap = argparse.ArgumentParser(description="The text of the open items, one line each, or only their /mockup/<n> and /canvas/<n> links (read only). Exit 2: no store folder; 3: some item file could not be read.")
+    ap.add_argument("--links", action="store_true", help="print only the distinct /mockup/<n> and /canvas/<n> links found anywhere in an open item, sorted by number")
     ap.add_argument("--store", help="read the items from this folder (a copy of the store) instead of [paths] store")
     a = ap.parse_args(argv)
     try:

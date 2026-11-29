@@ -1107,17 +1107,13 @@ from stackshot.fleet import fleet as _fl
 for L, nm in (("a", "box-a"), ("b", "box-c"), ("d", "box-b"), ("e", "box-d"), ("x", "box-e")):
     (T / f"fleet/{L}").mkdir(exist_ok=True); (T / f"fleet/{L}/sessions.json").write_text("{}")
     (T / f"fleet/{L}/machine.json").write_text(json.dumps({"letter": L, "fleet": nm, "claude": "1.0.0"}))
-MP = R._cfg.CFG.setdefault("machines_panel", {}); ssh_save = MP.get("ssh_hosts"); MP["ssh_hosts"] = ["box-d", "box-g"]      # box-d is a fleet machine AND still listed
+MP = R._cfg.CFG.setdefault("machines_panel", {}); ssh_save = MP.get("ssh_hosts"); MP["ssh_hosts"] = ["box-d", "box-g"]      # a config that still holds the retired key: nothing reads it
 boxes_save = list(R._cfg.CFG["runners"]["boxes"]); SAVE = {k: list(v) for k, v in RUNNERS.items()}
 def page_rows(snap): return re.findall(r'<div class="mname">([\w-]+)</div>', R2.table_html(snap, T0))
 try:
-    check("the Machines order: the publisher, the fleet by letter, then the ssh hosts that are not fleet machines; box-d once",
-          _fl.machines_order() == ["box-a", "box-c", "box-b", "box-d", "box-e", "box-g"], _fl.machines_order())
-    check("the Machines order: a repeated or blank host is one name, a lone string is a list",
-          _fl.machines_order({"a": "box-a"}, ["x", "x", "box-a"]) == ["box-a", "x"] and _fl.ssh_host_names() == ["box-d", "box-g"])
-    MP["ssh_hosts"] = " box-d "
-    check("…a host written as one string with spaces round it", _fl.ssh_host_names() == ["box-d"], _fl.ssh_host_names())
-    MP["ssh_hosts"] = ["box-d", "box-g"]
+    check("the Machines order: the publisher, then the fleet by letter; the retired ssh_hosts key adds no name (box-g)",
+          _fl.machines_order() == ["box-a", "box-c", "box-b", "box-d", "box-e"] and not hasattr(_fl, "ssh_host_names"), _fl.machines_order())
+    check("the Machines order: a machine name is once", _fl.machines_order({"a": "box-a", "b": "box-a"}) == ["box-a"], _fl.machines_order({"a": "box-a", "b": "box-a"}))
     RUNNERS["stackshot"].append(rn("boxd-ci-1", "box-d")); RUNNERS["stackshot"].append(rn("zzz-ci-1", "zzz-box"))
     snap = seeded()
     check("Runners page: the rows follow the Machines order (box-c before box-b although [runners] boxes lists box-b first); a machine the panel lacks comes after",

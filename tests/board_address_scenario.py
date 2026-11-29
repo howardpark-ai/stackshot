@@ -269,6 +269,135 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"trick {label} ({path!r}): a member too: the one 404, never the page", mem == unknown_in, mem[:1])
     check("an ordinary request is no trick: the member's page at /b/items/a1 and the trailing slash's 301", raw("GET", "/bd/items/a1", ADA)[0] == 200 and raw("GET", "/bd/items/a1/", ADA)[0] == 301)
 
+    # ================================================================ the board check on a stub app (every path a route could answer, so what the check keeps from it is the check's own)
+    from stackshot.web.app import BoardAddress as _BA
+    MACHINE = ("mcp", "client", "ui", "frontdoor", ".well-known", "well-known", "authorize", "token", "register", "consent", "auth", "join", "healthz", "login", "verify", "keys", "hook")      # written out, so a name dropped from the server's list fails here
+    from starlette.responses import PlainTextResponse as _PTR
+
+    class Stub:
+        foo = "from-stub"
+
+        def __init__(self): self.calls = []
+
+        async def __call__(self, scope, receive, send):
+            self.calls.append(scope)
+            if scope["type"] != "http": return
+            p = scope["path"]
+            if p == "/j404": st, hd, bd = 404, [(b"content-type", b"application/json")], [b'{"e":1}']
+            elif p == "/t404": st, hd, bd = 404, [(b"Content-Type", b"Text/Plain; charset=utf-8")], [b"no such ", b"item"]
+            elif p == "/e500": st, hd, bd = 500, [(b"content-type", b"text/plain")], [b"boom"]
+            elif p == "/e403": st, hd, bd = 403, [(b"content-type", b"text/plain")], [b"no"]
+            else: st, hd, bd = 200, [(b"content-type", b"text/plain")], [b"stub ok"]
+            await send({"type": "http.response.start", "status": st, "headers": hd})
+            for i, chunk in enumerate(bd): await send({"type": "http.response.body", "body": chunk, "more_body": i < len(bd) - 1})
+
+    stub = Stub(); wrapped = _BA(stub, "/bd")
+    CANON_HEADERS = sorted((k.decode(), v.decode()) for k, v in _PTR("not found", status_code=404).raw_headers)
+
+    def drive(path, who=None, rawpath=None, query=b"", typ="http", target=None):
+        """One request into the board check on the stub: (status, headers, body, number of body messages, the scopes the stub saw)."""
+        sent, before = [], len(stub.calls)
+
+        async def receive(): return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(m): sent.append(m)
+        scope = {"type": typ, "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "https", "path": path, "raw_path": (rawpath if rawpath is not None else path).encode(),
+                 "query_string": query, "root_path": "", "client": ("127.0.0.1", 1), "server": ("board.example.org", 443),
+                 "headers": [(b"host", b"board.example.org")] + ([(b"cookie", f"{_signin._UI_COOKIE}={COOKIE[who]}".encode())] if who else [])}
+        asyncio.run((target or wrapped)(scope, receive, send))
+        starts = [m for m in sent if m["type"] == "http.response.start"]; bodies = [m for m in sent if m["type"] == "http.response.body"]
+        return ((starts[0]["status"], sorted((k.decode(), v.decode()) for k, v in starts[0]["headers"]), b"".join(m.get("body", b"") for m in bodies), len(bodies), stub.calls[before:]) if starts
+                else (None, [], b"", 0, stub.calls[before:]))
+    reached = lambda r: bool(r[4])
+    is404 = lambda r: r[0] == 404 and r[2] == b"not found" and r[1] == CANON_HEADERS and r[3] == 1 and not r[4]
+
+    r = drive("/bd/ok", ADA)
+    check("stub: a member's /bd/ok reaches the app with the prefix off the path and the raw path", r[0] == 200 and r[4][0]["path"] == "/ok" and r[4][0]["raw_path"] == b"/ok", (r[0], [(s["path"], s["raw_path"]) for s in r[4]]))
+    r = drive("/bd/ok", ADA, rawpath="/bd/ok?x=%2f%5c%2e%00")
+    check("stub: a raw path that carries its query is read up to the query (the encoded characters after it are no trick)", r[0] == 200, r[:1])
+    for w in MACHINE:
+        for tail in ("", "/x"):
+            check(f"stub: /bd/{w}{tail} (a machine route) is not served under the board's name: the one 404", is404(drive(f"/bd/{w}{tail}", ADA)), drive(f"/bd/{w}{tail}", ADA)[:2])
+    check("stub: the machine routes are served at the root address (the check leaves them alone)", all(reached(drive(f"/{w}", ADA)) and reached(drive(f"/{w}")) for w in MACHINE))
+    check("stub: a bare handle /bd is this board's home (the app sees /), for a member", (lambda r: r[0] == 200 and r[4][0]["path"] == "/")(drive("/bd", ADA)))
+    check("stub: a bare handle /bd, signed out, is the sign-in redirect with /bd as the way back", (lambda r: r[0] == 302 and dict(r[1])["location"] == "/ui/login?next=%2Fbd" and not r[4])(drive("/bd")))
+    r1, r2 = req("GET", "/bd", ADA), req("GET", "/bd/", ADA)
+    check("the bare handle /bd is served, not redirected: the home page, as /bd/ is", r1.status_code == 200 and r1.content == r2.content, (r1.status_code, r1.headers.get("location")))
+    check("the root's own address / is the root's (a member gets the home, not the 404 of an unknown board)", req("GET", "/", ADA).status_code == 200 and reached(drive("/", ADA)) and reached(drive("/")))
+    check("a path with no leading slash is no board's address: it goes to the app", reached(drive("x", ADA)) and reached(drive("x")))
+    check("a first segment with a dot (a file name) is the root's: the app answers a member and a signed-out caller alike", all(reached(drive(p, who)) for p in ("/favicon.svg", "/board.md") for who in (None, ADA)))
+    check("an unknown board's name, a doubled first slash: the one 404 for a member, the redirect signed out", is404(drive("/nosuch/ok", ADA)) and is404(drive("//bd/ok", ADA)) and drive("/nosuch/ok")[0] == 302 and drive("//bd/ok")[0] == 302)
+    check("this board's name with a dot after it is a trick, not a file: the one 404 for a member", is404(drive("/bd.x/ok", ADA)) and is404(drive("/BD.x/ok", ADA)))
+    old_dirs = _cfg.CFG.get("pages", {}).get("dirs")
+    try:
+        _cfg.CFG.setdefault("pages", {})["dirs"] = ["ZZDocs/sub"]
+        check("a configured page directory (whatever its case) is the root's, not a board's name", reached(drive("/zzdocs/x", ADA)) and reached(drive("/zzdocs/x")), drive("/zzdocs/x", ADA)[:1])
+    finally:
+        if old_dirs is None: _cfg.CFG["pages"].pop("dirs", None)
+        else: _cfg.CFG["pages"]["dirs"] = old_dirs
+    for label, path, rp in (("a dot segment", "/bd/./ok", None), ("a dot-dot segment", "/bd/../ok", None), ("a doubled slash", "/bd//ok", None), ("a backslash", "/bd/ok\\x", None),
+                            ("a control character", "/bd/ok\x01", None), ("a delete character", "/bd/ok\x7f", None), ("an encoded slash", "/bd/okx", "/bd/ok%2Fx"), ("an encoded slash, lower case", "/bd/okx", "/bd/ok%2fx"),
+                            ("an encoded backslash", "/bd/okx", "/bd/ok%5Cx"), ("an encoded dot", "/bd/okx", "/bd/ok%2Ex"), ("an encoded dot, lower case", "/bd/okx", "/bd/ok%2ex"), ("an encoded null", "/bd/okx", "/bd/ok%00x")):
+        check(f"stub: {label} in a member's path is a trick: the one 404, the app never reached", is404(drive(path, ADA, rawpath=rp)), drive(path, ADA, rawpath=rp)[:2])
+    check("stub: a trailing slash is no trick", reached(drive("/bd/ok/", ADA)))
+    check("stub: a request that is no http one (lifespan, websocket) goes to the app as it came", all(drive("/bd/ok", typ=t)[4] and drive("/bd/ok", typ=t)[4][0]["path"] == "/bd/ok" for t in ("lifespan", "websocket")))
+    check("stub: what the check lacks is the app's (state, router ...)", wrapped.foo == "from-stub")
+    # ---- the answer: a 404 of a route is the one 404; nothing else is touched
+    r = drive("/bd/t404", ADA)
+    check("stub: a route's text 404 (any case of the header) becomes the one 404, the body sent once", r[0] == 404 and r[2] == b"not found" and r[1] == CANON_HEADERS and r[3] == 1, r[:4])
+    r = drive("/bd/j404", ADA)
+    check("stub: a 404 that is no plain text (a JSON answer) is left as it is", r[0] == 404 and r[2] == b'{"e":1}', r[:3])
+    check("stub: another status in plain text (403, 500) is left as it is", [drive("/bd/e403", ADA)[:1], drive("/bd/e500", ADA)[:1]] == [(403,), (500,)] and drive("/bd/e500", ADA)[2] == b"boom")
+    # ---- the sign-in
+    nav = drive("/bd/ok", query=b"a=1&b=%2f")
+    check("stub: signed out, a browser is sent to the sign-in with the path and query it asked for", nav[0] == 302 and dict(nav[1])["location"] == "/ui/login?next=" + quote("/bd/ok?a=1&b=%2f", safe="") and not nav[4], nav[:2])
+    sent401 = []
+    cors = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "https", "path": "/bd/ok", "raw_path": b"/bd/ok", "query_string": b"", "root_path": "",
+            "headers": [(b"host", b"board.example.org"), (b"sec-fetch-mode", b"cors")], "client": ("127.0.0.1", 1), "server": ("board.example.org", 443)}
+
+    async def _rcv(): return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def _snd(m): sent401.append(m)
+    asyncio.run(wrapped(cors, _rcv, _snd))
+    h401 = {k.decode(): v.decode() for k, v in sent401[0]["headers"]}
+    check("stub: signed out, a script gets the 401 with its text and no-store", sent401[0]["status"] == 401 and h401.get("cache-control") == "no-store" and b"".join(m.get("body", b"") for m in sent401[1:]) == b"signed out: open the board in the browser to sign in again", (sent401[0]["status"], h401))
+    COOKIE["expired"] = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() - 5}))
+    COOKIE["nameless"] = _signin._ui_sign(json.dumps({"exp": time.time() + 3600}))
+    check("stub: a sign-in that ran out is signed out (the redirect), as is one that names nobody", all(drive("/bd/ok", w)[0] == 302 for w in ("expired", "nameless")))
+
+    class _Rq:
+        def __init__(self, v): self.cookies = {_signin._UI_COOKIE: v}
+    check("_ui_signed_in: a good cookie, yes; an expired one, no; one without an email, no; a list, no; an unsigned value, no",
+          [_signin._ui_signed_in(_Rq(COOKIE[ADA])), _signin._ui_signed_in(_Rq(COOKIE["expired"])), _signin._ui_signed_in(_Rq(COOKIE["nameless"])),
+           _signin._ui_signed_in(_Rq(_signin._ui_sign("[1]"))), _signin._ui_signed_in(_Rq("junk"))] == [True, False, False, False, False])
+    # ---- the sign-in the board does not read: [auth] ui_open, or the server's auth off
+    saved = (_signin._ui_open, _signin._auth_mode)
+    try:
+        for label, patch in (("ui_open", lambda: setattr(_signin, "_ui_open", lambda: True)), ("auth off", lambda: setattr(_signin, "_auth_mode", lambda: "off"))):
+            _signin._ui_open, _signin._auth_mode = saved; patch()
+            check(f"stub: with {label} there is no sign-in to read: this board's address is served to anybody", drive("/bd/ok")[0] == 200 and drive("/bd/ok", BEA)[0] == 200)
+            check(f"stub: with {label} another board's name is still the one 404", is404(drive("/nosuch/ok")) and is404(drive("/nosuch/ok", ADA)))
+    finally:
+        _signin._ui_open, _signin._auth_mode = saved
+    # ---- the setting's notes, the helpers and the redirects that carry the prefix
+    from stackshot.web.routes.answers import _answer_back
+    check("the notes of a refused path_prefix are in the config's notes", any("[web] path_prefix" in n for n in _cfg.notes({**_cfg.CFG, "web": {"path_prefix": "items"}})))
+    check("an absent key and an accepted one make no note", _cfg.path_prefix_notes({}) == [] and _cfg.path_prefix_notes({"web": {"path_prefix": "zz"}}) == [])
+    nt = lambda v: _cfg.path_prefix_notes({"web": {"path_prefix": v}})[0]
+    check("a note says why: a non-text value names its type", "not int" in nt(5) and "not list" in nt(["b"]), (nt(5), nt(["b"])))
+    check("a note's reason is read from the name without its slashes and spaces", nt(" /items/ ").split(": ", 1)[1] == nt("items").split(": ", 1)[1], (nt(" /items/ "), nt("items")))
+    check("a note keeps a long value short (the same length for 100 and 200 characters)", len(nt("a" * 100)) == len(nt("a" * 200)), (len(nt("a" * 100)), len(nt("a" * 200))))
+    check("under() writes the slash a path lacks", _uipkg.under("items/a1") == "/bd/items/a1" and _uipkg.under("") == "/bd/", (_uipkg.under("items/a1"), _uipkg.under("")))
+    check("a back address that is the prefix alone, or the prefix and a slash with an anchor, is the home page", _answer_back("/bd") == ("/", "") and _answer_back("/bd/#row-1") == ("/", "#row-1") and _answer_back("/bd/projects/alpha#x") == ("/projects/alpha", "#x"),
+          (_answer_back("/bd"), _answer_back("/bd/#row-1")))
+    check("a back address that is the prefix with a query or an anchor and no slash is no page", _answer_back("/bd?x=1") is None and _answer_back("/bd#row-1") is None and _answer_back("/bdx") is None)
+    r = req("GET", "/bd/landed?page=2", ADA)
+    check("the old Landed address keeps its query on the way to Closed, under the prefix", (r.status_code, r.headers.get("location")) == (301, "/bd/closed?page=2"), (r.status_code, r.headers.get("location")))
+    r = req("GET", "/bd/routing/projects/alpha.html", ADA)
+    check("an old details address is a 301 to the page under the prefix", (r.status_code, r.headers.get("location")) == (301, "/bd/projects/alpha"), (r.status_code, r.headers.get("location")))
+    r = req("POST", "/bd/landed/clear", ADA, data={"keys": "zz-none"}, headers={"Origin": BOARD})
+    check("a Landed form post goes back to Closed under the prefix", (r.status_code, r.headers.get("location")) == (303, "/bd/closed"), (r.status_code, r.headers.get("location")))
+
     # ================================================================ the grep: no bare /items/ written outside under()
     web = pathlib.Path(STACK) / "stackshot" / "web"
     WHY = {      # (file under stackshot/web, function or "" for module level) -> why a bare /items/ is right there
