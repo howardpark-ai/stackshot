@@ -242,7 +242,24 @@ with _pm.round_scope():
     ab.mirror_dir(other, ("*.json",), pid_key="pid"); n1 = ncalls()
     ab.mirror_dir(reg, ("*.json",), pid_key="pid"); n2 = ncalls()
 check("copy: past round_seconds a folder with a good copy is served as held (no call), a first copy is still made", n1 == n + 1 and n2 == n1, (n, n1, n2))
+# …and a copy past stale_seconds is dropped even then, as outside a round
+third = pathlib.Path(HOME_LOCAL, ".claude/third"); put(".claude/third/1.json", json.dumps(alive))
+time.sleep(1.1)
+with _pm.round_scope():
+    ab.mirror_dir(third, ("*.json",), pid_key="pid")
+    d = ab.mirror_dir(other, ("*.json",), pid_key="pid")
+check("copy: inside a round past round_seconds a copy older than stale_seconds is still dropped", not (d / "1.json").exists(), list(d.glob("*")))
 setbox(round_seconds=None)
+# the runner's own wiring: two ticks of one run_round read the same folder, and it is copied once (the round's scope is the runner's, not the test's)
+from stackshot.core import runner as R
+settle(); n = ncalls(); seen = []
+def _look(): seen.append(sorted(q.name for q in ab.mirror_dir(reg, ("*.json",), pid_key="pid").glob("*.json")))
+def _look_later(): settle(); _look()
+rn = R.Runner([R.Tick("look_a", _look, "settle"), R.Tick("look_b", _look_later, "settle")], pace=0)
+ticked = rn.run_round()
+check("runner: two ticks of one round copy a folder once", ticked == ["look_a", "look_b"] and len(seen) == 2 and ncalls() == n + 1, (ticked, n, ncalls()))
+settle(); n = ncalls(); rn.run_round(event=True)
+check("runner: the next round copies again", ncalls() == n + 1, (n, ncalls()))
 check("copy: no half-written file is left in the copy's temp folder", not list((T / "state/agentbox/.tmp").glob("*")))
 # the readers on it
 best = LV.pane_row({"agent-one"}, set(), reg)
@@ -250,7 +267,7 @@ check("pane_row reads the copy: the live pane's status and the time it changed",
 check("pane_row: a session whose process is gone on the box is no pane", LV.pane_row({"dead-one"}, set(), reg) is None)
 check("registered(): the live row, not the dead one", LV.registered({"agent-one"}, set(), reg) and not LV.registered({"dead-one"}, set(), reg))
 # a box that stops answering: the last copy stands for stale_seconds, then the files read as absent
-mode("down"); logs.clear()
+mode("down"); logs.clear(); levels.clear()
 settle(); d = ab.mirror_dir(reg, ("*.json",), pid_key="pid")
 check("a box that stopped answering: the last copy still stands", (d / "1.json").exists() and any("agents box:" in l for l in logs), logs)
 time.sleep(1.1); d = ab.mirror_dir(reg, ("*.json",), pid_key="pid")

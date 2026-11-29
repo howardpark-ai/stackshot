@@ -520,7 +520,10 @@ def _copy_in_pass(s: _Spec) -> None:
         return
     done = notes.setdefault("agentbox.done", set())
     key = (s.root, s.patterns, s.pid_key)
-    if key in done or (s.ok is not None and notes.get("agentbox.spent", 0.0) >= _num("round_seconds", ROUND_SECONDS)):
+    if key in done:
+        return
+    if s.ok is not None and notes.get("agentbox.spent", 0.0) >= _num("round_seconds", ROUND_SECONDS):
+        _expire(s, time.monotonic())                 # no copy now, but a copy past stale_seconds is still dropped, as `_refresh` would
         return
     done.add(key)
     t0 = time.monotonic()
