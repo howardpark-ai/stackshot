@@ -149,6 +149,11 @@ def _current(pid: str) -> str:
     return k or _tables()[0].get(pid, "")
 
 
+def language_of(meta: Any) -> str:
+    """The language the item's project is marked with (project_registry.language_of: its page's entry, else the nearest page above it that has one): "ko", "en" or "" for none."""
+    return pr.language_of(key_of(meta))
+
+
 def key_of(meta: Any) -> str:
     """The page key the item with metadata `meta` is filed under now (see the module text). The stored value, unchanged, whenever the id adds nothing."""
     try:

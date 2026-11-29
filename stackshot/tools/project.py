@@ -4,6 +4,7 @@
     tools/project.py adopt PAGE [--name N] [--scope S]                                    a project from a page that never had one: reads the page once, writes the entry (how: adopted); the page is a pointer after
     tools/project.py rename PROJECT NEW_NAME                                              the name changes, the id stays, the old name goes to former_names
     tools/project.py move-page PROJECT NEW_KEY [--phase plan|copy|stub ...] [--why W]    runs rename_page.py (copy, then stub), then the record: the pointer is the new key, the old key a former key; refused (403) for a page in a shared brain
+    tools/project.py language PROJECT LANG                                                the language the project's items are written in (en | ko; "" takes it off); its sub-pages follow it unless one sets its own
     tools/project.py archive PROJECT [--why W]                                            status archived (by, at, how); the page's status: line follows
     tools/project.py reopen PROJECT                                                       status active again
     tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] --mandate "one line"        the agent on the project's agents map, then the page's agents: block
@@ -80,6 +81,7 @@ def _parser() -> argparse.ArgumentParser:
     r = sub.add_parser("rename"); r.add_argument("project"); r.add_argument("new_name")
     m = sub.add_parser("move-page"); m.add_argument("project"); m.add_argument("new_key"); m.add_argument("--phase", action="append", choices=["plan", "copy", "stub"]); m.add_argument("--why", default="")
     m.add_argument("--parent", default=""); m.add_argument("--no-agents-ok", action="store_true")
+    lg = sub.add_parser("language"); lg.add_argument("project"); lg.add_argument("lang", help="en | ko, or an empty string to take it off")
     a = sub.add_parser("archive"); a.add_argument("project"); a.add_argument("--why", default="")
     o = sub.add_parser("reopen"); o.add_argument("project")
     aa = sub.add_parser("agent-add"); aa.add_argument("project"); aa.add_argument("name"); g = aa.add_mutually_exclusive_group(required=True)
@@ -142,7 +144,7 @@ def run(a: argparse.Namespace) -> dict:
     from stackshot.projects import project_verbs as pv
     from stackshot.router import page_debt
     io = None
-    if a.cmd in ("create", "adopt", "rename", "archive", "reopen", "agent-add", "agent-mandate", "agent-background", "agent-retire", "agent-rename", "keeper", "page-keeper", "mirror", "move-page"):
+    if a.cmd in ("create", "adopt", "rename", "language", "archive", "reopen", "agent-add", "agent-mandate", "agent-background", "agent-retire", "agent-rename", "keeper", "page-keeper", "mirror", "move-page"):
         io = page_debt.page_io()
     kw = {"by": a.by, "io": io}
     dry = {"dry": a.dry_run}
@@ -152,6 +154,8 @@ def run(a: argparse.Namespace) -> dict:
         return pv.adopt(a.page, name=a.name, scope=a.scope, **kw, **dry)
     if a.cmd == "rename":
         return pv.rename(a.project, a.new_name, **kw, **dry)
+    if a.cmd == "language":
+        return pv.language(a.project, a.lang, **kw, **dry)
     if a.cmd == "move-page":
         runner = _copy_runner if (a.store or a.brain or a.state) else None
         return pv.move_page(a.project, a.new_key, phases=tuple(a.phase) if a.phase else ("copy", "stub"), why=a.why, parent=a.parent, no_agents_ok=a.no_agents_ok, runner=runner, **kw, **dry)

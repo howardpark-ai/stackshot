@@ -535,4 +535,34 @@ finally:
     FG._clip_line = real_clip
 check("a title line that cannot be made is not counted", isinstance(out, str) and TITLE not in out and noted(rows) == [] and stored("a98")["subject"] == asked, (str(out)[-500:], rows))
 
+# ================================================================ a project marked Korean: English subject, description and next lines of a session's write get one note, never a refusal; the lines kept from before and Korean text get none
+KO_TEXT = "".join(map(chr, range(0xAC00, 0xAC0A)))      # Hangul syllables (the repository holds none as text)
+PID = "prj_" + "c0de" * 2      # a valid id shape, put together here so no id-like literal stands in the file
+(T / "store/project-record.json").write_text(json.dumps({"schema": 1, "ids": {}, "marks": {}, "pending_agents": {}, "projects_schema": 1,
+                                                       "projects": {PID: {"page": STK, "type": "project", "language": "ko"}}}))
+def lang_line(*names): return f"(note: this project's items are written in Korean, and {', '.join(names)} {'reads' if len(names) == 1 else 'read'} as English: write the {'text' if len(names) == 1 else 'texts'} in Korean; nothing was refused)"
+EN_SUBJ = "Order the new kitchen fridge model"
+n0 = n_items()
+out, rows = call_create(subject=f"[home] {EN_SUBJ}", description=f"- Goal: {KO_TEXT} {KO_TEXT}\n- {KO_TEXT}", next=f"{MAIN}: {KO_TEXT} {KO_TEXT}")
+check("korean project, create: an English subject alone is named, filed as sent, kept in the log as a note", isinstance(out, str) and out.startswith("created") and n_items() == n0 + 1
+      and lang_line(f'subject ("[home] {EN_SUBJ}")') in out and ["language"] in noted(rows), (str(out)[-500:], rows))
+out, rows = call_create(subject=f"[home] {KO_TEXT} {KO_TEXT}", description=f"- Goal: Order the new kitchen fridge model today\n- {KO_TEXT}", next=f"{MAIN}: Call the shop about the fridge")
+check("korean project, create: English description and next are named too", isinstance(out, str) and out.startswith("created") and "written in Korean" in out and "description (" in out and "next (" in out and "subject (" not in out, str(out)[-600:])
+out, rows = call_create(subject=f"[home] {KO_TEXT} {KO_TEXT}", description=f"- Goal: {KO_TEXT} {KO_TEXT} (Samsung Bespoke)\n- {KO_TEXT}", next=f"{MAIN}: {KO_TEXT} [see the english words here](https://example.com/a/b) `code in english words`")
+check("korean project, create: Korean text with names, links and code in English is no English", isinstance(out, str) and out.startswith("created") and "written in Korean" not in out and not [r for r in noted(rows) if "language" in (r if isinstance(r, list) else [r])], (str(out)[-400:], rows))
+out, rows = call_create(subject="[home] Make the export finish", project="projects/other")
+check("a project with no mark: no language note", isinstance(out, str) and out.startswith("created") and "written in Korean" not in out, str(out)[-300:])
+with writes.session_write():
+    made = create_svc.create_item(subject=f"[home] {EN_SUBJ}", description="- A thing", project=STK, owner=MAIN, next=f"{MAIN}: carry on", by="a watcher (a script on testbox)")[1]
+check("korean project: a script's create is not judged", made.startswith("created") and "written in Korean" not in made, made[-300:])
+titled(110, f"[home] {KO_TEXT} {KO_TEXT}", desc=f"- Goal: {KO_TEXT} {KO_TEXT}\n- Problem: Disk full on the old server box")
+q = T / "store/a/110.json"; q.write_text(json.dumps({**json.loads(q.read_text(encoding="utf-8")), "metadata": {**json.loads(q.read_text(encoding="utf-8")).get("metadata", {}), "project": STK}}))
+out, rows = call_tool("a110", priority="p2")
+check("korean project, update: a write that sends no text names none (the old English line stays unflagged)", isinstance(out, str) and "written in Korean" not in out, str(out)[-300:])
+out, rows = call_tool("a110", description=f"- Goal: {KO_TEXT} {KO_TEXT}\n- Problem: Disk full on the old server box\n- Added: Check the second fridge model again")
+check("korean project, update: only the new English line is named; the kept one is not", isinstance(out, str) and lang_line('description ("- Added: Check the second fridge model again")') in out and "Disk full" not in out.split("written in Korean")[-1], str(out)[-600:])
+out, rows = call_tool("a110", subject=f"[home] {EN_SUBJ}")
+check("korean project, update: a new English subject is named and stored", isinstance(out, str) and f'subject ("[home] {EN_SUBJ}")' in out and stored("a110")["subject"] == f"[home] {EN_SUBJ}", str(out)[-500:])
+check("language_note: pure reader: no mark, another language, no English", [FG.language_note(l, {"subject": EN_SUBJ}) == "" for l in ("", "en", "fr")] == [True] * 3 and FG.language_note("ko", {"subject": KO_TEXT}) == "" and FG.language_note("ko", {"subject": EN_SUBJ}, {"subject": EN_SUBJ}) == "", None)
+
 print(("ok" if not fails else "FAILED") + f": goal_first scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

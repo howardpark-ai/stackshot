@@ -36,6 +36,7 @@ from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import brief_text as _brief_text
 from stackshot.model import decision_gates as _dg
+from stackshot.model import item_project as _iproj
 from stackshot.model import member_gates as _mgates
 from stackshot.model import faults as _faults
 from stackshot.model import field_gates as _fg
@@ -430,6 +431,11 @@ def create_item(
             title_note = _fg.subject_form_note(subject, subject_sent)
         except Exception as e:  # noqa: BLE001  — the item is filed; a note that fails is a stderr line, never a failed write
             print(f"create: {gid} title note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:      # an item of a project marked with a language, with text in another: a note, never a refusal
+        if goal_judged:
+            title_note += _fg.language_note(_iproj.language_of(meta), {"subject": item.get("subject"), "description": item.get("description"), "next": meta.get("next")})
+    except Exception as e:  # noqa: BLE001  — as above
+        print(f"create: {gid} language note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if local:
         why_ = f"GitHub is taking no new write right now ({local[:120]})" if local_held else f"GitHub did not answer ({local[:120]})"
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "

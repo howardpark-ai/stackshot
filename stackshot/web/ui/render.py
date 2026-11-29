@@ -2405,6 +2405,12 @@ class Board:
         chk = _t("said.checked") if checked else (_t("said.unchecked_why", why=e(ent["why"])) if ent.get("why") else _t("said.unchecked"))
         return (f'<details class="said" id="{e(_said.anchor(n))}">{summary}<div class="sbody"><blockquote>{e(ent["quote"])}</blockquote>'
                 f'<span class="smeta">{_t("said.meta", owner=e(_OWNER), sess=sess, when=when, chk=chk)}</span></div></details>')
+    def words_language(self, ref):
+        """The language the project of the item `ref` (its row, or its board id) is marked with, "" for none or an item the board does not hold."""
+        try:
+            return _iproj.language_of((ref if isinstance(ref, dict) else self.item(ref))["metadata"])
+        except (KeyError, TypeError, ValueError):
+            return ""
     def item(self, gid):
         """The item with board id `gid`, open, on hold or completed; KeyError when the store has none."""
         r = next((r for r in self.rows if r["gid"] == str(gid)), None)
@@ -2488,7 +2494,11 @@ class Board:
         m = v.get("metadata") or {}; o = m.get("owner") or v.get("owner") or ""
         x = self.sess_of(o, m.get("owner_name") or (r["metadata"].get("owner_name", "") if o == r["owner"] else "")) or {}
         return x.get("name") or x.get("id") or ""
-    def item_log(self, r, merge=True):
+    def item_log(self, ref, *a, **k):
+        """The method it wraps, `_item_log`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
+        with _ww.in_language(self.words_language(ref)):
+            return self._item_log(ref, *a, **k)
+    def _item_log(self, r, merge=True):
         """The item's history as events, newest first, at most HISTORY_CAP → ([(ts, kind, html)], n_more). Always derived from the store's git by diffing
         consecutive versions (item_versions), also with the GitHub mirror on: since an earlier change the issue carries no history comments, so the issue is no
         source of it (until then, with the mirror on, the issue's comments were): created; whose move (needs); owner; due; on hold / back from hold; completed /
@@ -2702,7 +2712,11 @@ class Board:
         if taken_by and code == "donenote": return _t("js.sent_done_note", who=taken_by)
         if taken_by and code == "stepreply": return _t("sent.stepreply_by", who=taken_by)
         return _t(v[1])
-    def answer_html(self, r, answer, comment_only=False) -> str:
+    def answer_html(self, ref, *a, **k):
+        """The method it wraps, `_answer_html`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
+        with _ww.in_language(self.words_language(ref)):
+            return self._answer_html(ref, *a, **k)
+    def _answer_html(self, r, answer, comment_only=False) -> str:
         """the answer box under the Ask of an open item, for a signed-in viewer (`answer` = {"action", "token"} from
         the server; None draws nothing). While it needs his decision: one card per stored option (_cards_html: the label and the whole text of the option, the recommended one marked by its badge;
         three or more options in the stored order, lettered A, B, C, two with the recommended one first), an optional note and one Send, which is the only way to send and which the page script (_CARDS_JS) greys until a card is
@@ -2826,6 +2840,10 @@ class Board:
         val = self.sess_html(name, arrow=True) if name else f'<span class="dim">{_t("item.unknown")}</span>'
         return (f'<span title="{esc(_t("item.creator_tip"))}">{_t("item.creator")}</span>', val)
     def item_html(self, gid, answer=None, watch=None, contact=None, parts=None) -> str:
+        """The item page, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language); the routes read this signature (board_pages), so it is spelled out."""
+        with _ww.in_language(self.words_language(gid)):
+            return self._item_html(gid, answer=answer, watch=watch, contact=contact, parts=parts)
+    def _item_html(self, gid, answer=None, watch=None, contact=None, parts=None) -> str:
         """An item's own page at /items/<gid>, on the item model (the layout is GitHub's: a main column beside a right-hand sidebar, one
         column under 768px). The goal as the title (the subject when it has none; the id first, muted, beside the item's GitHub issue link), then in the main column: one state line in
         words (alive · since; waiting on · watched by · until · then; done · date · outcome; the mover and the `then` are the sidebar's Mover and Then rows) on its own (the History keeps every change),
@@ -3656,7 +3674,11 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         button (a link in it stays in the line), as the item page's Next draws it."""
         text, blocks = _home.copyables(step)
         return self.md_line(text, gid) + _cmd_blocks(blocks)
-    def decision_rows(self, r, steps):
+    def decision_rows(self, ref, *a, **k):
+        """The method it wraps, `_decision_rows`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
+        with _ww.in_language(self.words_language(ref)):
+            return self._decision_rows(ref, *a, **k)
+    def _decision_rows(self, r, steps):
         """one row for each decision answer of the item (metadata.answers, kind "decision"; a comment or a note on his step is no decision), drawn among the finished steps of Next:
         `<owner>: picked <label> (<option line>)`, `<owner>: picked <label>` with no stored line, else `<owner>: <his words, one line>`. A Done on his step that checked a step (the step carries the
         answer's time) is already a done step and is not drawn twice. The rows are made for drawing only: status "decided", no position, nothing stored."""
@@ -3898,7 +3920,11 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         q = self.ask_question(r)
         if q is None: return None
         return self.question_html(q, r["gid"]) + mockup_link(r, q), self.cards_form(r, token)       # the mockup a design decision is about, beside the question
-    def cards_form(self, r, token=""):
+    def cards_form(self, ref, *a, **k):
+        """The method it wraps, `_cards_form`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
+        with _ww.in_language(self.words_language(ref)):
+            return self._cards_form(ref, *a, **k)
+    def _cards_form(self, r, token=""):
         """The answer form of a row for an open decision (home_ask), and for a member's own question that stores options and no ask (home_row)."""
         stored = open_options(r)
         opts = _card_order(_ww.options(open_ask(r), stored or yesno_options(r)), _named_only(r))      # with no stored options, Yes and No
@@ -3915,7 +3941,8 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         return decide_words(ask) if ask else None
     def question_html(self, q, gid):
         """A row's question (ask_question) as HTML; the server's own wait question in the reader's language, with what it waits for on a line of its own (wait_words)."""
-        return "<br>".join(self.md_line(x, gid) for x in (_ww.question(q) or (q,)) if x)
+        with _ww.in_language(self.words_language(gid)):
+            return "<br>".join(self.md_line(x, gid) for x in (_ww.question(q) or (q,)) if x)
     def home_wait(self, r, mod):
         """A waiting row's detail line, as HTML: what it waits on and until when, in the words the row leads with: "Until Sun Mar 1st 07:00: <why>" for a time (his words or the basis, or
         the proof of a verifying item), "After #5, #6" for another item's close (with its backstop day), "On <anchor>: <event>" for an anchor, "On <event> · backstop <day>" for an outside event, "On <party's news>, ask by <day>" for news only the owner

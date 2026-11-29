@@ -779,6 +779,7 @@ check("refresh: a pick of a button the rebuilt question no longer has is late: k
 from stackshot.model import ask_leaves as _askl, owner_steps as _osteps
 from stackshot.web.ui import render as ui_render
 from stackshot.web import i18n as _i18n, wait_words as _ww
+from stackshot.projects import project_registry as _pr
 def old_worded(i, event):
     """The stored question of a relay item the watchers turned to the owner, put back into an earlier version's words and buttons. → the item as it read before the rewording."""
     answer_svc._answer(f"a{i}", "", "which one is this?", "comment")
@@ -850,6 +851,22 @@ check("language: the History's texts of a change (the question, the next lines, 
       MARK("wait_ask.q.relay") in said[0] and MARK("wait_ask.q.relay") in said[1] and MARK("wait_ask.opt.drop") in said[2] and not any(w in unmarked(said[1]) or w in unmarked(said[2]) for w in ENGLISH)
       and said[3] == f"{OWN}: a step of a session's own" and said[4] == "Decide: ship it?", said)
 check("language: an English page reads the stored words, the event after the question", "Has what this item is waiting for happened?" in en_page and "Waiting for: the north permit" in en_page and ARR in en_page and "[x:" not in en_page, None)
+# a project marked Korean draws the server's wait question in the Korean table, even for a reader on English; its sub-pages follow the mark, an unmarked project does not
+PID = "prj_" + "c0de" * 2      # a valid id shape, put together here so no id-like literal stands in the file
+(T / "store/project-record.json").write_text(json.dumps({"schema": 1, "ids": {}, "marks": {}, "pending_agents": {}, "projects_schema": 1,
+                                                       "projects": {PID: {"name": "kor", "title": "Kor", "type": "project", "scope": "home", "page": "projects/kor", "language": "ko"}}}))
+item(342, wait_kind="relay", wait_event="the north permit", ask_by=day(-1), mover=BACK, needs=[], project="projects/kor/sub/deeper", subject="[home] a Korean project's item")
+wakes_svc.wake_pass()
+bd = ui_render.Board(f"{tmp}/store")      # a board reads the store when it is made: this one holds the new item
+with _i18n.use("en"):
+    kp_page = plain(bd.item_html("a342", answer=dict(box, action="/items/a342/answer"))); kp_row = plain(" ".join(bd.home_ask(bd.item("a342")))); other = plain(bd.item_html("a340", answer=box))
+for where, h in (("the item page", kp_page), ("the home row", kp_row)):
+    check(f"language: an English reader sees a Korean project's wait question and buttons in the table's Korean ({where})",
+          MARK("wait_ask.q.relay") in h and MARK("wait_ask.opt.arrived") in h and not [w for w in ENGLISH if w in unmarked(h)], unmarked(h)[:600])
+check("language: …an item of a project with no mark stays in the reader's language", "Has what this item is waiting for happened?" in other and "[x:" not in other, None)
+check("language: the stored words stay English", wk.Q_RELAY in mt(342)["ask"] and "[x:" not in raw(342), None)
+check("language: a project's mark reads from its own page and the pages below it, and an id", [_pr.language_of(k) for k in ("projects/kor", "projects/kor/sub/deeper", "projects/kor/x", "projects/other", PID, "")]
+      == ["ko", "ko", "ko", "", "ko", ""], None)
 _cfg.CFG["ui"].pop("locale_dir", None); _i18n._LOADED.clear(); _i18n._WARNED.clear()
 cfg(guards=False)
 

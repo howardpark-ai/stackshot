@@ -5,13 +5,33 @@ stored wording). The event the question is about is the item's own text and is d
 caller needs no test of its own. Pure but for the language of the request (web/i18n.current)."""
 from __future__ import annotations
 
-from typing import Any
+import contextlib
+import contextvars
+from typing import Any, Iterator
 
 from stackshot.model import owner_steps as _owner_steps
 from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.waits import watchers as _watch
-from stackshot.web.i18n import t as _t
+from stackshot.web import i18n as _i18n
+
+# The words of an item of a project marked with a language (project_registry `language`) are drawn in that language, whoever reads the page: the page sets it for the item it draws (`in_language`), and a
+# reader's own choice still draws everything else. A language whose file did not load falls back to English, as every string does (i18n.t).
+_ITEM_LANG: contextvars.ContextVar[str] = contextvars.ContextVar("wait_words_item_lang", default="")
+
+
+def _t(key: str, **fields: Any) -> str:
+    return _i18n.t(key, _ITEM_LANG.get() or None, **fields)
+
+
+@contextlib.contextmanager
+def in_language(lang: str) -> Iterator[None]:
+    """While it runs, this module draws the server's wait questions in `lang` ("" leaves the reader's language)."""
+    tok = _ITEM_LANG.set(str(lang or ""))
+    try:
+        yield
+    finally:
+        _ITEM_LANG.reset(tok)
 
 _QUESTION = {"relay": "wait_ask.q.relay", "drop": "wait_ask.q.drop"}
 _LINES = (_watch.LINE_ARRIVED, _watch.LINE_WEEK, _watch.LINE_DROP)      # the stored line of each button

@@ -247,6 +247,48 @@ def subject_form_note(subject: str, sent: str = "") -> str:
     return line
 
 
+# ----------------------------------------------------------------------------- the language of a project's items
+# A project can be marked with the language its items are written in (project_registry `language`; tools/project.py language). A save on an item of a project marked Korean then names text it wrote in English:
+# the subject, the description and next. Information only (a note in the reply, call_log.noted), never a refusal, and only the words this write put in: a line the item held before is not read again. A line
+# is English when it holds no Hangul and at least three words of letters (links, `code`, board ids and numbers left out), so a Korean line that names a product or a tool in English is not one.
+_HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
+_NOT_WORDS = re.compile(r"`[^`]*`|https?://\S+|\[[^\]]*\]\([^)]*\)|\b\w+#\d+\b|#\d+")
+_PLAIN_WORDS = re.compile(r"[A-Za-z][A-Za-z'-]+")
+_ENGLISH_WORDS = 3
+_LANG_NAMES = {"ko": "Korean"}
+
+
+def english_line(line: str) -> bool:
+    """Is this one line of text English: no Hangul, and at least three words of Latin letters outside links, `code` and ids?"""
+    t = str(line or "")
+    return not _HANGUL.search(t) and len(_PLAIN_WORDS.findall(_NOT_WORDS.sub(" ", t))) >= _ENGLISH_WORDS
+
+
+def _added_lines(now: Any, was: Any) -> list[str]:
+    """The lines of `now` the text `was` did not hold, as written (stripped): a line kept from before is no new text."""
+    old = {x.strip() for x in str(was or "").splitlines()}
+    return [x.strip() for x in str(now or "").splitlines() if x.strip() and x.strip() not in old]
+
+
+def language_note(lang: str, fields: dict[str, Any], was: dict[str, Any] | None = None) -> str:
+    """The reply line of a write on an item of a project marked `lang` ("ko": the only language it checks) whose subject, description or next holds English text this write put in: the fields are named and the
+    first line of each is quoted. `fields` is what the item holds now ({subject, description, next}) and `was` what it held before (none for a new item). "" for no mark, any other language or no English. Counted in
+    the call log (call_log.noted)."""
+    if lang not in _LANG_NAMES:
+        return ""
+    was = was or {}
+    hits = []
+    for name in ("subject", "description", "next"):
+        bad = [x for x in _added_lines(fields.get(name), was.get(name)) if english_line(x)]
+        if bad:
+            hits.append(f'{name} ("{_clip_line(bad[0])}")')
+    if not hits:
+        return ""
+    _calls.noted("language")
+    return (f"\n(note: this project's items are written in {_LANG_NAMES[lang]}, and {', '.join(hits)} {'reads' if len(hits) == 1 else 'read'} as English: "
+            f"write the {'text' if len(hits) == 1 else 'texts'} in {_LANG_NAMES[lang]}; nothing was refused)")
+
+
 def fix_long_subject(subject: str, current: str | None = None) -> str:
     """A subject over [subject] max_length, put right instead of refused: cut at the last word that fits with " …" after it, the whole counted in the limit (bullet_text.cut_words: no word is cut in two, the kept
     words are as written, a leading tag an older title carries included), and the reply says so (call_log.fixed). The subject as given when it fits, when it is the stored text sent back (a long one stored before the limit)

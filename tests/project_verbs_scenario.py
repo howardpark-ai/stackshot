@@ -254,6 +254,19 @@ check("rename: a name another project has → 409; the same name again changes n
       and pv_err(lambda: pv.rename(Z, "no good", io=IO)) == 400)
 check("rename: a sub-page key names the top-level project", pv.rename(SUB, "home-sparrow", io=IO)["changed"] is False)
 
+# ---- 6b. language
+res = pv.language(Z, "ko", by="home-sparrow", io=IO)
+check("language: the entry holds it, the answer says old and new, the page gets no line, and the key and the id read it",
+      res["changed"] and res["old"] == "" and res["new"] == "ko" and ents()[Z]["language"] == "ko" and "language" not in text("projects/zeta") and pr.language_of("projects/zeta") == "ko" and pr.language_of(Z) == "ko"
+      and pr.language_of("projects/zeta/some/sub") == "ko" and pr.language_of("projects/zeta2") == "" and pr.resolve(Z)["language"] == "ko", (res, ents()[Z]))
+check("language: said again it changes nothing; a language no one reads is a 400; a dry run writes nothing", pv.language(Z, "ko", io=IO)["changed"] is False and pv_err(lambda: pv.language(Z, "xx", io=IO)) == 400
+      and pv.language(Z, "en", io=IO, dry=True)["dry"] and ents()[Z]["language"] == "ko")
+bad = json.loads(REC.read_text()); bad["projects"][Z]["language"] = "klingon"; REC.write_text(json.dumps(bad))
+check("language: an entry with a language no one reads is not a valid record", pr.record_error().endswith("(one of en, ko))") or "language" in pr.record_error(), pr.record_error())
+bad["projects"][Z]["language"] = "ko"; REC.write_text(json.dumps(bad))
+res = pv.language(Z, "", io=IO)
+check("language: an empty one takes it off", res["changed"] and "language" not in ents()[Z] and pr.language_of("projects/zeta") == "", (res, ents()[Z]))
+
 # ---- 7. archive and reopen
 (T / "store/anchors.json").write_text(json.dumps({"projects/delta": [{"url": "https://example.invalid/d1", "items": None, "added": 1.0, "by": "t"}, {"url": "https://example.invalid/d2", "items": ["a9"], "added": 1.0, "by": "t"}],
                                                   "projects/theta": [{"url": "https://example.invalid/t1", "items": None, "added": 1.0, "by": "t"}]}))

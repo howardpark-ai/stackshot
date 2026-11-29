@@ -39,6 +39,7 @@ from stackshot.model import activity as _activity
 from stackshot.model import brief_text as _brief_text
 from stackshot.model import decision_gates as _dg
 from stackshot.model import draft as _draft
+from stackshot.model import item_project as _iproj
 from stackshot.model import member_gates as _mgates
 from stackshot.model import faults as _faults
 from stackshot.model import field_gates as _fg
@@ -1950,6 +1951,12 @@ def update_unlocked(
                 goal_note += _fg.subject_form_note(title, subject_sent)
         except Exception as e:  # noqa: BLE001  — as above
             print(f"update: {gid} title note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:      # text a session's write put in that is not in the language its project is marked with: a note, never a refusal (the server's own lines are English by design, and a script's write is not judged)
+        if _writes.session_next() and not sender.strip().startswith("a script on "):
+            goal_note += _fg.language_note(_iproj.language_of(item.get("metadata")), {"subject": item.get("subject"), "description": item.get("description"), "next": (item.get("metadata") or {}).get("next")},
+                                           {"subject": item_was.get("subject"), "description": item_was.get("description"), "next": (item_was.get("metadata") or {}).get("next")})
+    except Exception as e:  # noqa: BLE001  — the write is saved and published; a note that fails is a stderr line, never a failed write
+        print(f"update: {gid} language note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     machine_note = h.machine_note(gid, item, keeper_was)      # an open step names an offline machine and no machine anchor tells the mover when it is back: a note, never a refusal
     offer_note = _anchor_offers.item_line(gid, item, item_was)      # a relay wait this write set, or a source link it put in the description, that no anchor watches: one line with the ready anchors call, never a refusal
     if dropped_hold:
