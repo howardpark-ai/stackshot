@@ -333,13 +333,15 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
         _fyev._landed_on_save(gid, before, item, writer, bool(author and author[1] == "board"))
     except Exception as e:  # noqa: BLE001  — the list never fails a write
         print(f"landed: {gid} not recorded: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    steps.search_touch(gid)                       # step 3: the search index takes the item a moment later, in its own thread (never in this write's time)
+    test = _cstore.is_test(item)      # a test item is in no search result, and has no issue on GitHub
+    if not test:
+        steps.search_touch(gid)                       # step 3: the search index takes the item a moment later, in its own thread (never in this write's time)
     if item.get("status") == "completed":
         try:
             steps.handback_drop(gid, "the item closed")      # the keeper hears the close alone
         except Exception as e:  # noqa: BLE001  — never fails a write
             print(f"hand-back: {gid} held line not dropped: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    if mirror and _gh.enabled():
+    if mirror and not test and _gh.enabled():
         try:
             _gh.on_change(gid, before, item, background=background)     # a job only when the subject, open or closed, or the description changed; no comment
         except Exception as e:  # noqa: BLE001  — the mirror never fails a write

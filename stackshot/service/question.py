@@ -58,7 +58,7 @@ def _question_text(text: str, machine: str, sender: str) -> tuple[str, str]:
 
 
 def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """`client.py post question --project P --ask "…" --subject "…" --request-id T [--option "label=line" …] [--recommended label] [--sender label]`
+    """`client.py post question --project P --ask "…" --subject "…" --request-id T [--option "label=line" …] [--recommended label] [--sender label] [--test]`
     (the question text on stdin): file an open needs=decision item on project P for the owner, filed under the project's front agent (its
     -main agent first, as the create tool's owner refusals name them), written by a script on `machine` named `sender`. It goes
     through create_item (service/create.py), the create tool's own code: the subject's length, the ask's form, the options (2 to 6, exactly one recommended),
@@ -110,7 +110,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             try:
                 subject = _fit(_svcstore._shown_ids(subject), _subject_max())      # a script's subject is cut to the limit (ids expanded first), never refused: a script's item must not be lost on a 400
                 gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=front[0], then=front[0], needs=["decision"], ask=ask, options=options,      # the project's -main agent takes it after the owner
-                                           by=f"{sender} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}")
+                                           by=f"{sender} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}", test=body.get("test") is True)
             finally:
                 _writes.QUESTION.on = False
         meta = _svcstore._load(gid).get("metadata") or {}

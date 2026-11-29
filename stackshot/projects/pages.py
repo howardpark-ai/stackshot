@@ -83,6 +83,7 @@ from stackshot import paths as _paths
 HERE = str(_paths.ROOT)      # the checkout: the commands this module prints for a session name this file by its package path (the allow rules match that path)
 from stackshot.core import filecache as _fc   # what the server works out from the registry file is dropped when this writes it
 from stackshot.core import xlock as _xlock   # the owed list's lock, which the server holds while it rewrites that file
+from stackshot.core import store as _cstore   # is_test: a test item counts toward no page
 from stackshot.core import config as _cfg   # stackshot.toml through the repo checkout: the same paths on every machine (stdlib tomllib)
 from stackshot.core.lines import newline_lines
 from stackshot.projects import project_registry as _pr   # the project record's entries, laid over the registry's page lines (stdlib only)
@@ -1242,7 +1243,7 @@ def keeper_pages(sid, name):
     for f in glob.glob(os.path.join(STORE, "*", "*.json")):
         try: t = json.load(open(f, encoding="utf-8"))
         except Exception: continue
-        if isinstance(t, dict) and t.get("status") == "open":
+        if isinstance(t, dict) and t.get("status") == "open" and not _cstore.is_test(t):
             k = norm(_iproj.key_of(t.get("metadata") or {})); open_n[k] = open_n.get(k, 0) + 1
     return sorted(keys, key=lambda k: (-open_n.get(k, 0), k))
 

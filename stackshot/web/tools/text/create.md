@@ -55,6 +55,9 @@ With no options listed the Recommend is a yes or a no. The ask line never says I
 ## param brief
 The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the decision's mover; the home panel shows it. Required when this create puts a decision to him (needs=decision with an ask): without one the create is refused.
 
+## param test
+True marks the new item as a test item, one a proof or a live check makes: the home page, its counts, Your move, the brief, board.md, the For you list, the Landed record, Slack posts, the search and the audit and stall passes all leave it out, and nothing nags a mover about it; its timers and waits do not fire. Set only here at create (no update changes it); default false. `get` by its id still reads it and `client.py get test-items` lists it. Never set it on work a person is to see.
+
 ## param wait_reason
 What the step waits on that is not available now (a reply, a build or test still running, a window the work needs, a
 resource that is down), at least {{WAIT_GUARD_REASON_MIN}} characters: wait_reason="the nightly run finishes at
@@ -96,7 +99,7 @@ agent (a session the owner talks to) is refused on an item another session moves
 send `For <agent>,` to its project page; with no builder there, its front agents may take the item
 by mover= or a step behind an open step. owner is not a parameter any more: it is still accepted for a few days with a note in the
 reply and then refused. owner_name: the sender's session title as claude.ai shows it, nothing appended. priority: p1 |
-p2 | p3, shown but not sorted. {{ITEM_FORM}} {{NEEDS_FORM}}
+p2 | p3, shown but not sorted. test: true for an item a proof or a live check makes (never for work a person is to see): it is on no home list, count, brief, For you row, Landed record, Slack post or audit pass, it is set here and never by an update, `get` by its id still reads it, and `client.py get test-items` lists it. {{ITEM_FORM}} {{NEEDS_FORM}}
 {{SAID_FORM}}{{CHECK_FORM}}{{STEP_PROOF_FORM}}{{CAP_FORM}}{{AGENT_DUE_FORM}}{{MODEL_FORM}}{{DRAFT_FORM}}{{BRIEF_FORM}}{{SELF_WAIT_FORM}}{{CONTACT_FORM}}{{GLOSSARY_FORM}}The
 reply may end with a line listing up to 3 similar open or recently completed items: the create always goes through, so
 check them for a duplicate before working the new item. request_id: any random string of yours; a retry with the same

@@ -18,7 +18,7 @@ runs on every box.
                                 before the server wrote one), one line each, so the item's mover can release them one by one
                                 (update clear_hold=true). Reads only: nothing is released here. Exit 0 listed · 1 not reached.
   client.py get <read> [key]    registry | rules | brief | page-ts <page key | project id> | items <session> | involved <session> | item-record <id> | open-records <session> | anchors-record | projects-record | project <id | page key | slug> | holds |
-                                answer <board#N> (below) | for-you (below) | your-move (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
+                                answer <board#N> (below) | for-you (below) | your-move (below) | test-items (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
                                 config = the instance's non-secret settings;
                                 roles = every session's role, {"generated": <UTC>, "sessions": {name: {role, project}}}; an agent
                                 the project record holds whose page line is still owed is listed under its project like a page's, front
@@ -74,6 +74,8 @@ runs on every box.
                                 contact (the item's contact now, by name), observers ([names]), list ("your-move" | "agents" | "waiting", as `get items` gives it), held (as `get items` gives it: true for a parked item, one that waits on an open item or a doing item waiting for a stated wake), until (the day a held item comes back,
                                 "YYYY-MM-DD" as the home page's Waiting row dates it; null for an item that is not held or has no such day), state_updated and updated (epoch seconds, null for none), scope (the item's group: the scope of the board row its project's page rolls up to, one of the names in [project_scopes] order, the default one for an item with no project; `get items`, `get your-move` and `get item-facts` rows carry the same `scope`)}]}. <session> is read as `get items` reads it (a pane name, a transcript uuid, a cse_ id or a permanent id). A closed item is not in it; a session that is neither contact nor
                                 observer anywhere, or that no one knows, gets {"items": []}; no session is 400. No cap. Reads only. Exit 0 · 1 no token, a refusal or not reached.
+  client.py get test-items      every test item (a proof's or a live check's, made with create test=true), open or closed, newest write first, as JSON: {"items": [{shown ("board#N"), subject, status, project, url, updated}]}.
+                                The one list that shows them: the home page, the counts, the brief, board.md, `get your-move`, `get items` and the audit leave them out; `get item-record <id>` reads one by its id. Reads only. Exit 0 · 1 no token, a refusal or not reached.
   client.py get your-move       every open item in {OWNER}'s Your move group, as JSON: {"items": [{shown ("board#N"), subject, url (the item's page), ask (the open ask line, "" for none), updated (epoch seconds
                                 of the item's last write), scope}], "group": {"en": <the group's name>, "ko": <its name in the second language>}}. It is the home page's own list with no cap, in the home page's order (the item that has been his longest first; `get brief` shows the first
                                 five lines of the same list), and holds every item whose mover is him, whichever session it names or whether it names one. An empty group is {"items": [], "group": {...}}.
@@ -219,7 +221,7 @@ runs on every box.
                                 outside, needs=["decision"] with ask for {OWNER}'s call, step=<one line, no command> for his own step. `get items` carries each item's `state` and `state_fields` {carry field: text} when
                                 an older item still stores a state, and neither when it stores none (the word an item reads as is not sent: its `list` and `get`'s model line say where it stands). It carries each item's `list` too: the home page's list the item is in, "your-move", "agents" or "waiting", so the items sheet groups as the page does.
   client.py post question --project <key|id|slug> --ask "<ask line>" --subject "<subject>" --request-id <token>
-                                [--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>]
+                                [--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>] [--test]
                                 for a script that has hit a question only {OWNER} can answer: file it as an open board item that needs
                                 his decision, and print its id. The question's text is read from stdin and becomes the item's
                                 description, one "- " bullet per line (each clipped as it reads to [description] line_max characters, and a line empty after its marker skipped), followed by the
@@ -245,6 +247,8 @@ runs on every box.
                                 item was filed, a retry). If that item has since been removed, the call files a new one. the fleet tool passes one
                                 per parked question (the same token every time that question is filed again) and the same --sender. A
                                 different sender, machine or token is a different question.
+                                --test marks the item as a test item (a proof's or a live check's): it is set only here, at the filing, and the item is on no
+                                home list, count, brief, For you row, Landed record, Slack post or audit pass; `get item-record <id>` still reads it.
                                 Read the answer with `client.py get answer <id>`; file a fresh item per question.
   client.py post terminal-prompt open --session <name|id> --question "<one line>" --sender <label>
   client.py post terminal-prompt clear --session <name|id> --sender <label>
@@ -502,7 +506,7 @@ CLIENTS = os.path.join(SECRETS, "clients.json")
 TOKENS = os.path.join(SECRETS, "client-tokens")
 TOKEN = os.path.join(SECRETS, "client.token")
 URLF = os.path.join(SECRETS, "client.url")
-READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "anchors-record", "projects-record", "holds", "whoami", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "inbox-holds", "inbox-waiting")
+READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "anchors-record", "projects-record", "holds", "whoami", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting")
 
 
 def _write_private(path: str, text: str) -> None:
@@ -1079,13 +1083,15 @@ def state_set(argv: list[str]) -> int:
 
 
 QUESTION_USAGE = ('usage: client.py post question --project <key|id|slug> --ask "<ask line>" --subject "<subject>" --request-id <token> '
-                  '[--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>]   (the question on stdin)')
+                  '[--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>] [--test]   (the question on stdin)')
 
 
 def question(argv: list[str], timeout: float = 60.0, text: str | None = None) -> int:
     """A script files a question for the owner as a needs=decision item (the text on stdin) -> exit 0 and the item's id on stdout; 1 and the
     reason on stderr when refused, not reached or misused."""
     a, opt, options = list(argv), {}, []
+    test = "--test" in a            # a proof's or a live check's question: the item is marked test, so no person's list, count, notice or Slack post shows it
+    a = [x for x in a if x != "--test"]
     for k in ("project", "ask", "sender", "subject", "recommended", "option", "request-id"):
         while "--" + k in a:
             i = a.index("--" + k)
@@ -1111,6 +1117,7 @@ def question(argv: list[str], timeout: float = 60.0, text: str | None = None) ->
     body = {"project": opt["project"], "ask": opt["ask"], "text": text, "sender": opt.get("sender", "").strip(), "subject": opt.get("subject", "").strip()}
     body["request_id"] = opt["request-id"].strip()
     if opts: body["options"] = opts
+    if test: body["test"] = True
     status, d = post("question", body, timeout)
     if status != 200 or not isinstance(d, dict) or not d.get("item"):
         print(f"stackshot: question not filed [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1

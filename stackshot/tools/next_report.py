@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parents[2]
+from stackshot.core import store as _cstore  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.model import member_gates as _mgates  # noqa: E402
@@ -65,6 +66,8 @@ def load_all(store: Path | None = None, skipped: list[Path] | None = None) -> di
                 skipped.append(p)
             continue
         if isinstance(d, dict):
+            if _cstore.is_test(d):
+                continue      # a test item is no finding of the audit
             out[gid] = d
         elif skipped is not None:
             skipped.append(p)

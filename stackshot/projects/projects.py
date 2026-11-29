@@ -54,6 +54,7 @@ from stackshot.projects import keeper_reads as _reads      # the gauge of the ke
 from stackshot.projects import keeper as _kp      # the keeper as a mark on one agent (readers only: nothing here writes a mark)
 from stackshot.model import item_project as _iproj      # an item's project by its permanent id: the page key read through the id
 from stackshot.core import readonly as _ro      # a warm standby copy writes nothing
+from stackshot.core import store as _cstore      # is_test: a test item is no recent item of a project
 
 ID_RE = re.compile(r"^prj_[0-9a-f]{8}$")
 EVERY = 3 * 60                         # rewrite the published file at least this often (the promise to readers is every 5 minutes; the minute pace plus a slow round of 20 s must still fit)
@@ -703,7 +704,7 @@ def recent_items(reg: dict, now: float | None = None, days: int = LISTED_DAYS) -
             if p.name.startswith(".") or not p.stem.isdigit(): continue
             try: it = json.loads(p.read_text(encoding="utf-8"))
             except Exception: continue
-            if not isinstance(it, dict): continue
+            if not isinstance(it, dict) or _cstore.is_test(it): continue      # a test item is no recent item of a project
             try:
                 ts = max(float(it.get("updated") or 0), float(it.get("state_updated") or 0))
                 if now - ts > days * 86400: continue

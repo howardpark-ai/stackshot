@@ -16,6 +16,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Callable
 
+from stackshot.core import store as _cstore
 from stackshot.model import title_label as _tl
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import member_gates as _mgates
@@ -30,6 +31,8 @@ WHAT = 300           # characters of a row's line
 
 def watched(mode: str, item: dict[str, Any]) -> tuple[bool, str]:
     """Is this item one he watches, and why: his own flag `mode` ("mute", "watch" or "") first, then the defaults. → (watched, the reason in words)."""
+    if _cstore.is_test(item):
+        return False, "a test item"      # first: not even his watch flag brings a proof's item onto his list
     if mode == "mute":
         return False, "muted by him"
     if mode == "watch":

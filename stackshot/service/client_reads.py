@@ -146,6 +146,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
     if what == "your-move":             # the owner's whole Your move group, the home page's own list with no cap (client.py get your-move)
         with _passmemo.scope():         # with the queue rule on, the group asks for the session roles once per item an agent moves: built once for the read
             return _client_your_move()
+    if what == "test-items":            # the explicit list of the test items, which no other list shows (client.py get test-items)
+        return _client_test_items()
     if what == "holds":                 # the open items on hold whose hold names no reason: read only, each mover releases its own
         return 200, "text/plain; charset=utf-8", _hooks().holds_report()
     if what == "inbox-holds":           # what is held on sessions' inboxes (fleet/inbox_holds.py): {holds: [{kind, key, origin, since, expires}]}, one key's with ?key=
@@ -157,7 +159,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         return 200, "application/json", json.dumps(_inbox_holds.waiting(keys), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first, "flags": {item: watch | mute}} (the fleet tool's items sheet reads it)
         return 200, "application/json", json.dumps(_fy.payload(_gh.shown), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | project?key=<id | page key | slug> | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session> | involved?key=<session> | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | open-records?key=<session> | anchors-record | projects-record | answer?key=<item id> | notice?key=<notice id> | holds | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you | your-move | whoami | config | roles | state-files"
+    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | project?key=<id | page key | slug> | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session> | involved?key=<session> | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | open-records?key=<session> | anchors-record | projects-record | answer?key=<item id> | notice?key=<notice id> | holds | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you | your-move | test-items | whoami | config | roles | state-files"
 
 
 def _json_file(path: Any) -> Any:
@@ -536,6 +538,24 @@ def _client_involved(key: str) -> tuple[int, str, str]:
         found.append((float(r["updated"] or r["state_updated"] or 0.0), row))
     found.sort(key=lambda t: -t[0])
     return 200, "application/json", json.dumps({"items": [row for _t, row in found]}, ensure_ascii=False)
+
+
+def _client_test_items() -> tuple[int, str, str]:
+    """`test-items`: every item a proof or a live check made (`create` with test=true), open or closed, newest write first, as JSON: {"items": [{shown, subject, status, project, url, updated}]}. The one list that shows them: the home page, the counts, the brief, board.md, `your-move`, `items` and the audit leave them out."""
+    base = _inst.BOARD_URL.rstrip("/")
+    rows: list[dict[str, Any]] = []
+    for gid, p in _item_files(test=True):
+        try:
+            with open(p, encoding="utf-8") as f:
+                it = json.load(f)
+        except Exception:
+            continue
+        if not _store.is_test(it):
+            continue
+        rows.append({"shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "status": str(it.get("status") or ""), "project": str((it.get("metadata") or {}).get("project") or ""),
+                     "url": f"{base}/items/{_gh.href_id(gid)}", "updated": float(it.get("updated") or 0)})
+    rows.sort(key=lambda r: -r["updated"])
+    return 200, "application/json", json.dumps({"items": rows}, ensure_ascii=False)
 
 
 def _client_your_move() -> tuple[int, str, str]:

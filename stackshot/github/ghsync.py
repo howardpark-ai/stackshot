@@ -77,6 +77,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import store as _cstore  # noqa: E402  — is_test
 from stackshot.model import title_label as _tl  # noqa: E402  — an issue title is the title as screens show it (no tag)
 from stackshot.core import members as _members  # noqa: E402  — whose login a comment is written from
 from stackshot.model import option_labels as _ol  # noqa: E402  — the letter an option's label repeats from its badge, dropped on read
@@ -1508,7 +1509,7 @@ def open_items(store: Path) -> list[tuple[str, Path, dict[str, Any]]]:
                 it = json.loads(p.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if isinstance(it, dict) and it.get("status") in ("open", "on_hold"):
+            if isinstance(it, dict) and it.get("status") in ("open", "on_hold") and not _cstore.is_test(it):      # a test item is never moved onto GitHub
                 out.append((f"{d.name}{p.stem}", p, it))
     return sorted(out, key=lambda t: _gid_key(t[0]))
 
