@@ -2,14 +2,13 @@
 item, not on agent. Fixture items in a temporary store, a fake clock (every reader is given its `now`), no live store, no network, no model call, no message sent.
 
   1  the rule (queued.queue, the pure half): a mover with ONE on-agent item changes nothing; the item with the newest activity (metadata.last_activity) stays on agent and each other item with no activity for
-     more than an hour is queued behind it; one with activity in the last hour stays; a tie goes to the lower number; an item in hand that is idle itself frees them all; the hour's edges; movers are separate
+     more than an hour is queued behind it; one with activity in the last hour stays; a tie goes to the lower number; an item in hand that is idle itself still stays on agent, alone, and the rest are queued behind it; the hour's edges; movers are separate
      (a name in another case is the same mover); a front agent's items and the owner's are never queued
   2  the gate: `[model] queued_behind` is off by default (the example config documents `false`), only a TOML true switches it on (the string "true" and 1 do not), read at use: off, every reader is as it was
   3  the reading (queued.overlay): a waiting reading of the item kind, `after` the item it is behind, `queued` set, the mover kept; the model line says it; a reading that is not alive is returned as it was
   4  the board: the home page's lists, board.md's lists and the item page read it (a queued item is under Waiting with `Queued behind <item>`, its mover still named, On agent holds the item in hand); the
      counts follow; gate off, nothing differs; a held, a parked, a waiting and an owner's item are untouched and never count as the item in hand
-  5  it ends by itself: the mover moves a queued item (it has the newest activity: it is in hand and the other returns to agent once its own hour has passed), the item it waits behind closes, or its activity
-     goes idle, or the mover is left with one item
+  5  it ends by itself: the mover moves a queued item (it has the newest activity: it is in hand and the other returns to agent once its own hour has passed), the item it waits behind closes, or the mover is left with one item
   6  the shared reading (silence.reading, which the hourly line, the idle hand-over and the stall pass use) leaves a queued item off the agents as it does a waiting one and still reads the item in hand on agent; the gate off reads both
   7  the hourly audit line (hourly.due, hourly.pass_, service/audit_ticks._hourly_tick) writes no line on a queued item and one on the item in hand
   8  the stall pass (stalltick_svc.stall_tick) takes no step on a queued item and still takes it on the item in hand
@@ -152,8 +151,11 @@ check("1 the item with the newest activity stays on agent; each other idle for m
 check("1 an item with activity in the last hour stays on agent too (both are in hand)", q(c("a1", ago=10), c("a2", ago=30), c("a3", ago=120)) == {"a3": "a1"})
 check("1 the newest is chosen by activity, not by number or by order", q(c("a1", ago=200), c("a5", ago=5), c("a3", ago=90)) == {"a1": "a5", "a3": "a5"} and q(c("a3", ago=90), c("a5", ago=5), c("a1", ago=200)) == {"a1": "a5", "a3": "a5"})
 check("1 a tie in activity goes to the lower number (the order of the candidates is no part of it)", q(c("a9", ago=10), c("a2", ago=10), c("a4", ago=200)) == {"a4": "a2"} and q(c("a2", ago=10), c("a9", ago=10), c("a4", ago=200)) == {"a4": "a2"})
-check("1 the item in hand must have had activity within the hour itself: a mover whose newest item is idle too is working on none of them", q(c("a1", ago=90), c("a2", ago=200)) == {} and q(c("a1", ago=0.0), c("a2", ago=200)) != {})
-check("1 an item with no activity record (time 0) is never in hand, and is queued behind one that has", q(c("a1"), c("a2")) == {} and q(c("a1"), c("a2", ago=5)) == {"a1": "a2"})
+check("1 a stale newest item is still the item in hand: three idle items leave exactly one on agent and two queued behind it", q(c("a1", ago=90), c("a2", ago=200), c("a3", ago=300)) == {"a2": "a1", "a3": "a1"} and q(c("a3", ago=300), c("a2", ago=200), c("a1", ago=90)) == {"a2": "a1", "a3": "a1"})
+check("1 a stale newest item: a fresh newest item is unchanged, and a mover with one stale item is unchanged", q(c("a1", ago=10), c("a2", ago=200), c("a3", ago=300)) == {"a2": "a1", "a3": "a1"} and q(c("a1", ago=300)) == {})
+check("1 the stale item in hand is the newest by activity, a tie going to the lower number", q(c("a1", ago=200), c("a5", ago=90), c("a3", ago=300)) == {"a1": "a5", "a3": "a5"} and q(c("a9", ago=90), c("a2", ago=90), c("a4", ago=200)) == {"a4": "a2"})
+check("1 an item with no activity record (time 0) is queued behind one that has, and with none recorded the lowest number is in hand", q(c("a1"), c("a2", ago=5)) == {"a1": "a2"} and q(c("a2"), c("a1")) == {"a2": "a1"})
+check("1 an item that is waiting is no candidate, so it is not counted: two on-agent idle items and a waiting one queue one, never the waiting one", set(q(c("a1", ago=90), c("a2", ago=200))) == {"a2"})
 check("1 the edges: exactly an hour idle is not queued, a second more is; the item in hand may be exactly an hour old, not a second more", q(c("a1", ago=1), c("a2", ago=60)) == {} and q(c("a1", ago=1), ("a2", "m", "p", now0 - 3600 - 1)) == {"a2": "a1"}
       and q(c("a1", ago=60), ("a2", "m", "p", now0 - 7200)) == {"a2": "a1"} and q(("a1", "m", "p", now0 - 3601), ("a2", "m", "p", now0 - 7200)) == {})
 check("1 movers are separate, and a name in another case is the same mover", q(c("a1", "m1", 5), c("a2", "m2", 200), c("a3", "m1", 200), c("a4", "m2", 5)) == {"a3": "a1", "a2": "a4"} and q(c("a1", "Home-Peer", 5), c("a2", "home-peer", 200)) == {"a2": "a1"})
@@ -351,7 +353,7 @@ L = home_lists_at()
 check("5 the item it waits behind closes: a2 returns to agent (one item left for its mover)", "a2" in L[AG] and not L[WT], L)
 put(1, act=180, last=90); put(2, act=180, last=120)
 L = home_lists_at()
-check("5 the item in hand goes idle (no activity for an hour): nothing is queued, both are on agent, for the hourly line to reach", {"a1", "a2"} <= set(L[AG]) and not L[WT], L)
+check("5 the item in hand goes idle (no activity for an hour): it stays on agent, alone, for the hourly line and the mover tell to reach, and the other is queued behind it", "a1" in L[AG] and "a2" in L[WT], L)
 put(1, act=180, last=10); put(2, act=180, last=120, mover="home-peer2")
 check("5 a2 is handed to another mover: it is on agent again (and alone for its new mover)", "a2" in home_lists_at()[AG])
 off(); put(1, act=180, last=10); put(2, act=180, last=120)
@@ -441,7 +443,7 @@ def observe():
     out["q"] = q(c("a1", ago=10), c("a2", ago=120), c("a3", ago=30), c("a4", ago=300))
     out["one"] = q(c("a1", ago=300))
     out["front"] = q(c("a1", "home-front", 5), c("a2", "home-front", 200), is_front=lambda w, p: w == "home-front")
-    out["idle_hand"] = q(c("a1", ago=90), c("a2", ago=200))
+    out["idle_hand"] = q(c("a1", ago=90), c("a2", ago=200), c("a3", ago=300))
     out["tie"] = q(c("a9", ago=10), c("a2", ago=10), c("a4", ago=200))
     on(); base()
     out["reading"] = found()
@@ -450,7 +452,7 @@ def observe():
     out["gate_off"] = found()
     return out
 GOOD = observe()
-EXPECT = {"q": {"a2": "a1", "a4": "a1"}, "one": {}, "front": {}, "idle_hand": {}, "tie": {"a4": "a2"},
+EXPECT = {"q": {"a2": "a1", "a4": "a1"}, "one": {}, "front": {}, "idle_hand": {"a2": "a1", "a3": "a1"}, "tie": {"a4": "a2"},
           "reading": [bid(i) for i in (1, 3, 4, 5, 6)], "hourly": ["a1", "a3", "a4", "a5", "a6"], "gate_off": [bid(i) for i in (1, 2, 3, 4, 5, 6)]}
 check("10 the unmutated rule gives every promised observation", GOOD == EXPECT, GOOD)
 real_queue = Q.queue
@@ -464,12 +466,12 @@ def ignore_hour(cands, now, is_front=None):                        # every other
         hand = next(iter(out.values())); out.update({g: hand for g, m, _p, a in cs if g != hand and m == next(x[1] for x in cs if x[0] == hand)})
     return out
 def queue_front(cands, now, is_front=None): return real_queue(cands, now, None)       # the front test is dropped
-def no_idle_hand(cands, now, is_front=None):                       # an item in hand that is idle itself still queues the others
-    cs = [(g, m, p, max(a, now - 1)) if i == 0 else (g, m, p, a) for i, (g, m, p, a) in enumerate(sorted(cands, key=lambda x: -x[3]))]
-    return real_queue(cs, now, is_front)
+def no_idle_hand(cands, now, is_front=None):                       # an item in hand that is idle itself frees the others (the old rule)
+    cs = list(cands)
+    return {} if cs and now - max(a for _g, _m, _p, a in cs) > 3600 else real_queue(cs, now, is_front)
 def never(cands, now, is_front=None): return {}
 for name, fn, key in (("the oldest item chosen as the item in hand", wrong_newest, "q"), ("the hour ignored", ignore_hour, "q"), ("front agents queued", queue_front, "front"),
-                      ("an idle item in hand still queues the others", no_idle_hand, "idle_hand"), ("nothing ever queued", never, "q")):
+                      ("an idle item in hand frees the others", no_idle_hand, "idle_hand"), ("nothing ever queued", never, "q")):
     with mutate(Q, "queue", fn): bad = observe()
     check(f"10 mutation `{name}` is caught by the check on `{key}`" + ("" if name != "nothing ever queued" else " and the passes"), bad[key] != EXPECT[key] and (name != "nothing ever queued" or (bad["reading"] != EXPECT["reading"] and bad["hourly"] != EXPECT["hourly"])), (key, bad[key]))
 with mutate(Q, "enabled", lambda: True): bad = observe()
