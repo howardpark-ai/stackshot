@@ -156,7 +156,17 @@ check("1 the balancer reads it with idle_hand=False: a mover whose newest item i
 check("1 a stale newest item: a fresh newest item is unchanged, and a mover with one stale item is unchanged", q(c("a1", ago=10), c("a2", ago=200), c("a3", ago=300)) == {"a2": "a1", "a3": "a1"} and q(c("a1", ago=300)) == {})
 check("1 the stale item in hand is the newest by activity, a tie going to the lower number", q(c("a1", ago=200), c("a5", ago=90), c("a3", ago=300)) == {"a1": "a5", "a3": "a5"} and q(c("a9", ago=90), c("a2", ago=90), c("a4", ago=200)) == {"a4": "a2", "a9": "a2"})
 check("1 an item with no activity record (time 0) is queued behind one that has, and with none recorded the lowest number is in hand", q(c("a1"), c("a2", ago=5)) == {"a1": "a2"} and q(c("a2"), c("a1")) == {"a2": "a1"})
-check("1 an item that is waiting is no candidate, so it is not counted: two on-agent idle items and a waiting one queue one, never the waiting one", set(q(c("a1", ago=90), c("a2", ago=200))) == {"a2"})
+def waiting_case():
+    """A mover with two stale on-agent items (a1 idle 90 min, a2 idle 200) and a held, waiting item (a3) whose activity is the newest, read through the caller that filters (`silence.queued`, gate on)."""
+    wipe(); put(1, act=180, last=90); put(2, act=180, last=200)
+    wake = time.strftime("%Y-%m-%dT%H:%M", time.gmtime(now0 + 34 * H))
+    put(3, act=180, last=1, hold=True, wake=wake, wait_basis={"text": "the vendor ships", "wake": wake, "by": "home-peer", "at": now0})
+    on(); its = items(); qm = SL.queued(its, now0, env()); off()
+    agent = [g for g in sorted(its, key=AC._num) if SL.reading(*(lambda v: (v[0], v[3], v[2]))(AC._item_view(its, g)), now0, qm.get(g, "")) == "agent"]
+    return qm, agent
+WQ, WAGENT = waiting_case()
+check("1 an item that is waiting is no candidate, so it is not counted: a held a3 beside stale on-agent a1 and a2 is neither the item in hand nor queued (silence.queued), and a1 and a2 still resolve to exactly one on agent",
+      WQ == {"a2": "a1"} and "a3" not in WQ and "a3" not in WQ.values() and [g for g in WAGENT if g in ("a1", "a2")] == ["a1"] and "a3" not in WAGENT, (WQ, WAGENT))
 check("1 the edges: exactly an hour idle is not queued, a second more is; a stale item in hand still queues the idle ones", q(c("a1", ago=1), c("a2", ago=60)) == {} and q(c("a1", ago=1), ("a2", "m", "p", now0 - 3600 - 1)) == {"a2": "a1"}
       and q(c("a1", ago=60), ("a2", "m", "p", now0 - 7200)) == {"a2": "a1"} and q(("a1", "m", "p", now0 - 3601), ("a2", "m", "p", now0 - 7200)) == {"a2": "a1"})
 check("1 movers are separate, and a name in another case is the same mover", q(c("a1", "m1", 5), c("a2", "m2", 200), c("a3", "m1", 200), c("a4", "m2", 5)) == {"a3": "a1", "a2": "a4"} and q(c("a1", "Home-Peer", 5), c("a2", "home-peer", 200)) == {"a2": "a1"})
@@ -490,6 +500,9 @@ with mutate(audit_ticks_svc, "_queue_map", lambda *a, **k: {}):
     B = stall_rows(); stall_svc.stall_since(B); cli_row("home-peer", "idle", B + 60)
     done = stk(B + 60 + 10 * MIN + 1, True)
 check("10 mutation `the stall pass no longer asks the queue` is caught: the queued item (a2) is chased", "a2" in done, done)
+with mutate(SL, "reading", lambda item, mover, after_open, now, behind="": "agent"):
+    bad_q, bad_agent = waiting_case()
+check("10 mutation `the waiting filter removed (every open item reads on agent)` is caught by the waiting-item check: the held item becomes the item in hand", bad_q != {"a2": "a1"} and "a3" in set(bad_q.values()), bad_q)
 mine = stalltick_svc.stall_tick
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
