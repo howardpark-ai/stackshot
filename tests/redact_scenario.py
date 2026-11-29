@@ -53,6 +53,18 @@ for path, want in (("/auth/callback?state=x&code=4/0Asecret&scope=email", "/auth
 for secret in ("4/0Asecret", "T0pS3cret", "S3cret"):
     kept, msg = run(f"/x?code={secret}&state={secret}&txn_id={secret}&other=ok")
     check(f"the value {secret} is nowhere in the line, the other parameter is", secret not in msg and "other=ok" in msg, msg)
+TOK = "ab12" * 16                                       # a made-up 64-hex-shaped value, never a real token
+for path, want in ((f"/items/home-sparrow-main/files-up/{TOK}", "/items/home-sparrow-main/files-up/{token}"),
+                   (f"/items/home-sparrow-main/files-up/{TOK}?name=a.png", "/items/home-sparrow-main/files-up/{token}?name=a.png"),
+                   (f"/items/k/files-up/{TOK}?code=zz&name=a", "/items/k/files-up/{token}?code=[redacted]&name=a"),
+                   (f"/items/k/files-up/{TOK}/", "/items/k/files-up/{token}/"),
+                   ("/items/k/files-up/", "/items/k/files-up/"),
+                   ("/items/k/files?name=a.png", "/items/k/files?name=a.png"),
+                   ("/items/k/files-upload/abc", "/items/k/files-upload/abc")):
+    kept, msg = run(path)
+    check(f"{path} -> {want}", kept is True and msg == f'127.0.0.1:5555 - "GET {want} HTTP/1.1" 200' and TOK not in msg, msg)
+r = rec(FMT + " tail", ("c", "POST", f"/items/k/files-up/{TOK}", "1.1", 200)); server._RedactCodes().filter(r)
+check("a line with trailing text is masked too", TOK not in r.getMessage() and "{token}" in r.getMessage() and r.getMessage().endswith(" tail"), r.getMessage())
 r = rec("plain message with code=abc in it", None); kept = server._RedactCodes().filter(r)
 check("a record of another shape passes untouched", kept is True and r.getMessage() == "plain message with code=abc in it" and r.args is None, r.getMessage())
 r = rec("%s %s", ("a?code=1", "b")); server._RedactCodes().filter(r)

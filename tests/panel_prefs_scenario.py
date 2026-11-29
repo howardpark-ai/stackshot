@@ -530,7 +530,7 @@ def part_order():
             s1, s2 = sections(h)
             check(f"default: root {n} page has the five sections in the default order (Projects last), wrapped and as elements", s1 == DEFAULT and s2 == DEFAULT and s1[-1] == "projects-panel", (s1, s2))
             check(f"default: root {n} page has a grip on each section, the move menu with its four moves, the live region, and no reset control",
-                  len(re.findall(r'<button type="button" class="pgrip" id="pgrip-[a-z-]+" data-sec="', h)) == 5 and h.count('role="menuitem"') == 4 and 'id="panel-live"' in h and 'role="status" aria-live="polite"' in h
+                  len(re.findall(r'<button type="button" class="pgrip" id="pgrip-[a-z-]+" data-sec="', h)) == 5 and h.count('role="menuitem" class="pmi"') == 4 and 'id="panel-live"' in h and 'role="status" aria-live="polite"' in h
                   and not NORESET.search(h), (h.count("pgrip"), h.count("menuitem")))
         h = base["home"]
         check("each grip names its section and says it opens a menu", all(f'data-sec="{k}" data-label="{lab}" aria-label="Move {lab} section" aria-haspopup="menu"' in h for k, lab in
@@ -713,7 +713,7 @@ def part_order():
         post({"order": ["audit-panel", "runners"]})
         mv = get("/").text
         check("…with an order saved the sections come in it, each with its grip and the menu, and nothing about a reset",
-              sections(mv)[0] == ["machines", "audit-panel", "anchorhub", "runners", "projects-panel"] and mv.count('class="pgrip"') == 5 and mv.count('role="menuitem"') == 4 and not NORESET.search(mv))
+              sections(mv)[0] == ["machines", "audit-panel", "anchorhub", "runners", "projects-panel"] and mv.count('class="pgrip"') == 5 and mv.count('role="menuitem" class="pmi"') == 4 and not NORESET.search(mv))
         post({"order": DEFAULT})
 
         # ---- 7. the gap under every section title: the cascade over the page's own style, read without a browser
