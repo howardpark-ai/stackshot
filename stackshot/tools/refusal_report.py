@@ -443,6 +443,7 @@ HINTS: dict[str, str] = {
     "anchors passed on an item write": "an item write takes no anchors: add them with anchors(project=<its project>, add=[url], items=[<its id>]).",
     "a front agent's date on handed-off work": "a front agent sets no date on work another session moves, whose close or hand-back reaches it; where no push does, pass watch_reason=<why>.",
     "options that are no list": "send options as a list of {label, line, recommended} objects; a string that is not that list written as JSON is refused.",
+    "a canvas action that is none of its actions": "pass action as one of add, update, history, undo or list, for example canvas(action=\"update\", number=7, page=\"<html>…\", sender=\"my-x\"); list shows the canvases and history one canvas's versions.",
     "an alarming word in text the user reads": "use the everyday word the refusal names, and put file names, commands and code in backticks.",
     "another mover on an item that is the user's": "on an item of the user's leave mover out and name the session that takes it next in then=<session>.",
     "message: session-id-use-name": "address a running pane by its name, not by the transcript id of a session that has ended.",
