@@ -28,6 +28,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 from datetime import datetime
 from typing import Any
@@ -615,6 +616,19 @@ def sala_rows(timeout: float | None = None) -> list[dict[str, Any]] | None:
         return [x for x in rows if isinstance(x, dict)] if isinstance(rows, list) else None
     except Exception:  # noqa: BLE001
         return None
+
+
+def sala_rows_later(timeout: float | None = None) -> Any:
+    """Start the read of `sala sessions --json` (sala_rows) in a thread now → a function that waits for it and gives its rows (None when sala cannot be read). The start uses it so the read, which is
+    mostly waiting (over ssh to the agents' box), runs beside the imports, the app build and the start passes, and the roles build that needs it finds it done."""
+    box: list[Any] = []
+    t = threading.Thread(target=lambda: box.append(sala_rows(timeout)), name="sala-rows", daemon=True)
+    t.start()
+
+    def rows() -> list[dict[str, Any]] | None:
+        t.join()
+        return box[0] if box else None
+    return rows
 
 
 def sessions_of(rows: list[dict[str, Any]]) -> tuple[set[str], set[str]]:

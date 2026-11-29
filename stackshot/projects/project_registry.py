@@ -625,7 +625,7 @@ ROLES_EVERY = 30 * 60
 _ROLES_LOCK = threading.Lock()
 
 
-def _roles_sync(now: float | None = None) -> bool:
+def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
     """Rewrite roles.json ({"generated": <UTC ISO Z>, "sessions": anchors.file_roles()}) atomically when the roles changed or
     the file is ROLES_EVERY old. file_roles is session_roles with the pane-named keeper of an active one-session project as
     "front"; the server's own gates keep session_roles. Each entry also says whether sala lists the name as a session (`"live"`, one
@@ -637,7 +637,7 @@ def _roles_sync(now: float | None = None) -> bool:
     reg = _anc.registry()
     if not reg:
         return False
-    rows = _anc.sala_rows()                                # sala is read once per build; `live` on every entry, or on none when sala cannot be read
+    rows = rows_of() if rows_of else _anc.sala_rows()      # sala is read once per build (`rows_of`: the start's read, begun earlier: anchors.sala_rows_later); `live` on every entry, or on none when sala cannot be read
     renames = _renamed.renames_of(rows)                    # old name → new name of the sessions sala renamed: an alias reads live, but names nobody
     try:
         _renamed.sweep(renames, reg, now)                  # a pending agent under an old name is no agent: dropped (the new name is registered) or renamed (it is not), before the roles read it
@@ -664,11 +664,11 @@ def _roles_sync(now: float | None = None) -> bool:
     return True
 
 
-def _roles_sync_safe(now: float | None = None) -> None:
+def _roles_sync_safe(now: float | None = None, rows_of: Any = None) -> None:
     if _ro.is_read_only():                  # roles.json and projects.json are files the standby does not write
         return
     try:
-        _roles_sync(now)
+        _roles_sync(now, rows_of)
     except Exception as e:
         print(f"roles.json: {e}", file=sys.stderr, flush=True)
     _projects_sync_safe(now)                # phase A: projects.json beside it, on the same calls (start, publish, the create gate's rebuild, the 20-s pass)
