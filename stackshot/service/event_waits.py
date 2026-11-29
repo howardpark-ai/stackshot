@@ -25,8 +25,8 @@ from stackshot.core.store import _item_files
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import liveness as _lv
 from stackshot.github import ghsync as _gh
-from stackshot.model import model as _model
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.service import checks as _checks
 from stackshot.service import proofs as _proofs
 from stackshot.service import released_live as _live
@@ -338,7 +338,7 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
                     continue
                 who, alive = _hooks().item_mover_model(it)
                 sid = _hooks().session_id(_telling.holder(it))
-                if _model.is_owner(who) or not sid:
+                if _members.is_member(who) or not sid:
                     continue                  # the owner moves it now (alive) or takes it when its wait ends (waiting): an agent-facing notice never stands in for his queue
                 own = _watching.event_spec(meta.get("wait_event")) if _watch.stored_kind(meta) == "event" else None
                 steps = [_steps.first_line(s["text"])[:140] for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN]

@@ -24,6 +24,7 @@ from typing import Iterable
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.model import model as _model
+from stackshot.core import members as _members
 from stackshot.model.needs import _tell_him_of, _waits_decision
 from stackshot.service.store import _load
 
@@ -115,7 +116,7 @@ def his_items(subject: Iterable[str] | str) -> list[str]:
         try:
             from stackshot.service import item_read as _item_read
             mod = _item_read._model_of({**it, "gid": gid})
-            if mod.owner_moves or (mod.state == _model.WAITING and mod.wait is not None and _model.is_owner(mod.picker)):
+            if mod.owner_moves or (mod.state == _model.WAITING and mod.wait is not None and _members.is_member(mod.picker)):
                 out.append(gid)
         except Exception:  # noqa: BLE001  — a model that cannot be derived: no step of his is found, the decision test above stood alone
             continue

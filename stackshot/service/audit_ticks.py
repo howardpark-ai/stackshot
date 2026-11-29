@@ -28,8 +28,8 @@ from stackshot.core import readonly as _ro
 from stackshot.core.instance import OWNER
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
-from stackshot.model import model as _model
 from stackshot.model import queued as _queued
+from stackshot.core import members as _members
 from stackshot.projects import project_archive as _archive
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
@@ -318,7 +318,7 @@ def _busy_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                 to = mains[row["project"]]
                 if to and _handoff.ho_same(to, mover):
                     kind = _bt.KIND_FRONT      # the mover is the project's -main agent itself: the front wording, to the same session
-            if not to or _model.is_owner(to):
+            if not to or _members.is_member(to):
                 _balance_log_once(gid, "busy-tell-no-main", now, f"audit: {gid} busy stretch not told: no -main agent to tell")
                 continue
             with _writes.ITEM_LOCK:
@@ -608,7 +608,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                 mains[row["project"]] = _agents._main_agent(row["project"])
             to = _hi.pick_free(builders[row["project"]], busy, status, dead, _handoff.ho_same, row["mover"])
             main = mains[row["project"]]
-            if main and _model.is_owner(main):
+            if main and _members.is_member(main):
                 main = ""      # the owner is told nothing by this pass, whatever the page names as -main
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
             if to:
@@ -632,7 +632,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                     cur = _hi.due({**items, gid: item}, gid, now, front)
                     if cur is None or not _handoff.ho_same(cur["mover"], row["mover"]):
                         continue
-                    first_none, tell_mover = not cur["told_none"], cur["mover_due"] and not _model.is_owner(cur["mover"])      # under the lock, on the fresh read: what is still owed
+                    first_none, tell_mover = not cur["told_none"], cur["mover_due"] and not _members.is_member(cur["mover"])      # under the lock, on the fresh read: what is still owed
                     if not first_none and not tell_mover:
                         continue
                     meta = item.setdefault("metadata", {})
@@ -762,7 +762,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                 builders[project] = _balance_builders(project)
                 mains[project] = _agents._main_agent(project)
             main = mains[project]
-            if main and _model.is_owner(main):
+            if main and _members.is_member(main):
                 main = ""      # the owner is told nothing by this pass
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({project})"
             if row["capped"]:
@@ -820,7 +820,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             print(f"balance: {gid} not balanced: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     for frm in dict.fromkeys(f for f, _g, _t in gone):      # the former mover is told once per item it left, in one message however many: only for an item this pass moved
         try:
-            if _telling.front_keeper(frm, "")[0] or _model.is_owner(frm) or not _ho.is_session_name(frm) or dead(frm):
+            if _telling.front_keeper(frm, "")[0] or _members.is_member(frm) or not _ho.is_session_name(frm) or dead(frm):
                 continue      # a front agent is never sent it unmarked; a pane that is gone cannot take it (and a failed send would leave an `undelivered` note on the item that just moved)
             mine = [(g, t) for f, g, t in gone if f == frm]
             if len(mine) == 1:

@@ -24,10 +24,10 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import call_log as _calls
 from stackshot.core.instance import OWNER
-from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import said as _said
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.service import gates as _gates
 from stackshot.service.store import _load
 
@@ -53,10 +53,10 @@ def hands_to_agent(kw: dict[str, Any], project: str = "") -> bool:
     hands the item to no one, so his step stays refused)?"""
     for k in ("mover", "agent"):
         v = _text(kw.get(k))
-        if v and v.lower() not in NONE_WORDS and not _model.is_owner(v):
+        if v and v.lower() not in NONE_WORDS and not _members.is_member(v):
             return True
     ctx = _mg.Ctx()
-    return any((op := _steps.opener(ln)) and not _model.is_owner(op) and not ctx.mover_problem(op, project) for ln in _steps.split(_text(kw.get("next"))))
+    return any((op := _steps.opener(ln)) and not _members.is_member(op) and not ctx.mover_problem(op, project) for ln in _steps.split(_text(kw.get("next"))))
 
 
 def _marks(v: Any) -> list[Any]:

@@ -57,6 +57,7 @@ from stackshot.model import step_commands as _sc
 from stackshot.model import step_proof as _sp
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
+from stackshot.core import members as _members
 from stackshot.projects import brains as _brains
 from stackshot.projects import pages as _pages
 from stackshot.projects import projects as _prj
@@ -199,7 +200,7 @@ def _front_mover_case(field: str, value: str, sender: str, project: str, current
     already stores in `current` (nothing changes hands). A failing roles read is no case, with one stderr line, as front_sender does."""
     h = _hooks()
     v = _model.clean(value)
-    if not v or v.lower() in h.ask_none or _model.is_owner(v):
+    if not v or v.lower() in h.ask_none or _members.is_member(v):
         return None
     try:
         nm = _anc.names()
@@ -825,7 +826,7 @@ def owner_waiting(meta: Any) -> bool:
     try:
         if _waits_decision(m) or _model.clean(m.get("state")).lower() in _model.OWNER_STATES or _model.clean(m.get("ask")):
             return True
-        if any(_model.is_owner(x) for x in (m.get("mover"), *_needs_list(m.get("needs"))) if _model.clean(x)):
+        if any(_members.is_member(x) for x in (m.get("mover"), *_needs_list(m.get("needs"))) if _model.clean(x)):
             return True
         opts = m.get("options")
         if isinstance(opts, list) and opts:
@@ -1308,7 +1309,7 @@ def _watch_others(item: dict[str, Any], sender: str, handed: list[str]) -> list[
         return []
     others = [h for h in handed if h and not (hk.same_sess(h, sender) or hk.session_id(h) == hk.session_id(sender))]
     mover = mod.mover
-    if mover and not _model.is_owner(mover) and not (hk.same_sess(mover, sender) or hk.session_id(mover) == hk.session_id(sender)):
+    if mover and not _members.is_member(mover) and not (hk.same_sess(mover, sender) or hk.session_id(mover) == hk.session_id(sender)):
         others.append(mover)
     return others
 
@@ -1374,7 +1375,7 @@ def gate_self_wait(gid: str, sender: str, *, next_text: str = "", wake: str = ""
     `gid` = the stored item ("" when `creating` is given: the item a create makes, as `{subject, project}`); the other arguments are the call's own. A failure of the check itself passes the write."""
     hk = _hooks()
     try:
-        if not _cfg.wait_guard_on() or not sender.strip() or _model.is_owner(sender) or str(status or "").strip().lower() in ("completed", "closed"):
+        if not _cfg.wait_guard_on() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
             return
         basis_given = bool(str(wait_basis or "").strip()) and " ".join(str(wait_basis).split()).lower() not in hk.ask_none      # a word that clears (none, clear, -) is no basis: the wake is judged as sent without one
         if wait_kind.strip().lower() in hk.ask_none:
@@ -1423,7 +1424,7 @@ def gate_self_wait(gid: str, sender: str, *, next_text: str = "", wake: str = ""
             if state.strip():
                 meta["state"] = state.strip()
             mod = _model.derive({**item, "metadata": meta}, after_open=lambda i_: hk.after_open(i_.get("metadata") or {}), anchored=lambda i_: False)
-            if mod.state != _model.ALIVE or not mod.mover or _model.is_owner(mod.mover) or not _handoff.ho_same(mod.mover, sender):
+            if mod.state != _model.ALIVE or not mod.mover or _members.is_member(mod.mover) or not _handoff.ho_same(mod.mover, sender):
                 return
             stored_wake = str(_wt.wake_value(item.get("metadata") or {}) or "")
             if basis_given:
@@ -1490,7 +1491,7 @@ def _busy_mover(gid: str, *, mover: str = "", next_text: str = "", clear_needs: 
         meta.pop("after", None)
     mod = _model.derive({**item, "metadata": meta}, after_open=lambda i_: hk.after_open(i_.get("metadata") or {}), anchored=lambda i_: False)
     who = mod.mover or mod.picker
-    if not who or _model.is_owner(who):
+    if not who or _members.is_member(who):
         return item, mod, ""
     if next_text.strip() and not clear_next and [h for h in hk.handoffs_in(next_text, hk.session_roster()) if not _handoff.ho_same(h, who)]:
         return item, mod, ""                                          # a hand-off to another session: the work moves, nothing of the mover's is paused
@@ -1508,7 +1509,7 @@ def gate_busy_hold(gid: str, sender: str, *, hold: bool = False, wake: str = "",
     ticks a step (done=), a hand-off to another session, and anything that cannot be read: a failure of the check itself passes the write, as `gate_self_wait` does. `gid` = the stored item."""
     try:
         hk = _hooks()
-        if live is None or not _cfg.model_busy_hold_guard() or not sender.strip() or _model.is_owner(sender) or str(status or "").strip().lower() in ("completed", "closed"):
+        if live is None or not _cfg.model_busy_hold_guard() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
             return
         wake_set = _given(wake) and wake.strip().lower() not in hk.ask_none
         if not (hold or wake_set) or clear_hold or clear_wake or clear_wait or _given(done):
@@ -1593,7 +1594,7 @@ def gate_contact(name: str, project: str, keep: tuple[str, ...] = ()) -> str:
     h = _hooks()
     v = str(name or "").strip()
     choices = h.contact_fronts(project)
-    if v and v.lower() not in _contact.NONE_WORDS and not _model.is_owner(v):
+    if v and v.lower() not in _contact.NONE_WORDS and not _members.is_member(v):
         for f in choices:
             if h.contact_same(f, v):
                 return h.store_ref(f)
@@ -1614,7 +1615,7 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
     try:
         derive = lambda it: _handoff.ho_derive({**it, "gid": gid})
         to = _ho.detect(before, {**after, "gid": gid}, _session_label(writer) or writer, writer if _anc.is_id(writer) else "", derive, _handoff.ho_same)
-        if not to or _model.is_owner(to):
+        if not to or _members.is_member(to):
             return
         am = after.get("metadata") or {}
         dflt = _telling.fallback_mover(str(am.get("project") or ""))      # D9: a `then` the server defaulted to the project's builder is no hand-off the writer made
@@ -1991,7 +1992,7 @@ def gate_step_gap(meta: dict[str, Any], steps_new: list[dict[str, Any]], steps_o
         return
     had = {_steps.key(x["text"]) for x in steps_old if x["status"] == _steps.OPEN}
     proofs = meta.get("step_proof") if isinstance(meta.get("step_proof"), dict) else {}
-    gaps = [g for g in _sp.proof_gaps(steps_new, proofs, _steps.opener, _handoff.ho_same, _steps.key, skip=lambda nm: _model.is_owner(nm) or h.handover_kind(nm) == _hv.OTHER, own=h.own_repo(),
+    gaps = [g for g in _sp.proof_gaps(steps_new, proofs, _steps.opener, _handoff.ho_same, _steps.key, skip=lambda nm: _members.is_member(nm) or h.handover_kind(nm) == _hv.OTHER, own=h.own_repo(),
                            released={a for r in _cfg.released_repos() for a in _cfg.repo_aliases(r)})
             if _steps.key(steps_new[g[0] - 1]["text"]) not in had]
     if gaps:

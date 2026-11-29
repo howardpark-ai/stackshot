@@ -42,6 +42,7 @@ from stackshot.model import last_activity as _lastact
 from stackshot.model import migration as _mig
 from stackshot.model import model as _model
 from stackshot.model import steps as _checklist
+from stackshot.core import members as _members
 from stackshot.router import routing as _routing
 from stackshot.service import foryou_events as _fyev
 from stackshot.service.store import _path
@@ -217,7 +218,7 @@ def _is_mover(item: dict[str, Any], writer: str) -> bool:
     mod = _model.derive(item)
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     mover = (mod.mover if mod.state == _model.ALIVE else (mod.wait.mover if mod.wait else "")) or _model.clean(meta.get("mover"))
-    if not mover or _model.is_owner(mover):
+    if not mover or _members.is_member(mover):
         return False
     nm = _anc.names()
     return bool({who.casefold(), _anc.canonical(who, nm).casefold()} & {mover.casefold(), _anc.canonical(mover, nm).casefold()})
