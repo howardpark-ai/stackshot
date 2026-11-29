@@ -49,6 +49,8 @@ def page(url: str) -> str:
     """The page for the connector address `url`, in the request's language."""
     title = html.escape(_i18n.t("join.title"))
     steps = "".join(f"<li>{html.escape(_i18n.t(k))}</li>" for k in ("join.step.add", "join.step.sign_in", "join.step.start"))
+    walk = "".join(f"<li>{html.escape(_i18n.t(f'join.guide.{n}'))}</li>" for n in range(1, 6))
+    guide = (f"<h2>{html.escape(_i18n.t('join.guide.title'))}</h2>" + _p("join.guide.intro") + f"<ol>{walk}</ol>" + _p("join.guide.optional"))
     body = "".join((
         f"<h1>{title}</h1>",
         _p("join.who"),
@@ -60,6 +62,7 @@ def page(url: str) -> str:
              _code("claude mcp login board")),
         _app("ChatGPT", _p("join.chatgpt"), _p("join.chatgpt.plans")),
         _app("Cursor", _p("join.cursor"), _code('{\n  "mcpServers": {\n    "board": { "url": "' + url + '" }\n  }\n}')),
+        guide,
         f"<h2>{html.escape(_i18n.t('join.refused.title'))}</h2>",
         _p("join.refused"),
     ))
