@@ -651,7 +651,7 @@ def next_openers(text: Any) -> list[tuple[str, str]]:
 
 
 def owner_next_lines(text: Any, roster: "set[str] | None" = None) -> list[tuple[str, str]]:
-    """[(line, text)] for every top-level next line that starts with the owner's name: the same lines that read as his in next_openers (`<owner>:` and the [instance] owner_aliases) and the
+    """[(line, text)] for every top-level next line that starts with the owner's name: the same lines that read as his in next_openers (`<owner>:` and the owner's aliases) and the
     opener states.next_names_owner knows (`you:`, "<owner> to …"). `line` is the opening line as written, `text` the line without its marker and opener plus its indented continuation lines and any
     closed fenced block under it (an unclosed fence is no fence, as in next_openers), the text the step's command check reads. An indented line that starts with another session's `<name>:` (`roster`,
     casefolded names) ends his line, and so does everything indented under it. Lines for other sessions, server notes in parentheses and the owner's name inside a line's body are not his lines."""

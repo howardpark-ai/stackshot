@@ -263,7 +263,7 @@ def problems(meta: dict[str, Any], state: str, today: dt.date, *, check_dates: b
 
 # ---------------------------------------------------------------- the state checks: pure helpers
 _MARK_RX = re.compile(r"^\s*(?:[-*+•]|\d+[.)])?\s*")
-# A who-takes-it opener of the owner's step is members.opener_rx(): `<owner>:`, `<alias>:`, `you:`, `<owner> to …`; never `the owner's`, `ACME-1` or "the owner approved …" (the names are [instance] owner and owner_aliases)
+# A who-takes-it opener of the owner's step is members.opener_rx(): `<owner>:`, `<alias>:`, `you:`, `<owner> to …`; never `the owner's`, `ACME-1` or "the owner approved …" (the names are the first member's name and aliases)
 
 
 def next_names_owner(next_text: Any, owner: str = "") -> str:

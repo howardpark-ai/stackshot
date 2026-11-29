@@ -49,10 +49,10 @@ check("the rollout value", p.currency() == "keepers", p.currency())
 _pg = p._cfg.CFG["page_gate"]; _saved = dict(_pg); _pg.pop("keeper_currency", None); _pg["steward_currency"] = "stewards"
 check("compat dropped: the retired key steward_currency is not read (no keeper_currency = the rollout default off)", p.currency() == "off", p.currency())
 from stackshot.core import config as _config
-_n_old = _config.notes({"instance": {"owner": "Oliver"}, "page_gate": {"steward_currency": "stewards"}}); _n_none = _config.notes({"instance": {"owner": "Oliver"}, "page_gate": {"mode": "auto"}}); _n_nosec = _config.notes({"instance": {"owner": "Oliver"}})
+_n_old = _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"steward_currency": "stewards"}}); _n_none = _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"mode": "auto"}}); _n_nosec = _config.notes({"members": [{"name": "Oliver"}]})
 check("…and config.notes says so, once, for a config with only the old key and for one with neither (the page rules are off, never silently)",
       len(_n_old) == 1 and "steward_currency is no longer read" in _n_old[0] and "keeper_currency" in _n_old[0] and len(_n_none) == 1 and "no keeper_currency" in _n_none[0] and len(_n_nosec) == 1, (_n_old, _n_none, _n_nosec))
-check("…and not for a config that has keeper_currency, whatever its value", _config.notes({"instance": {"owner": "Oliver"}, "page_gate": {"keeper_currency": "off"}}) == [] and _config.notes({"instance": {"owner": "Oliver"}, "page_gate": {"keeper_currency": "stewards"}}) == [], None)
+check("…and not for a config that has keeper_currency, whatever its value", _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"keeper_currency": "off"}}) == [] and _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"keeper_currency": "stewards"}}) == [], None)
 _pg["keeper_currency"] = "stewards"; check("the value \"stewards\" (a client installed by the old `client install` holds the raw copy) is read as keepers", p.currency() == "keepers", p.currency())
 _pg.pop("steward_currency"); _pg["keeper_currency"] = "all"; check("keeper_currency takes its value", p.currency() == "all", p.currency()); _pg.clear(); _pg.update(_saved)
 check("a keeper is in", p.in_currency(S) and p.in_currency(B))
@@ -815,9 +815,9 @@ check("owing: the retry-later sentence about the copy's lag is gone from the cod
 for fl in ("plain", "gbrain"):
     p._cfg.CFG["pages"]["flavor"] = fl; gate_line = p.describe("projects/beta", {"ts": int(time.time()), "task": "s7"}); p._cfg.CFG["pages"]["flavor"] = "plain"
     check(f"owing: the pane gate's line (flavor {fl}) says nothing of retrying or of a 5-minute copy", "retry" not in gate_line.lower() and "5 minutes" not in gate_line, gate_line)
-_n_mode = _config.notes({"instance": {"owner": "Oliver"}, "page_gate": {"keeper_currency": "keepers"}, "page_rule": {"mode": "refuse"}})
+_n_mode = _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"keeper_currency": "keepers"}, "page_rule": {"mode": "refuse"}})
 check("owing: a config that still has [page_rule] mode is told it is retired and read by nothing; one without it is not",
-      len(_n_mode) == 1 and "[page_rule] mode is retired" in _n_mode[0] and not [n for n in _config.notes({"instance": {"owner": "Oliver"}, "page_gate": {"keeper_currency": "keepers"}, "page_rule": {"grace_minutes": 30}}) if "page_rule" in n], _n_mode)
+      len(_n_mode) == 1 and "[page_rule] mode is retired" in _n_mode[0] and not [n for n in _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"keeper_currency": "keepers"}, "page_rule": {"grace_minutes": 30}}) if "page_rule" in n], _n_mode)
 # F4: the keeper's injection follows the flavor; gbrain's wording is today's, byte for byte
 saved_ex = p.excerpts; p.excerpts = lambda keys, total: "<EXCERPTS>"
 inj = p.inject_text(B, "home-beta", ["projects/beta"])

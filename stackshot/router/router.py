@@ -396,7 +396,7 @@ _NEEDS_KINDS = ("decision", "external")
 _BUILDER = _anc.BUILDER
 # A notice that needs the owner: it names a decision, says needs: decision, names the owner or an alias (case as written: a short lowercase alias is a prefix and a
 # host name everywhere), or carries [for <owner>]; the instance's own words for a decision too ([keywords.router] decision), and an alias in another script. Deliberately wide: a
-# notice wrongly passed costs less than one wrongly dropped. The patterns are built from [instance] owner and owner_aliases and cached per set of names.
+# notice wrongly passed costs less than one wrongly dropped. The patterns are built from the first member's name and aliases and cached per set of names.
 _RX: dict[tuple, "re.Pattern[str]"] = {}
 
 
@@ -566,7 +566,7 @@ def _owner_target(t: dict[str, Any] | None, root: str, cx: Context) -> str:
 
 
 def _owner_logins() -> set[str]:
-    """The names the members write on GitHub as, lower-cased: each member's `github` login and [github] owner_login (set it, so that a missing token login never turns his own notice into
+    """The names the members write on GitHub as, lower-cased: each member's `github` login (the first member's falls back to the old [github] owner_login; set one, so that a missing token login never turns his own notice into
     build-side news, and anchor-hub's process and the server judge alike: a false keep costs a turn, a false divert hides what he wrote) and the login the
     mirror's token belongs to when this process has read it (ghsync.known_login, never a request)."""
     lg = ""
@@ -575,8 +575,7 @@ def _owner_logins() -> set[str]:
         lg = _ghs.known_login().strip().lower()
     except Exception:  # noqa: BLE001
         pass
-    cfg = str(_cfg.get("github", "owner_login", default="") or "").strip().lower()
-    return {lg, cfg, *(login.lower() for login, _p in _members.logins())} - {""}      # every member's own login: what any member writes is not news to them
+    return {lg, *(login.lower() for login, _p in _members.logins())} - {""}      # every member's own login: what any member writes is not news to them
 
 
 def _is_owner_name(who: Any) -> bool:

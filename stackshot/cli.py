@@ -116,6 +116,39 @@ def patch(text: str, section: str, key: str, value: str) -> str:
     return "\n".join(lines)
 
 
+def drop_key(text: str, section: str, key: str) -> str:
+    """Remove `key = …` from `[section]` with the comment lines that continue it (a line of only white space and a comment, indented past the key). Exactly one line must match."""
+    lines = text.split("\n")
+    start = next((i for i, ln in enumerate(lines) if ln.split("#", 1)[0].strip() == f"[{section}]"), None)
+    assert start is not None, f"[{section}] not in the example"
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
+    hit = [i for i in range(start + 1, end) if re.match(rf"^{re.escape(key)}\s*=", lines[i])]
+    assert len(hit) == 1, f"[{section}] {key}: {len(hit)} matches in the example"
+    i = hit[0]
+    j = i + 1
+    while j < end and re.match(r"^\s{8,}#", lines[j]):
+        j += 1
+    return "\n".join(lines[:i] + lines[j:])
+
+
+def write_members(text: str, name: str | None, emails: list[str]) -> str:
+    """The example, with its old single-person keys (`[instance] owner`, `owner_aliases`, `[auth] allowed_emails`) dropped and the example's commented `[[members]]` block written as one live
+    member: `name` and `emails`, the other keys left as the example's own comments. With no name (a board that names nobody) the block stays as the example's comment."""
+    text = drop_key(drop_key(drop_key(text, "instance", "owner"), "instance", "owner_aliases"), "auth", "allowed_emails")
+    if name is None:
+        return text
+    lines = text.split("\n")
+    i = next(k for k, ln in enumerate(lines) if ln.startswith("# [[members]]"))
+    j = i + 1
+    while j < len(lines) and lines[j].startswith("#"):
+        j += 1
+    rest = [ln for ln in lines[i + 1:j] if re.match(r"^# (aliases|github|slack_command|agents)\b", ln)]
+    live = ["[[members]]                             # one table per person who uses the board (docs/configuration.md, \"Members\"). Restart-only",
+            f"name = {toml_str(name)}                        # the name the board and its tools speak of; the first member is the board's person",
+            f"emails = {toml_list(emails)}                    # the Google addresses that sign in as this person: at least one, or nobody can sign in", *rest]
+    return "\n".join(lines[:i] + live + lines[j:])
+
+
 def run(cmd: list[str], env: dict | None = None, check: bool = False, quiet: bool = False, cwd: str | None = None) -> subprocess.CompletedProcess:
     r = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=cwd)
     if check and r.returncode != 0:
@@ -390,7 +423,6 @@ def cmd_setup(a: argparse.Namespace) -> int:
     title = f"stackshot: {owner}"
     for sec, key, val in (
         ("instance", "title", toml_str(title)),
-        ("instance", "owner", toml_str(owner)),
         ("instance", "timezone", toml_str(tzname)),
         ("instance", "board_url", toml_str(base)),
         ("paths", "repo", toml_str(home_rel(data))),
@@ -401,12 +433,12 @@ def cmd_setup(a: argparse.Namespace) -> int:
         ("paths", "fleet_names", toml_str(home_rel(data / "session-names.tsv"))),
         ("subject", "prefixes", toml_list(prefixes)),
         ("auth", "base_url", toml_str(base)),
-        ("auth", "allowed_emails", toml_list(emails)),
         ("client", "url", toml_str(base)),
         ("gbrain", "mirror_url", toml_str("")),
         ("server", "port", str(port)),
     ):
         t = patch(t, sec, key, val)
+    t = write_members(t, owner, emails)                      # the person and the addresses that sign in as them: one [[members]] table, never the old single-person keys
     t = re.sub(r"\A(# stackshot\.example\.toml)", f"# stackshot.toml — written by `stackshot setup` on {datetime.date.today().isoformat()} from stackshot.example.toml.\n\\1", t, count=1)
     tomllib.loads(t)                                         # never write a file the code cannot read
     cfg.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -509,13 +541,13 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     """(the new board's config text, its RULES.md): the example patched for this board, then the tables of a board behind the front door."""
     inst = owner_cfg.get("instance") or {}
     tzname = str(inst.get("timezone") or "UTC")
-    owner = str(inst.get("owner") or "the owner")
+    from stackshot.core import members as _members
+    owner = _members.build(owner_cfg)[0].name                # the front door's own first member: the board's rulebook speaks of them
     base = (req.base_url or f"http://127.0.0.1:{req.port}").rstrip("/")
     home, data = plan.home, plan.home / "data"
     t = EXAMPLE.read_text(encoding="utf-8")
     for sec, key, val in (
         ("instance", "title", toml_str(f"stackshot: {plan.name}")),
-        ("instance", "owner", toml_str(owner)),
         ("instance", "timezone", toml_str(tzname)),
         ("instance", "board_url", toml_str(base)),
         ("paths", "repo", toml_str(str(data))),
@@ -528,12 +560,13 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("paths", "state", toml_str(str(home / "state"))),
         ("paths", "secrets", toml_str(str(home / "secrets"))),
         ("auth", "base_url", toml_str(base)),
-        ("auth", "allowed_emails", toml_list(list(req.members))),
         ("client", "url", toml_str(base)),
         ("gbrain", "mirror_url", toml_str("")),
         ("server", "port", str(req.port)),
     ):
         t = patch(t, sec, key, val)
+    for sec, key in (("instance", "owner"), ("instance", "owner_aliases"), ("auth", "allowed_emails")):
+        t = drop_key(t, sec, key)                            # the board's people are the members the front door's file lists for it: no old single-person key names anyone
     door = owner_cfg.get("frontdoor") or {}
     behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}"]
     if door.get("identity_secret_file"):
@@ -782,8 +815,8 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     filled = sum(oauth.values())
     line(filled == 2, f"oauth.env: {filled} of 2 values set ({secrets / 'oauth.env'})", "put the Google client's id and secret into oauth.env")
     emails = list(loaded.get("emails") or [])
-    line(bool(emails) or c.get("auth", {}).get("mode") == "off", f"auth.allowed_emails: {len(emails)} address(es)",
-         f"add your Google email to [auth] allowed_emails in {cfg}: nobody can sign in, and the server will not start")
+    line(bool(emails) or c.get("auth", {}).get("mode") == "off", f"members' sign-in addresses: {len(emails)} address(es)",
+         f"add your Google email to emails of a [[members]] table in {cfg}: nobody can sign in, and the server will not start")
     gaps = list(loaded.get("autonomy") or [])      # the autonomy profile (core/autonomy.py): gaps read as hand-on, so they warn and fix nothing; nothing reads the profile yet
     if gaps:
         for g in gaps:
@@ -953,7 +986,7 @@ def toml_value(v) -> str:
     return toml_str(str(v))
 
 
-CLIENT_KEYS = (("instance", ("name", "title", "owner", "timezone", "board_url")), ("pages", ("flavor", "dirs")), ("paths", ("brain",)),
+CLIENT_KEYS = (("instance", ("name", "title", "timezone", "board_url")), ("pages", ("flavor", "dirs")), ("paths", ("brain",)),
                ("subject", ("prefixes",)), ("page_gate", ("keeper_currency",)), ("board_check", ("mode",)), ("gbrain", ("mirror_url",)),
                ("server", ("path",)))
 
@@ -970,6 +1003,8 @@ def client_config_text(settings: dict, url: str) -> str:
             if k in got:
                 t = patch(t, sec, k, toml_value(got[k]))
     t = patch(t, "client", "url", toml_str(url))
+    named = str((settings.get("instance") or {}).get("owner") or "").strip()      # the server's first member, as the wire names it; "" = the board names nobody
+    t = write_members(t, named or None, [])
     for b in settings.get("brains") or []:      # the instance's second brains ([[brains]]): their page rules and mirrors, so this box links their pages right
         if isinstance(b, dict) and b.get("name") and b.get("path"):
             t = t.rstrip("\n") + "\n\n[[brains]]\n" + "".join(f"{k} = {toml_value(b[k])}\n" for k in ("name", "path", "mirror_url", "slugs", "prefixes") if k in b) \

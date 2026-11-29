@@ -229,7 +229,7 @@ def part_run():
     check("run: no output holds the password", pw not in "\n".join(out))
     cfg = tomllib.loads((home / "stackshot.toml").read_text())
     check("run: the config carries the port, the paths and the members", cfg["server"]["port"] == 8051 and cfg["paths"]["repo"] == str(home / "data") and cfg["paths"]["secrets"] == str(home / "secrets")
-          and cfg["auth"]["allowed_emails"] == ["alice@example.com", "bob@example.com"], cfg.get("server"))
+          and "allowed_emails" not in cfg["auth"] and "owner" not in cfg["instance"] and "owner_aliases" not in cfg["instance"] and "members" not in cfg, cfg.get("server"))
     check("run: it is behind the front door as this board", cfg["behind_frontdoor"]["board_name"] == "lab" and cfg["behind_frontdoor"]["members_file"] == str(MEMBERS)
           and cfg["behind_frontdoor"]["identity_secret_file"] == f"{T}/identity.key" and cfg["invites"]["admins"] == ["alice@example.com"], cfg.get("behind_frontdoor"))
     check("run: the brain's address has no password and the cap is unset", cfg["brain_db"]["url"] == fake.address(login, login) and pw not in (home / "stackshot.toml").read_text()

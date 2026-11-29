@@ -417,3 +417,30 @@ def problems(cfg: dict[str, Any] | None = None) -> list[str]:
             if _one_line(t.get("github")).casefold() == old.casefold():
                 out.append(f'[[members]] entry {i}: the GitHub login "{_one_line(t.get("github"))}" is `[github] owner_login`, which is the first member\'s')
     return out
+
+
+def old_key_notes(cfg: dict[str, Any] | None = None) -> list[str]:
+    """notes()'s lines about the old keys, the way a retired key is noted: with `[[members]]` set, the old keys are not read for a person (and what they still hold is named); without it, a
+    board on them is read as one person and told the new form. A front door's list is the members, so the keys name nobody (`behind_door.notes` says so). The one place that names the old keys' values."""
+    from stackshot.core import behind_door as _door
+    if _door.people(cfg) is not None:
+        return []
+    out: list[str] = []
+    old_owner = _one_line(_cfg.get("instance", "owner", cfg=cfg))
+    old_aliases = _cfg.get("instance", "owner_aliases", cfg=cfg)
+    old_mail = _cfg.get("auth", "allowed_emails", default=[], cfg=cfg)
+    listed = _cfg.get("members", cfg=cfg)
+    if not (isinstance(listed, list) and listed):
+        if (old_owner and old_owner != PLACEHOLDER) or old_aliases or (isinstance(old_mail, list) and old_mail):
+            out.append("[instance] owner, owner_aliases and [auth] allowed_emails are old keys, read as one member: write [[members]] with name, aliases and emails instead "
+                       '(name = "<first name>", the addresses in emails), then drop them (docs/configuration.md, "Members")')
+        return out
+    owned = {e for p in build(cfg) for e in p.emails}
+    if (old_owner and old_owner != PLACEHOLDER) or old_aliases or (isinstance(old_mail, list) and any(e not in owned for e in old_mail)):
+        out.append("[[members]] is set, so [instance] owner, owner_aliases and [auth] allowed_emails are not read for a person: move what they hold into it, and drop them")
+    first_t = listed[0] if isinstance(listed[0], dict) else {}
+    old_login = _one_line(_cfg.get("github", "owner_login", cfg=cfg))
+    first_login = _one_line(first_t.get("github"))
+    if old_login and first_login and first_login.casefold() != old_login.casefold():
+        out.append("[[members]] gives the first member a github login, so [github] owner_login is not read: drop it")
+    return out

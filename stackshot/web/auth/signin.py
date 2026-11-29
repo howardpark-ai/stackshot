@@ -34,7 +34,7 @@ def _auth_mode() -> str:
 # [auth] ui_open = true (today): the web UI is served to whoever reaches it, and the edge decides who that is (Cloudflare
 # Access in front of the hostname). ui_open = false: the server asks for a sign-in itself, with the OAuth it already runs
 # for /mcp — the board is one more client of its own /authorize, so no second OAuth app and no new redirect URI at Google.
-# The signed-in address is kept in a signed cookie; only [auth] allowed_emails get in.
+# The signed-in address is kept in a signed cookie; only the members' addresses ([[members]] emails) get in.
 def _ui_open() -> bool:
     return bool(_cfg.get("auth", "ui_open", default=True))
 

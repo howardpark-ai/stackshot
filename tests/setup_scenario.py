@@ -83,9 +83,10 @@ check("paths derive from --data", C.get("paths", {}).get("repo") == D and c["sto
 check("the paths setup does not own stay as the example has them", C["paths"]["state"] == "~/.local/state/stackshot" and C["paths"]["secrets"] == "~/.config/stackshot"
       and C["paths"]["project_touch"] == "~/.claude/project-touch", C["paths"])
 check("secrets resolve under the HOME", c["secrets"] == str(SEC), c["secrets"])
-check("instance: owner, title, timezone, board_url", C["instance"]["owner"] == "tester" and C["instance"]["title"] == "stackshot: tester"
+check("instance: title, timezone, board_url; the person is one [[members]] table, never the old keys", C["members"] == [{"name": "tester", "emails": []}] and "owner" not in C["instance"]
+      and "owner_aliases" not in C["instance"] and "allowed_emails" not in C["auth"] and C["instance"]["title"] == "stackshot: tester"
       and C["instance"]["board_url"] == "http://127.0.0.1:18020" and C["instance"]["timezone"], C["instance"])
-check("auth: base_url, no emails, claude.ai callbacks kept", C["auth"]["base_url"] == "http://127.0.0.1:18020" and C["auth"]["allowed_emails"] == []
+check("auth: base_url, claude.ai callbacks kept", C["auth"]["base_url"] == "http://127.0.0.1:18020"
       and "https://claude.ai/api/mcp/auth_callback" in C["auth"]["allowed_client_redirect_uris"], C["auth"])
 check("client.url = the base URL", C["client"]["url"] == "http://127.0.0.1:18020", C["client"])
 check("no tag is set by default: prefixes is empty", C["subject"]["prefixes"] == [], C["subject"])
@@ -216,7 +217,7 @@ check("session-start.sh exits 0 with the server down: the brief rendered from th
 # ---- 4. doctor
 r = ss("doctor", "--no-systemd")
 check("doctor --no-systemd exits 1 and names oauth.env", r.returncode == 1 and re.search(r"missing\s+oauth\.env", r.stdout) is not None, r.stdout[-1200:])
-check("doctor names the empty allowed_emails", re.search(r"missing\s+auth\.allowed_emails", r.stdout) is not None, r.stdout[-800:])
+check("doctor names the empty sign-in addresses of the members", re.search(r"missing\s+members' sign-in addresses", r.stdout) is not None, r.stdout[-800:])
 check("doctor finds the four hooks and the token", "ok      Claude Code hooks" in r.stdout and "ok      this box's client token" in r.stdout, r.stdout[-800:])
 check("doctor prints no secret", (SEC / "client.token").read_text().strip() not in r.stdout)
 check("doctor on the server box says so on its first line", r.stdout.splitlines()[0].startswith("stackshot doctor · server box"), r.stdout[:200])
@@ -384,7 +385,8 @@ check("…stores the token (0600) and the URL beside it", (ls / "client.token").
 lc = tomllib.loads((ls / "stackshot.toml").read_text(encoding="utf-8")) if (ls / "stackshot.toml").is_file() else {}
 check("…writes the client's config from the server's settings", lc.get("instance", {}).get("timezone") == "Asia/Dubai" and lc["instance"]["title"] == "Remote board"
       and lc["pages"]["flavor"] == "gbrain" and lc["paths"]["brain"] == "~/remote-brain" and lc["subject"]["prefixes"] == ["[x] "] and lc["page_gate"] == {"keeper_currency": "keepers"}
-      and lc["gbrain"]["mirror_url"] == SETTINGS["gbrain"]["mirror_url"] and lc["client"]["url"] == FURL, (r.stdout[-400:], lc.get("instance"), lc.get("page_gate")))
+      and lc["gbrain"]["mirror_url"] == SETTINGS["gbrain"]["mirror_url"] and lc["client"]["url"] == FURL
+      and lc["members"] == [{"name": "Remote", "emails": []}] and "owner" not in lc["instance"], (r.stdout[-400:], lc.get("instance"), lc.get("page_gate")))
 check("…and says so, naming the timezone and flavor", "config → " in r.stdout and "timezone Asia/Dubai" in r.stdout and "flavor gbrain" in r.stdout, r.stdout[-500:])
 r = subprocess.run([sys.executable, "-c", "from stackshot.projects import pages; import time; print(pages.describe('projects/x', {'ts': int(time.time()), 'task': 's1'}))"],
                    capture_output=True, text=True, env=lenv, cwd=STACK)
@@ -509,7 +511,7 @@ ss("setup", "--yes", "--data", str(H2 / "sd"), "--no-systemd", env=e2)
 c2 = H2 / ".config/stackshot/stackshot.toml"; first2 = c2.read_bytes()
 r = ss("setup", "--yes", "--force", "--owner", "Someone Else", "--data", str(H2 / "sd"), "--no-systemd", env=e2)
 t2 = tomllib.loads(c2.read_text(encoding="utf-8"))
-check("setup --force rewrites the config", r.returncode == 0 and c2.read_bytes() != first2 and t2["instance"]["owner"] == "Someone Else", r.stdout[-500:] + r.stderr[-300:])
+check("setup --force rewrites the config", r.returncode == 0 and c2.read_bytes() != first2 and t2["members"][0]["name"] == "Someone Else", r.stdout[-500:] + r.stderr[-300:])
 check("…with ~/ paths under the HOME", t2["paths"]["repo"] == "~/sd" and t2["paths"]["brain"] == "~/sd/pages" and t2["paths"]["store"] == "~/sd/board-data", t2["paths"])
 check("…and commits the rewritten RULES.md as a second setup commit", subprocess.run(["git", "-C", str(H2 / "sd"), "rev-list", "--count", "HEAD"], capture_output=True, text=True).stdout.strip() == "2")
 check("…keeps the minted token", "already minted" in r.stdout, r.stdout[-500:])

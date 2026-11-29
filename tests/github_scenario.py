@@ -1527,8 +1527,9 @@ g_c = mk("[home] commented on GitHub", needs="decision", ask=ASK); n_c = G.issue
 f_c = STORE / g_c[0] / f"{g_c[1:]}.json"; j_c = json.loads(f_c.read_text()); j_c["metadata"]["needs"] = ["decision", "home-other"]; f_c.write_text(json.dumps(j_c))
 snap("before the owner's comment")
 old = F.comment(n_c, "an old word by the owner, before the reader ran", at=time.time() - 100)   # history: the owner's login, no header, before the first read
+from stackshot.core import members as _members
 check("the reader's defaults: 60 s between reads, the owner's login unset (the token's), no state before the first read",
-      G.poll_seconds() == 60.0 and G.owner_login() == "" and not G.comments_state(), (G.poll_seconds(), G.owner_login(), G.comments_state()))
+      G.poll_seconds() == 60.0 and _members.login_of() == "" and not G.comments_state(), (G.poll_seconds(), _members.login_of(), G.comments_state()))
 _ghc = _cfg.CFG["github"]; _ghc["poll_seconds"] = 5; p5 = G.poll_seconds(); _ghc["poll_seconds"] = "x"; px = G.poll_seconds(); _ghc.pop("poll_seconds")
 check("[github] poll_seconds is floored at 15 and a bad value reads as 60", p5 == 15.0 and px == 60.0, (p5, px))
 check("a comment is the owner's by the login (case apart) and the missing header; the issue number comes from its issue_url",

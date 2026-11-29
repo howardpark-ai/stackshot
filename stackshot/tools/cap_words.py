@@ -91,7 +91,7 @@ def first_commit(n: int, a: dict[str, Any]) -> str:
 
 
 def _owner_rx() -> "re.Pattern[str]":
-    """The owner's name or an alias, in any case ([instance] owner and owner_aliases)."""
+    """The owner's name or an alias, in any case (the first member's)."""
     return re.compile("|".join(re.escape(n) for n in _cfg.owner_names()) or r"(?!)", re.I)
 
 

@@ -100,7 +100,7 @@ What it does, in this order, and says as it goes:
 
 The server is not up yet: `doctor` starts it after step 3. It also needs at least one allowed email.
 With `--yes` and no `--emails` the allowed-email list is empty, and `doctor` will not start the server
-until one is set in `[auth] allowed_emails`, so pass `--emails`.
+until one is set in the `emails` of a `[[members]]` table, so pass `--emails`.
 
 ## 3. The Google OAuth client
 
@@ -134,7 +134,7 @@ answers with JSON once the front is live.
 board is then served to anyone who can reach the address, because an instance often puts an access proxy
 (for example Cloudflare Access) in front of it and lets that decide. Without such a proxy, set `ui_open = false` in
 `~/.config/stackshot/stackshot.toml`: the server then asks for the same Google sign-in as the connector and lets in
-only the `[auth] allowed_emails`. It needs no second OAuth client and no new redirect URI at Google, and a saved
+only the members' `emails`. It needs no second OAuth client and no new redirect URI at Google, and a saved
 change is live at once (no restart).
 
 ## 5. The claude.ai connector

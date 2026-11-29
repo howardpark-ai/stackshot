@@ -37,7 +37,7 @@ A temporary id is written for a person as board-tmp-<machine>#<n> (the preface i
 Phase 3, the inbound half: the owner's own comments on an issue reach the item and its sessions, kept
 for an emergency. The reader (comments_loop(), a thread beside the worker's) polls the repo's comments every [github] poll_seconds
 (default 60: one GET an hour per minute, far under GitHub's 5,000; a webhook would need a public path through the access proxy and a
-secret) with `since` at its cursor. A comment is the owner's when its user is [github] owner_login (default: the login the
+secret) with `since` at its cursor. A comment is a member's when its user is that member's `[[members]] github` login (the first member's falls back to [github] owner_login, then to the login the
 mirror's token belongs to, GET /user; the server writes with the owner's own account) and its body carries no `[author: …]`
 header (is_owner_comment()): the header is what told the mirror's old comments from his. The issue number maps to the item
 through the map (item_of_issue()), and the server's hook (on_comment) records the comment on the item (metadata.answers, via github)
@@ -208,12 +208,6 @@ def poll_seconds() -> float:
         return max(MIN_POLL, float(_cfg.get("github", "poll_seconds", default=DEFAULT_POLL)))
     except (TypeError, ValueError):
         return DEFAULT_POLL
-
-
-def owner_login() -> str:
-    """[github] owner_login: the GitHub login the owner comments from (phase 3); "" (the default) = the login the mirror's token
-    belongs to (GitHub.login()), the account the server writes with. Live."""
-    return str(_cfg.get("github", "owner_login") or "").strip()
 
 
 def board_url() -> str:
