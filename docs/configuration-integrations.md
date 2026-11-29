@@ -127,7 +127,8 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `board_create.brain_server.host`, `.port`, `.admin_user` | none (the command makes nothing) | The boards' Postgres server and the admin login on it. The admin must be a superuser of that server only: it creates each board's login and database and the `vector` extension, runs `gbrain init` and `gbrain apply-migrations` over its own connection, and hands the tables to the board's login, which runs the brain with no extra right. A host that starts with `/` is a folder (a unix socket). | |
 | `board_create.brain_server.admin_password_file` | none | A file private to its owner that holds that login's password; none = no password. | |
 | `board_create.brain_server.psql` | `psql` | The program the command talks to the server through. | |
-| `brain_db.url`, `brain_db.password_file`, `brain_db.serve_port`, `brain_db.spend_cap_usd_per_day` | written by the command | On a board the command made: its brain's address (no password in it), the file that holds the password, the local port of the board's own gbrain, and the daily spend cap (written unset; stage 6 counts and caps). Nothing reads them yet. | |
+| `brain_db.url`, `brain_db.password_file`, `brain_db.serve_port`, `brain_db.spend_cap_usd_per_day` | written by the command | On a board the command made: its brain's address (no password in it), the file that holds the password, the local port of the board's own gbrain, and the daily spend cap (written unset). `url`, `password_file` and `serve_port` are not read yet. | |
+| `brain_db.spend_cap_usd_per_day` | none (off: the brain's model and embedding steps are refused, not unlimited) | The daily cap in dollars on one board's brain ([Brain spend cap](#brain-spend-cap)); 10 is the plan's number. Read by `stackshot/core/brain_spend.py` on every pass of the spend watcher. A value that is not a number above zero reads as off. | |
 | `invites.mcp_url` | `auth.base_url` followed by `/mcp` | The address the setup page gives an app as its MCP server: an https URL with no query. Any other value switches inviting off and the config notes say so. Restart-only. | |
 | `portal.account_id` | `""` | The Cloudflare account id, when this instance is an MCP Portal server; empty: `install.sh` skips the portal-sync unit. | if used |
 | `portal.server_id` | `"stackshot"` | The instance's entry in the portal. | if used |
@@ -166,6 +167,12 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `agents_box.prompts_dir` | `"~/.local/state/stackshot/prompts"` | Where the prompt hook on the agents' box writes its stamps. | if used |
 | `agents_box.mirror_dir` | `<paths.state>/agentbox` | Where the copies of the box's files are kept. | |
 | `server.host`, `.port`, `.path` | `"127.0.0.1"`, `8020`, `"/mcp"` | Where the server listens and where the connector is served. | |
+
+## Brain spend cap
+
+A board's brain spends on two meters, Claude (model steps) and Voyage (embeddings). `stackshot/core/brain_spend.py` counts each apart, per KST day (midnight to midnight), in the board's own `brain-spend.log` (one JSON line per event: `python3 -m stackshot.core.brain_spend record --log <log> claude|voyage <dollars>`). When the two add up to `[brain_db] spend_cap_usd_per_day` the brain's model and embedding cycles stop (its autopilot is paused with `gbrain autopilot pause`); page reads and writes go on. At midnight KST the day starts at zero and the autopilot is resumed, but only if this watcher paused it. `python3 -m stackshot.core.brain_spend status --log <log> --config <config>` prints `claude $x, voyage $y of $10.00 today (YYYY-MM-DD KST)` and exits 0 to run or 3 to stop; the watcher prints the same line to the brain's journal when it stops or resumes.
+
+Fail closed: no value, a value that is not a number above zero, or a config that cannot be read means off, and off refuses the model steps (it is not unlimited); a log that is missing, unreadable or holds a line the code cannot parse stops them too, because the spend is unknown. `stackshot board-create` writes the empty log and the text of `stackshot-spend-<name>.service` (the watcher: one loop, 60 seconds a pass); it installs and starts nothing, and the cap key is written unset. Nothing runs until the owner installs that unit and sets the key. What feeds the log is not built: gbrain's own per-call cost has not been read, so the cap counts only what is recorded. The board's health line does not show the spend line yet.
 
 ## Gmail thread anchors: the link
 
