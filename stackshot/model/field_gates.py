@@ -16,7 +16,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.model import bullet_text as _bt
 from stackshot.model import faults as _faults
 from stackshot.model import list_repair as _lr
@@ -460,7 +460,7 @@ def say_long_step(step: str, lines: list[str], added: int, settled: int = 0) -> 
     was_txt = " and ".join(x for x in was if x)
     if added:
         nested = sum(len(x.splitlines()) - 1 for x in lines)      # the items of a list that stand as sub-lines under their lead-in line
-        _calls.fixed("step-split", f"the step ran {len(_steps.clean(step))} characters with {acts}, so it was split into a summary and {lns} of next that open with {OWNER}'s name, "
+        _calls.fixed("step-split", f"the step ran {len(_steps.clean(step))} characters with {acts}, so it was split into a summary and {lns} of next that open with {_members.first().name}'s name, "
                      "which the board draws as his list; every word is in a line" + (f"; the {nested} items of a list stand as indented sub-lines under their lead-in line, ticked with it" if nested else "")
                      + ("" if added == len(lines) else f" ({was_txt}, so {added} were added)"), fields=["step", "next"])
     elif settled:
@@ -487,7 +487,7 @@ def fix_long_owner_lines(next_: str, known: set[str]) -> str:
             out.append(entry)
     if not n_in:
         return next_
-    _calls.fixed("step-split", f"{n_in} line{'' if n_in == 1 else 's'} of next that open{'s' if n_in == 1 else ''} with {OWNER}'s name held several actions, so {'it was' if n_in == 1 else 'they were'} split into {n_out} lines, "
+    _calls.fixed("step-split", f"{n_in} line{'' if n_in == 1 else 's'} of next that open{'s' if n_in == 1 else ''} with {_members.first().name}'s name held several actions, so {'it was' if n_in == 1 else 'they were'} split into {n_out} lines, "
                  "one per action; every word is in a line", fields=["next"])
     return "\n".join(out)
 
@@ -634,7 +634,7 @@ def _gate_bare_urls(fields: dict[str, str], stored: dict[str, Any] | None = None
 
 def _owner_command(line: str) -> bool:
     """`<owner>: `a command in backticks``: the line the owner runs, whole in one backtick span (the form docs/configuration.md shows); prose after the name is not one."""
-    return re.fullmatch(rf"{re.escape(OWNER)}:\s*`[^`\n]+`[.,;]?", line.strip(), re.I) is not None
+    return re.fullmatch(rf"{re.escape(_members.first().name)}:\s*`[^`\n]+`[.,;]?", line.strip(), re.I) is not None
 
 
 NEXT_LONG_SHOWN = 3         # a next with more long lines than this names the first few and counts the rest
