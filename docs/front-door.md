@@ -129,7 +129,7 @@ mcp.example.com {
 
 ### A board at an address of its own
 
-`[web] path_prefix = "<name>"` serves a board at `/<name>/...` (its pages, forms, redirects and links all carry the prefix; the old root addresses of the same board keep answering). With the key empty nothing changes. The board strips the prefix itself, so the proxy passes the path on as it arrived: use `handle`, not `handle_path`, which would strip it first and make the board's check see a different path.
+`[web] path_prefix = "<name>"` serves a board at `/<name>/...` (its pages, forms, redirects and links all carry the prefix; the old root addresses of the same board keep answering). With the key absent, a board that has an address of its own ([Board addresses](#board-addresses): an entry in `board-addresses.json` beside its members file, or the `address` of its `[[frontdoor.backends]]` table, read from the config the board runs with) is served at that address, as if the key named it; the key, empty included, wins over the address. A board with no address set, or one that reads no members file, has no prefix: its id alone is never turned into one. With neither, nothing changes. The prefix is read once, at start (a rename of the address takes effect at the next restart of that board). The board strips the prefix itself, so the proxy passes the path on as it arrived: use `handle`, not `handle_path`, which would strip it first and make the board's check see a different path.
 
 A request at `/<name>/...` is answered only for a person signed in to the board and on its member list. Logged out, any first segment that is no route of the server gets the sign-in redirect, whether or not a board of that name exists. Signed in, a name no board has, a board the person is not on and a path the board lacks all get one 404, byte for byte. A bare handle, `/<name>` with no trailing slash, is not redirected: a member gets the board's home page at it, as at `/<name>/`, and a signed-out browser is sent to the sign-in with `/<name>` as the way back. The machines' routes (`/mcp`, `/client/*`, the sign-in, the OAuth routes) are not served under a name. The sign-in stays at the root: `/ui/login` and `/ui/callback` are the root addresses of `[auth] base_url`, the cookie is `Path=/`, and the way back is the prefixed address that was asked.
 
@@ -142,7 +142,7 @@ Set `[instance] board_url` to the address with the prefix. Add the block inside 
 	}
 ```
 
-A board on another port signs people in with its own cookie key, so a person signed in at the main board is signed out there until the boards share the one `ui-session.key`.
+A board on another port signs people in with its own cookie key, so a person signed in at the main board is signed out there until the boards share the one `ui-session.key`. Two processes that read the same file accept each other's cookie; two that do not, do not. Sharing the file is a change on the host and is not made by the board. A board's `/canvas` and `/mockup` addresses keep the same isolation headers under its name. The static files stay at the root (`/favicon.svg`, `/fonts/...`, `/manifest.webmanifest`), and the installed app's `start_url` and `scope` stay `/`, so a home-screen app opens at the root address.
 
 ### My boards
 
@@ -165,7 +165,7 @@ stackshot board-rename BOARD ADDRESS        # the owner changes one board's addr
 stackshot board-addresses [--yes]           # list each board's address; --yes writes the defaults for boards with none
 ```
 
-`board-addresses` prints what each board would get and writes nothing without `--yes`; with `--yes` it writes every proposal in one rename. A board whose id cannot be an address (a `.` or `_` in it) and that has several members is reported, never guessed: give it an address with `board-rename`. `stackshot doctor` prints each board with its address and where it came from. A member renames only a board they are on (`board_addresses.rename` with the member's sign-in address; the page for it comes with the list at `/`). Nothing is served at the address yet: the web address, the redirects and the links still use the board's root address; the address is stored and checked so that they can move to it.
+`board-addresses` prints what each board would get and writes nothing without `--yes`; with `--yes` it writes every proposal in one rename. A board whose id cannot be an address (a `.` or `_` in it) and that has several members is reported, never guessed: give it an address with `board-rename`. `stackshot doctor` prints each board with its address and where it came from. A member renames only a board they are on (`board_addresses.rename` with the member's sign-in address; the page for it comes with the list at `/`). A board with an address set is served at `/<address>/...` ([A board at an address of its own](#a-board-at-an-address-of-its-own)), read at the board's start; the redirects from the old addresses and the links in tool texts still use the root address, and they move with the later changes.
 
 ### What it answers
 

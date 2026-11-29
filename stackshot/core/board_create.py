@@ -406,7 +406,10 @@ def edge_text(name: str, port: int, home: Path, brain_port: int, address: str = 
     return (f'[[frontdoor.backends]]\nname = "{name}"\n{shown}kind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n'
             f'token_file = "{home / "secrets" / "frontdoor.token"}"\n\n'
             f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nboard = "{name}"\nurl = "http://127.0.0.1:{brain_port}/mcp"\n'
-            f'health_url = "http://127.0.0.1:{brain_port}/health"\ntoken_file = "{home / "secrets" / "brain.token"}"\n')
+            f'health_url = "http://127.0.0.1:{brain_port}/health"\ntoken_file = "{home / "secrets" / "brain.token"}"\n\n'
+            f'# The board answers at /{address or name}/... once its config names it (a [web] path_prefix, or the name stored for it) and the edge sends that path to it. '
+            f'In the site block, after the check for /mcp (applied by a person):\n'
+            f'#   handle /{address or name}/* {{\n#       reverse_proxy 127.0.0.1:{port}\n#   }}\n')
 
 
 def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tuple[str, ...], str]:
