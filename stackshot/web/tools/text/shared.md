@@ -5,7 +5,7 @@ user-facing agent that is not the mover is refused: its part becomes its own ite
 needs=["decision", "my-engineer"] or one comma-separated string. An item has one mover: a session named that is not a
 background agent of the item's project counts as a mover, and two of them, or decision beside one, are refused (name
 the one who moves it now, and who takes it after his answer in then=); a background agent of this project never counts
-as a second mover; empty means the item's mover (mover=, else the project's builder, else its -main agent) moves it.
+as a second mover; empty means the item's mover (mover=, else the project's builder, else the front agent) moves it.
 The lane follows the first of decision, external, a session (your call · on others · on agent). A session named is
 told when added, is asked about the item at each turn end and hears its date, recycle and after notices; it passes
 sender=<its name> on its writes, so they reach the mover as another session's. needs= replaces the whole list
@@ -183,12 +183,12 @@ or waiting (nothing happens until something outside arrives). mover is how an it
 of a create is recorded as its creator). Optional fields, stored as given (each parameter says how it is set):
 goal=<the end-state in one sentence, what {{OWNER}} would ask "is it done?" about>; mover=<who moves the item: on
 an alive item now, on a waiting item whoever takes it when the wait ends; {{OWNER}}, a session name or the project's
-background agent; a front agent (a session {{OWNER}} talks to) only by
+background agent (a project's lead); the front agent (the one session {{OWNER}} talks to) only by
 itself: a create or update from another session that sets mover to one gets the project's builder instead (see
 the mover parameter)>; then=<who takes it
 after {{OWNER}}'s answer or step; it stands only while he moves the item, and on an item a session moves or
 waits on it is dropped with a note in the reply: to hand an item on, set mover=<session>; then=<front agent> from
-another session gets the builder the same way>;
+another session gets the builder the same way, except that a project's lead may set then to the configured front agent, and the answer hands it the item>;
 wait_kind=time | anchor | item | relay | event; wait_anchor=<url of the anchor an anchor wait watches>, which must be
 on the project's anchors list first (add it with the anchors tool, scoped to this item), else the write is refused;
 wait_event=<what you expect there (an anchor wait), or the party or event {{OWNER}} relays (a relay wait), or the
@@ -355,8 +355,8 @@ a machine the fleet does not know; an item waiting on a date for an offline mach
 <machine>" with that date as until instead). "none" clears it.
 
 ## param MOVER
-Who moves the item now: {{OWNER}}, a session name or id, or the project's background agent. On an item that waits it
-is who takes the item when the wait ends. A front agent (a session
+Who moves the item now: {{OWNER}}, a session name or id, or the project's background agent (its lead). On an item that waits it
+is who takes the item when the wait ends. The front agent (the one session
 {{OWNER}} talks to) only by itself: it gets no hand-off notice, so a create or update from another session that sets
 mover=<front agent> gets the project's builder instead (the reply and History say so; send it again to keep it; an update by the item's
 mover (no front agent) or the project's builder that names a live front agent of the project holding the item's first open named step, as the item stands before the
@@ -369,24 +369,24 @@ session needs names for the mover it replaces is swapped for the new one.
 
 ## param THEN
 Who takes the item after {{OWNER}}'s answer or step (it becomes the mover then): a session name or id, or the
-project's background agent. It stands only while he is the mover: on an item a session moves, or one that waits
+project's background agent (its lead), or the configured front agent when the lead hands him a decision step. It stands only while he is the mover: on an item a session moves, or one that waits
 on a session, a then is dropped and the reply says so; to hand an item on, set mover=<session>. A front agent only by
 itself: a create or update from another session that sets then=<front agent> gets the project's builder instead, as
-for mover.
+for mover; the exception is the project's lead (a background agent of the item's project) naming the configured front agent: kept as sent.
 
 ## param CONTACT
 The item's contact: the front agent (a user-facing agent) that {{OWNER}} talks to about it, by its name. Leave it out
-and the contact is the creator when that is a front agent, else the project's -main agent. A background agent that
-creates an item may name one of the project's front agents here; any other name is refused, and the refusal lists the
-project's front agents with their mandates. On an update it changes the contact with the same check; an update that
-re-files the item under another project (project=) makes that project's -main agent the contact, unless contact is
+and the contact is the creator when that is a front agent, else the project's front agent (the configured front when the
+page lists none). A background agent that creates an item may name the configured front agent, accepted for any project, or
+one of the project's own front agents; any other name is refused, and the refusal lists the project's front agents with their mandates. On an update it changes the contact with the same check; an update that
+re-files the item under another project (project=) makes that project's front agent the contact, unless contact is
 passed too, the contact is a front agent of that project as well, or the contact is the item's creator and a front
-agent of any project (it stays). The same fall to the -main agent happens when the contact retires.
+agent of any project (it stays). The same fall to the front agent happens when the contact retires or turns background.
 
 ## text CONTACT_FORM lead trail
 Parameter contact (a filing field: it moves no state clock, changes no mover and sends no notice; get shows it as
 `contact:`): the front agent that {{OWNER}} talks to about the item; the parameter says how it is set and when it
-falls to the project's -main agent.
+falls to the project's front agent.
 
 ## text GLOSSARY_FORM trail
 subject and description: when the instance has a glossary configured, a retired role word in either is rewritten to its
@@ -464,7 +464,7 @@ Terms are from:, to:, cc:, subject: and person: (or plain text, a subject term),
 quotation marks
 
 ## text OFF_MAP_NOTE lead
-A sender off the project's agents map gets a note naming its -main agent
+A sender off the project's agents map gets a note naming its front agent
 
 ## text OFF_MAP
 {{OFF_MAP_NOTE}}: ask it to list you.
