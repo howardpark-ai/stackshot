@@ -43,12 +43,12 @@ now = time.time()
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 ASK = "Decide: whether to ship the change · Recommend: yes, it is small · Stakes: a week of delay · By: no date"
 OPTS = [{"label": "Wait", "line": "Wait for the next release", "recommended": False}, {"label": "Ship", "line": "Ship it now as it is", "recommended": True}]
-PARTS = (("Question", "whether to ship the change"), ("Recommendation", "yes"), ("Now and after", "today the nightly run takes 9 minutes"),
+PARTS = (("Question", "whether to ship the change"), ("Recommendation", "yes"), ("Now", "today the nightly run takes 9 minutes"), ("After", "it ends in 40 seconds"),
          ("Risk", "a slow first night"), ("How to check", "open the page"), ("First said", "in his message"))
 
 
 def brief_text(i):
-    """About 2,000 characters in the six labeled parts, the same text for each item bar its number."""
+    """About 2,000 characters in the seven labeled parts, the same text for each item bar its number."""
     lines = [f"{label}: {said} for item {i}. " + ("word " * 60).strip() for label, said in PARTS]
     return "\n".join(lines)[:2000]
 

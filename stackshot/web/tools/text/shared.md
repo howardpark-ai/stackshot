@@ -325,7 +325,7 @@ removes it; a create can store one before the step exists.
 ## text BRIEF_FORM lead trail
 brief (the item's brief, a field of the item; not the `brief` tool, which lists the board): the text a decision's mover writes when it asks for {{OWNER}}'s call, so he
 can decide from the item's panel without reading the item. Write it as these labeled lines, each on its own line, one go: Question: (what he is asked to decide),
-Recommendation: (what you advise and why), Now and after: (what happens today and what happens after, as one real scenario with real names and numbers, never a
+Recommendation: (what you advise and why), Now: (what happens today), After: (what happens after, each as one real scenario with real names and numbers, never a
 description of the change), Risk: (what could go wrong and how likely), How to check: (what he can open or run to see it for himself), First said: (where he first said it:
 his own words, the session or item). At most {{BRIEF_MAX}} characters, kept as written; a longer one is refused with the limit. Give it on a create, or on an update
 that puts the decision to him (needs="decision" with an ask). It is optional for now: a write of a decision that has no brief returns a hint line, nothing is refused. Later writes that do not

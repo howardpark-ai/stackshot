@@ -50,8 +50,9 @@ li.irow.hrow>.bnote{clear:both}
 .bfail>p{flex:1 0 100%;margin:0}
 .bfail a.b{text-decoration:none}
 .bchanged{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--warn);background:var(--card);font-size:13px}
-.bitem{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
-.bhead{flex:none;padding:4px 16px 10px;border-bottom:1px solid var(--line);background:var(--card)}
+.bitem{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;position:relative}
+.bitem>.bhelp{position:absolute;top:2px;right:4px;z-index:3}.bitem>.bhelp .xp-pop{left:auto;right:0}
+.bhead{flex:none;padding:4px 40px 10px 16px;border-bottom:1px solid var(--line);background:var(--card)}
 .bitem .btitle{margin:6px 0 0;font-size:13px;font-weight:400;line-height:20px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .btitle a{color:var(--mut);text-decoration:underline;text-decoration-color:var(--ibd);text-underline-offset:3px}
 .btitle a:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}

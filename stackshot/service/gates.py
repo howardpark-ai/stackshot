@@ -554,7 +554,7 @@ def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
     only its line breaks are made \\n and its blank lines before and after dropped); at most brief_text.MAX characters, and over the cap is refused with the cap in the line. brief="none"
     (or clear, or -) clears like clear_brief=true; "" is the default, not passed. A clear does not go with a new text. (The item's brief, not the `brief` tool.)"""
     if brief is not None and not isinstance(brief, str):
-        raise ToolError("Refused: brief is a string, the item's brief written as lines: question, recommendation, now and after, risk, how to check, where he first said it")
+        raise ToolError("Refused: brief is a string, the item's brief written as lines: question, recommendation, now, after, risk, how to check, where he first said it")
     raw = brief or ""
     if _brief_text.is_clear(raw):
         clear, raw = True, ""

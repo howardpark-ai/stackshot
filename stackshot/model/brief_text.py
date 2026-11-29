@@ -2,8 +2,8 @@
 
 Not the `brief` tool (the board at a glance, web/tools/brief.py). This is the item field `metadata.brief`, read as `item.brief`.
 
-It is one string of plain text, many lines, stored and shown as written. Its six parts are labeled lines (LABELS): the question, the recommendation, the situation now and after as a
-real scenario, the risk, how he can check it, and where he first said it. A mover writes it in one go and a person can read it raw; the panel (ui/brief.py) draws each labeled part under
+It is one string of plain text, many lines, stored and shown as written. Its seven parts are labeled lines (LABELS): the question, the recommendation, the situation now and the situation after as a
+real scenario each, the risk, how he can check it, and where he first said it. A mover writes it in one go and a person can read it raw; the panel (ui/brief.py) draws each labeled part under
 its own label and any other text as it is. At most MAX characters; this module is the one place that reads, cuts and measures it.
 
 Optional: only a decision (needs=decision) is hinted when it has none (hint), and nothing is refused for lacking one. A later write that does not pass it keeps it; clear_brief=true, or
@@ -20,17 +20,19 @@ MAX = 2000                                    # the characters a brief may hold
 NONE = ("none", "clear", "-")                 # a whole value of these clears the field (brief="" is the default and means "not passed")
 KEY = "brief"                                 # the item's metadata key
 
-# The six parts in the order the panel draws them: (key, the label a mover writes). Another word for a part is read as the part (ALIASES).
+# The seven parts in the order the panel draws them: (key, the label a mover writes). Another word for a part is read as the part (ALIASES).
 LABELS: tuple[tuple[str, str], ...] = (
     ("question", "Question"),
     ("recommendation", "Recommendation"),
-    ("now_after", "Now and after"),
+    ("now", "Now"),
+    ("after", "After"),
     ("risk", "Risk"),
     ("check", "How to check"),
     ("said", "First said"),
 )
-ALIASES = {"recommend": "recommendation", "now": "now_after", "now / after": "now_after", "before and after": "now_after", "how he can check": "check",
-           "where first said": "said", "where he first said it": "said", "first said by him": "said"}
+ALIASES = {"recommend": "recommendation", "before": "now", "today": "now", "later": "after", "how he can check": "check",
+           "where first said": "said", "where he first said it": "said", "first said by him": "said",
+           "now and after": "now", "now / after": "now", "before and after": "now"}      # the last three are the old combined part: a stored brief that has it shows its text as the Now part
 _BY_WORD = {**{label.lower(): key for key, label in LABELS}, **ALIASES}
 _LINE = re.compile(r"^\s*([A-Za-z][A-Za-z /]{1,30}?)\s*:\s*(.*)$")      # a line that may open a part: a short label, a colon, the rest of the line
 

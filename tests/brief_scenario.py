@@ -85,10 +85,11 @@ ART = "https://claude.ai/artifact/00000000-0000-4000-8000-000000000053"       # 
 item("a", 17, description=f"- [mockup]({ART})", needs=["decision"], ask=ASK, options=OPTS)
 ask_(20); ask_(21, description=f"- [mockup]({ART})")       # a20 has a canvas (and an older one), a21 has a mockup link and a canvas
 ask_(22); ask_(23)                                                                # a22's canvas is no page yet, a23's names no readable item
-BRIEFTXT = ("Question: whether to ship briefq\nRecommendation: yes, briefreco <b>x</b>\nNow and after: today the nightly run takes 9 minutes;\nafter it ends in 40 seconds.\n"
+BRIEFTXT = ("Question: whether to ship briefq\nRecommendation: yes, briefreco <b>x</b>\nNow: today the nightly run takes 9 minutes;\nAfter: it ends in 40 seconds.\n"
             "Risk: briefrisk\nHow to check: open the page briefcheck\nFirst said: in his message briefsaid")
 ask_(24, brief=BRIEFTXT); ask_(25, brief=BRIEFTXT)         # a24 has a brief and a canvas, a25 a brief and none
-(T / "store/next-id").write_text("26"); (T / "store/anchors.json").write_text("{}")
+ask_(26, brief="Question: q26\nNow and after: oldcombinedword")         # a brief written with the old combined part
+(T / "store/next-id").write_text("27"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
@@ -345,7 +346,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("an item with a brief draws it under the canvas and before the choices",
           a24.find("<iframe") < a24.find('class="bbrief"') < a24.find('class="acards"') and a24.count('class="bbrief"') == 1, [a24.find(x) for x in ("<iframe", 'class="bbrief"', 'class="acards"')])
     parts_ = re.findall(r'<b class="bpl">([^<]*)</b>', a24)
-    check("all six parts are drawn, each under its label, in the order of the brief", parts_ == ["Question", "Recommendation", "Now and after", "Risk", "How to check", "First said"], parts_)
+    check("all seven parts are drawn, each under its label, in the order of the brief", parts_ == ["Question", "Recommendation", "Now", "After", "Risk", "How to check", "First said"], parts_)
     check("the brief's words are all on the page, as text, its lines kept", all(w in d24.shown() for w in ("briefq", "briefreco", "9 minutes;", "40 seconds.", "briefrisk", "briefcheck", "briefsaid")) and "<b>x</b>" not in a24 and "&lt;b&gt;x&lt;/b&gt;" in a24, d24.shown()[:500])
     check("the home row's line is not repeated: no question line and no recommendation line, and the item's own ask words are not drawn", 'class="bq"' not in a24 and 'class="breco"' not in a24 and "zebraword" not in d24.shown() and "recoword" not in d24.shown(), d24.shown()[:400])
     check("the item's link, the choices and the answer box are still there", 'class="btitle"' in a24 and "Ship it now as it is" in a24 and 'class="acards"' in a24, a24[:300])
@@ -358,7 +359,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     (T / "store/a/25.json").write_text(raw25)      # the fixture as it was, for the check that a GET writes nothing
     check("a changed brief changes the block's fingerprint and shows its new words", fp_of(a25b) != before and "anotherrisk" in a25b, a25b[:300])
     from stackshot.web.i18n_catalog import CATALOG as _CAT
-    check("the labels of the six parts are in the catalog, English", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "now_after", "risk", "check", "said")))
+    check("the labels of the seven parts are in the catalog, English, and the combined one is gone", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "now", "after", "risk", "check", "said")) and "brief.part.now_after" not in _CAT)
+    check("the panel's \"?\" is at its top right corner, before the head, and says who writes the brief and the canvas above it", a24.find('class="bhelp"') < a24.find('class="bhead') and a24.count('class="bhelp"') == 1 and _CAT["brief.help"] in a24 and "canvas appears above" in _CAT["brief.help"] and "writes the brief" in _CAT["brief.help"])
+    check("the old combined label of a stored brief still draws, as the Now part with its text", "Now" in re.findall(r'<b class="bpl">([^<]*)</b>', article(brief("a26")[0].text)) and "oldcombinedword" in article(brief("a26")[0].text))
 
     # ---- 5. the answer box in the brief
     foot = art.split('<div class="bfoot">', 1)

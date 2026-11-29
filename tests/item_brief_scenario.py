@@ -4,7 +4,7 @@ Fixture data, no live store, no network, no server socket.
   1  the field: create and update take `brief`, kept as written (many lines); get prints a `brief:` block; a later write that does not pass it keeps it; brief="none" and clear_brief=true
      remove it, an empty value does not; a clear does not go with a new text; over the cap is refused with the cap, nothing written
   2  the hint: a write of an open decision with no brief returns one hint line; with a brief, on an item that is no decision, and on a closed item it returns none; nothing is refused for lacking one
-  3  the parts: the six labeled lines are cut apart, other text is kept as one unlabeled piece
+  3  the parts: the seven labeled lines are cut apart, other text is kept as one unlabeled piece
   4  the tool text: create and update name brief (and update clear_brief) in their parameters
 
     tests/run-suite item_brief   -> exit 0 / 1"""
@@ -59,7 +59,7 @@ _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 upd = lambda i, sender="team-back", **kw: _update_svc._update(i, sender=sender, **kw)
 ASK = "Decide: whether to ship it · Recommend: yes · Stakes: none · By: no date"
-BRIEF = ("Question: whether to ship the export change\nRecommendation: yes, it is small\nNow and after: today the nightly run takes 9 minutes;\nafter it ends in 40 seconds.\n"
+BRIEF = ("Question: whether to ship the export change\nRecommendation: yes, it is small\nNow: today the nightly run takes 9 minutes;\nAfter: it ends in 40 seconds.\n"
          "Risk: a slow first night\nHow to check: open the run page\nFirst said: in his message of Monday")
 HINT = "this decision has no brief"
 def made(out): return (re.match(r"created (\S+)", out) or [0, ""])[1]
@@ -114,9 +114,10 @@ check("2 hint(): only an open decision with no brief", BT.hint({"status": "open"
 
 # ================================================================ 3. the parts
 P = BT.parts(BRIEF)
-check("3 parts: six labeled parts in order, each with its own lines", [k for k, _ in P] == ["question", "recommendation", "now_after", "risk", "check", "said"] and P[2][1] == "today the nightly run takes 9 minutes;\nafter it ends in 40 seconds.", P)
+check("3 parts: seven labeled parts in order, each with its own lines", [k for k, _ in P] == ["question", "recommendation", "now", "after", "risk", "check", "said"] and P[2][1] == "today the nightly run takes 9 minutes;" and P[3][1] == "it ends in 40 seconds.", P)
 check("3 parts: text before the first label, and a brief with no label, is one piece with no key", BT.parts("some words\nmore words") == [("", "some words\nmore words")] and BT.parts("intro\nRisk: r")[0][0] == "" and BT.parts("intro\nRisk: r")[1] == ("risk", "r"))
 check("3 parts: another word for a part is read as the part, and a colon in a sentence is no label", BT.parts("Recommend: yes\nNote that: x")[0] == ("recommendation", "yes\nNote that: x"), BT.parts("Recommend: yes\nNote that: x"))
+check("3 parts: the old combined label is read as the Now part, and its text is kept", BT.parts("Now and after: a\nb") == [("now", "a\nb")] and BT.parts("Before and after: a") == [("now", "a")] and BT.parts("Now / after: a") == [("now", "a")])
 check("3 parts: an empty brief has no parts", BT.parts("") == [] and BT.kept({"metadata": {"brief": "  "}}) == "" and BT.kept({}) == "")
 
 # ================================================================ 4. the tool text
