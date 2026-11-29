@@ -279,7 +279,7 @@ with group("a project's page keeps the shared reading"):
 
 with group("the words of the model"):
     check("names_member: a name or an alias of that member only", model.names_member("MB", "member-b") and not model.names_member("member-a", "member-b") and not model.names_member("scribe-agent", "member-a"))
-    check("is_owner still means any member", model.is_owner("member-a") and model.is_owner("mb") and not model.is_owner("scribe-agent"))
+    check("is_member means any member", members.is_member("member-a") and members.is_member("mb") and not members.is_member("scribe-agent"))
     alive_b = model.Model(model.ALIVE, mover="member-b")
     check("list_of: no viewer, the viewer, another viewer, a session", [home.list_of(alive_b), home.list_of(alive_b, "member-b"), home.list_of(alive_b, "member-a"), home.list_of(model.Model(model.ALIVE, mover="scribe-agent"), "member-a")]
           == [home.YOUR_MOVE, home.YOUR_MOVE, home.WAITING, home.AGENTS])

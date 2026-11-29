@@ -130,7 +130,7 @@ def _landed_on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any
     write as him); it lands nothing and takes any record of the item off. A reopen takes the record off too: the item has not landed any more, and its next close is a new record."""
     what = _rows.landing(before, item)
     if what == "close":
-        if own or (writer and (_model.is_owner(writer) or _model.is_owner(_session_label(writer)))):
+        if own or (writer and (_members.is_member(writer) or _members.is_member(_session_label(writer)))):
             _ld.forget(gid)
         else:
             ts, outcome, project = _rows.close_record(item, time.time())

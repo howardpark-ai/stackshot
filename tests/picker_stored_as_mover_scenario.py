@@ -56,6 +56,7 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 logging.disable(logging.INFO)
+from stackshot.core import members as _members
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import model; from stackshot.waits import waiting, watchers as wk
 from stackshot.model import cold_call as cold
 from stackshot.model import holders as _holders
@@ -265,9 +266,9 @@ for g_ in (False, True):
     if not g_:      # with the guards on, a decision beside a hold is refused whatever the write is, so the stored shape is only reachable (an older item) with them off
         m_, mod_, sent = cleared({**BASE, "needs": ["decision"], "hold": True, "wake": FUT, "wait_kind": "time", "wait_basis": {"text": f"the soak ends {FUT}", "wake": FUT, "by": BACK, "at": now0}, "mover": HELP}, clear_hold=True)
         check(f"F8 decision in needs, the picker stored as `mover`={HELP}, clear_hold: {HELP} is not kept as the mover {tag}", m_.get("mover") != HELP, m_)
-        check(f"F8 …he stays the mover of the item, and no notice goes out {tag}", model.is_owner(model.norm_who(mod_.mover)) and not sent, (mod_.state, mod_.mover, m_, sent))
+        check(f"F8 …he stays the mover of the item, and no notice goes out {tag}", _members.is_member(model.norm_who(mod_.mover)) and not sent, (mod_.state, mod_.mover, m_, sent))
         m_, mod_, sent = cleared({**BASE, "needs": ["decision"], "hold": True, "wake": FUT, "wait_kind": "time", "wait_basis": {"text": f"the soak ends {FUT}", "wake": FUT, "by": BACK, "at": now0}, "mover": HELP}, clear_wait=True)
-        check(f"F8 …clear_wait too {tag}", m_.get("mover") != HELP and model.is_owner(model.norm_who(mod_.mover)) and not sent, (mod_.state, mod_.mover, m_, sent))
+        check(f"F8 …clear_wait too {tag}", m_.get("mover") != HELP and _members.is_member(model.norm_who(mod_.mover)) and not sent, (mod_.state, mod_.mover, m_, sent))
 guards(False)
 
 # ================================================================ G. the retired key is nobody's picker

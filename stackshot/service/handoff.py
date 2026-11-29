@@ -42,6 +42,7 @@ from stackshot.model import model as _model
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _GID
 from stackshot.model import said as _said
+from stackshot.core import members as _members
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_of, _needs_store
 from stackshot.projects import projects as _prj
 from stackshot.service import handoff_cold as _hcold
@@ -90,8 +91,8 @@ def ho_same(a: Any, b: Any) -> bool:
         return False
     if a.casefold() == b.casefold():
         return True
-    if _model.is_owner(a) or _model.is_owner(b):
-        return _model.is_owner(a) and _model.is_owner(b)
+    if _members.is_member(a) or _members.is_member(b):
+        return _members.is_member(a) and _members.is_member(b)
     try:
         s = _sr.same(a, b)
         if s is not None:
@@ -116,7 +117,7 @@ def handoff_pane(who: str, idx: dict[str, Any] | None = None) -> str:
     every row has been gone longer than [client] dead_after_minutes on a machine that is online), plus a session no heartbeat row holds at all (a message to it is refused too).
     The owner and a cloud session (cse_ …) have none to check."""
     w = str(who or "").strip()
-    if not w or _model.is_owner(w) or w.startswith("cse_"):
+    if not w or _members.is_member(w) or w.startswith("cse_"):
         return ""
     idx = _sessions_index() if idx is None else idx
     names = {x for x in (w, _session_label(w)) if x}
@@ -247,7 +248,7 @@ def handoff_reminder_target(who: str, roles: dict[str, Any] | None, front: bool 
     retired. Not a front agent, a page's name-line session (the one session of a one-session project is the one the user talks to), an unknown name, and nothing at all when the roles
     could not be read or anything here raises. `front` (the peer case, `handoff_peer`) asks for a front role instead: the reminder is a `handoff` notice, which the front-agent gate lets through."""
     try:
-        if not roles or not who or not _ho.is_session_name(who) or _model.is_owner(who):
+        if not roles or not who or not _ho.is_session_name(who) or _members.is_member(who):
             return ""
         sid = _hooks().session_id(who)
         if not (_anc.is_id(sid) or _sr.resolve(sid)):
@@ -350,7 +351,7 @@ def handoff_his_over(gid: str, item: dict[str, Any], author: tuple[str, str] | N
             why = f"{to} answered on the board"
         else:
             mod = _hooks().model_of({**item, "gid": gid})
-            if mod.state == _model.ALIVE and _model.is_owner(mod.mover):
+            if mod.state == _model.ALIVE and _members.is_member(mod.mover):
                 return False
             why = f"it is no longer {to}'s to move"
         return _ho.answered(item, time.time(), why)
@@ -386,7 +387,7 @@ def handoff_follow(gid: str, before: dict[str, Any] | None, item: dict[str, Any]
         # is no known mover, so nothing is made new from it (a stale record still ends)
         own = not (writer or author) and m0 is not None
         m0 = m0 or ""
-        did = _ho.follow(item, m0, m1, time.time(), frm=_ho.SERVER, record=own and before is not None and not _model.is_owner(m0) and not _model.is_owner(m1),
+        did = _ho.follow(item, m0, m1, time.time(), frm=_ho.SERVER, record=own and before is not None and not _members.is_member(m0) and not _members.is_member(m1),
                          same=ho_same, label=_session_label, ident=ho_ident)
         _ho.stamp_close(item, before, time.time())      # after follow: an untaken record the close ended is in the history by now
         return did
@@ -829,7 +830,7 @@ def handoff_exec(steps: "list[_ho.Step]", now: float, verify: bool = True, env: 
         _telling.tell_woken(gids, _hooks().session_id(who) or who, _ho.message(lines, "[stackshot] it came to you:", "[stackshot] {n} items came to you, the sessions they were handed to did not take them:", tail),
                     tag="handoff")
     for who, lines in _ho.batch(to_sender).items():
-        if _telling.front_keeper(who, "")[0] or _model.is_owner(who):
+        if _telling.front_keeper(who, "")[0] or _members.is_member(who):
             continue
         _telling.tell_woken(",".join(g for w, g, _l in to_sender if w == who), _hooks().session_id(who) or who,
                     _ho.message(lines, "[stackshot] a hand-off of yours was not taken:", "[stackshot] {n} hand-offs of yours were not taken:"), tag="handoff")

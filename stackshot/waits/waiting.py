@@ -232,9 +232,9 @@ def mover_of(m: dict[str, Any]) -> dict[str, str]:
         return {"kind": "outside", "who": "an outside party"}
     named = [s for s in ns if s.lower() not in _KINDS]
     picker = _model.stored_picker(m)
-    if _model.is_owner(picker):      # the owner is no session to name here: a stored mover beside an owner post-wake mover still is
+    if _members.is_member(picker):      # the owner is no session to name here: a stored mover beside an owner post-wake mover still is
         picker = _model.pick_who(m.get("mover"))
-    stored = "" if _model.is_owner(picker) else picker
+    stored = "" if _members.is_member(picker) else picker
     who = (named or [stored or fallback_mover(str(m.get("project") or ""))])[0]
     return {"kind": "session", "who": who}
 

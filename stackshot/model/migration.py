@@ -191,7 +191,7 @@ class Env:
     def label(self, who: str) -> str:
         """A session reference as people write it in a next line: the owner, the registry's name, else the fleet's, else the reference as it stands."""
         w = clean(who)
-        if not w or _model.is_owner(w):
+        if not w or _members.is_member(w):
             return _members.first().name
         if self._label:
             return self._label(w)
@@ -238,7 +238,7 @@ class Env:
         rec = _ho.record_of(it) or {}
         cands = [(clean(m.get("mover")), "stored mover"), (clean(rec.get("to")), "hand-off"), (next(iter(_states.sessions_of(m)), ""), "needs"), (clean(m.get("then")), "then"), (clean(m.get("owner")), "owner")]
         for who, src in cands:
-            if who and not _model.is_owner(who) and not self.ctx.mover_problem(who, project):
+            if who and not _members.is_member(who) and not self.ctx.mover_problem(who, project):
                 return who, src
         return "", ""
 
@@ -583,7 +583,7 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
                 who_ = ans.get("mover") or ""
                 post = ch.get(who_, who_)
                 kind = ans["kind"]
-                if kind == "relay" and _model.is_owner(post):       # never <owner>: he relays the news, the last agent mover moves on it
+                if kind == "relay" and _members.is_member(post):       # never <owner>: he relays the news, the last agent mover moves on it
                     who, src = env.relay_post(it, project)
                     post = who or post
                     if who:
@@ -619,7 +619,7 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
         notes.append(f"mover gone, {env.label(mover)} takes it")
         if _wt.needs_of(m) != [mover]:
             set_["needs"] = [mover]                # as watchers.turn_alive does: the one session in needs is the one that moves it, so every reader of needs sees the same mover
-    if _model.is_owner(mover):
+    if _members.is_member(mover):
         if mod.then and clean(m.get("then")) != clean(mod.then):
             set_["then"] = mod.then
         who = f"{_members.first().name} moves it"
@@ -631,7 +631,7 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
 def _wait_label(env: Env, it: dict[str, Any], today: str, post: str) -> str:
     """The name a nameless line of a waiting item's next gets: the post-wake mover, unless that is the owner (a relay's ask-by day turns the item to him, but the line is the session's own
     step in the meantime: the one who asks him, `then` of section 3's defaults)."""
-    if post and not _model.is_owner(post):
+    if post and not _members.is_member(post):
         return env.label(post)
     return env.label(_model._defaults(it.get("metadata") or {}, today)[1])
 
@@ -695,7 +695,7 @@ def _plan_waiting(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_mod
                     plan.note(gid, "snooze_alive", f"a time wait (wake {m.get('wake')}) with none of his words in its answers and no real date: the park goes, the wake stays as a backstop, "
                                                   f"the item is alive with {env.label(mover)}", hand=False)
                     notes.append("a snooze: the park goes, the wake stays as a backstop")
-                    who = f"{_members.first().name} moves it" if _model.is_owner(mover) else "an agent moves it"
+                    who = f"{_members.first().name} moves it" if _members.is_member(mover) else "an agent moves it"
                     _commit(env, plan, gid, it, f"{today_state} → alive, {who} (snooze: none of his words found)", set_, drop, notes, env.label(mover))
                     return
     fill, extra = _fill_wait(env, plan, gid, it, mod)

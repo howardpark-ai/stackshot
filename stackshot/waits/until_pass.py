@@ -30,6 +30,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.model import ids as _ids
 from stackshot.model import migration as _mig
 from stackshot.model import model as _model
+from stackshot.core import members as _members
 from stackshot.waits import stall as _stall
 from stackshot.waits import until_write as _uw
 from stackshot.waits import waiting as _wt
@@ -117,18 +118,17 @@ def plan_for(meta: dict[str, Any], keeps_hold: bool = False, waiting: bool = Fal
     return out
 
 
-def release_differs(meta: dict[str, Any], is_owner: Any) -> str:
+def release_differs(meta: dict[str, Any]) -> str:
     """Words for a hold with a wake that the old wake pass released one way and the watchers release another, "" when they agree. Only a hold with a dated wake (the old wake pass's), and only the two shapes that
     differ: `needs` names the owner (the old release put the item back in the owner's lane with no new ask; the watchers give it a step for him and an ask), and a `mover` that is not the one
-    session in `needs` (the old release and its message went to `needs`; the watchers hand it to the mover and rewrite `needs` as [it]). Past or future wake alike. `is_owner(name)`: the instance's
-    owner name test (the model's)."""
+    session in `needs` (the old release and its message went to `needs`; the watchers hand it to the mover and rewrite `needs` as [it]). Past or future wake alike. A name counts as the owner's when it names a member (members.is_member)."""
     if not meta.get("hold") or not _dated(meta.get("wake")):
         return ""
     raw = meta.get("needs")
     needs = [clean(x) for x in (raw if isinstance(raw, list) else [raw]) if clean(x)]
     pwm = clean(meta.get("mover"))
     out = []
-    if any(is_owner(n) for n in needs):
+    if any(_members.is_member(n) for n in needs):
         out.append("needs names the board's owner: the old wake pass put it back in his lane with no new ask, the watchers give it a step for him and an ask")
     if needs and pwm and [n.lower() for n in needs] != [pwm.lower()]:
         out.append(f"mover {pwm} is not its needs {needs}: the old release and its message went to needs, the watchers hand it to {pwm} and rewrite needs as [{pwm}]")
@@ -266,7 +266,7 @@ def one(S: Any, gid: str, dry: bool = False) -> dict[str, Any]:
                     return {"item": shown, "action": "kept", "why": due_why(how), "form": plan["form"], "new": "", "before": {}, "after": {}, "due": True, "newly": "", "how": how, "differs": "", "sha256_before": h0}
                 out["newly"], out["how"] = plan["until"], how
             if not r0["watched"]:                       # a wait the watchers already own releases the same way after the pass
-                out["differs"] = release_differs(meta, S._model.is_owner)
+                out["differs"] = release_differs(meta)
             if dry:
                 return {**out, "action": "would_set", "why": "the wait would be rewritten as until"}
             if not S._stamp_write(p, raw, h0, plan["edits"]):

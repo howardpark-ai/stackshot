@@ -61,6 +61,7 @@ def refused(name, f, *want):
     except Exception as e:
         check(name, all(w in str(e) for w in want), str(e))
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
+from stackshot.core import members as _members
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.waits import waiting as W; from stackshot.web import render; from stackshot.github import ghsync; from stackshot.model import states; from stackshot.model import model
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import client_reads as client_reads_svc
@@ -113,7 +114,7 @@ def D(**meta): return model.derive(I(**meta), NOW)
 
 # ================================================================ the derived state, for every state today has (design section 2)
 m_ = D(state="your-call", needs=["decision", BACK], ask=ASK)
-check("map: your-call (stored) → alive, the owner the mover", m_.state == "alive" and m_.today == "your-call" and not m_.today_derived and model.is_owner(m_.mover) and m_.mover == OWN, m_)
+check("map: your-call (stored) → alive, the owner the mover", m_.state == "alive" and m_.today == "your-call" and not m_.today_derived and _members.is_member(m_.mover) and m_.mover == OWN, m_)
 check("map: …defaulted (nothing stored), and `then` the first session in needs", not m_.mover_explicit and m_.then == BACK and not m_.then_explicit, m_)
 check("map: …with only a decision in needs, then is none (the creator takes no part; the default mover answers after his call)", D(state="your-call", needs=["decision"], ask=ASK).then == "", D(state="your-call", needs=["decision"], ask=ASK))
 m_ = D(state="your-step", step="gh pr merge 1", needs=[])

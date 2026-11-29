@@ -119,7 +119,7 @@ def _one_mover_clash(item: dict[str, Any], agent: str) -> str:
             return f"{', '.join(_sr._session_label(x) for x in others)} already moves it" if others else f"it waits on {_members.first().name}'s call (needs decision)"
         stored = _model.pick_who(meta.get("mover"))      # the legacy literal `none` names nobody
         # The stored mover is the agent being named: naming it keeps one mover, so it is no clash (and the reply would say the agent "already moves it" and tell it to hand the item to itself).
-        if (stored and not _model.is_owner(stored) and not ctx.background_of(stored, project) and _anc.canonical(stored) != _anc.canonical(agent)
+        if (stored and not _members.is_member(stored) and not ctx.background_of(stored, project) and _anc.canonical(stored) != _anc.canonical(agent)
                 and not any(_anc.canonical(stored) == _anc.canonical(x) for x in needs_now)):
             return f"{_sr._session_label(stored)} already moves it"
         return ""

@@ -265,7 +265,7 @@ def _asks_alone(item: dict[str, Any], meta: dict[str, Any], was_needs: list[str]
     """Is this a question for the owner written with no state of its own: an ask or options (the item then holds an ask) on an open item that is not on his call and not in his hands,
     and a call that gives no needs, mover, wait, status or step? The server then adds the decision need, as needs=decision beside the ask would."""
     return bool(item.get("status") == "open" and (ask or opts) and (ask or meta.get("ask")) and "decision" not in [str(x).lower() for x in was_needs]
-                and not (_STATE_GIVEN & (set(given) - ({"status"} if str(given.get("status") or "").strip().lower() == "open" else set()))) and not _model.is_owner(_model.norm_who(meta.get("mover"))))
+                and not (_STATE_GIVEN & (set(given) - ({"status"} if str(given.get("status") or "").strip().lower() == "open" else set()))) and not _members.is_member(_model.norm_who(meta.get("mover"))))
 
 
 def _parked(meta: dict[str, Any]) -> bool:
@@ -279,7 +279,7 @@ def _old_holder_goes(meta: dict[str, Any]) -> bool:
     stored_mv = _model.norm_who(meta.get("mover"))
     named_now = _needs_sessions(meta)
     nm_mv = _anc.names()
-    return bool(stored_mv and named_now and not _model.is_owner(stored_mv) and not any(x == stored_mv or _anc.canonical(x, nm_mv) == _anc.canonical(stored_mv, nm_mv) or h.render_same_ref(x, stored_mv) for x in named_now))
+    return bool(stored_mv and named_now and not _members.is_member(stored_mv) and not any(x == stored_mv or _anc.canonical(x, nm_mv) == _anc.canonical(stored_mv, nm_mv) or h.render_same_ref(x, stored_mv) for x in named_now))
 
 
 def _hands_on(gid: str, was: dict[str, Any], now_item: dict[str, Any], handed: Any, writer: str, failed: list[bool] | None = None) -> bool:
@@ -293,7 +293,7 @@ def _hands_on(gid: str, was: dict[str, Any], now_item: dict[str, Any], handed: A
             m = it.get("metadata") or {}
             return {**it, "gid": gid, "metadata": {k: v for k, v in m.items() if k not in ("wake", "until", "ask_by")}} if _wait_is_bare(m) else {**it, "gid": gid}
         to = _ho.detect(undated(was), undated(now_item), _session_label(writer) or writer, writer if _anc.is_id(writer) else "", _handoff.ho_derive, _handoff.ho_same)
-        return bool(to) and not _model.is_owner(to)
+        return bool(to) and not _members.is_member(to)
     except Exception as e:  # noqa: BLE001  — the reading is an extra: a failure fails closed, the date stays the hand-off's backstop and the item stays active (a park that hides a hand-off costs more than a date left as a wake)
         print(f"handoff: {gid} backstop not judged: {e.__class__.__name__}: {e}; the date stays a backstop and the item stays active", file=sys.stderr, flush=True)
         if failed is not None:
@@ -621,7 +621,7 @@ def _fix_loose_reason(item: dict[str, Any], meta: dict[str, Any], next_after: An
         if _waits_decision(meta) or _wt.basis_of(meta) or str(_wt.words_of(meta).get("quote") or "").strip() or not (wake_in or _wt.wake_value(meta)):
             return none
         mod = h.model_of(item)
-        if mod.state != _model.ALIVE or not mod.mover or _model.is_owner(mod.mover):      # an item the owner moves (or in any owner state) is his: the hold stays refused as before
+        if mod.state != _model.ALIVE or not mod.mover or _members.is_member(mod.mover):      # an item the owner moves (or in any owner state) is his: the hold stays refused as before
             return none
         wk = h.parse_wake(wake_in) if wake_in else str(_wt.wake_value(meta) or "")
         where, line = "", ""
@@ -1515,7 +1515,7 @@ def update_unlocked(
     if "mover" in model_set and not (needs_set or agent.strip() or clear_needs):      # a hand-over by `mover=` alone: the session `needs` names for the mover it came from is replaced by the new one, so a hand-back leaves no stale entry (a write that sets `needs` itself is taken as given)
         prev_mv, new_mv = _model.norm_who(meta.get("mover")), _model.norm_who(model_set.get("mover"))
         nm_now = _anc.names()
-        if prev_mv and new_mv and not _model.is_owner(prev_mv) and not _model.is_owner(new_mv) and _anc.canonical(prev_mv, nm_now) != _anc.canonical(new_mv, nm_now):
+        if prev_mv and new_mv and not _members.is_member(prev_mv) and not _members.is_member(new_mv) and _anc.canonical(prev_mv, nm_now) != _anc.canonical(new_mv, nm_now):
             is_prev = lambda x: x.lower() not in _NEEDS_KINDS and _anc.canonical(x, nm_now) == _anc.canonical(prev_mv, nm_now)      # noqa: E731
             held = _needs_of(meta)
             if any(is_prev(x) for x in held):
@@ -1525,7 +1525,7 @@ def update_unlocked(
     h.model_apply(meta, str(item.get("status") or ""), model_set, model_drop)   # goal, mover, then and the wait's fields: a filing edit
     _model.settle_picker_keys(meta, model_set, model_drop, picker_waited)      # the one save rule: a clear_wait never leaves his pick-up standing as the mover
     if item.get("status") == "open" and picker_waited and (clear_wait or clear_hold) and not (relay_clear_hold and not clear_wait) and not (needs_set or clear_needs or agent.strip()):
-        if any(x.lower() == "decision" or _model.is_owner(x) for x in _needs_of(meta)) and "mover" not in model_set and "mover" not in model_drop and not _model.is_owner(_model.norm_who(meta.get("mover"))):
+        if any(x.lower() == "decision" or _members.is_member(x) for x in _needs_of(meta)) and "mover" not in model_set and "mover" not in model_drop and not _members.is_member(_model.norm_who(meta.get("mover"))):
             meta.pop("mover", None)      # an item that waits on his answer is his move, whoever picked it up: the agent stored as the picker goes with the wait, so it is no second mover beside him
     if "wait_kind" in model_drop:
         h.wait_end_sent_back(meta, (_we.PR, _we.BOX, _we.URL, _we.STORED))      # clear_wait on a wait the server set from the line's words

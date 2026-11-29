@@ -69,10 +69,10 @@ from stackshot.audit import hourly as _hourly
 from stackshot.audit import silence as _silence
 from stackshot.core import config as _cfg
 from stackshot.model import last_activity as _la
-from stackshot.model import model as _model
 from stackshot.model import queued as _queued
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
+from stackshot.core import members as _members
 from stackshot.waits import handoff as _ho
 from stackshot.waits import waiting as _wt
 
@@ -208,7 +208,7 @@ def tell_due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Call
     """The row of the open item `gid` whose mover is to be told now that the item has had no update for over an hour (the item is on an agent, not waiting and not queued behind another, its newest audit line says idle,
     nothing verified, nothing has moved it since, and the mover was not told within `MOVER_EVERY`), else None. The owner is never told. The item is not handed to anyone."""
     row = _idle_row(items, gid, now, front, behind)
-    if row is None or not row["mover_due"] or _model.is_owner(row["mover"]):
+    if row is None or not row["mover_due"] or _members.is_member(row["mover"]):
         return None
     return row
 
@@ -364,7 +364,7 @@ def balance_due(items: dict[str, dict[str, Any]], gid: str, now: float, minutes:
     if item.get("status") != "open":
         return None
     it, meta, after_open, mover = _ac._item_view(items, gid)
-    if not mover or _model.is_owner(mover) or _silence.reading(it, mover, after_open, now) != "agent" or _wt.is_parked(it):
+    if not mover or _members.is_member(mover) or _silence.reading(it, mover, after_open, now) != "agent" or _wt.is_parked(it):
         return None
     project = str(meta.get("project") or "")
     if front is not None and front(mover, project):

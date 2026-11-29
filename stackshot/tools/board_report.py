@@ -40,6 +40,7 @@ from stackshot.waits import server_fixes as _sf  # noqa: E402  — settled_out: 
 from stackshot.fleet import sessions_registry as _sr  # noqa: E402
 from stackshot.model import states as _states  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
+from stackshot.core import members as _members  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 
 CATEGORY = "board checks"
@@ -125,7 +126,7 @@ def mover_of(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] |
         who = ""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     who = who or _model.clean(meta.get("mover")) or _wt.mover_of(meta)["who"]
-    return who if _model.is_owner(who) else _label(who)
+    return who if _members.is_member(who) else _label(who)
 
 
 def _texts(item: dict[str, Any]) -> list[str]:

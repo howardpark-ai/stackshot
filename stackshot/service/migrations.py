@@ -44,6 +44,7 @@ from stackshot.model import nested_repair as _nested
 from stackshot.model import next_backfill as _nbf
 from stackshot.model import nextlines as _nl
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_of, _needs_sessions
@@ -112,7 +113,7 @@ def migrate_owner_mover() -> list[str]:
                     # the proof that he held it and has let go: an answer of his NEWER than the change of mover to him (his hand-off record's time; with no record, the item's last write, a second before it).
                     # An old answer followed by a mover=the owner a writer set later is a deliberate hand-over, not a hand-back to make.
                     held_by = _model.item_person(it["metadata"]).name      # the member stored as mover (item_person reads it first): with several, only their answer shows they let it go
-                    since = float(rec_.get("at") or 0) if rec_ and _model.is_owner(rec_.get("to")) and (not _mgates.many() or _model.names_member(rec_.get("to"), held_by)) else float(it.get("updated") or 0) - 1
+                    since = float(rec_.get("at") or 0) if rec_ and _members.is_member(rec_.get("to")) and (not _mgates.many() or _model.names_member(rec_.get("to"), held_by)) else float(it.get("updated") or 0) - 1
                     his = any(isinstance(a, dict) and float(a.get("ts") or 0) >= since and _mgates.said_by(a, held_by) for a in (it["metadata"].get("answers") or []))
                     ch = _model.settle(it, his, after)
                     if ch:
@@ -131,7 +132,7 @@ def migrate_owner_mover() -> list[str]:
                         did.append("his hand-off ended (answered)")
                     else:
                         mod = _hooks().model_of({**it, "gid": gid})
-                        if not (mod.state == _model.ALIVE and _model.is_owner(mod.mover)):
+                        if not (mod.state == _model.ALIVE and _members.is_member(mod.mover)):
                             _ho.answered(it, time.time(), f"it is no longer {to}'s to move")
                             did.append("his hand-off ended (not his to move)")
             except Exception as e:  # noqa: BLE001  — one unreadable item never stops the start
@@ -340,7 +341,7 @@ def _mover_backfill_pass(apply: bool = True) -> list[dict[str, Any]]:
                 if it.get("status") != "open" or _model.norm_who(m.get("mover")) or _needs_sessions(m):
                     continue
                 mod = _item_read._model_of({**it, "gid": gid})
-                if mod.state != _model.ALIVE or _model.is_owner(mod.mover) or mod.wait is not None:
+                if mod.state != _model.ALIVE or _members.is_member(mod.mover) or mod.wait is not None:
                     continue
                 project = str(m.get("project") or "")
                 who = _telling.fallback_mover(project)

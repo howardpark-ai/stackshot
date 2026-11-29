@@ -43,7 +43,6 @@ from stackshot.fleet import retired_recipient as _rr
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import activity as _activity
-from stackshot.model import model as _model
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _needs_kinds, _needs_sessions
 from stackshot.projects import projects as _prj
@@ -629,7 +628,7 @@ def result_turn(name: str, sender: str, text: str, idx: dict[str, dict[str, Any]
         if fyi or name.casefold() not in _front_turn.result_turn_agents():
             return False
         sender = sender.strip()
-        if not sender or _model.is_owner(sender) or _cfg.is_audit_sender(sender):      # (the agent itself is refused by handed_to: it has no peer to be handed work by)
+        if not sender or _members.is_member(sender) or _cfg.is_audit_sender(sender):      # (the agent itself is refused by handed_to: it has no peer to be handed work by)
             return False
         sname = _sr._role_name(roles, sender, str((idx.get(sender) or {}).get("name") or ""))
         if sname and roles.get(sname, {}).get("role") == "front":      # a front agent's word to a peer is the channel between front agents, held for the peer's next turn
@@ -911,7 +910,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
         return _Turn()
     mark = _members.mark_in(first) or _FOR_OWNER      # any member's mark counts: the one this message carries, the first member's when none
     if mark not in first:
-        if (sender.strip() and _model.is_owner(sender)) or _held._owner_mark().search(text):
+        if (sender.strip() and _members.is_member(sender)) or _held._owner_mark().search(text):
             raise Refused("mark-not-first-line", f"Refused: {name} is a front agent of {project}, a session {OWNER} talks to, and it takes what is for {OWNER} only with {_marks_said()} on the message's first line. "
                             f"Put {_marks_said()} on the first line if this is for {OWNER}; anything else goes to {goes} instead.")
         front = tuple(n for n, r in roles.items() if r.get("role") == "front")
@@ -956,12 +955,12 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
     marked = "\n".join([first.split(mark, 1)[1], *lines[at + 1:]])
     m = _own_no_action(marked)
     ignored, his = None, []
-    if m is not None and not (sender.strip() and _model.is_owner(sender)):
+    if m is not None and not (sender.strip() and _members.is_member(sender)):
         his = _his_items_named(text)
         if his:          # a real ask: the message names an open item of his (a decision, or a step of his), so a no-action phrase beside it does not make it a note: it is delivered, and the reply says the phrase was left out
             ignored, m = m, None
     if m:
-        if not (sender.strip() and _model.is_owner(sender)):
+        if not (sender.strip() and _members.is_member(sender)):
             if sname and roles.get(sname, {}).get("role") == "back":          # a background agent's: written onto the item it names, when it clearly only reports
                 rep_ = _builder_report(name, text, sender, idx, roles, noted=True)
                 if rep_:
@@ -978,7 +977,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
     rep = (_builder_report(name, text, sender, idx, roles) if sender.strip() else "")
     if rep:
         return rep
-    if not (sender.strip() and _model.is_owner(sender)) and not _names_his_item(name, text):      # the mark is explicit, and what it points at is an open item of his: with none named, nothing is his to act on, so no turn
+    if not (sender.strip() and _members.is_member(sender)) and not _names_his_item(name, text):      # the mark is explicit, and what it points at is an open item of his: with none named, nothing is his to act on, so no turn
         if _held.enabled():
             handing = (f"Name the item you are handing over (an open item of his) by its plain id, or put his step on an item (update: needs=decision with an ask, or mover={OWNER}) and name that. "
                        if sname and _sibling_words.held_words(sender, name, text) else "")      # his quoted words are valid: the message is a hand-off, and the one thing missing is the item handed over
@@ -986,7 +985,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
                          handing or f"Put his step on an item (update: needs=decision with an ask, or mover={OWNER}), and name that item in the message by its plain id; a plain report goes on the item it concerns.")
         raise Refused("marked-no-item-of-his", f"Refused: {name} is a front agent of {project}, and {mark} must name an open item of {OWNER}'s (a board item whose needs hold decision, or whose step is his); this names none, so it starts no turn there. "
                         "Put his step on an item (update: needs=decision with an ask) and name it by its plain id, or put what happened on the item it concerns.")
-    if not (sender.strip() and _model.is_owner(sender)) and not _turn_warranted(name, text):      # the mark needs him, but a turn is warranted only when he is talking with this agent now or asked it to tell him about the subject
+    if not (sender.strip() and _members.is_member(sender)) and not _turn_warranted(name, text):      # the mark needs him, but a turn is warranted only when he is talking with this agent now or asked it to tell him about the subject
         if sname and _sibling_words.held_words(sender, name, text):      # a sibling front agent quoting his words (an Acked-by line, checked as the wake cap checks): held for the next turn, no turn started
             return _Hold(f"{sname} is a front agent of {project} and quotes {OWNER}'s words, so its message to {name} rides {name}'s next turn", project)
         why = f"{OWNER} is not talking with {name} now and has not asked it to tell him about this"
@@ -1168,7 +1167,7 @@ def _want_for_front(to: str, idx: dict[str, dict[str, Any]], sender: str, auth: 
         roles = _anc.session_roles()
         name = _sr._role_name(roles, to, str((idx.get(to) or {}).get("name") or ""))
         sname = _sr._role_name(roles, sender, str((idx.get(sender) or {}).get("name") or "")) if sender.strip() else ""
-        if not name or roles[name]["role"] != "front" or (sname and roles.get(sname, {}).get("role") == "front") or (sender.strip() and _model.is_owner(sender)):
+        if not name or roles[name]["role"] != "front" or (sname and roles.get(sname, {}).get("role") == "front") or (sender.strip() and _members.is_member(sender)):
             return
         named = [r for r in idx.values() if r.get("name") == to]
         rec = idx.get(to) or max(named, key=lambda r: str(r.get("seen", "")), default=None)
@@ -1320,7 +1319,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         raise Refused("message-too-long", f"Refused: message longer than {_hooks().msg_max()} characters — put the long form somewhere both sessions can read (a gbrain page, a file in the repo) and send the pointer")
     idx = _sr._sessions_index()
     if question:
-        if _model.is_owner(sender):
+        if _members.is_member(sender):
             raise Refused("question-from-owner", f"Refused: question=true is for a front agent's question to the session it writes to; {OWNER}'s own messages carry no such mark")
         if fyi:
             raise Refused("question-with-fyi", "Refused: question=true and fyi=true together: a question asks something and an fyi asks nothing; send it with one of them")
@@ -1329,7 +1328,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         _calls.fixed("page-key", "")
         _tell(f"`{to}` is `{fixed_to}`; sent there")
         to = ref = fixed_to
-    fyi = bool(fyi) and not _model.is_owner(sender)
+    fyi = bool(fyi) and not _members.is_member(sender)
     result_turn_ = False            # the front gate found the message the result of work the front agent handed over: pushed as a line of kind exempt, logged with the mark
     hold_say = False          # a message that could not be rerouted: the reply says why (_Hold.say_why)
     reported: "str | _Hold | _Pass | _Turn | None" = None

@@ -25,7 +25,7 @@ from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.github import ghsync as _gh
 from stackshot.model import cold_call as _cold
 from stackshot.model import field_gates as _fg
-from stackshot.model import model as _model
+from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _needs_kinds
 from stackshot.projects import pages as _pages
@@ -93,7 +93,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
         meta = item.get("metadata") or {}
         rec0 = _ho.record_of(item) or {}
         mover0 = str(rec0.get("to") or "")
-        exclude = [x for x in (mover0, rec0.get("from"), rec0.get("origin"), *(rec0.get("tried") or [])) if x and not _model.is_owner(x)]
+        exclude = [x for x in (mover0, rec0.get("from"), rec0.get("origin"), *(rec0.get("tried") or [])) if x and not _members.is_member(x)]
         stall = bool(rec0.get("stall"))      # the stall ladder's cold call (step 2): it offers hand_to and close only and never asks the owner; no taker → the builder (step 3)
         project = str(meta.get("project") or "")
         agents = handoff_agents(project)

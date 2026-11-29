@@ -42,6 +42,7 @@ from stackshot.model import item_project as _ip
 from stackshot.model import model as _model
 from stackshot.model import queued as _queued
 from stackshot.model import states as _states
+from stackshot.core import members as _members
 from stackshot.model.ids import _GID, _norm_id
 from stackshot.model.needs import _needs_of, _needs_sessions, _observers_of
 from stackshot.projects import page_upstream as _page_upstream
@@ -400,7 +401,7 @@ def _items_pass(stamp: frozenset) -> _ItemsView:
             edge = e
         linked_ids = frozenset().union(*[ids(ag) for ag in _needs_sessions(m)])      # named in its needs
         mv_, alive_ = _item_mover_model(dict(it, gid=gid))
-        mover_ids = ids(mv_) if (alive_ and mv_ and not _model.is_owner(mv_)) else frozenset()      # the item's mover, by its needs, its stored mover or the project's default (builder, else -main agent)
+        mover_ids = ids(mv_) if (alive_ and mv_ and not _members.is_member(mv_)) else frozenset()      # the item's mover, by its needs, its stored mover or the project's default (builder, else -main agent)
         th_ = _then_label_raw(dict(it, gid=gid))
         then_ids = ids(th_) if th_ else frozenset()
         if mover_ids or then_ids or linked_ids:
@@ -550,10 +551,10 @@ def _then_label_raw(item: dict[str, Any]) -> str:
     """The session id or name an alive item's `then` (stored, else the model's) or a waiting item's post-wake mover names; "" for none or the owner."""
     try:
         mod = _item_read._model_of(dict(item, gid=str(item.get("gid") or item.get("id") or "")))
-        who = mod.then if mod.state == _model.ALIVE else ((mod.then if _model.is_owner(mod.wait.mover) else mod.wait.mover) if mod.wait else "")      # a waiting item's picker takes the role `then` (or, when he picks it up, the `then` beside him)
+        who = mod.then if mod.state == _model.ALIVE else ((mod.then if _members.is_member(mod.wait.mover) else mod.wait.mover) if mod.wait else "")      # a waiting item's picker takes the role `then` (or, when he picks it up, the `then` beside him)
     except Exception:  # noqa: BLE001
         who = ""
-    return "" if (not who or _model.is_owner(who)) else who
+    return "" if (not who or _members.is_member(who)) else who
 
 
 def _item_mover_model(item: dict[str, Any]) -> tuple[str, bool]:
@@ -595,7 +596,7 @@ def _item_mover_label(item: dict[str, Any], names: dict[str, str], who: str | No
     """The mover as a person reads it; "" for a closed item or when the reading fails. `who` = the mover when the caller has read it already (_item_mover)."""
     try:
         who = _item_mover(item) if who is None else who
-        if not who or _model.is_owner(who):
+        if not who or _members.is_member(who):
             return who
         return names.get(_anc.canonical(who, names), "") or _sr._session_label(who)
     except Exception:  # noqa: BLE001

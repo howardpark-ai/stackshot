@@ -162,7 +162,7 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
     for k, v in (("project", project), ("subject", subject), ("step", step), ("mover", mover), ("then", then)):
         if not v:
             return {}, (400, {"error": f"{k} is required to open"})
-    if not _model.is_owner(mover):
+    if not _members.is_member(mover):
         return {}, (400, {"error": f"mover is {OWNER}: this route opens items that wait on him, so his step is the one step; got {mover!r}"})
     step = _steps.without_owner(_svcstore._shown_ids(step))      # item ids written as the create writes them into next, so the line, the step and the route's record of it are one text
     if not step:
@@ -254,7 +254,7 @@ def _itemsync_step_write(item: dict[str, Any], step: str) -> dict[str, Any]:
     if step.lower() in _update_svc._hooks().ask_none:
         return {}
     checklist = _steps.view(meta)
-    if meta.get(_hs.ANSWERED_KEY) or any(s["status"] == _steps.DONE and _steps.is_his(s["text"], unnamed_is_his=False) and _model.is_owner(s["by"]) for s in checklist):
+    if meta.get(_hs.ANSWERED_KEY) or any(s["status"] == _steps.DONE and _steps.is_his(s["text"], unnamed_is_his=False) and _members.is_member(s["by"]) for s in checklist):
         return {}      # finished or answered by him: this item is not put on his list again
     own, sent = _itemsync_record(meta, checklist)
     line = _hs.line_of(step, meta)

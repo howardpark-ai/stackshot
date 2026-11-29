@@ -180,7 +180,7 @@ def decision_mover_edit(meta: dict[str, Any], mod: Any, name: str) -> bool:
         return False
     if _model.clean(meta.get("mover")):
         return False
-    return bool(_model.is_owner(mod.mover) and not mod.mover_explicit and _model.clean(mod.mover) == name)
+    return bool(_members.is_member(mod.mover) and not mod.mover_explicit and _model.clean(mod.mover) == name)
 
 
 def plan_for(meta: dict[str, Any], mod: Any, is_open: bool) -> dict[str, Any]:
