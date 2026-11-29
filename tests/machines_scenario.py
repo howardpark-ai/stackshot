@@ -126,6 +126,24 @@ def part_machines():
           flt.is_own_host("box-z") and flt.is_own_host("HOST-Z") and flt.is_own_host("host-z.example.net") and not flt.is_own_host("box-d") and not flt.is_own_host(""), flt.own_names())
     check("panel order: the publisher's name first, then the fleet by letter",
           flt.machines_order({"a": "box-a", "z": "box-z", "b": "box-c"}) == ["box-z", "box-a", "box-c"], flt.machines_order({"a": "box-a", "z": "box-z", "b": "box-c"}))
+    # ---- a names row with the letter "-" or the status "retired" is no machine: no letter, no card, no name for this box
+    from stackshot.fleet import clients as _cl
+    NAMES.write_text("# hostname\tfleet name\tletter\tstatus\ttags\n"
+                     "host-n\tdesk-n\tn\n"                           # three columns: as before
+                     "host-k\tdesk-k\tk\tactive\tlaptop,mac\n"       # five columns, active
+                     "host-m\tdesk-m\ts\t\n"                         # an empty status
+                     "host-x\tdesk-x\t-\tactive\n"                   # no board letter
+                     "host-y\tdesk-y\t-\tactive\n"                   # a second one: it must not collide with the first
+                     "host-r\tdesk-r\tr\tretired\tspare\n", encoding="utf-8")
+    got_names = {L: n for L, n in flt.names().items() if L in ("n", "k", "s", "-", "r")}
+    check("names table: a row with letter - or status retired is left out of names(); the other rows stay", got_names == {"n": "desk-n", "k": "desk-k", "s": "desk-m"}, got_names)
+    rows = flt._names_rows()
+    check("names table: _names_rows() skips the - and retired rows", rows == [("host-n", "desk-n", "n"), ("host-k", "desk-k", "k"), ("host-m", "desk-m", "s")], rows)
+    tbl = _cl.names_table()
+    check("names table: names_table() skips the - and retired rows",
+          set(tbl) == {"host-n", "desk-n", "host-k", "desk-k", "host-m", "desk-m"} and tbl["host-k"] == ("desk-k", "k"), tbl)
+    flt.own_hostname = lambda: "host-x"
+    check("names table: a - row does not make its host this box", not flt.is_own_host("desk-x") and flt.own_names() == {"host-x"}, flt.own_names())
     flt.own_hostname = own_was; NAMES.unlink(missing_ok=True)
     return ran, fails
 
