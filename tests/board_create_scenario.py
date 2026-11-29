@@ -194,7 +194,7 @@ def part_plan():
     brain = backends[1]
     check("plan: the front door text has the brain backend, named for the board, on the brain's port, with the token file",
           len(backends) == 2 and brain["name"] == "lab-brain" and brain["kind"] == "brain" and brain["url"] == "http://127.0.0.1:8052/mcp"
-          and brain["health_url"] == "http://127.0.0.1:8052/health" and brain["token_file"].endswith("/lab/secrets/brain.token"), backends)
+          and brain["board"] == "lab" and brain["health_url"] == "http://127.0.0.1:8052/health" and brain["token_file"].endswith("/lab/secrets/brain.token"), backends)
     check("plan: the brain unit line names the loopback port and says it is not started", "127.0.0.1:8052" in text and "stackshot-brain-lab.service" in text and "never printed" in text, text)
     check("plan: --brain-port is taken", "http://127.0.0.1:8099/mcp" in bc.make_plan(st, bc.Request("lab", ("a@example.com",), 8051, "", 8099), fake, lambda: "b" * 32, MINT).edge)
     nogb = bc.make_plan(st, req, fake, lambda: "b" * 32, None)
@@ -272,7 +272,7 @@ def part_run():
         check("unit: a percent sign in the program path is doubled and quoted", 'ExecStart="/opt/50%%/gbrain" serve' in text and 'Environment="PATH=/opt/50%%:' in text, text)
     check("run: the unit text points at the board's config", f"STACKSHOT_CONFIG={home / 'stackshot.toml'}" in unit and "ExecStart=" in unit and "[Install]" in unit)
     m = json.loads(MEMBERS.read_text())
-    check("run: both members are on the board as invite entries, the first by the command", m["alice@example.com"]["boards"] == ["lab"] and m["bob@example.com"]["boards"] == ["lab"]
+    check("run: both members are on the board as invite entries, the first by the command", m["alice@example.com"]["boards"] == ["lab", "lab-brain"] and m["bob@example.com"]["boards"] == ["lab", "lab-brain"]
           and m["bob@example.com"]["invited"]["by"] == "alice@example.com" and m["alice@example.com"]["invited"]["by"] == "board-create" and m["zed"]["boards"] == ["main"], m)
     check("run: the registered entries have no mail sent (the command has no such step)", "smtplib" not in sys.modules and "stackshot.fleet.gmail" not in sys.modules)
     check("run: the plan was new throughout", plan.home_is_new)
@@ -301,12 +301,12 @@ def part_repeat():
           all(v in ("present", "stub") for k, v in states(plan2).items() if k != "members"), (states(plan2), plan2.new_members))
     out = []
     bc.apply(plan2, st, bc.Request("lab", ("alice@example.com", "bob@example.com", "carol@example.com"), 8051), fake, lambda p: ("", ""), pathlib.Path(STACK), out.append, MINT)
-    check("repeat: the new member is written and the others are left", json.loads(MEMBERS.read_text())["carol@example.com"]["boards"] == ["lab"] and [m for m in out if "member" in m] == ["  member carol@example.com: written"], out)
+    check("repeat: the new member is written and the others are left", json.loads(MEMBERS.read_text())["carol@example.com"]["boards"] == ["lab", "lab-brain"] and [m for m in out if "member" in m] == ["  member carol@example.com: written"], out)
     check("repeat: the board's own files stayed as they were", tree(BOARDS) == snap)
     # a second board beside the first
     make(name="lab-two", members=("alice@example.com",), port=8061, fake=fake, ident=lambda: "c" * 32)
     check("repeat: a second board has a login and a database of its own", sorted(fake.roles) == ["brain_" + "a" * 32, "brain_" + "c" * 32], sorted(fake.roles))
-    check("repeat: and a person on both boards has one entry on both", json.loads(MEMBERS.read_text())["alice@example.com"]["boards"] == ["lab", "lab-two"])
+    check("repeat: and a person on both boards has one entry on both", json.loads(MEMBERS.read_text())["alice@example.com"]["boards"] == ["lab", "lab-brain", "lab-two", "lab-two-brain"])
 
 
 def part_refusals():
