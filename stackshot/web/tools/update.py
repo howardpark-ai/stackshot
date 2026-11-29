@@ -17,7 +17,7 @@ from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.model.field_gates import _fleet_tool, _when_idle
 from stackshot.web.tools.notes import _off_map_note_item, _owner_param, _sender_required
-from stackshot.web.tools.text import _AFTER_PARAM, _ALIASES, _ASK_NONE, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _MOVER_PARAM, _OPTIONS_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _P_BARE, _P_EX2, _P_OLD, _P_PLACE_STEP, _REASON_PARAM, _SAID_PARAM, _SELF_WAIT_FORM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text
+from stackshot.web.tools.text import _AFTER_PARAM, _ALIASES, _ASK_NONE, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _MOVER_PARAM, _OPTIONS_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _P_BARE, _P_EX2, _P_OLD, _P_PLACE_STEP, _REASON_PARAM, _SAID_PARAM, _SELF_WAIT_FORM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text
 
 _ask_after_write = None      # set by register: the server's own, looked up at each call
 _sender_not_owner = None      # set by register: the server's own, looked up at each call
@@ -112,7 +112,7 @@ _UPDATE_DESC = _T.piece("UPDATE_DESC")
 
 def stackshot_update(
     item_id: str,
-    subject: str = "",
+    subject: _SUBJECT_PARAM = "",
     description: _DESCRIPTION_PARAM = "",
     status: str = "",
     next: _NEXT_PARAM = "",

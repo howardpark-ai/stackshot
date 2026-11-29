@@ -256,6 +256,9 @@ or a done check not passed: there every part of the close is yours to give.
 One line, at most {{CLOSE_REASON_MAX}} characters (longer is refused): the end state reached and why. Goes with
 outcome on a close.
 
+## param SUBJECT
+The item's title, as a task; setting it on an update renames the item.
+
 ## param DESCRIPTION
 The item's background as `- ` bullets, at most {{DESC_MAX_LINES}} lines, every line `- ` included at most
 {{DESC_LINE_MAX}} characters, live state only (never steps or commands): description="- Goal: the export finishes in
