@@ -1,6 +1,6 @@
 """brief.py — the item brief: a short view of one item for deciding, beside the item's own page (the detail view).
 
-article() is the one drawing, from the item's own fields, and it is lean: the item's id and title as the link to the detail view; what the item asks in one line, with the
+article() is the one drawing, from the item's own fields, and it is lean: the item's id and title as the link to the detail view, with a "?" at the panel's top right corner that says who writes the brief and that a canvas appears above it when the decision needs a picture; what the item asks in one line, with the
 recommendation under it, or the step; the item's canvas (the page an agent shared for it, service/canvas.py for_item) in a sandboxed frame, when it has one; a draft to paste; and the answer box with its choices. No section has a heading. A "?" beside the question or the step holds the rest
 of what bears on it: the stakes, the date it is wanted by and the first lines of the description. An item that asks this viewer nothing shows its state line instead.
 Everything else (project and people, outcome, wait, past answers, the whole description) is on the detail view alone. page() is that article as a page of its own
@@ -15,6 +15,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
+from stackshot.model import brief_text as _bt
 from stackshot.service import canvas as _canvas
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
@@ -108,6 +109,24 @@ def _canvas_block(gid: str) -> tuple[str, bool]:
             f'<a class="bcanvas-open" href="{esc(_ui_canvas.address(n))}">{esc(_t("brief.canvas_open"))}</a></section>'), True
 
 
+_PART_LABEL = {      # the label of each of the seven parts, in the page's language (a literal key each, so the catalog check finds it asked for)
+    "question": lambda: _t("brief.part.question"), "recommendation": lambda: _t("brief.part.recommendation"), "now": lambda: _t("brief.part.now"), "after": lambda: _t("brief.part.after"),
+    "risk": lambda: _t("brief.part.risk"), "check": lambda: _t("brief.part.check"), "said": lambda: _t("brief.part.said"),
+}
+
+
+def _brief_block(board: Any, gid: str, text: str, more: str) -> str:
+    """The item's own brief (the text its mover wrote for deciding, model/brief_text.py; not the `brief` tool) drawn part by part: each of its seven labeled parts under the label the
+    page's language gives it, any other text as it is. The "?" that holds what bears on the item (`more`) ends the block, since the question line it stood beside is not drawn. The panel's own "?" (who writes the
+    brief, the canvas above it) is drawn by article() at the panel's top right corner."""
+    out = []
+    for key, body in _bt.parts(text):
+        label = f'<b class="bpl">{esc(_PART_LABEL[key]())}</b>' if key in _PART_LABEL else ""
+        lines = "<br>".join(board.linkify(line, gid) for line in body.split("\n"))
+        out.append(f'<div class="bpart{" bpart-" + key if key else ""}">{label}<div class="bpt">{lines}</div></div>')
+    return f'<section class="bbrief">{"".join(out)}{more}</section>'
+
+
 def _ask(board: Any, r: dict[str, Any], p: dict[str, Any], cards: bool, more: str, mockup: bool = True) -> str:
     """What the item asks, in one line with its "?" (`more`), and the recommendation with its reason on a line under it. Where no cards are drawn the options are listed, as on
     the item's page. Called when the item asks this viewer something, which is the page's own rule (p["ask"])."""
@@ -166,19 +185,25 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
     r = p["r"]
     title = board.bare(r["subject"])
     key = _gh.href_id(r["gid"])
+    written = _bt.kept(r)      # the item's brief: it says the question and the recommendation, so the home row's line and the recommendation under it are not drawn again
     cards = " data-cards " in p["box"]
     whole = "" if p["ask"] or p["step"] else " bwhole"      # with no question and no step, the title is what says what the item is: it wraps instead of being cut at one line
     head = (f'<header class="bhead{whole}"><{heading} class="btitle" id="brief-title"><a href="{esc(_r.item_href(r))}"><span class="ir-id">{esc(_r.rid(r))}</span> {esc(title)}</a>'
             f'</{heading}></header>')      # the item's link, drawn once: nothing else leads to the detail view
     more = _more(board, r, p["pa"] if p["ask"] else None, key)
     shown, has = _canvas_block(r["gid"])
-    if p["ask"]:
+    if p["ask"] and written:
+        top = f'<div class="iask">{"" if cards else p["ol"]}</div>'      # no question line: the brief says it; the options are listed where no cards are drawn
+        shown += _brief_block(board, r["gid"], written, more)      # under the canvas
+    elif p["ask"]:
         top = _ask(board, r, p, cards, more, mockup=not has)
     elif p["step"]:
         top = _step(p["step"], key, more)
     else:
         top = f'<p class="bstate">{p["state"]}{more}</p>'
-    top = top + shown + p["draft"] if p["ask"] else shown + top + p["draft"]      # after the question and the recommendation, before the choices; a step's own form comes after it
+    if written and not p["ask"]:      # a brief on an item that asks this viewer nothing: the canvas and the brief lead, then the step or state
+        shown += _brief_block(board, r["gid"], written, "")
+    top = (shown + top if written else top + shown) + p["draft"] if p["ask"] else shown + top + p["draft"]      # canvas, then the brief, then the choices; without a brief, after the question and the recommendation, before the choices; a step's own form comes after it
     middle = _box(p["box"], key)
     code = str((answer or {}).get("sent") or "")
     codes = board.sent_keys()
@@ -188,7 +213,8 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
     attrs = (f' data-key="{esc(key)}" data-fp="{_r._blk_fp(head + top + middle)}"'
              f' data-keep="{" ".join(_frame._QUIET)}"'      # the notices that mean nothing was written, so the box stays as it is
              f' data-recorded="{recorded}"')      # the notices that mean something was written, so the draft ends
-    return f'<article class="bitem"{attrs}>{head}<div class="bbody">{sent}{top}{middle}</div></article>', title
+    help_ = f'<span class="bhelp">{_xp.explain(f"brief-help-{key}", _t("brief.help"), _t("brief.help_name"))}</span>'      # the "?" at the panel's top right corner: who writes the brief, and the canvas above it
+    return f'<article class="bitem"{attrs}>{help_}{head}<div class="bbody">{sent}{top}{middle}</div></article>', title
 
 
 def page(board: Any, gid: str, answer: dict[str, Any] | None) -> str:

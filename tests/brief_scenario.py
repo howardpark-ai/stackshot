@@ -85,7 +85,11 @@ ART = "https://claude.ai/artifact/00000000-0000-4000-8000-000000000053"       # 
 item("a", 17, description=f"- [mockup]({ART})", needs=["decision"], ask=ASK, options=OPTS)
 ask_(20); ask_(21, description=f"- [mockup]({ART})")       # a20 has a canvas (and an older one), a21 has a mockup link and a canvas
 ask_(22); ask_(23)                                                                # a22's canvas is no page yet, a23's names no readable item
-(T / "store/next-id").write_text("24"); (T / "store/anchors.json").write_text("{}")
+BRIEFTXT = ("Question: whether to ship briefq\nRecommendation: yes, briefreco <b>x</b>\nNow: today the nightly run takes 9 minutes;\nAfter: it ends in 40 seconds.\n"
+            "Risk: briefrisk\nHow to check: open the page briefcheck\nFirst said: in his message briefsaid")
+ask_(24, brief=BRIEFTXT); ask_(25, brief=BRIEFTXT)         # a24 has a brief and a canvas, a25 a brief and none
+ask_(26, brief="Question: q26\nNow and after: oldcombinedword")         # a brief written with the old combined part
+(T / "store/next-id").write_text("27"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
@@ -302,7 +306,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           and 'name="choice"' in article(brief("a18")[0].text), (asked("a18"), article(brief("a18")[0].text)[:1500]))
     check("with no options stored its line keeps all it says", asked("a19") == "has relayword arrived? · Options: tailword or drop", asked("a19"))
     r3, d3 = brief("a3"); a3 = article(r3.text)
-    check("an item that asks nothing shows its state line; one with only its subject to add has no ?", re.search(r'<div class="bbody"><p class="bstate">.+?</p><form', a3) and not d3.tips and 'class="iask"' not in a3, a3)
+    check("an item that asks nothing shows its state line; one with only its subject to add has no ? but the panel's own", re.search(r'<div class="bbody"><p class="bstate">.+?</p><form', a3) and set(d3.tips) == {"xp-brief-help-a3"} and 'class="iask"' not in a3, a3)
     r4, d4 = brief("a4"); a4 = article(r4.text)
     check("a closed item shows its state, no outcome and no answer box", 'class="bstate"' in a4 and "outcomeword" not in a4 and not d4.forms and "zebraword" not in a4 and "pointone" in d4.tips.get("xp-brief-more-a4", ""), a4)
     r5w, d5w = brief("a5"); a5 = article(r5w.text)
@@ -336,6 +340,29 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("a newer canvas of the item changes the block's fingerprint and the frame's address", fp_of(a20b) != fp_of(a20) and f"/canvas/12/raw?v={SHA9[:12]}" in a20b)
     check("the frame's address is one the canvas route serves a signed-in viewer", get("/canvas/12/raw").status_code == 200 and "revisedword" in get("/canvas/12/raw").text)
 
+    # ---- 4c. the item's own brief (the field, not the `brief` tool): its parts, with the canvas on top
+    put_canvas(13, "a24", PAGE("briefcanvasword"))
+    r, d24 = brief("a24"); a24 = article(r.text)
+    check("an item with a brief draws it under the canvas and before the choices",
+          a24.find("<iframe") < a24.find('class="bbrief"') < a24.find('class="acards"') and a24.count('class="bbrief"') == 1, [a24.find(x) for x in ("<iframe", 'class="bbrief"', 'class="acards"')])
+    parts_ = re.findall(r'<b class="bpl">([^<]*)</b>', a24)
+    check("all seven parts are drawn, each under its label, in the order of the brief", parts_ == ["Question", "Recommendation", "Now", "After", "Risk", "How to check", "First said"], parts_)
+    check("the brief's words are all on the page, as text, its lines kept", all(w in d24.shown() for w in ("briefq", "briefreco", "9 minutes;", "40 seconds.", "briefrisk", "briefcheck", "briefsaid")) and "<b>x</b>" not in a24 and "&lt;b&gt;x&lt;/b&gt;" in a24, d24.shown()[:500])
+    check("the home row's line is not repeated: no question line and no recommendation line, and the item's own ask words are not drawn", 'class="bq"' not in a24 and 'class="breco"' not in a24 and "zebraword" not in d24.shown() and "recoword" not in d24.shown(), d24.shown()[:400])
+    check("the item's link, the choices and the answer box are still there", 'class="btitle"' in a24 and "Ship it now as it is" in a24 and 'class="acards"' in a24, a24[:300])
+    a25 = article(brief("a25")[0].text)
+    check("an item with a brief and no canvas draws the brief and no frame", 'class="bbrief"' in a25 and "<iframe" not in a25)
+    check("an item with no brief draws as before: the question line, the recommendation and no brief block", 'class="bq"' in a20 and 'class="breco"' in a20 and "bbrief" not in a20)
+    before = fp_of(a25)
+    raw25 = (T / "store/a/25.json").read_text(); j = json.loads(raw25); j["metadata"]["brief"] += "\nRisk: anotherrisk"; (T / "store/a/25.json").write_text(json.dumps(j))
+    a25b = article(brief("a25")[0].text)
+    (T / "store/a/25.json").write_text(raw25)      # the fixture as it was, for the check that a GET writes nothing
+    check("a changed brief changes the block's fingerprint and shows its new words", fp_of(a25b) != before and "anotherrisk" in a25b, a25b[:300])
+    from stackshot.web.i18n_catalog import CATALOG as _CAT
+    check("the labels of the seven parts are in the catalog, English, and the combined one is gone", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "now", "after", "risk", "check", "said")) and "brief.part.now_after" not in _CAT)
+    check("the panel's \"?\" is at its top right corner, before the head, and says who writes the brief and the canvas above it", a24.find('class="bhelp"') < a24.find('class="bhead') and a24.count('class="bhelp"') == 1 and _CAT["brief.help"] in a24 and "canvas appears above" in _CAT["brief.help"] and "writes the brief" in _CAT["brief.help"])
+    check("the old combined label of a stored brief still draws, as the Now part with its text", "Now" in re.findall(r'<b class="bpl">([^<]*)</b>', article(brief("a26")[0].text)) and "oldcombinedword" in article(brief("a26")[0].text))
+
     # ---- 5. the answer box in the brief
     foot = art.split('<div class="bfoot">', 1)
     check("under the cards: the note and Send, in one foot inside the form", len(foot) == 2 and '<div class="bfoot"><label class="anote"' in art
@@ -354,11 +381,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
                 and len(popup) == 1 and popup[0].get("role") == "tooltip" and "hidden" in popup[0]
                 and doc.tips.get(tid, "").startswith(words) and words not in doc.shown() and not [a for _, a in doc.tags if words in (a.get("title") or "")])
     check("how to send a pick is behind a ? button, not inline", tooltip_ok(d, "xp-brief-pick-a1", "Pick an option or write a note", "Help: Send"), (d.tips, d.shown()[-600:]))
-    check("the rest of the question's matter is behind a ? button of its own", tooltip_ok(d, "xp-brief-more-a1", "Stakes: stakesword", "Help: Details") and set(d.tips) == {"xp-brief-more-a1", "xp-brief-pick-a1"}, d.tips)
+    check("the rest of the question's matter is behind a ? button of its own", tooltip_ok(d, "xp-brief-more-a1", "Stakes: stakesword", "Help: Details") and set(d.tips) == {"xp-brief-help-a1", "xp-brief-more-a1", "xp-brief-pick-a1"}, d.tips)
     r9, d9 = brief("a9"); a9 = article(r9.text)
     check("what Send note needs is behind a ? button, with no hover title left", tooltip_ok(d9, "xp-brief-note-a9", "Write a note to send it", "Help: Send note") and "data-hint" not in a9 and "data-needs-text" in a9, (d9.tips, a9[-1500:]))
     check("a step is shown with its own ? inside the step's block, ahead of the box", re.search(r'<div class="iask istep"><div class="istepbody">.*?</div><span class="xp" data-xp="brief-more-a9">.*?</span></span></div><form class="ianswer" data-step', a9, re.S)
-          and "nextword step" in d9.shown() and set(d9.tips) == {"xp-brief-more-a9", "xp-brief-note-a9"}, a9)
+          and "nextword step" in d9.shown() and set(d9.tips) == {"xp-brief-help-a9", "xp-brief-more-a9", "xp-brief-note-a9"}, a9)
     css = r.text.split("<style>", 1)[1].split("</style>", 1)[0]
     check("the inline hint is not drawn in a brief", ".bitem .ahint{display:none}" in css)
     check("the ? is the board's shared control: its style and its script are on the brief's page, once", css.count(_explain.CSS) == 1 and Doc(r.text).scripts.count(_explain.JS) == 1)
@@ -437,10 +464,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("the full page: the board's header (the way home), then the view alone, with one link to the item's page and no panel", '<div id="brief-page"><article class="bitem"' in full and full.count('<article class="bitem"') == 1
           and "/" in hrefs and hrefs.count("/items/a1") == 1 and 'class="bpbar"' not in full and 'id="brief"' not in full and 'id="brief-main"' not in full, hrefs[:20])
     from stackshot.web.i18n_catalog import CATALOG
-    named = [k for k, v in CATALOG.items() if "brief" in v.lower() and ("brief" in k)]
+    named = [k for k, v in CATALOG.items() if "brief" in v.lower() and ("brief" in k) and k != "brief.help"]      # the panel's own "?" is the one place that says who writes the brief
     seen = lambda doc, tags: [doc.shown()] + list(doc.tips.values()) + [a.get(n, "") for _, a in tags for n in ("aria-label", "title", "placeholder", "alt")]
     panel = Doc(home.split('<div id="brief-scrim"', 1)[1].split('<div id="brief-toast"', 1)[0])
-    said = [x for x in seen(fd, fd.tags) + seen(panel, panel.tags) + seen(d, d.tags) if "brief" in x.lower()]
+    said = [x for x in seen(fd, fd.tags) + seen(panel, panel.tags) + seen(d, d.tags) if "brief" in x.lower() and x != CATALOG["brief.help"]]
     check("the view names itself nowhere a person reads: not in its words, labels or tab title", not named and not said and "<title>a1 · titleword of item a1</title>" in full, (named, said[:5]))
     ran_by = {"card": "window.ssCards=", "box": ui_render._ABOX_JS, "send-key": "form.ianswer textarea,form.hanswer textarea", "brief": "getElementById('brief-page')"}
     gone = [name for name, mark in ran_by.items() if sum(mark in s for s in fd.scripts) != 1]

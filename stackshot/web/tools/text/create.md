@@ -52,6 +52,9 @@ the limit (a subscription or payment plan, software package or compound such as 
 A link in the ask goes to a short decision page made for it (an artifact, a document or a mockup page), never a long project or notes page.
 With no options listed the Recommend is a yes or a no. The ask line never says I, you or me.
 
+## param brief
+The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the decision's mover; the home panel shows it. Optional: a decision without one gets a hint line.
+
 ## param wait_reason
 What the step waits on that is not available now (a reply, a build or test still running, a window the work needs, a
 resource that is down), at least {{WAIT_GUARD_REASON_MIN}} characters: wait_reason="the nightly run finishes at
@@ -94,7 +97,7 @@ send `For <agent>,` to its project page; with no builder there, its front agents
 by mover= or a step behind an open step. owner is not a parameter any more: it is still accepted for a few days with a note in the
 reply and then refused. owner_name: the sender's session title as claude.ai shows it, nothing appended. priority: p1 |
 p2 | p3, shown but not sorted. {{ITEM_FORM}} {{NEEDS_FORM}}
-{{SAID_FORM}}{{CHECK_FORM}}{{STEP_PROOF_FORM}}{{CAP_FORM}}{{AGENT_DUE_FORM}}{{MODEL_FORM}}{{DRAFT_FORM}}{{SELF_WAIT_FORM}}{{CONTACT_FORM}}{{GLOSSARY_FORM}}The
+{{SAID_FORM}}{{CHECK_FORM}}{{STEP_PROOF_FORM}}{{CAP_FORM}}{{AGENT_DUE_FORM}}{{MODEL_FORM}}{{DRAFT_FORM}}{{BRIEF_FORM}}{{SELF_WAIT_FORM}}{{CONTACT_FORM}}{{GLOSSARY_FORM}}The
 reply may end with a line listing up to 3 similar open or recently completed items: the create always goes through, so
 check them for a duplicate before working the new item. request_id: any random string of yours; a retry with the same
 one returns the item already created.

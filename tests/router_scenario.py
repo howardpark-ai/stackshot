@@ -673,5 +673,24 @@ router_cfg(); nid = rec("projects/alpha", "anchor", "new message from Jo: after"
 router_cfg(max_age_hours=1); nid_old = rec("projects/alpha", "anchor", "ancient", anchor="slack:C0000000001", target="project-wide", ts=time.time() - 7200); H.tick()
 check("a notice older than max_age_hours is not judged when the router first looks", nid_old not in shadow() and nid in shadow())
 
+# ---- 11. a lead the fleet renamed still counts as the page's background agent: the page lists the old name, the session registry keeps it as an alias
+from stackshot.fleet import sessions_registry as _sr
+_lk = T / "links"; (_lk / "a").mkdir(parents=True)
+(_lk / "a" / "session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "sessions": {
+    "77777777-7777-4777-8777-777777777777": {"id": "77777777-7777-4777-8777-777777777777", "name": "work-osprey-lead", "aliases": ["work-osprey-x"], "state": "live"},
+    "88888888-8888-4888-8888-888888888888": {"id": "88888888-8888-4888-8888-888888888888", "name": "work-osprey-other", "aliases": [], "state": "live"}}}))
+_sr_dir = _sr._dir; _sr._dir = lambda: _lk; _sr.reset()
+try:
+    cx = router.Context(); note = {"id": "al1", "kind": "message", "from": "a-script", "target": "projects/alpha", "text": "a report", "ts": time.time()}
+    def lead_step(lead):      # the page lists no front agent here: the lead step ends at the project's live background agent
+        c = router.Context(); c._live_front = lambda root: ""; c.live_background = lambda root: lead
+        return c.unplaced_to("projects/alpha", note, "projects/alpha", None)
+    check("a renamed lead (the registry keeps the page's name as an alias) is the page's background agent, by its page spelling", cx.background("work-osprey-lead") == "work-osprey-x", cx.background("work-osprey-lead"))
+    check("the page's own spelling still is, and a session with no alias to a background agent is none", cx.background("work-osprey-x") == "work-osprey-x" and cx.background("work-osprey-other") == "", (cx.background("work-osprey-x"), cx.background("work-osprey-other")))
+    check("agent_of reads an alias the same way", cx.agent_of("work-osprey-lead", "projects/alpha") == "work-osprey-x" and cx.agent_of("work-osprey-other", "projects/alpha") == "", cx.agent_of("work-osprey-lead", "projects/alpha"))
+    check("the lead step passes a renamed lead unmarked, as it does the lead under the page's name", lead_step("work-osprey-lead") == ("work-osprey-lead", False) and lead_step("work-osprey-x") == ("work-osprey-x", False), (lead_step("work-osprey-lead"), lead_step("work-osprey-x")))
+    check("a lead with no alias and another name stays marked for the owner, unchanged", lead_step("work-osprey-other") == ("work-osprey-other", True), lead_step("work-osprey-other"))
+finally: _sr._dir = _sr_dir; _sr.reset()
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

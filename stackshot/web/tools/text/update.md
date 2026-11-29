@@ -332,6 +332,12 @@ no, or hold a sentence that asks nothing (or a part set off by a semicolon or a 
 ## param project
 Re-files the item under this page, as `(filed on X)` shows it, never the shown top-level key.
 
+## param brief
+The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the decision's mover; the home panel shows it. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it.
+
+## param clear_brief
+Remove the item's brief (the field, not the `brief` tool); the same as brief="none". Does not go with a new brief.
+
 ## param wait_reason
 What the step waits on that is not available now (a reply, a build or test still running, a window the work needs, a
 resource that is down), at least {{WAIT_GUARD_REASON_MIN}} characters: wait_reason="the nightly run finishes at
@@ -343,4 +349,4 @@ already parked, on a time wait or verifying (a wait_basis does there): to check 
 wait_reason with no wait_kind. A date after by, due or before is a deadline, not a wait.
 
 ## description update
-{{UPDATE_DESC}}{{CONTACT_FORM}}{{GLOSSARY_FORM}}{{MODEL_FORM}}{{CHECKLIST_FORM}}{{STEP_PROOF_FORM}}{{DRAFT_FORM}}{{STEP_FORM}}{{STALL_SHORT}}{{SELF_WAIT_FORM}}{{WAIT_FORM}}
+{{UPDATE_DESC}}{{CONTACT_FORM}}{{GLOSSARY_FORM}}{{MODEL_FORM}}{{CHECKLIST_FORM}}{{STEP_PROOF_FORM}}{{DRAFT_FORM}}{{BRIEF_FORM}}{{STEP_FORM}}{{STALL_SHORT}}{{SELF_WAIT_FORM}}{{WAIT_FORM}}
