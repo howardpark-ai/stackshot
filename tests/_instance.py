@@ -45,7 +45,6 @@ SETTINGS = {
     "runners": {"owner": '"example-owner"', "boxes": '["box-a", "box-b", "box-c"]', "local_box": '"box-a"'},
     "runners.ssh_hosts": {"box-b": '"box-b"', "box-c": '"box-c"'},
     "project_scopes": {"order": '["work", "home", "ops"]', "default": '"home"', "orgs": '["work", "home"]'},
-    "project_agent": {"form_machines": '["box-a"]'},
     "model": {"brief_required": "false", "rebullet_machines": '["box-a"]', "migration_machines": '["box-a"]', "wait_alias_until": '"2099-12-31"',      # the alias window of the old wait parameters held open: the example's own date (2026-11-25) must not fail a suite after them
               "migration_senders": '["falcon-redesign-engineer", "falcon-engineer"]'},
     "said": {"injected_prefixes": '["[auto-note]", "Relay note:"]',

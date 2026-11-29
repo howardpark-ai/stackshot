@@ -16,7 +16,7 @@ The routes (web/routes/client_api.py) hand their body to `enroll` and `claim_pas
                     (its audience, its times, a jti that was used): such a claim is the source address's to pay for, since anyone who has once seen a signed claim can send it again. Only a claim that is fresh,
                     for this board and unused is limited per key (30 a minute), whoever else is calling, and nothing but such a claim counts there; every other request (no claim, no key, a bad signature, a stale
                     or used claim) is limited per source address and under a high ceiling over all sources.
-  pass_machine(tok) a request's bearer token -> "pass:<fingerprint>" when it is a live pass of an approved key, else "". That string stands where a machine's name stands: `projects._form_call`
+  pass_machine(tok) a request's bearer token -> "pass:<fingerprint>" when it is a live pass of an approved key, else "". That string stands where a machine's name stands: `form_pass_ok`
                     takes it as the New session form's caller when the call's `sender` is the key's (`sender_covers`); a machine token is never a pass and a pass never a machine.
   settle()          the keys and their board items agree: a pending key whose item the owner answered Approve is approved, Reject is deleted; an item whose key is approved (here, or on the command
                     line) or gone is closed. A key's own item is found by the id kept on its entry (no scan of the store): the pending keys' at each enroll, a key's own at its first verified claim. The one

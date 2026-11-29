@@ -14,8 +14,8 @@ Covers:
     full, 503 when the file cannot be read (nothing changed); an answer is `{"combos": [...], "max": 50}` and `no-store`, an error `{"error", "field"}` and `no-store`; `via` is "board";
     a post does not drop the kept home page (/colors/ is not in _UI_WRITES) while a post to /prefs/ does;
   * the machine routes (GET and POST /client/colors/combos, POST /client/colors/combos/delete): 401 without a token or with an unknown one (plain text, as the other /client routes),
-    403 for a machine that is not in form_machines (a read too), a write needs `sender` the web form's label that is also in form_senders (400 when it is missing or not one line, 403 for another
-    label, another case, or a label not in form_senders), the body's gates (415, 413, 400), the same answers as the board's routes, `via` is the web form's label; the board's cookie does not open
+    403 for a machine token that is not a key's pass (a read too; no host list is read), a write needs `sender` the web form's label that the key's label covers (400 when it is missing or not one line, 403 for another
+    label, another case, or a key of another label), the body's gates (415, 413, 400), the same answers as the board's routes, `via` is the web form's label; the board's cookie does not open
     them and a machine token does not open the board's routes;
   * the same list through both: a combination saved by one path is read by the other, and a save under the same name from the other path replaces it in place;
   * the routes: the six paths are registered once each with the methods meant, and the two-segment `/client/colors/combos` paths are not taken by the single-segment `/client/{what}`
@@ -50,23 +50,25 @@ def fixture(root, states=True):
 if len(sys.argv) > 2 and sys.argv[1] == "--standby-child":
     # A standby copy (STACKSHOT_READ_ONLY=1) in a process of its own over the folder the parent made. Prints one JSON line of what each request got.
     root = sys.argv[2]
-    os.environ["STACKSHOT_READ_ONLY"] = "1"
     os.environ.update(STACKSHOT_CONFIG=f"{root}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{root}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
+    import _form_pass
+    from stackshot.web.colorcombos import WEB_LABEL as WL
+    PASS = _form_pass.issue(WL)[0]      # the machine routes want the pass of an approved key; a standby copy cannot enrol one, so it is made before the switch goes on
+    os.environ["STACKSHOT_READ_ONLY"] = "1"
+    from stackshot.core import readonly as _ro; _ro._reload_for_test()
     from stackshot.web import server
     from stackshot.core import config as _cfg
     from stackshot.web import app as _wapp
     from stackshot.web.auth import signin as _signin
-    from stackshot.web.colorcombos import WEB_LABEL as WL
     from starlette.testclient import TestClient
-    _cfg.CFG["project_agent"] = {"form_senders": [WL], "form_machines": [HOST]}
     cookie = _signin._ui_sign(json.dumps({"email": MINA, "exp": time.time() + 3600}))
     VALS = json.loads(sys.argv[3])
     out = {}
     with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         c.cookies.set(_signin._UI_COOKIE, cookie)
         JH = {"Origin": BOARD, "Content-Type": "application/json"}
-        MH = {"Authorization": "Bearer " + TOK[HOST], "Content-Type": "application/json"}
+        MH = {"Authorization": "Bearer " + PASS, "Content-Type": "application/json"}
         def row(r): return [r.status_code, r.text[:200], r.headers.get("cache-control")]
         out["get"] = row(c.get("/colors/combos"))
         out["post"] = row(c.post("/colors/combos", content=json.dumps({"name": "x", "values": VALS}), headers=JH))
@@ -322,8 +324,11 @@ try:
     COOKIE = {e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600})) for e in (MINA, EVE)}
     EXPIRED = _signin._ui_sign(json.dumps({"email": MINA, "exp": time.time() - 10}))
     JSON_H = {"Origin": BOARD, "Content-Type": "application/json"}
-    _cfg.CFG["project_agent"] = {"form_senders": [WL, "other-web"], "form_machines": [HOST]}
-    MH = {"Authorization": "Bearer " + TOK[HOST], "Content-Type": "application/json"}
+    import _form_pass
+    _cfg.CFG["project_agent"] = {"form_senders": [WL, "other-web"], "form_machines": [HOST]}      # a config of the old shape: nothing reads it
+    KEY_TOK = _form_pass.issue(WL)[0]; OTHER_KEY_TOK = _form_pass.issue("other-web")[0]
+    MACHINE_H = {"Authorization": "Bearer " + TOK[HOST], "Content-Type": "application/json"}      # a machine token that is no key, whatever the config above names
+    MH = {"Authorization": "Bearer " + KEY_TOK, "Content-Type": "application/json"}
     OH = {"Authorization": "Bearer " + TOK[OTHER], "Content-Type": "application/json"}
     drops = []
     real_drop = _wapp._board_home_drop
@@ -405,7 +410,7 @@ try:
                 return {"type": "http.disconnect"}
             return asyncio.run(fn(Request(scope, receive))), len(reads)
         cookie_h = {"Origin": BOARD, "Cookie": f"{_signin._UI_COOKIE}={COOKIE[MINA]}"}
-        mach_h = {"Authorization": "Bearer " + TOK[HOST]}
+        mach_h = {"Authorization": "Bearer " + KEY_TOK}
         for label, fn, path, hd, extra in (("board", _rt_ui.colors_combos_save, "/colors/combos", cookie_h, {}), ("board delete", _rt_ui.colors_combos_delete, "/colors/combos/delete", cookie_h, {}),
                                            ("machine", _rt_ui.client_colors_combos_save, "/client/colors/combos", mach_h, {"sender": WL}),
                                            ("machine delete", _rt_ui.client_colors_combos_delete, "/client/colors/combos/delete", mach_h, {"sender": WL})):
@@ -504,23 +509,26 @@ try:
         # -- the machine routes: who may
         r = mget({})
         check("machine GET: no token is 401, the plain text of the other /client routes", r.status_code == 401 and r.text.startswith("unauthorized: a machine token is required") and "json" not in r.headers["content-type"], (r.status_code, r.text, r.headers["content-type"]))
-        res = [mget({"Authorization": "Bearer " + "x" * 43}), mget({"Authorization": "Bearer short"}), mget({"Authorization": "Basic " + TOK[HOST]}), mget({"Authorization": TOK[HOST]})]
+        res = [mget({"Authorization": "Bearer " + "x" * 43}), mget({"Authorization": "Bearer short"}), mget({"Authorization": "Basic " + KEY_TOK}), mget({"Authorization": KEY_TOK})]
         check("machine GET: an unknown token, a short one, another scheme, a bare token: 401", all(r.status_code == 401 for r in res), [r.status_code for r in res])
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[MINA])
         check("machine GET: the board's cookie alone does not open the machine route (401)", c.get("/client/colors/combos").status_code == 401)
         r = mget(OH)
-        check("machine GET: a valid token of a machine that is not in form_machines is 403 (a read too), an error object", is_err(r, 403, None, "form_machines"), (r.status_code, r.text))
+        r2 = mget(MACHINE_H)
+        check("machine GET: a valid machine token that is not a key is 403 (a read too, whatever a config of the old shape names), an error object", is_err(r, 403, None, "pass of an approved key") and is_err(r2, 403, None, "pass of an approved key"), (r.status_code, r.text, r2.status_code))
         r = mget()
         check("machine GET: the right machine reads {combos: [], max: 50}, JSON, no-store", r.status_code == 200 and js(r) == {"combos": [], "max": 50} and r.headers.get("cache-control") == "no-store", (r.status_code, r.text))
         _cfg.CFG["project_agent"] = {"form_senders": [WL], "form_machines": []}
-        check("machine GET: with form_machines empty nobody reads", is_err(mget(), 403))
-        _cfg.CFG["project_agent"] = {"form_senders": [WL, "other-web"], "form_machines": [HOST]}
+        check("machine GET: a config of the old shape with its machine list empty changes nothing: a key reads, a machine token does not", mget().status_code == 200 and is_err(mget(MACHINE_H), 403))
+        _cfg.CFG.pop("project_agent", None)
+        check("machine GET: …and with no section at all the same", mget().status_code == 200 and is_err(mget(MACHINE_H), 403))
         MS = {**S, "sender": WL}
         res = [mpost(MS, {"Content-Type": "application/json"}), mpost(MS, {"Authorization": "Bearer " + "x" * 43, "Content-Type": "application/json"}),
                mpost({"id": "00000000", "sender": WL}, {"Content-Type": "application/json"}, path="/client/colors/combos/delete")]
         check("machine POST and delete: no token, an unknown token: 401; nothing saved", all(r.status_code == 401 for r in res) and not FILE.exists(), [r.status_code for r in res])
         r = mpost(MS, OH)
-        check("machine POST: a valid token of a machine not in form_machines is 403 with a good sender, nothing saved", is_err(r, 403, None, "form_machines") and not FILE.exists(), (r.status_code, r.text))
+        r2 = mpost(MS, MACHINE_H)
+        check("machine POST: a valid machine token that is not a key is 403 with a good sender, nothing saved", is_err(r, 403, None, "pass of an approved key") and is_err(r2, 403, None, "pass of an approved key") and not FILE.exists(), (r.status_code, r.text, r2.status_code))
         check("machine POST: a token that is not the board's: the board's own routes refuse it (403, there is no cookie)", is_err(bpost(S, None, headers={**MH, "Origin": BOARD}), 403) and is_err(bget(None), 403))
         r = mpost(S)
         check("machine POST: no sender is 400, field sender", is_err(r, 400, "sender"), r.text)
@@ -528,14 +536,14 @@ try:
         check("machine POST: a sender that is not text, blank, more than one line, over 80 characters is 400, field sender", all(is_err(r, 400, "sender") for r in res), [(r.status_code, r.text[:80]) for r in res])
         res = [mpost({**S, "sender": s}) for s in ("other-web", WL.upper(), WL.split("-")[0], "board", "osprey-x")]
         check("machine POST: another label (even one in form_senders), another case, a label not in form_senders: 403, field sender, nothing saved", all(is_err(r, 403, "sender", WL) for r in res) and not FILE.exists(), [(r.status_code, r.text[:80]) for r in res])
-        _cfg.CFG["project_agent"] = {"form_senders": ["other-web"], "form_machines": [HOST]}
-        r = mpost(MS); r2 = mpost({"id": "00000000", "sender": WL}, path="/client/colors/combos/delete")
-        check("machine POST: the web label that is not in form_senders is 403 (a label alone is not enough), delete too", is_err(r, 403, "sender") and is_err(r2, 403, "sender") and not FILE.exists())
-        _cfg.CFG["project_agent"] = {"form_senders": WL, "form_machines": HOST}
-        check("machine POST: a bare string in the config counts as one name (as for the For you writes)", mpost(MS).status_code == 200)
+        OKH = {"Authorization": "Bearer " + OTHER_KEY_TOK, "Content-Type": "application/json"}
+        r = mpost(MS, OKH); r2 = mpost({"id": "00000000", "sender": WL}, OKH, path="/client/colors/combos/delete")
+        check("machine POST: a key whose label does not cover the web label (a key of another label) is 403 with the sender field (a pass alone is not enough), delete too", is_err(r, 403, "sender") and is_err(r2, 403, "sender") and not FILE.exists())
+        r = mpost(MS, MACHINE_H); r2 = mpost({"id": "00000000", "sender": WL}, MACHINE_H, path="/client/colors/combos/delete")
+        check("machine POST: the web label from a machine token that is no key is 403 (a label alone is not enough), delete too", is_err(r, 403, None, "pass of an approved key") and is_err(r2, 403, None, "pass of an approved key") and not FILE.exists())
+        check("machine POST: the key's own call passes (200)", mpost(MS).status_code == 200)
         reset()
-        _cfg.CFG["project_agent"] = {"form_senders": [WL, "other-web"], "form_machines": [HOST]}
-        res = [mpost(MS, {"Authorization": "Bearer " + TOK[HOST], "Content-Type": ct}) for ct in ("text/plain", "")]
+        res = [mpost(MS, {"Authorization": "Bearer " + KEY_TOK, "Content-Type": ct}) for ct in ("text/plain", "")]
         check("machine POST: a body not declared JSON is 415", all(is_err(r, 415) for r in res) and not FILE.exists())
         res = [mpost(None, raw=b"{no"), mpost(None, raw=b"[1]"), mpost(None, raw=b"")]
         check("machine POST: a body that is not JSON or not an object is 400", all(is_err(r, 400) for r in res))

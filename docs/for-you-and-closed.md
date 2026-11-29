@@ -19,10 +19,9 @@ a row is posted once (`slacked`). The post runs on a worker thread of its own, i
 
 **For the fleet tool's web server**, which holds the machine token and has no board cookie or page token, the same two writes are machine-token routes:
 `POST /client/for-you/seen` (mark a row, or all, seen) and `POST /client/items/{key}/watch` (Watch / Mute / Default; `stackshot/fleet/client.py post for-you-seen`
-and `stackshot/fleet/client.py post watch`). They are the New session form's caller only (`_form_call` in `stackshot/service/projects.py`: `sender` is a label in `[project_agent] form_senders` and
-the token's machine is in `form_machines`; defaults: no sender label, so the form is off until `form_senders` names one, and no machine, `form_machines` = `[]`; a background call's label in `bg_senders` is not the form's and opens neither write; or a live pass of an approved caller key whose label covers `sender`, see [A caller's own key](client-contract.md#a-callers-own-key)). Any other caller gets 403 with the reason: a session
+and `stackshot/fleet/client.py post watch`). They are the New session form's caller only (a live pass of an approved caller key whose label covers `sender`, `form_pass_ok` in `stackshot/service/caller_pass.py`; a machine token that is not a key is refused; see [A caller's own key](client-contract.md#a-callers-own-key)). Any other caller gets 403 with the reason: a session
 that holds the machine token must not be able to mute his items or clear his list. Each change is logged to stderr with the sender and publishes the board.
-(The label is the caller's own word, as for the form's other calls: the machine check is what the token proves.)
+(The label is the caller's own word, as for the form's other calls: the key is what the pass proves.)
 
 **The Landed list** (its rules in `stackshot/notify/landed.py`, its file in `stackshot/service/landed.py`; kept until he clears it). An item an agent finishes and closes reached him only when his words
 were on it (the For you list, hidden). Every close that he did not make himself, to the outcome done or dropped, is now one record in `<state>/landed.json` (a small JSON file written

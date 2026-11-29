@@ -160,7 +160,7 @@ Underneath it is one authenticated write:
 - `POST /client/for-you/seen`, `Authorization: Bearer <machine token>`, body `{"id": <row id, a whole number from 1> | "all", "sender": "<label>"}`.
   200 `{"ok": true, "seen": [<ids that left the list>], "rows": [<the rows still unseen, as in GET /client/for-you>]}` (`"all"` on an empty list is 200 with
   `"seen": []`). 400 a body that is not an object, a `sender` that is not one line of at most 80 characters, or an `id` that is neither; 401 no or an unknown
-  token; 403 the caller is not the web form (`sender` not in `form_senders`, or the token's machine not in `form_machines`; a `bg_senders` label is not the web form); 404 an id that is no row on the
+  token; 403 the caller is not the web form (no live pass of an approved key whose label covers `sender`; a machine token that is not a key is refused); 404 an id that is no row on the
   list (never made, or already seen).
 - `POST /client/items/{key}/watch`, the same token, body `{"state": "watch" | "mute" | "default", "sender": "<label>"}`. `{key}` is an item as shown
   (`board%23N` in the path, or `N`) or its store id, read the way the other client routes read an id. 200 `{"ok": true, "item": "board#N", "state": "<the
@@ -516,8 +516,7 @@ and the answer is 200 `{"result": "<the tool's text>"}`; 400 `{"error": "<reason
 
 A caller (the fleet tool) may be trusted by a key of its own instead of by the machine it runs on. Machine tokens stay as they are for the machine routes; what changes is how the New session form's calls
 (`post project-agent`, `post project-agent-rename`, `post project-agent-retire`, the For you list's two writes and the color tool's `/client/colors/combos` routes) prove who sends them. The gate
-(`_form_call` in `stackshot/service/projects.py`) takes either a live pass of an approved key (below) or, as before, a `sender` label in `[project_agent] form_senders` from a machine in
-`form_machines`; the host lists go once every caller holds a key. Nothing else of `/client` opens to a pass but the one-item read `GET /client/items/{key}` (*One item, read by a signed-in caller*): any other verb answers 403 `{"error": "a pass opens only the New session form's calls: ..."}`.
+(`form_pass_ok` in `stackshot/service/caller_pass.py`) takes a live pass of an approved key (below) whose label covers `sender`, and nothing else: a machine token that is not a key is refused on these calls. Nothing else of `/client` opens to a pass but the one-item read `GET /client/items/{key}` (*One item, read by a signed-in caller*): any other verb answers 403 `{"error": "a pass opens only the New session form's calls: ..."}`.
 
 **The key.** An Ed25519 key pair the caller makes and keeps. The server keeps the public half, as `public_key` (its 32 raw bytes in base64url without padding, 43 characters) and knows it by its
 fingerprint: the SHA-256 of those 32 bytes in hex, 64 characters stored, the first 16 shown. A key is `pending` until the owner approves it, `approved` after, and gone when revoked; a pending key is

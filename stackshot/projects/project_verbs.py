@@ -1681,10 +1681,10 @@ def one(project: Any) -> dict | None:
 AGENT_ROLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
 MANDATE_CONTROL = re.compile("[\\u0000-\\u001f\\u007f-\\u009f\\ufffe\\uffff]")      # control characters: a YAML reader refuses or misreads them on the page
 FIRST_AGENT_WINDOW = 3600       # seconds after a make or a re-list in which the label that did it may register the project's first agent
-RENAME_NOT_FORM = ("refused: only the web form may rename an agent's entry on a page: `sender` must be a label in [project_agent] form_senders "
-                   "and the token must be a machine in form_machines")
-RETIRE_NOT_FORM = ("refused: only the web form may retire an agent: `sender` must be a label in [project_agent] form_senders "
-                   "and the token must be a machine in form_machines")
+RENAME_NOT_FORM = ("refused: only the web form may rename an agent's entry on a page: the call must carry a pass of an approved key, "
+                   "and `sender` must be that key's label or start with it and a `-`")
+RETIRE_NOT_FORM = ("refused: only the web form may retire an agent: the call must carry a pass of an approved key, "
+                   "and `sender` must be that key's label or start with it and a `-`")
 _NAME_TEXT = "name = the session's name: letters, digits, . _ - (at most 64), starting with a letter or digit"
 _MANDATE_TEXT = "mandate = one line of at most 600 characters, with no control characters"
 _SENDER_TEXT = "sender = the caller's own label: one line of at most 80 characters"
@@ -1696,72 +1696,6 @@ _Refusal = tuple[int, dict[str, Any]]
 def label_bad(s: str) -> bool:
     """A sender label that is not one line of at most 80 characters."""
     return len(s) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in s)
-
-
-def section_names(sec: Any, key: str, default: list[str]) -> list[str]:
-    """`[project_agent] <key>` as a list of strings, from the section as the config holds it: the section or the key absent → `default`; a bare string counts as one
-    name; a section or value of another type reads as an empty list (no form call at all, never a wider rule than the file says)."""
-    if sec is None:
-        return list(default)
-    if not isinstance(sec, dict):
-        return []
-    v = sec.get(key)
-    if v is None:
-        return list(default)
-    if isinstance(v, str):
-        v = [v]
-    return [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else []
-
-
-def bg_machine_names(sec: Any, bg_default: list[str], form_default: list[str]) -> list[str]:
-    """The machines a background call may come from, from the `[project_agent]` section as the config holds it: `bg_machines`; when it is absent or empty, `form_machines`. A `bg_machines` of the
-    wrong type (a number, a table) is no machine at all, never a fall back to the form's: a wrong type never means a wider rule than the file says."""
-    names = section_names(sec, "bg_machines", bg_default)
-    if names:
-        return names
-    v = sec.get("bg_machines") if isinstance(sec, dict) else None
-    if v is not None and not isinstance(v, (str, list)):
-        return []
-    return section_names(sec, "form_machines", form_default)
-
-
-def form_call(machine: str, sender: str, senders: list[str], machines: list[str]) -> bool:
-    """Is this call the New session form's? Only when the `sender` label is in form_senders AND the machine its token proves (`machine`, never the body) is in
-    form_machines: a label alone is not enough, since any token holder can type it."""
-    return bool(machine) and bool(sender) and sender in senders and machine in machines
-
-
-BG_NOT_MACHINE = ("refused: the token's machine may not make a background call: it is not in [project_agent] bg_machines "
-                  "(form_machines when bg_machines is empty)")
-BG_NOT_BACKGROUND = "refused: a background call lists a background agent only (front false, on the default surface); a front agent or an agent on another surface is not its to list"
-_BG_WANT_TEXT = {      # background_want.open_state's answer -> why the project takes no agent from a background call
-    "off": "[background_agent] enabled is off",
-    "none": "no message has asked for one",
-    "served": "its want was served already",
-    "has_agent": "it has a background agent already",
-    "not_eligible": "it is not a top-level project that lists a front agent, or it is retired or hidden",
-    "error": "its wants cannot be read right now",
-}
-
-
-def bg_gate(machine: str, sender: str, senders: list[str], machines: list[str], front: bool, surface: str) -> tuple[bool, _Refusal | None]:
-    """Is this call a background call, as far as the caller and the agent say? -> (True, None) when the `sender` label is in bg_senders, the machine its token proves (`machine`, never
-    the body) is in `machines` (bg_machines, else form_machines) and the agent listed is a background agent (`front` false, `surface` "" for the default one); (False, None) when the
-    label is not in bg_senders (the other rules decide); (False, the 403) for a bg label that fails a condition, naming it. The open want is `bg_want_refusal`'s."""
-    if not (sender and sender in senders):
-        return False, None
-    if not machine or machine not in machines:
-        return False, (403, {"error": BG_NOT_MACHINE})
-    if front or surface:
-        return False, (403, {"error": BG_NOT_BACKGROUND})
-    return True, None
-
-
-def bg_want_refusal(state: str, where: str) -> _Refusal | None:
-    """A background call needs an open want for the project right now: None for state "open" (background_want.open_state), else the 403 that says which condition fails."""
-    if state == "open":
-        return None
-    return 403, {"error": f"refused: {where} has no open want for a background agent: {_BG_WANT_TEXT.get(state, _BG_WANT_TEXT['error'])}"}
 
 
 def unwritable(e: Exception, done: str = "changed") -> str:
@@ -1921,10 +1855,9 @@ def hidden_refusal(key: str) -> _Refusal:
     return 403, {"error": f"refused: {key} is hidden, not listed. List it again first with `client.py post project-list --key {key}`, then add the agent"}
 
 
-def agent_caller_refusal(rec: dict[str, Any], key: str, form: bool, first: bool, more: bool, sender: str, is_id: bool, names_get: Callable[[str, str], str], bg: bool = False) -> _Refusal | None:
-    """Who may register an agent: a label on the first-agent or further-agents path, or the New session form (`form`), or a background call (`bg`, bg_gate said so; the open want is checked after this),
+def agent_caller_refusal(rec: dict[str, Any], key: str, form: bool, first: bool, more: bool, sender: str, is_id: bool, names_get: Callable[[str, str], str]) -> _Refusal | None:
+    """Who may register an agent: a label on the first-agent or further-agents path, or the New session form (`form`, a live pass of an approved key),
     or the keeper or a front agent as a session id."""
-    form = form or bg        # a background call is a label's call as the form's is: the same retired, hidden and label rules
     if (first or more or form) and rec["retired"]:        # a label is the form's word: a retired project takes no agent from it (the keeper's and a front agent's session ids still may)
         return retired_refusal(rec, key)
     if form and not rec["listed"]:

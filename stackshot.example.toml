@@ -417,13 +417,6 @@ retired_statuses = ["archived", "retired", "closed", "done", "dropped", "complet
 # [project_scopes.by_prefix]                        # page key prefix -> scope, e.g. "infra/" = "infra"
 # [project_scopes.by_tag]                           # page tag -> scope, e.g. infra = "infra"
 
-[project_agent]                                     # optional: who may add an agent to a listed project without a session (stackshot/fleet/client.py post project-agent), rename an agent's page entry (post project-agent-rename) and drop a retired agent (post project-agent-retire); without this section these are the defaults
-form_senders = []                                  # the labels of the fleet tool's New session form, e.g. ["sala-web", "sala-retire"] (sala-retire = sala's retire step, post project-agent-retire). A call is the form's only when its --sender is one of these AND ...
-                                                    # Contract: stackshot-contracts.md in howardpark-ai/salamander, 21 (the web terminal's project calls).
-form_machines = []                                  # ... the machine its token proves is one of these, e.g. ["myhost"] or a role word, ["host:primary"] (see [hosts]; a label alone proves nothing: any token holder can type it). [] = no call is the form's
-bg_senders = []                                     # the label of the fleet tool's timer that lists a background agent for a project with an open want (see [background_agent]), e.g. ["fleet-timer"]. A post project-agent --back call is a background call only when its --sender is one of these AND ...
-bg_machines = []                                    # ... the machine its token proves is one of these (empty = the machines of form_machines). A background call lists a background agent only, on a project whose want is open right now; it opens nothing else (the rename, retire and mandate calls read form_senders only). [] and [] = no background call
-
 [background_agent]                                  # optional: a project whose messages have no background agent to go to may ask the fleet tool for one (stackshot/service/background_want.py, GET /client/background-wanted); without this section these are the defaults
 enabled = false                                     # false: no want is recorded, no state file is written and the endpoint answers empty. The server never creates an agent itself: the fleet tool reads the wants and does
 max_open = 3                                        # wants open at once; a message past that records none until one is served (default 3)

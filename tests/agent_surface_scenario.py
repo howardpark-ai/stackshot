@@ -12,7 +12,7 @@ saying `slack agent`.
     tests/run-suite agent_surface        → exit 0 / 1"""
 import json, logging, os, pathlib, re, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _form_pass
 tmp = _scratch.mkdtemp(prefix="agentsurf-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -210,8 +210,8 @@ check("before: an old record parses, and its keeper and main are what they were"
 check("before: a stored sala is read as no surface", row("projects/demo") is not None and _kp.off_sala({"front": True, "surface": "sala"}) is False)
 
 # ---- 6. the call: `post project-agent` on a temporary store
-_cfg.CFG["project_agent"] = {"form_senders": ["demo-form"], "form_machines": ["box-a"]}
-def call(project, name, role, front, mandate="answers", **extra): return _rt_client._client_post("box-a", "project-agent", {"project": project, "name": name, "role": role, "front": front, "mandate": mandate, "sender": "demo-form", **extra})
+FORM_PASS = _form_pass.issue("demo-form")[1]      # the form route wants the pass of an approved key
+def call(project, name, role, front, mandate="answers", **extra): return _rt_client._client_post(FORM_PASS, "project-agent", {"project": project, "name": name, "role": role, "front": front, "mandate": mandate, "sender": "demo-form", **extra})
 st, out = call("projects/mixed", "demo-mixed-slack", "slack", True)
 check("call: the role slack lists a front agent with the surface slack (no surface needed)", st == 200 and out["agent"]["demo-mixed-slack"]["surface"] == "slack" and entry(M)["agents"]["demo-mixed-slack"]["surface"] == "slack", (st, out))
 st, out = call("projects/mixed", "demo-mixed-chat2", "dm", True, surface="slack")
@@ -243,7 +243,7 @@ st, out = call("projects/mixed", "demo-mixed-surf", "surf", True, surface=3)
 check("call: a surface that is no text is a 400", st == 400, (st, out))
 # the client: its arguments become the body
 sent = []
-client.post = lambda what, body, timeout=20.0: (sent.append((what, body)) or _rt_client._client_post("box-a", what, body))
+client.post = lambda what, body, timeout=20.0: (sent.append((what, body)) or _rt_client._client_post(FORM_PASS, what, body))
 os.environ["CLAUDE_CODE_SESSION_ID"] = "demo-form"
 rc = client.project_agent(["projects/mixed", "demo-mixed-cli", "--role", "slack", "--front", "--surface", "slack", "--mandate", "answers from the client"])
 check("client: --surface slack goes in the body, and the agent is listed", rc == 0 and sent[-1][1]["surface"] == "slack" and sent[-1][1]["front"] is True and entry(M)["agents"]["demo-mixed-cli"]["surface"] == "slack", (rc, sent[-1:]))

@@ -19,19 +19,19 @@ row and record, a re-list refused (400), a label's project-agent refused (403) w
 active, none or another word unaffected; and `post project-agent-retire`: an agent on the page loses its line (front, background, a wrapped mandate, an inline map; the page put with the revision it
 was read at, a refused put read again and tried once more, a second refusal a 502) and the page gets a timeline line, a pending agent is dropped, an agent
 on no page answers 200 'not listed', a lost, ghost or refused write is an error the caller sees, a timeline line that cannot be written is told,
-the form gate (a label AND a machine), bad names, an unknown project, a page gbrain does not give, over HTTP and client.py; and the retire lines an
+the form gate (the pass of an approved key whose label covers the sender; no host list), bad names, an unknown project, a page gbrain does not give, over HTTP and client.py; and the retire lines an
 earlier release kept on the ledger are dropped; and the archiving that follows a retire (project_archive.py): the last agent retired with no open item archives the page (status line, two puts, a timeline line),
 open items (a sub-page's too) put the project on the wait list and the ten-minute sweep archives it once none is left (completed or handed away), a pending agent or an agent back keeps it staffed, a page already done
 or with no status line, a failed status write that does not fail the retire, and the dry-run tool tools/archive_empty_projects.py; and `get agent-name`: the register's name checks as a read
 (each code, case-folded clashes, the project's own state, first_free, a name asked twice, the limit of 20, no write and no lock, and a table that holds the register and the read to the same code and text for every name).
-And the background call (6a2): the fleet tool's timer lists a background agent through `post project-agent` for a project whose want is open (a label in bg_senders from a machine in bg_machines, else form_machines), each refusal (label, machine,
-front or slack agent, no want, served want, a background agent already, the switch off, hidden, retired), the config forms, and that bg_senders opens no rename, retire, mandate, For you or color call.
+And the timer call (6a2): the fleet tool's timer lists a background agent through `post project-agent` with a key of its own, a form call like any other (a machine token is refused, hidden and retired refused, the name rules),
+and that its key opens no rename, retire, mandate, For you or color call for a machine token.
 
     tests/run-suite projects_picker        → exit 0 / 1"""
 import contextlib, io, json, os, re, socket, sys, pathlib, tempfile, logging, time, datetime
 BID_A = 9157
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _form_pass
 tmp = _scratch.mkdtemp(prefix="pickertest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), gbrain=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
@@ -407,14 +407,6 @@ check("project-agent: …another label may not (403), and a stranger's session i
       and pa(NEW, "work-new-one-other", U["home-outsider"], role="other")[0] == 403 and pa(NEW, "work-new-one-third", "work-new-one-main", role="third")[0] == 403)
 st, out = pa(NEW, "work-new-one-main", "fleet-web")
 check("project-agent: said again as it stands → 200, nothing new, the page unchanged", st == 200 and "nothing changed" in out["note"] and list(rec(NEW)["agents"]) == ["work-new-one-main", "work-new-one-second"], (st, out))
-CFG_PA_MORE = _cfg.CFG.get("project_agent", "absent")
-_cfg.CFG["project_agent"] = {"form_machines": ["box-a"], "bg_senders": ["fleet-web"], "bg_machines": ["box-e"]}      # the label that listed these agents is a bg sender too, and box-c is no bg machine
-st, out = pa(NEW, "work-new-one-second", "fleet-web", role="second", front=False, mandate="b: with a colon")
-st2, out2 = pa(NEW, "work-new-one-main", "fleet-web")
-if CFG_PA_MORE == "absent": _cfg.CFG.pop("project_agent", None)
-else: _cfg.CFG["project_agent"] = CFG_PA_MORE
-check("background call: a bg sender that is on the further-agents path (it listed every agent) is handled by that path alone: the bg machine rule, the background-only rule and the want check are not applied to it (200 from a machine that is no bg machine, a front agent too)",
-      st == 200 and st2 == 200 and "nothing changed" in out["note"] and "nothing changed" in out2["note"] and list(rec(NEW)["agents"]) == ["work-new-one-main", "work-new-one-second"], (st, out, st2, out2))
 st, out = pa(NEW, "work-new-one-main", "fleet-web", mandate="another mandate")
 check("project-agent: the same name with another mandate is a 409 (retire it or rename it first); the record keeps the old line", st == 409 and rec(NEW)["agents"]["work-new-one-main"]["mandate_line"] == "the main agent", (st, out))
 pverbs.agent_add(NEW, "work-new-one-keeper", True, "listed by a session", by="some-session", io=gio)
@@ -506,14 +498,22 @@ check("agent mandate: project-agent with another line for a listed name is still
 # ---- 6a. the form call: a trusted label AND a trusted machine (the token's, never the body's) may add a pending agent to any LISTED project
 page("projects/lambda.md", "type: project\ntitle: Lambda\norg: home\ndisplay-name: home-lambda\nagents:\n  home-lambda-main: talks to Oliver"); p.cmd_registry(quiet=True)
 L = rec("projects/lambda")["id"]
-def fpa(machine, project, name, sender, role="helper", front=False, mandate="a helper for the form"): return _rt_client._client_post(machine, "project-agent", {"project": project, "name": name, "role": role, "front": front, "mandate": mandate, "sender": sender})
+_FORM_KEYS = {}
+def form_machine(label):
+    """The "pass:<fingerprint>" of a live pass of an approved key labelled `label`: what a call that carries the key's pass is given as its machine."""
+    if label not in _FORM_KEYS: _FORM_KEYS[label] = _form_pass.issue(label)[1]
+    return _FORM_KEYS[label]
+def as_form(machine, sender):
+    """The suite's "box-a" is the form's caller: a call from it carries the pass of the key whose label is its sender (a sender with no key stays a bare machine token); any other machine is a machine token that is not a key."""
+    return form_machine(sender) if machine == "box-a" and sender in ("fleet-web", "sala-retire", "other-form", "fleet-timer") else machine
+def fpa_raw(machine, project, name, sender, role="helper", front=False, mandate="a helper for the form"): return _rt_client._client_post(machine, "project-agent", {"project": project, "name": name, "role": role, "front": front, "mandate": mandate, "sender": sender})
+def fpa(machine, project, name, sender, **kw): return fpa_raw(as_form(machine, sender), project, name, sender, **kw)
 def lam_pending():
     """The agents the form (or any label) listed on lambda: the record's agents that carry a `by` (the page's own line is the one without)."""
     return {n: a for n, a in (pverbs.pr.entries().get(L, {}).get("agents") or {}).items() if a.get("by")}
 CFG0 = _cfg.CFG.get("project_agent", "absent")
-check("form call: the example config carries the section with the defaults (no sender label: the instance names its form's), and the code's defaults are neutral (no sender, no machine)",
-      CFG0 == {"form_senders": [], "form_machines": ["box-a"], "bg_senders": [], "bg_machines": []} and _psvc._FORM_SENDERS == [] and _psvc._FORM_MACHINES == [], CFG0)
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"]}   # the instance's own config: it names its form's label
+check("form call: the example config carries no [project_agent] section and the code holds no host list or gate that reads one: the key is the one gate",
+      CFG0 == "absent" and not any(hasattr(_psvc, n_) for n_ in ("_FORM_SENDERS", "_FORM_MACHINES", "_BG_SENDERS", "_BG_MACHINES", "_form_call", "_bg_call", "_cfg_names")), CFG0)
 check("form call: the setup is a listed project that has agents (and no session's id is involved)", rec("projects/lambda")["listed"] is True and "home-lambda-main" in rec("projects/lambda")["agents"], rec("projects/lambda"))
 st, out = fpa("box-a", "projects/lambda", "home-lambda-helper", "fleet-web")
 check("form call: fleet-web from box-a on a listed project WITH agents → 200, listed in the record by the label (no page line owed: the page is written from the record)", st == 200 and out["page_owed"] is False
@@ -521,9 +521,9 @@ check("form call: fleet-web from box-a on a listed project WITH agents → 200, 
 check("form call: …the reply carries no page_yaml (nothing is owed) and says the record has it", out["page_yaml"] == "" and "project record" in out["note"], out)
 check("form call: …the page's own agent is untouched", rec("projects/lambda")["agents"]["home-lambda-main"] == {"front": True, "role": "main", "mandate_line": "talks to Oliver"}, rec("projects/lambda")["agents"])
 st, out = fpa("box-c", "projects/lambda", "home-lambda-other", "fleet-web")
-check("form call: the same label from a machine that is not in form_machines is refused as before (403: a name proves nothing)", st == 403 and "name" in out["error"] and "home-lambda-other" not in lam_pending(), (st, out))
-st, out = fpa("box-a", "projects/lambda", "home-lambda-other", "another-form")
-check("form call: a different label from the allowed machine is refused as before (403)", st == 403 and "name" in out["error"] and "home-lambda-other" not in lam_pending(), (st, out))
+check("form call: the same label from a machine token that is not a key is refused (403: a name proves nothing)", st == 403 and "name" in out["error"] and "home-lambda-other" not in lam_pending(), (st, out))
+st, out = fpa_raw("box-a", "projects/lambda", "home-lambda-other", "another-form")
+check("form call: a label that no key carries is refused (403)", st == 403 and "name" in out["error"] and "home-lambda-other" not in lam_pending(), (st, out))
 st, out = fpa("", "projects/lambda", "home-lambda-other", "fleet-web")
 check("form call: …and a call with no machine proven is no form call", st == 403 and "home-lambda-other" not in lam_pending(), (st, out))
 st, out = fpa("box-a", "projects/lambda", "home-lambda-other", "fleet-web", role="x" * 40)
@@ -604,183 +604,76 @@ fpa("box-a", "projects/delta", "home-delta-helper", "fleet-web"); fpa("box-a", "
 fpa("box-c", "projects/lambda", "home-lambda-body", "fleet-web"); fpa("box-a", "projects/lambda", "home-lambda-body", "nobody")
 check("form call: refused form calls (hidden, name owned by another project, 409 on another sender's pending, wrong machine, wrong label) leave the published projects.json byte for byte as it was",
       (T / "state/projects.json").read_bytes() == PJ1)
-# the config: absent section → the defaults; a changed section → the file's lists; a malformed value → nobody
+# the config: nothing reads [project_agent]: a section of the old shape neither opens nor closes a form call, with or without it the key is the one gate
+_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a", "box-c"], "bg_senders": ["fleet-web"], "bg_machines": ["box-a", "box-c"]}      # a config of the old shape
+check("form call: a config that still names the old host lists lets no machine token in: the listed label from a listed machine is 403, nothing recorded",
+      fpa_raw("box-a", "projects/lambda", "home-lambda-stale", "fleet-web")[0] == 403 and fpa_raw("box-c", "projects/lambda", "home-lambda-stale", "fleet-web")[0] == 403 and "home-lambda-stale" not in lam_pending())
+check("form call: …and the key's own call still passes (200)", fpa("box-a", "projects/lambda", "home-lambda-stale", "fleet-web")[0] == 200 and "home-lambda-stale" in lam_pending())
 _cfg.CFG["project_agent"] = "x"
-check("form call: a section that is not a table (project_agent = \"x\") switches form calls off, it does not fall back to the defaults", fpa("box-a", "projects/lambda", "home-lambda-notable", "fleet-web")[0] == 403 and "home-lambda-notable" not in lam_pending()
-      and _psvc._form_call("box-a", "fleet-web") is False)
-_cfg.CFG["project_agent"] = ["fleet-web"]
-check("form call: …a list as the section too", _psvc._form_call("box-a", "fleet-web") is False)
-_cfg.CFG["project_agent"] = {"form_machines": ["box-a"]}
-check("form call: a table that sets one key keeps the other's default (no sender label: no form call)", _psvc._form_call("box-a", "fleet-web") is False and _psvc._form_call("box-c", "fleet-web") is False)
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"]}
-check("form call: …and the senders alone keep the default machines (none since the code names no machine), so the form calls nobody", _psvc._form_call("box-a", "fleet-web") is False and _psvc._form_call("box-c", "fleet-web") is False)
+check("form call: a section that is not a table changes nothing either: the key passes, a machine token does not", fpa("box-a", "projects/lambda", "home-lambda-notable", "fleet-web")[0] == 200
+      and fpa_raw("box-a", "projects/lambda", "home-lambda-notable2", "fleet-web")[0] == 403 and "home-lambda-notable2" not in lam_pending())
 _cfg.CFG.pop("project_agent", None)
-st, out = fpa("box-a", "projects/lambda", "home-lambda-nocfg", "fleet-web")
-check("form call: with the config section absent the defaults apply (no sender label: fleet-web on box-a → 403), and the defaults refuse anyone else too", st == 403 and "home-lambda-nocfg" not in lam_pending()
-      and fpa("box-c", "projects/lambda", "home-lambda-nocfg2", "fleet-web")[0] == 403 and fpa("box-a", "projects/lambda", "home-lambda-nocfg2", "other-form")[0] == 403, (st, out))
-_cfg.CFG["project_agent"] = {"form_senders": ["other-form"], "form_machines": ["box-c", "box-e"]}
-check("form call: the section as the file sets it: its senders on its machines (200); the default sender/machine pair no longer is (403)",
-      fpa("box-e", "projects/lambda", "home-lambda-cfg1", "other-form")[0] == 200 and fpa("box-c", "projects/lambda", "home-lambda-cfg2", "other-form")[0] == 200
-      and fpa("box-a", "projects/lambda", "home-lambda-cfg3", "fleet-web")[0] == 403 and fpa("box-a", "projects/lambda", "home-lambda-cfg3", "other-form")[0] == 403
-      and fpa("box-c", "projects/lambda", "home-lambda-cfg3", "fleet-web")[0] == 403, lam_pending())
-_cfg.CFG["project_agent"] = {"form_senders": "fleet-web", "form_machines": "box-a"}
-check("form call: a bare string in the file counts as one name", fpa("box-a", "projects/lambda", "home-lambda-str", "fleet-web")[0] == 200)
-_cfg.CFG["project_agent"] = {"form_senders": 5, "form_machines": {"box-a": 1}}
-check("form call: a value of the wrong type means nobody (never a wider rule than the file says)", fpa("box-a", "projects/lambda", "home-lambda-bad", "fleet-web")[0] == 403 and "home-lambda-bad" not in lam_pending())
-_cfg.CFG["project_agent"] = {"form_senders": [], "form_machines": ["box-a"]}
-check("form call: an empty list switches the form call off", fpa("box-a", "projects/lambda", "home-lambda-off", "fleet-web")[0] == 403 and "home-lambda-off" not in lam_pending())
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"]}   # back to the instance's own config, which the rest of the test runs on
+st, out = fpa_raw("box-a", "projects/lambda", "home-lambda-nocfg", "fleet-web")
+check("form call: with no config section at all a machine token with the form's label is 403 (and so is any other machine or label), a key's pass is 200", st == 403 and "home-lambda-nocfg" not in lam_pending()
+      and fpa_raw("box-c", "projects/lambda", "home-lambda-nocfg2", "fleet-web")[0] == 403 and fpa_raw("box-a", "projects/lambda", "home-lambda-nocfg2", "other-form")[0] == 403
+      and fpa("box-a", "projects/lambda", "home-lambda-nocfg3", "fleet-web")[0] == 200 and "home-lambda-nocfg3" in lam_pending(), (st, out))
+st, out = _rt_client._client_post(form_machine("fleet-web"), "project-agent", {"project": "projects/lambda", "name": "home-lambda-nocfg4", "role": "helper", "front": False, "mandate": "m", "sender": "other-form"})
+check("form call: a key's pass with a sender its label does not cover is 403 with the pass wording, nothing recorded", st == 403 and out == {"error": _psvc.PASS_NOT_FORM} and "home-lambda-nocfg4" not in lam_pending(), (st, out))
+check("form call: a key whose label is the sender's family covers it (label fleet covers fleet-web, not fleetweb or flee)", fpa(form_machine("fleet"), "projects/lambda", "home-lambda-fam", "fleet-web")[0] == 200
+      and fpa(form_machine("fleet"), "projects/lambda", "home-lambda-fam2", "fleetweb")[0] == 403 and "home-lambda-fam2" not in lam_pending())
 check("form call: the old rules are unchanged beside it: a keeper's or front agent's own session id still works on a listed project with agents, a stranger's still 403",
       pa("projects/alpha", "home-sparrow-formcheck", U["home-sparrow-main"], role="formcheck")[0] == 200 and pa("projects/alpha", "home-sparrow-formcheck2", U["home-outsider"], role="formcheck2")[0] == 403, None)
-# ---- 6a2. the background call: the fleet tool's timer lists a BACKGROUND agent for a project whose want is open (a label in bg_senders AND a machine in bg_machines, else form_machines)
-from stackshot.service import background_want as _bgw
-CFG_BA_BG = _cfg.CFG.get("background_agent", None)          # put back at the end of the section (the project_agent section is back to the form's own, as the section before leaves it)
-page("projects/nu.md", "type: project\ntitle: Nu\norg: home\ndisplay-name: home-nu\nagents:\n  home-nu-main: talks to Oliver")          # open want
-page("projects/nu2.md", "type: project\ntitle: Nu two\norg: home\ndisplay-name: home-nu2\nagents:\n  home-nu2-main: talks to Oliver")  # no want recorded
-page("projects/nu3.md", "type: project\ntitle: Nu three\norg: home\ndisplay-name: home-nu3\nagents:\n  home-nu3-main: talks to Oliver") # want served
-page("projects/nu4.md", "type: project\ntitle: Nu four\norg: home\ndisplay-name: home-nu4\nagents:\n  home-nu4-main: talks to Oliver") # want open, then retired
-page("projects/nu5.md", "type: project\ntitle: Nu five\norg: home\ndisplay-name: home-nu5\nagents:\n  home-nu5-main: talks to Oliver") # want open, switch off
-page("projects/nu6.md", "type: project\ntitle: Nu six\norg: home\ndisplay-name: home-nu6\nagents:\n  home-nu6-main: talks to Oliver") # want open: the token's machine against the body's
-page("projects/nu7.md", "type: project\ntitle: Nu seven\norg: home\ndisplay-name: home-nu7\nagents:\n  home-nu7-main: talks to Oliver") # no want: a label that is the form's and a bg sender
-page("projects/nu8.md", "type: project\ntitle: Nu eight\norg: home\ndisplay-name: home-nu8\nagents:\n  background:\n    home-nu8-desk: keeps the desk") # no front agent: not eligible, a want written by hand
+# ---- 6a2. the fleet tool's timer lists a background agent with its own key: a form call like any other, no host list and no want check of its own
+CFG_BA_BG = _cfg.CFG.get("background_agent", None)          # put back at the end of the section
+page("projects/nu.md", "type: project\ntitle: Nu\norg: home\ndisplay-name: home-nu\nagents:\n  home-nu-main: talks to Oliver")
+page("projects/nu2.md", "type: project\ntitle: Nu two\norg: home\ndisplay-name: home-nu2\nagents:\n  home-nu2-main: talks to Oliver")
 p.cmd_registry(quiet=True)
-NU, NU2, NU3, NU4, NU5, NU6, NU7, NU8 = (rec(f"projects/{k}")["id"] for k in ("nu", "nu2", "nu3", "nu4", "nu5", "nu6", "nu7", "nu8"))
-_cfg.CFG["background_agent"] = {"enabled": True, "max_open": 10}
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"], "bg_senders": ["fleet-timer"], "bg_machines": ["box-e"]}
-check("background call: the want is recorded for nu, nu3, nu4, nu5 and nu6 (not nu2, not nu7) and wanted() serves them", all(_bgw.want_background(f"projects/{k}", "message") for k in ("nu", "nu3", "nu4", "nu5", "nu6"))
-      and {r["key"] for r in _bgw.wanted()} >= {"projects/nu", "projects/nu3", "projects/nu4", "projects/nu5", "projects/nu6"} and _bgw.open_state("projects/nu2") == "none" and _bgw.open_state("projects/nu7") == "none", _bgw.wanted())
+NU, NU2 = (rec(f"projects/{k}")["id"] for k in ("nu", "nu2"))
 def bpa(token_machine, project, name, sender="fleet-timer", role="worker", front=False, mandate="a worker for the timer", **kw):
-    return _rt_client._client_post(token_machine, "project-agent", {"project": project, "name": name, "role": role, "front": front, "mandate": mandate, "sender": sender, **kw})
+    return _rt_client._client_post(as_form(token_machine, sender), "project-agent", {"project": project, "name": name, "role": role, "front": front, "mandate": mandate, "sender": sender, **kw})
 def bg_listed(key): return {n: a for n, a in (pverbs.pr.entries().get(rec(key)["id"], {}).get("agents") or {}).items() if a.get("by")}
-def texts_ok(out): e = out.get("error", ""); return "box-" not in e and "sala" not in e.lower() and not re.search(r"[\u3131-\ud7a3]", e)
-st, out = bpa("box-c", "projects/nu", "home-nu-worker")
-check("background call: the right label from a machine in neither list → 403 that names the machine rule (no machine named), nothing recorded", st == 403 and "machine" in out["error"] and "bg_machines" in out["error"] and texts_ok(out) and not bg_listed("projects/nu"), (st, out))
-st, out = bpa("", "projects/nu", "home-nu-worker")
-check("background call: …no machine proven is the same 403", st == 403 and "machine" in out["error"] and not bg_listed("projects/nu"), (st, out))
-st, out = bpa("box-a", "projects/nu", "home-nu-worker")
-check("background call: bg_machines set → it is the list: the form's machine is not in it (403)", st == 403 and "machine" in out["error"] and not bg_listed("projects/nu"), (st, out))
-st, out = bpa("box-e", "projects/nu", "home-nu-worker", sender="another-label")
-check("background call: a label that is not in bg_senders, from the allowed machine, is refused as before (403: a name proves nothing)", st == 403 and "name" in out["error"] and not bg_listed("projects/nu"), (st, out))
-st, out = bpa("box-e", "projects/nu", "home-nu-worker", sender="fleet-web")
-check("background call: a form label (form_senders only) from a machine that is not the form's is refused as before (403: a name)", st == 403 and "name" in out["error"] and not bg_listed("projects/nu"), (st, out))
-st, out = bpa("box-c", "projects/nu", "home-nu-worker", machine="box-e")
-check("background call: a body field `machine` decides nothing (the token's machine does), on a project whose want is open: 403 on the machine rule from box-c though the body names the allowed machine", st == 403 and "bg_machines" in out["error"] and "open want" not in out["error"]
-      and _bgw.open_state("projects/nu") == "open" and not bg_listed("projects/nu"), (st, out))
-st, out = bpa("box-e", "projects/nu6", "home-nu6-worker", machine="box-c")
-check("background call: …and the other way round: the token's machine is allowed, the body names one that is not: 200", st == 200 and bg_listed("projects/nu6")["home-nu6-worker"]["by"] == "fleet-timer", (st, out))
-st, out = bpa("box-e", "projects/nu", "home-nu-main-front", role="main-front", front=True)
-check("background call: a FRONT agent is a 403 (a background agent only), nothing recorded", st == 403 and "background agent only" in out["error"] and texts_ok(out) and not bg_listed("projects/nu"), (st, out))
-st, out = bpa("box-e", "projects/nu", "home-nu-slack", role="slack", front=True)
-st2, out2 = bpa("box-e", "projects/nu", "home-nu-bot", role="bot", front=True, surface="slack")
-check("background call: a slack agent (role slack, or surface slack) is a 403 too", st == 403 and st2 == 403 and "background agent only" in out["error"] and not bg_listed("projects/nu"), (st, out, st2, out2))
-st, out = bpa("box-e", "projects/nu", "home-nu-bot", role="bot", surface="slack")
-check("background call: …and a slack surface on a back agent stays the 400 of the surface rule", st == 400 and not bg_listed("projects/nu"), (st, out))
-st, out = bpa("box-e", "projects/nu2", "home-nu2-worker")
-check("background call: a project with no want recorded (nu2) → 403 that says no message asked, nothing recorded", st == 403 and "open want" in out["error"] and "no message has asked" in out["error"] and texts_ok(out) and not bg_listed("projects/nu2"), (st, out))
-with _bgw._locked(): w_ = _bgw._read(); w_[NU3]["served"] = time.time(); _bgw._write(w_)
-st, out = bpa("box-e", "projects/nu3", "home-nu3-worker")
-check("background call: a want already served (nu3) → 403 \"served already\", nothing recorded", st == 403 and "served already" in out["error"] and _bgw.open_state("projects/nu3") == "served" and not bg_listed("projects/nu3"), (st, out))
-with _bgw._locked(): w_ = _bgw._read(); w_[L] = {"key": "projects/lambda", "at": time.time()}; _bgw._write(w_)
-st, out = bpa("box-e", "projects/lambda", "home-lambda-worker")
-check("background call: a project that already has a background agent (lambda: its form-listed helper) is a 403 even with a want recorded", st == 403 and "background agent already" in out["error"] and "home-lambda-worker" not in lam_pending(), (st, out))
-_cfg.CFG["background_agent"] = {"enabled": False}
-st, out = bpa("box-e", "projects/nu5", "home-nu5-worker")
-check("background call: [background_agent] enabled off → 403 that says so, nothing recorded", st == 403 and "enabled is off" in out["error"] and not bg_listed("projects/nu5"), (st, out))
-_cfg.CFG["background_agent"] = {"enabled": True, "max_open": 10}
-st, out = bpa("box-e", "projects/delta", "home-delta-worker")
-check("background call: a hidden project → the hidden 403 (list it again first), nothing recorded", st == 403 and "post project-list" in out["error"] and "home-delta-worker" not in rec("projects/delta")["agents"], (st, out))
-page("projects/nu4.md", "type: project\ntitle: Nu four\norg: home\ndisplay-name: home-nu4\nstatus: archived\nagents:\n  home-nu4-main: talks to Oliver"); p.cmd_registry(quiet=True)
-st, out = bpa("box-e", "projects/nu4", "home-nu4-worker")
-check("background call: a retired project (its want recorded before) → the retired 403, nothing recorded", st == 403 and "retired" in out["error"] and not bg_listed("projects/nu4"), (st, out))
-st, out = bpa("box-e", "projects/theta", "home-theta-worker")
-check("background call: a page with a hub: line stays the 400 that names the hub page", st == 400 and "projects/epsilon" in out["error"], (st, out))
-st, out = bpa("box-e", "projects/nu", "home-other-worker")
-st2, out2 = bpa("box-e", "projects/nu", "home-nu-main")
-check("background call: the other rules still apply with an open want: a name outside the project's prefix is a 400; a listed name with another side is the 409", st == 400 and st2 == 409 and not bg_listed("projects/nu"), (st, out, st2, out2))
-st, out = bpa("box-e", "projects/nu", "home-lambda-main-x", role="main-x")
-st2, out2 = bpa("box-e", "projects/nu", "home-nu-worker", mandate="a\nb")
-check("background call: …a name that starts another project's prefix is refused and a multi-line mandate is a 400", st == 400 and st2 == 400 and not bg_listed("projects/nu"), (st, out, st2, out2))
-PJ_BG = (T / "state/projects.json").read_bytes()
-check("background call: refused calls leave the published projects.json byte for byte as it was, and the want open", (T / "state/projects.json").read_bytes() == PJ_BG and _bgw.open_state("projects/nu") == "open")
-st, out = bpa("box-e", "projects/nu", "home-nu-worker")
-check("background call: the right label from a bg_machines machine, a background agent, an open want → 200, listed in the record by the label, no page line owed", st == 200 and out["page_owed"] is False
-      and bg_listed("projects/nu")["home-nu-worker"]["by"] == "fleet-timer" and bg_listed("projects/nu")["home-nu-worker"]["front"] is False and "page_owed" not in rec("projects/nu")["agents"]["home-nu-worker"], (st, out, bg_listed("projects/nu")))
-check("background call: …the page's own agent is untouched and the want is no longer open (the project has a background agent)", rec("projects/nu")["agents"]["home-nu-main"] == {"front": True, "role": "main", "mandate_line": "talks to Oliver"}
-      and _bgw.open_state("projects/nu") == "has_agent" and "projects/nu" not in {r["key"] for r in _bgw.wanted()}, (rec("projects/nu")["agents"], _bgw.open_state("projects/nu")))
-st, out = bpa("box-e", "projects/nu", "home-nu-second")
-check("background call: a second agent for the same project is a 403 (it has one now); the same call again is a 403 too, nothing changed", st == 403 and "background agent already" in out["error"] and bpa("box-e", "projects/nu", "home-nu-worker")[0] == 403 and set(bg_listed("projects/nu")) == {"home-nu-worker"}, (st, out))
-st, out = bpa("box-e", "projects/nu8", "home-nu8-worker")
-with _bgw._locked(): w_ = _bgw._read(); w_[NU8] = {"key": "projects/nu8", "at": time.time()}; _bgw._write(w_)
-st2, out2 = bpa("box-e", "projects/nu8", "home-nu8-worker")
-check("background call: a listed, unretired, top-level project with no front agent that is a fleet session (nu8 lists a background agent only), even with a want written for it, is not eligible: 403 that says so, nothing recorded",
-      rec("projects/nu8")["listed"] is True and _bgw.open_state("projects/nu8") == "not_eligible" and st == 403 and st2 == 403 and "not a top-level project that lists a front agent" in out2["error"] and texts_ok(out2)
-      and "home-nu8-worker" not in rec("projects/nu8")["agents"] and not bg_listed("projects/nu8"), (st, out, st2, out2, rec("projects/nu8")))
-# a label that is the form's and a bg sender too: the form's rules decide, the bg gate and the want check are not applied (nu7 has no want, the label's machine is the form's and no bg machine)
-CFG_BOTH = _cfg.CFG["project_agent"]
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-both"], "form_machines": ["box-a"], "bg_senders": ["fleet-both"], "bg_machines": ["box-e"]}
-st, out = bpa("box-a", "projects/nu7", "home-nu7-lead", sender="fleet-both", role="lead", front=True)
-st2, out2 = bpa("box-e", "projects/nu7", "home-nu7-desk", sender="fleet-both", role="desk")
-check("background call: a label that is the form's and a bg sender is handled as the form's call from the form's machine: a front agent on a project with no want is a 200 (no bg rule applies); from the bg machine it is not the form's, so the bg rules decide (403, no want)",
-      st == 200 and rec("projects/nu7")["agents"]["home-nu7-lead"]["front"] is True and st2 == 403 and "open want" in out2["error"] and "home-nu7-desk" not in rec("projects/nu7")["agents"], (st, out, st2, out2))
-_cfg.CFG["project_agent"] = CFG_BOTH
-# the config: bg_machines empty or absent falls back to form_machines; a section that is no table, or a value of the wrong type, means nobody
-with _bgw._locked(): w_ = _bgw._read(); w_[NU2] = {"key": "projects/nu2", "at": time.time()}; _bgw._write(w_)
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"], "bg_senders": ["fleet-timer"], "bg_machines": []}
-st, out = bpa("box-c", "projects/nu2", "home-nu2-worker")
-check("background call: bg_machines empty falls back to form_machines: a machine that is in neither is still 403", st == 403 and "machine" in out["error"] and not bg_listed("projects/nu2"), (st, out))
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"], "bg_senders": ["fleet-timer"]}
-st, out = bpa("box-e", "projects/nu2", "home-nu2-worker")
-check("background call: …bg_machines absent, the same; the machine that bg_machines named before is no longer allowed", st == 403 and "machine" in out["error"], (st, out))
-for bad_ in (5, {"box-a": 1}, True):
-    _cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"], "bg_senders": ["fleet-timer"], "bg_machines": bad_}
-    st, out = bpa("box-a", "projects/nu2", "home-nu2-worker")
-    check(f"background call: a bg_machines of the wrong type ({bad_!r}) allows no machine, though form_machines would allow it: 403 on the machine rule, nothing listed", st == 403 and "bg_machines" in out["error"] and not bg_listed("projects/nu2")
-          and _psvc._bg_call("box-a", "fleet-timer", False, "")[1][0] == 403, (st, out))
-for ok_ in ("", [], " ", [" "]):
-    _cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"], "bg_senders": ["fleet-timer"], "bg_machines": ok_}
-    check(f"background call: …a bg_machines of the right type that is empty ({ok_!r}) falls back to form_machines", _psvc._bg_call("box-a", "fleet-timer", False, "") == (True, None) and _psvc._bg_call("box-c", "fleet-timer", False, "")[1][0] == 403)
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"], "bg_senders": ["fleet-timer"]}
-check("background call: …and the form's machine is allowed (bg_machines empty), though the label is no form call", _psvc._bg_call("box-a", "fleet-timer", False, "") == (True, None) and _psvc._form_call("box-a", "fleet-timer") is False)
-st, out = bpa("box-a", "projects/nu2", "home-nu2-worker")
-check("background call: …the call lists the agent (200)", st == 200 and bg_listed("projects/nu2")["home-nu2-worker"]["by"] == "fleet-timer", (st, out))
-_cfg.CFG["project_agent"] = {"form_machines": ["box-a"], "bg_machines": ["box-e"]}
-check("background call: bg_machines without bg_senders: no label, no background call", _psvc._bg_call("box-e", "fleet-timer", False, "") == (False, None))
-_cfg.CFG["project_agent"] = {"bg_senders": ["fleet-timer"]}
-check("background call: bg_senders with no machine anywhere: the machine rule refuses (403), never a wider rule", _psvc._bg_call("box-e", "fleet-timer", False, "")[1][0] == 403)
-_cfg.CFG["project_agent"] = {"bg_senders": "fleet-timer", "bg_machines": "box-e"}
-check("background call: a bare string counts as one name", _psvc._bg_call("box-e", "fleet-timer", False, "") == (True, None))
-_cfg.CFG["project_agent"] = {"bg_senders": 5, "bg_machines": {"box-e": 1}}
-check("background call: a value of the wrong type means nobody", _psvc._bg_call("box-e", "fleet-timer", False, "") == (False, None))
-_cfg.CFG["project_agent"] = {"bg_senders": [], "bg_machines": ["box-e"]}
-check("background call: an empty bg_senders switches it off", _psvc._bg_call("box-e", "fleet-timer", False, "") == (False, None))
-_cfg.CFG["project_agent"] = "x"
-check("background call: a section that is not a table switches it off, as the form's", _psvc._bg_call("box-e", "fleet-timer", False, "") == (False, None) and _psvc._bg_call("box-e", "x", False, "") == (False, None))
-_cfg.CFG["project_agent"] = ["fleet-timer"]
-check("background call: …a list as the section too", _psvc._bg_call("box-e", "fleet-timer", False, "") == (False, None))
+_cfg.CFG["project_agent"] = {"bg_senders": ["fleet-timer"], "bg_machines": ["box-a", "box-c", "box-e"], "form_machines": ["box-a", "box-c", "box-e"]}      # a config of the old shape that names the timer: nothing reads it
+for m_ in ("box-a", "box-c", "box-e", ""):
+    st, out = _rt_client._client_post(m_, "project-agent", {"project": "projects/nu", "name": "home-nu-worker", "role": "worker", "front": False, "mandate": "a worker for the timer", "sender": "fleet-timer"})
+    check(f"timer call: the timer's label from a machine token that is not a key ({m_!r}) is 403 whatever a config of the old shape names (a name proves nothing), nothing recorded", st == 403 and "name" in out["error"] and not bg_listed("projects/nu"), (st, out))
 _cfg.CFG.pop("project_agent", None)
-check("background call: with the section absent the defaults apply: no label, no background call", _psvc._bg_call("box-e", "fleet-timer", False, "") == (False, None) and _psvc._BG_SENDERS == [] and _psvc._BG_MACHINES == [])
-# bg_senders opens nothing else: the rename, the retire, the mandate and the For you and color routes read form_senders only
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"], "bg_senders": ["fleet-timer"], "bg_machines": ["box-a", "box-e"]}
+st, out = bpa("box-a", "projects/nu", "home-nu-worker")
+check("timer call: the timer's key, a background agent → 200, listed in the record by the label, no page line owed", st == 200 and out["page_owed"] is False
+      and bg_listed("projects/nu")["home-nu-worker"]["by"] == "fleet-timer" and bg_listed("projects/nu")["home-nu-worker"]["front"] is False and "page_owed" not in rec("projects/nu")["agents"]["home-nu-worker"], (st, out, bg_listed("projects/nu")))
+check("timer call: …the page's own agent is untouched", rec("projects/nu")["agents"]["home-nu-main"] == {"front": True, "role": "main", "mandate_line": "talks to Oliver"}, rec("projects/nu")["agents"])
+st, out = _rt_client._client_post(as_form("box-a", "fleet-timer"), "project-agent", {"project": "projects/nu2", "name": "home-nu2-worker", "role": "worker", "front": False, "mandate": "m", "sender": "other-form"})
+check("timer call: a sender the key's label does not cover is 403 with the pass wording, nothing recorded", st == 403 and out == {"error": _psvc.PASS_NOT_FORM} and not bg_listed("projects/nu2"), (st, out))
+st, out = bpa("box-a", "projects/delta", "home-delta-worker")
+check("timer call: a hidden project → the hidden 403 (list it again first), nothing recorded", st == 403 and "post project-list" in out["error"] and "home-delta-worker" not in rec("projects/delta")["agents"], (st, out))
+page("projects/nu2.md", "type: project\ntitle: Nu two\norg: home\ndisplay-name: home-nu2\nstatus: archived\nagents:\n  home-nu2-main: talks to Oliver"); p.cmd_registry(quiet=True)
+st, out = bpa("box-a", "projects/nu2", "home-nu2-worker")
+check("timer call: a retired project → the retired 403, nothing recorded", st == 403 and "retired" in out["error"] and not bg_listed("projects/nu2"), (st, out))
+st, out = bpa("box-a", "projects/nu", "home-other-worker")
+st2, out2 = bpa("box-a", "projects/nu", "home-nu-main")
+check("timer call: the other rules still apply: a name outside the project's prefix is a 400; a listed name with another side is the 409; a multi-line mandate is a 400",
+      st == 400 and st2 == 409 and bpa("box-a", "projects/nu", "home-nu-w2", mandate="a\nb")[0] == 400 and set(bg_listed("projects/nu")) == {"home-nu-worker"}, (st, out, st2, out2))
+# the key is the one gate of every form-gated route: a machine token that carries the label is refused on each of them, whatever any config says
+_cfg.CFG["project_agent"] = {"form_senders": ["fleet-timer"], "form_machines": ["box-a", "box-e"]}
 before_ = json.dumps(pverbs.pr.entries().get(NU), sort_keys=True)
 res_ = [_rt_client._client_post(m_, "project-agent-rename", {"project": "projects/nu", "old": "home-nu-worker", "new": "home-nu-renamed", "sender": "fleet-timer"}) for m_ in ("box-a", "box-e")]
 res_ += [_rt_client._client_post(m_, "project-agent-retire", {"project": "projects/nu", "name": "home-nu-worker", "sender": "fleet-timer"}) for m_ in ("box-a", "box-e")]
 res_ += [_rt_client._client_post(m_, "project-agent-mandate", {"project": "projects/nu", "name": "home-nu-worker", "mandate": "another line", "sender": "fleet-timer"}) for m_ in ("box-a", "box-e")]
-check("background call: bg_senders gives NO access to project-agent-rename, -retire or -mandate (403 from the form's machine and from the background machine alike), the record unchanged",
+check("timer call: a machine token that is not a key gets no access to project-agent-rename, -retire or -mandate (403 from either machine), the record unchanged",
       [r[0] for r in res_] == [403] * 6 and json.dumps(pverbs.pr.entries().get(NU), sort_keys=True) == before_ and "home-nu-worker" in bg_listed("projects/nu"), [(r[0], str(r[1])[:100]) for r in res_])
 fy_ = [_rt_client._foryou_form_gate(m_, {"sender": "fleet-timer"}) for m_ in ("box-a", "box-e")]
-check("background call: …nor to the For you writes and the saved colors (the gate those read, _form_call, says no for the label, whatever the machine)", all(isinstance(g, tuple) and g[0] == 403 for g in fy_)
-      and _psvc._form_call("box-a", "fleet-timer") is False and _psvc._form_call("box-e", "fleet-timer") is False and _psvc._form_call("box-a", "fleet-web") is True, fy_)
-check("background call: the hidden and retired rules are the form's: agent_caller_refusal says hidden and retired for bg as for form, and lets a listed project through only with bg",
-      pverbs.agent_caller_refusal({**rec("projects/nu"), "listed": False}, "projects/nu", False, False, False, "fleet-timer", False, lambda *a: "", bg=True)[0] == 403
-      and pverbs.agent_caller_refusal({**rec("projects/nu"), "retired": True, "status": "archived"}, "projects/nu", False, False, False, "fleet-timer", False, lambda *a: "", bg=True)[0] == 403
-      and pverbs.agent_caller_refusal(rec("projects/nu"), "projects/nu", False, False, False, "fleet-timer", False, lambda *a: "", bg=True) is None
+check("timer call: …nor to the For you writes (the gate those read says no to a machine token, whatever the label), and the key's own call passes it", all(isinstance(g, tuple) and g[0] == 403 for g in fy_)
+      and _rt_client._foryou_form_gate(as_form("box-a", "fleet-timer"), {"sender": "fleet-timer"}) == "fleet-timer", fy_)
+_cfg.CFG.pop("project_agent", None)
+check("timer call: the hidden and retired rules are the form's: agent_caller_refusal says hidden and retired for a form call, and lets a listed project through only as the form",
+      pverbs.agent_caller_refusal({**rec("projects/nu"), "listed": False}, "projects/nu", True, False, False, "fleet-timer", False, lambda *a: "")[0] == 403
+      and pverbs.agent_caller_refusal({**rec("projects/nu"), "retired": True, "status": "archived"}, "projects/nu", True, False, False, "fleet-timer", False, lambda *a: "")[0] == 403
+      and pverbs.agent_caller_refusal(rec("projects/nu"), "projects/nu", True, False, False, "fleet-timer", False, lambda *a: "") is None
       and pverbs.agent_caller_refusal(rec("projects/nu"), "projects/nu", False, False, False, "fleet-timer", False, lambda *a: "") is not None)
 # put everything back for the sections that follow
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"]}
 if CFG_BA_BG is None: _cfg.CFG.pop("background_agent", None)
 else: _cfg.CFG["background_agent"] = CFG_BA_BG
-with prj._Locked(): d_ = prj._read(); [d_["pending_agents"].pop(x_, None) for x_ in (NU, NU2, NU3, NU4, NU5, NU6, NU7, NU8)]; prj._write(d_)
-for f_ in ("nu", "nu2", "nu3", "nu4", "nu5", "nu6", "nu7", "nu8"): (T / f"brain/projects/{f_}.md").unlink()
+with prj._Locked(): d_ = prj._read(); [d_["pending_agents"].pop(x_, None) for x_ in (NU, NU2)]; prj._write(d_)
+for f_ in ("nu", "nu2"): (T / f"brain/projects/{f_}.md").unlink()
 (T / "state/background-wanted.json").unlink(missing_ok=True); (T / "state/background-wanted.lock").unlink(missing_ok=True); p.cmd_registry(quiet=True)
 
 with prj._Locked(): d_ = prj._read(); d_["pending_agents"].pop(L, None); d_["pending_agents"].pop(MU, None); d_["pending_agents"].pop(rec("projects/lambda-docs")["id"], None); d_["pending_agents"].get(A, {}).pop("home-sparrow-formcheck", None); prj._write(d_)   # leave the later sections their fixtures
@@ -931,11 +824,10 @@ ren_page("projects/ren-cli", REN_FRONT.replace("home-ren", "home-rcli").replace(
 ren_page("projects/ren-http", REN_FRONT.replace("home-ren", "home-rhttp").replace("Ren", "Rhttp"))
 p.cmd_registry(quiet=True); fresh()
 _psvc.PAGE_IO = rio
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"]}
 def rn(project, old, new, sender="fleet-web", machine="box-a", **kw):
     b = {"project": project, "old": old, "new": new, **kw}
     if sender is not None: b["sender"] = sender
-    return _rt_client._client_post(machine, "project-agent-rename", b)
+    return _rt_client._client_post(as_form(machine, sender), "project-agent-rename", b)
 def agents_of(slug):
     f, b = p.split_agents(p.frontmatter_text(rio.pages[slug]).get("agents")); return list(f.items()), list(b.items())
 def rec_agents(pid): return [(n, a["mandate_line"]) for n, a in (pverbs.pr.entries().get(pid, {}).get("agents") or {}).items()]
@@ -981,11 +873,15 @@ bad = [rn("projects/ren", "home-ren-main", "home-ren-chief", sender="other-label
 check("rename: a sender that is no form label (a stranger's label, none, the machine's name, a session id, empty) → 403, the same text each time, before the page is read", all(s == 403 and o == {"error": pverbs.RENAME_NOT_FORM} for s, o in bad)
       and len(rio.gets) == gets_before and nothing_changed("not form"), bad)
 bad = [rn("projects/ren", "home-ren-main", "home-ren-chief", machine=m) for m in ("box-c", "box-e", "")]
-check("rename: the form's label from a machine that is not in form_machines (or with no machine proven) → 403, nothing changed", all(s == 403 and o == {"error": pverbs.RENAME_NOT_FORM} for s, o in bad)
+check("rename: the form's label from a machine token that is not a key (or with no machine proven) → 403, nothing changed", all(s == 403 and o == {"error": pverbs.RENAME_NOT_FORM} for s, o in bad)
       and len(rio.gets) == gets_before and nothing_changed("wrong machine"), bad)
-_cfg.CFG["project_agent"] = {"form_senders": [], "form_machines": ["box-a"]}
-check("rename: with no form label in the config (the defaults) nobody may, the form's label included", rn("projects/ren", "home-ren-main", "home-ren-chief")[0] == 403 and nothing_changed("no labels"))
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"]}
+_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a", "box-c", "box-e"]}      # a config of the old shape: nothing reads it
+check("rename: a config that still names the old host lists lets a machine token in nowhere (the form's label from each listed machine → 403), and the key's own call passes the gate (200)",
+      all(rn("projects/ren", "home-ren-main", "home-ren-chief", machine=m_)[0] == 403 for m_ in ("box-c", "box-e")) and nothing_changed("old lists")
+      and _rt_client._client_post("box-a", "project-agent-rename", {"project": "projects/ren", "old": "home-ren-main", "new": "home-ren-chief", "sender": "fleet-web"})[0] == 403
+      and rn("projects/ren", "home-ren-main", "home-ren-main2")[0] == 200 and rn("projects/ren", "home-ren-main2", "home-ren-main")[0] == 200)
+_cfg.CFG.pop("project_agent", None)
+text3 = rio.pages["projects/ren"]; rec3 = rec_agents(REN); nputs = len(rio.puts)
 # bad names, unknown project, other kinds of page
 cases = [("a bad new name", rn("projects/ren", "home-ren-main", "home ren chief")), ("a bad old name", rn("projects/ren", "home ren main", "home-ren-chief")), ("a 65-character name", rn("projects/ren", "home-ren-main", "home-ren-" + "x" * 58)),
          ("a name not starting with the project's", rn("projects/ren", "home-ren-main", "home-other-chief")), ("the bare prefix", rn("projects/ren", "home-ren-main", "home-ren-")),
@@ -1107,7 +1003,6 @@ _psvc.PAGE_IO = gio
 import copy as _copy
 CFG_PA_6E = _copy.deepcopy(_cfg.CFG.get("project_agent", None))      # put back at the end of the section
 _psvc.PAGE_IO = rio
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web", "sala-retire"], "form_machines": ["box-a"]}
 ren_page("projects/rtr", REN_FRONT.replace("home-ren", "home-rtr").replace("Ren", "Rtr"))
 ren_page("projects/rtr-solo", "type: project\ntitle: Rtr solo\norg: home\ndisplay-name: home-rts\nagents:\n  home-rts-main: talks\n  background:\n    home-rts-bg: in the back\nstatus: active")
 ren_page("projects/rtr-fold", "type: project\ntitle: Rtr fold\norg: home\ndisplay-name: home-rtf\nagents:\n  home-rtf-main: talks\n  home-rtf-engineer: >-\n    builds it,\n\n    all of it\n  home-rtf-ops: runs it\n  background:\n    home-rtf-bg: in the back\nstatus: active")
@@ -1117,7 +1012,7 @@ RT = rec("projects/rtr")["id"]; RTS = rec("projects/rtr-solo")["id"]
 def rt(project, name, sender="sala-retire", machine="box-a", **kw):
     b = {"project": project, "name": name, **kw}
     if sender is not None: b["sender"] = sender
-    return _rt_client._client_post(machine, "project-agent-retire", b)
+    return _rt_client._client_post(as_form(machine, sender), "project-agent-retire", b)
 def today(): return datetime.datetime.now(_cfg.tz()).strftime("%Y-%m-%d")
 def tl(key="projects/rtr"): return [(t[1], t[2], t[3], t[4]) for t in rio.timeline if t[0] == key]
 ag0, bg0 = agents_of("projects/rtr")
@@ -1236,13 +1131,12 @@ bad = [rt("projects/rtr", "home-rtr-main", sender="other-label"), rt("projects/r
 check("retire: a sender that is no form label (a stranger's label, none, the machine's name, a session id, empty) → 403, the same text each time, before the page is read", all(s == 403 and o == {"error": pverbs.RETIRE_NOT_FORM} for s, o in bad)
       and len(rio.gets) == gets_rt and rt_same(), bad)
 bad = [rt("projects/rtr", "home-rtr-main", machine=m) for m in ("box-c", "box-e", "")]
-check("retire: the form's label from a machine that is not in form_machines (or none proven) → 403, nothing changed", all(s == 403 and o == {"error": pverbs.RETIRE_NOT_FORM} for s, o in bad) and len(rio.gets) == gets_rt and rt_same(), bad)
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"]}
-st, out = rt("projects/rtr", "home-rtr-main")
-check("retire: a label that is not in form_senders (sala-retire missing from the config) → 403, so the live config must name sala-retire", st == 403 and out == {"error": pverbs.RETIRE_NOT_FORM} and rt_same(), (st, out))
-_cfg.CFG["project_agent"] = {"form_senders": [], "form_machines": ["box-a"]}
-check("retire: with no form label in the config (the defaults) nobody may", rt("projects/rtr", "home-rtr-main", sender="fleet-web")[0] == 403 and rt_same())
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web", "sala-retire"], "form_machines": ["box-a"]}
+check("retire: the form's label from a machine token that is not a key (or none proven) → 403, nothing changed", all(s == 403 and o == {"error": pverbs.RETIRE_NOT_FORM} for s, o in bad) and len(rio.gets) == gets_rt and rt_same(), bad)
+st, out = _rt_client._client_post(form_machine("fleet-web"), "project-agent-retire", {"project": "projects/rtr", "name": "home-rtr-main", "sender": "sala-retire"})
+check("retire: a key whose label does not cover the sender (the fleet-web key asking as sala-retire) → 403, so the retire step needs a key of its own", st == 403 and out == {"error": pverbs.RETIRE_NOT_FORM} and rt_same(), (st, out))
+_cfg.CFG["project_agent"] = {"form_senders": ["sala-retire"], "form_machines": ["box-a"]}      # a config of the old shape: nothing reads it
+check("retire: a config that still names the old host lists lets a machine token in nowhere", _rt_client._client_post("box-a", "project-agent-retire", {"project": "projects/rtr", "name": "home-rtr-main", "sender": "sala-retire"})[0] == 403 and rt_same())
+_cfg.CFG.pop("project_agent", None)
 
 # pages.remove_agent on its own
 check("pages.remove_agent: a page with no frontmatter, no agents map, or an unclosed frontmatter is refused, not guessed at", p.remove_agent("# x\n", "a")[0] is None and p.remove_agent("---\ntitle: x\n---\n", "a")[0] is None
@@ -1354,16 +1248,19 @@ with TestClient(app) as c:
     check("client.py: …and the list shows the project with that agent, front, as main", len(mine) == 1 and mine[0]["main"] == "ops-by-cli-main" and "page_owed" not in mine[0]["agents"]["ops-by-cli-main"] and mine[0]["listed_by"] == "agents", mine)
     check("client.py: get projects is one of the reads", "projects" in client.READS)
     # post project-agent-rename over HTTP and through client.py (the token's machine is this one: let it be a form machine for the checks, then put the config back)
-    _cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": [me]}; _psvc.PAGE_IO = rio
+    PF_TOK = _form_pass.issue("fleet-web")[0]; PS_TOK = _form_pass.issue("sala-retire")[0]      # a pass of each form key: the one gate
+    HDF = {"Authorization": "Bearer " + PF_TOK}; HDS = {"Authorization": "Bearer " + PS_TOK}
+    _psvc.PAGE_IO = rio
     try:
+        os.environ["STACKSHOT_CLIENT_PASS"] = PF_TOK
         r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-engineer", "new": "home-rhttp-builder", "sender": "fleet-web"})
         check("http: POST project-agent-rename without a token → 401, nothing written", r.status_code == 401 and "home-rhttp-builder" not in rio.pages["projects/ren-http"], r.status_code)
-        r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-engineer", "new": "home-rhttp-builder", "sender": "fleet-web"}, headers=HD)
-        check("http: POST project-agent-rename with the machine token and the form's label → 200 renamed, the page changed", r.status_code == 200 and r.json()["result"] == "renamed" and "  home-rhttp-builder: builds it" in rio.pages["projects/ren-http"], r.text[:300])
-        r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-main", "new": "home-rhttp-builder", "sender": "fleet-web"}, headers=HD)
+        r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-engineer", "new": "home-rhttp-builder", "sender": "fleet-web"}, headers=HDF)
+        check("http: POST project-agent-rename with a pass of the form's key → 200 renamed, the page changed", r.status_code == 200 and r.json()["result"] == "renamed" and "  home-rhttp-builder: builds it" in rio.pages["projects/ren-http"], r.text[:300])
+        r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-main", "new": "home-rhttp-builder", "sender": "fleet-web"}, headers=HDF)
         check("http: …NEW already listed → 409 with the exact text", r.status_code == 409 and r.json() == {"error": "home-rhttp-builder is already listed on projects/ren-http"}, r.text)
-        r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-main", "new": "home-rhttp-chief", "sender": "someone"}, headers=HD)
-        check("http: …a label that is not the form's → 403", r.status_code == 403 and "home-rhttp-chief" not in rio.pages["projects/ren-http"], r.text)
+        r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-main", "new": "home-rhttp-chief", "sender": "someone"}, headers=HDF)
+        check("http: …a label the key does not cover → 403", r.status_code == 403 and "home-rhttp-chief" not in rio.pages["projects/ren-http"], r.text)
         seen_rn = []; real_post_rn = client.post
         client.post = lambda what, body, timeout=20.0: (seen_rn.append((what, timeout)), real_post_rn(what, body, timeout))[1]
         try: rc, o, e = run("post", "project-agent-rename", "projects/ren-cli", "home-rcli-engineer", "home-rcli-builder", "--sender", "fleet-web")
@@ -1384,21 +1281,24 @@ with TestClient(app) as c:
                     ["post", "project-agent-rename", "projects/ren-cli", "a", "b", "--sender"], ["post", "project-agent-rename", "--sender", "x", "a", "b"]):
             rc, o, e = run(*bad); check(f"client.py post project-agent-rename misuse → usage on stderr, exit 1 ({' '.join(bad[2:])})", rc == 1 and not o and "usage: client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>]" in e, (rc, o, e))
         # post project-agent-retire, the same way: the form's label (sala-retire); the page's line removed, the timeline line added
-        _cfg.CFG["project_agent"] = {"form_senders": ["fleet-web", "sala-retire"], "form_machines": [me]}
+        r = c.post("/client/project-agent-rename", json={"project": "projects/ren-http", "old": "home-rhttp-main", "new": "home-rhttp-chief", "sender": "fleet-web"}, headers=HD)
+        r2 = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-curator", "sender": "sala-retire"}, headers=HD)
+        check("http: the machine token with the right label is 403 on rename and on retire (it is no key), nothing changed", r.status_code == 403 and r2.status_code == 403 and "home-rhttp-chief" not in rio.pages["projects/ren-http"] and "home-rhttp-curator:" in rio.pages["projects/ren-http"], (r.text, r2.text))
+        os.environ["STACKSHOT_CLIENT_PASS"] = PS_TOK
         RH = rec("projects/ren-http")["id"]; prj.add_pending(RH, "home-rhttp-pend", {"front": False, "role": "pend", "mandate_line": "m"}, by="fleet-web", at="2026-03-13T00:00:00Z")
         rh_puts = len(rio.puts); rh_tl = len(rio.timeline)
         r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-pend", "sender": "sala-retire"})
         check("http: POST project-agent-retire without a token → 401, the pending agent stays", r.status_code == 401 and "home-rhttp-pend" in idfile().get("pending_agents", {}).get(RH, {}), r.status_code)
-        r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-pend", "sender": "sala-retire"}, headers=HD)
-        check("http: …with the machine token and the label → 200 dropped, the pending entry gone, no page written", r.status_code == 200 and r.json()["result"] == "dropped" and "home-rhttp-pend" not in idfile().get("pending_agents", {}).get(RH, {})
+        r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-pend", "sender": "sala-retire"}, headers=HDS)
+        check("http: …with a pass of the retire key → 200 dropped, the pending entry gone, no page written", r.status_code == 200 and r.json()["result"] == "dropped" and "home-rhttp-pend" not in idfile().get("pending_agents", {}).get(RH, {})
               and len(rio.puts) == rh_puts and len(rio.timeline) == rh_tl, r.text[:300])
-        r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-pend", "sender": "sala-retire"}, headers=HD)
+        r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-pend", "sender": "sala-retire"}, headers=HDS)
         check("http: …said again → 200 'not listed' with a reason, nothing changed", r.status_code == 200 and r.json()["result"] == "not listed" and "reason" in r.json() and len(rio.puts) == rh_puts, r.text)
-        r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-main", "sender": "sala-retire"}, headers=HD)
+        r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-main", "sender": "sala-retire"}, headers=HDS)
         check("http: …an agent on the page → 200 line removed, the page written once, a timeline line added", r.status_code == 200 and r.json()["result"] == "line removed" and "home-rhttp-main:" not in rio.pages["projects/ren-http"]
               and len(rio.puts) == rh_puts + 1 and len(rio.timeline) == rh_tl + 1 and rio.timeline[-1][0] == "projects/ren-http", r.text[:300])
-        r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-curator", "sender": "someone"}, headers=HD)
-        check("http: …a label that is not the form's → 403", r.status_code == 403 and "home-rhttp-curator:" in rio.pages["projects/ren-http"], r.text)
+        r = c.post("/client/project-agent-retire", json={"project": "projects/ren-http", "name": "home-rhttp-curator", "sender": "someone"}, headers=HDS)
+        check("http: …a label the key does not cover → 403", r.status_code == 403 and "home-rhttp-curator:" in rio.pages["projects/ren-http"], r.text)
         seen_rt = []; real_post_rt = client.post
         client.post = lambda what, body, timeout=20.0: (seen_rt.append((what, timeout)), real_post_rt(what, body, timeout))[1]
         try: rc, o, e = run("post", "project-agent-retire", "projects/ren-cli", "home-rcli-main", "--sender", "sala-retire")
@@ -1423,6 +1323,7 @@ with TestClient(app) as c:
         with prj._Locked():
             d_ = prj._read(); [d_["pending_agents"].get(k, {}).pop(n, None) for k, n in ((RH, "home-rhttp-pend"), (RC, "home-rcli-pend"))]; prj._write(d_)
     finally:
+        os.environ.pop("STACKSHOT_CLIENT_PASS", None)
         _psvc.PAGE_IO = gio
         if CFG_PA_8 is _NOCFG: _cfg.CFG.pop("project_agent", None)
         else: _cfg.CFG["project_agent"] = copy.deepcopy(CFG_PA_8)
@@ -1510,7 +1411,6 @@ cfgps["retired_statuses"] = had; fresh()
 
 _psvc.PAGE_IO = rio
 CFG_PA_6F = _copy.deepcopy(_cfg.CFG.get("project_agent", None))
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web", "sala-retire"], "form_machines": ["box-a"]}
 
 # ---- 6f. archive on the last retire: a project with no agent and no open item is archived; one with open items waits on a list and is archived by the sweep once none is left
 from stackshot.projects import project_archive as ARC
@@ -1704,7 +1604,6 @@ _psvc.PAGE_IO = gio
 # ---- 6g. get agent-name: would `post project-agent` take a name? The register's own name checks as a read: the same code and text for every name, nothing written, no lock
 CFG_PA_6G = _copy.deepcopy(_cfg.CFG.get("project_agent", None))      # put back at the end of the section
 _psvc.PAGE_IO = rio
-_cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": ["box-a"]}
 ren_page("projects/nv-main", "type: project\ntitle: Nv main\norg: home\ndisplay-name: home-nv\nagents:\n  home-nv-main: talks\n  home-nv-engineer: builds it\nstatus: active")
 ren_page("projects/nv-docs", "type: project\ntitle: Nv docs\norg: home\ndisplay-name: home-nv-docs\nagents:\n  home-nv-docs-main: talks")          # a longer name that starts with nv-main's: its names are its own
 ren_page("projects/nv-other", "type: project\ntitle: Nv other\norg: home\ndisplay-name: home-nvo\nagents:\n  home-nvo-main: talks\n  home-nv-stray: lives on another project's page")

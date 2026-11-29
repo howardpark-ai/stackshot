@@ -22,7 +22,7 @@ that is not found, a first lookup that fails, and a lookup that is a host word i
 line, stripped; an empty line, spaces inside, a colon, a leading "-" and a non-zero exit are failures); a lookup that never answers is ended within the timeout and its process is gone, and so is a child it left holding its output (the process group is killed); a lookup that prints without end is cut at 4096 bytes and ended; the lookup runs without
 a shell (a template word with shell characters runs nothing, {role} is replaced inside a longer word, `~` is expanded); the role's own characters (a role with a space, a colon, `;`, `$(`, a leading `-` is no
 host word and runs nothing); two threads asking one role cause one lookup, and a slow role does not hold up another; one stderr line per failure streak; reload() makes every answer due, clears the failure marks, keeps the last good hosts and takes the new lookup; each of the four
-readers resolves (`[project_agent] form_machines` through the form gate's helper, `[steps] bash_host`, `[agents_box] ssh`, `[project_agent] bg_machines`), and `config.py get` on the command line.
+readers resolves (`[steps] bash_host`, `[agents_box] ssh`, a list of host words item by item), and the form gate reads no host list, and `config.py get` on the command line.
 
 The two parts set up two different instances, and each part changes module state of the code under test that the other would meet, so each part runs in a process of its own;
 the file runs them one after the other, adds their check counts and exits 1 when a part fails.
@@ -339,8 +339,7 @@ echo "host-of-$1"
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml)
     toml, n = re.subn(r'(?m)^bash_host = "[^"]*"', 'bash_host = "host:primary"', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^form_machines = \[[^\]]*\]', 'form_machines = ["host:primary", "db-primary"]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^bg_machines = \[\]', 'bg_machines = ["host:spare", "box-d", "host:spare"]', toml); assert n == 1
+    i_ = toml.index("\n[agents_box]"); j_ = toml.index("\n", i_ + 1); toml = toml[:j_] + '\nspare_hosts = ["host:spare", "box-d", "host:spare"]' + toml[j_:]      # a list of host words: any key's list resolves item by item
     CONF = T / "stackshot.toml"
     BASE_TOML = toml
     def write_conf(lookup: str) -> None:
@@ -572,24 +571,8 @@ echo "host-of-$1"
 
         # ---- the four readers
         fresh(); C.CFG["project_agent"] = {"form_senders": ["form-x"], "form_machines": ["host:primary", "db-primary"]}
-        check("form_machines (the form gate's helper) resolves each item and keeps the plain ones", PS._cfg_names("form_machines", []) == ["host-of-primary", "db-primary"], PS._cfg_names("form_machines", []))
-        check("…a caller token of the machine the role names is the form's, one of another is not", PS._form_call("host-of-primary", "form-x") and PS._form_call("db-primary", "form-x") and not PS._form_call("host-b", "form-x"))
-        C.CFG["project_agent"] = {"form_senders": ["form-x"], "form_machines": "host:primary"}
-        check("…a bare string counts as one item, resolved", PS._cfg_names("form_machines", []) == ["host-of-primary"])
-        check("…the default of an unset key is returned as it is", PS._cfg_names("other", ["host-z"]) == ["host-z"])
-        bg_sec = {"bg_senders": ["bg-x"], "bg_machines": ["host:primary", "db-primary"], "form_machines": ["db-form"]}
-        C.CFG["project_agent"] = dict(bg_sec)
-        okc, no = PS._bg_call("host-of-primary", "bg-x", False, ""), PS._bg_call("host-other", "bg-x", False, "")
-        check("bg_machines: a host word in it is resolved; a background call from the machine it names is allowed, from another a 403", okc == (True, None) and no[0] is False and no[1] is not None and no[1][0] == 403, (okc, no))
-        check("…a plain item of it still matches, and form_machines is not consulted while bg_machines is set", PS._bg_call("db-primary", "bg-x", False, "") == (True, None) and PS._bg_call("db-form", "bg-x", False, "")[0] is False)
-        C.CFG["project_agent"] = {"bg_senders": ["bg-x"], "bg_machines": [], "form_machines": ["host:primary", "db-form"]}
-        check("an empty bg_machines falls back to form_machines, its host words resolved too", PS._bg_call("host-of-primary", "bg-x", False, "") == (True, None) and PS._bg_call("db-form", "bg-x", False, "") == (True, None) and PS._bg_call("host-other", "bg-x", False, "")[0] is False)
-        C.CFG["project_agent"] = {"bg_senders": ["bg-x"], "form_machines": "host:primary"}
-        check("…an absent bg_machines the same", PS._bg_call("host-of-primary", "bg-x", False, "") == (True, None))
-        fresh(lookup=None); C.CFG["project_agent"] = dict(bg_sec)
-        check("…with no lookup the word stays as written and matches no machine's token", PS._bg_call("host-of-primary", "bg-x", False, "")[0] is False and PS._bg_call("host:primary", "bg-x", False, "") == (True, None))
-        fresh(lookup=None); C.CFG["project_agent"] = {"form_senders": ["form-x"], "form_machines": ["host:primary", "db-primary"]}
-        check("…with no lookup the word stays in the list and matches no machine's token", PS._cfg_names("form_machines", []) == ["host:primary", "db-primary"] and not PS._form_call("host-of-primary", "form-x"))
+        check("the form gate reads no host list: a section of the old shape is left as written and nothing of it is looked up", C.CFG["project_agent"]["form_machines"] == ["host:primary", "db-primary"] and calls() == 0 and not any(hasattr(PS, n_) for n_ in ("_cfg_names", "_form_call", "_bg_call")), calls())
+        C.CFG.pop("project_agent", None)
         fresh(); C.CFG["steps"] = {"owner_shell": "powershell", "bash_host": "host:primary"}
         check("steps.bash_host resolves", SC.bash_host() == "host-of-primary", SC.bash_host())
         C.CFG["steps"]["bash_host"] = " host:primary "
@@ -606,46 +589,17 @@ echo "host-of-$1"
         check("…a role that moved to this very machine reads as one box (local), as its name always did", AB.host() == "" and AB.enabled() is False, AB.host())
         fresh(lookup=None); C.CFG["agents_box"] = {"ssh": "host:agents"}
         check("…with no lookup it stays as written: ssh to it fails visibly, it is never read as local", AB.host() == "host:agents" and AB.enabled() is True)
-        bg = lambda: C.get("project_agent", "bg_machines")
-        fresh(); C.CFG["project_agent"] = {"bg_machines": ["host:spare", "box-d", "host:spare"]}
-        check("project_agent.bg_machines resolves item by item", bg() == ["host-of-spare", "box-d", "host-of-spare"], bg())
-        C.CFG["project_agent"] = {"bg_machines": "host:spare"}
+        bg = lambda: C.get("agents_box", "spare_hosts")
+        fresh(); C.CFG["agents_box"] = {"spare_hosts": ["host:spare", "box-d", "host:spare"]}
+        check("a list of host words resolves item by item", bg() == ["host-of-spare", "box-d", "host-of-spare"], bg())
+        C.CFG["agents_box"] = {"spare_hosts": "host:spare"}
         check("...a bare string is one host, resolved", bg() == "host-of-spare", bg())
-        fresh(lookup=None); C.CFG["project_agent"] = {"bg_machines": ["host:spare", "box-d"]}
+        fresh(lookup=None); C.CFG["agents_box"] = {"spare_hosts": ["host:spare", "box-d"]}
         check("...with no lookup the word is listed as written", bg() == ["host:spare", "box-d"], bg())
-
-        # ---- the colors routes look a host word up off the event loop
-        import asyncio
-        from stackshot.web.routes import ui_api as UI
-        fresh(cache_seconds=0); C.CFG["project_agent"] = {"form_senders": ["sala-web"], "form_machines": ["host:primary"]}      # cache_seconds 0: every read of the word runs a lookup, so each gate shows its thread
-        seen = []; real_lookup = C._host_lookup
-        def spy(*a, **k):
-            seen.append(threading.get_ident()); return real_lookup(*a, **k)
-        C._host_lookup = spy
-        class Req:
-            headers = {"authorization": "Bearer x"}
-            async def json(self): return {"sender": "sala-web", "name": "n", "values": {}}
-        UI._client_machine = lambda auth, request=None: "host-of-primary"
-        UI._colors_body = lambda request: asyncio.sleep(0, {"sender": "sala-web"})
-        UI._colors_run = lambda op, body, via: (op, via)
-        loop_ids = []
-        async def drive():
-            loop_ids.append(threading.get_ident())
-            r1 = await UI._colors_machine(Req(), "list")
-            forget(); CLOCK[0] += 1000
-            r2 = await UI._colors_machine(Req(), "save")
-            return r1, r2
-        r1, r2 = asyncio.run(drive())
-        UI._client_machine = lambda auth, request=None: "host-other"
-        r3 = asyncio.run(UI._colors_machine(Req(), "list"))
-        C._host_lookup = real_lookup
-        check("a colors call from the machine a role names passes the gate (list, and save with the form's sender)", getattr(r1, "status_code", 200) == 200 and getattr(r2, "status_code", 200) == 200, (r1, r2))
-        check("…and a machine the role does not name is a 403", getattr(r3, "status_code", None) == 403, r3)
-        check("the host-word lookup of the colors routes ran, and on a worker thread, never on the event loop's", len(seen) >= 4 and loop_ids[0] not in seen, (seen, loop_ids))
 
         # ---- reload and the command line
         C.reload(); forget(); LOG.write_text(""); MODE.write_text("ok"); CLOCK[0] += 1000
-        check("after a reload the config is the file's", C.get("project_agent", "bg_machines") == ["host-of-spare", "box-d", "host-of-spare"] and calls() == 1, (C.get("project_agent", "bg_machines"), calls()))
+        check("after a reload the config is the file's", C.get("agents_box", "spare_hosts") == ["host-of-spare", "box-d", "host-of-spare"] and calls() == 1, (C.get("agents_box", "spare_hosts"), calls()))
         CLOCK[0] += 1; C.host("host:spare")
         check("an answer is cached", calls() == 1)
         write_conf(f"{STUB2} {{role}}")
@@ -663,7 +617,7 @@ echo "host-of-$1"
         env["STACKSHOT_CONFIG"] = str(CONF)
         r = subprocess.run([sys.executable, "-I", f"{STACK}/stackshot/core/config.py", "get", "steps.bash_host"], capture_output=True, text=True, env=env, timeout=60, cwd=tmp)
         check("`config.py get steps.bash_host` prints the host the word names", r.returncode == 0 and r.stdout.strip() == "host-of-primary", (r.returncode, r.stdout, r.stderr[-300:]))
-        r = subprocess.run([sys.executable, "-I", f"{STACK}/stackshot/core/config.py", "get", "project_agent.bg_machines"], capture_output=True, text=True, env=env, timeout=60, cwd=tmp)
+        r = subprocess.run([sys.executable, "-I", f"{STACK}/stackshot/core/config.py", "get", "agents_box.spare_hosts"], capture_output=True, text=True, env=env, timeout=60, cwd=tmp)
         check("…a list is printed with its words resolved", r.returncode == 0 and json.loads(r.stdout) == ["host-of-spare", "box-d", "host-of-spare"], (r.returncode, r.stdout, r.stderr[-300:]))
     finally:
         if HOME_WAS is None: os.environ.pop("HOME", None)

@@ -16,11 +16,10 @@ from stackshot.audit import audit as _audit, audit_overview as _audit_overview
 from stackshot.core import readonly as _ro, store as _store
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import landed as _ld
-from stackshot.web import i18n as _i18n, uiprefs as _uiprefs, runners as _runners, colorcombos as _colorcombos
+from stackshot.web import i18n as _i18n, uiprefs as _uiprefs, runners as _runners, colorcombos as _colorcombos, requestlog as _requestlog
 from stackshot.web.answers import _answer_same_origin
 from stackshot.web.auth import admin as _admin, signin as _signin
 from stackshot.web.auth.signin import _ui_guard, _ui_key, _ui_open
-from stackshot.service.projects import _FORM_MACHINES, _cfg_names, _form_call
 from stackshot.web.publish import _publish
 from stackshot.web.ui import under
 from stackshot.web.routes.board_pages import _details_key, _ui_mods
@@ -135,9 +134,9 @@ async def panel_order_save(request: Request):
 # {"error": "<a plain sentence>", "field": "<the failing color key, "name", "values", "id" or "sender", else null>"}, except the machine routes' 401, which is the plain text
 # every /client route gives. The server runs no contrast check.
 
-_COLORS_NOT_FORM = (f"refused: only the web form may change the saved colors: `sender` must be \"{_colorcombos.WEB_LABEL}\", a label in [project_agent] form_senders, "
-                    "and the token must be a machine in form_machines")
-_COLORS_NOT_MACHINE = "refused: the token must be a machine in [project_agent] form_machines"
+_COLORS_NOT_FORM = (f"refused: only the web form may change the saved colors: `sender` must be \"{_colorcombos.WEB_LABEL}\", and the call "
+                    "must carry a pass of an approved key whose label covers it")
+_COLORS_NOT_MACHINE = "refused: the call must carry a pass of an approved key"
 _COLORS_FAILED = "the saved colors could not be read or saved on the server; try again"
 
 
@@ -208,14 +207,14 @@ async def _colors_browser(request: Request, op: str):
 
 async def _colors_machine(request: Request, op: str):
     """The fleet tool's web server, by the machine token (Authorization: Bearer, as every /client route): 401 without a valid one (the plain text of the other /client routes),
-    403 when its machine is not in [project_agent] form_machines. A write also needs `sender` to be "sala-web" and a label in form_senders (_form_call, as the For you writes)."""
+    403 for a machine token that is not a key's pass. A write also needs `sender` to be "sala-web" and a label the key's label covers (form_pass_ok, as the For you writes)."""
     from starlette.concurrency import run_in_threadpool
     machine = _client_machine(request.headers.get("authorization", ""), request) or _caller_pass.pass_machine(request.headers.get("authorization", ""))      # a pass is the other way in (service/caller_pass.py)
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
-    # a host word in form_machines is looked up by a command that may take seconds: off the event loop, here and in the form check below
-    if not _caller_pass.is_pass(machine) and machine not in await run_in_threadpool(_cfg_names, "form_machines", _FORM_MACHINES):
+    if not _caller_pass.is_pass(machine):
         return _colors_err(403, _COLORS_NOT_MACHINE)
+    _requestlog.note(request, caller="key " + machine[len(_caller_pass.MACHINE_PREFIX):][:16])      # as the other /client routes do: the request log names the key, not anon
     body: dict[str, Any] = {}
     if op != "list":
         got = await _colors_body(request)
@@ -225,7 +224,7 @@ async def _colors_machine(request: Request, op: str):
         sender = body.get("sender")
         if not isinstance(sender, str) or not sender.strip() or len(sender.strip()) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in sender.strip()):
             return _colors_err(400, "sender = the caller's own label: one line of at most 80 characters", "sender")
-        if sender.strip() != _colorcombos.WEB_LABEL or not await run_in_threadpool(_form_call, machine, sender.strip()):
+        if sender.strip() != _colorcombos.WEB_LABEL or not _caller_pass.form_pass_ok(machine, sender.strip()):
             return _colors_err(403, _COLORS_NOT_FORM, "sender")
     return await run_in_threadpool(_colors_run, op, body, _colorcombos.WEB_LABEL)
 
@@ -250,13 +249,13 @@ async def colors_combos_delete(request: Request):
 
 
 async def client_colors_combos_list(request: Request):
-    """The saved color combinations for the fleet tool's web server (machine token): 200 as GET /colors/combos; 401 without a valid token; 403 a machine not in form_machines."""
+    """The saved color combinations for the fleet tool's web server (machine token): 200 as GET /colors/combos; 401 without a valid token; 403 a machine token that is not a key's pass."""
     return await _colors_machine(request, "list")
 
 
 async def client_colors_combos_save(request: Request):
-    """As POST /colors/combos, by the machine token, with "sender": "sala-web" in the body. 401 without a valid token, 403 for a machine not in form_machines or a sender that is
-    not "sala-web" in form_senders; then the body's gates (415, 413, 400); the combination is saved with via "sala-web"."""
+    """As POST /colors/combos, by the machine token, with "sender": "sala-web" in the body. 401 without a valid token, 403 for a machine token that is not a key's pass or a sender that is
+    not "sala-web"; then the body's gates (415, 413, 400); the combination is saved with via "sala-web"."""
     return await _colors_machine(request, "save")
 
 
