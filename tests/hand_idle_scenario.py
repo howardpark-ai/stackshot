@@ -17,6 +17,8 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
   7  the limits: an item is handed on once in 24 hours and may be handed again after that; at most 3 items per pass; two builders never get one item each of the same pass twice over
   8  a torn audit entry or a torn record of this pass does not raise and is no signal
   9  the tick: `_silence_tick` runs it after the hourly line; a failure in it stops nothing
+  10 the idle mover's tell (`_mover_tell_tick`, `[audit] mover_tell`), its own tick that runs with `hand_idle` off: an idle on-agent item tells its mover and moves nowhere; not twice inside an hour; again after an hour;
+     never for a waiting item or one queued behind another of its mover's, never for the owner; off with `mover_tell = false`; `_silence_tick` runs it and a failure in it stops nothing
 
     tests/run-suite hand_idle       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging
@@ -643,6 +645,73 @@ wipe(); on(); put(1, act=90); panes["team-back"] = "idle"
 audit_ticks_svc._silence_tick()
 check("9 the tick stands still when the audit runs in agent mode", mover_of(1) == "home-peer")
 _cfg.CFG["audit"]["mode"] = "script"
+
+# ================================================================ 10. the idle mover's tell, with hand_idle off
+def mtick(at=None, **kw):
+    at = now0 if at is None else at
+    CLK.t = at
+    try: return audit_ticks_svc._mover_tell_tick(now=at, **kw)
+    finally: CLK.t = None
+_cfg.CFG["audit"].pop("mover_tell", None)
+check("10 the example config documents `mover_tell = true` in [audit], and absent it is on", re.search(r"(?m)^mover_tell = true\b", pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")) is not None and HI.tell_enabled() is True)
+def probe_tell_hand_idle_off():
+    wipe(); off(); put(1, act=90); panes["team-back"] = "idle"
+    got = mtick(); m_ = mt(1)
+    return (got == ["a1"] and len(to_mover()) == 1 and len(sent) == 1 and mover_of(1) == "home-peer" and "no update for over an hour; update it or hand it back" in to_mover()[0][2]
+            and "builder" not in to_mover()[0][2] and to_mover()[0][3] == "stall" and m_["hand_idle"] == {"mover_told_at": now0} and len(history(1)) == 1)
+rule("10 with hand_idle off an idle on-agent item tells its mover (one short message, one History line) and goes to nobody", probe_tell_hand_idle_off, [(HI, "tell_all", lambda *a, **k: [])])
+def probe_tell_once_an_hour():
+    wipe(); off(); put(1, act=90); mtick(); n0 = len(to_mover())
+    mtick(now0 + 10 * MIN); n1 = len(to_mover())
+    mtick(now0 + 50 * MIN); n2 = len(to_mover())
+    return [n0, n1, n2] == [1, 1, 1]
+rule("10 not told twice inside an hour", probe_tell_once_an_hour, [(HI, "MOVER_EVERY", 0.0)])
+def probe_tell_again():
+    wipe(); off(); put(1, act=90); mtick(); mtick(now0 + 56 * MIN); n1 = len(to_mover()); mtick(now0 + 70 * MIN); n2 = len(to_mover()); mtick(now0 + 112 * MIN)
+    return [n1, n2, len(to_mover())] == [2, 2, 3] and len(history(1)) == 1 and mover_of(1) == "home-peer"
+rule("10 told again after an hour, at most once an hour, one History line for the stretch, the item never moves", probe_tell_again, [(HI, "MOVER_EVERY", 10 ** 9)])
+def probe_tell_waiting():
+    wipe(); off(); put(1, act=90, wait_kind="relay"); return mtick() == [] and sent == [] and "hand_idle" not in mt(1)
+rule("10 an item that reads waiting is not told of", probe_tell_waiting, [(SL, "reading", lambda *a, **k: "agent")])
+real_queued = SL.queued
+def rd_all(): return audit_ticks_svc._hooks().next_report_all(None)
+def probe_tell_queued():
+    wipe(); off(); put(1, act=90); put(2, act=10, idle_line=False, last_activity={"at": now0 - 10 * MIN, "kind": "audit", "what": "audit verified the mover's pane is in a turn"})
+    _cfg.CFG.setdefault("model", {})["queued_behind"] = True
+    try: return real_queued(rd_all(), now0, audit_ticks_svc._silence_env()) == {"a1": "a2"} and mtick() == [] and sent == [] and "hand_idle" not in mt(1)
+    finally: _cfg.CFG["model"].pop("queued_behind", None)
+rule("10 an item queued behind another of its mover's is not told of", probe_tell_queued, [(SL, "queued", lambda *a, **k: {})])
+def probe_tell_owner():
+    wipe(); off(); put(1, mover="Oliver", act=90, needs=["decision"], ask="pick one", state="your-call", next="Oliver: pick"); return mtick() == [] and sent == []
+check("10 the owner's item tells nobody", probe_tell_owner() is True)
+def probe_tell_off():
+    wipe(); off(); put(1, act=90); _cfg.CFG["audit"]["mover_tell"] = False
+    try: return HI.tell_enabled() is False and mtick() == [] and sent == [] and "hand_idle" not in mt(1)
+    finally: _cfg.CFG["audit"].pop("mover_tell", None)
+rule("10 with mover_tell false nobody is told and nothing is written", probe_tell_off, [(HI, "tell_enabled", lambda: True)])
+def probe_tell_fresh_read():
+    wipe(); off(); put(1, act=90); snap = audit_ticks_svc._hooks().next_report_all(None)
+    d = rd(1); d["activity"] = now0 + 1; d["written_at"] = now0 + 1; d["written_by"] = "home-peer"; (T / "store/a/1.json").write_text(json.dumps(d))
+    return mtick(items=snap) == [] and sent == []
+check("10 the item is read again under the lock: a write after the pass read it ends the tell", probe_tell_fresh_read() is True)
+def probe_tell_with_hand_idle_on():
+    wipe(); on(); put(1, act=90); all_busy(); tick(); n0 = len(to_mover()); mtick()
+    return n0 == 1 and len(to_mover()) == 1
+check("10 with hand_idle on and no builder free the two never tell the same mover twice (one clock)", probe_tell_with_hand_idle_on() is True)
+off()
+real_h, real_hd, real_mt = audit_ticks_svc._hourly_tick, audit_ticks_svc._hand_idle_tick, audit_ticks_svc._mover_tell_tick
+order10 = []
+audit_ticks_svc._hourly_tick = lambda *a, **k: order10.append("hourly"); audit_ticks_svc._hand_idle_tick = lambda *a, **k: order10.append("hand"); audit_ticks_svc._mover_tell_tick = lambda *a, **k: order10.append("tell")
+audit_ticks_svc._front_handon_tick = lambda *a, **k: None; audit_ticks_svc._front_pickup_tick = lambda *a, **k: None; audit_ticks_svc._busy_tell_tick = lambda *a, **k: None; audit_ticks_svc._anchor_daily_tick = lambda *a, **k: None
+try:
+    audit_ticks_svc._silence_tick()
+    def boom10(*a, **k): raise OSError("store gone")
+    audit_ticks_svc._mover_tell_tick = boom10
+    with _Err() as err10: audit_ticks_svc._silence_tick()
+finally:
+    audit_ticks_svc._hourly_tick, audit_ticks_svc._hand_idle_tick, audit_ticks_svc._mover_tell_tick = real_h, real_hd, real_mt
+check("10 `_silence_tick` runs the mover's tell after the hand-over", order10[:3] == ["hourly", "hand", "tell"], order10)
+check("10 a failure in the mover's tell is a stderr line and stops the rest", "idle movers not told: OSError" in err10.text and order10[3:] == ["hourly", "hand"], (err10.text, order10))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

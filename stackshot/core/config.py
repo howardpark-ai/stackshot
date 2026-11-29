@@ -576,6 +576,12 @@ def audit_hand_idle() -> bool:
     return get("audit", "hand_idle", default=True) is True
 
 
+def audit_mover_tell() -> bool:
+    """[audit] mover_tell: the mover of an item on an agent whose newest audit line says idle, nothing verified, is told once an hour until it works on the item or hands it back (audit/hand_idle.py `tell_all`). It does not hand the item to anyone and
+    runs whether or not `hand_idle` is on. Default true; a TOML false, or any value that is not a TOML true, switches it off, read at use."""
+    return get("audit", "mover_tell", default=True) is True
+
+
 AUDIT_BUSY_TELL_HOURS = 4.0
 
 
