@@ -352,6 +352,22 @@ wakes_svc.wake_pass()
 answer_svc._answer("a55", ARR, "", "answer")
 check("relay answer: a post-wake mover that is the owner falls back to the project's default holder on 'arrived' (not the creator)", mt(55).get("mover") in (UF, "home-front") and "wait_kind" not in mt(55), mt(55))
 
+# a relay wait whose needs names a session is that session's move: the ask-by day goes to the item's mover to ask it, never to the owner's queue; one on an outsider (external) or with no session named asks him as before
+item(400, wait_kind="relay", wait_event="the scan result", ask_by=day(-1), mover=BACK, needs=[OTHER], subject="[home] waits on a session's scan")
+item(401, wait_kind="relay", wait_event="the signed lease", ask_by=day(-1), mover=BACK, needs=["external"], subject="[home] waits on an outsider")
+item(402, wait_kind="relay", wait_event="the owner's call on the lease", ask_by=day(-1), mover=BACK, needs=[], subject="[home] waits on the owner")
+item(403, wait_kind="relay", wait_event="the scan result", ask_by=day(4), mover=BACK, needs=[OTHER], subject="[home] waits on a session, not due")
+reset(); woke = wakes_svc.wake_pass()
+m = mt(400)
+check("session wait: the ask-by day gives the item to its mover, alive, with no question and nothing for the owner", m.get("mover") == BACK and m.get("needs") == [BACK] and "ask" not in m and "options" not in m and "wait_kind" not in m
+      and not _item_read._model_of({**rd(400), "gid": "a400"}).owner_moves, m)
+check("session wait: ...the mover is told to ask the awaited session and carry on", any(x[1] == UB and x[3] == "watch" and "ask home-other whether the scan result has arrived" in x[2] for x in SENT), sent())
+check("session wait: ...the owner's queue (an item that needs his decision) holds neither it nor the one not yet due", all("decision" not in (mt(i).get("needs") or []) for i in (400, 403)) and mt(403).get("wait_kind") == "relay", (mt(400), mt(403)))
+check("session wait: an outsider's wait (external) and a wait on the owner still turn to the owner with the fixed ask", all(mt(i).get("needs") == ["decision"] and mt(i).get("ask", "").startswith("Decide: " + wk.Q_RELAY) for i in (401, 402)), (mt(401), mt(402)))
+check("session wait: the signal is the stored needs: a session beside decision or external is no session wait, nor is a time wait", wk.awaited_session({"wait_kind": "relay", "needs": [OTHER]}) == OTHER
+      and not wk.awaited_session({"wait_kind": "relay", "needs": [OTHER, "external"]}) and not wk.awaited_session({"wait_kind": "relay", "needs": ["decision"]}) and not wk.awaited_session({"wait_kind": "time", "needs": [OTHER]}) and not wk.awaited_session({"wait_kind": "relay"}), None)
+reset()
+
 # ================================================================ the relative-date table (no model, a small table)
 D0 = datetime.date(2026, 11, 10)      # a Tuesday
 def pd(text, base=None): return wk.parse_date(text, D0, base)
