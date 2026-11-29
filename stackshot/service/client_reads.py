@@ -32,13 +32,11 @@ from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import store as _store
-from stackshot.core.store import _item_files
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import inbox_holds as _inbox_holds
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
-from stackshot.model import item_project as _ip
 from stackshot.model import model as _model
 from stackshot.model import queued as _queued
 from stackshot.model import states as _states
@@ -57,7 +55,7 @@ from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.projects import _agent_name, _projects_list
-from stackshot.service.store import _legacy_hold, _legacy_needs, _path
+from stackshot.service.store import _items as _svc_items, _legacy_needs, _path
 from stackshot.waits import dated_wait as _dw
 from stackshot.waits import waiting as _wt
 
@@ -381,15 +379,7 @@ def _items_pass(stamp: frozenset) -> _ItemsView:
             r = canon[who] = frozenset({who, _anc.canonical(who, nm)})
         return r
     entries = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(it, dict):
-            continue
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+    for gid, p, it in _svc_items():          # a test item is on no sheet and in no check (service/store.py `_items`)
         if it.get("status") != "open":
             continue
         m = it.get("metadata") or {}
@@ -512,15 +502,7 @@ def _client_involved(key: str) -> tuple[int, str, str]:
     base = _inst.BOARD_URL.rstrip("/")
     sc = _scope_ctx()
     found: list[tuple[float, dict[str, Any]]] = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(it, dict):
-            continue
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+    for gid, p, it in _svc_items():          # a test item is on no sheet and in no check (service/store.py `_items`)
         if it.get("status") != "open":
             continue
         m = it.get("metadata") or {}

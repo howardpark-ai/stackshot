@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 import re
 import sys
 import threading
@@ -15,11 +14,9 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core.instance import OWNER
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import holders as _holders
-from stackshot.model import item_project as _ip
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import next_rules as _nr
@@ -30,10 +27,9 @@ from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_kinds
 from stackshot.projects import projects as _prj
 from stackshot.service import item_read as _item_read
-from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import wait_fixes as _wait_fixes
-from stackshot.service.store import _legacy_hold, _legacy_needs, _load
+from stackshot.service.store import _items as _svc_items, _load
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
@@ -267,15 +263,7 @@ def _holds_unexplained() -> list[dict[str, Any]]:
     → [{gid, owner, wake, by, at, subject}], oldest hold first."""
     rows = []
     sc = _anc.scope_ctx()
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:
-            continue
-        if not isinstance(it, dict):
-            continue
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+    for gid, _p, it in _svc_items():          # a test item is parked for no one to release (service/store.py `_items`)
         if not _holders._is_held(it):
             continue
         meta = it.get("metadata") or {}
@@ -313,12 +301,7 @@ def _model_report(max_age: float = 60.0) -> "_mg.Report":
         now = time.time()
         if _GUARD_REPORT["rep"] is not None and now - float(_GUARD_REPORT["at"]) < max_age:
             return _GUARD_REPORT["rep"]
-        items: dict[str, dict[str, Any]] = {}
-        for gid, _p in _item_files():
-            try:
-                items[gid] = _svcstore._load(gid)
-            except Exception:  # noqa: BLE001  — one unreadable item never stops the report
-                continue
+        items = {gid: it for gid, _p, it in _svc_items()}          # a test item is in none of the brief's counts (service/store.py `_items`); an unreadable file is skipped
         rep = _mg.report(items, _mg.Ctx(now=now, label=_sr._session_label, shown=_gh.shown), one_mover=bool(_cfg.get("model", "one_mover", default=True)))
         _GUARD_REPORT.update(at=now, rep=rep)
         return rep

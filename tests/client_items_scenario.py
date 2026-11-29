@@ -164,7 +164,9 @@ def old_items(key):
                     "roles": roles, **({"role": "agent"} if linked else {})})
     return 200, "application/json", json.dumps({"items": out}, ensure_ascii=False)
 '''
-_ns = dict(vars(cr)); exec(compile(OLD_SRC, "<the per-read path>", "exec"), _ns); old_items = _ns["old_items"]
+from stackshot.core.store import _item_files as _old_item_files; from stackshot.service.store import _legacy_hold as _old_legacy_hold; from stackshot.model import item_project as _old_ip
+_ns = dict(vars(cr), _item_files=_old_item_files, _legacy_hold=_old_legacy_hold, _ip=_old_ip)      # the names the old text read, which the module no longer imports (it reads service/store.py `_items`)
+exec(compile(OLD_SRC, "<the per-read path>", "exec"), _ns); old_items = _ns["old_items"]
 def reset(): cr._VIEW["v"] = None
 def get_all(keys): return {k: cr._client_items(k) for k in keys}
 def old_all(keys): return {k: old_items(k) for k in keys}

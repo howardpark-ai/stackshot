@@ -30,6 +30,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core.instance import OWNER
+from stackshot.core import store as _cstore
 from stackshot.core.store import _item_files
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import liveness as _lv
@@ -622,13 +623,8 @@ def orphan_handover(apply: bool = False, now: float | None = None) -> dict[str, 
     unread = {L for L in letters if not _fleet.read(L, "machine")}          # a machine whose machine.json cannot be read: its panes cannot be told gone from unseen
     partial = unread | {L for L in letters if not _fleet.read(L, "sessions")}      # …and one whose session list is empty or unreadable: a mover on it has no row, which proves nothing
     items: dict[str, dict[str, Any]] = {}
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
-        except Exception:  # noqa: BLE001
-            continue
-        if isinstance(it, dict) and it.get("status") == "open":
+    for gid, _p, it in _cstore.items():          # a test item is in no audit count; the minute pass (handoff_tick) still hands one on
+        if it.get("status") == "open":
             _legacy_hold(it); _legacy_needs(it)
             it["gid"] = gid
             items[gid] = it
@@ -856,9 +852,7 @@ def handoff_brief() -> str:
         return ""
     try:
         all_open: dict[str, dict[str, Any]] = {}
-        for gid, p in _item_files():
-            with open(p, encoding="utf-8") as f:
-                it = json.load(f)
+        for gid, _p, it in _cstore.items():          # a test item is in no line or count of the brief (core/store.py `items`; the hand-off pass still reads it)
             if it.get("status") == "open":
                 _ip.read_through(it)
                 it["gid"] = gid

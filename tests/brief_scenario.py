@@ -493,4 +493,20 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("the home panel's bar and the row button's words follow it too", 'aria-label="XX-close"' in home2 and "XX-open" in home2, [x for x in re.findall(r'aria-label="[^"]*"', home2.split('<aside id="brief"', 1)[-1][:900])])
     _signin._auth_mode = real_mode
 
+# ---- the brief tool (stackshot_brief): a test item is in none of its lists, waits or counts, a normal item beside it is
+from stackshot.web.tools import brief as _wt_brief
+TW = dict(wait_kind="relay", wait_event="relaywordX reply", ask_by="2099-02-03", needs=["external"])
+STUCK = dict(wait_kind="anchor", needs=["external"])
+item("a", 40, subject="[home] normalopen", next="home-here: normalstepword")
+item("a", 41, subject="[home] normalrelay", **TW)
+item("a", 42, subject="[home] normalstuck", **STUCK)
+item("a", 43, subject="[home] hiddenopen", test=True, next="home-here: hiddenstepword")
+item("a", 44, subject="[home] hiddenrelay", test=True, **TW)
+item("a", 45, subject="[home] hiddenstuck", test=True, **STUCK)
+btxt = _wt_brief.stackshot_brief()
+check("the brief tool lists a normal open item, its relay wait and its stuck wait", all(w in btxt for w in ("normalopen", "normalstepword", "normalrelay", "normalstuck")), btxt[:1500])
+check("…and a test item with an open step, a relay wait or a stuck wait is nowhere in it (not in the list, the waits or by id)",
+      not any(w in btxt for w in ("hiddenopen", "hiddenstepword", "hiddenrelay", "hiddenstuck", "a43", "a44", "a45", BID(43), BID(44), BID(45))), btxt)
+check("…the relay and stuck-wait counts are those of the normal items alone", "Waiting on the world (1" in btxt and "Waits no watcher can end (1:" in btxt, btxt[:2500])
+
 print(("ok" if not fails else "FAILED") + f": brief scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -1,18 +1,16 @@
 """brief.py: the `brief` tool: the board at a glance for a session."""
 from __future__ import annotations
 
-import json
 import re
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg, instance as _inst
 from stackshot.core import passmemo as _passmemo
 from stackshot.core.instance import OWNER
-from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
-from stackshot.model import item_project as _ip, model as _model
+from stackshot.model import model as _model
 from stackshot.service import item_read as _item_read, telling as _telling
-from stackshot.service.store import _legacy_hold, _load
+from stackshot.service.store import _items as _svc_items
 from stackshot.waits import watchers as _watch
 from stackshot.web import whatschanged as _wc
 from stackshot.web.auth import oauth as _oauth
@@ -33,9 +31,8 @@ def _world_waits_text() -> str:
     stuck: list[str] = []
     unwoken: list[str] = []
     sc = _anc.scope_ctx()
-    for gid, _p in _item_files():
+    for gid, _p, it in _svc_items():          # a test item is in no wait the brief lists (service/store.py `_items`)
         try:
-            it = _load(gid)
             m = it.get("metadata") or {}
             if it.get("status") != "open":
                 continue
@@ -96,10 +93,7 @@ def _stackshot_brief_body() -> str:
     if handed:
         head = (head + "\n\n" if head else "") + handed
     mine, held = [], []
-    for gid, p in _item_files():
-        with open(p, encoding="utf-8") as f:
-            it = json.load(f)
-        _legacy_hold(it); _ip.read_through(it)
+    for gid, _p, it in _svc_items():          # a test item is in no list or count of the brief (service/store.py `_items`)
         if it.get("status") == "open":
             it["gid"] = gid; (held if _is_parked(it) else mine).append(_get._fmt(it, brief=True))
     hold = ("\n\nParked (" + str(len(held)) + "), on the agent side but out of the queue until they wake or are released:\n\n" + "\n\n".join(held)) if held else ""

@@ -316,5 +316,14 @@ search.DEBOUNCE = 0.05
 check("a save is in the index a moment later, from the thread (the box needs no page load to see it)", wait_for("xylophone") and SEL("xylophone").get("item") == ["a4"], SEL("xylophone"))
 
 
+item(6, "[home] Hidden pangolinword", "secret armadilloword", test=True, next="home-x-main: tapirword")
+git("add", "-A"); git("commit", "-q", "-m", "a test item")
+search.sync(fresh())
+check("test item: its subject, description and next are not found by text", not SEL("pangolinword") and not SEL("armadilloword") and not SEL("tapirword"), (SEL("pangolinword"), SEL("armadilloword")))
+check("test item: …nor by its id (search reads the board's rows, which hold no test item; get reads it by id), and a normal item is found as before", not SEL("a6").get("item") and SEL("quokka").get("item") == ["a1"], SEL("a6"))
+item(6, "[home] Hidden pangolinword", "secret armadilloword", test=True, next="home-x-main: tapirword", goal="rewritten")      # a later write of it keeps it out of text search
+search.sync(fresh())
+check("test item: …after a later write too", not SEL("pangolinword") and not SEL("rewritten") and not SEL("a6").get("item"), SEL("a6"))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

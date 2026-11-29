@@ -439,6 +439,7 @@ Start each session by reading the brief. The SessionStart hook injects it. Call 
 
 Rules that apply on every write:
 
+- A throwaway item of a proof or test run is created with `test=true`. It never shows on any home list or count, makes no For you notice or Landed record, owes no page and is no similar-item match; it makes no GitHub issue; it takes no ask, no decision, no due date, no `said`, no `next` step for a person, no person as `mover` or `then` (a session's name is fine) and no wait that comes to a person when it ends (a relay wait), at create or by a later `update`, and it is left out of the brief, the fleet tool's item lists and search. `get` and `update` still read it by its id. The flag is fixed at create (closing keeps it, `update` cannot set or clear it), so close such an item yourself.
 - Item = human-level: a deliverable, a decision, a blocker, a handoff. Never a working step.
 - Subject is at most 80 characters, with no tag (the board shows the item's group from its project). `description` is 1 to 8 short `- ` bullets of at most 120 characters, live state only; its first bullet opens `Goal:` with the finished outcome, and the subject names the work that reaches it, as a task (a create or a replaced description without a `Goal:` bullet is refused), a symptom goes under a later `Problem:` bullet.
 - `due` only from a real deadline, `YYYY-MM-DD` in the instance timezone.

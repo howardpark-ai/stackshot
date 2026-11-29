@@ -312,7 +312,7 @@ session named in needs always passes sender=<itself>): the page update the edit 
 create, a complete, or an update to description, next, needs, status, due, after, or the park and its date owes one).
 {{SENDER_MIRROR}}Pass clear_needs=true (or needs="none") to remove the needs badge, clear_check=true (or check="none")
 to remove the done check, clear_due=true (or due="none") to remove a date that no longer holds (a postponement with no
-new date). priority: p1 | p2 | p3, shown but not sorted. project re-files the item under another page (projects/<slug>
+new date). priority: p1 | p2 | p3, shown but not sorted. update never sets or clears a test item's flag (create's test): it is fixed at create, and an update that would leave a test item asking something of a person (an ask, needs=decision, a due date, said, a next step for a person, a person as mover or then, a relay wait or one a person picks up) is refused, as create refuses it. project re-files the item under another page (projects/<slug>
 or infra/<slug>; pass the page `(filed on X)` names, never the shown top-level key). A state change also confirms the
 item (it reads fresh again); the confirm tool says it is still true without changing it. recycle=true: the item's work
 waits for the panes to be relaunched (a connector re-login, a settings, hook or plugin change, a CLI update; not a

@@ -177,6 +177,8 @@ check("a Watch flag adds an item with no words on it: a row", len(of("a7", "clos
 out = cl(5); check("an item with his board answer is watched by default: a row", len(of("a5", "closed")) == 1, rows())
 out = cl(4, reason='Oliver, Mon Jan 12th 2099: "no longer needed"', description=NEWD); check("a quoted attribution counts as his words: a row", len(of("a4", "closed")) == 1 and "For you list" in out, (of("a4"), out))
 out = cl(8, sender="osprey-main"); check("…the row is made whoever closes (a8 closed by its own front agent)", len(of("a8", "closed")) == 1, rows())
+item(70, said=SAID, test=True); out = cl(70); settle()
+check("a test item with his words on it, closed: no row (a normal item with his words makes one), and the reply does not say it is a row", not of("a70") and "is a row on his For you list" not in out, (of("a70"), out))
 check("every row came from a close above; nothing for the unwatched ones", sorted({r["gid"] for r in rows()}) == ["a1", "a4", "a5", "a7", "a8"], sorted({r["gid"] for r in rows()}))
 
 # ---- 2b. the owner is told at once of a close by another session; of an item's steps only when it is back with it alone
@@ -305,6 +307,7 @@ due_item(37, 0, said=SAID, mover="Oliver", until=ABY)               # parked on 
 due_item(38, 0, said=SAID, needs=["external"], mover="Oliver", party="the vendor", chase=ABY)      # waits on an outside party
 due_item(39, 0, said=SAID)                                          # an agent's move now; turns to him below
 due_item(40, 0, said=SAID)                                          # an agent's move now; he marks its row seen, then it turns to him
+due_item(41, 0, said=SAID, test=True, **DECISION)                    # a test item: no due row, urgent or not
 fy.set_flag("a32", "mute")
 end30 = _wt.due_epoch(d_soon)
 slack.clear(); fyev._FORYOU_LAST[0] = 0.0
@@ -316,6 +319,7 @@ check("a due date ending in 10 h on a watched item: one urgent due row", made.co
 check("…an unwatched item with a due date makes none, nor a muted one", not due("a31") and not due("a32"), rows())
 check("…a due date 10 days off and one 10 days past make none (the first pass after a deploy must not raise every old overdue item)", not due("a33") and not due("a34"))
 check("…an item with his board answer and a near due date is watched: a row", len(due("a35")) == 1)
+check("…a test item with his words, a decision and a due date ending today makes no due row and is never raised (its create would refuse this form; a stored one stays quiet)", not due("a41") and "a41" not in made, (made, rows()))
 check("an item an agent moves, one parked on a date and one waiting on an outside party each get their due row on the list, not urgent, and no post",
       all(len(due(g)) == 1 and not due(g)[0]["urgent"] and not due(g)[0]["slacked"] and due(g)[0]["what"].startswith("due ") for g in ("a36", "a37", "a38", "a39", "a40")) and {"a36", "a37", "a38"} <= set(made), (made, rows()))
 check("…each urgent row was posted to Slack once, with the text and the link", len(slack) == 2 and all(s.startswith("[stackshot] For you (urgent): ") and "/items/" in s for s in slack) and all(r["slacked"] for r in (due("a30")[0], due("a35")[0])), (slack, due("a30")))

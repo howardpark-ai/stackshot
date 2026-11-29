@@ -96,6 +96,7 @@ from stackshot.model import title_label as _tl  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import MSG_MAX  # noqa: E402  — the message tool's cap
 from stackshot.model import model as _model  # noqa: E402
+from stackshot.model import test_item as _test_item  # noqa: E402
 from stackshot.model import states as _states  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
@@ -148,6 +149,11 @@ def _day_finding(f: Any) -> dict[str, Any] | None:
         return None
     to, mover = f.get("to"), f.get("mover", f.get("owner"))
     return {**f, "to": to if isinstance(to, str) else "", "mover": mover if isinstance(mover, str) else ""}
+
+
+def _without_test(items: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The items but the test items: a throwaway item is audited for no finding and counted in no total."""
+    return {g: it for g, it in items.items() if not _test_item.is_test(it)}
 
 
 def by_day(findings: list[dict[str, Any]], hist: list[dict[str, Any]], today: str) -> list[tuple[dict[str, int], dict[str, int]]]:
@@ -1493,7 +1499,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     from stackshot.tools import next_report as _nr  # noqa: PLC0415
     say = out or (lambda s: print(s, flush=True))
     orph = orphan_stage(env, apply=not dry)         # first: the open items whose mover is gone go to the closest live agent, so the checks below read the movers it left (a dry run only reads)
-    items = items if items is not None else _nr.load_all(store)
+    items = _without_test(items if items is not None else _nr.load_all(store))
     anchors = anchors if anchors is not None else _br.load_anchors(store)
     rubric = rubric if rubric is not None else RUBRIC.read_text(encoding="utf-8").replace("{owner}", _cfg.owner())   # the rubric names the owner as {owner}: his name comes from [instance] owner
     date = _date_of(t0)
@@ -2002,7 +2008,7 @@ def filing_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | 
     env = env or Env()
     if not dry and _audit.running(now) is not None:
         return {"skipped": "a daily run is in progress"}
-    items = items if items is not None else _nr.load_all(store)
+    items = _without_test(items if items is not None else _nr.load_all(store))
     anchors = anchors if anchors is not None else _br.load_anchors(store)
     findings, flags = _ac.filing_findings(items, anchors, now, env)
     n_open = sum(1 for it in items.values() if it.get("status") == "open")
@@ -2067,7 +2073,7 @@ def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | N
     env = env or Env()
     if not dry and _audit.running(now) is not None:
         return {"skipped": "a daily run is in progress"}
-    items = items if items is not None else _nr.load_all(store)
+    items = _without_test(items if items is not None else _nr.load_all(store))
     anchors = anchors if anchors is not None else _br.load_anchors(store)
     findings, passes = _ac.dates_findings(items, anchors, now, env)
     n_open = sum(1 for it in items.values() if it.get("status") == "open")

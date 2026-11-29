@@ -516,6 +516,49 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("a close by Oliver after a reopen: no record, nothing on the page", "a10" not in recs() and board().landed_count() == 0)
     agree("a close by Oliver after a reopen", 0)
 
+# ---- 6b. a test item lands nothing: its close makes no record, a normal item closed beside it does
+item(20, test=True); item(21)
+cl(20); cl(21)
+check("a test item closed by an agent makes no Landed record; a normal item closed the same way does", "a20" not in recs() and "a21" in recs() and rd(20)["metadata"].get("test") is True and rd(20)["status"] == "completed", sorted(recs()))
+
+# the other surfaces: a closed, a parked and an undelivered test item are in no list the board draws (Closed page and card, the brief's counts, the held list, the undelivered count), a normal one beside each still is
+_hold = dict(hold=True, wake=time.strftime("%Y-%m-%d", time.gmtime(now0 + 3 * DAY)))
+item(22, test=True, **_hold); item(23, **_hold); item(24, test=True, undelivered=["a notice"]); item(25, undelivered=["a notice"])
+b = board(); br = b.brief(); gids = lambda rs: {str(r["gid"]) for r in rs}
+check("a closed test item is not in Board.done (the Closed card and page, project pages' recently completed) and the brief's completed count; the normal one closed beside it is",
+      "a20" not in gids(b.done) and "a21" in gids(b.done) and f", {len(b.done)} completed in 14d" in br and "a20" not in b.landed_html(), (sorted(gids(b.done)), br[:300]))
+check("a parked open test item is not in Board.held (newly parked, the project cells); the normal parked one is", "a22" not in gids(b.held) and "a23" in gids(b.held), sorted(gids(b.held)))
+check("an undelivered test item is not counted in the brief's undelivered notices; the normal one is", "a24" not in gids(b.undelivered) and "a25" in gids(b.undelivered), sorted(gids(b.undelivered)))
+check("…the test items are still stored and open (only the lists drop them)", rd(22)["status"] == "open" and rd(24)["metadata"]["test"] is True)
+for _i in (22, 23, 24, 25): (T / f"store/a/{_i}.json").unlink()      # the later sections count the open items on the board
+# an open test item is in no project count, in no empty-state check and not in the recycle line; the normal item beside it is
+item(26, test=True, project="projects/gamma"); item(27, test=True, project="projects/delta", recycle=True); item(28, project="projects/delta", recycle=True)
+b = board(); _g = b.project_items("projects/gamma"); _d = b.project_items("projects/delta")
+check("a project holding only an open test item shows no open count and the empty state, with no list", _g[0] == 0 and 'class="empty"' in _g[2] and 'href="/items/a26"' not in _g[2], _g)
+check("a project holding a test item and a normal one counts only the normal one", _d[0] == 1 and 'href="/items/a27"' not in _d[2] and 'href="/items/a28"' in _d[2], _d)
+check("an open test item with recycle set is not in the recycle line; the normal one is", gids(b.recycle) == {"a28"}, sorted(gids(b.recycle)))
+for _i in (26, 27, 28): (T / f"store/a/{_i}.json").unlink()
+
+# the text renderer (stackshot/web/render.py: the brief and board.md, which project_id_report also writes) counts and lists from the same rows: a test item is in none of its numbers, lists or sections
+from stackshot.web import render as _text_render
+import datetime as _dt
+_fixed = _dt.datetime.now(_dt.timezone.utc).astimezone()
+def _text_out(): _b = _text_render.Board(str(T / "store"), now=_fixed); return _b.brief(), _b.markdown()
+_gate = dict(hold=True, wake=time.strftime("%Y-%m-%d", time.gmtime(now0 + 3 * DAY)))
+item(31, subject="TXT normal closed"); item(33, subject="TXT normal open"); item(35, subject="TXT normal parked", **_gate); item(37, subject="TXT normal undelivered", undelivered=["a notice"])
+cl(31)
+_br0, _md0 = _text_out()
+item(30, subject="TXT test closed", test=True); item(32, subject="TXT test open", test=True); item(34, subject="TXT test parked", test=True, **_gate)
+item(36, subject="TXT test undelivered", test=True, undelivered=["a notice"]); item(38, subject="TXT test waiting", test=True, owner="", needs=["decision"])
+cl(30)
+_br1, _md1 = _text_out()
+check("the text brief of a board with a test item beside the normal ones is the brief without it (completed, stale, undelivered, newly parked, open counts)", _br1 == _br0 and "TXT test" not in _br1 and "1 with an undelivered notice" in _br1, (_br0[:400], _br1[:400]))
+check("board.md with a test item beside the normal ones is board.md without it (Closed, held, undelivered, per-project lists), and the normal items are in it", _md1 == _md0 and "TXT test" not in _md1 and all(f"TXT normal {w}" in _md1 for w in ("closed", "open", "parked")), _md1[:600])
+_tb = _text_render.Board(str(T / "store"))
+check("…the test items stay in the store and in the board's all_rows (the item page and item_open read them by id), and in none of its rows", rd(30)["status"] == "completed"
+      and "a32" in {r["gid"] for r in _tb.all_rows} and "a32" not in {r["gid"] for r in _tb.rows})
+for _i in (30, 31, 32, 33, 34, 35, 36, 37, 38): (T / f"store/a/{_i}.json").unlink()
+
 # ---- 7. the For you list is untouched
 check("the For you list is still hidden and none of this made or took a row of it", render._SHOW_FOR_YOU is False and 'id="for-you"' not in board().html() and fy.rows() == [], fy.rows())
 

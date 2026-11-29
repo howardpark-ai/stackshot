@@ -285,6 +285,35 @@ RAISE.pop("gate_subject")
 check("4 the first gate is the subject's: nothing is called before it", [n for n in stop if n not in FLAG_READS][:1] == ["gate_subject"], stop)
 check("4 …the other form gates run on past it (one refusal holds them all), and the write is not saved", {"gate_description", "gate_next", "gate_said"} <= set(stop) and "save" not in stop, stop)
 
+# ---------------------------------------------------------------- 4b. a test item
+gid_t, reply_t = mk(test=True, request_id="rid-test")
+check("4b test=true stores metadata.test for the item", rd(gid_t)["metadata"].get("test") is True and "test" not in rd(gid)["metadata"], rd(gid_t)["metadata"])
+check("4b …a test item owes no page (no charge, no keeper relay, no similar-items note) and its create still runs the other notices",
+      not called("owed_mark") and not called("pilot_relay") and not called("writer_charge") and not called("similar_note") and called("save") and called("publish"), names())
+mk(request_id="rid-normal")
+check("4b …a normal item beside it owes the page and gets the similar-items note", bool(called("owed_mark")) and bool(called("similar_note")), names())
+from stackshot.core import members as _members_
+PERSON = _members_.members()[0].name
+SAID_T = [{"tag": "Acked-by", "quote": "go ahead", "msg": "m1", "session": "s1"}]
+# the gates are stubbed here, so a case sets what its gate would store (needs, said, the model's mover or then): the refusal reads the item as the create would store it
+for what, kw, ret in (("an ask", {"ask": "Decide: whether to ship · Recommend: yes · Stakes: none · By: no date"}, {}), ("needs=decision", {"needs": ["decision"]}, {"gate_needs": ["decision"]}),
+                      ("a due date", {"due": "2030-01-02"}, {}), ("his words", {"said": SAID_T}, {"gate_said": SAID_T}), ("a next step for a member", {"next": f"{PERSON}: look at it"}, {}),
+                      ("a member as mover", {"mover": PERSON}, {"gate_model_args": ({"mover": PERSON}, set())}), ("a member as then", {"then": PERSON}, {"gate_model_args": ({"then": PERSON}, set())}),
+                      ("a relay wait", {"wait_kind": "relay", "wait_event": "the vendor's reply", "needs": ["external"]}, {"gate_needs": ["external"], "gate_model_args": ({"wait_kind": "relay", "wait_event": "the vendor's reply", "until": "2030-01-02"}, set())})):
+    LOG.clear(); RET.update(ret)
+    try: mk(test=True, request_id="rid-test-" + what, **kw); out = None
+    except ToolError as e: out = str(e)
+    finally:
+        for k_ in ret: RET.pop(k_, None)
+    check(f"4b a test item with {what} is refused: a test item asks nothing of a person, and nothing is written", out is not None and "a test item asks nothing of a person" in out and "save" not in names()
+          and "rid-test-" + what not in create._requests(), (out, names()))
+RET["gate_model_args"] = ({"mover": OWNER}, set())
+try: ok_s = mk(test=True, request_id="rid-test-session", next=f"{OWNER}: begin", mover=OWNER)
+finally: RET.pop("gate_model_args")
+check("4b a test item with a session's step and a session as mover stays allowed", bool(ok_s) and "save" in names() and rd(ok_s[0])["metadata"].get("mover") == OWNER, names())
+ok_n = mk(test=True, request_id="rid-test-due-none", due="none")
+check("4b …and due=\"none\" is no date: allowed", bool(ok_n) and "save" in names(), names())
+
 # ---------------------------------------------------------------- 5. request map
 real_remember = create._remember_request
 def remember(rid, gid):
