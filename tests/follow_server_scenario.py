@@ -37,7 +37,7 @@ def git(cwd, *a, ok=True) -> str:
     r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, env=GITENV)
     assert r.returncode == 0 or not ok, (a, r.stderr)
     return r.stdout.strip()
-FILES = {**{f"stackshot/{d}__init__.py": "" for d in ("", "fleet/", "core/", "model/")}, "stackshot/fleet/puller.py": 'VERSION = "10"\n', "stackshot/fleet/client.py": "x = 1\n", "stackshot/core/config.py": "y = 1\n", "stackshot/model/said.py": "z = 1\n", "README.md": "one\n"}
+FILES = {**{f"stackshot/{d}__init__.py": "" for d in ("", "fleet/", "core/", "model/")}, "stackshot/fleet/puller.py": 'VERSION = "10"\n', "stackshot/version.py": "x = 1\n", "stackshot/fleet/client.py": "x = 1\n", "stackshot/core/config.py": "y = 1\n", "stackshot/model/said.py": "z = 1\n", "README.md": "one\n"}
 def commit(repo, msg, **files) -> str:
     for name, text in files.items(): (repo / name).parent.mkdir(parents=True, exist_ok=True); (repo / name).parent.mkdir(parents=True, exist_ok=True); (repo / name).write_text(text)
     git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", msg); return git(repo, "rev-parse", "HEAD")

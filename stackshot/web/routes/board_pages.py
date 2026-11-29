@@ -17,7 +17,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
-from stackshot import paths as _paths
+from stackshot import paths as _paths, version as _version
 from stackshot.anchors import receiver_health as _rh
 from stackshot.core import config as _cfg, readonly as _ro, store as _store, interp as _interp
 from stackshot.github import ghsync as _gh
@@ -47,28 +47,12 @@ def _healthz_body() -> str:
 
 
 def _head_commit() -> str | None:
-    """The short commit this server's checkout is at, read from its .git directory (file reads: no process, no lock); None when it cannot be read.
-    For /healthz?format=json."""
-    try:
-        g = _HERE / ".git"
-        if g.is_file():                                         # a worktree: `gitdir: <path>`
-            g = Path(g.read_text().split("gitdir:", 1)[1].strip())
-        head = (g / "HEAD").read_text().strip()
-        if not head.startswith("ref:"):
-            return head[:12]
-        ref = head.split(None, 1)[1]
-        common = g / "commondir"
-        for base in (g, (g / common.read_text().strip()).resolve() if common.is_file() else g):
-            if (base / ref).is_file():
-                return (base / ref).read_text().strip()[:12]
-            packed = base / "packed-refs"
-            if packed.is_file():
-                for line in packed.read_text().splitlines():
-                    if line.endswith(" " + ref):
-                        return line.split()[0][:12]
-        return None
-    except Exception:  # noqa: BLE001
-        return None
+    """The short commit this server's checkout is at (file reads: no process, no lock); None when it cannot be read. For /healthz?format=json."""
+    return _version.head_short(_HERE)
+
+
+def _healthz_json() -> dict:
+    return _ro.healthz_json(_store.STORE, _head_commit(), _version.read(_HERE))
 
 
 _SITE_DIR = _cfg.state("site")
@@ -325,11 +309,11 @@ async def site_file(request: Request):
     The page dirs ([pages] dirs: projects/, infra/) are thereby reserved in the site's URL namespace: no static file is served under them."""
     name = request.path_params.get("name", "")
     if name == "healthz":
-        if str(request.query_params.get("format") or "").lower() == "json":       # {ok, read_only, data_age_s, commit}, public like the plain one
-            return JSONResponse(_ro.healthz_json(_store.STORE, _head_commit()), headers={"Cache-Control": "no-store"})
+        if str(request.query_params.get("format") or "").lower() == "json":       # {ok, read_only, data_age_s, commit, version}, public like the plain one
+            return JSONResponse(_healthz_json(), headers={"Cache-Control": "no-store"})
         return PlainTextResponse(_healthz_body())
     if name == "healthz.json":
-        return JSONResponse(_ro.healthz_json(_store.STORE, _head_commit()), headers={"Cache-Control": "no-store"})
+        return JSONResponse(_healthz_json(), headers={"Cache-Control": "no-store"})
     r = _page_at(request, name)
     if r is not None:
         return r

@@ -102,11 +102,12 @@ read-only: yes; data age: 143s
 `/healthz?format=json` (and `/healthz.json`) answer on both, public like the plain one:
 
 ```
-{"ok": true, "read_only": true, "data_age_s": 143, "commit": "0103c0de0103"}
+{"ok": true, "read_only": true, "data_age_s": 143, "commit": "0103c0de0103", "version": "v0.1.0-3-g0103c0de"}
 ```
 
 `read_only` is `false` on the live instance; `data_age_s` is `null` when the store cannot be read; `commit` is the
-short head of the checkout, `null` when it cannot be read.
+short head of the checkout, `null` when it cannot be read; `version` is the release version (`v0.1.0` on a tag, `v0.1.0-3-g<sha>` three
+commits after it, `untagged-<sha>` with no tag in the checkout), `null` when the version file is missing or names another commit than the checkout's.
 
 ## anchor-hub on the standby
 
@@ -126,7 +127,7 @@ so a port check gets an HTTP answer and a webhook sender is told to retry. SIGTE
 4. `systemctl --user restart stackshot.service anchor-hub.service`: both start as a normal instance (the start-time
    passes, loops and receivers run). The minute set's runner does not run yet: it is `stackshot-minute.service`
    (`[runner] process` is `"unit"` unless the config says `"inline"`), which a standby never has, and step 6 installs it.
-5. `curl -s http://127.0.0.1:8020/healthz` answers `ok` alone, and `?format=json` says `"read_only": false`.
+5. `curl -s http://127.0.0.1:8020/healthz` answers `ok` alone, and `?format=json` says `"read_only": false` and carries `commit` and `version`.
 6. Then install and start the other units with `./install.sh units --start` from the checkout: `stackshot-puller.service`,
    `stackshot-audit.timer`, and where used `stackshot-portal-sync.service` with its drop-in and `stackshot-reload.path`,
    and `stackshot-minute.service`. The box is no longer a standby (step 2 removed the drop-ins and step 3 reloaded the

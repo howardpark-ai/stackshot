@@ -188,9 +188,9 @@ def healthz_line(store: Path | str) -> str:
     return f"read-only: yes; data age: {age}s" if age is not None else "read-only: yes; data age: unknown"
 
 
-def healthz_json(store: Path | str, commit: str | None = None) -> dict[str, Any]:
-    """The body of /healthz?format=json: {ok, read_only, data_age_s (null on the live instance's store without a readable mtime), commit}."""
-    return {"ok": True, "read_only": _RO, "data_age_s": data_age(store), "commit": commit}
+def healthz_json(store: Path | str, commit: str | None = None, version: str | None = None) -> dict[str, Any]:
+    """The body of /healthz?format=json: {ok, read_only, data_age_s (null on the live instance's store without a readable mtime), commit, version (the release version, null when unknown)}."""
+    return {"ok": True, "read_only": _RO, "data_age_s": data_age(store), "commit": commit, "version": version}
 
 
 # ----------------------------------------------------------------------------- the notice on every page

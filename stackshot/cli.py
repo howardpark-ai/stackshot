@@ -1301,6 +1301,10 @@ def run_program(name: str, args: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     """The `stackshot` command: the setup commands, or `stackshot <program> ...`."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ["--version"]:      # before the subcommand parser, which requires a subcommand
+        from stackshot import version as _version
+        print(_version.line())
+        return 0
     if argv and argv[0] in PROGRAMS and not (argv[0] == "client" and (argv[1:2] in (["install"], ["mint"]) or argv[1:2] in (["-h"], ["--help"]) or not argv[1:])):
         return run_program(argv[0], argv[1:])
     return setup_main(argv)
@@ -1310,6 +1314,7 @@ def setup_main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="stackshot", description="Set up, check and connect a stackshot instance. INSTALL.md walks through it. "
                                                               "Any other program of the package runs as `stackshot <program> ...`.",
                                 epilog="programs:\n" + "\n".join(f"  {n:<24}{d}" for n, (_, d) in PROGRAMS.items()), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--version", action="store_true", help="print the release version and the checkout's commit, then exit")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("setup", help="write the config, the data repository, the secrets and the units",

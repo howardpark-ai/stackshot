@@ -24,7 +24,7 @@ from typing import Any
 
 from fastmcp.server.middleware import Middleware as _MW
 
-from stackshot import paths as _paths
+from stackshot import paths as _paths, version as _version
 from stackshot.core import config as _cfg, readonly as _ro
 from stackshot.core import requestlog as _log
 
@@ -196,6 +196,9 @@ def _start_facts() -> dict[str, Any]:
             out["head"] = head
     except Exception:  # noqa: BLE001  — a start with no head is still a start
         pass
+    v = _version.read()
+    if v:
+        out["version"] = v
     try:
         out["mode"] = _cfg.runner_process()
     except Exception:  # noqa: BLE001

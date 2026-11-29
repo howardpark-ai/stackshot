@@ -87,7 +87,7 @@ import time
 import traceback
 import urllib.parse
 
-from stackshot import paths as _paths
+from stackshot import paths as _paths, version as _version
 HERE = str(_paths.ROOT)      # the checkout: the package sits in HERE/stackshot, and the reload and the self-update work on this folder
 from stackshot.fleet import client as _client  # noqa: E402  (the address, the token, the POST)
 from stackshot.core import config as _cfg  # noqa: E402  (ROUTER_CWD_PREFIX; [client] self_update, paths.state)
@@ -99,7 +99,7 @@ _agentbox.LOCAL_ONLY = True
 # Provision on the Windows boxes restarts the puller task when this differs from the log's last `puller <v>: polling` line: bump it whenever running pullers must pick a change up.
 # From 8 on a running puller notices the change itself and reloads (see "Reloading"); a puller older than 8 still needs that one restart.
 # A change to _entry, _fresh, RELOAD or _RELOAD_FILES itself takes effect only after a real restart (the running loop is the old one).
-VERSION = "13"
+VERSION = "14"
 WINDOWS = os.name == "nt"
 RELOAD = "reload"          # main()'s answer when the checkout's VERSION is not the one loaded: _entry runs the file afresh
 RELOAD_MIN_GAP = 600.0     # a reload at most this often (s): a file that keeps differing cannot make a loop
@@ -115,7 +115,7 @@ class _Stopped(BaseException):
 
 _VERSION_LINE = re.compile(r'^VERSION\s*=\s*"([^"]+)"', re.M)   # the form the provisioning script and clients.puller_current read too
 _PULLER = ("stackshot", "fleet", "puller.py")   # where the puller sits in the checkout (the root has no puller.py any more)
-_RELOAD_FILES = ("stackshot/fleet/puller.py", "stackshot/fleet/client.py", "stackshot/core/config.py", "stackshot/model/said.py")   # the source the puller runs from (relative to the checkout): all must compile before a reload
+_RELOAD_FILES = ("stackshot/fleet/puller.py", "stackshot/fleet/client.py", "stackshot/core/config.py", "stackshot/model/said.py", "stackshot/version.py")   # the source the puller runs from (relative to the checkout): all must compile before a reload
 _BAD_RELOAD_ENV = "STACKSHOT_PULLER_BAD_RELOAD"   # digest of the files of a reload that failed to load; the environment outlives the re-run, module state does not
 _RELOAD_FAIL_PAUSE = 5.0   # s to wait after a reload that failed to load, before the old code polls again
 _RELOAD_CRASH_S = 60.0     # a reloaded main() that raises within this long of starting counts as a reload that failed
@@ -1011,7 +1011,7 @@ def _stranded(to: str) -> tuple[str, str]:
         return "no", ""
     if rc != 1:
         return unknown("this checkout", rc)
-    frc, out, err = _git(["fetch", "--quiet", "origin"], 120)      # the local ref says off main: make it current before moving the box
+    frc, out, err = _git(["fetch", "--quiet", "--tags", "origin"], 120)      # the local ref says off main: make it current before moving the box
     if frc != 0:
         return "unknown", f"could not tell whether this checkout is in origin/main: git fetch: {err or 'exit ' + str(frc)}"
     rc = ancestor(have)
@@ -1042,7 +1042,7 @@ def _update_checkout(to: str, still_idle=None, repo: str = "") -> tuple[bool | N
     if why:
         return False, why, False
     if _git(["cat-file", "-e", to + "^{commit}"], 20)[0] != 0:
-        rc, out, err = _git(["fetch", "--quiet", "origin"], 120)
+        rc, out, err = _git(["fetch", "--quiet", "--tags", "origin"], 120)
         if rc != 0:
             return False, f"git fetch: {err or 'exit ' + str(rc)}", False
         if _git(["cat-file", "-e", to + "^{commit}"], 20)[0] != 0:
@@ -1084,6 +1084,8 @@ def _update_checkout(to: str, still_idle=None, repo: str = "") -> tuple[bool | N
         left = _rollback(old)                  # a locked file, an index.lock, a virus scanner may have left it half done
         return False, reason + (f"; {left}" if left else ""), False
     _HEAD["at"] = 0.0; new = head()
+    if new == to:
+        _version.write(CHECKOUT)               # the file shows the new commit's version; a failure leaves the old file, which read() then treats as stale
     if new != to:
         left = _rollback(old)
         return False, f"still at {_short(new)} after the fast-forward" + (f"; {left}" if left else ""), False
@@ -1195,7 +1197,7 @@ def once(reg: str, only: list[str] | None, wait: float, dry: bool = False) -> in
     recs = sessions(reg, only)
     by = {str(r.get("sessionId")).lower(): r for r in recs}
     body = {"sessions": report(recs), "facts": {"claude": cli_version(recs), "platform": sys.platform, "puller_version": VERSION,
-                                               "stackshot": head(), "updates": attempts()},
+                                               "stackshot": head(), "stackshot_version": _version.read(CHECKOUT) or "", "updates": attempts()},
             "wait": 0 if dry else wait, "partial": bool(only)}
     global _IN_POLL
     _IN_POLL = True
