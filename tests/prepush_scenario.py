@@ -56,7 +56,7 @@ check("every whole-tree suite is a suite of this repository", all(os.path.isfile
 # ---- the fixture: main, with origin/main at the same commit
 R.mkdir()
 git("init", "-q", "-b", "main")
-for f in ("tools/prepush", "tools/clean_text.py", "tools/retired_terms.py", "tools/tool_text.py", ".githooks/pre-push", ".githooks/chain-global"):
+for f in ("tools/prepush", "tools/clean_text.py", "tools/title_check.py", "tools/retired_terms.py", "tools/tool_text.py", ".githooks/pre-push", ".githooks/chain-global"):
     (R / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, f), R / f)
 write("tests/retired_terms.toml", '[[term]]\nretired = "gizmo"\nuse = "widget"\n\n[[scan]]\nfiles = ["docs/*.md"]\n')
 write("tests/tool_text.snapshot.json", "{}\n")
@@ -85,6 +85,14 @@ check("without --suites no suite runs, and the pick is asked for the branch's ow
 (T / "body.md").write_text("Counts the widgets.\n")
 rc, out = run("--title", "Count the widgets", "--body-file", "body.md")
 check("with a title and a body nothing about PR text is left", rc == 0 and "--title and --body-file" not in out, (rc, out))
+check("a title with no Conventional prefix prints one warn line and leaves the exit code at 0",
+      rc == 0 and out.count("warn title:") == 1 and "no Conventional prefix" in out and "every check that ran passed" in out, (rc, out))
+check("the warning is advice: it is not among the checks that ran and does not name a failure",
+      "ran 4 check(s): commit and PR text, retired terms, tool text, suite pick" in out and "FAILED" not in out, out)
+rc, out = run("--title", "fix(docs): count the widgets", "--body-file", "body.md")
+check("a Conventional title prints nothing extra", rc == 0 and "warn title" not in out and "title" not in out.replace("--title and --body-file", ""), (rc, out))
+rc, out = run("--body-file", "body.md")
+check("without a title there is no title advice", rc == 0 and "warn title" not in out, (rc, out))
 rc, out = run("--title", "Fix the zeppelin row", "--body-file", "body.md")
 check("a PR title with a denied word fails", rc == 1 and line(out, "commit and PR text") == "FAIL", (rc, out))
 (T / "bad.md").write_text("See the zeppelin.\n")

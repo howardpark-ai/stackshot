@@ -8,7 +8,8 @@
 Every check is an existing tool or suite run as a command; none of their logic is here. Quick checks: the branch name, commit
 messages and PR text (tools/clean_text.py); retired wording (tools/retired_terms.py); tool code changed without the tool-text
 snapshot or the PR body's line (tools/tool_text.py touched); the suite pick (tests/suitemap.py select). The output ends with what
-ran and what is left to you. Exit 0: every check that ran passed. Exit 1: one failed or could not run. Exit 2: wrong usage.
+ran and what is left to you. A --title with no Conventional prefix also prints one `warn title:` line (tools/title_check.py); it is
+advice, not a check, and does not change the exit code. Exit 0: every check that ran passed. Exit 1: one failed or could not run. Exit 2: wrong usage.
 
 An extra check of your own: set STACKSHOT_PREPUSH_EXTRA to a shell command (empty by default). It runs from the checkout's root
 after the quick checks (not with --hook), with PREPUSH_BASE (the fork point), PREPUSH_BODY_FILE and PREPUSH_TITLE (empty when not
@@ -59,6 +60,15 @@ class Report:
             return
         rc, out, err = call([sys.executable, ROOT / path, *args])
         self.result(name, rc == 0, out + err if rc is not None else f"could not run: {err}")
+
+
+def advise_title(title):
+    """an advisory line when the title has no Conventional prefix (tools/title_check.py): it is not a check, so it is not in the
+    report and never changes the exit code; a good title, a missing script or a failing one prints nothing"""
+    if (ROOT / "tools/title_check.py").is_file():
+        rc, out, _ = call([sys.executable, ROOT / "tools/title_check.py", "--title", title])
+        if rc == 0 and out.startswith("warn "):
+            print(out.strip(), flush=True)
 
 
 def pick_suites(report, base):
@@ -135,6 +145,8 @@ def main(argv=None):
     report.script(*lint)
     report.script("tool text", "tools/tool_text.py", "touched", "--base", base, "--head", "HEAD", "--repo", ROOT,
                 *(["--body-file", body] if body else []))
+    if a.title is not None:
+        advise_title(a.title)
     picked = pick_suites(report, base)
     extra = os.environ.get("STACKSHOT_PREPUSH_EXTRA", "").strip()
     if extra:

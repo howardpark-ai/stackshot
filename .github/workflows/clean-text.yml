@@ -42,3 +42,9 @@ jobs:
         run: |
           # The commits are the ones the PR adds to the base branch as it is now: a merge of main into the PR brings no old history in.
           BASE_REV="origin/$BASE_REF" uv run --no-project python tools/clean_text.py --from-env
+      - name: title prefix (advisory, never fails)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}   # also after a failed text check
+        continue-on-error: true
+        run: |
+          # A warning annotation when the title is not `type(scope): subject`. The title comes in through PR_TITLE (job env) and is never printed.
+          python3 tools/title_check.py --from-env --github
