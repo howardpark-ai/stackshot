@@ -725,13 +725,31 @@ def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, r
     owed_won = {n for n, c in claims.items() if n not in best or dead(best[n][2])}
     best.update({n: claims[n] for n in owed_won})
     served = lambda k: any(front_agents(reg.get(x) or {}) for x in dict.fromkeys(["/".join(k.split("/")[:2]), hub_of(k, reg)]) if x)
-    return {n: ({"role": r, "project": k, "retired": True} if r == NAME_ROLE and (served(k) or dead(k)) else {"role": r, "project": k})
+    out = {n: ({"role": r, "project": k, "retired": True} if r == NAME_ROLE and (served(k) or dead(k)) else {"role": r, "project": k})
                | ({"keeper": True} if n in marked else {})
                | ({"surface": surface_agents(reg.get(k) or {})[n]} if r == "front" and n in surface_agents(reg.get(k) or {}) else {})
                | ({"page_owed": True} if n in owed_won else {})
                | ({"live": n in live} if live is not None else {})
                | ({"renamed_to": ren[n.casefold()]} if n.casefold() in ren else {})
             for n, (_rank, r, k) in sorted(best.items())}
+    have = {n.casefold() for n in out}
+    for old, e in sorted(out.items()):          # a session renamed by hand: the page or record still lists the old name, so the new name gets the old entry's role (never over an entry of its own)
+        new = renamed_final(old, ren)
+        if new and new.casefold() not in have:
+            out[new] = {k: v for k, v in e.items() if k != "renamed_to"} | ({"live": new in live} if live is not None else {})
+            have.add(new.casefold())
+    return out
+
+
+def renamed_final(name: str, ren: dict[str, str], limit: int = 8) -> str:
+    """The name a rename chain ends at, from `name` through `ren` ({old name casefolded: new name}); "" when `name` was not renamed. At most `limit` steps, so a cycle ends; one that comes back to `name` gives ""."""
+    cur, seen = name, {name.casefold()}
+    for _ in range(limit):
+        nxt = ren.get(cur.casefold())
+        if not nxt or nxt.casefold() in seen:
+            break
+        cur = nxt; seen.add(nxt.casefold())
+    return cur if cur != name else ""
 
 
 def keeper_pages(name: str, reg: dict[str, dict[str, Any]] | None = None) -> list[str]:
