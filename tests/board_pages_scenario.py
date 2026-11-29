@@ -737,7 +737,12 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
             done, _ = await asyncio.wait({task}, timeout=2)
             if not done: task.cancel()
             return held, bool(done)
-        held, freed = asyncio.run(_left_mid_hold())
+        # the stop event above was armed on the test client's loop; drop it so this loop arms its own
+        real_event = _stopping._EVENT; _stopping._EVENT = None
+        try:
+            held, freed = asyncio.run(_left_mid_hold())
+        finally:
+            _stopping._EVENT = real_event
         check("a client that disconnects mid-hold: the request ends and its slot is free before any write or the limit", held and freed and not _web_board_home._HOLDS, (held, freed, len(_web_board_home._HOLDS)))
         r = get("/render-stamp?after=abc"); check("an after that is no number: the plain answer", r.status_code == 200 and r.json() == {"ts": cur}, r.text)
     finally:
