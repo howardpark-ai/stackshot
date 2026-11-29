@@ -25,11 +25,15 @@ take a fallback when the box is down take it), a copy of files is served as held
 
 Adding a site is one line: `agentbox.mirror_dir(path, ("*.json",))` where a directory was read, `agentbox.argv(cmd)` where a command was started.
 
+Inside a pass (core/passmemo.py: a read of every open item) a copy is made at most once per folder, and inside a round of the minute set (every tick of it) at most once per folder as well, with
+`round_seconds` as the most the round spends on copies (past it a folder with a good copy is served as held): the second look reads what the first made, even when `cache_seconds` have gone by
+meanwhile (many items or many ticks, each look costing a handshake, would otherwise pay it again and again and hold the runner's one thread for minutes).
+
 One down-gate serves the whole mirror: once a call fails to connect (ssh's exit 255, a timeout) every other read and lookup is answered from what is held, at once, until
 `retry_seconds` are over, and then one call (the probe) goes through for all of them.
 
 The setting belongs to the server's configuration. The agents' box itself ignores it when it names this machine (a configuration shared by both boxes: the machine's own name or
-short name, or a loopback address), and the puller sets `LOCAL_ONLY` so that a process that runs on the agents' box never reaches for itself. Standard library, config.py, lines.py and xlock.py only."""
+short name, or a loopback address), and the puller sets `LOCAL_ONLY` so that a process that runs on the agents' box never reaches for itself. Standard library, config.py, lines.py, passmemo.py and xlock.py only."""
 from __future__ import annotations
 
 import contextlib
@@ -48,6 +52,7 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from stackshot.core import config as _cfg
+from stackshot.core import passmemo as _pm
 from stackshot.core import xlock as _xlock
 from stackshot.core.lines import newline_lines
 
@@ -57,6 +62,7 @@ LOCAL_ONLY = False          # a process that runs on the agents' box (the puller
 CONNECT_TIMEOUT = 5         # [agents_box] connect_timeout
 TIMEOUT = 20                # [agents_box] timeout: seconds one call (a copy of files, a lookup, a read) may take
 CACHE_SECONDS = 5           # [agents_box] cache_seconds: how long a copy of files, and a lookup of transcripts, is trusted
+ROUND_SECONDS = 20          # [agents_box] round_seconds: the most one round of the minute set spends on copies of files; past it the last good copy is served (a folder never copied is still copied)
 RETRY_SECONDS = 15          # [agents_box] retry_seconds: after a failed call the box is not asked again for this long (readers get the last copy meanwhile)
 STALE_SECONDS = 120         # [agents_box] stale_seconds: how long the last copy of pane liveness and prompt stamps stands in for a box that no longer answers; then they read as absent
 REGISTRY_MAX_AGE = 86400    # [agents_box] registry_max_age: the oldest copy of the session registry and links a check of someone's words goes by; older (or none) and it refuses
@@ -501,8 +507,30 @@ def mirror_dir(path: "str | os.PathLike[str]", patterns: Iterable[str] = ("*",),
         return Path(path)
     s = _spec(remote_of(path), tuple(patterns), pid_key)
     s.keep = s.keep or keep
-    _refresh(s)
+    _copy_in_pass(s)
     return s.local
+
+
+def _copy_in_pass(s: _Spec) -> None:
+    """`_refresh` under the pass's and the round's limits (core/passmemo.py). Inside a round of the minute set a folder is copied at most once for all of its ticks, and once the round has spent
+    `round_seconds` on copies a folder that has a good copy is served as held. Inside a pass of its own (a read of every open item) a folder is copied at most once. Elsewhere: `_refresh`."""
+    notes = _pm.round_notes()
+    if notes is None:
+        _pm.once(("agentbox.copy", s.root, s.patterns, s.pid_key), lambda: _refresh(s) or True)      # a slow ssh must not be paid again for each item
+        return
+    done = notes.setdefault("agentbox.done", set())
+    key = (s.root, s.patterns, s.pid_key)
+    if key in done:
+        return
+    if s.ok is not None and notes.get("agentbox.spent", 0.0) >= _num("round_seconds", ROUND_SECONDS):
+        _expire(s, time.monotonic())                 # no copy now, but a copy past stale_seconds is still dropped, as `_refresh` would
+        return
+    done.add(key)
+    t0 = time.monotonic()
+    try:
+        _refresh(s)
+    finally:
+        notes["agentbox.spent"] = notes.get("agentbox.spent", 0.0) + time.monotonic() - t0
 
 
 def mirror_file(path: "str | os.PathLike[str]", *beside: str, keep: bool = False) -> Path:

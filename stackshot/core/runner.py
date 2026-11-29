@@ -115,15 +115,16 @@ class Runner:
             if not paced and not wake_round:
                 return []
             ran: list[str] = []
-            for t in self.ticks:
-                if (t.pace == "paced" and not paced) or (t.pace == "event" and not wake_round) or (t.pace == "tenmin" and not ten):
-                    continue
-                if t.board and self._held():
-                    with self._status_lock:
-                        self._state[t.name]["skipped"] += 1
-                    continue
-                self._run_one(t)
-                ran.append(t.name)
+            with _passmemo.round_scope():       # what every tick of this round shares (the slow reads of the agents' box already made, and the time they took): ends with the round
+                for t in self.ticks:
+                    if (t.pace == "paced" and not paced) or (t.pace == "event" and not wake_round) or (t.pace == "tenmin" and not ten):
+                        continue
+                    if t.board and self._held():
+                        with self._status_lock:
+                            self._state[t.name]["skipped"] += 1
+                        continue
+                    self._run_one(t)
+                    ran.append(t.name)
             end = self.clock()
             if wake_round:
                 try:
