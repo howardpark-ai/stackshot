@@ -24,6 +24,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 
 import logging
+import re
 import os
 import signal
 import sys
@@ -157,21 +158,31 @@ _wiring.install_late()   # the hand-off clock's name and the hook tables of the 
 # does not belong in the journal: `code` (the OAuth authorization code on /auth/callback and /ui/callback), `state` (the
 # OAuth state on /authorize and the callbacks) and `txn_id` (the consent transaction on the consent page). Each is single-use
 # and short-lived, but the value of such a parameter is logged as `[redacted]` on every route; the path and the other
-# parameters stay readable.
+# parameters stay readable. The upload token of the memo box (`/items/<key>/files-up/<token>`) is a path segment, not a parameter,
+# and does not expire: it is logged as `{token}`.
 _REDACTED_PARAMS = frozenset({"code", "state", "txn_id"})
+
+
+_UPLOAD_TOKEN = re.compile(r"(/files-up/)[^/?#\s]+")   # the memo box's upload route carries the page's token as a path segment (routes/memo_files.py)
 
 
 class _RedactCodes(logging.Filter):
     """uvicorn logs `'%s - "%s %s HTTP/%s" %d'` with args (client, method, path?query, http_version, status)."""
     def filter(self, record: logging.LogRecord) -> bool:
         a = record.args
-        if isinstance(a, tuple) and len(a) == 5 and isinstance(a[2], str) and "?" in a[2]:
-            path, _, query = a[2].partition("?")
-            parts = query.split("&")
-            if any(part.partition("=")[0] in _REDACTED_PARAMS for part in parts):
-                query = "&".join(part.partition("=")[0] + "=[redacted]" if part.partition("=")[0] in _REDACTED_PARAMS else part
-                                 for part in parts)
-                record.args = (a[0], a[1], f"{path}?{query}", a[3], a[4])
+        if isinstance(a, tuple) and len(a) == 5 and isinstance(a[2], str):
+            target = a[2]
+            if "/files-up/" in target:                               # the path segment after /files-up/ is a stable token: masked with or without a query string
+                target = _UPLOAD_TOKEN.sub(r"\1{token}", target)
+            if "?" in target:
+                path, _, query = target.partition("?")
+                parts = query.split("&")
+                if any(part.partition("=")[0] in _REDACTED_PARAMS for part in parts):
+                    query = "&".join(part.partition("=")[0] + "=[redacted]" if part.partition("=")[0] in _REDACTED_PARAMS else part
+                                     for part in parts)
+                    target = f"{path}?{query}"
+            if target != a[2]:
+                record.args = (a[0], a[1], target, a[3], a[4])
         return True                                  # never drop a line, only rewrite it
 
 
