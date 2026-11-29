@@ -31,7 +31,7 @@ import tempfile
 import threading
 import time
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 from stackshot.core import agentbox as _ab  # noqa: E402  (the agents' box over ssh, when [agents_box] ssh names one)
 from stackshot.core import config as _cfg  # noqa: E402  (stackshot.toml; next to this module)
@@ -663,7 +663,7 @@ def _roles_stamp() -> Any:
     return (_fc.stamp(REGISTRY), _fc.stamp(_pr.record_path()), _fc.stamp(_prj.record_path()), tuple(_cfg.page_dirs()), frozenset(_prj.retired_statuses()))
 
 
-def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None, promote: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
     """Every named session's role (a front agent is given a turn only by what needs the person, a message marked [for <owner>] on its first line, so the
     server and every box must know who is front) → {name: {"role": NAME_ROLE | "front" | "back", "project": <hub key>}}, plus
     `"surface": "slack"` on a front agent the project's record lists as a Slack agent (it stays `front`; no field = a sala session), plus
@@ -686,17 +686,18 @@ def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] |
     sala lists that name as a session, or as an alias of one. None (not given, or sala could not be read) adds no field, never a false for everyone.
     `renames` = {old name: the name the session has now} (renamed_agents.renames_of): an entry whose name is such an old name also carries `"renamed_to": <new name>`, so a
     reader that draws agents (the Projects page) can leave it out although `live` is true for it (an alias reads live). Additive: omitted when not given or empty.
+    `promote(name, entry)` = a caller's change to an entry (file_roles' front promotion), applied to the copy a renamed session's new name takes from the old name's entry, so both end with the same role.
     Called with no argument inside a pass (core/passmemo.py) the roles are worked out once for the pass and each caller gets its own copy; the memo is stamped with the files the roles read (the page registry and
     the project record) and the settings that shape them, so a file written in the middle of the pass is read at the next call."""
-    if reg is None and live is None and renames is None and _pm.active():
+    if reg is None and live is None and renames is None and promote is None and _pm.active():
         got = _pm.once("session_roles", lambda: _session_roles_body(_pending_registry(), None, None), _roles_stamp)
         return {n: dict(r) for n, r in got.items()}
     from stackshot.projects import projects as _prj
     reg = _pending_registry() if reg is None else _prj.with_pending(reg, made=True)
-    return _session_roles_body(reg, live, renames)
+    return _session_roles_body(reg, live, renames, promote)
 
 
-def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, renames: dict[str, str] | None) -> dict[str, dict[str, Any]]:
+def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, renames: dict[str, str] | None, promote: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
     """The body of session_roles once `reg` already carries with_pending(made=True); split out so the public function builds that once per pass (_pending_registry) and this never does it again."""
     from stackshot.projects import projects as _prj
     ren = {str(k).casefold(): v for k, v in (renames or {}).items()}      # old names compare case-folded
@@ -736,7 +737,7 @@ def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, r
     for old, e in sorted(out.items()):          # a session renamed by hand: the page or record still lists the old name, so the new name gets the old entry's role (never over an entry of its own)
         new = renamed_final(old, ren)
         if new and new.casefold() not in have:
-            out[new] = {k: v for k, v in e.items() if k != "renamed_to"} | ({"live": new in live} if live is not None else {})
+            out[new] = {k: v for k, v in (promote(old, e) if promote else e).items() if k != "renamed_to"} | ({"live": new in live} if live is not None else {})
             have.add(new.casefold())
     return out
 
@@ -787,7 +788,8 @@ def file_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | No
     want = str(_cfg.get("front", "agent") or "").strip()                   # with one configured front (sole_front's rule, stopping at the first page that lists it), a project that lists none is served by it: no name-line session is made front
     one = bool(want) and (bool(sole_front(reg)) if "/" in want else any(want in front_agents(e) for e in reg.values()))
     sole = lambda n, r: not one and r["role"] == NAME_ROLE and not r.get("retired") and n not in real and n in active and not is_id(n)   # a retired entry keeps its role
-    return {n: ({**r, "role": "front"} if sole(n, r) else r) for n, r in session_roles(reg, live, renames).items()}
+    up = lambda n, r: {**r, "role": "front"} if sole(n, r) else r                                         # the copy a renamed session's new name gets is promoted as its old name is
+    return {n: up(n, r) for n, r in session_roles(reg, live, renames, up).items()}
 
 
 # ---------- the pilot ----------

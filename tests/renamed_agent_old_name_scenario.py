@@ -72,7 +72,9 @@ C._links_dir = lambda: T / "links"               # a configured fleet store: the
 from stackshot.web import server
 from stackshot.projects import project_registry as _projects_registry
 from stackshot.web.ui import render as ui_render
-page("projects/hand.md", "type: project\ntitle: Hand proj\ndisplay-name: home-hand-page\nagents:\n  home-hand-main: talks to the owner\n  home-plain-main: stays as it is\nstatus: active")
+page("projects/hand.md", "type: project\ntitle: Hand proj\ndisplay-name: home-hand-page\nagents:\n  home-hand-main: talks to the owner\nstatus: active")
+page("projects/plain.md", "type: project\ntitle: Plain proj\ndisplay-name: home-plain-page\nagents:\n  home-plain-main: stays as it is\nstatus: active")
+page("projects/line.md", "type: project\ntitle: Line proj\ndisplay-name: home-line-main\nstatus: active")
 p.cmd_registry(quiet=True)
 text = lambda h: re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", h))
 def pid(key): return prj.ref(key)["id"]
@@ -193,6 +195,9 @@ finally: prj._write = real_write
 check("2d: the record write raises OSError: roles.json is still rebuilt (written, with the new session in it), the failure is logged, the record is untouched",
       wrote is True and RJ.exists() and "home-ren-main" in json.loads(RJ.read_text())["sessions"]
       and "sweep failed" in errbuf.getvalue() and "No space left" in errbuf.getvalue() and (T / "store/project-record.json").read_bytes() == rec_before, (wrote, errbuf.getvalue()))
+S2d = json.loads(RJ.read_text())["sessions"]
+check("2d: …while the sweep failed, the new name's entry carries the old one's role and project (the page line is owed, the record still holds the old name)", "home-ren-wfail-old" in S2d and "home-ren-wfail-new" in S2d and S2d["home-ren-wfail-new"]["role"] == S2d["home-ren-wfail-old"]["role"]
+      and S2d["home-ren-wfail-new"]["project"] == S2d["home-ren-wfail-old"]["project"] == "projects/ren", (S2d.get("home-ren-wfail-new"), S2d.get("home-ren-wfail-old")))
 _projects_registry._roles_sync(now=t0 + 860)
 check("2d: …and the next tick, with the write working again, settles the entry", "home-ren-wfail-old" not in pending("projects/ren") and "home-ren-wfail-new" in pending("projects/ren"), pending("projects/ren"))
 
@@ -204,7 +209,11 @@ check("7: with no rename the roles are as before (no entry for the new name, no 
 check("7: a hand rename: the new name has the old entry's role and project, and is live", by_hand["home-hand"]["role"] == base7["home-hand-main"]["role"] and by_hand["home-hand"]["project"] == "projects/hand"
       and by_hand["home-hand"]["live"] is True and "renamed_to" not in by_hand["home-hand"], by_hand.get("home-hand"))
 check("7: …the old name keeps its entry and its renamed_to; an agent with no rename is unchanged", by_hand["home-hand-main"]["renamed_to"] == "home-hand" and by_hand["home-plain-main"] == base7["home-plain-main"], by_hand["home-hand-main"])
-check("7: a name that is an entry of its own is never replaced by the old one's", A.file_roles(reg7, live7, {"home-hand-main": "home-plain-main"})["home-plain-main"] == base7["home-plain-main"])
+own = A.file_roles(reg7, live7, {"home-hand-main": "home-plain-main"})["home-plain-main"]
+check("7: a name that is an entry of its own is never replaced by the old one's (its project and role differ from the old one's)", base7["home-plain-main"]["project"] != base7["home-hand-main"]["project"] and own == base7["home-plain-main"], own)
+base_l = A.file_roles(reg7, live7 | {"home-line-main", "home-line"}, {}); line = A.file_roles(reg7, live7 | {"home-line-main", "home-line"}, {"home-line-main": "home-line"})
+check("7: a pane-named session with no agents map (promoted to front by file_roles): the new name ends with the old name's role and project, not the name-line role",
+      base_l["home-line-main"]["role"] == "front" and line["home-line"]["role"] == line["home-line-main"]["role"] == "front" and line["home-line"]["project"] == "projects/line" and "renamed_to" not in line["home-line"], (line.get("home-line"), line.get("home-line-main")))
 chain = A.file_roles(reg7, live7, {"home-hand-main": "home-hand-b", "home-hand-b": "home-hand-c"})
 check("7: a rename chain is followed to its last name", chain["home-hand-c"]["project"] == "projects/hand" and "home-hand-b" not in chain, sorted(chain))
 cyc = A.file_roles(reg7, live7, {"home-hand-main": "home-hand-b", "home-hand-b": "home-hand-main"})
