@@ -352,7 +352,7 @@ class Context:
 
     def contact(self, root: str) -> str:
         """The page's contact front agent (_live_front) a held line may go to; when the page has none that is live, the configured front (anchors.sole_front) if it is live; "" when none, since nobody would read the line. A person's message with neither a live background agent nor a contact is held by no one: it stays unruled."""
-        got = self._live_front(root)
+        got = self._live_front(root) if _anc.has_front(root, self.reg) else ""      # a page with no front agent of its own has only the stand-in general agent as its "front" (agents()): that is no contact
         if got:
             return got
         sole = _anc.sole_front(self.reg)
