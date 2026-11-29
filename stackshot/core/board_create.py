@@ -31,6 +31,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import tomllib
@@ -94,6 +95,7 @@ class ServerSettings:
         return bool(self.host and 0 < self.port < 65536 and self.admin_user)
 
 
+MASK = "[masked secret]"      # what stands for a password, an address that holds one or a token in any line this command prints or raises
 _SQL_OWNER = "OWNER"      # the SQL keyword of CREATE DATABASE, kept in a name of its own: the retired-terms scan reads text, and this is not that word
 
 
@@ -105,20 +107,36 @@ def _lit(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
+# What the hand-over gives to the board's login: every relation (table, partitioned table, sequence, view, materialized view) in every schema but the system ones, the
+# schemas themselves, the functions, procedures and aggregates, and the standalone types (enum, domain, range, composite); a range's multirange type follows the range's owner and is refused on its own. A member of an extension stays with the
+# admin on purpose (the extension owns it, and an owner change on it is refused). `pg_toast` and the temp schemas are system schemas too.
 _HAND_OVER = """DO $do$ DECLARE r record; BEGIN
   FOR r IN SELECT format('ALTER TABLE %I.%I @WHO@ TO %I', schemaname, tablename, @LOGIN@) AS q FROM pg_tables
-           WHERE schemaname NOT IN ('pg_catalog', 'information_schema') AND tableowner = current_user LOOP EXECUTE r.q; END LOOP;
-  FOR r IN SELECT format('ALTER SEQUENCE %s.%I @WHO@ TO %I', c.relnamespace::regnamespace::text, c.relname, @LOGIN@) AS q FROM pg_class c
-           WHERE c.relkind = 'S' AND c.relnamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema') AND pg_get_userbyid(c.relowner) = current_user
+           WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND schemaname !~ '^pg_(temp|toast_temp)_' AND tableowner = current_user LOOP EXECUTE r.q; END LOOP;
+  FOR r IN SELECT format('ALTER SEQUENCE %s.%I @WHO@ TO %I', quote_ident(n.nspname), c.relname, @LOGIN@) AS q FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE c.relkind = 'S' AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(temp|toast_temp)_' AND pg_get_userbyid(c.relowner) = current_user
              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('i', 'e')) LOOP EXECUTE r.q; END LOOP;
   FOR r IN SELECT format('ALTER VIEW %I.%I @WHO@ TO %I', schemaname, viewname, @LOGIN@) AS q FROM pg_views
-           WHERE schemaname NOT IN ('pg_catalog', 'information_schema') AND viewowner = current_user LOOP EXECUTE r.q; END LOOP;
+           WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND schemaname !~ '^pg_(temp|toast_temp)_' AND viewowner = current_user LOOP EXECUTE r.q; END LOOP;
   FOR r IN SELECT format('ALTER MATERIALIZED VIEW %I.%I @WHO@ TO %I', schemaname, matviewname, @LOGIN@) AS q FROM pg_matviews
-           WHERE schemaname NOT IN ('pg_catalog', 'information_schema') AND matviewowner = current_user LOOP EXECUTE r.q; END LOOP;
-  FOR r IN SELECT format('ALTER FUNCTION %s @WHO@ TO %I', p.oid::regprocedure, @LOGIN@) AS q FROM pg_proc p
-           WHERE p.prokind = 'f' AND p.pronamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema') AND pg_get_userbyid(p.proowner) = current_user
+           WHERE schemaname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND schemaname !~ '^pg_(temp|toast_temp)_' AND matviewowner = current_user LOOP EXECUTE r.q; END LOOP;
+  FOR r IN SELECT format('ALTER FUNCTION %s @WHO@ TO %I', p.oid::regprocedure, @LOGIN@) AS q FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE p.prokind = 'f' AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(temp|toast_temp)_' AND pg_get_userbyid(p.proowner) = current_user
              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') LOOP EXECUTE r.q; END LOOP;
-  EXECUTE format('ALTER SCHEMA public @WHO@ TO %I', @LOGIN@);
+  FOR r IN SELECT format('ALTER PROCEDURE %s @WHO@ TO %I', p.oid::regprocedure, @LOGIN@) AS q FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE p.prokind = 'p' AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(temp|toast_temp)_' AND pg_get_userbyid(p.proowner) = current_user
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') LOOP EXECUTE r.q; END LOOP;
+  FOR r IN SELECT format('ALTER AGGREGATE %s.%s(%s) @WHO@ TO %I', quote_ident(n.nspname), quote_ident(p.proname),
+                         CASE WHEN p.pronargs = 0 THEN '*' ELSE pg_get_function_identity_arguments(p.oid) END, @LOGIN@) AS q FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE p.prokind = 'a' AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(temp|toast_temp)_' AND pg_get_userbyid(p.proowner) = current_user
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') LOOP EXECUTE r.q; END LOOP;
+  FOR r IN SELECT format('ALTER TYPE %I.%I @WHO@ TO %I', n.nspname, t.typname, @LOGIN@) AS q FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+           WHERE (t.typtype IN ('e', 'd', 'r') OR (t.typtype = 'c' AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.typrelid AND c.relkind = 'c')))
+             AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(temp|toast_temp)_' AND pg_get_userbyid(t.typowner) = current_user
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = t.oid AND d.deptype = 'e') LOOP EXECUTE r.q; END LOOP;
+  FOR r IN SELECT format('ALTER SCHEMA %I @WHO@ TO %I', n.nspname, @LOGIN@) AS q FROM pg_namespace n
+           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(temp|toast_temp)_' AND (pg_get_userbyid(n.nspowner) = current_user OR n.nspname = 'public')
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = n.oid AND d.deptype = 'e') LOOP EXECUTE r.q; END LOOP;
 END $do$;"""
 
 
@@ -132,9 +150,11 @@ class PsqlServer:
         from stackshot.core import frontdoor_files as files
         env = {**os.environ, "PGCONNECT_TIMEOUT": "5"}
         env.pop("PGPASSWORD", None)
+        secrets_ = [hide] if hide else []
         if self.s.admin_password_file:
             try:
                 env["PGPASSWORD"] = files.read_secret(self.s.admin_password_file, "admin_password_file", min_len=1)
+                secrets_.append(env["PGPASSWORD"])
             except files.FileError as e:
                 raise BrainServerError(str(e)) from None
         cmd = [self.s.psql, "-X", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-h", self.s.host, "-p", str(self.s.port), "-U", self.s.admin_user, "-d", db or self.s.admin_db, "-f", "-"]
@@ -146,7 +166,8 @@ class PsqlServer:
             raise BrainServerError("the database server did not answer in 60 seconds") from None
         if r.returncode != 0:
             line = next((ln for ln in r.stderr.splitlines() if ln.strip()), "psql failed")
-            line = line.replace(hide, "***") if hide else line
+            for secret in secrets_:
+                line = line.replace(secret, MASK)
             raise BrainServerError(f"the database server refused: {line.strip()[:200]}")
         return r.stdout
 
@@ -208,6 +229,15 @@ class TokenMinter(Protocol):
         May raise CreateError; the message holds no secret."""
 
 
+def _url_password(url: str) -> str:
+    """The password part of a database address as written (percent-encoded), or "" when it has none: a socket admin's address is `postgresql://user@:port/db?host=/dir`, with no password."""
+    from urllib.parse import urlsplit
+    try:
+        return urlsplit(url).password or ""
+    except ValueError:
+        return ""
+
+
 class GbrainMinter:
     """TokenMinter over the gbrain program. The database address goes in the environment, never in an argument; the token is read from the program's output and returned, never printed."""
 
@@ -217,18 +247,19 @@ class GbrainMinter:
         self.program = program
 
     def _mask(self, text: str, *secrets_: str) -> str:
-        from urllib.parse import quote
+        from urllib.parse import quote, unquote
         for secret in secrets_:
-            for form in (secret, quote(secret, safe="")):
-                text = text.replace(form, "***") if form else text
-        text = re.sub(r"(postgres(?:ql)?://[^/@\s:]*:)[^/@\s]*@", r"\1***@", text)
-        return TOKEN.sub("***", text)
+            for form in sorted({secret, quote(secret, safe=""), unquote(secret)}, key=len, reverse=True):
+                text = text.replace(form, MASK) if form else text
+        text = re.sub(r"(postgres(?:ql)?://[^/@\s:]*:)[^/@\s]*@", lambda m: m.group(1) + MASK + "@", text)
+        return TOKEN.sub(MASK, text)
 
     def mint(self, name: str, url: str, gbrain_home: Path) -> str:
         env = {**os.environ, "GBRAIN_DATABASE_URL": url, "GBRAIN_HOME": str(gbrain_home)}
         env.pop("DATABASE_URL", None)
         _private_dir(gbrain_home)
-        password = url.split("//", 1)[-1].split("@", 1)[0].split(":", 1)[-1] if "@" in url else ""
+        _forget_database_address(gbrain_home)      # a run killed hard leaves the admin's address in gbrain's config; it goes before anything reads or writes it
+        password = _url_password(url)
         out = ""
         try:
             for args in (*self.STEPS, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
@@ -258,11 +289,18 @@ def _forget_database_address(gbrain_home: Path) -> None:
     try:
         cfg = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(cfg, dict) and cfg.pop("database_url", None) is not None:
+            mode = stat.S_IMODE(path.stat().st_mode)
             fd, part = tempfile.mkstemp(dir=str(path.parent), prefix=".bc-", suffix=".part")
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                os.fchmod(f.fileno(), 0o600)
-                json.dump(cfg, f, indent=2)
-            os.replace(part, path)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    os.fchmod(f.fileno(), mode)
+                    json.dump(cfg, f, indent=2)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(part, path)
+            finally:
+                if os.path.exists(part):
+                    os.unlink(part)
     except (OSError, ValueError):
         pass
 

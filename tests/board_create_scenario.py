@@ -508,7 +508,9 @@ def part_cli():
 FAKE_GBRAIN = """#!/bin/sh
 # stand-in gbrain: init writes the database address into its config, apply-migrations can fail with a long stderr, auth create prints a token
 case "$1" in
-  init) mkdir -p "$GBRAIN_HOME/.gbrain"; printf '{"engine":"postgres","database_url":"%s","other":1}' "$GBRAIN_DATABASE_URL" > "$GBRAIN_HOME/.gbrain/config.json" ;;
+  init) mkdir -p "$GBRAIN_HOME/.gbrain"; if grep -q database_url "$GBRAIN_HOME/.gbrain/config.json" 2>/dev/null; then echo seen > "$GBRAIN_HOME/stale-seen"; fi
+         if [ -n "$FAKE_GBRAIN_ROLE" ]; then echo "FATAL: role $FAKE_GBRAIN_ROLE does not exist" >&2; exit 4; fi
+         printf '{"engine":"postgres","database_url":"%s","other":1}' "$GBRAIN_DATABASE_URL" > "$GBRAIN_HOME/.gbrain/config.json" ;;
   apply-migrations)
     if [ -n "$FAKE_GBRAIN_FAIL" ]; then
       echo "Migration v24 rls_backfill_missing_tables failed: must be superuser (url $GBRAIN_DATABASE_URL)" >&2
@@ -539,10 +541,56 @@ def part_minter():
         msg = str(e)
         check("minter: a failure carries every line of gbrain's stderr, not the last one only", isinstance(e, bc.CreateError) and "rls_backfill_missing_tables failed: must be superuser" in msg
               and "detail: password is" in msg and "#internal_error" in msg and "apply-migrations failed (exit 3)" in msg, msg)
-        check("minter: the failure text holds no password, no address and no token", secret not in msg and url not in msg and "gbrain_aaaa" not in msg and "***" in msg, msg)
+        check("minter: the failure text holds no password, no address and no token", secret not in msg and url not in msg and "gbrain_aaaa" not in msg and bc.MASK in msg and "***" not in msg, msg)
         check("minter: the admin's address is gone from the config after a failure too", "database_url" not in (T / "minter-home2" / ".gbrain" / "config.json").read_text())
+        # note 1: a password with characters that are percent-encoded in the address is masked in its decoded form too (gbrain echoes the decoded text)
+        from urllib.parse import quote
+        odd = "p@ss/w:rd%41 +x"
+        os.environ["FAKE_GBRAIN_SECRET"] = odd
+        e = raised(bc.GbrainMinter(str(prog)).mint, "lab", f"postgresql://admin:{quote(odd, safe='')}@127.0.0.1:5999/brain_x", T / "minter-home3")
+        msg = str(e)
+        check("minter: a decoded password is masked in the error text, which says [masked secret]", isinstance(e, bc.CreateError) and odd not in msg and quote(odd, safe="") not in msg and "detail: password is " + bc.MASK in msg, msg)
+        # note 2: a socket admin's address has no password; nothing is mis-parsed as one (the user name stays readable in gbrain's text) and the run goes through
+        sockurl = "postgresql://postgres@:5999/brain_x?host=/run/pg"
+        check("minter: a socket address, a TCP address without a password and one with a password parse as none, none and the password",
+              bc._url_password(sockurl) == "" and bc._url_password("postgresql://admin@127.0.0.1:5999/d") == "" and bc._url_password("postgresql://u:a%40b@h:1/d") == "a%40b" and bc._url_password("postgresql://[::1") == "")
+        os.environ["FAKE_GBRAIN_ROLE"] = "postgres"
+        e = raised(bc.GbrainMinter(str(prog)).mint, "lab", sockurl, T / "minter-home4")
+        check("minter: a socket admin's failure text keeps the user name (no password to mask) and holds no mask", isinstance(e, bc.CreateError) and "role postgres does not exist" in str(e) and bc.MASK not in str(e), e)
+        os.environ.pop("FAKE_GBRAIN_ROLE", None); os.environ.pop("FAKE_GBRAIN_FAIL", None)
+        tok = bc.GbrainMinter(str(prog)).mint("lab", sockurl, T / "minter-home5")
+        check("minter: a socket admin's run makes a token", tok.startswith("gbrain_"), tok)
+        # note 5: a run killed hard left database_url in the config; the next start removes it before gbrain runs, keeps the other keys, and leaves no part file
+        home6 = T / "minter-home6"; (home6 / ".gbrain").mkdir(parents=True)
+        (home6 / ".gbrain" / "config.json").write_text(json.dumps({"engine": "postgres", "database_url": f"postgresql://admin:{secret}@h:1/d", "other": 2}))
+        (home6 / ".gbrain" / "config.json").chmod(0o640)
+        tok = bc.GbrainMinter(str(prog)).mint("lab", url, home6)
+        cfg6 = json.loads((home6 / ".gbrain" / "config.json").read_text())
+        check("minter: a database_url left by a killed run is gone before gbrain init starts", tok.startswith("gbrain_") and not (home6 / "stale-seen").exists(), sorted(x.name for x in home6.iterdir()))
+        check("minter: and gbrain's other keys stay, with no part file and the file's own mode", "database_url" not in cfg6 and cfg6.get("other") == 1 and not list((home6 / ".gbrain").glob(".bc-*"))
+              and stat.S_IMODE((home6 / ".gbrain" / "config.json").stat().st_mode) == 0o640, cfg6)
+        home7 = T / "minter-home7"; (home7 / ".gbrain").mkdir(parents=True)
+        (home7 / ".gbrain" / "config.json").write_text(json.dumps({"database_url": "postgresql://admin:zz@h:1/d", "keep": 3}))
+        bc._forget_database_address(home7)
+        check("minter: the removal alone is atomic: the file is whole JSON without the key", json.loads((home7 / ".gbrain" / "config.json").read_text()) == {"keep": 3})
+        (home7 / ".gbrain" / "config.json").write_text("{broken")
+        bc._forget_database_address(home7)
+        check("minter: a config that is not JSON is left as it is, no error", (home7 / ".gbrain" / "config.json").read_text() == "{broken")
     finally:
-        os.environ.pop("FAKE_GBRAIN_FAIL", None); os.environ.pop("FAKE_GBRAIN_SECRET", None)
+        os.environ.pop("FAKE_GBRAIN_FAIL", None); os.environ.pop("FAKE_GBRAIN_SECRET", None); os.environ.pop("FAKE_GBRAIN_ROLE", None)
+
+
+def part_handover_text():
+    # notes 3 and 4, without a server: the hand-over SQL names every kind of object, in any non-system schema, and skips extension members on purpose
+    sql = bc._HAND_OVER
+    for kind in ("ALTER TABLE", "ALTER SEQUENCE", "ALTER VIEW", "ALTER MATERIALIZED VIEW", "ALTER FUNCTION", "ALTER PROCEDURE", "ALTER AGGREGATE", "ALTER TYPE", "ALTER SCHEMA %I"):
+        check(f"hand_over text: it hands over with {kind}", kind in sql, kind)
+    check("hand_over text: no relation loop is limited to the public schema", "schemaname = 'public'" not in sql and "nspname = 'public'" in sql and sql.count("'pg_catalog', 'information_schema', 'pg_toast'") >= 8)
+    for kind, anchor in (("function", "p.prokind = 'f'"), ("procedure", "p.prokind = 'p'"), ("aggregate", "p.prokind = 'a'"), ("type", "t.typtype IN"), ("sequence", "c.relkind = 'S'"), ("schema", "pg_get_userbyid(n.nspowner)")):
+        loop = next(ln for ln in sql.split("\n  FOR ") if anchor in ln)
+        check(f"hand_over text: the {kind} loop leaves extension members to the admin", "deptype" in loop and "'e'" in loop, loop)
+    out = sql.replace("@WHO@", bc._SQL_OWNER).replace("@LOGIN@", bc._lit("brain_x"))
+    check("hand_over text: both placeholders are filled", "@" not in out)
 
 
 # ---------------------------------------------------------------- the real server, when one can be started
@@ -621,6 +669,30 @@ def part_psql():
         use = mine("INSERT INTO pages (body) VALUES ('x'); INSERT INTO notes (t) VALUES ('y'); SELECT count(*) FROM page_view; REFRESH MATERIALIZED VIEW mv")
         check("psql: the login reads, writes and refreshes after hand_over, and is no superuser", use.returncode == 0
               and mine("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user").stdout.strip() == "f", use.stderr)
+        # notes 3 and 4: a schema the brain makes besides public, with every kind of object in it, goes to the login too; an extension's members stay with the admin
+        d = "brain_" + "4" * 32
+        srv.create(d, d, "kinds", "r" * 32)
+        ext = next((x for x in ("pg_trgm", "hstore", "citext") if q(f"SELECT count(*) FROM pg_available_extensions WHERE name = '{x}'") == "1"), "")
+        sup_d = lambda sql: run(psql, "-X", "-tA", "-v", "ON_ERROR_STOP=1", "-h", str(sock), "-p", str(port), "-U", "postgres", "-d", d, "-c", sql)
+        made = sup_d("CREATE SCHEMA extra; CREATE TABLE extra.t1 (id serial PRIMARY KEY, c text); CREATE SEQUENCE extra.s1; CREATE VIEW extra.v1 AS SELECT id FROM extra.t1; "
+                     "CREATE TYPE extra.mood AS ENUM ('a','b'); CREATE DOMAIN extra.posint AS int CHECK (VALUE > 0); CREATE TYPE extra.pair AS (x int, y int); CREATE TYPE extra.fr AS RANGE (subtype = float8); "
+                     "CREATE FUNCTION extra.f2(int) RETURNS int LANGUAGE sql AS 'select $1'; CREATE PROCEDURE extra.p1() LANGUAGE sql AS 'select 1'; "
+                     "CREATE AGGREGATE extra.agg1(int) (sfunc = int4pl, stype = int4, initcond = '0'); CREATE AGGREGATE extra.agg0(*) (sfunc = int8inc, stype = int8, initcond = '0'); "
+                     + (f"CREATE EXTENSION {ext};" if ext else ""))
+        check("psql: the admin made a second schema with a table, sequence, view, types, function, procedure and aggregates", made.returncode == 0, made.stderr)
+        srv.hand_over(d, d)
+        srv.hand_over(d, d)
+        left = sup_d("SELECT 'rel ' || c.relname FROM pg_class c WHERE c.relnamespace = 'extra'::regnamespace AND c.relkind IN ('r','S','v','m','c') AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database()) "
+                     "UNION ALL SELECT 'proc ' || proname FROM pg_proc WHERE pronamespace = 'extra'::regnamespace AND proowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database()) "
+                     "UNION ALL SELECT 'type ' || typname FROM pg_type WHERE typnamespace = 'extra'::regnamespace AND typtype IN ('e','d','r','m') AND typowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database()) "
+                     "UNION ALL SELECT 'schema extra' FROM pg_namespace WHERE nspname = 'extra' AND nspowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database())")
+        check("psql: after hand_over every object of the non-public schema, types and aggregates included, is the login's", left.returncode == 0 and left.stdout.strip() == "", left.stdout + left.stderr)
+        if ext:
+            kept = sup_d(f"SELECT count(*) FROM pg_proc p JOIN pg_depend dd ON dd.objid = p.oid AND dd.deptype = 'e' JOIN pg_extension e ON e.oid = dd.refobjid AND e.extname = '{ext}' WHERE pg_get_userbyid(p.proowner) = 'postgres'")
+            check("psql: members of an extension stay with the admin on purpose, and hand_over did not fail on them", kept.returncode == 0 and int(kept.stdout.strip() or 0) > 0, kept.stdout + kept.stderr)
+        else:
+            print("note: this server has no pg_trgm, hstore or citext; the extension skip is pinned by the SQL text only")
+        srv.drop(d, d)
         srv.drop(c, c)
         # prepare: the vector extension when this server has it
         has_vector = q("SELECT count(*) FROM pg_available_extensions WHERE name = 'vector'") == "1"
@@ -650,7 +722,7 @@ def part_psql():
 
 
 try:
-    for part in (part_name, part_plan, part_run, part_repeat, part_refusals, part_failures, part_cli, part_minter, part_psql):
+    for part in (part_name, part_plan, part_run, part_repeat, part_refusals, part_failures, part_cli, part_minter, part_handover_text, part_psql):
         try:
             part()
         except Exception:      # noqa: BLE001
