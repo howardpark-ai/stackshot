@@ -45,7 +45,7 @@ def setup(part):
     sys.path.insert(0, SCR); sys.path.insert(0, STACK)
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="doorboard-"); T = pathlib.Path(tmp)
-    toml = _instance.apply(_instance.base_toml())
+    toml = _instance.drop_members(_instance.apply(_instance.base_toml()))      # a board that reads its members from the front door lists none of its own
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                      ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):

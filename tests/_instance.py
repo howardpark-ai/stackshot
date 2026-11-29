@@ -158,7 +158,9 @@ def set_emails(toml: str, emails: list[str]) -> str:
 def drop_members(toml: str) -> str:
     """The config text without the example's `[[members]]` table (its lines, comments of the table included): for a suite that writes the members itself, whose list must not start with the example's person."""
     lines = toml.split("\n")
-    i = next(k for k, ln in enumerate(lines) if ln.startswith("[[members]]"))
+    i = next((k for k, ln in enumerate(lines) if ln.startswith("[[members]]")), None)
+    if i is None:
+        return toml
     j = i + 1
     while j < len(lines) and lines[j].strip() and not lines[j].startswith("["):
         j += 1
