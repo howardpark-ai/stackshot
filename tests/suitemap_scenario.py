@@ -1228,7 +1228,7 @@ for name, edit in (("E1 a plain comment line right under [audit]", lambda: after
                    ("E7 enabled moved below mode in [audit]", e7),
                    ("E8 [registries.projects] rewritten as dotted keys", e8),
                    ("E9 [ runners.ssh_hosts ] with spaces in the brackets", lambda: swap("[runners.ssh_hosts] ", "[ runners.ssh_hosts ] ")),
-                   ("E10 a key added after owner_aliases", lambda: after_line("owner_aliases = []", ["unrelated_after_aliases = 1"])),
+                   ("E10 a key added after emails", lambda: after_line("emails = ", ["unrelated_after_emails = 1"])),
                    ("E10 a key added after rules", lambda: after_line("rules = ", ["unrelated_after_rules = 1"])),
                    ("F1 a trailing comment on port = 8020", lambda: swap("\nport = 8020\n", "\nport = 8020  # x\n")),
                    ("F1 a trailing comment on hook_port = 8010", lambda: swap("\nhook_port = 8010\n", "\nhook_port = 8010 # x\n")),

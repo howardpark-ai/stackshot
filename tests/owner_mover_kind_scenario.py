@@ -27,7 +27,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
     base, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', base); assert n == 1, key
 base, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', base); assert n == 1
 base, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', base); assert n == 1
-assert re.search(r"(?m)^owner = \"Oliver\"", base), "the example instance names its owner Oliver"
+assert re.search(r"(?m)^name = \"Oliver\"", base), "the example instance names its owner Oliver"
 base, n = re.subn(r"(?m)^port = 8020$", f"port = {PORT}", base); assert n == 1                 # a port nothing listens on
 base, n = re.subn(r"(?m)^hook_port = 8010$", f"hook_port = {HUB_PORT}", base); assert n == 1   # the hub's port, free as well (a real hub may listen on the example's)
 base, n = re.subn(r"(?m)^cap_needs_owner = true( *#.*)?$", "cap_needs_oliver = false   # a legacy key an older config may carry; the code does not read it", base); assert n == 1
@@ -109,14 +109,14 @@ try:
     set_kind("OWNER")
     check("…the value is read without regard to case", mv_of(1).get("kind") == "owner", mv_of(1))
     set_kind("legacy")
-    running = _cfg.CFG["instance"]["owner"]
+    running = _cfg.CFG["members"][0]["name"]
     try:
-        _cfg.CFG["instance"]["owner"] = "the owner"                                   # [instance] owner is read at start, so the running value is swapped here
+        _cfg.CFG["members"][0]["name"] = "the owner"                                   # the name is read at start, so the running value is swapped here
         placeholder = _cfg.owner_mover_kind()
-        _cfg.CFG["instance"]["owner"] = "Maria Lopez"
+        _cfg.CFG["members"][0]["name"] = "Maria Lopez"
         two_words = _cfg.owner_mover_kind()
     finally:
-        _cfg.CFG["instance"]["owner"] = running
+        _cfg.CFG["members"][0]["name"] = running
     check("an instance that names no owner gets the neutral word by default, and a two-word name its first word", placeholder == "owner" and two_words == "maria", (placeholder, two_words))
     from stackshot.waits import waiting as _w
     check("the code's own kind for the owner is the neutral word", _w.mover_of({"needs": ["decision"], "project": "projects/alpha"})["kind"] == "owner", None)

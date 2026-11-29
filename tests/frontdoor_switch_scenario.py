@@ -291,7 +291,7 @@ def _set(text, table, key, value):
     if not n: body = f"{key} = {value}\n" + body
     return text[:m.start(1)] + body + text[m.end(1):]
 
-BASE = _instance.base_toml()
+BASE = _instance.as_old_keys(_instance.base_toml())      # a board on the old keys: the switch reads them as one member (the [[members]] cases below write their own tables)
 for tb, k, v in (("instance", "owner", '"Oliver"'), ("instance", "owner_aliases", '["OL", "Boss"]'), ("instance", "timezone", '"UTC"'),
                  ("paths", "repo", '"~/data"'), ("paths", "state", '"~/state"'), ("paths", "secrets", '"~/secrets"'),
                  ("auth", "allowed_emails", '["Person@Example.com", "other@example.com", "third@example.com"]'), ("server", "port", "8020")):

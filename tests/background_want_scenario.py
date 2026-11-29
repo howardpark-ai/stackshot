@@ -28,7 +28,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
                  ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^ui_open = true', 'ui_open = false'),
-                 (r'(?m)^allowed_emails = \[[^\]]*\]', 'allowed_emails = ["oliver@example.org"]'), (r'(?m)^require_marks = true', 'require_marks = false'),
+                 (r'(?m)^emails = \[[^\]]*\]', 'emails = ["oliver@example.org"]'), (r'(?m)^require_marks = true', 'require_marks = false'),
                  (r'(?m)^enabled = false(?=\s+# false: no want)', 'enabled = true')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat      # the instance under test has the switch on (a child process reads this file); the example's own default is checked in part 1
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")

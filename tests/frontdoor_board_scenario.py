@@ -68,6 +68,7 @@ def setup(part):
         paths["verify"] = secret("verify.key", "verify-secret-0123456789abcdef")
         toml, n = re.subn(r'(?m)^portal_identity = ""', 'portal_identity = "owner@example.test"', toml); assert n == 1
         toml += f'\n[behind_frontdoor]\nidentity_secret_file = "{paths["secret"]}"\nverify_secret_file = "{paths["verify"]}"\n'
+    if part != "off": toml = _instance.drop_members(toml)      # a board that reads its members from the front door lists none of its own
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
@@ -526,9 +527,9 @@ def part_off():
     except BaseException as e: who_off = repr(e)
     check("off: _who asks nothing of a request (auth is off in this test): no identity, no refusal", who_off == "", who_off)
     check("off: a board with sign-in on and an address to name starts", auth_start(oauth) == "started", auth_start(oauth))
-    kept_mail = cfgmod.CFG["auth"]["allowed_emails"]; cfgmod.CFG["auth"]["allowed_emails"] = []
+    kept_mail = cfgmod.CFG["members"][0]["emails"]; cfgmod.CFG["members"][0]["emails"] = []
     try: nobody, stop_at = mem.emails(), auth_start(oauth)
-    finally: cfgmod.CFG["auth"]["allowed_emails"] = kept_mail
+    finally: cfgmod.CFG["members"][0]["emails"] = kept_mail
     check("off: a board with no table and no address to name still stops at its sign-in start with the IndexError it always did (that line is as it was for a board with no [behind_frontdoor])", nobody == [] and stop_at == "IndexError", (nobody, stop_at))
     srv, th, sock, port = serve(app)
     URL = f"http://127.0.0.1:{port}/mcp"

@@ -15,7 +15,7 @@ tmp = _scratch.mkdtemp(prefix="noticesmembers-"); T = pathlib.Path(tmp)
 REC = T / "recorded.jsonl"
 for name in ("oliver", "dana", "shared"):
     (T / f"rec-{name}.py").write_text(f"import sys, json\nopen({str(REC)!r}, 'a').write(json.dumps({{'via': {name!r}, 'text': sys.stdin.read()}}) + '\\n')\n")
-toml = _instance.set_person(_instance.apply(_instance.base_toml()))
+toml = _instance.apply(_instance.base_toml())
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                  ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
@@ -27,7 +27,7 @@ for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), 
 MEMBERS = (f'\n[[members]]\nname = "Oliver"\nslack_command = "{sys.executable} {T}/rec-oliver.py"\n'
            f'\n[[members]]\nname = "Dana"\ngithub = "Dana-GH"\nagents = ["dana-main"]\nslack_command = "{sys.executable} {T}/rec-dana.py"\n'
            '\n[[members]]\nname = "Eli"\n')
-(T / "stackshot.toml").write_text(toml + MEMBERS, encoding="utf-8")
+(T / "stackshot.toml").write_text(_instance.drop_members(toml) + MEMBERS, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
 (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")

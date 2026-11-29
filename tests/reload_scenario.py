@@ -39,7 +39,7 @@ def part_reload():
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="reloadtest-"); T = pathlib.Path(tmp)
     CONF = T / "stackshot.toml"
-    toml = _instance.as_member(_instance.apply(_instance.base_toml()))      # the person is a [[members]] table: a clean reload logs nothing, no old key adds a line
+    toml = _instance.set_person(_instance.apply(_instance.base_toml()))      # the person is a [[members]] table: a clean reload logs nothing, no old key adds a line
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                      ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),

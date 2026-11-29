@@ -34,7 +34,7 @@ KINDS = ["release", "release-migrating", "design-choice", "new-notice", "spend",
 
 
 def config(label, key=True, members=("Pat",)):
-    text = BASE
+    text = _instance.drop_members(BASE)
     text, n = re.subn(r'(?m)^autonomy = "[^"]*".*$', f'autonomy = "{PROFILE}"' if key else "", text); assert n == 1
     for m in members:
         text += f'\n[[members]]\nname = "{m}"\naliases = ["{m[:2]}"]\nemails = ["{m.lower()}@example.com"]\n'

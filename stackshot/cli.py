@@ -116,36 +116,21 @@ def patch(text: str, section: str, key: str, value: str) -> str:
     return "\n".join(lines)
 
 
-def drop_key(text: str, section: str, key: str) -> str:
-    """Remove `key = …` from `[section]` with the comment lines that continue it (a line of only white space and a comment, indented past the key). Exactly one line must match."""
-    lines = text.split("\n")
-    start = next((i for i, ln in enumerate(lines) if ln.split("#", 1)[0].strip() == f"[{section}]"), None)
-    assert start is not None, f"[{section}] not in the example"
-    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
-    hit = [i for i in range(start + 1, end) if re.match(rf"^{re.escape(key)}\s*=", lines[i])]
-    assert len(hit) == 1, f"[{section}] {key}: {len(hit)} matches in the example"
-    i = hit[0]
-    j = i + 1
-    while j < end and re.match(r"^\s{8,}#", lines[j]):
-        j += 1
-    return "\n".join(lines[:i] + lines[j:])
-
-
 def write_members(text: str, name: str | None, emails: list[str]) -> str:
-    """The example, with its old single-person keys (`[instance] owner`, `owner_aliases`, `[auth] allowed_emails`) dropped and the example's commented `[[members]]` block written as one live
-    member: `name` and `emails`, the other keys left as the example's own comments. With no name (a board that names nobody) the block stays as the example's comment."""
-    text = drop_key(drop_key(drop_key(text, "instance", "owner"), "instance", "owner_aliases"), "auth", "allowed_emails")
-    if name is None:
-        return text
+    """The example, with its one `[[members]]` block written as the given person: `name` and `emails`, the other keys left as the example's own comments. With no name (a board that names
+    nobody) the block is left as comments, so the config has no member."""
     lines = text.split("\n")
-    i = next(k for k, ln in enumerate(lines) if ln.startswith("# [[members]]"))
+    i = next(k for k, ln in enumerate(lines) if ln.startswith("[[members]]"))
     j = i + 1
-    while j < len(lines) and lines[j].startswith("#"):
+    while j < len(lines) and lines[j].strip() and not lines[j].startswith("["):
         j += 1
     rest = [ln for ln in lines[i + 1:j] if re.match(r"^# (aliases|github|slack_command|agents)\b", ln)]
-    live = ["[[members]]                             # one table per person who uses the board (docs/configuration.md, \"Members\"). Restart-only",
-            f"name = {toml_str(name)}                        # the name the board and its tools speak of; the first member is the board's person",
-            f"emails = {toml_list(emails)}                    # the Google addresses that sign in as this person: at least one, or nobody can sign in", *rest]
+    if name is None:
+        live = ["# [[members]]                           # one table per person who uses the board (docs/configuration.md, \"Members\"); this board names nobody. Restart-only", *rest]
+    else:
+        live = ["[[members]]                             # one table per person who uses the board (docs/configuration.md, \"Members\"). Restart-only",
+                f"name = {toml_str(name)}                        # the name the board and its tools speak of; the first member is the board's person",
+                f"emails = {toml_list(emails)}                    # the Google addresses that sign in as this person: at least one, or nobody can sign in", *rest]
     return "\n".join(lines[:i] + live + lines[j:])
 
 
@@ -565,8 +550,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("server", "port", str(req.port)),
     ):
         t = patch(t, sec, key, val)
-    for sec, key in (("instance", "owner"), ("instance", "owner_aliases"), ("auth", "allowed_emails")):
-        t = drop_key(t, sec, key)                            # the board's people are the members the front door's file lists for it: no old single-person key names anyone
+    t = write_members(t, None, [])                           # the board's people are the members the front door's file lists for it: the example's member names nobody
     door = owner_cfg.get("frontdoor") or {}
     behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}"]
     if door.get("identity_secret_file"):

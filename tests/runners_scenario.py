@@ -1312,8 +1312,8 @@ try:
     EMAIL = "oliver@example.org"; BOARD12 = _core_instance.BOARD_URL
     COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
     SAME = {"Origin": BOARD12}; JSONH = {"Origin": BOARD12, "Accept": "application/json"}
-    allowed_was = _cfg.CFG["auth"].get("allowed_emails"); ui_open_was = _cfg.CFG["auth"].get("ui_open"); real_mode = _signin._auth_mode
-    _cfg.CFG["auth"]["allowed_emails"] = [EMAIL]; _cfg.CFG["auth"]["ui_open"] = False; _signin._auth_mode = lambda: "google"
+    allowed_was = _cfg.CFG["members"][0].get("emails"); ui_open_was = _cfg.CFG["auth"].get("ui_open"); real_mode = _signin._auth_mode
+    _cfg.CFG["members"][0]["emails"] = [EMAIL]; _cfg.CFG["auth"]["ui_open"] = False; _signin._auth_mode = lambda: "google"
     CFGR["switch_timeout_s"] = 60
     try:
         with TestClient(server.mcp.http_app(), base_url=BOARD12) as c:
@@ -1403,8 +1403,8 @@ try:
             check("…and the open board's page draws no Disable / Enable button", "/runners/switch" not in h and not forms(row(h, "box-b")), len(h))
     finally:
         _signin._auth_mode = real_mode
-        if allowed_was is None: _cfg.CFG["auth"].pop("allowed_emails", None)
-        else: _cfg.CFG["auth"]["allowed_emails"] = allowed_was
+        if allowed_was is None: _cfg.CFG["members"][0].pop("emails", None)
+        else: _cfg.CFG["members"][0]["emails"] = allowed_was
         if ui_open_was is None: _cfg.CFG["auth"].pop("ui_open", None)
         else: _cfg.CFG["auth"]["ui_open"] = ui_open_was
 finally:

@@ -42,7 +42,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
-                 (r'(?m)^allowed_emails = \[[^\]]*\]', 'allowed_emails = ["oliver@example.org"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
+                 (r'(?m)^emails = \[[^\]]*\]', 'emails = ["oliver@example.org"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
@@ -918,10 +918,10 @@ st, body_ = _rt_client._client_post(MACH, "held", {"uuid": D, "ack": "all"})
 check("7r: a malformed ack is refused", st == 400, (st, body_))
 
 # the owner's mark comes from the instance, and a drop leaves a trace
-saved_owner = _cfg.CFG.get("instance", {}).get("owner")
-_cfg.CFG.setdefault("instance", {})["owner"] = "Alice"
+saved_owner = _cfg.CFG["members"][0]["name"]
+_cfg.CFG["members"][0]["name"] = "Alice"
 check("7s: the owner's mark is the instance's ([for Alice]), not a fixed name", held.decide("closed", is_background=True, text="[for Alice] look") == "" and held.decide("closed", is_background=True, text="[for Oliver] look") == "closed")
-_cfg.CFG["instance"]["owner"] = saved_owner
+_cfg.CFG["members"][0]["name"] = saved_owner
 fresh()
 import io, contextlib
 err = io.StringIO()
