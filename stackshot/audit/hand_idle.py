@@ -13,6 +13,7 @@ this module reads that mark and decides which items are handed on. It decides an
   mark_handed / mark_none                       the record `metadata.hand_idle` ({"handed_at", "from", "to", "none_at", "mover_told_at"}) that keeps the limits
   handed_recently / none_told_recently          the 24-hour limits
   mover_due / mover_first / mark_mover_told / idle_hours   the hourly tell of the mover of an item no builder was free to take (`MOVER_EVERY`), and which of its tells is the first of a stretch (`MOVER_STRETCH`)
+  tell_enabled / tell_due / tell_all             the idle mover's tell (`[audit] mover_tell`, on by default), its own tick that runs whether or not `hand_idle` is on: the same clock, no builder asked for, no item moved (`audit_ticks._mover_tell_tick`)
 
 An item is handed on when all of these hold:
 
@@ -28,7 +29,8 @@ it is idle (`status(who) == "idle"`: audit/agent_state.py, fresh, naming the bui
 on another box, so no word is not "idle"). A name that is known to have no pane (`dead`) or whose status cannot be read is not free. The candidates are the item's project's
 background agents, best first, and no other project's (a project's work is built, reviewed and released by its own builder, so a builder of an unrelated project is never a candidate, however idle). With none free, a project with no background agent of its own included, nothing is handed on and -main is told that none was, once per
 item per 24 hours, and the item's MOVER is told as well (the owner's pick): the item stays on agent and the mover gets one message that it holds an item with no activity, again every hour (`MOVER_EVERY`) for as long as the item stays idle, so it
-ends when the mover works on the item (its clock moves) or hands it back; the owner is never told. At most `MAX_PER_TICK` items are handed on in one pass.
+ends when the mover works on the item (its clock moves) or hands it back; the owner is never told. That tell does not depend on this pass: `[audit] mover_tell` runs it as its own tick (`tell_all`), so a project that
+turned `hand_idle` off (one lead per project) still tells an idle mover every hour, and never hands the item to anyone; an item that reads waiting or is queued behind another of its mover's is not told of. At most `MAX_PER_TICK` items are handed on in one pass.
 
 THE BALANCER (`[audit] balance`, on by default; `audit_ticks._balance_tick`, its own minute tick ahead of the hand-off tick). The same module decides, the server writes. An item that is NOT STARTED (an untaken hand-off to a
 builder) or QUEUED BEHIND its mover's other item and has waited `[audit] balance_minutes` (default 10) goes to the builder of its OWN PROJECT with the FEWEST open items; the former mover is told to disregard it.
@@ -150,14 +152,14 @@ def _front_step_open(meta: dict[str, Any], mover: str) -> bool:
         return True      # a record that cannot be read leaves the item where it is
 
 
-def due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None = None) -> dict[str, Any] | None:
-    """The row of the open item `gid` when it is to be handed on now (see the module doc), else None. `front(name, project)` says who is a front agent (None reads none as front)."""
+def _idle_row(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None, behind: str = "") -> dict[str, Any] | None:
+    """The row of the open item `gid` when it is on an agent and idle past the hour (every condition of `due` but the 24-hour limit on handing it on), else None. `behind` is the item this one is queued behind, if any."""
     item = items.get(gid) or {}
     if item.get("status") != "open":
         return None
     it, meta, after_open, mover = _ac._item_view(items, gid)
-    if _silence.reading(it, mover, after_open, now) != "agent" or _wt.is_parked(it):
-        return None      # not on an agent as the board shows it (a hold, a park, a stored wait, the owner's or an outsider's move), or on hold, or a record the board cannot read
+    if _silence.reading(it, mover, after_open, now, behind) != "agent" or _wt.is_parked(it):
+        return None      # not on an agent as the board shows it (a hold, a park, a stored wait, a queue behind another item, the owner's or an outsider's move), or on hold, or a record the board cannot read
     if _ho.awaiting_session(it):
         return None      # an untaken hand-off is the hand-off audit's, front agent or not
     project = str(meta.get("project") or "")
@@ -169,11 +171,17 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[
     if line is None or now - line["at"] > FRESH or _silence.clock(it, mover) > line["at"]:
         return None      # an old line, or something moved the item after the line was written
     if now - _silence.clock(it, mover) < _hourly.HOUR:
-        return None      # the first audit line is owed after 45 minutes, inside the hour: an item is handed on only after a full hour without activity, as it was when the first line itself waited for the hour
-    if handed_recently(meta, now):
-        return None
+        return None      # the first audit line is owed after 45 minutes, inside the hour: an item is acted on only after a full hour without activity, as it was when the first line itself waited for the hour
     return {"mover": mover, "project": project, "line_at": line["at"], "told_none": none_told_recently(meta, now), "since": _silence.clock(it, mover),
             "mover_due": mover_due(meta, now), "mover_first": mover_first(meta, now)}
+
+
+def due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None = None) -> dict[str, Any] | None:
+    """The row of the open item `gid` when it is to be handed on now (see the module doc), else None. `front(name, project)` says who is a front agent (None reads none as front)."""
+    row = _idle_row(items, gid, now, front)
+    if row is None or handed_recently((items.get(gid) or {}).get("metadata"), now):
+        return None
+    return row
 
 
 def due_all(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, str], bool] | None = None) -> list[tuple[str, dict[str, Any]]]:
@@ -184,6 +192,35 @@ def due_all(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, 
             continue
         try:
             row = due(items, gid, now, front)
+        except Exception:  # noqa: BLE001
+            continue
+        if row is not None:
+            out.append((gid, row))
+    return out
+
+
+def tell_enabled() -> bool:
+    """`[audit] mover_tell` (default true): a TOML false (or any value that is not a TOML true) switches the idle mover's tell off. Read at use."""
+    return _cfg.audit_mover_tell()
+
+
+def tell_due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None = None, behind: str = "") -> dict[str, Any] | None:
+    """The row of the open item `gid` whose mover is to be told now that the item has had no update for over an hour (the item is on an agent, not waiting and not queued behind another, its newest audit line says idle,
+    nothing verified, nothing has moved it since, and the mover was not told within `MOVER_EVERY`), else None. The owner is never told. The item is not handed to anyone."""
+    row = _idle_row(items, gid, now, front, behind)
+    if row is None or not row["mover_due"] or _model.is_owner(row["mover"]):
+        return None
+    return row
+
+
+def tell_all(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, str], bool] | None = None, queue: dict[str, str] | None = None) -> list[tuple[str, dict[str, Any]]]:
+    """[(gid, row)] of every item whose mover is to be told now, in id order; reads only. `queue` is `silence.queued`. An item that cannot be read is left out."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    for gid in sorted(items, key=_ac._num):
+        if items[gid].get("status") != "open":
+            continue
+        try:
+            row = tell_due(items, gid, now, front, (queue or {}).get(gid, ""))
         except Exception:  # noqa: BLE001
             continue
         if row is not None:
