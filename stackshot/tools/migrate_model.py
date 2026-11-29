@@ -445,6 +445,7 @@ def send_wake(dirp: Path, sender: str, note: str = "") -> int:
 def summary_of(plan: Any, after_reading: dict[str, dict[str, str]], residue: list[Any], env: Any, items: dict[str, Any], M: Any) -> dict[str, Any]:
     """The counts the hand-back names: the open items by state and the waits by kind (as the model reads them after the pass), the backstops added, the relay waits' post-wake movers by where the
     record had them and by what they are, and the items whose mover was replaced (the pass keeps the last mover as recorded: it replaces only a gone one that is no front agent)."""
+    from stackshot.core import members as _members
     states: dict[str, int] = {}
     kinds: dict[str, int] = {}
     for r in after_reading.values():
@@ -456,7 +457,7 @@ def summary_of(plan: Any, after_reading: dict[str, dict[str, str]], residue: lis
     for g, (who, src) in plan.relay_post.items():
         by_src[src] = by_src.get(src, 0) + 1
         proj = M.clean(((items.get(g) or {}).get("metadata") or {}).get("project"))
-        role = "nobody" if not who else M._model.item_person().name if M._model.is_owner(who) else "a front agent" if env.is_front(who, proj) else "a background agent" if env.ctx.background_of(who, proj) else "another session (the board's owner or a live session)"
+        role = "nobody" if not who else M._model.item_person().name if _members.is_member(who) else "a front agent" if env.is_front(who, proj) else "a background agent" if env.ctx.background_of(who, proj) else "another session (the board's owner or a live session)"
         by_role[role] = by_role.get(role, 0) + 1
     return {"open_by_state": dict(sorted(states.items())), "waits_by_kind": dict(sorted(kinds.items())), "backstops_added": [M.shown(r.gid) for r in residue if r.kind == "default_end"],
             "relay_post_by_source": dict(sorted(by_src.items())), "relay_post_by_role": dict(sorted(by_role.items())), "relay_post_owner": by_role.get(M._model.item_person().name, 0), "owner_name": M._model.item_person().name,

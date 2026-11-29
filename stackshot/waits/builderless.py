@@ -20,6 +20,7 @@ from typing import Any, Callable
 
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 
 
 def front_of(row: dict[str, Any] | None, item_project: str) -> bool:
@@ -43,7 +44,7 @@ def next_named_step(meta: dict[str, Any], keeper: str = "") -> str:
         if s["status"] != _steps.OPEN or _steps.is_bare(s["text"]):
             continue
         nm = _steps.opener(s["text"])
-        if nm and not _model.is_owner(nm):
+        if nm and not _members.is_member(nm):
             return nm
     return ""
 
@@ -55,7 +56,7 @@ def answer_target(meta: dict[str, Any], usable: Callable[[str], bool], keeper: s
     if nm and usable(nm):
         return nm
     contact = _model.clean((meta or {}).get("contact"))
-    if contact and not _model.is_owner(contact) and contact.lower() not in ("none", "-") and usable(contact):
+    if contact and not _members.is_member(contact) and contact.lower() not in ("none", "-") and usable(contact):
         return contact
     return ""
 

@@ -133,6 +133,7 @@ shutil.rmtree(cp4); shutil.copytree(T, cp4)
 (cp4 / "store/github.json").write_text(json.dumps({"repo": "o/r", "issues": {f"g{n}": n for n in (2, 3, 4, 5, 6)}, "aliases": {}}))
 
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
+from stackshot.core import members as _members
 from stackshot.service import gates; from stackshot.web import server; from stackshot.service import runner as runner_svc; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import model; from stackshot.model import model_guards as mg; from stackshot.model import migration as M; from stackshot.model import cold_call as C; from stackshot.waits import watchers as wk; from stackshot.waits import handoff as ho; from stackshot.web import render
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.web.tools import get as _get_tool
@@ -422,7 +423,7 @@ check("swap: …stored by the apply, with no rank", mt(38).get("needs") == [BACK
 
 # ---- F11: a relay wait's post-wake mover is the last agent that moved it, else its owner, never Oliver
 relay_w = [x for x in plan.writes if x.set.get("wait_kind") == "relay"]
-check("relay: every relay wait the pass writes has an agent as post-wake mover, never Oliver", len(relay_w) >= 4 and all(x.set.get("mover") and not model.is_owner(x.set["mover"]) for x in relay_w),
+check("relay: every relay wait the pass writes has an agent as post-wake mover, never Oliver", len(relay_w) >= 4 and all(x.set.get("mover") and not _members.is_member(x.set["mover"]) for x in relay_w),
       [(M.shown(x.gid), x.set.get("mover")) for x in relay_w])
 check("relay: …the session its hand-off record names when it has one (the last agent that moved it)", w2["board#40"].set.get("mover") == BACK and plan.relay_post["g40"] == (BACK, "hand-off"), (w2["board#40"].set, plan.relay_post.get("g40")))
 check("relay: …else its owner", w2["board#5"].set.get("mover") == UF and plan.relay_post["g5"] == (UF, "owner") and plan.relay_post["g13"] == (UF, "owner"), plan.relay_post)

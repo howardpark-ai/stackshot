@@ -174,6 +174,7 @@ def check(name, cond, got=None):
 def rd(L, i): return json.loads((T / f"store/{L}/{i}.json").read_text())
 STORE = T / "store"
 
+from stackshot.core import members as _members
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.github import ghsync as G
 from stackshot.service import answer as answer_svc
 from stackshot.service import answer_handover as handover_svc
@@ -558,7 +559,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("Done with a note: 303 back to the page it came from with sent=donenote (the note went along), the item and who takes it (the then-mover's name), the row's anchor after",
           r_d.status_code == 303 and r_d.headers["location"] == "/?sent=donenote&item=a13&then=home-agent#task-a-13", r_d.headers.get("location"))
     check("Done: the step and its state are gone, the item moves to its then-mover (home-agent), Oliver is no longer in needs or the mover",
-          "state" not in m13 and "step" not in m13 and m13.get("mover") == "home-agent" and not _model.is_owner(d13.mover) and d13.mover == "home-agent" and "decision" not in [x.lower() for x in m13.get("needs", [])]
+          "state" not in m13 and "step" not in m13 and m13.get("mover") == "home-agent" and not _members.is_member(d13.mover) and d13.mover == "home-agent" and "decision" not in [x.lower() for x in m13.get("needs", [])]
           and rd("a", 13)["status"] == "open", m13)
     check("Done: his words are recorded as his (kind decision, choice Done, his note, via board, the step he did), once",
           [(a["kind"], a["choice"], a["text"], a["via"], a["step"]) for a in m13["answers"]] == [("decision", "Done", "ran it, it said ok", "board", STEP.replace('\"', '"'))], m13["answers"])
@@ -630,7 +631,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     m15 = rd("a", 15)["metadata"]
     check("Send on a step item: a comment; the step, its state and the mover stay, nothing moves",
           r_c15.headers["location"] == "/?sent=comment&item=a15#task-a-15" and m15["state"] == "your-step" and m15["step"] == STEP.replace('\"', '"') and [(a["kind"], a["text"]) for a in m15["answers"]] == [("comment", "which box do I run it on?")]
-          and _model.is_owner(_model.derive(rd("a", 15)).mover), m15)
+          and _members.is_member(_model.derive(rd("a", 15)).mover), m15)
     # ---- an old page's single Send (act=send, a page loaded before the two buttons): an empty box finishes the step, a note is his note on it
     told.clear(); r_s40 = post("/items/a40/answer", {"token": tok("a40"), "act": "send", "text": "  ", "back": "/#task-a-40"}); m40 = rd("a", 40)["metadata"]
     check("an old page's Send with an empty box is a Done: sent=done with who takes it, the step and state gone, the item with the then-mover, recorded as his answer Done (kind decision, no text)",
@@ -641,7 +642,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     told.clear(); r_s41 = post("/items/a41/answer", {"token": tok("a41"), "act": "send", "text": "which box do I run it on?", "back": "/#task-a-41"}); m41 = rd("a", 41)["metadata"]
     check("an old page's Send with a note: sent=stepreply with who takes it; the step and its state are gone and the item is with the then-mover (home-agent), as after a Done",
           r_s41.headers["location"] == "/?sent=stepreply&item=a41&then=home-agent#task-a-41" and "state" not in m41 and "step" not in m41 and m41.get("mover") == "home-agent"
-          and not _model.is_owner(_model.derive(rd("a", 41)).mover) and rd("a", 41)["status"] == "open", (r_s41.headers.get("location"), m41))
+          and not _members.is_member(_model.derive(rd("a", 41)).mover) and rd("a", 41)["status"] == "open", (r_s41.headers.get("location"), m41))
     check("an old page's Send with a note: recorded as his note on the step (kind step-reply, his words, via board, the step he did), not as a Done",
           [(a["kind"], a.get("choice"), a["text"], a["via"], a["step"]) for a in m41["answers"]] == [("step-reply", None, "which box do I run it on?", "board", _STEPN)], m41["answers"])
     _tz, _minreason = _cfg.tz_abbr(), _cfg.WAIT_GUARD_REASON_MIN
@@ -675,7 +676,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     i45 = rd("a", 45); m45 = i45["metadata"]
     check("following the notice (update hold=true, wake, wait_reason) is accepted: the item is on hold with that wake, the same mover, and no step handed back to him",
           r_u45.startswith("updated a45") and hd_(m45) is True and wk_(m45) == _when and m45.get("mover") == "home-agent" and "step" not in m45 and m45.get("state") != "your-step"
-          and _model.derive(i45).state == "waiting" and not _model.is_owner(_model.derive(i45).mover), (r_u45, m45))
+          and _model.derive(i45).state == "waiting" and not _members.is_member(_model.derive(i45).mover), (r_u45, m45))
     check("the wake stands on his note: it is recorded as the words behind the hold (cap_ok quote)", "after the trip" in str((m45.get("cap_ok") or {}).get("quote")), m45.get("cap_ok"))
     # a note the server reads ("tomorrow evening"): it puts the item on hold itself, with his words behind the wake, and the notice says so instead of asking the mover to judge
     told.clear(); r_s47 = post("/items/a47/answer", {"token": tok("a47"), "act": "send", "text": "I will do this tomorrow evening", "back": "/#task-a-47"}); m47 = rd("a", 47)["metadata"]; n47 = {t[1]: t[2] for t in told}[AGENT]

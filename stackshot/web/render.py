@@ -990,11 +990,11 @@ class Board:
         try:
             mod = r.get("_mod") or _model.derive(r, self.now.timestamp())
             if mod.state == _model.ALIVE:
-                who = mod.then if _model.is_owner(mod.mover) else mod.mover
+                who = mod.then if _members.is_member(mod.mover) else mod.mover
             else:      # waiting: the one who picks it up when the wait ends; when the owner does, his `then`
-                who = (mod.then if _model.is_owner(mod.wait.mover) else mod.wait.mover) if mod.wait else ""
+                who = (mod.then if _members.is_member(mod.wait.mover) else mod.wait.mover) if mod.wait else ""
         except Exception: return ("", "")
-        if not who or _model.is_owner(who): return ("", "")
+        if not who or _members.is_member(who): return ("", "")
         return (who, "")
     def mover_word(self): return "mover"
     def lab(self, r):
@@ -1348,7 +1348,7 @@ class Board:
                 mod = _model.derive(v, self.now.timestamp(), after_open=after_open)
             except Exception: return ""
             return mod.mover if mod.state == _model.ALIVE else ""
-        def mover_show(w): return "no one" if not w else (w if _model.is_owner(w) else self.mover_name(w))
+        def mover_show(w): return "no one" if not w else (w if _members.is_member(w) else self.mover_name(w))
         def whose(v):
             if is_held(v): return "parked"
             return "completed" if v.get("status") == "completed" else WHOSE[needs_kind({"metadata": v.get("metadata") or {}})]

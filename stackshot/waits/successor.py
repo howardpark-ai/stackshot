@@ -30,6 +30,7 @@ from typing import Any, Callable, NamedTuple
 from stackshot.anchors import anchors as _anc
 from stackshot.waits import handoff as _ho
 from stackshot.model import model as _model
+from stackshot.core import members as _members
 
 _BUILD = re.compile(r"\bbuild", re.I)
 _MAINTAIN = re.compile(r"\b(?:builds?|builder|building|maintain\w*|merg\w*|engineer\w*)\b", re.I)      # router._BUILDER's words: the mandate that makes a background agent a builder
@@ -140,7 +141,7 @@ def orphans(items: dict[str, dict[str, Any]], derive: Callable[[dict[str, Any]],
     for gid in sorted(items):
         it = items[gid]
         state, who = record_of(it, derive)
-        if not state or (who and (_model.is_owner(who) or not _ho.is_session_name(who))):
+        if not state or (who and (_members.is_member(who) or not _ho.is_session_name(who))):
             continue                  # never the owner's, and never a name that is no session (the server's, the cold call's or a script's label)
         project = _anc.project_of(it)
         if who:

@@ -63,6 +63,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
+from stackshot.core import members as _members
 from stackshot.web import server, wiring; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.waits import watchers as WK_, waiting as W, until_pass as UP, until_write as UW, stall as STALL; from stackshot.model import model as _model; from stackshot.tools import until_migrate as UM; from stackshot.tools import stamp_phase as SP
 from stackshot.service import stamp as stamp_svc
 from stackshot.service import retire_passes as retire_svc
@@ -640,7 +641,7 @@ r6 = {int(r["item"].split("#")[1]): r for r in d_["results"]}
 check("16.6 needs naming the owner, and a mover that is not the one session in needs, are listed with how the release differs; a plain hold + wake is not", r6[215]["action"] == "would_set" and "owner" in r6[215]["differs"] and r6[216]["action"] == "would_set" and "mover home-other" in r6[216]["differs"]
       and r6[217]["differs"] == "", {i: (r6[i]["action"], r6[i]["differs"]) for i in r6})
 check("16.6 …the plan lists them (one line each), and the signature carries them so a change stops the apply", len(UM.differ_lines(list(r6.values()))) == 2 and UM.signature(list(r6.values())) != UM.signature([{**r, "differs": ""} for r in r6.values()]), UM.differ_lines(list(r6.values())))
-check("16.6 …past or future alike: the pure test does not read the date's side", UP.release_differs({"hold": True, "wake": day(-4), "needs": [OWN]}, _model.is_owner) != "" and UP.release_differs({"wake": day(3), "needs": [OWN]}, _model.is_owner) == "", None)
+check("16.6 …past or future alike: the pure test does not read the date's side", UP.release_differs({"hold": True, "wake": day(-4), "needs": [OWN]}) != "" and UP.release_differs({"wake": day(3), "needs": [OWN]}) == "", None)
 _e = io.StringIO()
 with contextlib.redirect_stderr(_e), contextlib.redirect_stdout(io.StringIO()):
     UM.say_watch(list(r6.values()))

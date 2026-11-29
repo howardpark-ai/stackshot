@@ -23,6 +23,7 @@ from stackshot.model import item_project as _ip
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import next_rules as _nr
+from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.field_gates import _next_len, _next_line_max
 from stackshot.model.ids import _norm_id
@@ -338,7 +339,7 @@ def _mover_lines(item: dict[str, Any]) -> list[str]:
     the answer or step; it stands only beside the owner). A waiting item shows who picks it up when the wait ends as its mover, and `then:` only when he is that one; a closed one has none at all. [] when the reading fails: a get never fails over it."""
     try:
         mod = _item_read._model_of(item)
-        who = lambda w: _sr._session_label(w) if w and not _model.is_owner(w) else (w or "no one")
+        who = lambda w: _sr._session_label(w) if w and not _members.is_member(w) else (w or "no one")
         if mod.state == _model.ALIVE:
             return [f"mover: {who(mod.mover)}" + ("" if mod.mover_explicit else " (derived)")] + ([f"then: {who(mod.then)}" + ("" if mod.then_explicit else " (derived)")] if mod.then else [])
         if mod.state == _model.WAITING and mod.wait:

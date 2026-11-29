@@ -588,7 +588,7 @@ def woke_line(meta: dict[str, Any], label=str) -> str:
     if not isinstance(w, dict) or not w.get("what"):
         return ""
     to = str(w.get("to") or "")
-    return f"woke: {w['what']} → {label(to) if to and not _model.is_owner(to) else to or 'no one'}"
+    return f"woke: {w['what']} → {label(to) if to and not _members.is_member(to) else to or 'no one'}"
 
 
 def chases_line(meta: dict[str, Any], label=str) -> str:

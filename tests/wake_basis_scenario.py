@@ -55,6 +55,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
+from stackshot.core import members as _members
 from stackshot.web import server, wiring; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.waits import waiting as W; from stackshot.web import render; from stackshot.model import states; from stackshot.model import model as _model; from stackshot.waits import dated_wait as _dw; from stackshot.audit import audit_run as AR; from stackshot.service import audit_ticks as audit_ticks_svc; from stackshot.service import event_activity as event_activity_svc
 from stackshot.service import answer as answer_svc
 from stackshot.service import wait_fixes as _wait_fixes_svc
@@ -163,7 +164,7 @@ check("4 …on hold with no wake: unchanged, alive", view_of(9).state == _model.
 
 # ---- 5. needs, after, a stored wait
 check("5 needs=decision beside a wait_basis wake keeps its decision state (your-call, his move, listed on your-move)",
-      derive_of(10).today == "your-call" and view_of(10).state == _model.ALIVE and _model.is_owner(view_of(10).mover) and lst(10) == "your-move", (derive_of(10), lst(10)))
+      derive_of(10).today == "your-call" and view_of(10).state == _model.ALIVE and _members.is_member(view_of(10).mover) and lst(10) == "your-move", (derive_of(10), lst(10)))
 check("5 …a stored doing item with a decision in needs, an open after link or an outside party: no basis wait from this rule",
       all(_dw.basis_wait(it_of(n), now_, AO) is None for n in (11, 12, 13)) and view_of(11).state == _model.ALIVE and view_of(12).state == _model.ALIVE, [view_of(n).state for n in (11, 12, 13)])
 check("5 …a closed after link is no wait (the open-link test derive uses): the item waits on its basis wake, listed as waiting; without a callback every link counts as open",

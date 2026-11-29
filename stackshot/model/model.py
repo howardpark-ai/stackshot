@@ -106,11 +106,6 @@ def item_person(meta: dict[str, Any] | None = None) -> _members.Person:
     return named[0] if named else _members.first()
 
 
-def is_owner(who: Any) -> bool:
-    """Does `who` name a member, any of them: a person's name or alias, in any case (members.person_of). The question for one member's Home, is it THIS member's move, is names_member's."""
-    return _members.person_of(clean(who)) is not None
-
-
 def names_member(who: Any, member: str) -> bool:
     """Does `who` name the member called `member`, by the name or an alias, in any case?"""
     p = _members.person_of(clean(who))

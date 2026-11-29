@@ -96,6 +96,7 @@ def age_all():
         for p in root.rglob("*.json"): age(p)
 age_all()
 
+from stackshot.core import members as _members
 from stackshot.web import server
 from stackshot.service import client_reads as cr
 from stackshot.service import update as _update_svc
@@ -139,7 +140,7 @@ def old_items(key):
         m = it.get("metadata") or {}
         linked = any({ag, _anc.canonical(ag, nm)} & me for ag in _needs_sessions(m))
         mv_, alive_ = _item_mover_model(dict(it, gid=gid))
-        is_mover = bool(alive_ and mv_ and not _model.is_owner(mv_) and ({mv_, _anc.canonical(mv_, nm)} & me))
+        is_mover = bool(alive_ and mv_ and not _members.is_member(mv_) and ({mv_, _anc.canonical(mv_, nm)} & me))
         th_ = _then_label_raw(dict(it, gid=gid))
         is_then = bool(th_ and ({th_, _anc.canonical(th_, nm)} & me))
         if not (is_mover or is_then or linked):

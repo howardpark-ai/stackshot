@@ -92,7 +92,7 @@ def _next_names_lines(item: dict[str, Any]) -> list[str]:
             continue
         try:
             mod = _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(i_.get("metadata") or {}))      # the same view as the home page, so a long-doing item reads as waiting here too
-            who = lambda w: _sr._session_label(w) if w and not _model.is_owner(w) else (w or "no one")
+            who = lambda w: _sr._session_label(w) if w and not _members.is_member(w) else (w or "no one")
             if mod.state == _model.WAITING:
                 left = _item_read._after_open(cm)
                 lines.append(f"- {_gh.shown(g)}: open, waiting" + (f" after {', '.join(_gh.shown(x) for x in left)}" if left else ""))

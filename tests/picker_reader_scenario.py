@@ -103,6 +103,7 @@ def part_picker_one_reader():
     check, fails, ran = _checker()
     OLD = now0 - 3 * 3600.0          # last written three hours ago: past the settle window
     logging.disable(logging.INFO)
+    from stackshot.core import members as _members
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import model; from stackshot.waits import waiting, watchers as wk
     from stackshot.service import answer as answer_svc
     from stackshot.service import wait_fixes as _wait_fixes_svc
@@ -173,7 +174,7 @@ def part_picker_one_reader():
         mo = waiting.mover_of({"needs": [], "project": "projects/zedwork", **st})
         exp_mo = (want if want and want != OWN else (model.pick_who(st.get("mover")) if model.pick_who(st.get("mover")) and model.pick_who(st.get("mover")) != OWN else "")) or waiting.fallback_mover("projects/zedwork")
         check(f"1 mover_of: {label}", mo == {"kind": "session", "who": exp_mo}, mo)
-        check(f"1 mover_of: {label}: the owner is never returned as a session name", not model.is_owner(mo["who"]), mo)
+        check(f"1 mover_of: {label}: the owner is never returned as a session name", not _members.is_member(mo["who"]), mo)
 
     # a stored picker the item never names in needs is who holds a waiting item (held_by): a stored mover reads as `mover`
     item(1, needs=[BACK], hold=True, wake=FUT, wait_kind="time", mover=HELP, subject="[zed] a picker by mover")
@@ -390,6 +391,7 @@ def part_mover_picker():
     item, rd, mt = _store_helpers(T, now0, U)
     check, fails, ran = _checker()
     logging.disable(logging.INFO)
+    from stackshot.core import members as _members
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import model; from stackshot.waits import waiting, watchers as wk; from stackshot.web import render
     from stackshot.service import answer as answer_svc
     from stackshot.service import client_reads as client_reads_svc
