@@ -31,13 +31,14 @@ from __future__ import annotations
 
 import contextlib
 import datetime as _dt
+import functools
 import json
 import re
 from pathlib import Path
 from typing import Any
 
 from stackshot.core import agentbox as _ab
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.core.lines import newline_lines
 
 TAGS = ("Acked-by", "Suggested-by", "Reported-by")      # his words: the only tags any check of his words or decision reads
@@ -554,12 +555,19 @@ def recorded_words(entries: list[dict[str, Any]]) -> str:
 # cut from his own message, checked against his transcript), or (2) the description or the close's reason quotes him: his name and a colon
 # before an opening quote mark, or his name, a comma and a weekday. The second is the loosest and deliberately
 # narrow. A board answer alone does not count: answering a decision picks an option, it does not ask to hear of the close.
-_OWNER_QUOTED = re.compile(rf"\b{re.escape(OWNER)}\b[^:\n]{{0,40}}:\s*[\"“]|\b{re.escape(OWNER)}, (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b")
+def _owner_quoted() -> "re.Pattern[str]":
+    who = re.escape(_members.first().name)
+    return _quoted_rx(who)
+
+
+@functools.lru_cache(maxsize=8)
+def _quoted_rx(who: str) -> "re.Pattern[str]":
+    return re.compile(rf"\b{who}\b[^:\n]{{0,40}}:\s*[\"“]|\b{who}, (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b")
 
 
 def _owner_words(item: dict[str, Any]) -> str:
     """What shows the owner's own words (the owner's) are on the item, in the order of how certain it is: "a said entry", "quoted in
-    the text"; "" when none (see _OWNER_QUOTED). A board answer alone is not his words about the close: answering a decision is
+    the text"; "" when none (see _owner_quoted). A board answer alone is not his words about the close: answering a decision is
     picking an option, not asking to hear of the close."""
     meta = item.get("metadata") or {}
     if any(e["quote"] and e["tag"] in TAGS for e in entries_of(meta)):     # unchecked counts on purpose: a quote attached with Acked-by is still his words on record
@@ -568,6 +576,6 @@ def _owner_words(item: dict[str, Any]) -> str:
         text = f"{meta.get('outcome_text')}\n{meta.get('reason') or ''}"
     else:
         text = f"{item.get('description') or ''}\n{meta.get('reason') or ''}"
-    if _OWNER_QUOTED.search(text):
+    if _owner_quoted().search(text):
         return "quoted in the text"
     return ""
