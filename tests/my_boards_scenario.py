@@ -1,4 +1,4 @@
-"""Scenario test for the my-boards page and the link to it (`GET /boards`; stackshot/web/routes/my_boards.py, core/behind_door.py boards_of, core/frontdoor_config.py `title`,
+"""Scenario test for the my-boards page and the link to it (`GET /boards`; stackshot/web/routes/my_boards.py, core/behind_door_members.py boards_of, core/frontdoor_config.py `title`,
 web/auth/signin.py _ui_signed_address and _landing, web/ui/render.py page_header) — made-up members and boards, a temp folder, the routes through Starlette's test client, no network.
 
 Covers:
@@ -97,7 +97,7 @@ def check(name, cond, got=None):
 
 
 from stackshot.web import server
-from stackshot.core import behind_door as _door, config as _cfg, frontdoor_config as _fc
+from stackshot.core import behind_door as _door, behind_door_members as _door_members, config as _cfg, frontdoor_config as _fc
 from stackshot.service import store as _svcstore, writes as _writes
 from stackshot.web import publish as _web_publish, i18n as _i18n
 from stackshot.web.auth import signin as _signin
@@ -290,8 +290,8 @@ for bad in ("", "   ", "x" * 81, "line\nbreak", 5, ["a"], True):
     check(f"title {bad!r:.20} is refused with a note and shows the name", s.backends and s.backends[0].title == "" and any("title" in n for n in notes), (s.backends[0].title if s.backends else None, notes))
 s, notes = parse(title="x" * 80)
 check("a title of 80 characters is allowed", s.backends[0].title == "x" * 80)
-check("boards_of is None on a board that reads no front door's file", _door.boards_of(ADA, {}) is None)
-check("boards_of finds an address without regard to case", [n for n, _t in _door.boards_of("ADA@Example.Invalid") or ()] == ["main", "side"], _door.boards_of("ADA@Example.Invalid"))
+check("boards_of is None on a board that reads no front door's file", _door_members.boards_of(ADA, {}) is None)
+check("boards_of finds an address without regard to case", [n for n, _t in _door_members.boards_of("ADA@Example.Invalid") or ()] == ["main", "side"], _door_members.boards_of("ADA@Example.Invalid"))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

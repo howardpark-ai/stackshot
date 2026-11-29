@@ -9,7 +9,7 @@ sign-in addresses. The list is built from, in this order:
 2. else the old keys, as a list of one person: `[instance] owner`, `[instance] owner_aliases` and `[auth] allowed_emails` (all the addresses are that person's);
 3. else the placeholder, one person called `the owner` with no alias and no address (the board says so at its start).
 
-A board behind a front door that sets `[behind_frontdoor] members_file` reads none of the above: its people are the members the front door's file lists for it (`core/behind_door.py`),
+A board behind a front door that sets `[behind_frontdoor] members_file` reads none of the above: its people are the members the front door's file lists for it (`core/behind_door_members.py`),
 each named by the identity the file gives it (its key), with the aliases and sign-in addresses the file gives it (a key written like an address is its own address), in the file's order, read at each call; a file that lists nobody for the board, or cannot be read, leaves
 the placeholder, which no address matches.
 
@@ -104,7 +104,7 @@ def _agent_list(raw: Any) -> tuple[str, ...]:
 def _inputs(cfg: dict[str, Any] | None) -> tuple[Any, Any, Any, Any, Any]:
     """The values the list is built from: the four config values as the file holds them (host words resolved, as every setting is), and the identities the front door lists
     for this board (None unless the board reads its members from a front door; imported at call time: that module reads the config, which reads this one)."""
-    from stackshot.core import behind_door as _door
+    from stackshot.core import behind_door_members as _door
     return (_cfg.get("members", cfg=cfg), _cfg.get("instance", "owner", cfg=cfg),
             _cfg.get("instance", "owner_aliases", default=[], cfg=cfg), _cfg.get("auth", "allowed_emails", default=[], cfg=cfg), _door.people(cfg))
 
@@ -148,14 +148,14 @@ def first() -> Person:
 
 
 def naming() -> list[Person]:
-    """The people a line of text is read against: `members()`, except where the front door's members file the config names is absent (`behind_door.members_file_absent`),
+    """The people a line of text is read against: `members()`, except where the front door's members file the config names is absent (`behind_door_members.members_file_absent`),
     and then the configured `[instance] owner` with its aliases and no sign-in address, followed by the placeholder (so "the owner" still reads). Never empty. Membership and
     a sign-in never ask here; what reads or writes a name does, through `person_of` among others (`model.norm_who`, so there a mover given as an alias of the owner is
     stored under the owner's name)."""
     people = members()
     if len(people) != 1 or people[0].declared:
         return people
-    from stackshot.core import behind_door as _door
+    from stackshot.core import behind_door_members as _door
     if not _door.members_file_absent():
         return people
     owner = _one_line(_cfg.get("instance", "owner"))
@@ -422,7 +422,7 @@ def problems(cfg: dict[str, Any] | None = None) -> list[str]:
 def old_key_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """notes()'s lines about the old keys, the way a retired key is noted: with `[[members]]` set, the old keys are not read for a person (and what they still hold is named); without it, a
     board on them is read as one person and told the new form. A front door's list is the members, so the keys name nobody (`behind_door.notes` says so). The one place that names the old keys' values."""
-    from stackshot.core import behind_door as _door
+    from stackshot.core import behind_door_members as _door
     if _door.people(cfg) is not None:
         return []
     out: list[str] = []

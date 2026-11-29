@@ -1,5 +1,5 @@
 """Scenario test for the members file's records: a member may be a list of backends (the older form) or an object with `boards`, `aliases` and `emails`, so a person who signs in with
-several addresses, or is stored under a name, is one member of a board behind the front door (`core/frontdoor_files.py`, `core/behind_door.py: people`, `core/members.py`, `web/auth/oauth.py: _who`).
+several addresses, or is stored under a name, is one member of a board behind the front door (`core/frontdoor_files.py`, `core/behind_door_members.py: people`, `core/members.py`, `web/auth/oauth.py: _who`).
 
 Offline and hermetic, one process: made-up config tables and members files in a scratch folder, no board server, no port.
 
@@ -14,7 +14,7 @@ Covers:
   * a member on no board takes no alias or address from a member who is on one, by its key or by its lists; a blank alias or address, or one that is no text, is told like the other drops;
   * a key with a character outside printable ASCII is noted (the front door's headers cannot carry it) and read like any other, and the board logs it;
   * the board's log says each thing dropped from the file, once;
-  * `behind_door.people` and `members`: the members of one board in the file's order, with their aliases and addresses; two keys that differ only in case are one member (the first); None for a board that
+  * `behind_door_members.people` and `members`: the members of one board in the file's order, with their aliases and addresses; two keys that differ only in case are one member (the first); None for a board that
     does not read its members from a front door; () for a file that cannot be read;
   * `members.build`: a person named by the key with the aliases and addresses the file gives, `person_of_email` finds each address (and not another), `person_of` finds the name and an alias, the older
     address-keyed form builds the person it always built;
@@ -31,7 +31,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
 import _scratch
 
-from stackshot.core import behind_door as door, frontdoor_files as files, members as mem
+from stackshot.core import behind_door as door, behind_door_members as dmem, frontdoor_files as files, members as mem
 
 fails, ran = [], []
 
@@ -165,7 +165,7 @@ p_ascii = write({"Ren" + E: ["main"]})
 door._told.clear()
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
-    on_main = door.people(cfgd_of(p_ascii))
+    on_main = dmem.people(cfgd_of(p_ascii))
 check("ascii: the board logs the warning like the other notes, and the member is on the board", [n for n, _a, _e in on_main] == ["Ren" + E] and err.getvalue().count(NOT_ASCII) == 1 and err.getvalue().startswith("board behind a front door: members_file: the key "), (on_main, err.getvalue()))
 
 # ---- a blank alias or address, or one that is no text, is told
@@ -177,26 +177,26 @@ check("dropped: and each is a note that says which and why", sorted(said) == sor
 r, said = read({"ann": {"boards": ["main"], "aliases": ["AA", " AA "], "emails": ["a@x.test", "A@x.test"]}, "bo": {"boards": ["main"]}})
 check("dropped: a repeat inside one entry, and lists that are not there, are nothing to tell", said == [], said)
 
-# ---- behind_door.people / members
+# ---- behind_door_members.people / members
 cfgd = tomllib.loads
 def table(path, board="main", extra=""):
     return cfgd(f'[behind_frontdoor]\nmembers_file = "{path}"\nboard_name = "{board}"\n{extra}')
-people = door.people(table(p))
+people = dmem.people(table(p))
 check("people: the board's members in the file's order, each with aliases and addresses",
       people == (("alice@example.test", (), ("alice@example.test",)), ("Pat", ("PJ", "H"), ("pat@example.test", "pat2@example.test")), ("dave@example.test", (), ("dave@example.test",))), people)
-check("people: members() is the names of people()", door.members(table(p)) == tuple(n for n, _a, _e in people))
-check("people: another board reads the same file for itself", [n for n, _a, _e in door.people(table(p, "side"))] == ["alice@example.test", "bob"])
-check("people: a board that does not read its members from a front door is None", door.people(cfgd("[auth]\nmode = 'off'\n")) is None and door.members(cfgd("[auth]\nmode = 'off'\n")) is None)
-check("people: a file that cannot be read lists nobody", door.people(table(os.path.join(T, "none.json"))) == ())
+check("people: members() is the names of people()", dmem.members(table(p)) == tuple(n for n, _a, _e in people))
+check("people: another board reads the same file for itself", [n for n, _a, _e in dmem.people(table(p, "side"))] == ["alice@example.test", "bob"])
+check("people: a board that does not read its members from a front door is None", dmem.people(cfgd("[auth]\nmode = 'off'\n")) is None and dmem.members(cfgd("[auth]\nmode = 'off'\n")) is None)
+check("people: a file that cannot be read lists nobody", dmem.people(table(os.path.join(T, "none.json"))) == ())
 p_case = write({"Alice@x.test": ["main"], "alice@x.test": ["main"], "zed": ["main"]})
-check("people: two keys that differ only in case are one member, the first", [n for n, _a, _e in door.people(table(p_case))] == ["Alice@x.test", "zed"])
+check("people: two keys that differ only in case are one member, the first", [n for n, _a, _e in dmem.people(table(p_case))] == ["Alice@x.test", "zed"])
 
 # ---- the board's log says what was dropped
 p_log = write({"ann": {"boards": ["main"], "aliases": ["Cat", ""], "emails": ["a@x.test", "nope"]}, "cat": ["main"], "CAT": ["side"]})
 door._told.clear()
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
-    door.people(table(p_log)); door._cache.clear(); door.people(table(p_log))
+    dmem.people(table(p_log)); dmem._cache.clear(); dmem.people(table(p_log))
 lines = err.getvalue().splitlines()
 wanted = ("members_file lists 'CAT' and 'cat'", "an alias of 'ann' is blank", "an entry of the emails of 'ann' has no @", "an alias of 'ann' is already 'cat'")
 check("log: the board's log says each thing dropped from the members file, once however often the file is read",
@@ -305,7 +305,7 @@ NOBODY = ([], [mem.PLACEHOLDER], [None, None], [None, None])
 
 def closed(label):
     """Nobody is a member and nobody signs in, whatever the naming says."""
-    got = ([(p.name, p.declared, p.emails) for p in mem.members()], door.people(), mem.emails(), mem.person_of_email(MAIL), mem.signed_in(MAIL).name,
+    got = ([(p.name, p.declared, p.emails) for p in mem.members()], dmem.people(), mem.emails(), mem.person_of_email(MAIL), mem.signed_in(MAIL).name,
            [w for w in ("Robin", "Rob", MAIL, mem.PLACEHOLDER) if not refused(w)])
     check(f"absent file: {label}: no member, no sign-in address, and every call is refused", got == ([(mem.PLACEHOLDER, False, ())], (), [], None, mem.PLACEHOLDER, []), got)
 
@@ -315,7 +315,7 @@ locked = []
 try:
     for label, path in (("no file", os.path.join(T, "absent.json")), ("no folder either", os.path.join(T, "no-folder", "members.json"))):
         cfgmod.CFG = running(path)
-        check(f"absent file: {label}: it counts as absent", door.members_file_absent() is True)
+        check(f"absent file: {label}: it counts as absent", dmem.members_file_absent() is True)
         got = named()
         check(f"absent file: {label}: the configured owner and aliases are the names a line is read against",
               got == (["Robin", "Rob"], ["rob", "robin", mem.PLACEHOLDER], ["Robin", "Robin"], ["Robin", "Robin"]), got)
@@ -339,16 +339,16 @@ try:
         unusable += [("a file nobody may read", shut), ("a path inside a folder nobody may enter", os.path.join(hidden, "members.json"))]
     for label, path in unusable:
         cfgmod.CFG = running(path)
-        door._cache.clear()
+        dmem._cache.clear()
         with contextlib.redirect_stderr(io.StringIO()):
-            got = (door.members_file_absent(), named())
+            got = (dmem.members_file_absent(), named())
             check(f"absent file: {label} is not absent: the configured owner names nobody", got == (False, NOBODY), got)
             closed(label)
     cfgmod.CFG = running(os.path.join(T, "nul" + chr(0) + "byte"))
-    check("absent file: a path no system call takes is not absent", door.members_file_absent() is False)      # the members' own reader does not take such a path either, so nothing else is asked
+    check("absent file: a path no system call takes is not absent", dmem.members_file_absent() is False)      # the members' own reader does not take such a path either, so nothing else is asked
     cfgmod.CFG = running(write({"Pat": ["main"]}))
-    door._cache.clear()
-    got = (door.members_file_absent(), mem.names(), mem.person_of("Robin"), mem.opener_person("Robin: x"), refused("Robin"), refused("Pat"))
+    dmem._cache.clear()
+    got = (dmem.members_file_absent(), mem.names(), mem.person_of("Robin"), mem.opener_person("Robin: x"), refused("Robin"), refused("Pat"))
     check("absent file: a file that lists a member names that member alone, never the configured owner", got == (False, ["Pat"], None, None, True, False), got)
 
     gone = os.path.join(T, "nothing.json")
@@ -356,7 +356,7 @@ try:
                        ("an empty members_file", running(""))):
         cfgmod.CFG = cfg
         with contextlib.redirect_stderr(io.StringIO()):
-            got = (door.members_file_absent(), mem.names(), mem.person_of("Robin"))
+            got = (dmem.members_file_absent(), mem.names(), mem.person_of("Robin"))
         check(f"absent file: a table with {label} names nobody", got == (False, [], None), got)
     cfgmod.CFG = running(gone, instance={})
     check("absent file: with no owner and no alias configured there is nobody to name", named() == NOBODY, named())
@@ -364,7 +364,7 @@ try:
     got = (mem.names(), getattr(mem.person_of("rob"), "name", None), getattr(mem.person_of("rob"), "declared", None), getattr(mem.opener_person("Rob: x"), "name", None))
     check("absent file: aliases alone are read, for the unnamed owner", got == (["Rob"], mem.PLACEHOLDER, False, mem.PLACEHOLDER), got)
     cfgmod.CFG = {"instance": {"owner": "Robin", "owner_aliases": ["Rob"]}}
-    got = (door.members_file_absent(), mem.names(), mem.naming() == mem.members())
+    got = (dmem.members_file_absent(), mem.names(), mem.naming() == mem.members())
     check("absent file: a board that reads no members file is as it was", got == (False, ["Robin", "Rob"], True), got)
 
     # the answer follows the file as it comes and goes
@@ -386,11 +386,11 @@ finally:
 def said_for(path, server):
     saved = cfgmod.CFG, door._SERVING
     cfgmod.CFG, door._SERVING = running(path), server
-    door._told.clear(); door._cache.clear()
+    door._told.clear(); dmem._cache.clear()
     err = io.StringIO()
     try:
         with contextlib.redirect_stderr(err):
-            door.people()
+            dmem.people()
     finally:
         cfgmod.CFG, door._SERVING = saved
         door._told.clear()
