@@ -527,9 +527,9 @@ def part_off():
     except BaseException as e: who_off = repr(e)
     check("off: _who asks nothing of a request (auth is off in this test): no identity, no refusal", who_off == "", who_off)
     check("off: a board with sign-in on and an address to name starts", auth_start(oauth) == "started", auth_start(oauth))
-    kept_mail = cfgmod.CFG["auth"]["allowed_emails"]; cfgmod.CFG["auth"]["allowed_emails"] = []
+    kept_mail = cfgmod.CFG["members"][0]["emails"]; cfgmod.CFG["members"][0]["emails"] = []
     try: nobody, stop_at = mem.emails(), auth_start(oauth)
-    finally: cfgmod.CFG["auth"]["allowed_emails"] = kept_mail
+    finally: cfgmod.CFG["members"][0]["emails"] = kept_mail
     check("off: a board with no table and no address to name still stops at its sign-in start with the IndexError it always did (that line is as it was for a board with no [behind_frontdoor])", nobody == [] and stop_at == "IndexError", (nobody, stop_at))
     srv, th, sock, port = serve(app)
     URL = f"http://127.0.0.1:{port}/mcp"
