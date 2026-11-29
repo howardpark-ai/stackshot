@@ -435,21 +435,24 @@ def phone(br, errors, scheme, w=390, h=844):
         check(f"{tag}: a tap on {what} ? shows the words, on the screen", words in pg.inner_text(tid) and tip[0] >= 0 and tip[1] <= w and tip[2] >= 0 and tip[3] <= h, (tip, pg.inner_text(tid)))
         shot(pg, f"phone-tooltip-{name}-{tag}")
         pg.tap(button); check(f"{tag}: a second tap puts {what} words away", visible(pg, tid) == "hidden")
-    # the head's bottom padding: empty, under the title link and the panel's "?" (a press on those is not a drag)
-    head = pg.eval_on_selector("#brief .bhead", "e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.bottom - 3] }")
-    check(f"{tag}: the drag starts on the head itself, not on a link or a button", pg.evaluate("p => { const t = document.elementFromPoint(p[0], p[1]); return !!t && !!t.closest('#brief .bhead') && !t.closest('a,button') }", head), head)
+    # a press on the head's own bare box (not its title, link or "?") is a drag; find such a spot by looking
+    head = pg.evaluate("""() => { const h = document.querySelector('#brief .bhead'), r = h.getBoundingClientRect(), met = [];
+        for (let y = r.bottom - 3; y >= r.y + 3; y -= 4) for (let x = r.right - 4; x >= r.x + 4; x -= 6) {
+            const t = document.elementFromPoint(x, y);
+            if (t === h) return [x, y];
+            const k = t ? t.tagName + (t.id ? '#' + t.id : '') + (t.className ? '.' + String(t.className).split(' ')[0] : '') : 'none'
+            if (!met.includes(k)) met.push(k) }
+        return [r.x, r.y, r.width, r.height, met.join(' ')] }""")
+    free = len(head) == 2
+    check(f"{tag}: the head has a free spot to press", free, head)
+    if not free: head = [head[0] + head[2] / 2, head[1] + head[3] - 3]      # no free spot: the checks below fail too, the rest still runs
     pg.mouse.move(*head); pg.mouse.down(); pg.mouse.move(head[0], head[1] + 40, steps=4); pg.mouse.up()
     check(f"{tag}: a short drag leaves it open", state(pg)["open"])
-    pg.evaluate("""() => { window.__ev = []; for (const n of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'click'])
-        document.addEventListener(n, e => { const t = e.target, p = document.getElementById('brief'); window.__ev.push([n, e.pointerType || '', Math.round(e.clientY), (t.id || '') + '.' + String(t.className).slice(0, 30), p.style.transform]) }, true) }""")
     pg.mouse.move(*head); pg.mouse.down(); pg.mouse.move(head[0], head[1] + 180, steps=8); pg.mouse.up()
     try: closed(pg)
-    except Exception:      # name what the press and the drag met, so one more run says why it stayed
-        seen = pg.evaluate("""p => { const t = document.elementFromPoint(p[0], p[1]), b = document.getElementById('brief');
-            return {hit: t && ((t.id || '') + '.' + String(t.className)), transform: b.style.transform, sheet: document.documentElement.classList.contains('sheet'), inert: document.getElementById('layout').inert,
-                    hidden: b.hidden, active: document.activeElement && document.activeElement.tagName, events: window.__ev.filter(e => e[0] !== 'pointermove').concat(window.__ev.filter(e => e[0] === 'pointermove').slice(-3)).slice(0, 14)} }""", head)
-        check(f"{tag}: a drag down closes it, seen", False, (head, seen, state(pg)))
-    check(f"{tag}: a drag down closes it", pg.evaluate("() => !document.documentElement.classList.contains('sheet') && !document.getElementById('layout').inert"))
+    except Exception: pass
+    check(f"{tag}: a drag down closes it", pg.evaluate("() => !document.documentElement.classList.contains('sheet') && !document.getElementById('layout').inert"),
+          pg.evaluate("p => { const t = document.elementFromPoint(p[0], p[1]); return [p, t && t.tagName + '.' + t.className, document.getElementById('brief').style.transform] }", head) + [state(pg)])
     pg.tap(f"{row(n)} .bopen"); loaded(pg, n); pg.touchscreen.tap(w / 2, 20); closed(pg)
     check(f"{tag}: a tap on the dimmed page closes it", state(pg)["url"] == "/", state(pg))
     pg.tap(f"{row(n)} .bopen"); loaded(pg, n); pg.go_back(); closed(pg)
