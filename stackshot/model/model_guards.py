@@ -635,11 +635,6 @@ def description_problem(text: Any) -> str:
             "A fenced code block or a `>` quote is not counted.")
 
 
-def owner_names_cf() -> set[str]:
-    """The names a line of next may open with for the owner, casefolded: [instance] owner and owner_aliases."""
-    return _members.names_cf()
-
-
 def next_openers(text: Any) -> list[tuple[str, str]]:
     """[(line, name)] for every top-level next line: the name before its colon ("" when it opens with none). Server notes in parentheses, indented continuation lines and
     blank lines are not lines of the item's own next."""
@@ -660,7 +655,7 @@ def owner_next_lines(text: Any, roster: "set[str] | None" = None) -> list[tuple[
     opener states.next_names_owner knows (`you:`, "<owner> to …"). `line` is the opening line as written, `text` the line without its marker and opener plus its indented continuation lines and any
     closed fenced block under it (an unclosed fence is no fence, as in next_openers), the text the step's command check reads. An indented line that starts with another session's `<name>:` (`roster`,
     casefolded names) ends his line, and so does everything indented under it. Lines for other sessions, server notes in parentheses and the owner's name inside a line's body are not his lines."""
-    owners = owner_names_cf()
+    owners = _members.names_cf()
     src = str(text or "")
     in_fence: set[int] = set()
     for fm in _FENCE_RX.finditer(src):
@@ -690,7 +685,7 @@ def owner_next_lines(text: Any, roster: "set[str] | None" = None) -> list[tuple[
         m = _NAME_RX.match(c)
         if m and m.group("name").casefold() in owners:
             body = c[m.end():].strip()
-        elif _cfg.owner_opener_rx().match(c):
+        elif _members.opener_rx().match(c):
             body = c
         else:
             continue
@@ -844,7 +839,7 @@ def owner_mover_gap(m: dict[str, Any], mod: "_model.Model") -> str:
 
 
 def _owner_display() -> str:
-    return _model.owner_display()
+    return _members.first().name
 
 
 # ---------------------------------------------------------------------------------------------------------------- the judgement

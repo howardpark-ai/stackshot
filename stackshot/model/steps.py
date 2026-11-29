@@ -27,7 +27,6 @@ import json
 import re
 from typing import Any, Callable
 
-from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
@@ -204,8 +203,8 @@ def others_open(steps: list[dict[str, Any]], own: Callable[[str], bool], marked:
         if s["status"] != OPEN or i in marked or own(str(s.get("writer") or "")):
             continue
         nm = opener(s["text"])
-        if not nm or _model.is_owner(nm) or nm.casefold() in _mg.owner_names_cf() or _cfg.owner_opener_rx().match(first_line(s["text"]).strip()) or (names is not None and names(nm)):
-            continue      # no name, the owner's (his display name or an alias in any case, with or without a role in parentheses (`opener` drops it), `you:`, `<owner> to …`: config.owner_opener_rx), or the sender's own
+        if not nm or _model.is_owner(nm) or nm.casefold() in _members.names_cf() or _members.opener_rx().match(first_line(s["text"]).strip()) or (names is not None and names(nm)):
+            continue      # no name, the owner's (his display name or an alias in any case, with or without a role in parentheses (`opener` drops it), `you:`, `<owner> to …`: members.opener_rx), or the sender's own
         out.append(i)
     return out
 

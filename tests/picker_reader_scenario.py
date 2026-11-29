@@ -138,7 +138,7 @@ def part_picker_one_reader():
     ZONE_HOURS = 4
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
     BACK, HELP, FRONT = "zed-back", "zed-helper", "zed-front"
-    OWN = model.owner_display()
+    OWN = model.item_person().name
     FB = telling.fallback_mover("projects/zedwork")
     assert FB, FB
     FUT = day(5)
@@ -411,7 +411,7 @@ def part_mover_picker():
     ZONE_HOURS = 4
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
     BACK, HELP, FRONT = "zed-back", "zed-helper", "zed-front"
-    OWN = model.owner_display()
+    OWN = model.item_person().name
     FB = telling.fallback_mover("projects/zedwork")
     assert FB, FB
     D = lambda **m: model.derive({"status": "open", "metadata": {"project": "projects/zedwork", **m}}, now0)

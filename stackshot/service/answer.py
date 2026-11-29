@@ -464,7 +464,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             if until:                       # a note that names a later time: on hold until then, as a park leaves it; his words are the ones behind the wake (they let it stand past the usual cap)
                 until = _wakes.parse_wake(until)
                 meta["until"] = until           # the one date the wait ends on (until_write.py); no hold and no wake are stored
-                _owner_words._cap_ok_put(meta, "wake", until, "a board note", quote=text, source=f"{sender or _model.owner_display(meta)}'s note on {'their' if sender else 'his'} step, {_hooks().when_words(dt.datetime.fromtimestamp(now, _hooks().zone()))}")
+                _owner_words._cap_ok_put(meta, "wake", until, "a board note", quote=text, source=f"{sender or _model.item_person(meta).name}'s note on {'their' if sender else 'his'} step, {_hooks().when_words(dt.datetime.fromtimestamp(now, _hooks().zone()))}")
             item["state_updated"] = item["confirmed"] = now
         if kind == "decision" and not stepped:          # his call is in, or he asked about it first: off his queue at once; the sessions named in needs stay named
             mover_in, then_in = _model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then"))      # as stored before the call: read now, for the hand-over below
@@ -486,7 +486,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                 _holders._state_end(meta)        # a hold ends a stored state of any kind (it reads as derived: parked)
                 meta["until"] = parked          # the one date the wait ends on (until_write.py); no hold and no wake are stored
                 _owner_words._cap_ok_put(meta, "wake", parked, "a board answer", quote=text or str(rec.get("choice_line") or ""),
-                            source=f"{sender or _model.owner_display(meta)}'s answer on the board, {_hooks().when_words(dt.datetime.fromtimestamp(now, _hooks().zone()))}")   # "Park until <date>" is his own word for that date
+                            source=f"{sender or _model.item_person(meta).name}'s answer on the board, {_hooks().when_words(dt.datetime.fromtimestamp(now, _hooks().zone()))}")   # "Park until <date>" is his own word for that date
             item["state_updated"] = item["confirmed"] = now
             effect = _wait_gates._watch_answer(item, meta, eff, now) if eff["do"] else ""     # arrived, not yet (the date he gave), drop
             if not eff["do"]:           # the watcher asks above move the item themselves (arrived, words, wait, drop); any other call is handed over here
@@ -555,7 +555,7 @@ def _answer_tick(now: float | None = None) -> list[str]:
             at = _hooks().when_words(dt.datetime.fromtimestamp(float(e.get("ts") or now), _hooks().zone()))
             olabel = _sr._session_label(owner) if owner else "none"
             did, see = ("asked a question on", "see that his question is answered on the item") if e.get("question") else ("answered", f"see that {'the' if e.get('by') else 'his'} answer is acted on")
-            tells.append((gid, sid, f"[stackshot] {e.get('by') or _model.owner_display(meta)} {did} {_gh.shown(gid)} on the board at {at} and its mover {olabel} has not written to the item "
+            tells.append((gid, sid, f"[stackshot] {e.get('by') or _model.item_person(meta).name} {did} {_gh.shown(gid)} on the board at {at} and its mover {olabel} has not written to the item "
                                   f"in {_answers()._ANSWER_ESCALATE_S / 60:g} min: {e.get('words') or ''}. As {_telling.keeper_words(project, stew)}: {see} "
                                   f"(by {olabel}, or the session named in its needs). → {_item_url(gid) or _telling.notice_link(gid)}", e))
             out.append(gid)

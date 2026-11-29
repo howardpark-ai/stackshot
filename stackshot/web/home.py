@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
+from stackshot.core import members as _members
 from stackshot.web import i18n as _i18n
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.waits import handoff as _ho
@@ -61,7 +62,7 @@ def wait_words(mod: "_model.Model") -> str:
     """The kind of a wait in words, as board.md and the brief say it ("a time", "an anchor event", "another item's close", "news only <owner> relays", "a fleet event"): the model's own KIND_WORDS. "" for an item that is not waiting."""
     if mod.state != _model.WAITING or mod.wait is None:
         return ""
-    return _model.KIND_WORDS.get(mod.wait.kind, "").format(owner=_model.owner_display())
+    return _model.KIND_WORDS.get(mod.wait.kind, "").format(owner=_members.first().name)
 
 
 def wait_phrase(mod: "_model.Model", prefix: str, shown: Callable[[str], str] = str) -> str:

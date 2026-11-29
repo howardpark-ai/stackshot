@@ -51,7 +51,7 @@ def line_of(text: Any, meta: dict[str, Any] | None = None) -> str:
     opens with a member's name (is_named: any case, a role in parentheses, a list marker or bold marks around it, however many times) gets none put in front: it reads the same written with the
     name or without, and the line keeps the member it opens with."""
     nm = _steps.opener(text)
-    who = _model.norm_who(nm) if nm and _model.is_owner(nm) else _model.owner_display(meta)
+    who = _model.norm_who(nm) if nm and _model.is_owner(nm) else _model.item_person(meta).name
     return f"{who}: {_steps.without_owner(text)}"
 
 

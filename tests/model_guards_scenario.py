@@ -102,7 +102,7 @@ ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baselin
 day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_OFFSET))
 hrs = lambda n: time.strftime("%Y-%m-%d %H:%M", time.gmtime(now0 + n * 3600 + ZONE_OFFSET))      # an expected_by n hours after the suite started (a time of day)
 BACK, OTHER, FRONT, IDLE = "team-back", "home-other", "home-front", "home-idle"
-OWN = model.owner_display()
+OWN = model.item_person().name
 FUT = day(5)
 ASK = "Decide: ship the thing now · Recommend: yes · Stakes: a week of delay · By: no date"
 mt = lambda i, letter="a": rd(i, letter)["metadata"]

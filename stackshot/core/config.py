@@ -1053,12 +1053,6 @@ def owner_openers() -> list[str]:
     return al[:1] + ["you"] + al[1:]
 
 
-def owner_opener_rx(to: bool = True):
-    """A compiled regex for a who-takes-it opener of a line of next that names the owner: `<name>:` (name, alias or `you`, any case for `you`), and with `to` also `<name> to …` for the names
-    (never `the owner's`, `ACME-1` or "the owner approved …"). Cached per set of names, so a reload is read at once."""
-    return _members().opener_rx(to)
-
-
 # ---------------------------------------------------------------------------------------------------------------- [keywords]: the words of another language
 # The matchers that read free text (a step, a notice, an owner's answer) ship with English words only. A language the instance writes in adds its own words under
 # [keywords.<feature>] in stackshot.toml; each list ADDS to the English defaults, and a missing section or key is an empty list (the English behavior, exactly).

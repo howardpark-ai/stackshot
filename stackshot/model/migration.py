@@ -31,6 +31,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from stackshot.core import members as _members
 from stackshot.anchors import anchors as _anc
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.model import cold_call as _cold
@@ -191,7 +192,7 @@ class Env:
         """A session reference as people write it in a next line: the owner, the registry's name, else the fleet's, else the reference as it stands."""
         w = clean(who)
         if not w or _model.is_owner(w):
-            return _model.owner_display()
+            return _members.first().name
         if self._label:
             return self._label(w)
         try:
@@ -261,7 +262,7 @@ class Env:
         background agents; only those the guards would accept now."""
         m = it.get("metadata") or {}
         project = clean(m.get("project"))
-        refs = [_model.owner_display()]
+        refs = [_members.first().name]
         if mod is not None:
             refs += [mod.mover, mod.wait.mover if mod.wait else ""]
         refs += [clean(m.get("owner")), *_states.sessions_of(m), *self.background(project)]
@@ -305,7 +306,7 @@ def name_next(text: Any, mover_label: str, roster: set[str]) -> tuple[str, list[
     with the owner's name and no colon ("the owner reviews the draft") becomes `<owner>: reviews the draft`; any other nameless line is prefixed `<mover>: `. A name the guard would not know (no
     roster entry) is no name: nothing is written, the reason says so. Lines already named, notes and continuation lines stay as they are."""
     lines = str(text or "").splitlines()
-    names = roster | _mg.owner_names_cf()
+    names = roster | _members.names_cf()
     known = lambda n: bool(n) and (n.casefold() in names or n.casefold().startswith("cse_"))
     changed: list[str] = []
     for i, raw, name in next_lines(text):
@@ -317,7 +318,7 @@ def name_next(text: Any, mover_label: str, roster: set[str]) -> tuple[str, list[
         lead = _owner_lead()
         m = lead.match(plain) if lead else None
         if m and not _mg._NAME_RX.match(plain):
-            new = f"{marker}{_model.owner_display()}: {m.group('rest')}"
+            new = f"{marker}{_members.first().name}: {m.group('rest')}"
         else:
             if not known(mover_label) and roster:
                 return str(text or ""), [], f"its mover {mover_label!r} is no name the guard knows, so a line cannot be given one"
@@ -363,7 +364,7 @@ def cap_ok_from(item: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     co = dict(m["cap_ok"]) if isinstance(m.get("cap_ok"), dict) else {}
     when = dt.datetime.fromtimestamp(float(entry.get("ts") or 0), _tz()).strftime("%a %b %d %H:%M")
     co.update(wake=m.get("wake"), by=f"{AUTHOR} (copied from his stored answer)", quote=_wt.answer_words(entry),
-              source=f"{_model.owner_display()}'s {'comment' if entry.get('kind') == 'comment' else 'answer'} on {'the board' if entry.get('via') == 'board' else 'GitHub'}, {when} {_cfg.tz_abbr()}")
+              source=f"{_members.first().name}'s {'comment' if entry.get('kind') == 'comment' else 'answer'} on {'the board' if entry.get('via') == 'board' else 'GitHub'}, {when} {_cfg.tz_abbr()}")
     return co
 
 
@@ -601,7 +602,7 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
                 drop += [k for k in ("then", "state", *_states.CARRY_FIELDS) if k in m]      # the mover is set above (a set replaces a stored mover)
                 rec["applied"] = True
                 notes.append("a wait read from its next")
-                _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[kind].format(owner=_model.owner_display())} (read from its next)", set_, drop, notes, env.label(post))
+                _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[kind].format(owner=_members.first().name)} (read from its next)", set_, drop, notes, env.label(post))
                 if plan.outcome.get(gid) == "left":
                     rec["applied"] = False
                     rec["why"] = "the guards would refuse it as read: listed"
@@ -621,7 +622,7 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
     if _model.is_owner(mover):
         if mod.then and clean(m.get("then")) != clean(mod.then):
             set_["then"] = mod.then
-        who = f"{_model.owner_display()} moves it"
+        who = f"{_members.first().name} moves it"
     else:
         who = "an agent moves it"
     _commit(env, plan, gid, it, f"{today_state} → alive, {who}" + (" (mover gone)" if swapped else ""), set_, drop, notes, env.label(mover))
@@ -694,7 +695,7 @@ def _plan_waiting(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_mod
                     plan.note(gid, "snooze_alive", f"a time wait (wake {m.get('wake')}) with none of his words in its answers and no real date: the park goes, the wake stays as a backstop, "
                                                   f"the item is alive with {env.label(mover)}", hand=False)
                     notes.append("a snooze: the park goes, the wake stays as a backstop")
-                    who = f"{_model.owner_display()} moves it" if _model.is_owner(mover) else "an agent moves it"
+                    who = f"{_members.first().name} moves it" if _model.is_owner(mover) else "an agent moves it"
                     _commit(env, plan, gid, it, f"{today_state} → alive, {who} (snooze: none of his words found)", set_, drop, notes, env.label(mover))
                     return
     fill, extra = _fill_wait(env, plan, gid, it, mod)
@@ -740,7 +741,7 @@ def _plan_waiting(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_mod
     for k in list(set_):
         if k in MODEL_KEYS and clean(m.get(k)) == clean(set_[k]):
             set_.pop(k)
-    _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[w.kind].format(owner=_model.owner_display())}", set_, drop, notes, _wait_label(env, it, today_state, set_.get("mover") or w.mover))
+    _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[w.kind].format(owner=_members.first().name)}", set_, drop, notes, _wait_label(env, it, today_state, set_.get("mover") or w.mover))
     _anchor_seen(env, plan, gid, it, set_)
     if dflt:
         if plan.outcome.get(gid) == "left":     # the state was not written, so no default is stored: the owner is told what it would have been

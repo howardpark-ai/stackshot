@@ -4,7 +4,7 @@ A probe process loads a one-member config and then puts a list of two members wh
 (the cache a changed config rebuilds); everything below it is the code a two-member board runs.
 
 Covers, for two members (Pat with the alias PJ, Sam with the alias SM):
-  * the item's member (model.item_person): the member its stored mover names, else the one a line of its next opens with, else the first member; owner_display and norm_who give that member's own name
+  * the item's member (model.item_person): the member its stored mover names, else the one a line of its next opens with, else the first member; item_person and norm_who give that member's own name
     (an alias becomes its member's name, never the first member's);
   * the default mover of a decision, a your-call or a your-step is the item's member (model._defaults, waiting.mover_of), and the mover kind stays the generic word;
   * the step the server makes is the item's member's (owner_steps.line_of): a text that opens with a member keeps that member, any other text gets the item's member; two lines are one step only for one member
@@ -66,7 +66,7 @@ out = {
         "next_you": model.item_person({"next": "you: pick one"}).name,
         "nothing": model.item_person({"next": "home-agent: build"}).name,
     },
-    "display": [model.owner_display(), model.owner_display(P), model.owner_display({"next": "SM: x"})],
+    "display": [model.item_person().name, model.item_person(P).name, model.item_person({"next": "SM: x"}).name],
     "norm": [model.norm_who("sm"), model.norm_who("PJ"), model.norm_who("  pat "), model.norm_who("home-agent"), model.norm_who("Sam")],
     "defaults": [list(model._defaults({"needs": ["decision"], "next": "Sam: pick"}, "doing")), list(model._defaults({"needs": ["decision"], "mover": "Sam"}, "doing")),
                  list(model._defaults({}, "your-step")), list(model._defaults({"needs": ["home-agent"], "next": "SM: pick"}, "doing"))],
@@ -90,7 +90,7 @@ if one and two:
     check("item_person: the stored mover's member, an alias too", ip["mover_alias"] == "Sam", ip)
     check("…else the member a line of next opens with, past a session's line and a session mover", ip["mover_session_next_sam"] == "Sam" and ip["next_only"] == "Sam", ip)
     check("…else the first member (no item, `you:`, no member named)", ip["none"] == "Pat" and ip["next_you"] == "Pat" and ip["nothing"] == "Pat", ip)
-    check("owner_display is the item's member; with no item the first", two["display"] == ["Pat", "Sam", "Sam"], two["display"])
+    check("item_person is the item's member; with no item the first", two["display"] == ["Pat", "Sam", "Sam"], two["display"])
     check("norm_who: an alias is its own member's name, a session stays as written", two["norm"] == ["Sam", "Pat", "Pat", "home-agent", "Sam"], two["norm"])
     check("the default mover of a decision, a your-step and a decision named by its next is the item's member",
           two["defaults"] == [["Sam", ""], ["Sam", ""], ["Pat", ""], ["home-agent", "home-agent"]], two["defaults"])

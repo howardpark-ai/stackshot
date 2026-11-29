@@ -685,7 +685,7 @@ check("home.copyables: a command leaves the line (several are numbered), a link 
       home.copyables("run `a b` then `c d`") == ("run command 1 below then command 2 below", ["a b", "c d"]) and home.copyables("open https://x.example/a?b=1.") == ("open https://x.example/a?b=1.", [])
       and home.copyables("do `one` thing") == ("do `one` thing", []) and home.copyables("[the page](https://x.example/p) now") == ("[the page](https://x.example/p) now", [])
       and home.copyables("see https://x.example/a then run `a b`") == ("see https://x.example/a then run the command below", ["a b"]))
-check("home.list_of: waiting, the owner's alive, an agent's alive, dead", (home.list_of(model.Model(model.WAITING)), home.list_of(model.Model(model.ALIVE, mover=model.owner_display())), home.list_of(model.Model(model.ALIVE, mover="x")), home.list_of(model.Model(model.DEAD)))
+check("home.list_of: waiting, the owner's alive, an agent's alive, dead", (home.list_of(model.Model(model.WAITING)), home.list_of(model.Model(model.ALIVE, mover=model.item_person().name)), home.list_of(model.Model(model.ALIVE, mover="x")), home.list_of(model.Model(model.DEAD)))
       == ("waiting", "your-move", "agents", ""))
 check("home.watched_by: the scheduler, the anchor module, the server", [home.watched_by(k) for k in ("time", "relay", "anchor", "item")] == ["the scheduler", "the scheduler", "the anchor module", "the server"])
 

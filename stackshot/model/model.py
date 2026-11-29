@@ -106,11 +106,6 @@ def item_person(meta: dict[str, Any] | None = None) -> _members.Person:
     return named[0] if named else _members.first()
 
 
-def owner_display(meta: dict[str, Any] | None = None) -> str:
-    """The member an owner-mover is stored and shown as: the item's member (item_person), the first member's name when no item is given."""
-    return item_person(meta).name
-
-
 def is_owner(who: Any) -> bool:
     """Does `who` name a member, any of them: a person's name or alias, in any case (members.person_of). The question for one member's Home, is it THIS member's move, is names_member's."""
     return _members.person_of(clean(who)) is not None
@@ -272,7 +267,7 @@ def _defaults(m: dict[str, Any], today: str) -> tuple[str, str]:
     then = sess[0] if sess else ""
     after = then or fallback_mover(clean(m.get("project")))
     if "decision" in kinds or today in OWNER_STATES:
-        return owner_display(m), then
+        return item_person(m).name, then
     return after, then
 
 
@@ -333,7 +328,7 @@ def _settle_mover(item: dict[str, Any], was_his: bool, after_open: Callable[[dic
     if mod.state == ALIVE and owner_state(m, mod.today):
         if is_owner(mover_s):
             return None
-        return {"mover": owner_display(m), "then": then_s if then_s and not is_owner(then_s) else mover_s}
+        return {"mover": item_person(m).name, "then": then_s if then_s and not is_owner(then_s) else mover_s}
     if not was_his or not is_owner(mover_s) or mod.state == DEAD:
         return None
     if mod.state == ALIVE:
@@ -395,7 +390,7 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
         mover = mover_s or mv_d
         h_state = owner_state(m, today)
         if mover_s and (h_state or today == "doing") and is_owner(mover_s) != h_state:      # a stored mover against the state it stands in
-            whose = f"{owner_display(m)}'s" if h_state else "an agent's"
+            whose = f"{item_person(m).name}'s" if h_state else "an agent's"
             conflicts.append(f"mover={mover_s} on an item whose state is {today}, which is {whose} move")
         then = (then_s or then_d) if is_owner(mover) else ""         # `then` stands only while the owner is the mover; beside an agent mover a stored one is not read
         stray = [k for k in ("wait_anchor", "wait_event", "ask_by") if _first(m, k)]
@@ -441,7 +436,7 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
             due = not (after_open(item) if after_open else _wt.after_of(m)) and bool(_wt.after_of(m))
     mv_d, _ = _defaults(m, today)
     picker_s = stored_picker(m)        # the stored mover is the picker
-    post_d = owner_display(m) if kind == "relay" else mv_d       # a relay's ask-by day turns the item to him (section 4); the rest the section 3 chain
+    post_d = item_person(m).name if kind == "relay" else mv_d       # a relay's ask-by day turns the item to him (section 4); the rest the section 3 chain
     picker = picker_s or post_d
     then_s = norm_who(m.get("then")) if is_owner(picker) else ""         # `then` stands only while he is the one who picks the item up
     wait = Wait(kind=kind, kind_explicit=explicit, until=until, backstop=backstop,
@@ -621,7 +616,7 @@ def words(mod: Model, label: Callable[[str], str] = str, shown: Callable[[str], 
         what = f"several things ({mod.wait_mode} of {len(mod.waits)}, {sum(1 for ln in mod.waits if ln.arrived)} arrived: " + "; ".join(parts) + (f"; {back(f'backstop {w.backstop}')}" if w.backstop else "") + ")"
     else:
         bits = [x for x in (w.event, (f"until {w.until}" if w.by_until else f"ask by {w.until}") if w.until else "no ask-by date") if x]
-        what = f"news only {owner_display()} relays ({'; '.join(bits)})"
+        what = f"news only {_members.first().name} relays ({'; '.join(bits)})"
     return f"model: waiting on {what} · mover {who(w.mover)}" + (f" (then {who(mod.then)})" if mod.then else "") + tail
 
 

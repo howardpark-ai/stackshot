@@ -177,7 +177,7 @@ def cli_row(who, status, at, name=None, started=None, kind="interactive", pid=No
     (T / f"cli/{file or f'{os.getpid()}-{who}.json'}").write_text(json.dumps({"pid": pid or os.getpid(), "sessionId": sid or U[who], "name": name or who, "status": status, "statusUpdatedAt": int(at * 1000), "updatedAt": int(at * 1000),
                                                                               "kind": kind, **({"startedAt": int(started * 1000)} if started is not None else {})}))
 handoff_svc.CLI_SESSIONS = T / "cli"
-OWN = model.owner_display()
+OWN = model.item_person().name
 ZONE_OFFSET = 4 * 3600      # the instance zone is Asia/Dubai: UTC+4, no daylight saving
 FUT = time.strftime("%Y-%m-%d", time.gmtime(now0 + 5 * 86400 + ZONE_OFFSET))
 CHK = "unit_active watchtest.service"      # a hand-off by a session that is not a front agent needs a check or a date (wake or until): the hand() helper uses the check; the date forms are in the 15.1b block
@@ -1407,7 +1407,7 @@ check("16 exempt: a front agent is never reminded or moved on, and a no_clock re
 roles16 = _anc.session_roles()
 tgt = lambda w, roles=roles16: handoff_svc.handoff_reminder_target(w, roles)
 check("16 closed: the target is the background session's id; a front agent, the page's name-line session, an unknown name, the user's own entry, a keeper entry, a retired entry, no role map and an empty name get nothing",
-      tgt("team-back") == U["team-back"] and not tgt("home-front") and not tgt("home-stew") and not tgt("nobody-here") and not tgt(model.owner_display()) and not tgt("") and not tgt("team-back", None) and not tgt("team-back", {})
+      tgt("team-back") == U["team-back"] and not tgt("home-front") and not tgt("home-stew") and not tgt("nobody-here") and not tgt(model.item_person().name) and not tgt("") and not tgt("team-back", None) and not tgt("team-back", {})
       and not tgt("team-back", {"team-back": {"role": "keeper"}}) and not tgt("team-back", {"team-back": {"role": "back", "retired": True}}) and tgt("team-back", {"team-back": {"role": "back"}}) == U["team-back"],
       [tgt(w) for w in ("team-back", "home-front", "home-stew", "nobody-here")])
 item(1507, mover="home-peer", handoff=rec("home-peer", delivered_at=D16))

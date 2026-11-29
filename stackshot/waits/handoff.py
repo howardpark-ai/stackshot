@@ -45,6 +45,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from stackshot.core import members as _members
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
@@ -701,7 +702,7 @@ def words(item: dict[str, Any], now: float, tz: dt.tzinfo | None = None, label: 
     r = record_of(item)
     if not r:
         return []
-    to = label(r.get("to") or "") if not _model.is_owner(r.get("to")) else _model.owner_display()
+    to = label(r.get("to") or "") if not _model.is_owner(r.get("to")) else _members.first().name
     since = _hhmm(float(r.get("at") or now), now, tz)
     reason = clean(r.get("reason"))
     out: list[str] = []
@@ -748,7 +749,7 @@ def closed_words(item: dict[str, Any], now: float, tz: dt.tzinfo | None = None, 
     r = last_record(item)
     if not r or not r.get("at"):
         return []
-    to = label(r.get("to") or "") if not _model.is_owner(r.get("to")) else _model.owner_display()
+    to = label(r.get("to") or "") if not _model.is_owner(r.get("to")) else _members.first().name
     taken = f"taken {_hhmm(float(r['taken_at']), now, tz)}" if r.get("taken_at") else "not taken"
     live = float(r.get("closed_at") or 0)
     parts = [f"handed to {to} at {_hhmm(float(r['at']), now, tz)}", taken] + ([f"live {_hhmm(live, now, tz)}"] if live else [])

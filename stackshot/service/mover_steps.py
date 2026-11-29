@@ -16,6 +16,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.core import members as _members
 from stackshot.core import call_log as _calls
 from stackshot.core.instance import NAME, OWNER
 from stackshot.fleet import sessions_registry as _sr
@@ -215,7 +216,7 @@ def _owner_state_mover(item_now: dict[str, Any], meta: dict[str, Any], named: bo
         return ""
     if not ch:
         return ""
-    mover_s, h = _model.norm_who(meta.get("mover")), _model.owner_display()
+    mover_s, h = _model.norm_who(meta.get("mover")), _members.first().name
     if ch.get("mover") == h and not _model.norm_who(meta.get("then")) and ch.get("then") == mover_s and not _holders._is_background(mover_s, str(meta.get("project") or "")):
         better = _owner_then(str(meta.get("project") or ""), mover_s, "", str(meta.get("next") or ""), _needs_sessions(meta), meta)      # D9: a front agent that relayed the ask is not its then when a builder does the work
         if better:

@@ -83,7 +83,7 @@ telling.tell_woken = lambda gid, owner, note, tag="wake", result=None: told.appe
 def close_told(since=0): return [t for t in told[since:] if t[3] == "close"]
 def BID(n): return "board" + "#" + str(n)      # an item id as the note shows it, built from pieces
 def upd(i, **kw): return _update_svc._update(f"board#{i}", sender="home-front", **kw)
-OWN = _model.owner_display()
+OWN = _model.item_person().name
 ZONE_HOURS = 4                                  # the instance timezone pinned above (Asia/Dubai, UTC+4, no DST)
 FUT = time.strftime("%Y-%m-%d", time.gmtime(now0 + 5 * DAY + ZONE_HOURS * 3600))
 FRONT, PEER, OTHER, BACK = U["home-front"], U["home-peer"], U["home-other"], U["team-back"]
