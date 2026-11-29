@@ -314,13 +314,23 @@ check("2b a57 the real case: a relay park handed on with the same date given aga
 refused("2b a bare open item handed on with no date and no check: still refused, and the refusal offers the date", lambda: _update_svc._update("a55", next="team-back: do it", sender="home-owner"), "hands a55 to team-back",
         "Only when no check fits, add a date, until=YYYY-MM-DD", "as the backstop of this hand-off")
 refused("2b a parked item with no end handed on: refused, and the refusal offers no date but the check or a mover change", lambda: _update_svc._update("a54", mover="team-back", next="team-back: take it from here", sender="home-owner"), "hands a54 to team-back",
-        "Add check=<what closes it>", "This item is parked and keeps its wait", "a mover= change and no `<session>:` line")
+        "Add check=<what closes it>", "This item is parked and keeps its wait (or the basis of one)", "a mover= change and no `<session>:` line")
 try: _update_svc._update("a54", mover="team-back", next="team-back: take it from here", sender="home-owner"); e_p = ""
 except ToolError as e: e_p = str(e)
 check("2b …the parked refusal does not offer until=YYYY-MM-DD as the backstop", "until=YYYY-MM-DD" not in e_p and "as the backstop of this hand-off" not in e_p and "or with the date alone" not in e_p, e_p)
 check("2b …and left a54 as it was", rd(54)["metadata"].get("mover") == "home-stew" and rd(54)["metadata"].get("next") == "home-stew: wait for the vendor", rd(54)["metadata"])
 _update_svc._update("a56", next="team-back: do it", sender="home-front")
 check("2b the front agent's hand-off still asks for neither a check nor a date", "team-back: do it" in str(rd(56)["metadata"].get("next")) and "check" not in rd(56)["metadata"], rd(56)["metadata"])
+# the gate reads the item as the call leaves it: the date a clear_* call removes is no backstop
+item(58, mover="home-stew", wait_kind="time", wait_basis="the vendor's day", until=END, next="home-stew: wait for the day")
+refused("2b a58 clear_wait on a time wait with a basis, handed on: the date goes with the call, so it is refused", lambda: _update_svc._update("a58", clear_wait=True, mover="team-back", next="team-back: x", sender="home-owner"), "hands a58 to team-back", "Add check=<what closes it>")
+check("2b …and left a58 as it was", rd(58)["metadata"].get("mover") == "home-stew" and END in json.dumps(rd(58)["metadata"]), rd(58)["metadata"])
+item(59, mover="home-stew", wait_kind="time", wait_basis="the vendor's day", until=END, next="home-stew: wait for the day")
+refused("2b a59 clear_wake on a time wait with a basis, handed on: the date goes with the call, so it is refused", lambda: _update_svc._update("a59", clear_wake=True, mover="team-back", next="team-back: x", sender="home-owner"), "hands a59 to team-back", "Add check=<what closes it>")
+item(60, needs=["external"], mover="home-stew", wait_kind="relay", wait_event="the vendor's reply", until=END, next="home-stew: wait for the vendor")
+_update_svc._update("a60", clear_wake=True, mover="team-back", next="team-back: take it from here", sender="home-owner")
+m_ = rd(60)["metadata"]
+check("2b a60 clear_wake on a relay park keeping its ask-by day, handed on: accepted, the relay keeps its end", m_.get("mover") == "team-back" and m_.get("wait_kind") == "relay" and END in json.dumps(m_), m_)
 
 # ---- 3. the pass: item_closed; the keeper is told (the one rule), the owner only with his words
 item(20, check="item_closed a21", next="team-back: finish a21", needs=["team-back"], observers=["home-other"])
