@@ -353,7 +353,7 @@ def balance_queue(items: dict[str, dict[str, Any]], now: float, window: float, f
                 cands.append(_queued.candidate(gid, it, mover, now))
         except Exception:  # noqa: BLE001
             continue
-    return _queued.queue(cands, now, front, window)
+    return _queued.queue(cands, now, front, window, idle_hand=False)
 
 
 def balance_due(items: dict[str, dict[str, Any]], gid: str, now: float, minutes: float, front: Callable[[Any, str], bool] | None, behind: dict[str, str], same: Callable[[Any, Any], bool],

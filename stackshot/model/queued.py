@@ -57,9 +57,9 @@ def candidate(gid: str, item: dict[str, Any], mover: str, now: float) -> tuple[s
     return gid, str(mover or ""), str(meta.get("project") or ""), min(_la.at(item, now), now)
 
 
-def queue(cands: Iterable[tuple[str, str, str, float]], now: float, is_front: Callable[[str, str], bool] | None = None, window: float = WINDOW_S) -> dict[str, str]:
+def queue(cands: Iterable[tuple[str, str, str, float]], now: float, is_front: Callable[[str, str], bool] | None = None, window: float = WINDOW_S, idle_hand: bool = True) -> dict[str, str]:
     """{queued item: the item it is queued behind} over the on-agent candidates (`candidate`); {} when nothing is queued. See the module doc for the rule. `is_front(mover, project)` → True for a front agent.
-    `window` is the span of "no activity" (default `WINDOW_S`, the board's reading); the balancer (audit/hand_idle.py) reads the same rule over its own, shorter window."""
+    `window` is the span of "no activity" (default `WINDOW_S`, the board's reading); the balancer (audit/hand_idle.py) reads the same rule over its own, shorter window and with `idle_hand=False`: a mover whose newest item is idle too queues nothing there, as before."""
     by_mover: dict[str, list[tuple[str, str, float]]] = {}
     for gid, mover, project, at in cands:
         who = str(mover or "").strip().casefold()
@@ -76,6 +76,8 @@ def queue(cands: Iterable[tuple[str, str, str, float]], now: float, is_front: Ca
         if len(rows) < 2:
             continue
         hand = max(rows, key=lambda r: (r[2], -_num(r[0])))
+        if not idle_hand and (hand[2] <= 0 or now - hand[2] > window):
+            continue
         # the item in hand is the newest one even when it is idle too: a busy mover keeps one item on agent (the hourly mover tell reaches it about that one) and the rest read queued behind it
         for gid, _mover, at in rows:
             if gid != hand[0] and now - at > window:
