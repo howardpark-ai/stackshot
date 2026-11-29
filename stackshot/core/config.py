@@ -1022,9 +1022,12 @@ def answer_frame_notes(cfg: dict[str, Any] | None = None) -> list[str]:
 
 
 def path_prefix(cfg: dict[str, Any] | None = None) -> str:
-    """The address prefix of this board's web pages ([web] path_prefix), written "/<name>" ("" by default and when the value is refused: the pages are at the root address, as ever). The name
+    """The address prefix of this board's web pages ([web] path_prefix, else the board's stored address when it has one), written "/<name>" ("" by default and when the value is refused: the pages are at the root address, as ever). The name
     must pass core/board_names.py (a lower-case slug that is no reserved word); a leading or trailing "/" is allowed and dropped. path_prefix_notes says why a value is refused."""
-    v = get("web", "path_prefix", default="", cfg=cfg)
+    v = get("web", "path_prefix", default=None, cfg=cfg)
+    if v is None:      # no key: the board's stored address, when it has one (core/behind_door.py own_address); the key, even empty, wins
+        from stackshot.core import behind_door as _bd
+        v = _bd.own_address(cfg)
     name = v.strip().strip("/") if isinstance(v, str) else ""
     if not name:
         return ""

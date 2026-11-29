@@ -284,6 +284,21 @@ def members(cfg: dict[str, Any] | None = None) -> tuple[str, ...] | None:
     return None if p is None else tuple(name for name, _a, _e in p)
 
 
+def own_address(cfg: dict[str, Any] | None = None) -> str:
+    """The address this board has been given ("" when none): the entry of `board-addresses.json` beside the members file, else the `address` of this board's `[[frontdoor.backends]]` table in this
+    config. A board with neither (or one that reads no members file) has none, so it keeps the root address: its id alone is never turned into one. Never raises."""
+    try:
+        from stackshot.core import frontdoor_config as _fc
+        s = settings(cfg)
+        if not s.members or not s.members_file or not s.board:
+            return ""
+        declared = next((b.address for b in _fc.parse(cfg)[0].backends if b.name == s.board and b.kind == "board"), "")
+        got = _addresses.stored(s.members_file).get(s.board, "") or declared
+        return got if got and not _names.valid(got) else ""
+    except Exception:
+        return ""
+
+
 def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
     """The boards the member whose sign-in address is `address` is on, each as (address, title), in the file's order; () when the file has no member with that address (or cannot be read); None when this
     board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The title is the

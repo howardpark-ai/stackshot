@@ -23,7 +23,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 sys.path.insert(0, STACK)
 MODE = os.environ.get("BOARD_ADDRESS_MODE", "prefix")
-PRE = "/bd" if MODE == "prefix" else ""
+PRE = "/bd" if MODE in ("prefix", "ro") else ""      # "ro": the prefix on, in a read-only standby copy (a child of the prefix run)
 tmp = _scratch.mkdtemp(prefix="board-address-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 ADA, BEA = "member-a@example.org", "member-b@example.org"
@@ -33,6 +33,7 @@ if MODE == "prefix":      # the child (no prefix) first, before anything of the 
     out = T / "plain.json"
     r = subprocess.run([sys.executable, os.path.abspath(__file__)], env={**os.environ, "BOARD_ADDRESS_MODE": "plain", "BOARD_ADDRESS_OUT": str(out)}, capture_output=True, text=True, timeout=900)
     PLAIN = json.loads(out.read_text()) if out.exists() else None
+    ro = subprocess.run([sys.executable, os.path.abspath(__file__)], env={**os.environ, "BOARD_ADDRESS_MODE": "ro", "STACKSHOT_READ_ONLY": "1"}, capture_output=True, text=True, timeout=900)
     plain_log = (r.returncode, (r.stdout + r.stderr)[-1500:])
 
 toml = _instance.apply(_instance.base_toml())
@@ -44,12 +45,13 @@ toml = _instance.set_person(toml, "member-a")
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}{PRE}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^allowed_emails = \[[^\]]*\]', f'allowed_emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-if MODE == "prefix":
+if MODE in ("prefix", "ro"):
     toml += '\n[web]\npath_prefix = "bd"\n'
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
+if MODE == "ro": (T / "secrets/ui-session.key").write_bytes(os.urandom(32))      # a standby copy has the live board's key (it can make none)
 BUILD_S = "00000000-0000-4000-8000-000000000001"
 now = time.time()
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
@@ -97,6 +99,7 @@ _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]      # the board's
 _cfg.CFG.setdefault("ui", {})["answer_frame_origins"] = [PARENT]
 _signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
 for i in (1, 2, 3):
+    if MODE == "ro": break      # a standby copy writes nothing, not even this
     with _writes.ITEM_LOCK:
         _writes.save(f"a{i}", _svcstore._load(f"a{i}"))
 
@@ -128,6 +131,28 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
 
     def shape(r): return (r.status_code, r.headers.get("location", ""), sorted(r.headers.items()), r.content)
 
+    if MODE == "ro":      # a read-only standby copy with the prefix on: the wrappers key on the paths the routes see (the prefix is off by then), so they must hold
+        from stackshot.core import readonly as _ro
+        check("ro child: the copy is read only and the prefix is on", _ro.is_read_only() and _uipkg.PREFIX == "/bd", (_ro.is_read_only(), _uipkg.PREFIX))
+        r = req("GET", under("/items/a1"), ADA)
+        check("ro: an item page at the prefix is served from the copy, with the banner", r.status_code == 200 and "ro-banner" in r.text, (r.status_code, r.text[:200]))
+        r = req("GET", under("/"), ADA)
+        check("ro: the home at the prefix is served, with the banner", r.status_code == 200 and "ro-banner" in r.text, r.status_code)
+        for label, path, data in (("answer", "/items/a1/answer", {"token": _answer_token(ADA, "a1"), "choice": "Ship it", "text": "", "back": ""}),
+                                  ("watch", "/items/a2/watch", {"token": _watch_token(ADA, "a2"), "watch": "1"}), ("for-you", "/for-you/seen", {"id": "all"})):
+            r = req("POST", under(path), ADA, data=data, headers={"Origin": BOARD})
+            check(f"ro: a {label} post at the prefix is refused with the sentence", r.status_code == 503 and _ro.REFUSAL in r.text, (r.status_code, r.text[:200]))
+        r = req("GET", under("/runners"), ADA)
+        check("ro: a live-only page at the prefix is the live-only 503", r.status_code == 503 and "STACKSHOT_READ_ONLY" in r.text, (r.status_code, r.text[:200]))
+        r = req("GET", under("/audit/now"), ADA)
+        check("ro: /audit/now at the prefix is refused", r.status_code == 503, r.status_code)
+        r = req("POST", under("/items/a1/answer"), BEA, data={"choice": "Ship it"}, headers={"Origin": BOARD})
+        check("ro: a person who is no member still gets the one 404, not the refusal", (r.status_code, r.content) == CANON, (r.status_code, r.content[:80]))
+        r = req("GET", under("/items/a1"))
+        check("ro: signed out gets the sign-in redirect with the prefixed address as next", r.status_code in (302, 401) and (r.status_code == 401 or r.headers["location"] == "/ui/login?next=" + quote(under("/items/a1"), safe="")), (r.status_code, r.headers.get("location")))
+        print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+        sys.exit(1 if fails else 0)
+
     # ================================================================ the setting
     cp = _cfg.path_prefix
     for v, want in ((None, ""), ("", ""), ("zz", "/zz"), ("/zz", "/zz"), ("/zz/", "/zz"), (" zz ", "/zz"), ("zzone", "/zzone"), ("q7-lab", "/q7-lab")):
@@ -138,6 +163,59 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         else: check(f"path_prefix {v!r} is refused: no prefix, and a note says why", cp(cfg) == "" and len(_cfg.path_prefix_notes(cfg)) == 1 and "[web] path_prefix" in _cfg.path_prefix_notes(cfg)[0], (cp(cfg), _cfg.path_prefix_notes(cfg)))
     check("path_prefix is restart-only (read once, at import)", _cfg.restart_note("web.path_prefix") is not None if hasattr(_cfg, "restart_note") else "web.path_prefix" in _cfg.RESTART_ONLY)
     check("the running prefix is the one the file says", _uipkg.PREFIX == PRE, _uipkg.PREFIX)
+    if MODE == "prefix":
+        check("a read-only standby copy with the prefix on: every check of its child passed", ro.returncode == 0, (ro.stdout + ro.stderr)[-1500:])
+        # ---- the prefix from the board's stored address, in processes of their own (PREFIX is read once, at import)
+        MF = T / "members.json"; MF.write_text("{}")
+        base = re.sub(r'\n\[web\]\npath_prefix = "bd"\n', "\n", toml); assert "path_prefix" not in base
+
+        def child(toml_text, code, name):
+            d = T / name; d.mkdir(exist_ok=True); (d / "stackshot.toml").write_text(toml_text, encoding="utf-8")
+            r = subprocess.run([sys.executable, "-c", code], cwd=STACK, env={**os.environ, "STACKSHOT_CONFIG": str(d / "stackshot.toml"), "PYTHONPATH": STACK}, capture_output=True, text=True, timeout=600)
+            return r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else "ERR " + (r.stdout + r.stderr)[-600:]
+        probe = ("import logging; logging.disable(logging.CRITICAL)\nfrom stackshot.web import ui, server\nfrom stackshot.web.app import BoardAddress\na = server.mcp.http_app()\n"
+                 "while a is not None and not isinstance(a, BoardAddress): a = a.__dict__.get('app')\nprint(ui.PREFIX + '|' + ('BoardAddress' if a is not None else 'plain'))")
+        bf = f'\n[behind_frontdoor]\nmembers_file = "{MF}"\nboard_name = "main"\n'
+        (T / "tok").write_text("x", encoding="utf-8"); os.chmod(T / "tok", 0o600)
+        decl = base + bf + '\n[frontdoor]\nidentity_header = "X-U"\n[[frontdoor.backends]]\nname = "main"\nkind = "board"\nurl = "http://127.0.0.1:1/mcp"\ntoken_file = "' + str(T / "tok") + '"\n' + 'address = "pat-lee"\n'
+        check("the address of the board's own [[frontdoor.backends]] table is the prefix and installs the board check", child(decl, probe, "decl") == "/pat-lee|BoardAddress", child(decl, probe, "decl"))
+        MF.with_name("board-addresses.json").write_text(json.dumps({"main": "chosen"}))
+        check("the member's renamed address (board-addresses.json) comes before the table's", child(decl, probe, "file") == "/chosen|BoardAddress", child(decl, probe, "file"))
+        check("an explicit [web] path_prefix wins over the address", child(decl + '\n[web]\npath_prefix = "explicit"\n', probe, "expl") == "/explicit|BoardAddress")
+        check("an explicit empty [web] path_prefix keeps the root address", (lambda g: g.startswith("|") and "BoardAddress" not in g)(child(decl + '\n[web]\npath_prefix = ""\n', probe, "empty")))
+        MF.with_name("board-addresses.json").unlink()
+        check("a board with no address set (only its id) keeps the root address", child(decl.replace('address = "pat-lee"\n', ""), probe, "none") == "|plain")
+        # ---- the canvas guard keys on the path: under the board's name it must still cover /<name>/canvas and /<name>/mockup
+        from stackshot.web import canvas_guard as _cg
+        check("the canvas guard covers the canvas and mockup paths under the prefix, (any board name alike: the answers of two names must stay the same), and not a page that only looks like one",
+              all(_cg.covers(p) for p in ("/bd/canvas/7", "/bd/canvas/7/raw", "/bd/mockup/1", "/canvas/7", "/mockup/1")) and not any(_cg.covers(p) for p in ("/bd/items/a1", "/bd/", "/bd", "/", "/bd/items/a1/canvas", "/items/canvas/7")) and _cg.covers("/other/canvas/7"),
+              [_cg.covers(p) for p in ("/bd/canvas/7", "/bd/mockup/1", "/bd/items/a1", "/other/canvas/7")])
+        for p in ("/canvas/9", "/mockup/1"):
+            r = req("GET", under(p), ADA)
+            check(f"a member's {p} under the prefix leaves with the page's isolation headers", "sandbox" in r.headers.get("content-security-policy", "") and r.headers.get("cache-control") == "no-store", (r.status_code, dict(r.headers)))
+        # ---- the request log sits outside the board check: the route the router found must reach the scope that layer sees
+        async def _inner(scope, receive, send):
+            scope["endpoint"] = _inner; scope["path_params"] = {"item_id": "a1"}
+            await PlainTextResponse("ok")(scope, receive, send)
+        from starlette.responses import PlainTextResponse
+        outer = {"type": "http", "method": "GET", "path": "/bd/items/a1", "raw_path": b"/bd/items/a1", "query_string": b"", "scheme": "https", "server": ("board.example.org", 443),
+                 "headers": [(b"host", b"board.example.org"), (b"cookie", f"{_signin._UI_COOKIE}={COOKIE[ADA]}".encode())]}
+        async def _drain(m): pass
+        async def _recv(): return {"type": "http.request", "body": b"", "more_body": False}
+        from stackshot.web.app import BoardAddress as _BA0
+        asyncio.run(_BA0(_inner, "/bd")(outer, _recv, _drain))
+        check("the route the router found is on the scope the request log reads", outer.get("endpoint") is _inner and outer.get("path_params") == {"item_id": "a1"}, sorted(outer))
+        # ---- two processes: one cookie key (the shared ui-session.key) signs in at both boards; two keys do not
+        sign = "from stackshot.web.auth import signin as s\nprint(s._ui_sign('who'))"
+        unsign = "import sys\nfrom stackshot.web.auth import signin as s\nprint('ok' if s._ui_unsign(sys.argv[1]) == 'who' else 'no')"
+        def two(name, other_secrets):
+            tom = toml if not other_secrets else re.sub(r'(?m)^secrets = "[^"]*"', f'secrets = "{T}/secrets-b"', toml)
+            cookie = child(toml, sign, name + "a")
+            d = T / (name + "b"); d.mkdir(exist_ok=True); (d / "stackshot.toml").write_text(tom, encoding="utf-8")
+            r = subprocess.run([sys.executable, "-c", unsign, cookie], cwd=STACK, env={**os.environ, "STACKSHOT_CONFIG": str(d / "stackshot.toml"), "PYTHONPATH": STACK}, capture_output=True, text=True, timeout=600)
+            return r.stdout.strip()
+        check("two board processes on one ui-session.key accept each other's cookie", two("same", False) == "ok", two("same", False))
+        check("a board process on another ui-session.key refuses it (the person signs in again there)", two("diff", True) == "no", two("diff", True))
     check("under() puts the prefix in", _uipkg.under("/items/a1") == PRE + "/items/a1" and _uipkg.under("/") == PRE + "/", _uipkg.under("/"))
     from stackshot.web.app import BoardAddress
     layer = app
@@ -232,7 +310,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     # ---- a path the board lacks, to a member: the same 404 whichever way it is missing
     for p in ("/items/zzz", "/items/a99", "/items/a1/files/x/y", "/projects/nope", "/nothing-here", "/canvas/9", "/canvas/abc", "/items/a1/nope", "/runners.json.x", "/audit/none"):
         r = req("GET", under(p), ADA)
-        check(f"a member's {p} (a path the board lacks) is the one 404", (r.status_code, r.content) == CANON and shape(r) == shape(req("GET", "/nosuch/items/a1", BEA)), (r.status_code, r.text[:80]))
+        check(f"a member's {p} (a path the board lacks) is the one 404", (r.status_code, r.content) == CANON and shape(r) == shape(req("GET", "/nosuch" + p, BEA)), (r.status_code, r.text[:80]))      # the same path under a name no board has (a canvas path carries its headers under any name)
     check("the machines' and the sign-in's routes are not served under a board's name, to a member: the one 404", all(shape(req("GET", f"/bd/{p}", ADA)) == shape(req("GET", "/nosuch/items/a1", BEA))
           for p in ("mcp", "client/state", "ui/login", "ui/callback", "frontdoor/verify", "authorize", "token", ".well-known/oauth-authorization-server", "join", "healthz", "register")))
     check("those routes still answer at the root as before", req("GET", "/ui/login", ADA).status_code != 404 and req("GET", "/healthz").status_code == 200, (req("GET", "/ui/login", ADA).status_code, req("GET", "/healthz").status_code))

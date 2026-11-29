@@ -278,7 +278,12 @@ class BoardAddress:
             else:
                 await send(message)
 
-        await self.app(inner, receive, answer)
+        try:
+            await self.app(inner, receive, answer)
+        finally:
+            for k in ("endpoint", "path_params"):      # the router names the route on the scope it was given: the request log outside reads it from this one (else every page under a name is "(unmatched)")
+                if k in inner:
+                    scope[k] = inner[k]
 
 
 def install_board_address(mcp: Any) -> None:

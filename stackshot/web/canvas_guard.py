@@ -1,7 +1,7 @@
 """canvas_guard.py (web): the isolation headers of everything under /canvas and /mockup, as a pure ASGI wrapper around the HTTP app (docs/canvas.md).
 
 A canvas is a page somebody else wrote, served from the board's own address. What keeps it apart is what the browser is told with the answer, so the telling is not left to a route: every HTTP answer
-whose path starts with one of the two prefixes leaves with the headers below, whoever made it: a page, a redirect to the sign-in, a 401, a 404, a 405, the standby's 503 or a 500. Whatever the answer said
+whose path (the board's own address in front of it, when it has one, taken off) starts with one of the two prefixes leaves with the headers below, whoever made it: a page, a redirect to the sign-in, a 401, a 404, a 405, the standby's 503 or a 500. Whatever the answer said
 for itself about these headers is replaced.
 
 There are two policies. The shell (a 200 at /canvas/<number> or /canvas/<number>/versions/<id>, the board's own page with no script, holding the frame) may frame the board's own origin and nothing else.
@@ -26,8 +26,35 @@ _ALWAYS = ((b"x-frame-options", b"SAMEORIGIN"), (b"x-content-type-options", b"no
 _OURS = frozenset((b"content-security-policy", b"content-security-policy-report-only", *(name for name, _ in _ALWAYS)))
 
 
+def board_path(path: str) -> str:
+    """The path as the board's routes see it: with [web] path_prefix (or a stored address) on, the "/<name>" the request came with is taken off, so a canvas at /<name>/canvas/7 is covered as /canvas/7 is.
+    This guard sits outside the board check, which is the layer that takes the name off."""
+    from stackshot.web import ui as _ui
+    pre = _ui.PREFIX
+    if pre and (path == pre or path.startswith(pre + "/")):
+        return path[len(pre):] or "/"
+    return path
+
+
 def covers(path: str) -> bool:
-    return path.lstrip("/").split("/", 1)[0] in PREFIXES
+    """A canvas or mockup path. With a board address in front of it (any first segment that is no root route, so every name, this board's and any other's, gets the same answer headers), too."""
+    parts = path.lstrip("/").split("/")
+    if parts[0] in PREFIXES:
+        return True
+    from stackshot.web import ui as _ui
+    if not _ui.PREFIX or len(parts) < 2 or parts[1] not in PREFIXES:
+        return False
+    from stackshot.web.app import BoardAddress      # at the call: app imports this module
+    return not BoardAddress._root_segment(parts[0])
+
+
+def board_path(path: str) -> str:
+    """The path as the board's routes see it: the "/<name>" of this board taken off (this guard sits outside the board check, which is the layer that does it)."""
+    from stackshot.web import ui as _ui
+    pre = _ui.PREFIX
+    if pre and (path == pre or path.startswith(pre + "/")):
+        return path[len(pre):] or "/"
+    return path
 
 
 class CanvasGuard:
@@ -48,7 +75,7 @@ class CanvasGuard:
             nonlocal started
             if message.get("type") == "http.response.start":
                 started = True
-                shell = message.get("status") == 200 and bool(_SHELL.fullmatch(path))
+                shell = message.get("status") == 200 and bool(_SHELL.fullmatch(board_path(path)))
                 drop = _OURS if shell else _OURS | {b"set-cookie"}
                 headers = [(n, v) for n, v in message.get("headers") or [] if n.lower() not in drop]
                 headers += [(b"content-security-policy", (SHELL_CSP if shell else PAGE_CSP).encode("ascii")), *_ALWAYS]
