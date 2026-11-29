@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from stackshot.core import board_names
+from stackshot.core import board_addresses, board_names
 
 ID = re.compile(r"[0-9a-f]{32}")
 DEFAULT_BOARDS_DIR = "~/.config/stackshot/boards"
@@ -312,6 +312,7 @@ class Settings:
     members_file: str = ""
     server: ServerSettings = ServerSettings()
     gbrain_program: str = "gbrain"   # the gbrain program: the one that makes the token and the one the brain's unit runs (a name or a path)
+    backends: tuple[Any, ...] = ()   # the front door's [[frontdoor.backends]] (frontdoor_config.Backend): the ids and addresses a new board's address must not take
 
 
 def _tbl(d: Any, *keys: str) -> dict[str, Any]:
@@ -329,8 +330,9 @@ def settings_of(cfg: dict[str, Any]) -> Settings:
                             admin_user=str(sv.get("admin_user") or ""), admin_password_file=str(sv.get("admin_password_file") or ""),
                             psql=str(sv.get("psql") or "psql"), admin_db=str(sv.get("admin_db") or "postgres"))
     members = str(t.get("members_file") or _tbl(cfg, "frontdoor").get("members_file") or "")
+    from stackshot.core import frontdoor_config as _fc      # at the call: that module reads core/config, which reads this one's neighbours
     return Settings(boards_dir=str(t.get("boards_dir") or DEFAULT_BOARDS_DIR), members_file=members, server=server,
-                    gbrain_program=str(t.get("gbrain_program") or "gbrain"))
+                    gbrain_program=str(t.get("gbrain_program") or "gbrain"), backends=_fc.parse(cfg)[0].backends)
 
 
 def check_name(name: str) -> str:
@@ -348,6 +350,7 @@ class Request:
     port: int
     base_url: str = ""
     brain_port: int = 0           # the port of the board's own gbrain; 0 = the board's port plus one
+    address: str = ""             # the name in the board's web address; "" = the first member's name as a slug (core/board_addresses.py)
 
     @property
     def brain(self) -> int:
@@ -378,6 +381,7 @@ class Plan:
     home_is_new: bool
     server_reached: bool
     new_members: tuple[str, ...]
+    web_address: str = ""            # the name in the board's web address
 
     @property
     def done(self) -> bool:
@@ -395,8 +399,9 @@ def brain_backend_name(name: str) -> str:
     return f"{name}-brain"
 
 
-def edge_text(name: str, port: int, home: Path, brain_port: int) -> str:
-    return (f'[[frontdoor.backends]]\nname = "{name}"\nkind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n'
+def edge_text(name: str, port: int, home: Path, brain_port: int, address: str = "") -> str:
+    shown = f'address = "{address}"\n' if address and address != name else ""
+    return (f'[[frontdoor.backends]]\nname = "{name}"\n{shown}kind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n'
             f'token_file = "{home / "secrets" / "frontdoor.token"}"\n\n'
             f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nboard = "{name}"\nurl = "http://127.0.0.1:{brain_port}/mcp"\n'
             f'health_url = "http://127.0.0.1:{brain_port}/health"\ntoken_file = "{home / "secrets" / "brain.token"}"\n')
@@ -415,6 +420,39 @@ def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tupl
         who = files.member_of_address(records, address)
         return bool(who) and name in records[who].boards and brain_backend_name(name) in records[who].boards
     return tuple(a for a in members if not on_board(a)), ""
+
+
+def choose_address(s: Settings, req: Request) -> str:
+    """The address of the board `req.name`: `req.address` when it is free (CreateError naming the holder when it is not), else the first member's name as a slug. Reads the members file, the front door's
+    backends, the addresses file and the other boards' folders; writes nothing."""
+    from stackshot.core import frontdoor_files as files
+    boards = [b.name for b in s.backends if b.kind == "board"]
+    other = frozenset(b.name for b in s.backends if b.kind != "board")
+    declared = {b.name: b.address for b in s.backends if b.address}
+    file: dict[str, str] = {}
+    records: dict[str, Any] = {}
+    if s.members_file:
+        try:
+            records = files.read_member_records(s.members_file)
+            file = board_addresses.read_strict(s.members_file)
+        except (files.FileError, board_addresses.AddressError):
+            pass
+    for rec in records.values():
+        boards += [n for n in rec.boards if n not in boards and n not in other and n != brain_backend_name(req.name)]
+    try:
+        boards += [d.name for d in Path(os.path.expanduser(s.boards_dir)).iterdir() if d.is_dir() and d.name not in boards and d.name not in other]
+    except OSError:
+        pass
+    if req.name not in boards:
+        boards.append(req.name)
+    roster = board_addresses.Roster(tuple(boards), other | {brain_backend_name(req.name)}, declared, file)
+    if req.address:
+        r = roster.refusal(req.address.strip().lower(), req.name)
+        if r:
+            raise CreateError(r[0])
+        return req.address.strip().lower()
+    who = files.member_of_address(records, req.members[0]) if records and req.members else ""
+    return board_addresses.default_for(who or (req.members[0] if req.members else req.name), roster, req.name)
 
 
 def _port_holder(base: Path, name: str, port: int) -> str:
@@ -515,10 +553,12 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     new_members, problem = _members_state(s.members_file, req.members, name)
     where = f"{s.members_file or '(none)'}  (+ its .lock file): " + ", ".join(req.members) + f", each on {name!r} and {brain_backend_name(name)!r}"
     lines.append(Line("members", where + (f"  [{problem}]" if problem else ""), UNKNOWN if problem else (NEW if new_members else PRESENT)))
+    web_address = choose_address(s, req)
+    lines.append(Line("address", f"{web_address}  (the name in the board's web address; printed below as `address`, not written: the board's id {name!r} stays what calls and units use)", STUB))
     lines.append(Line("front door entry", "printed below, not written (add it to the front door's config by hand)", STUB))
     lines.append(Line("front door brain entry", f"printed below as the backend {brain_backend_name(name)!r}, not written: add it to the front door's config by hand", STUB))
     lines.append(Line("spend cap", "an unset key in the board's [brain_db] (stage 6 counts and caps)", STUB))
-    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain), address, not home.exists(), reached, new_members)
+    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, web_address), address, not home.exists(), reached, new_members, web_address)
 
 
 def render_plan(plan: Plan) -> str:

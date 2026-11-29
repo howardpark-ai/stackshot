@@ -181,6 +181,8 @@ def part_plan():
     check("plan: the login and database are brain_ plus the id", plan.login == "brain_" + "b" * 32 and plan.board_id == "b" * 32, plan.login)
     s = states(plan)
     check("plan: everything is new on an empty tree", all(s[k] == "new" for k in ("board id", "config", "data repository", "process", "secret", "brain process", "brain secret", "brain token", "brain database", "members")), s)
+    check("plan: the web address is a stub line, the first member's name as a slug, printed in the entry and not written", s["address"] == "stub" and plan.web_address == "alice"
+          and tomllib.loads(plan.edge)["frontdoor"]["backends"][0]["address"] == "alice" and "address" not in tomllib.loads(plan.edge)["frontdoor"]["backends"][1], (s, plan.web_address))
     check("plan: the later stages are stubs", s["front door entry"] == s["front door brain entry"] == s["spend cap"] == "stub", s)
     text = bc.render_plan(plan)
     check("plan: the text names the login, the unit and the entry", plan.login in text and "stackshot-board-lab.service" in text and "[[frontdoor.backends]]" in text, text)
