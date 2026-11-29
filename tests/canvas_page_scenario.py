@@ -98,16 +98,21 @@ def lum(h):
 
 check("color: the default is readable on white and on black (contrast of 4.5 or more on both)",
       (1.05 / (lum(P.LINK_COLOR) + 0.05) >= 4.5) and ((lum(P.LINK_COLOR) + 0.05) / 0.05 >= 4.5), P.LINK_COLOR)
+def bare(out):
+    """A served page without the base theme sheet every page gets."""
+    return re.sub(r"<style data-canvas-theme>.*?</style>", "", out, count=1)
+
+
 plain = "<!doctype html><html><head><meta charset=utf-8><title>t</title></head><body><a href='#x'>x</a></body></html>"
-out = P.served(plain)
+out = bare(P.served(plain))
 check("served: a page with no link color gets the default style, once, at the end of its head", P.LINK_COLOR in out and out.count("<style") == 1 and out.index("<style") < out.index("</head>") and out.index("<style") > out.index("<title>"), out[:300])
 check("served: the rest of the page is untouched", out.replace(re.search(r"<style[^>]*>.*?</style>", out, re.S).group(0), "", 1) == plain)
 check("served: a default is under any rule the page has (zero specificity)", ":where(" in out)
 colored = "<head><style>a{color:#c00}</style></head><body><a>x</a></body>"
-check("served: a page with its own link color is returned as it is", P.served(colored) == colored)
+check("served: a page with its own link color is returned as it is", bare(P.served(colored)) == colored)
 check("served: a page with no head gets the style at the top, after a doctype", P.served("<!doctype html><p><a href='#'>x</a></p>").startswith("<!doctype html><style"))
 check("served: a fragment gets it first", P.served("<p><a href='#'>x</a></p>").startswith("<style"))
-check("served: a page with no link at all is returned as it is", P.served("<body><p>hi</p></body>") == "<body><p>hi</p></body>")
+check("served: a page with no link at all is returned as it is", bare(P.served("<body><p>hi</p></body>")) == "<body><p>hi</p></body>")
 check("served: serving twice adds nothing more", P.served(P.served(plain)) == P.served(plain))
 
 # ---- the shared tooltip
@@ -173,8 +178,39 @@ for tag in ("</head>", "</HEAD>", "</HEAD >", "</Head\n>", "</head foo=bar>"):
     check(f"head: {tag!r} is the end of the head", out.index("data-canvas-link") < out.index(tag) and out.index("data-canvas-link") > out.index("</title>"), out)
 out = P.served("<html><head><!-- </head> --><script>var s='</head>'</script><title>t</title></head><body><a href=x>x</a></body></html>")
 check("head: a closing tag in a comment or a script is not the end", out.index("data-canvas-link") > out.index("<title>"), out)
-out = P.served("<!doctype html>\n<html>\n<head>\n<title>t</title>\n<body><a href=x>x</a>")
+out = bare(P.served("<!doctype html>\n<html>\n<head>\n<title>t</title>\n<body><a href=x>x</a>"))
 check("head: with no closing tag the style goes right after the opening tag, on a page of many lines", "<head><style data-canvas-link>" in out.replace("<head>\n", "<head>", 1) and out.index("data-canvas-link") < out.index("<title>"), out)
+
+# ---- the board's theme
+PLAIN = "<!doctype html><html><head><title>t</title></head><body><p>hi</p></body></html>"
+check("theme: every page gets the base sheet, the device's scheme with no theme", "<style data-canvas-theme>:where(html){color-scheme:light dark}</style>" in P.served(PLAIN))
+check("theme: dark and light are written into the sheet", ":where(html){color-scheme:dark}" in P.served(PLAIN, "dark") and ":where(html){color-scheme:light}" in P.served(PLAIN, "light"))
+check("theme: anything else is the device's", ":where(html){color-scheme:light dark}" in P.served(PLAIN, "sepia"))
+check("theme: the sheet has no specificity (a :where rule), so a page's own rules win", "<style data-canvas-theme>:where(html)" in P.served(PLAIN) and P.served(PLAIN).index("data-canvas-theme") < P.served(PLAIN).index("</head>"))
+check("theme: serving twice adds no second sheet", P.served(P.served(PLAIN, "dark"), "dark").count("data-canvas-theme") == 1)
+META = '<head><meta name="color-scheme" content="only light"><title>t</title></head><body>x</body>'
+check("theme: with no theme a page's own color-scheme meta is kept", "data-canvas-theme" not in P.served(META))
+check("theme: with a theme given the board's wins over the meta", ":where(html){color-scheme:dark}" in P.served(META, "dark"))
+OWN = "<style>body{background:#fff;color:#111}@media (prefers-color-scheme: dark){body{background:#111;color:#eee}}</style><a href=x>x</a>"
+out = P.served(OWN, "dark")
+check("theme: a dark theme answers the page's own dark query", "@media (min-width:0px)" in out and "prefers-color-scheme" not in out, out)
+out = P.served(OWN, "light")
+check("theme: a light theme makes the page's own dark query not match", "@media (min-width:99999px)" in out and "prefers-color-scheme" not in out, out)
+check("theme: with no theme the page's own query is left to the device", "@media (prefers-color-scheme: dark)" in P.served(OWN))
+check("theme: a query in a script or text is not rewritten", "(prefers-color-scheme: dark)" in P.served("<body><script>matchMedia('(prefers-color-scheme: dark)')</script></body>", "dark"))
+check("theme: the generated link color follows the theme too", "prefers-color-scheme" not in P.served("<style>body{background:#fff}@media (prefers-color-scheme: dark){body{background:#111}}</style><a href=x>x</a>", "dark"))
+
+# ---- the dark-mode check
+LIGHT_ONLY = "<style>body{background:#fff;color:#111}</style><p>x</p>"
+check("darkcheck: a page with light colors of its own and no dark styles is told", len(P.dark_notices(LIGHT_ONLY)) == 1 and "dark" in P.dark_notices(LIGHT_ONLY)[0])
+check("darkcheck: colors in a style attribute count", len(P.dark_notices('<p style="color:#111">x</p>')) == 1)
+check("darkcheck: bgcolor and a font color count", len(P.dark_notices('<body bgcolor="#fff"><font color="red">x</font>')) == 1)
+check("darkcheck: a page with no colors of its own is not told", P.dark_notices("<h1>Plan</h1><p>x</p><style>p{margin:0;border-color:red}</style>") == [])
+check("darkcheck: a prefers-color-scheme dark query passes", P.dark_notices(OWN) == [])
+check("darkcheck: a color-scheme property or meta passes", P.dark_notices("<style>:root{color-scheme:light dark;color:#111}</style>") == [] and P.dark_notices('<meta name="color-scheme" content="light dark"><style>p{color:#111}</style>') == [])
+check("darkcheck: a dark background of its own passes", P.dark_notices("<style>body{background:#111;color:#eee}</style>") == [] and P.dark_notices('<body style="background:#111;color:#eee">x') == [])
+check("darkcheck: a query only for print is no dark style", len(P.dark_notices("<style>p{color:#111}@media print{p{color:#000}}</style>")) == 1)
+check("darkcheck: a color in a comment or a script is not the page's", P.dark_notices("<!-- p{color:#111} --><script>var s='style=\"color:red\"'</script><p>x</p>") == [])
 
 print(f"\n{len(FAILS)} failed")
 sys.exit(1 if FAILS else 0)

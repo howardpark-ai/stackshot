@@ -265,6 +265,61 @@ def notices(page: str, board: str, decision: bool) -> list[str]:
     return out
 
 
+# ---- the board's theme in a page
+THEMES = ("dark", "light")
+_STYLE_EL = re.compile(r"(<style\b[^>]*>)(.*?)(</style\s*>|\Z)", re.S | re.I)
+_SCHEME_FEATURE = re.compile(r"\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)", re.I)
+_OWN_COLORS = re.compile(r"(?:^|[;{\s])(?:background(?:-color)?|color)\s*:", re.I)
+_OWN_COLOR_ATTR = re.compile(r"\s(?:bgcolor|text)\s*=|<font\b[^>]*\scolor\s*=", re.I)
+_STYLE_ATTR = re.compile(r"""\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
+_SCHEME_PROP = re.compile(r"(?:^|[;{\s])color-scheme\s*:", re.I)
+_SCHEME_META = re.compile(r"<meta\b[^>]*\bname\s*=\s*[\"']?color-scheme\b", re.I)
+
+
+def _no_comments(page: str) -> str:
+    return re.sub(r"<!--.*?(?:-->|\Z)", "", page, flags=re.S)
+
+
+def has_dark_styles(page: str) -> bool:
+    """True when the page has a way of its own to be dark: a `prefers-color-scheme: dark` query, a `color-scheme` (a property or the meta tag), or a dark background it sets on the page."""
+    css = _plain_css(page)
+    if re.search(r"prefers-color-scheme\s*:\s*dark", css, re.I) or _SCHEME_PROP.search(css) or _SCHEME_META.search(_no_comments(page)):
+        return True
+    facts = _Facts()
+    facts.feed(page)
+    facts.close()
+    bg = _background(css + f"\nbody{{{facts.body_style}}}")
+    return bg is not None and _luminance(bg) < 0.18
+
+
+def sets_own_colors(page: str) -> bool:
+    """True when the page gives something a color of its own (a background or a text color in a style rule or attribute, bgcolor, a font color): a page that does not is drawn in the browser's colors, which follow the theme."""
+    body = _no_comments(page)
+    return (_OWN_COLORS.search(_plain_css(page)) is not None or _OWN_COLOR_ATTR.search(body) is not None
+            or any(_OWN_COLORS.search(a or b or "") for a, b in _STYLE_ATTR.findall(body)))
+
+
+def dark_notices(page: str) -> list[str]:
+    """What to tell the writer of a page that sets colors of its own and has no dark-mode styles: the board's dark theme would show it as a light page."""
+    if sets_own_colors(page) and not has_dark_styles(page):
+        return ["the page sets its own colors and has no dark-mode styles, so in the board's dark theme it is a light page: add `@media (prefers-color-scheme: dark){...}` rules for its background and text "
+                "(the board passes its theme to the page, so that block follows the board's theme, not only the device's)"]
+    return []
+
+
+def _theme_style(theme: str) -> str:
+    """The base stylesheet every page is served with: the page's color scheme is the board's theme (both when none is given), so a page with no colors of its own is drawn dark in a dark board. `:where` gives it
+    no weight: any rule of the page's own wins."""
+    return f"<style data-canvas-theme>:where(html){{color-scheme:{theme if theme in THEMES else 'light dark'}}}</style>"
+
+
+def _follow(page: str, theme: str) -> str:
+    """The page's `(prefers-color-scheme: dark|light)` queries in its style elements, answered by the board's theme instead of the device's (a query for the theme given matches, the other does not)."""
+    def one(m: re.Match[str]) -> str:
+        return "(min-width:0px)" if m.group(1).lower() == theme else "(min-width:99999px)"
+    return _STYLE_EL.sub(lambda m: m.group(1) + _SCHEME_FEATURE.sub(one, m.group(2)) + m.group(3), page)
+
+
 # ---- what a page is served with
 _STYLE_TIP = ("<style data-canvas-tip>:where([data-tip]){cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px}"
               "[data-canvas-tip-bubble]{position:absolute;z-index:2147483647;box-sizing:border-box;max-width:min(22em,calc(100vw - 16px));padding:8px 10px;border-radius:6px;"
@@ -308,6 +363,8 @@ class _Facts(HTMLParser):
         self.anchor = False
         self.tip = False
         self.own_tip_script = False
+        self.theme_sheet = False    # the page already carries the base stylesheet
+        self.scheme_meta = False    # it has a color-scheme meta tag of its own
         self.body_style = ""
         self.head_end: tuple[int, int] | None = None        # where the head's closing tag begins
         self.after: dict[str, tuple[int, int]] = {}         # where the first head, html and doctype end
@@ -327,6 +384,10 @@ class _Facts(HTMLParser):
             self.anchor = True
         if "data-tip" in names:
             self.tip = True
+        if tag == "style" and "data-canvas-theme" in names:
+            self.theme_sheet = True
+        if tag == "meta" and (dict(attrs).get("name") or "").lower() == "color-scheme":
+            self.scheme_meta = True
         if tag in ("html", "body"):
             self.body_style += ";" + (dict(attrs).get("style") or "")
         if tag in ("head", "html") and tag not in self.after:
@@ -367,14 +428,18 @@ def _put(page: str, extra: str, facts: _Facts) -> str:
     return extra + page
 
 
-def served(page: str) -> str:
-    """The page as the raw address serves it: itself, with a default link color and the shared tooltip added where the page needs them."""
+def served(page: str, theme: str = "") -> str:
+    """The page as the raw address serves it: itself, with the base theme stylesheet, a default link color and the shared tooltip added where the page needs them. `theme` is the board's (dark or light;
+    anything else: the device's), which the page's `prefers-color-scheme` queries then follow. With no theme given, a page that names its own color-scheme in a meta tag keeps it."""
     facts = _Facts()
     facts.feed(page)
     facts.close()
     extra = ""
+    if not facts.theme_sheet and (theme in THEMES or not facts.scheme_meta):
+        extra += _theme_style(theme)
     if facts.anchor and not sets_link_color(page):
         extra += link_style(page, facts.body_style)
     if facts.tip and not facts.own_tip_script:
         extra += _STYLE_TIP + _SCRIPT_TIP
-    return _put(page, extra, facts) if extra else page
+    out = _put(page, extra, facts) if extra else page
+    return _follow(out, theme) if theme in THEMES else out

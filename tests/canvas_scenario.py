@@ -92,6 +92,11 @@ OLD2 = b'<!doctype html><title>Plan</title><body data-m="second">two</body>'
 T0 = 1790000000.25
 
 
+def plain(b):
+    """A served page without the base theme stylesheet every page is served with (the rest of it is the stored bytes)."""
+    return b.replace(b"<style data-canvas-theme>:where(html){color-scheme:light dark}</style>", b"", 1)
+
+
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 
@@ -215,7 +220,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     r = post(body(content=newer, number=12, modified=T0 + 10, title="Twelve"))
     check("rerun: newer content replaces the current page", r.status_code == 200 and r.json().get("result") == "replaced", (r.status_code, r.text))
     check("rerun: the replaced bytes are still on disk", (CANVAS_STORE / "12" / (sha(OLD1) + ".html")).is_file())
-    check("rerun: the new page is served", get("/canvas/12/raw").content == newer)
+    check("rerun: the new page is served", plain(get("/canvas/12/raw").content) == newer)
     r = post(body(content=newer, number=12, modified=T0 + 20, title="Twelve", item="a1"))
     check("rerun: the same content with a newer time updates the record", r.status_code == 200 and r.json().get("result") == "updated" and 'href="/items/a1"' in get("/canvas/12").text, (r.status_code, r.text))
 
@@ -243,8 +248,12 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("shell: a canvas with no version has no history control", r.status_code == 200 and "<details" not in r.text, r.status_code)
     for path, want in (("/canvas/7/raw", PAGE), (f"/canvas/7/versions/{V1}/raw", OLD1), (f"/canvas/7/versions/{V2}/raw", OLD2), ("/canvas/3/raw", big_ok)):
         r = get(path, headers={"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "same-origin"})
-        check(f"raw: {path} is the stored bytes, nothing added", r.status_code == 200 and r.content == want and r.headers.get("content-type") == "text/html; charset=utf-8", (r.status_code, r.headers.get("content-type"), r.content[:80]))
+        check(f"raw: {path} is the stored bytes, and the theme stylesheet", r.status_code == 200 and plain(r.content) == want and r.content != want and r.headers.get("content-type") == "text/html; charset=utf-8", (r.status_code, r.headers.get("content-type"), r.content[:80]))
         headers_ok(path, r)
+    for q, want_scheme in (("?theme=dark", "dark"), ("?theme=light", "light"), ("?theme=bogus", "light dark"), ("?theme=", "light dark")):
+        r = get("/canvas/7/raw" + q, headers={"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "same-origin"})
+        check(f"theme: {q or 'none'} serves the page in color-scheme {want_scheme}", r.status_code == 200 and f"<style data-canvas-theme>:where(html){{color-scheme:{want_scheme}}}</style>".encode() in r.content, r.content[:200])
+        headers_ok("raw" + q, r)
     headers_ok("raw, HEAD", req("HEAD", "/canvas/7/raw"))
 
     # ---------------------------------------------------------------- 6. the headers on everything else
@@ -302,7 +311,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
         r = post(body(content=b"<p>s</p>", number=20))
         check("standby: the import is refused", r.status_code == 503, (r.status_code, r.text[:100]))
         r = get("/canvas/7/raw")
-        check("standby: the raw page is served unchanged, no banner", r.status_code == 200 and r.content == PAGE, (r.status_code, r.content[:120]))
+        check("standby: the raw page is served as on the primary, no banner", r.status_code == 200 and plain(r.content) == PAGE, (r.status_code, r.content[:120]))
         headers_ok("standby raw", r)
         r = get("/canvas/7")
         check("standby: the shell is served", r.status_code == 200 and 'src="/canvas/7/raw"' in r.text, r.status_code)

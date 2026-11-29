@@ -105,7 +105,7 @@ main.briefpage{overflow-wrap:anywhere}
 #brief-page .bfoot,#brief-page .bbody>form.ianswer:not([data-cards]){border-radius:0 0 12px 12px}
 body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
 .bbody>.bcanvas{flex:1 0 360px;display:flex;flex-direction:column;margin:0 0 14px}
-.bcanvas>iframe{flex:1 1 auto;width:100%;min-height:360px;border:1px solid var(--line);border-radius:8px;background:#fff;color-scheme:light}
+.bcanvas>iframe{flex:1 1 auto;width:100%;min-height:360px;border:1px solid var(--line);border-radius:8px;background:transparent}      /* the frame takes the board's color-scheme (inherited), so its backdrop matches the theme the page is served in */
 .bcanvas-open{align-self:flex-end;margin-top:4px;font-size:13px;color:var(--mut)}
 @media(pointer:coarse){.bcanvas-open{display:inline-flex;align-items:center;min-height:44px}}
 .bbody>.bbrief{flex:none;margin:0 0 14px;font-size:14px;line-height:1.5}
@@ -370,4 +370,9 @@ all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)ret
 window.ssBrief={draft:function(){if(Object.keys(SENDING).length)return true;return Object.keys(D).some(function(k){var d=D[k];if(!(d.c||d.t||(!stored&&d.h)))return false;if(!stored)return true;
 var li=rowFor(k);return !!(cur&&cur.k===k&&boxForm())||!!(li&&rowForm(li)&&!li.classList.contains('sent'))})},
 takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest('li.irow.hrow'))}};
+// the canvas frame is told the board's theme (dark or light, when the person chose one; none: the device's), on load, when a panel is drawn and when the theme switch is used
+function theme(){var t=document.documentElement.getAttribute('data-theme');return t==='dark'||t==='light'?t:''}
+function tint(){var t=theme();all('.bcanvas>iframe').forEach(function(f){var s=f.getAttribute('src')||'',u=s.replace(/&theme=[a-z]*/,'')+(t?'&theme='+t:'');if(u!==s)f.setAttribute('src',u)})}
+if(window.MutationObserver){new MutationObserver(tint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});new MutationObserver(tint).observe(document.body,{childList:true,subtree:true})}
+tint();
 restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@ROOT@", PREFIX)
