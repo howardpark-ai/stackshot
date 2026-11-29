@@ -1,7 +1,7 @@
 """glossary_words.py: a retired role word in an item's subject or description, put right when the item is saved.
 
 The word list is a glossary file (`[glossary] terms` in the config; the same JSON a reply hook reads): its "avoid" entries that carry `hook: true` and a `regex` are the retired words, each with the
-`use` terms that replace it. The matching is the reply hook's own (role-term-note.py): fenced and inline code, URLs, link targets, `>` quote lines and quoted spans of up to 200 characters are
+`use` terms that replace it. The matching is the reply hook's own: fenced and inline code, URLs, link targets, `>` quote lines and quoted spans of up to 200 characters are
 skipped, then each regex is applied, so one list and one rule serve the board and the hook.
 
 On a save (create and update, the subject and the description only), and never a refusal:
