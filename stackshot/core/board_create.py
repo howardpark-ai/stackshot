@@ -13,6 +13,8 @@ A board lives in one folder, `<boards_dir>/<name>`:
     data/                             the data repository (git, RULES.md)
     stackshot-board-<name>.service    the unit text of the board's process: written here, never installed, enabled or started
     stackshot-brain-<name>.service    the unit text of the board's own `gbrain serve --http` on loopback, pointed at its brain database: the same
+    stackshot-spend-<name>.service    the unit text of the spend watcher (core/brain_spend.py): pauses the brain's autopilot at the daily cap, resumes it next day (KST); never installed
+    brain-spend.log                   the board's spend log, empty (core/brain_spend.py appends one line per spend event; a missing log stops the brain's model steps)
     secrets/brain.env                 the one line `GBRAIN_DATABASE_URL=...` (with the login's password) that unit reads (0600)
     secrets/brain.token               a bearer token of read and write scope only (no admin), made by `gbrain auth create`, for the front door's `token_file` (0600)
     gbrain/                           the brain's GBRAIN_HOME (0700); `gbrain init` writes the admin's database address into its config, and this command removes that key again
@@ -23,7 +25,7 @@ The database server sits behind `BrainServer` (stage 3 builds the real cluster; 
 read from the owner's config, `[board_create.brain_server]`; nothing here names a machine or a port. gbrain's schema needs a superuser (the `vector` extension,
 row-level-security backfills, an event trigger), so the cluster admin login does that part over its own connection: it makes the extension (`BrainServer.prepare`),
 `TokenMinter` (`GbrainMinter`) runs `gbrain init`, `gbrain apply-migrations` and `gbrain auth create --scopes read,write` as the admin and starts no server, and
-`BrainServer.hand_over` gives every object the admin made to the board's login. The brain process then runs as that login alone: no superuser, no BYPASSRLS. The spend cap (stage 6) is written as an unset key, and the front door's brain entry is printed and not written (it names `board = "<name>"`, and each member is listed on the backend `<name>-brain` as well as on `<name>`).
+`BrainServer.hand_over` gives every object the admin made to the board's login. The brain process then runs as that login alone: no superuser, no BYPASSRLS. The spend cap (stage 6, core/brain_spend.py) is written as an unset key (a board with no value has its model steps refused, not unlimited), and the front door's brain entry is printed and not written (it names `board = "<name>"`, and each member is listed on the backend `<name>-brain` as well as on `<name>`).
 """
 from __future__ import annotations
 
@@ -391,7 +393,7 @@ class Plan:
 def paths_of(home: Path, name: str) -> dict[str, Path]:
     return {"id": home / "board.id", "config": home / "stackshot.toml", "password": home / "secrets" / "brain-db.password", "data": home / "data",
             "unit": home / f"stackshot-board-{name}.service", "secrets": home / "secrets",
-            "brain_unit": home / f"stackshot-brain-{name}.service", "brain_env": home / "secrets" / "brain.env", "token": home / "secrets" / "brain.token",
+            "brain_unit": home / f"stackshot-brain-{name}.service", "spend_unit": home / f"stackshot-spend-{name}.service", "spend_log": home / "brain-spend.log", "brain_env": home / "secrets" / "brain.env", "token": home / "secrets" / "brain.token",
             "gbrain_home": home / "gbrain"}
 
 
@@ -522,6 +524,8 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     if p["brain_unit"].exists() and f"--port {req.brain} " not in p["brain_unit"].read_text(encoding="utf-8"):
         raise CreateError(f"the board {name!r} exists with another brain port ({p['brain_unit']}): this command does not change a board; pass its own --brain-port")
     lines.append(Line("brain process", f"{p['brain_unit']}  (the unit text of `gbrain serve --http` on 127.0.0.1:{req.brain}: not installed, enabled or started)", has(p["brain_unit"])))
+    lines.append(Line("spend counter", f"{p['spend_log']} and {p['spend_unit']}  (the board's spend log, and the unit text of the watcher that pauses the brain's autopilot at the daily cap: not installed, enabled or started)",
+                      PRESENT if p["spend_log"].exists() and p["spend_unit"].exists() else NEW))
     lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address with its password, read by that unit, 0600)", has(p["brain_env"])))
     if p["token"].exists():
         tok_state, tok_where = PRESENT, ""
@@ -557,7 +561,7 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     lines.append(Line("address", f"{web_address}  (the name in the board's web address; printed below as `address`, not written: the board's id {name!r} stays what calls and units use)", STUB))
     lines.append(Line("front door entry", "printed below, not written (add it to the front door's config by hand)", STUB))
     lines.append(Line("front door brain entry", f"printed below as the backend {brain_backend_name(name)!r}, not written: add it to the front door's config by hand", STUB))
-    lines.append(Line("spend cap", "an unset key in the board's [brain_db] (stage 6 counts and caps)", STUB))
+    lines.append(Line("spend cap", "an unset key in the board's [brain_db]: the owner sets spend_cap_usd_per_day to turn the cap on; with no value the brain's model steps are refused", STUB))
     return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, web_address), address, not home.exists(), reached, new_members, web_address)
 
 
@@ -609,12 +613,25 @@ def _unit_word(text: str, exec_line: bool = False) -> str:
     return text
 
 
-def brain_unit_text(name: str, gbrain: str, env_file: Path, gbrain_home: Path, brain_port: int) -> str:
+def _path_dirs(gbrain: str) -> list[str]:
     # A user unit's own PATH lacks the folder of a gbrain script whose `#!/usr/bin/env bun` finds bun beside it: put the program's folder (the link's, then the real file's) first.
     dirs: list[str] = []
     if os.path.isabs(gbrain):
         dirs = [os.path.dirname(gbrain), os.path.dirname(os.path.realpath(gbrain))]
-    dirs = list(dict.fromkeys(dirs + ["/usr/local/bin", "/usr/bin", "/bin"]))
+    return list(dict.fromkeys(dirs + ["/usr/local/bin", "/usr/bin", "/bin"]))
+
+
+def spend_unit_text(name: str, gbrain: str, config: Path, log: Path, gbrain_home: Path, checkout: Path) -> str:
+    exec_line = " ".join(_unit_word(w, True) for w in ("/usr/bin/python3", "-m", "stackshot.core.brain_spend", "watch", "--log", str(log), "--config", str(config),
+                                                       "--gbrain", gbrain, "--gbrain-home", str(gbrain_home)))
+    return (f"# stackshot-spend-{name}.service: the spend watcher of the board {name!r}. Written by `stackshot board-create`; install it with `systemctl --user link` (or copy it to the user unit folder), then enable and start it beside the brain's unit.\n"
+            f"# While the day's Claude and Voyage spend (brain-spend.log, KST day) is at [brain_db] spend_cap_usd_per_day, it pauses the brain's autopilot; the next day it resumes it. With no value for the cap the autopilot stays paused.\n"
+            f"[Unit]\nDescription=gbrain spend cap for the stackshot board {name}\nAfter=network-online.target\n\n[Service]\nWorkingDirectory={checkout}\n"
+            f"Environment={_unit_word('PATH=' + ':'.join(_path_dirs(gbrain)))}\nExecStart={exec_line}\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n")
+
+
+def brain_unit_text(name: str, gbrain: str, env_file: Path, gbrain_home: Path, brain_port: int) -> str:
+    dirs = _path_dirs(gbrain)
     exec_line = " ".join(_unit_word(w, True) for w in (gbrain, "serve", "--http", "--bind", "127.0.0.1", "--port", str(brain_port), "--suppress-bootstrap-token"))
     return (f"# stackshot-brain-{name}.service: the brain of the board {name!r}. Written by `stackshot board-create`; install it with `systemctl --user link` (or copy it to the user unit folder), then enable and start it.\n"
             f"[Unit]\nDescription=gbrain for the stackshot board {name}\nAfter=network-online.target\n\n[Service]\n"
@@ -683,6 +700,8 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         _write_new(p["unit"], unit_text(plan.name, p["config"], checkout), 0o644)
         _write_new(p["brain_env"], f"GBRAIN_DATABASE_URL={plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1)}\n", 0o600)
         _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain), 0o644)
+        _write_new(p["spend_log"], "", 0o600)
+        _write_new(p["spend_unit"], spend_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["config"], p["spend_log"], p["gbrain_home"], checkout), 0o644)
         if not p["token"].exists():
             assert minter is not None
             server.prepare(login)

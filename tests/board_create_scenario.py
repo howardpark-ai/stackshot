@@ -255,7 +255,11 @@ def part_run():
           "gbrain serve --http --bind 127.0.0.1 --port 8052 --suppress-bootstrap-token" in bu and f"EnvironmentFile={sec / 'brain.env'}" in bu and f"GBRAIN_HOME={home / 'gbrain'}" in bu
           and "ExecStart=/opt/fake/gbrain " in bu and pw not in bu and tok not in bu and "[Install]" in bu, bu)
     check("run: the brain unit has a PATH with the program's folder first", "Environment=PATH=/opt/fake:/usr/local/bin:/usr/bin:/bin\n" in bu, bu)
-    check("run: the config records the brain's port", cfg["brain_db"]["serve_port"] == 8052, cfg["brain_db"])
+    su = (home / "stackshot-spend-lab.service").read_text()
+    check("run: the spend log is made empty (0600) and its unit text names it, the config and the board's gbrain home, with no secret",
+          (home / "brain-spend.log").read_text() == "" and stat.S_IMODE((home / "brain-spend.log").stat().st_mode) == 0o600
+          and f"--log {home / 'brain-spend.log'} --config {home / 'stackshot.toml'}" in su and f"--gbrain-home {home / 'gbrain'}" in su and pw not in su and tok not in su, su)
+    check("run: the config records the brain's port",cfg["brain_db"]["serve_port"] == 8052, cfg["brain_db"])
     if True:
         t = _scratch.mkdtemp("brain-unit-")
         real = pathlib.Path(t) / "real dir"; real.mkdir(); link = pathlib.Path(t) / "links"; link.mkdir()

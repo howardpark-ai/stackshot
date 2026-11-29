@@ -576,7 +576,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
           "\n[brain_db]                                        # this board's brain database (the server's own settings are [board_create.brain_server] in the front door's config)\n"
           f"url = {toml_str(plan.address)}\npassword_file = {toml_str(str(plan.home / 'secrets' / 'brain-db.password'))}\n"
           f"serve_port = {req.brain}                            # the port of this board's own gbrain (stackshot-brain-{plan.name}.service)\n"
-          "# spend_cap_usd_per_day =                          # unset: stage 6 counts the spend and caps it\n")
+          "# spend_cap_usd_per_day =                          # unset = the brain's model steps are refused; set it (10 = ten dollars a day, KST day) to turn the cap on\n")
     tomllib.loads(t)                                         # never write a file the code cannot read
     rules = RULES_MD.format(title=f"stackshot: {plan.name}", owner=owner, tz=tzname, pages=str(data / "pages"), prefixes="`[todo] `", max_lines=8, line_max=120)
     return t, rules

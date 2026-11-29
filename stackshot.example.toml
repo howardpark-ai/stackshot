@@ -807,6 +807,9 @@ to_background_senders = []                          # the front agents that send
 # admin_user = "postgres"                           #   a superuser of this server only (private to the owner): makes each board's login, database and vector extension, runs gbrain's setup, then hands the tables to the board's login
 # admin_password_file = "~/.config/stackshot/brain-admin.password"   #   private to the owner (mode 600); empty = the admin signs in with no password (a socket, a throwaway server)
 # psql = "psql"                                     #   the program the command talks to the server through
+# A board the command made has a [brain_db] table in its own config (not this file). Its daily spend cap, in dollars (KST day, Claude and Voyage added), is
+#   [brain_db]
+#   spend_cap_usd_per_day = 10                      # unset or not a number above zero = off, and off refuses the brain's model and embedding steps (docs/configuration-integrations.md, "Brain spend cap")
 
 [step_proof]                                        # a step of an item's next that names the event which finishes it (a pull request merged or released) is ticked by the server (stackshot/model/step_proof.py).
                                                     # Without a switch, the first pass of the server's clock after a start only logs what it would do (and keeps it in <state>/step-proof-dry.json);
