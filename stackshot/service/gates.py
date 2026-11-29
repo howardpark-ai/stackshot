@@ -571,13 +571,13 @@ def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
     return (text if text.strip() else ""), bool(clear)
 
 
-def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None) -> None:
+def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, writer: str = "") -> None:
     """A session's write (the create and update tools' own call) that puts a decision to the owner carries its brief (brief_text.owed): refused with what to add and how, nothing written.
-    Scripts, the router and the server's own writes are not judged; [model] guards = false skips it as it does the other write guards."""
-    if not _writes.session_next() or not _hooks().model_guards_on() or not _cfg.model_brief_required():
+    Scripts (a writer labeled "a script on ..."), the router and the server's own writes are not judged; [model] guards = false skips it as it does the other write guards."""
+    if not _writes.session_next() or not _hooks().model_guards_on() or not _cfg.model_brief_required() or _ho.is_script(writer):
         return
     if _brief_text.owed(item, was):
-        raise ToolError(_brief_text.REFUSAL.format(max=_brief_text.MAX))
+        raise ToolError(_brief_text.REFUSAL.format(max=_brief_text.MAX) + (_brief_text.CLEAR_NOTE if _brief_text.clears_ask(item, was) else ""))
 
 
 def gate_draft(item: dict[str, Any], gid: str = "", saved: dict[str, Any] | None = None) -> None:
