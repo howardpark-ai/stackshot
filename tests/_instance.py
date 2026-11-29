@@ -11,6 +11,7 @@ tests/neutral_install_scenario.py checks the example config on its own.
     toml = _instance.apply(toml, login=True)  # a suite that checks the owner's GitHub login ([github] owner_login)
     toml = _instance.apply(toml, gbrain=True) # a suite that runs the gbrain-only tools with a fake `gb` (rename_page, page_keeper, page_debt)
     toml = _instance.apply(toml, keywords=True)  # a suite that checks the words of another language ([keywords.<feature>], Japanese here)
+    toml = _instance.as_member(toml)          # a suite that checks config.notes() or a reload's log: the person as a [[members]] table, no old key left (as_member(toml, "Pat Example") for another name)
     toml = _instance.set_person(toml)         # a suite that names the person the tools speak of: `[instance] owner` = "Oliver" (set_person(toml, "Pat Example") for another name)
 
 The text a suite starts from is base_toml(): the example config, read through the tracked link tests/example_base.toml (-> ../stackshot.example.toml)
@@ -144,6 +145,27 @@ def set_person(toml: str, name: str = "Oliver") -> str:
     toml, n = re.subn(r'(?m)^owner = "the owner"', lambda _m: f'owner = "{name}"', toml)
     assert n == 1, f"expected one `owner = \"the owner\"` line in the config text, found {n}"
     return toml
+
+
+def as_member(toml: str, name: str = "Oliver") -> str:
+    """The config text with the person as one `[[members]]` table instead of the old keys: the name, the aliases that `[instance] owner_aliases` holds (apply() sets them) and the addresses that `[auth] allowed_emails` holds
+    move into the table, and the two old lists are emptied, so the text names no old key's value (`config.notes()` has no old-key line). For a suite that checks `notes()` or a reload's log, which an old key would add to."""
+    import tomllib
+    cfg = tomllib.loads(toml)
+    aliases = list(cfg.get("instance", {}).get("owner_aliases", []))
+    emails = list(cfg.get("auth", {}).get("allowed_emails", []))
+    for section, key in (("instance", "owner_aliases"), ("auth", "allowed_emails")):
+        toml = _set(toml, section, key, "[]")
+    table = "\n[[members]]\nname = " + _quote(name) + "\n" + (f"aliases = {_list(aliases)}\n" if aliases else "") + (f"emails = {_list(emails)}\n" if emails else "")
+    return toml.rstrip("\n") + "\n" + table
+
+
+def _quote(text: str) -> str:
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _list(items: list[str]) -> str:
+    return "[" + ", ".join(_quote(i) for i in items) + "]"
 
 
 def apply(toml: str, gbrain: bool = False, owner: bool = False, login: bool = False, keywords: bool = False) -> str:
