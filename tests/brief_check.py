@@ -448,6 +448,8 @@ def phone(br, errors, scheme, w=390, h=844):
     if not free: head = [head[0] + head[2] / 2, head[1] + head[3] - 3]      # no free spot: the checks below fail too, the rest still runs
     pg.mouse.move(*head); pg.mouse.down(); pg.mouse.move(head[0], head[1] + 40, steps=4); pg.mouse.up()
     check(f"{tag}: a short drag leaves it open", state(pg)["open"])
+    picked = pg.evaluate("() => { const s = getSelection(); return [s.type, String(s).slice(0, 80)] }")
+    check(f"{tag}: a drag on the head selects no text, so a second press there moves the sheet, not the words", picked[0] != "Range", picked)
     pg.mouse.move(*head); pg.mouse.down(); pg.mouse.move(head[0], head[1] + 180, steps=8); pg.mouse.up()
     try: closed(pg)
     except Exception: pass
