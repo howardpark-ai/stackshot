@@ -76,3 +76,28 @@ def shell(rec: dict[str, Any], version: str | None) -> str:
     return (f'<!doctype html><html lang="{_esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
             f'<title>{_esc(title)}</title><link rel="icon" href="{_esc(under("/favicon.svg"))}" type="image/svg+xml"><style>{_CSS}</style></head><body><header>{"".join(bar)}</header>{fresh}'
             f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
+
+
+def item_block(gid: str) -> tuple[str, bool]:
+    """(the canvases of the item `gid` drawn for the brief and the item page, whether it has any). Every canvas that names the item is drawn, whatever the item's state (service/canvas.py for_item):
+    the newest in a frame of its own raw address, in the same sandboxed frame the shell uses (`allow-scripts` and nothing else), with a link under it to its page (its versions, the way back); the
+    older ones in one fold under it, each the same way (the frames in the fold load only when it is opened). The frame's address carries the page's hash, so a revised canvas is a different block."""
+    try:
+        recs = _canvas.for_item(gid)
+    except Exception:      # noqa: BLE001  (a store that cannot be read: the item is drawn without a canvas)
+        recs = []
+    if not recs:
+        return "", False
+    _t = _i18n.t
+
+    def one(rec: dict[str, Any], older: bool) -> str:
+        n = rec["number"]
+        src = f'{address(n)}/raw?v={rec["current"]["sha256"][:12]}'
+        title = _t("brief.canvas") + (f" {n}" if older else "")
+        return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{_esc(src)}" title="{_esc(title)}" loading="{"lazy" if older else "eager"}"></iframe>'
+                f'<a class="bcanvas-open" href="{_esc(address(n))}">{_esc(_t("brief.canvas_open"))}</a></section>')
+    out = one(recs[0], False)
+    if len(recs) > 1:
+        head = _t("brief.canvas_older_one") if len(recs) == 2 else _t("brief.canvas_older", n=len(recs) - 1)
+        out += f'<details class="bcanvas-older"><summary>{_esc(head)}</summary>' + "".join(one(r, True) for r in recs[1:]) + "</details>"
+    return out, True

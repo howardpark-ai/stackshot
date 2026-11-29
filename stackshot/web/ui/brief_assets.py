@@ -106,6 +106,8 @@ main.briefpage{overflow-wrap:anywhere}
 body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
 .bbody>.bcanvas{flex:1 0 360px;display:flex;flex-direction:column;margin:0 0 14px}
 .bcanvas>iframe{flex:1 1 auto;width:100%;min-height:360px;border:1px solid var(--line);border-radius:8px;background:transparent}      /* the frame takes the board's color-scheme (inherited), so its backdrop matches the theme the page is served in */
+.bbody>.bcanvas-older{margin:0 0 14px;font-size:13px}.bcanvas-older>summary{cursor:pointer;color:var(--mut);min-height:28px}.bcanvas-older>.bcanvas{display:flex;flex-direction:column;margin:8px 0 0}.bcanvas-older>.bcanvas>iframe{min-height:360px}
+.bsent .bnow{margin:4px 0 0;font-size:13px;color:var(--mut)}
 .bcanvas-open{align-self:flex-end;margin-top:4px;font-size:13px;color:var(--mut)}
 @media(pointer:coarse){.bcanvas-open{display:inline-flex;align-items:center;min-height:44px}}
 .bbody>.bbrief{flex:none;margin:0 0 14px;font-size:14px;line-height:1.5}
@@ -221,7 +223,7 @@ x=String(x||'').replace(/\s+/g,' ').trim();end(fail,SST('js.answer.nothing_sent'
 function failure(k,why){var d=entry(k);d.e=why;delete d.s;save();notes();rowNote(k);if(P&&!(cur&&cur.k===k))tell(k,why)}
 function send(f,b){var k=cur.k,art=f.closest('article.bitem');if(SENDING[k])return;
 var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.value);
-var p=chosen(f),snap={c:p?p.value:'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
+var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
 var d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=snap.t;d.c=snap.c;d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=1;delete d.e;
 SENDING[k]={v:b?b.value:''};cur.n++;save();lockAll();notes();rowNote(k);
 post(f.getAttribute('action'),data,function(code){answered(k,code,snap)},function(why){delete SENDING[k];guard();lockAll();failure(k,why);if(cur&&cur.k===k)check()})}
@@ -230,7 +232,8 @@ function answered(k,code,snap){var rec=snap.rec.indexOf(code)>=0,d=entry(k);dele
 if(rec){if(d.t===snap.t)d.t='';if(d.c===snap.c)d.c='';delete d.e;delete d.x;if(!d.c&&!d.t)d.f=''}
 save();
 load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){delete SENDING[k];guard();
-var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?s.textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
+var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?($('.isent',s)||s).textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
+if(ok&&here)yours(s,[snap.l||snap.c,snap.t.trim()].filter(Boolean).join(': '));      // the panel stays on the item: the notice names his answer, then what happens next (drawn by the server under it)
 if(ok){ANSWERED[k]=1;rowSent(k,said)}else if(rec)rowReset(k);
 lockAll();
 if(here&&snap.quiet.indexOf(code)>=0)failure(k,said);
@@ -241,6 +244,7 @@ function(){delete SENDING[k];guard();lockAll();
 if(rec){ANSWERED[k]=1;rowSent(k,SST('js.brief.sent'));if(cur&&cur.k===k)unread(k)}
 else failure(k,SST('js.answer.nothing_sent',{why:noticeOf(code,1)}));
 window.dispatchEvent(new Event('focus'))})}
+function yours(s,words){if(!words||$('.bsaid',s))return;var p=el('p','bnow bsaid',SST('js.brief.you_said',{what:words.length>300?words.slice(0,300)+'…':words}));s.insertBefore(p,s.children[1]||null)}
 function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();sync(f);if(D[k])put(k,f,false)}}
 function rowSent(k,said){var li=rowFor(k);if(!li)return;li.classList.add('sent');var f=rowForm(li);if(f){f.reset();f.hidden=true;f.removeAttribute('data-gid')}
 if(!$('.bsentline',li)){var p=el('p','isent ok bsentline',said);li.appendChild(p)}}
