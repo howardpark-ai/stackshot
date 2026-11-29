@@ -279,8 +279,15 @@ class Context:
 
     def agent_of(self, name: str, root: str) -> str:
         """The page's own spelling of an agent's name (front or background), "" when it is none of the project's agents."""
-        nm = self.name_of(name).lower()
-        return next((k for k in (*self.agents(root)[0], *self.agents(root)[1]) if k.lower() == nm), "")
+        nms = self.spellings(name)
+        return next((k for k in (*self.agents(root)[0], *self.agents(root)[1]) if k.lower() in nms), "")
+
+    def spellings(self, name: str) -> list[str]:
+        """Every lowercase name a session goes by: the pane name it goes by now (name_of), then the names the session registry holds for it (its current name and its aliases, the old names a rename kept), so a renamed
+        session matches the page's older spelling of it. The registry knows no such session, or cannot tell which, adds nothing."""
+        from stackshot.fleet import sessions_registry as _sr
+        first = self.name_of(name).strip().lower()
+        return list(dict.fromkeys(n for n in (first, *(a.strip().lower() for a in _sr.names_of(first) or _sr.names_of(name))) if n))
 
     def builder(self, root: str) -> str:
         """The project's builder: the background agent whose mandate line mentions build (first choice) or maintain, merge,
@@ -302,12 +309,12 @@ class Context:
         """The page's own spelling of a background agent of ANY project (anchors.session_roles: a name held as a front agent anywhere
         stays front), "" when the name is none. How a notice about an item reaches the session that does its work when that session
         belongs to another project than the item's page."""
-        nm = self.name_of(name).strip().lower()
-        if not nm:
+        nms = self.spellings(name)
+        if not nms:
             return ""
         if self._back is None:
             self._back = {k.lower(): k for k, v in _anc.session_roles(self.reg).items() if v.get("role") == "back"}
-        return self._back.get(nm, "")
+        return next((self._back[n] for n in nms if n in self._back), "")
 
     def builds(self, name: str) -> str:
         """The page's own spelling of an agent that builds and can take a pass, "" otherwise (ci_engineer's test of an agent an item or a notice ties to a pull request): a background agent of any project
