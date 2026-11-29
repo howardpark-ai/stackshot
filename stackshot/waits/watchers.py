@@ -41,6 +41,7 @@ from stackshot.model import owner_steps as _owner_steps
 from stackshot.waits import event_waits as _ew
 from stackshot.model import model as _model
 from stackshot.model import step_proof as _sp
+from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
@@ -302,6 +303,25 @@ def waited_for(event: str) -> str:
 
 def _ask_head(question: str, event: str) -> str:
     return _ASK_HEAD + question + (EVENT_LEAD + event if event else "")
+
+
+def awaited_session(meta: dict[str, Any]) -> str:
+    """The session a single relay wait waits on, "" when it waits on the owner or an outside party (or is no relay wait). The signal is the item's own `needs`, the field that says whose move the wait is
+    (`waiting.mover_of`): a session named there and neither `decision` nor `external` beside it. A relay wait with no session in needs reads as the owner's or an outsider's, as before."""
+    if stored_kind(meta) != "relay" or _states.kinds_of(meta):
+        return ""
+    named = [s for s in _states.sessions_of(meta) if not _members.is_member(s)]
+    return named[0] if named else ""
+
+
+def session_check_words(meta: dict[str, Any], awaited: str, mover: str) -> str:
+    """What the post-wake mover is told when the ask-by day of a wait on a session comes: ask the awaited session and carry on. English for now: the one seam where the project's language
+    applies (the owner's question is stored in English and drawn in the reader's language, but this line goes to a session)."""
+    event = event_of(meta) or "the news"
+    day = _model.clean(relay_day(meta))
+    if _model.clean(awaited).casefold() == _model.clean(mover).casefold():
+        return f"its ask-by day {day} came: check whether {event} has arrived, and continue"
+    return f"its ask-by day {day} came: ask {awaited} whether {event} has arrived, and continue"
 
 
 def relay_ask(meta: dict[str, Any]) -> str:

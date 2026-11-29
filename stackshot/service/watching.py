@@ -177,10 +177,15 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
             what = _watch.what_item_backstop(date, [_gh.shown(g) for g in _hooks().after_open(meta)])
         else:
             what = f"its ask-by day {_watch.relay_day(meta)} came"
+        awaited = _watch.awaited_session(meta) if cause == "relay" and kind != _wl.LIST and not _watch.chased_out(meta) else ""      # a wait on another session: its mover asks that session, the owner is not asked
+        if awaited and not _members.is_member(post):
+            what = _watch.session_check_words(meta, awaited, post)
+        else:
+            awaited = ""
         passed = ""                                     # the front agent whose wait ended and whose item went to the project's builder instead (_front_to_background)
         chased = _watch.chased_out(meta)
         list_relay = kind == _wl.LIST and cause == "backstop" and bool(_wl.lines_by_kind(meta, "relay"))      # the backstop day with a relay line still open asks the owner, as a relay's ask-by day does
-        ask_him = (cause == "relay" and kind != _wl.LIST) or (cause == "backstop" and chased) or list_relay      # a relay LINE that arrived (the owner relayed it) is an arrival, not a question
+        ask_him = (cause == "relay" and kind != _wl.LIST and not awaited) or (cause == "backstop" and chased) or list_relay      # a relay LINE that arrived (the owner relayed it) is an arrival, not a question
         if ask_him:
             asked = "dropit" if chased else "relay"
             ask = _watch.drop_ask(meta) if chased else _watch.relay_ask(meta)
