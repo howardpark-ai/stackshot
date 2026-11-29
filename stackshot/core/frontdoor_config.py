@@ -16,12 +16,14 @@ and imports nothing but the config module, so the server and the clients that lo
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from stackshot.core import board_names as _board_names
 from stackshot.core import config as _cfg
 
 DEFAULT_HOST = "127.0.0.1"
@@ -52,6 +54,7 @@ class Backend:
     scopes: str = ""              # the OAuth scopes, space separated ("" asks for none)
     title: str = ""               # what the my-boards page calls a board ("" = its name); words for a person, shown only there
     board: str = ""               # a brain's: the board it belongs to (the value of a brain tool's `board` argument); "" = the brain's own name
+    address: str = ""             # a board's: the name in its web address (core/board_addresses.py); "" = its name. Never the value of a call's `board` argument
 
     @property
     def oauth(self) -> bool:
@@ -178,7 +181,16 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
     if title is not None and not (isinstance(title, str) and _text(title) and len(_text(title)) <= TITLE_MAX and not any(ord(c) < 32 or ord(c) == 127 for c in title)):
         out.append(f"{label} title is not one line of text of at most {TITLE_MAX} characters, so the name is shown instead")
         title = None
-    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, " ".join(_text(title).split()), belongs), out
+    address = ""
+    if raw.get("address") is not None:
+        a = _text(raw.get("address"))
+        if kind != "board":
+            out.append(f"{label} address is for a board, not a brain, so it is ignored")
+        elif (why := _board_names.valid(a)):
+            out.append(f"{label} address: {why}, so the name is used as the address")
+        else:
+            address = a
+    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, " ".join(_text(title).split()), belongs, address), out
 
 
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
@@ -256,6 +268,14 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
                 out.append(f"[[frontdoor.backends]] {be.name!r} is a brain of the board {be.label!r}, which an earlier brain already serves, so it is left out: "
                            f"a brain tool's board argument reaches one brain, so give each brain its own board = \"<board name>\"")
                 continue
+            if be.address:
+                held = next((x for x in backends if x.name.lower() == be.address.lower() or x.address.lower() == be.address.lower()), None)
+                later = next((r.get("name") for r in raw[i:] if isinstance(r, dict) and isinstance(r.get("name"), str) and r["name"].strip().lower() == be.address.lower()), None)
+                if held is not None or (later is not None and later != be.name):
+                    who = held.name if held is not None else later
+                    out.append(f"[[frontdoor.backends]] {be.name!r} address = {be.address!r} is already the name or address of {who!r}, so the address is not used and {be.name!r} is its address: "
+                               f"give each board its own address")
+                    be = dataclasses.replace(be, address="")
             seen.add(be.name)
             backends.append(be)
         if raw and not backends:

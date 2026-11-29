@@ -34,6 +34,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from stackshot.core import board_addresses as _addresses
 from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_files as _files
@@ -284,7 +285,7 @@ def members(cfg: dict[str, Any] | None = None) -> tuple[str, ...] | None:
 
 
 def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
-    """The boards the member whose sign-in address is `address` is on, each as (name, title), in the file's order; () when the file has no member with that address (or cannot be read); None when this
+    """The boards the member whose sign-in address is `address` is on, each as (address, title), in the file's order; () when the file has no member with that address (or cannot be read); None when this
     board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The title is the
     one `[[frontdoor.backends]]` gives the board in this config (its name when there is none, or when this config has no such table). A brain, and a name that cannot be an address, is not a board of the list."""
     from stackshot.core import frontdoor_config as _fc
@@ -296,10 +297,11 @@ def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[st
     if not who:
         return ()
     known = {b.name: b for b in _fc.parse(cfg)[0].backends}
+    file = _addresses.stored(s.members_file)
     out = []
     for name in records[who].boards:
         b = known.get(name)
         if (b is not None and b.kind != "board") or _names.valid(name):
             continue
-        out.append((name, (b.title if b is not None else "") or name))
+        out.append((_addresses.resolve(name, b.address if b is not None else "", file.get(name, "")), (b.title if b is not None else "") or name))
     return tuple(out)

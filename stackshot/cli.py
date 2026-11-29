@@ -600,7 +600,7 @@ def cmd_board_create(a: argparse.Namespace) -> int:
         if addr not in members:
             members.append(addr)
     try:
-        req = bc.Request(bc.check_name(a.name), tuple(members), a.port, a.base_url or "", a.brain_port or 0)
+        req = bc.Request(bc.check_name(a.name), tuple(members), a.port, a.base_url or "", a.brain_port or 0, a.address or "")
         server = bc.PsqlServer(s.server) if s.server.usable() else None
         minter = bc.GbrainMinter(s.gbrain_program) if shutil.which(s.gbrain_program) else None
         plan = bc.make_plan(s, req, server, minter=minter)
@@ -624,6 +624,62 @@ def cmd_board_create(a: argparse.Namespace) -> int:
         f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')} and {plan.home / ('stackshot-brain-' + req.name + '.service')}, "
         f"and tell each member (the invite mail is the admin's own step).")
     return 0
+
+
+def _address_world():
+    """(the owner's config, the front door settings, the members file, the board ids, the other ids, the declared addresses) or None with a line said."""
+    from stackshot.core import board_addresses as ba
+    from stackshot.core import frontdoor_config as fc
+    cfg = default_config()
+    if not cfg.exists():
+        say(f"no config at {cfg}: this command runs where the front door's config is (run bin/stackshot setup first)")
+        return None
+    owner_cfg = load_config(cfg)
+    door = fc.parse(owner_cfg)[0]
+    mf = door.members_file or ""
+    if not mf:
+        say("no [frontdoor] members_file in the config: the boards' addresses are kept beside it")
+        return None
+    boards, other, declared = ba.world(door.backends, mf)
+    return mf, boards, other, declared
+
+
+def cmd_board_rename(a: argparse.Namespace) -> int:
+    from stackshot.core import board_addresses as ba
+    w = _address_world()
+    if w is None:
+        return 2
+    mf, boards, other, declared = w
+    try:
+        got = ba.rename(mf, a.board, a.address, boards=boards, other_ids=other, declared=declared)
+    except ba.AddressError as e:
+        say(f"board-rename: {e}")
+        return 1
+    say(f"the board {a.board!r} has the address {got!r} ({ba.path_for(mf)}). Its id, and so every call's board argument, is unchanged.")
+    return 0
+
+
+def cmd_board_addresses(a: argparse.Namespace) -> int:
+    from stackshot.core import board_addresses as ba
+    w = _address_world()
+    if w is None:
+        return 2
+    mf, boards, other, declared = w
+    try:
+        file = ba.read_strict(mf)
+        roster = ba.Roster(boards, other, declared, file)
+        for b in boards:
+            say(f"  {b}  address {roster.address(b)}" + ("" if file.get(b) or declared.get(b) else "  (its id: none set)"))
+        props = ba.apply_defaults(mf, boards=boards, other_ids=other, declared=declared) if a.yes else ba.plan_defaults(mf, boards=boards, other_ids=other, declared=declared, file=file)
+    except ba.AddressError as e:
+        say(f"board-addresses: {e}")
+        return 1
+    for p in props:
+        say(f"  {p.board}  -> {p.address or '(none)'}  {p.why}")
+    wrote = [p for p in props if p.address]
+    say(("wrote " if a.yes else "dry run: nothing was written; --yes would write ") + f"{len(wrote)} address(es)" + (f" to {ba.path_for(mf)}" if a.yes and wrote else "")
+        + (f"; {len(props) - len(wrote)} board(s) need one by hand (board-rename)" if len(props) > len(wrote) else ""))
+    return 0 if len(props) == len(wrote) else 1
 
 
 # ---------------------------------------------------------------------------- doctor
@@ -809,6 +865,22 @@ def cmd_doctor(a: argparse.Namespace) -> int:
         say(f"  note    {', '.join(loaded['obsolete'])} in {cfg}: the other values are no longer accepted and these lines can go (config.py REMOVED)")
     for n in loaded.get("notes") or []:   # a missing setting that turns a rule off without a word (keeper_currency)
         line(False, f"{cfg}: {n}", warn=True)
+    if (c.get("frontdoor") or {}).get("backends"):      # the front door's boards, each with the name in its web address (core/board_addresses.py)
+        from stackshot.core import board_addresses as _ba
+        from stackshot.core import frontdoor_config as _fc
+        door = _fc.parse(c)[0]
+        try:
+            file = _ba.read_strict(door.members_file) if door.members_file else {}
+            said = None
+        except _ba.AddressError as e:
+            file, said = {}, str(e)
+        boards, other, declared = _ba.world(door.backends, door.members_file)
+        roster = _ba.Roster(boards, other, declared, file)
+        for b in boards:
+            src = "addresses file" if file.get(b) else ("config" if declared.get(b) else "its id")
+            say(f"  board   {b}: address {roster.address(b)} ({src})")
+        if said:
+            line(False, f"board addresses: {said}", warn=True)
     if SYSTEM_UNIT.is_file():             # not this instance's: a unit of a system scope an older install left
         say(f"  note    {SYSTEM_UNIT} exists: the removed system scope's unit, not this instance's (harmless while disabled and stopped; remove its files when the user units have proven themselves)")
     oauth = oauth_values(secrets / "oauth.env")
@@ -1285,8 +1357,23 @@ def setup_main(argv: list[str]) -> int:
     b.add_argument("--port", type=int, required=True, help="the board's local port, [server] port")
     b.add_argument("--brain-port", type=int, help="the local port of the board's own gbrain (default: --port plus one)")
     b.add_argument("--base-url", help="the board's public base URL (default http://127.0.0.1:<port>)")
+    b.add_argument("--address", help="the name in the board's web address (default: the first member's name as a lower-case slug); it must be free")
     b.add_argument("--yes", action="store_true", help="make what the plan marks new (without it the command only prints the plan)")
     b.set_defaults(fn=cmd_board_create)
+
+    br = sub.add_parser("board-rename", help="change the address (the name in the web address) of a board",
+                        description="Set the address of the board BOARD (its id, as in [[frontdoor.backends]] name) to ADDRESS: 2 to 32 lower-case letters, digits and hyphens, a letter first, "
+                                    "not reserved and not the address or id of another board. The id, and so every call's `board` argument, does not change. The address is kept in "
+                                    "board-addresses.json beside the members file. Nothing is served at the address yet.")
+    br.add_argument("board", help="the board's id")
+    br.add_argument("address", help="the new address")
+    br.set_defaults(fn=cmd_board_rename)
+
+    ba = sub.add_parser("board-addresses", help="list each board's address; --yes gives the boards that have none one",
+                        description="List each board with its address. A board with no address of its own would get one: the name of its one member as a slug, else its id when that "
+                                    "is usable. Without --yes nothing is written. With --yes the proposals are written to board-addresses.json beside the members file, in one rename.")
+    ba.add_argument("--yes", action="store_true", help="write the proposed addresses")
+    ba.set_defaults(fn=cmd_board_addresses)
 
     c = sub.add_parser("client", help="this machine's client: install, or mint a token for another machine",
                        description="install: store a token, start the puller, add the hooks · mint NAME: a token for another machine")
