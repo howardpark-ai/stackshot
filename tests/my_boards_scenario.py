@@ -129,6 +129,12 @@ def rows(html_text):
     return [(h, _h.unescape(t)) for h, t in re.findall(r'<li><a href="([^"]*)">(.*?)</a></li>', html_text)]
 
 
+def visible(t):
+    """The words of a page: its styles, scripts and tags taken out."""
+    t = re.sub(r"(?is)<(style|script)\b.*?</\1>", " ", t)
+    return re.sub(r"(?s)<[^>]*>", " ", t).lower()
+
+
 def mylinks(page):
     return len(re.findall(r'<a class="myb" href="/boards">My boards</a>', page))
 
@@ -142,36 +148,52 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     # ================================================================ who sees which boards
     r = req("GET", "/boards", ADA)
     check("a member's page is 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
-    check("the member of three listed names sees main and side only: a brain and a reserved word are no board of the list", rows(r.text) == [("/main/", TITLE), ("/side/", "side")], rows(r.text))
+    check("the member of three listed names sees main and side only: a brain and a reserved word are no board of the list", rows(r.text) == [("/", TITLE), ("/side/", "side")], rows(r.text))
     check("a title is escaped: the markup the title holds is text", "<b>desk</b>" not in r.text and "&lt;b&gt;desk&lt;/b&gt;" in r.text and "&amp;" in r.text and "&quot;Q&quot;" in r.text, r.text[:600])
-    check("the page carries no script", "<script" not in r.text.lower())
+    check("the page is in the shared shell: the header with the site title and the My boards link, the theme head, the side panel and the font and color rules",
+          all(m in r.text for m in ('<header class="top">', 'class="site"', 'class="myb"', 'id="layout"', '<main id="top">', "color-scheme", "--bg")) and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
+    check("the shared shell's page rules (the board's own, the other pages' CSS) are the page's: it has no style of its own", "header.top{" in r.text)
+    check("the page's header names the board as the other pages do", re.search(r'<p class="site"><a href="/">', r.text) is not None, r.text[:300])
+    home = req("GET", "/", ADA).text
+    check("the shell markers are the home page's", all(m in home for m in ('<header class="top">', 'id="layout"', 'class="myb"')))
+    # a link is a path the route table serves: this server's own board is its home page, answered to the member
+    for href, _t in rows(r.text):
+        if href == "/":
+            check("the link of this server's own board is served: a member gets the home page at it, not the not-found page", req("GET", href, ADA).status_code == 200)
+    from stackshot.web import ui as _ui
+    _ui.PREFIX = "/main"
+    try:
+        check("once [web] path_prefix names this board, its link is /main/ and another board's stays /<name>/", [_mb._href("main"), _mb._href("side")] == ["/main/", "/side/"], (_mb._href("main"), _mb._href("side")))
+    finally:
+        _ui.PREFIX = ""
+    check("the link is not the /<name>/ address of this board while no path_prefix names it", req("GET", "/main/", ADA).status_code == 404)
     r = req("GET", "/boards", BEA)
     check("a member of one board sees the list too, with that board's name when it has no title", r.status_code == 200 and rows(r.text) == [("/side/", "side")], rows(r.text))
     r = req("GET", "/boards", DEE)
-    check("a member of the board this server serves sees it, with its title", rows(r.text) == [("/main/", TITLE)], rows(r.text))
+    check("a member of the board this server serves sees it, with its title", rows(r.text) == [("/", TITLE)], rows(r.text))
 
     # ================================================================ a person on no board
     for who, why in ((CYD, "an entry on no board"), (ZED, "an address no entry has")):
         r = req("GET", "/boards", who)
         low = r.text.lower()
         check(f"{why}: 200 with the one sentence", r.status_code == 200 and _i18n.t("boards.none") in r.text and "<li>" not in r.text and "<ul" not in r.text, r.text[-400:])
-        check(f"{why}: the response holds no board name or title", not re.search(r"\b(main|side|brain|items|desk|shared)\b", low) and "/main" not in low and "/side" not in low, r.text)
+        check(f"{why}: the response holds no board name or title", not re.search(r"\b(main|side|brain|items|desk|shared)\b", visible(r.text)) and 'href="/main' not in low and "/side" not in low, r.text[-300:])
 
     # ================================================================ a member removed while the session is open
     check("before the removal bea is on side", rows(req("GET", "/boards", BEA).text) == [("/side/", "side")])
     write_members({**BASE_MEMBERS, "bea": {"boards": ["main"], "emails": [BEA]}})
-    check("a board taken off a member is gone from the next request, the session unchanged", rows(req("GET", "/boards", BEA).text) == [("/main/", TITLE)])
+    check("a board taken off a member is gone from the next request, the session unchanged", rows(req("GET", "/boards", BEA).text) == [("/", TITLE)])
     write_members({k: v for k, v in BASE_MEMBERS.items() if k != "bea"})
     r = req("GET", "/boards", BEA)
-    check("a member struck out of the file sees no board at the next request: the sentence only", r.status_code == 200 and _i18n.t("boards.none") in r.text and not re.search(r"\b(main|side)\b", r.text.lower()), r.text[-300:])
+    check("a member struck out of the file sees no board at the next request: the sentence only", r.status_code == 200 and _i18n.t("boards.none") in r.text and not re.search(r"\b(main|side)\b", visible(r.text)), r.text[-300:])
     write_members({**BASE_MEMBERS, "ada": {"boards": [], "emails": [ADA]}})
     r = req("GET", "/boards", ADA)
-    check("a member with every board taken off sees the sentence and no name", _i18n.t("boards.none") in r.text and not re.search(r"\b(main|side|brain)\b", r.text.lower()), r.text[-300:])
+    check("a member with every board taken off sees the sentence and no name", _i18n.t("boards.none") in r.text and not re.search(r"\b(main|side|brain)\b", visible(r.text)), r.text[-300:])
     MEMBERS.write_text("{ not json", encoding="utf-8")
     r = req("GET", "/boards", ADA)
-    check("a members file that cannot be read is nobody's boards (never everybody's): the sign-in is refused too, and no name is shown", "<li>" not in r.text and not re.search(r"\b(main|side|brain)\b", r.text.lower()), r.text[-300:])
+    check("a members file that cannot be read is nobody's boards (never everybody's): the sign-in is refused too, and no name is shown", "<li>" not in r.text and not re.search(r"\b(main|side|brain)\b", visible(r.text)), r.text[-300:])
     write_members(BASE_MEMBERS)
-    check("the file back, the list is back at the next request", rows(req("GET", "/boards", ADA).text) == [("/main/", TITLE), ("/side/", "side")])
+    check("the file back, the list is back at the next request", rows(req("GET", "/boards", ADA).text) == [("/", TITLE), ("/side/", "side")])
 
     # ================================================================ the link on the board's pages
     alone = None
@@ -201,7 +223,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     r = req("GET", "/boards")
     check("a browser with no sign-in is sent to the sign-in, to come back to /boards", r.status_code == 302 and r.headers["location"] == "/ui/login?next=/boards", (r.status_code, r.headers.get("location")))
     r = req("GET", "/boards", headers={"Sec-Fetch-Mode": "cors"})
-    check("a script with no sign-in gets the plain 401", r.status_code == 401 and "main" not in r.text.lower(), r.status_code)
+    check("a script with no sign-in gets the plain 401", r.status_code == 401 and "main" not in visible(r.text), r.status_code)
     c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA][:-3] + "xyz")
     r = c.get("/boards", follow_redirects=False)
     check("a forged cookie is nobody", r.status_code == 302 and r.headers["location"].startswith("/ui/login"), r.status_code)
