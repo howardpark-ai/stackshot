@@ -73,7 +73,7 @@ class Fake:
     """A stand-in BrainServer: logins and databases in a dict, every call kept, one step made to fail on request."""
 
     def __init__(self):
-        self.roles, self.dbs, self.calls, self.fail_on = {}, {}, [], None
+        self.roles, self.dbs, self.calls, self.fail_on, self.extras = {}, {}, [], None, {}
 
     def _maybe(self, op):
         self.calls.append(op)
@@ -95,6 +95,18 @@ class Fake:
 
     def address(self, login, database):
         return f"postgresql://{login}@127.0.0.1:5999/{database}"
+
+    def admin_address(self, database):
+        self._maybe("admin_address")
+        return f"postgresql://admin:{'A' * 20}@127.0.0.1:5999/{database}"
+
+    def prepare(self, database):
+        self._maybe("prepare")
+        self.extras[database, "vector"] = True
+
+    def hand_over(self, login, database):
+        self._maybe("hand_over")
+        self.extras[database, "handed_to"] = login
 
 
 class FakeMinter:
@@ -229,7 +241,10 @@ def part_run():
     tok = (sec / "brain.token").read_text().strip()
     check("run: the token is in a 0600 file, minted once with the board's name and the database address with the login's password",
           tok == "gbrain_01" + "t" * 30 and stat.S_IMODE((sec / "brain.token").stat().st_mode) == 0o600 and len(MINT.calls) == 1
-          and MINT.calls[0][0] == "lab" and MINT.calls[0][1] == f"postgresql://{login}:{pw}@127.0.0.1:5999/{login}" and MINT.calls[0][2] == home / "gbrain", MINT.calls[0][0:1])
+          and MINT.calls[0][0] == "lab" and MINT.calls[0][1] == f"postgresql://admin:{'A' * 20}@127.0.0.1:5999/{login}" and MINT.calls[0][2] == home / "gbrain", MINT.calls[0][0:1])
+    check("run: the admin made the extension and the setup, then handed the database to the board's login, in that order",
+          fake.extras.get((login, "vector")) and fake.extras.get((login, "handed_to")) == login
+          and [c for c in fake.calls if c in ("create", "prepare", "admin_address", "hand_over")] == ["create", "prepare", "admin_address", "hand_over"], fake.calls)
     check("run: the database address with the password is in a 0600 env file only", (sec / "brain.env").read_text() == f"GBRAIN_DATABASE_URL=postgresql://{login}:{pw}@127.0.0.1:5999/{login}\n"
           and stat.S_IMODE((sec / "brain.env").stat().st_mode) == 0o600 and pw not in (home / "stackshot.toml").read_text())
     check("run: no output holds the token or the password", tok not in "\n".join(out) and pw not in "\n".join(out) and "  brain token (read and write): made" in out, out)
@@ -342,15 +357,15 @@ def part_refusals():
 
 
 def part_failures():
-    for where in ("create", "render", "git", "unit", "mint"):
+    for where in ("create", "prepare", "hand_over", "render", "git", "unit", "mint"):
         shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
         before = MEMBERS.read_bytes()
         fake = Fake()
         st = settings()
         req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
         plan = bc.make_plan(st, req, fake, lambda: "e" * 32, MINT)
-        if where == "create":
-            fake.fail_on = "create"
+        if where in ("create", "prepare", "hand_over"):
+            fake.fail_on = where
             r = lambda p: render(p, req)
         elif where == "render":
             def r(p): raise OSError(28, "No space left on device")
@@ -489,6 +504,47 @@ def part_cli():
     check("cli: the board's config is read by the code as this board's", r.returncode == 0 and r.stdout.strip() == "lab", (r.returncode, r.stdout, r.stderr[-400:]))
 
 
+# ---------------------------------------------------------------- the gbrain program (a stand-in script)
+FAKE_GBRAIN = """#!/bin/sh
+# stand-in gbrain: init writes the database address into its config, apply-migrations can fail with a long stderr, auth create prints a token
+case "$1" in
+  init) mkdir -p "$GBRAIN_HOME/.gbrain"; printf '{"engine":"postgres","database_url":"%s","other":1}' "$GBRAIN_DATABASE_URL" > "$GBRAIN_HOME/.gbrain/config.json" ;;
+  apply-migrations)
+    if [ -n "$FAKE_GBRAIN_FAIL" ]; then
+      echo "Migration v24 rls_backfill_missing_tables failed: must be superuser (url $GBRAIN_DATABASE_URL)" >&2
+      echo "  detail: password is $FAKE_GBRAIN_SECRET and token gbrain_aaaaaaaaaaaaaaaaaaaaaaaa" >&2
+      echo "Docs: https://example.invalid/error-codes.md#internal_error" >&2
+      exit 3
+    fi ;;
+  auth) echo "created gbrain_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" ;;
+esac
+"""
+
+
+def part_minter():
+    prog = T / "fake-gbrain"
+    prog.write_text(FAKE_GBRAIN); prog.chmod(0o755)
+    secret = "S3cretAdminPw" + "x" * 8
+    url = f"postgresql://admin:{secret}@127.0.0.1:5999/brain_x"
+    home = T / "minter-home"
+    os.environ["FAKE_GBRAIN_SECRET"] = secret
+    try:
+        os.environ.pop("FAKE_GBRAIN_FAIL", None)
+        tok = bc.GbrainMinter(str(prog)).mint("lab", url, home)
+        cfg = json.loads((home / ".gbrain" / "config.json").read_text())
+        check("minter: a token is returned and the admin's address is gone from gbrain's config, its other keys kept", tok.startswith("gbrain_") and "database_url" not in cfg and cfg.get("other") == 1, cfg)
+        check("minter: no file under the brain's home holds the admin's password", secret not in "".join(f.read_text() for f in home.rglob("*") if f.is_file()))
+        os.environ["FAKE_GBRAIN_FAIL"] = "1"
+        e = raised(bc.GbrainMinter(str(prog)).mint, "lab", url, T / "minter-home2")
+        msg = str(e)
+        check("minter: a failure carries every line of gbrain's stderr, not the last one only", isinstance(e, bc.CreateError) and "rls_backfill_missing_tables failed: must be superuser" in msg
+              and "detail: password is" in msg and "#internal_error" in msg and "apply-migrations failed (exit 3)" in msg, msg)
+        check("minter: the failure text holds no password, no address and no token", secret not in msg and url not in msg and "gbrain_aaaa" not in msg and "***" in msg, msg)
+        check("minter: the admin's address is gone from the config after a failure too", "database_url" not in (T / "minter-home2" / ".gbrain" / "config.json").read_text())
+    finally:
+        os.environ.pop("FAKE_GBRAIN_FAIL", None); os.environ.pop("FAKE_GBRAIN_SECRET", None)
+
+
 # ---------------------------------------------------------------- the real server, when one can be started
 def find_pg():
     for d in [*(os.environ.get("PATH", "").split(":")), *sorted(pathlib.Path("/usr/lib/postgresql").glob("*/bin"), reverse=True)]:
@@ -541,10 +597,51 @@ def part_psql():
         check("psql: a port with no server is a BrainServerError", isinstance(e, bc.BrainServerError), e)
         e = raised(bc.PsqlServer(bc.ServerSettings(host=str(sock), port=port, admin_user="postgres", psql="/no/such/psql")).state, a, a)
         check("psql: a missing program is a BrainServerError", isinstance(e, bc.BrainServerError) and "not found" in str(e), e)
+        # the admin's address: user and port in it, a password only when a file names one
+        pwf = T / "admin.pw"; pwf.write_text("p@ss/word\n"); pwf.chmod(0o600)
+        withpw = bc.PsqlServer(bc.ServerSettings(host="db.example", port=5434, admin_user="boards_admin", admin_password_file=str(pwf))).admin_address("brain_x")
+        check("psql: the admin address carries the password, percent-encoded", withpw == "postgresql://boards_admin:p%40ss%2Fword@db.example:5434/brain_x", withpw)
+        check("psql: a socket admin address names the folder and holds no password", srv.admin_address("d") == f"postgresql://postgres@:{port}/d?host={sock}", srv.admin_address("d"))
+        # hand_over: objects the admin made belong to the board's login after it, and the login can use them
+        c = "brain_" + "3" * 32
+        srv.create(c, c, "hand", "r" * 32)
+        sup = lambda sql: run(psql, "-X", "-tA", "-v", "ON_ERROR_STOP=1", "-h", str(sock), "-p", str(port), "-U", "postgres", "-d", c, "-c", sql)
+        made = sup("CREATE TABLE pages (id serial PRIMARY KEY, body text); CREATE TABLE notes (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t text); "
+                   "CREATE VIEW page_view AS SELECT id FROM pages; CREATE FUNCTION f1() RETURNS int LANGUAGE sql AS 'select 1'; "
+                   "CREATE MATERIALIZED VIEW mv AS SELECT id FROM pages;")
+        check("psql: the admin made tables, a view, a function", made.returncode == 0, made.stderr)
+        mine = lambda sql: run(psql, "-X", "-tA", "-h", str(sock), "-p", str(port), "-U", c, "-d", c, "-c", sql)
+        check("psql: before hand_over the board's login is refused", mine("SELECT count(*) FROM pages").returncode != 0)
+        srv.hand_over(c, c)
+        srv.hand_over(c, c)
+        owners = sup("SELECT DISTINCT pg_get_userbyid(relowner) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','S','v','m')").stdout.split()
+        check("psql: after hand_over (twice) every table, sequence and view is the login's", owners == [c], owners)
+        check("psql: and so is the function and the schema", sup("SELECT pg_get_userbyid(proowner) FROM pg_proc WHERE proname = 'f1'").stdout.strip() == c
+              and sup("SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'public'").stdout.strip() == c)
+        use = mine("INSERT INTO pages (body) VALUES ('x'); INSERT INTO notes (t) VALUES ('y'); SELECT count(*) FROM page_view; REFRESH MATERIALIZED VIEW mv")
+        check("psql: the login reads, writes and refreshes after hand_over, and is no superuser", use.returncode == 0
+              and mine("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user").stdout.strip() == "f", use.stderr)
+        srv.drop(c, c)
+        # prepare: the vector extension when this server has it
+        has_vector = q("SELECT count(*) FROM pg_available_extensions WHERE name = 'vector'") == "1"
+        if has_vector:
+            srv.create(c, c, "ext", "r" * 32)
+            srv.prepare(c); srv.prepare(c)
+            check("psql: prepare makes the vector extension, twice", sup("SELECT extname FROM pg_extension WHERE extname = 'vector'").stdout.strip() == "vector")
+            srv.drop(c, c)
+        else:
+            print("note: this server has no pgvector; prepare is covered by the stand-in only")
+            e = raised(srv.prepare, "no_such_db")
+            check("psql: prepare on a missing database is a BrainServerError", isinstance(e, bc.BrainServerError), e)
+
+        class NoVector(bc.PsqlServer):
+            def prepare(self, database):
+                if has_vector:
+                    super().prepare(database)
         # the whole command on the real server
         shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
         st = bc.Settings(str(BOARDS), str(MEMBERS), bc.ServerSettings(host=str(sock), port=port, admin_user="postgres", psql=psql))
-        make(st=st, fake=bc.PsqlServer(st.server), ident=lambda: "9" * 32)
+        make(st=st, fake=NoVector(st.server), ident=lambda: "9" * 32)
         again = bc.make_plan(st, bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051), bc.PsqlServer(st.server))
         check("psql: the command's run on the real server is complete and a repeat is done", again.done and again.login == "brain_" + "9" * 32, states(again))
     finally:
@@ -553,7 +650,7 @@ def part_psql():
 
 
 try:
-    for part in (part_name, part_plan, part_run, part_repeat, part_refusals, part_failures, part_cli, part_psql):
+    for part in (part_name, part_plan, part_run, part_repeat, part_refusals, part_failures, part_cli, part_minter, part_psql):
         try:
             part()
         except Exception:      # noqa: BLE001
