@@ -26,6 +26,10 @@
 #                            reset, and the order stays: if the reset or the older deploy.sh then fails, the server may run at "unit" with no runner, and this step prints a WARNING saying what to run (./install.sh units
 #                            when the checkout did not move, then restart stackshot.service; otherwise just restart it)
 #
+# The release version: the fetch also brings the tags (`fetch --tags`: a tag on a commit the checkout already has would not follow a plain fetch), and right
+# after the checkout moves, `python3 -m stackshot.version --write` stores `git describe` in stackshot/_version.txt (not tracked) for the restarts to read.
+# A checkout with no tag shows "untagged-<sha>"; a failed write is a WARNING line and the deploy goes on.
+
 # What restarts, by the files the fast-forward changed:
 #   stackshot.service        any module the server imports (every *.py but the hub's, the clients' and the one-off scripts; the paths are the package's, stackshot/<area>/<module>.py),
 #                            its unit, icons/* (their URLs carry a version read at the start, render.py ICON_V), fonts/*
@@ -79,7 +83,7 @@ if [ -n "$ROLLBACK" ] && [ $DRY = 0 ]; then   # the lock must be held by someone
 fi
 fetch_main() {   # release.sh's main_green fetches in this checkout too, outside the deploy lock: two fetches racing fail one ("incorrect old value
     local try    # provided"), and a second try finds the ref the other one set
-    for try in 1 2 3 4 5; do $G fetch --quiet origin main 2>/dev/null && return 0; [ $try = 5 ] || sleep 1; done
+    for try in 1 2 3 4 5; do $G fetch --quiet --tags origin main 2>/dev/null && return 0; [ $try = 5 ] || sleep 1; done
     return 1
 }
 if ! fetch_main; then       # no remote, or a remote without main: say which, not git's raw error
@@ -210,6 +214,7 @@ fi
 server_ctl stop stackshot-reload.path
 trap 'server_ctl start stackshot-reload.path' EXIT
 [ -n "$ROLLBACK" ] || $G merge --ff-only --quiet "$NEW"   # a rollback (second step) is at NEW already
+python3 -m stackshot.version --write | sed 's/^/  version: /' || echo "  WARNING: the version file was not written; healthz and --version show no release version (the deploy goes on)" >&2   # the restarts below read it; a failure never stops the deploy
 ./install.sh units --force-host | sed 's/^/  /'      # deploy.sh runs on the server host only (the deploy lock and the restart below are of this box), so the server-host check of `units` has nothing to refuse here: a refusal after the merge would leave a half-done deploy
 if [ $server = 1 ]; then server_ctl restart stackshot.service; echo "  restarted stackshot.service"; fi
 beat_since=""   # set when the minute unit was restarted here: the moment, for the check of its heartbeat after the health check

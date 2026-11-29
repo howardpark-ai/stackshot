@@ -10,6 +10,7 @@ from fastmcp import FastMCP
 from mcp_types import Icon as _Icon
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse
 
+from stackshot import version as _version
 from stackshot.core import config as _cfg, instance as _inst, members as _members, readonly as _ro, store as _store
 from stackshot.core.instance import NAME, OWNER
 from stackshot.github import ghsync as _gh
@@ -322,6 +323,7 @@ def build(
     global _custom_route_plain
     mcp = FastMCP(
         "stackshot",
+        version=_version.read() or "unknown",      # serverInfo.version of the MCP initialize answer
         icons=[_Icon(src=_ICON, mime_type="image/svg+xml")],
         instructions=(
             f"{NAME} — {OWNER}'s task board (web UI: {_inst.BOARD_URL}). Items are HUMAN-LEVEL: a deliverable a session owns, a decision or "

@@ -238,6 +238,7 @@ with TestClient(app, base_url=BOARD) as c:
     hj = c.get("/healthz?format=json").json()
     check("/healthz?format=json: ok, read_only true, data_age_s, commit", hj["ok"] is True and hj["read_only"] is True and isinstance(hj["data_age_s"], int) and 85 <= hj["data_age_s"] <= 140
           and "commit" in hj and (hj["commit"] is None or re.fullmatch(r"[0-9a-f]{12}", hj["commit"])), hj)
+    check("/healthz?format=json: carries a version key (null with no version file)", "version" in hj and (hj["version"] is None or isinstance(hj["version"], str)), hj)
     check("/healthz.json answers the same", c.get("/healthz.json").json()["read_only"] is True)
     check("the health answers are public (no sign-in)", "healthz" in _signin._UI_PUBLIC and "healthz.json" in _signin._UI_PUBLIC)
 
@@ -326,6 +327,7 @@ with TestClient(app, base_url=BOARD) as c:
     check("normal mode: /healthz is plain `ok` (no read-only line)", hz.status_code == 200 and hz.text.splitlines()[0] == "ok" and "read-only" not in hz.text, hz.text)
     hj = c.get("/healthz?format=json").json()
     check("normal mode: /healthz?format=json says read_only false", hj["ok"] is True and hj["read_only"] is False, hj)
+    check("normal mode: /healthz?format=json carries a version key", "version" in hj and "commit" in hj, hj)
     resp = c.post("/items/a1/answer", data={"choice": "Ship"}, headers={"Origin": BOARD})
     check("normal mode: a POST reaches its handler (not the standby's 503)", REFUSAL not in resp.text and resp.status_code != 503, (resp.status_code, resp.text[:200]))
     pg = c.get("/items/a1")

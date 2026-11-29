@@ -288,7 +288,7 @@ cd ~/stackshot && ./deploy.sh
 
 fast-forwards to `origin/main`, re-renders the units that changed, restarts only the affected
 services (with `systemctl --user`) and waits for
-`/healthz`. `bin/stackshot doctor` afterwards is a good habit. The checkout's `origin` must be a repository
+`/healthz`. `bin/stackshot --version` prints the release version and the commit the checkout is at. `bin/stackshot doctor` afterwards is a good habit. The checkout's `origin` must be a repository
 that carries `main` (the one you cloned in step 1): without it, deploy refuses with
 `cannot fetch main from origin (…)` and changes nothing.
 

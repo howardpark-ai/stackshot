@@ -239,6 +239,14 @@ check("a new target commit is tried at once, and the report holds the last 10 at
       and len(puller._STATE["attempts"]) == 10 and puller.attempts()[-1]["to"] == J[:12] and puller.attempts()[0]["to"] == D[:12], [a["to"] for a in puller.attempts()])
 Hc = J   # the checkout's commit from here on
 
+# ---- the release version: a self-update brings the tags and rewrites stackshot/_version.txt
+K = commit("the twelfth", **{"README.md": "eight\n"}); git(ORIGIN, "tag", "v0.9.0", K)
+rc, out = quiet(puller.keep_current, CUR(K), [])
+vfile = BOX / "stackshot" / "_version.txt"
+check("a self-update fetches the tag and writes the version file: git describe --long of the new commit", rc == puller.RELOAD and head() == K and vfile.is_file()
+      and vfile.read_text().strip() == f"v0.9.0-0-g{K[:len(vfile.read_text().strip()) - len('v0.9.0-0-g')]}", (out, vfile.read_text() if vfile.is_file() else None))
+Hc = K
+
 # ---- the backoff schedule
 puller._STATE["tried"]["stackshot checkout"] = {"to": "t" * 12, "at": time.time(), "n": 1}
 check("backoff: a target tried once waits an hour", puller._due("stackshot checkout", "t" * 12) is False and puller._due("stackshot checkout", "u" * 12) is True)
