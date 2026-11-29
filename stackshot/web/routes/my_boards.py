@@ -47,19 +47,23 @@ def _row(name: str, title: str) -> str:
     return '<li><a href="' + html.escape(_href(name), quote=True) + '">' + html.escape(title) + "</a></li>"
 
 
-def page(boards: tuple[tuple[str, str], ...]) -> str:
-    """The list in the shared page shell (header, fonts, colors, side panel), drawn as the search and runners pages draw theirs."""
+def page(boards: tuple[tuple[str, str], ...], member: bool = False) -> str:
+    """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, counts, search) and its side panel are drawn only
+    for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board."""
     from stackshot.core import config as _cfg, store as _store
     from stackshot.web.ui import render as R
     board = R.Board(str(_store.STORE))
     title = html.escape(_i18n.t("boards.title"))
     body = "<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>"
     font_css = str(_cfg.get("instance", "font_css") or "")
-    return (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+    head = (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
             f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{html.escape(font_css)}">' if font_css else "")
-            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}</style></head>{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header()}'
-            f'<h1>{title}</h1>{body}</main>' + board.panel_tail() + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
+            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}</style></head>')
+    if not member:
+        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top"><h1>{title}</h1>{body}</main></div>' + R._THEME_JS + R._BFCACHE_JS + '</body></html>'
+    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header()}<h1>{title}</h1>{body}</main>' + board.panel_tail()
+            + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
 
 
 async def my_boards(request: Request) -> Response:
@@ -70,7 +74,7 @@ async def my_boards(request: Request) -> Response:
         if not _signin._ui_is_navigation(request):
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
         return RedirectResponse("/ui/login?next=" + PATH, status_code=302, headers=_HEADERS)
-    return HTMLResponse(page(_door.boards_of(who) or ()), headers=_HEADERS)
+    return HTMLResponse(page(_door.boards_of(who) or (), member=bool(_signin._ui_email(request))), headers=_HEADERS)
 
 
 def register(mcp) -> None:

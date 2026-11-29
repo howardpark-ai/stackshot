@@ -135,6 +135,11 @@ def visible(t):
     return re.sub(r"(?s)<[^>]*>", " ", t).lower()
 
 
+def body_of(t):
+    """The page's body with its scripts and styles taken out (the markup a person gets, not the rules and code every page carries)."""
+    return re.sub(r"(?is)<(style|script)\b.*?</\1>", " ", t.split("<body", 1)[-1])
+
+
 def mylinks(page):
     return len(re.findall(r'<a class="myb" href="/boards">My boards</a>', page))
 
@@ -171,6 +176,22 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("a member of one board sees the list too, with that board's name when it has no title", r.status_code == 200 and rows(r.text) == [("/side/", "side")], rows(r.text))
     r = req("GET", "/boards", DEE)
     check("a member of the board this server serves sees it, with its title", rows(r.text) == [("/", TITLE)], rows(r.text))
+
+    # ================================================================ the board's own header and panel are for this board's members
+    MARKERS = ('<header class="top">', 'class="site"', 'class="hcards"', 'class="hcard', 'id="counts"', 'action="/search"', '<aside id="panel"', '<!--ps:', 'id="panel-colors"')
+    mem = req("GET", "/boards", ADA).text
+    site = re.search(r'<p class="site"><a href="[^"]*">(?:<img[^>]*>)?(.*?)</a></p>', mem)
+    check("a member of this board sees every header and panel marker (so the next checks are not vacuous)", all(m in mem for m in MARKERS) and site is not None and site.group(1), [m for m in MARKERS if m not in mem])
+    site_title = site.group(1) if site else "\0"
+    counts = re.findall(r'<a class="hcard[^"]*"[^>]*><b>(\d+)</b>', mem)
+    check("the member's header carries the count cards", len(counts) >= 4, counts)
+    for who, why in ((BEA, "a member of another board only"), (CYD, "a person on no board"), (ZED, "an address no entry has")):
+        r = req("GET", "/boards", who)
+        check(f"{why}: 200, and no marker of this board's header or panel", r.status_code == 200 and not [m for m in MARKERS if m in r.text], [m for m in MARKERS if m in r.text])
+        check(f"{why}: no board title, count card or search box in the page", site_title.lower() not in visible(r.text) and 'class="hcard' not in r.text and 'name="q"' not in r.text and "<nav" not in body_of(r.text), (site_title, 'class="hcard' in r.text, 'name="q"' in r.text, "<nav" in body_of(r.text)))
+        check(f"{why}: the shared look is kept (head, theme, styles)", "color-scheme" in r.text and "--bg" in r.text and "header.top{" in r.text and '<main id="top">' in r.text)
+    check("a member of another board still sees their own boards in the list, with no header", rows(req("GET", "/boards", BEA).text) == [("/side/", "side")] and "<header" not in req("GET", "/boards", BEA).text)
+    check("a member of this board only (dee) still sees the header and the panel", all(m in req("GET", "/boards", DEE).text for m in MARKERS))
 
     # ================================================================ a person on no board
     for who, why in ((CYD, "an entry on no board"), (ZED, "an address no entry has")):
