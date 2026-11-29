@@ -166,9 +166,9 @@ mover, is left alone; a check that passes while the item waits on his decision d
 cleared. An update whose next hands the work to another session (a line of next in the form `<session>: <action>`, a
 list marker before the name at most: any session but the item's mover and you, not one already in needs; a name
 elsewhere, in a slug, a link or a sentence, hands nothing over) is refused unless the item carries a check or an until
-date, the hand-off's backstop: with a hand-off the date is no wait (unless the item is parked or carries wait_kind,
+date, the hand-off's backstop on a bare item: with a hand-off the date is no wait (unless the item is parked or carries wait_kind,
 wait_basis or an after link, in this call or stored by an earlier one: then the date stays a wait), the item stays
-active in the new mover's lane; a write that leaves an existing hand-off as it was is not asked again. Right:
+active in the new mover's lane. A parked item that has an end (its date) is not refused: it keeps its wait, and that wait's end is the backstop, so it needs no new date; a parked item with no end needs a check or a mover= change with no `<session>:` line; a write that leaves an existing hand-off as it was is not asked again. Right:
 update(item_id="board#N", sender="my-x", next="other-x: build the export", check="pr_merged acme/widgets#12"). A front
 agent is the exception: its hand-off needs neither (a check stays allowed to anyone), because a front agent does not
 watch handed-off work itself: the result lands through stackshot when the mover closes the item or hands it back to
@@ -280,9 +280,10 @@ does, in its order.
 What closes the item once work handed to another session is done; the server runs it every minute: check="pr_merged
 acme/widgets#12" (also item_closed <item id>, lane <session> <lane>, unit_active <unit>.service). A next line that
 hands the item to a session other than its mover and you needs a check or, instead, an until date as the
-hand-off's backstop: with a hand-off the date is no wait (unless the item is parked or carries wait_kind, wait_basis or an
+hand-off's backstop on a bare item: with a hand-off that date is no wait (unless the item is parked or carries wait_kind, wait_basis or an
 after link, in this call or stored by an earlier one: then the date stays a wait), the item stays active in the new
-mover's lane and the hand-off is recorded; a front agent needs neither. check="none" clears it.
+mover's lane and the hand-off is recorded. A parked item with an end keeps its wait as the backstop and needs neither; a parked item with no end
+needs a check, or a mover= change with no `<session>:` line. A front agent needs neither. check="none" clears it.
 
 ## text STEP_PROOF_FORM lead trail
 A step can name the event that finishes it, and the server then ticks it done when the event happens: a pull request
