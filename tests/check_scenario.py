@@ -293,6 +293,34 @@ for label, nx, who in (("<session>: <action>", "kestrel-engineer: do it", "kestr
                        ("two lines, two sessions", "team-back: build it\nhome-stew: rule on it", "home-stew, team-back")):
     refused(f"{label}: a hand-off, refused without a check or a wake", lambda nx=nx: _update_svc._update("a19", next=nx, sender="home-owner"), f"hands a19 to {who}")
 check("the refusals left a19 as it was", rd(19)["metadata"].get("next") == "do the thing", rd(19)["metadata"])
+# 2b. a parked item's hand-off: the park's own end is the backstop (its date wherever the kind keeps it), so no date of its own is asked for; a bare date is the only offer of a date
+import datetime as _dt
+END = (_dt.date.today() + _dt.timedelta(days=12)).isoformat()
+item(51, needs=["external"], mover="home-stew", wait_kind="relay", wait_event="the vendor's reply", until=END, next="home-stew: wait for the vendor")
+item(52, needs=["external"], mover="home-stew", wait_kind="event", wait_event="box_online testbox", until=END, next="home-stew: wait for the release")
+item(53, mover="home-stew", wait_kind="time", until=END, next="home-stew: wait for the day")
+item(54, needs=["external"], mover="home-stew", wait_kind="relay", wait_event="the vendor's reply", next="home-stew: wait for the vendor")      # a park with no end stored
+item(55, next="do the thing")
+item(56, next="do the thing")
+for n_ in (51, 52, 53):
+    kind_ = rd(n_)["metadata"].get("wait_kind")
+    _update_svc._update(f"a{n_}", mover="team-back", next="team-back: take it from here", sender="home-owner")
+    m_ = rd(n_)["metadata"]
+    check(f"2b a{n_} a {kind_} park handed on with no check and no new date: accepted, the park keeps its kind and its end", m_.get("mover") == "team-back" and m_.get("wait_kind") == kind_ and END in json.dumps(m_) and "team-back: take it from here" in str(m_.get("next")), m_)
+item(57, needs=["external"], mover="home-stew", wait_kind="relay", wait_event="the vendor's reply", until=END, next="home-stew: wait for the vendor")
+_update_svc._update("a57", mover="team-back", next="team-back: take it from here", ask_by=END, until_wait=True, sender="home-owner")
+m_ = rd(57)["metadata"]
+check("2b a57 the real case: a relay park handed on with the same date given again: accepted, still a relay wait ending on its date", m_.get("mover") == "team-back" and m_.get("wait_kind") == "relay" and END in json.dumps(m_) and "hold" not in m_, m_)
+refused("2b a bare open item handed on with no date and no check: still refused, and the refusal offers the date", lambda: _update_svc._update("a55", next="team-back: do it", sender="home-owner"), "hands a55 to team-back",
+        "Only when no check fits, add a date, until=YYYY-MM-DD", "as the backstop of this hand-off")
+refused("2b a parked item with no end handed on: refused, and the refusal offers no date but the check or a mover change", lambda: _update_svc._update("a54", mover="team-back", next="team-back: take it from here", sender="home-owner"), "hands a54 to team-back",
+        "Add check=<what closes it>", "This item is parked and keeps its wait", "a mover= change and no `<session>:` line")
+try: _update_svc._update("a54", mover="team-back", next="team-back: take it from here", sender="home-owner"); e_p = ""
+except ToolError as e: e_p = str(e)
+check("2b …the parked refusal does not offer until=YYYY-MM-DD as the backstop", "until=YYYY-MM-DD" not in e_p and "as the backstop of this hand-off" not in e_p and "or with the date alone" not in e_p, e_p)
+check("2b …and left a54 as it was", rd(54)["metadata"].get("mover") == "home-stew" and rd(54)["metadata"].get("next") == "home-stew: wait for the vendor", rd(54)["metadata"])
+_update_svc._update("a56", next="team-back: do it", sender="home-front")
+check("2b the front agent's hand-off still asks for neither a check nor a date", "team-back: do it" in str(rd(56)["metadata"].get("next")) and "check" not in rd(56)["metadata"], rd(56)["metadata"])
 
 # ---- 3. the pass: item_closed; the keeper is told (the one rule), the owner only with his words
 item(20, check="item_closed a21", next="team-back: finish a21", needs=["team-back"], observers=["home-other"])

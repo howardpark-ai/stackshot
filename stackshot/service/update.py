@@ -273,6 +273,23 @@ def _parked(meta: dict[str, Any]) -> bool:
     return bool(_model.waits_stored(meta) or meta.get("hold") or meta.get("wait_kind") or _uw.date_of(meta))
 
 
+def _wait_as_stored(meta: dict[str, Any], model_set: dict[str, Any], model_drop: Any) -> dict[str, Any]:
+    """The item's fields as this call would store its wait: the kind the call sets (or drops) over the stored one, the date wherever it stands (the gates run before the write moves it to its slot)."""
+    m = dict(meta)
+    if "wait_kind" in model_set:
+        m["wait_kind"] = model_set["wait_kind"]
+    elif "wait_kind" in model_drop:
+        m.pop("wait_kind", None)
+    return m
+
+
+def _parked_with_end(meta: dict[str, Any], model_set: dict[str, Any], model_drop: Any) -> bool:
+    """Is the item, as this call would store it, parked with a wait that has an end (its date: wake, ask_by or the stored until)? Then the wait's end brings the new mover back, and a hand-off needs no
+    date of its own. A bare date is no park (`_wait_is_bare`): it is the hand-off's backstop only when the call gives it."""
+    m = _wait_as_stored(meta, model_set, model_drop)
+    return bool((_uw.date_of(m) or _wt.stored_until(m)) and not _wait_is_bare(m))
+
+
 def _old_holder_goes(meta: dict[str, Any]) -> bool:
     """Is the stored mover the old holder a hand-off by needs replaces: a session that is not among the sessions `needs` names now (and not the owner)? The write drops it then."""
     h = _hooks()
@@ -1436,16 +1453,21 @@ def update_unlocked(
     handed: list[str] = []
     if item.get("status") == "open" and not closing:
         handed = _handoff_to(item.get("metadata") or {}, meta, next, sender.strip() or own_for)
-        if handed and not meta.get("check") and not meta.get("wake") and not _telling.front_sender(sender) and (wake_bad or check_bad):
+        parked_end = _parked_with_end(meta, model_set, model_drop)      # a parked item keeps its wait: the wait's end brings the new mover back, so it is the hand-off's backstop
+        if handed and not meta.get("check") and not meta.get("wake") and not parked_end and not _telling.front_sender(sender) and (wake_bad or check_bad):
             fc.skip("the check that a hand-off carries a check or a date", "it reads the wake or the check of this call, which is refused above")
-        elif handed and not meta.get("check") and not meta.get("wake") and not _telling.front_sender(sender):     # a front agent's hand-off asks for neither: the mover's close lands the result, and its own wake or check is refused below
+        elif handed and not meta.get("check") and not meta.get("wake") and not parked_end and not _telling.front_sender(sender):     # a front agent's hand-off asks for neither: the mover's close lands the result, and its own wake or check is refused below
+            bare_wait = _wait_is_bare(_wait_as_stored(meta, model_set, model_drop))      # a bare date is the hand-off's backstop; a parked item keeps its wait, which a date added here would not change
             fc.add(f"Refused: this update hands {_gh.shown(gid)} to {', '.join(handed)} (a line of next in the form `<session>: <action>`) and nothing "
                             f"would close the item once that work is done. Add check=<what closes it> ({_checks.CHECK_HOW}): the server then closes it when the check passes, no session turn spent. "
-                            f"Only when no check fits, add a date, until=YYYY-MM-DD (or YYYY-MM-DDTHH:MM, {_cfg.tz_abbr()}), as the backstop of this hand-off: because the write hands the item on, the date is no wait, the item stays active in the new mover's lane and the hand-off is recorded (the same date with no hand-off is a wait, and the item waits until then). "
-                            "(A front agent's hand-off is not asked for either: its mover's close or hand-back lands the result through stackshot.) "
-                            "Pass the same update again with the check, or with the date alone if none fits. "
-                            "If this tool shows no check parameter, this session's cached tool list predates it: pass the date, or call the update through the "
-                            "MCP Portal's Code Mode (portal_codemode_execute with codemode.stackshot_update({item_id, sender, next, check})), which reads the live schema.")
+                            + (f"Only when no check fits, add a date, until=YYYY-MM-DD (or YYYY-MM-DDTHH:MM, {_cfg.tz_abbr()}), as the backstop of this hand-off: because the write hands the item on, the date is no wait, the item stays active in the new mover's lane and the hand-off is recorded (the same date with no hand-off is a wait, and the item waits until then). "
+                               if bare_wait else
+                               "This item is parked and keeps its wait, so a date added here is no backstop for the hand-off: with no check that fits, hand the item over with a mover= change and no `<session>:` line in next. ")
+                            + "(A front agent's hand-off is not asked for either: its mover's close or hand-back lands the result through stackshot.) "
+                            + ("Pass the same update again with the check, or with the date alone if none fits. " if bare_wait else "Pass the same update again with the check, or with the mover= change alone. ")
+                            + ("If this tool shows no check parameter, this session's cached tool list predates it: pass the date, or call the update through the "
+                               if bare_wait else "If this tool shows no check parameter, this session's cached tool list predates it: call the update through the ")
+                            + "MCP Portal's Code Mode (portal_codemode_execute with codemode.stackshot_update({item_id, sender, next, check})), which reads the live schema.")
     if anchors is not None:
         fc.add("Refused: anchors belong to the project, not the item — use anchors(project=<its project>, add=[url…], items=[<this id>]) or remove=[url…]")
     if fc.state_bad:         # the checkpoint: a fault that leaves the stored state open (a wake, a needs, a mover, a wait that does not parse) ends the form's checks here; the ones below read the item as the call would store it
