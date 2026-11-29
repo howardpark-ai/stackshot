@@ -208,9 +208,9 @@ def desktop(br, errors):
     shot(pg, "desktop-panel")
     check("the lists stay in use: the page is not inert", pg.evaluate("() => !document.querySelector('#layout').inert && document.getElementById('brief-scrim').hidden"))
     seen = pg.inner_text("#brief")
-    check("the panel shows the project line, the question, the recommendation, the choices and the item's link, and no heading or background",
-          all(w in seen for w in ("Alpha", "whether to ship the next version", "Recommend", "sample question a3", "Ship it now as it is"))
-          and not any(w in seen for w in ("background fact", "another week", "Your answer", "Detail view", "Picked"))
+    check("the panel shows the project line, the question, the recommendation, the stakes as a plain line, the choices and the item's link, and no heading or background",
+          all(w in seen for w in ("Alpha", "whether to ship the next version", "Recommend", "Stakes: the users wait another week", "sample question a3", "Ship it now as it is"))
+          and not any(w in seen for w in ("background fact", "Your answer", "Detail view", "Picked"))
           and pg.eval_on_selector_all("#brief h3, #brief .iask > b", "l => l.length") == 0, seen)
     links = pg.eval_on_selector_all("#brief a[href]", "l => l.filter(a => a.getClientRects().length).map(a => a.getAttribute('href'))")
     check("…with one link to the item's page", links.count("/items/a3") == 1, links)
