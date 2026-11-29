@@ -790,7 +790,7 @@ def part_own_steps():
 
     # the owner's step in any form the model reads as his (members.opener_rx: his name, an alias, a non-Latin alias, `you:`, `<owner> to …`) never holds a close up; a step of another session still does
     from stackshot.core import config as _cfg
-    ALIASES = _cfg.owner_aliases()
+    ALIASES = _cfg.first_aliases()
     check("the instance has a Latin and a non-Latin alias for the owner (the forms below are read from it, never typed here)", len(ALIASES) >= 2 and ALIASES[0].isascii() and not ALIASES[1].isascii(), ALIASES)
     check("the fixture names its owner, so the `<owner> to …` case below reads a real name", OWNER == "Robin" and OWNER in _cfg.owner_names(), (OWNER, _cfg.owner_names()))
     for k, owner_line in enumerate((f"{ALIASES[0]}: approve the deploy", f"{ALIASES[1]}: approve the deploy", "you: approve the deploy", f"{OWNER} to run: the deploy script", f"{ALIASES[0]} to review: the deploy",

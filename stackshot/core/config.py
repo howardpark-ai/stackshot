@@ -5,7 +5,7 @@ stackshot.example.toml next to this file — the defaults, enough for a client b
 dir, and for the tests, which patch what they need. Stdlib only (tomllib), so the pane gate on every box reads it.
 
     from stackshot.core.config import CFG, get, path, state, secrets
-    get("instance", "owner")            → "the owner"
+    get("instance", "title")            → "stackshot"
     path("paths", "store")              → Path, ~ expanded
     state("site", "robots.txt")         → <paths.state>/site/robots.txt
     secrets("oauth.env")                → <paths.secrets>/oauth.env
@@ -1036,8 +1036,8 @@ def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     return [f"[web] path_prefix ({repr(v)[:60]}) is refused, so the pages stay at the root address: {why}"]
 
 
-def owner_aliases() -> list[str]:
-    """The other names a session may open a line of next with for the owner's step (the owner's initials, a name in another language): [instance] owner_aliases, or the first person's aliases; [] by default.
+def first_aliases() -> list[str]:
+    """The other names a session may open a line of next with for the owner's step (the owner's initials, a name in another language): the first member's aliases; [] by default.
     The name `you` is always one (a line `you: …` is the owner's) and is not listed here."""
     return list(_members().first().aliases)
 
@@ -1049,7 +1049,7 @@ def owner_names() -> list[str]:
 
 def owner_openers() -> list[str]:
     """What a line of next may open with, as the tool text lists it: the aliases with `you` after the first one (`<alias>`, `you`, `<alias>`), or just `you` when none is set."""
-    al = owner_aliases()
+    al = first_aliases()
     return al[:1] + ["you"] + al[1:]
 
 
@@ -1543,19 +1543,9 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
         pass
     elif not _members().build(cfg)[0].declared:
         out.append('[instance] has no owner, so the board names its person by a placeholder: set owner = "<first name>" (the example config has it)')
-    elif get("members", cfg=cfg):
-        pe = _members()
-        owned = {e for p in pe.build(cfg) for e in p.emails}
-        old_owner = str(get("instance", "owner", cfg=cfg) or "").strip()
-        old_mail = get("auth", "allowed_emails", default=[], cfg=cfg)
-        if (old_owner and old_owner != pe.PLACEHOLDER) or get("instance", "owner_aliases", cfg=cfg) or (isinstance(old_mail, list) and any(e not in owned for e in old_mail)):
-            out.append("[[members]] is set, so [instance] owner, owner_aliases and [auth] allowed_emails are not read for a person: move what they hold into it, and drop them")
+    else:
+        out += _members().old_key_notes(cfg)
         listed = get("members", cfg=cfg)
-        first_t = listed[0] if isinstance(listed, list) and listed and isinstance(listed[0], dict) else {}
-        old_login = str(get("github", "owner_login", cfg=cfg) or "").strip()
-        first_login = str(first_t.get("github") or "").strip()
-        if old_login and first_login and first_login.casefold() != old_login.casefold():
-            out.append("[[members]] gives the first member a github login, so [github] owner_login is not read: drop it")
         if isinstance(listed, list) and len(listed) > 1 and not any(isinstance(t, dict) and "agents" in t for t in listed):
             out.append('[[members]] names several members and none lists agents, so no row of Home says an agent acts for a person: add agents = ["<session name>"] to the member a session acts as '
                        "(agents = [] on a member says there is none)")

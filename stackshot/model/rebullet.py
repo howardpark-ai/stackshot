@@ -65,7 +65,7 @@ _NUM_RX = re.compile(r"\d+(?:[.,:/\-]\d+)*")
 _MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 _MDATE_RX = re.compile(rf"\b{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b", re.I)
 def _owner_words() -> list[str]:
-    """Whose words are whose: every mention of the owner (his name and aliases, [instance] owner and owner_aliases) in the old text stays in the new (a count, per name)."""
+    """Whose words are whose: every mention of the owner (his name and aliases, the first member's name and aliases) in the old text stays in the new (a count, per name)."""
     return _cfg.owner_names()
 _ID_RX = re.compile(r"(?<![\w/.#-])(?:[A-Za-z]+#\d+|#\d+|[a-z]\d{1,5})(?![\w-])")    # #7, g7: an id stays as written, in case and form, and none is added
 _STEP_RX = re.compile(r"\((\d{1,2})\)|(?<![\w.])(\d{1,2})\)(?=\s)|^(?:[ \t]*[-*+•][ \t]+)?(\d{1,2})\.(?=\s)", re.M)

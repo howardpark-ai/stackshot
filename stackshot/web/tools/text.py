@@ -17,8 +17,8 @@ from stackshot.model.field_gates import NEXT_PREFIX_ROOM, _close_reason_max, _su
 from stackshot.web.tools import textfile as _tf
 
 _FOR_OWNER = f"[for {OWNER}]"   # the mark a message to a front agent carries on its first line ("[for <owner>]" on the owner's instance)
-# Tool text that names the owner's names and the shell the owner runs steps in: built here once from [instance] owner_aliases and [steps] owner_shell / bash_host / shell_name.
-_ALIASES = _cfg.owner_aliases()
+# Tool text that names the owner's names and the shell the owner runs steps in: built here once from the owner's aliases and [steps] owner_shell / bash_host / shell_name.
+_ALIASES = _cfg.first_aliases()
 _ALIAS_PAREN = (" (or " + ", ".join(f"`{a}:`" for a in _ALIASES) + ")") if _ALIASES else ""
 _OPENERS_TXT = ", ".join(f"`{o}:`" for o in _cfg.owner_openers())
 # Said only when the board has more than one member (a restart-only setting): empty, so a one-member board reads the text exactly as before.

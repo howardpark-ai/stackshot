@@ -9,9 +9,9 @@
 [instance]
 name = "stackshot"                       # the product, written lowercase in prose; the claude.ai connector's display name is set on claude.ai, not read from here
 title = "stackshot"                      # the board page's title and heading
-owner = "the owner"                      # the person the tools speak of ("<owner>'s task board"); every text a session or the board shows names them by this, never by a fixed name.
-                                         # Set it: the start, a reload and `bin/stackshot doctor` warn when it is missing. A line of next that starts "<owner>:" is the owner's step. Restart-only
-owner_aliases = []                       # the other names a session may open a line of next with for the owner's step, e.g. ["AE", "boss"]; `you` always is one and is not listed. [] = none. Restart-only
+owner = "the owner"                      # OLD KEY, read as one member (the start and `bin/stackshot doctor` say so): the person the tools speak of ("<owner>'s task board"). `bin/stackshot setup` writes a [[members]] table instead (below).
+                                         # Set a name one way or the other: the start, a reload and `doctor` warn when none is. A line of next that starts "<owner>:" is the owner's step. Restart-only
+owner_aliases = []                       # OLD KEY, read as that member's aliases: the other names a session may open a line of next with for the owner's step, e.g. ["AE", "boss"]; `you` always is one and is not listed. Restart-only
 timezone = "UTC"                         # an IANA zone name (e.g. "Europe/Berlin", "America/New_York"): every time the board, the hub or a notice prints, and the zone every date and clock check reads. UTC when unset
 board_url = "https://stackshot.example.com"
 machine = ""                             # the server box's name, e.g. "main-box": an item created while GitHub was down reads board-tmp-<machine>#<n>
@@ -19,7 +19,7 @@ machine = ""                             # the server box's name, e.g. "main-box
 font_css = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
 font_stack = 'Pretendard,-apple-system,"Segoe UI",Roboto,"Apple SD Gothic Neo","Noto Sans KR",sans-serif'
 
-# [[members]]                             # one table per person who uses the board, read instead of [instance] owner and owner_aliases and [auth] allowed_emails (docs/configuration.md, "Members"). Restart-only
+# [[members]]                             # one table per person who uses the board, what `bin/stackshot setup` writes; read instead of the old keys [instance] owner and owner_aliases and [auth] allowed_emails (docs/configuration.md, "Members"). Restart-only
 # name = "member-a"
 # aliases = ["MA"]                        # the other names a line of next may open with for this person
 # emails = ["member-a@example.com"]       # the Google addresses that sign in as this person
@@ -645,10 +645,10 @@ catalog_commit = false                              # true: a changed catalog is
 [auth]
 mode = "google"                                     # google | off (off = local testing only; never in the unit)
 base_url = "https://stackshot.example.com"
-allowed_emails = ["you@example.com"]
+allowed_emails = ["you@example.com"]                      # OLD KEY, read as the addresses of one member: a [[members]] table's emails replace it (setup writes those)
 allowed_client_redirect_uris = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]
 ui_open = true                                      # true: the web UI is served to whoever reaches it and the edge decides who that is (an access proxy in front);
-                                                    # false: the server asks for a sign-in itself (the same Google sign-in as /mcp), allowed_emails only
+                                                    # false: the server asks for a sign-in itself (the same Google sign-in as /mcp), the members' addresses only
 ui_session_days = 30                                # days a board sign-in lasts; each visit (a browser opening a page) starts them again, so only a machine not opened for this long asks again
 portal_identity = ""                                # who the portal's machine token (STACKSHOT_PORTAL_TOKEN in secrets/oauth.env) acts as
 

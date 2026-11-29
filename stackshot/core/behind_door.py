@@ -121,7 +121,7 @@ def parse(cfg: dict[str, Any] | None = None, files: bool = False) -> tuple[Setti
                        f"[[frontdoor.backends]] (letters, digits, '.', '_' and '-')")
         if _cfg.get("members", cfg=cfg) is not None:
             out.append(f"[[members]] is not read while [{TABLE}] members_file is set: the front door's list is the board's one list of members (the older "
-                       f"single-person keys of [instance] and [auth] allowed_emails name nobody to sign in either)")
+                       f"single-person keys of [instance] and [auth] name nobody to sign in either)")
     elif "board_name" in t:
         out.append(f"[{TABLE}] board_name is used only with members_file, which is not set")
     return Settings(identity, secret_file, float(age), members, members_file, board, verify, verify_file), out

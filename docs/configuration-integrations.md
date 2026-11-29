@@ -136,7 +136,7 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `portal.catalog_commit` | `false` | `true`: a changed catalog is committed and pushed in the git checkout that holds it, so an instance's config repo carries the same names to every box. | |
 | `auth.mode` | `"google"` | google, or off for local testing only (never in the unit). | |
 | `auth.base_url` | `"https://stackshot.example.com"` | The public base URL the OAuth provider announces. | yes |
-| `auth.allowed_emails` | `["you@example.com"]` | The Google accounts allowed to sign in. | yes |
+| `auth.allowed_emails` | `["you@example.com"]` | The old key for the Google accounts allowed to sign in, read as the addresses of one member; `[[members]] emails` replaces it ([Members](configuration.md#members)). | yes |
 | `auth.allowed_client_redirect_uris` | claude.ai and claude.com callbacks | The OAuth client redirect URIs accepted; add a portal's callback if you use one. A board with `[invites]` on accepts, beside them, those of the apps its setup page names ([The apps' redirect URIs](front-door.md#the-apps-redirect-uris)). | if used |
 | `auth.ui_open` | `true` | true serves the board to whoever reaches it (an access proxy decides); false asks for the same Google sign-in. | yes |
 | `auth.ui_session_days` | `30` | How many days a board sign-in lasts. Each visit (a browser opening a page, not a page's own polling) starts the days again, so a machine in use stays signed in; one not opened for that many days asks again. | |

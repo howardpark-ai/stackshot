@@ -100,6 +100,8 @@ allow = [
     "[instance] has no owner, so the board names its person by a placeholder: set owner = ",
     # the start, reload and doctor note for a config that sets [[members]] and still carries the old person keys (config.notes); it names those keys.
     "[[members]] is set, so [instance] owner, owner_aliases and [auth] allowed_emails are not read for a person",
+    # the start, reload and doctor note for a config on the old person keys alone (members.old_key_notes); it names those keys and the [[members]] that replaces them.
+    "[instance] owner, owner_aliases and [auth] allowed_emails are old keys, read as one member",
     # the runners page names the [runners] owner key (the GitHub login of the repos) when a repo has neither it nor an ID; the key keeps its name.
     ": no GitHub owner set; add owner = ",
     # a template slot the code fills with the instance owner's name ([instance] owner), or with the keeper of record's name: the slot keeps its variable's name.

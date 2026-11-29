@@ -5,7 +5,7 @@ Covers, for each way a config can name its members:
   * only the old keys (`[instance] owner`, `owner_aliases`, `[auth] allowed_emails`): one person, the aliases cleaned (no empty one, no repeat, never the name or `you`), every address that person's;
   * neither: one person called "the owner" with no alias and no address, a line of next opened by the word `the owner:` is no opener, `you:` is, and the start warns;
   * the answers: `person_of` (a name or an alias, any case, white space collapsed), `person_of_email` (the address as written: a different case is another address), `opener_person`,
-    `names`, `names_cf`, `emails`, and the thin wrappers config.owner(), owner_aliases(), owner_names(), opener_rx() that answer through it;
+    `names`, `names_cf`, `emails`, and the thin wrappers config.owner(), first_aliases(), owner_names(), opener_rx() that answer through it;
   * an alias written as a mover is the person: the same answer as the name (members.is_member);
   * a list that is refused (at the start, by a reload that keeps the running config, and by `doctor`): a duplicate name or alias without regard to case, a duplicate address, an entry with no name,
     a value that is no list of tables, and the table's first name `[[people]]` (no longer read);
@@ -75,7 +75,7 @@ probes = json.loads(sys.argv[1]); mails = json.loads(sys.argv[2]); lines = json.
 def name(p): return p.name if p else None
 print(json.dumps({
     "members": [[p.name, list(p.aliases), list(p.emails), p.declared] for p in members.members()],
-    "owner": config.owner(), "aliases": config.owner_aliases(), "names": members.names(), "owner_names": config.owner_names(), "cf": sorted(members.names_cf()),
+    "owner": config.owner(), "aliases": config.first_aliases(), "names": members.names(), "owner_names": config.owner_names(), "cf": sorted(members.names_cf()),
     "emails": members.emails(), "openers": config.owner_openers(),
     "of": {t: name(members.person_of(t)) for t in probes}, "is_member": {t: members.is_member(t) for t in probes},
     "mail": {m: name(members.person_of_email(m)) for m in mails},
@@ -104,7 +104,7 @@ check("a [[members]] list of one loads", d is not None, r.stderr[-600:])
 if d:
     check("the person is the entry: name, the aliases cleaned (no empty, no repeat, never the name as written or `you`; a name in another case stays, as it always did), both addresses, declared",
           d["members"] == [["Pat", ["PJ", "パット", "pat"], ["pat@example.com", "pat2@example.com"], True]], d["members"])
-    check("config.owner() is the first person's name, owner_aliases() its aliases, owner_names() the name then the aliases", d["owner"] == "Pat" and d["aliases"] == ["PJ", "パット", "pat"] and d["owner_names"] == ["Pat", "PJ", "パット", "pat"] and d["first"] == "Pat", d)
+    check("config.owner() is the first person's name, first_aliases() its aliases, owner_names() the name then the aliases", d["owner"] == "Pat" and d["aliases"] == ["PJ", "パット", "pat"] and d["owner_names"] == ["Pat", "PJ", "パット", "pat"] and d["first"] == "Pat", d)
     check("person_of: the name and an alias in any case and with white space around, nothing else (no `you`, no other name, no empty text, no longer name)",
           d["of"] == {"Pat": "Pat", "pat": "Pat", "  PAT ": "Pat", "PJ": "Pat", "pj": "Pat", "パット": "Pat", "Alex": None, "AE": None, "you": None, "You": None, "the owner": None, "Lee": None, "": None, "Pat Lee": None}, d["of"])
     check("an alias written as a mover is the person, as the name is (members.is_member)", d["is_member"] == {t: (v is not None) for t, v in d["of"].items()}, d["is_member"])
@@ -132,10 +132,12 @@ check("the old keys load", d is not None, r.stderr[-600:])
 if d:
     check("one person from owner, owner_aliases (cleaned) and allowed_emails (all the addresses are that person's)",
           d["members"] == [["Alex", ["AE", "オリバー"], ["a@example.com", "b@example.com"], True]], d["members"])
-    check("the answers are the old keys' answers: owner(), owner_aliases(), the mover, the openers, the sign-in address",
+    check("the answers are the old keys' answers: owner(), first_aliases(), the mover, the openers, the sign-in address",
           d["owner"] == "Alex" and d["aliases"] == ["AE", "オリバー"] and d["of"]["Alex"] == "Alex" and d["of"]["AE"] == "Alex" and d["of"]["Pat"] is None and d["mail"]["a@example.com"] == "Alex"
           and d["line"]["Alex: take it"][0] == "Alex" and d["line"]["AE: take it"][0] == "Alex" and d["line"]["you: take it"][0] == "Alex" and d["line"]["Pat: take it"][0] is None, d)
-    check("with the old keys only, notes() says nothing of members", not [n for n in d["notes"] if "[[members]]" in n or "has no owner" in n], d["notes"])
+    old = [n for n in d["notes"] if n.startswith("[instance] owner, owner_aliases and [auth] allowed_emails are old keys")]
+    check("with the old keys only, notes() says once that they are old keys and names [[members]] (name, aliases, emails); no other member note", len(old) == 1 and "[[members]]" in old[0]
+          and "name, aliases and emails" in old[0] and not [n for n in d["notes"] if ("[[members]]" in n and n not in old) or "has no owner" in n], d["notes"])
 
 # ---- 3. both set: the list wins, the old keys are not read for a person, and the start says so
 d, r = report(config("both", owner="Alex", aliases=["AE"], emails=["a@example.com"], members=[PAT]), PROBES, MAILS, LINES)
@@ -143,6 +145,7 @@ check("a config with both loads", d is not None, r.stderr[-600:])
 if d:
     check("the list is the members: the old owner, alias and address are nobody's", d["owner"] == "Pat" and d["of"]["Alex"] is None and d["of"]["AE"] is None and d["mail"]["a@example.com"] is None and d["mail"]["pat@example.com"] == "Pat", d)
     check("notes() says the old keys are not read for a person", any(n.startswith("[[members]] is set, so [instance] owner") for n in d["notes"]), d["notes"])
+    check("…and does not also tell it to write [[members]]", not [n for n in d["notes"] if "are old keys" in n], d["notes"])
 
 # ---- 4. neither: the placeholder
 d, r = report(config("none", owner="", aliases=[], emails=[]), PROBES + ["The Owner"], MAILS, LINES)
@@ -264,11 +267,11 @@ for n, (label, bad) in enumerate((("[[people]]", old_table), ("`people = []`", o
 # ---- 8. doctor says the same, and counts the addresses of a list
 HOME = T / "home"; HOME.mkdir(exist_ok=True)
 r = subprocess.run([os.path.join(STACK, "bin", "stackshot"), "doctor", "--no-systemd"], capture_output=True, text=True, env=env_for(p_more), cwd=STACK, stdin=subprocess.DEVNULL, timeout=300)
-check("doctor on a list of two: the config line is no fault and counts the addresses of both", re.search(r"missing\s+config .*loads through config\.py", r.stdout) is None and "more than one member" not in r.stdout and re.search(r"ok\s+auth\.allowed_emails: 3 address\(es\)", r.stdout) is not None, r.stdout[-700:] + r.stderr[-300:])
+check("doctor on a list of two: the config line is no fault and counts the addresses of both", re.search(r"missing\s+config .*loads through config\.py", r.stdout) is None and "more than one member" not in r.stdout and re.search(r"ok\s+members' sign-in addresses: 3 address\(es\)", r.stdout) is not None, r.stdout[-700:] + r.stderr[-300:])
 r = subprocess.run([os.path.join(STACK, "bin", "stackshot"), "doctor", "--no-systemd"], capture_output=True, text=True, env=env_for(config("doctor-ok", members=[PAT])), cwd=STACK, stdin=subprocess.DEVNULL, timeout=300)
-check("doctor counts the sign-in addresses of a [[members]] list (two)", re.search(r"ok\s+auth\.allowed_emails: 2 address\(es\)", r.stdout) is not None, r.stdout[-900:] + r.stderr[-300:])
+check("doctor counts the sign-in addresses of a [[members]] list (two)", re.search(r"ok\s+members' sign-in addresses: 2 address\(es\)", r.stdout) is not None, r.stdout[-900:] + r.stderr[-300:])
 r = subprocess.run([os.path.join(STACK, "bin", "stackshot"), "doctor", "--no-systemd"], capture_output=True, text=True, env=env_for(config("doctor-old", owner="Alex", emails=["a@example.com"])), cwd=STACK, stdin=subprocess.DEVNULL, timeout=300)
-check("…and of the old key (one), in the words it always had", re.search(r"ok\s+auth\.allowed_emails: 1 address\(es\)", r.stdout) is not None, r.stdout[-900:] + r.stderr[-300:])
+check("…and of the old key (one)", re.search(r"ok\s+members' sign-in addresses: 1 address\(es\)", r.stdout) is not None, r.stdout[-900:] + r.stderr[-300:])
 
 for label, bad in (("[[people]]", old_table), ("`people = []`", old_key)):
     r = subprocess.run([os.path.join(STACK, "bin", "stackshot"), "doctor", "--no-systemd"], capture_output=True, text=True, env=env_for(bad), cwd=STACK, stdin=subprocess.DEVNULL, timeout=300)
