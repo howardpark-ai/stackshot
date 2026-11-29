@@ -32,7 +32,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
-                 (r'(?m)^allowed_emails = \[[^\]]*\]', f'allowed_emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
+                 (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the For you list, its writes replace next wholesale; the checklist has its own suite: checklist
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")

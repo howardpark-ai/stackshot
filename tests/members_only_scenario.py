@@ -153,12 +153,13 @@ def part_google():
     import asyncio, re
     sys.path.insert(0, SCR); sys.path.insert(0, STACK)
     from frontdoor_board_scenario import Fixture, exchange, serve, setup, stop
+    import _instance
     T, _secret, _paths = setup("off")
     F = Fixture(); check = F.check
     OWNER, SECOND, STRANGER, PORTAL = "owner@example.test", "second@example.test", "stranger@example.test", "portal-" + "p" * 40
     conf = T / "stackshot.toml"
     toml, n = re.subn(r'(?m)^portal_identity = ""', f'portal_identity = "{OWNER}"', conf.read_text(encoding="utf-8")); assert n == 1
-    toml += f'\n[[members]]\nname = "{PERSON}"\nemails = ["{OWNER}"]\n\n[[members]]\nname = "Sam Example"\nemails = ["{SECOND}"]\n'
+    toml = _instance.drop_members(toml) + f'\n[[members]]\nname = "{PERSON}"\nemails = ["{OWNER}"]\n\n[[members]]\nname = "Sam Example"\nemails = ["{SECOND}"]\n'
     conf.write_text(toml, encoding="utf-8")
     os.environ.update(STACKSHOT_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="made-up", STACKSHOT_PORTAL_TOKEN=PORTAL)
     import logging; logging.disable(logging.INFO)

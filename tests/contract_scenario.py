@@ -20,7 +20,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 toml, n = re.subn(r'(?m)^title = "[^"]*"', 'title = "stackshot: example"', toml, count=1); assert n == 1   # the instance's title: the board's pages carry it as it is
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1   # the fixtures' subjects
 toml, n = re.subn(r"(?m)^ui_open = (true|false)", "ui_open = false", toml); assert n == 1
-toml, n = re.subn(r"(?m)^allowed_emails = .*$", 'allowed_emails = ["you@example.com"]', toml); assert n == 1   # the address the sign-in checks use
+toml, n = re.subn(r"(?m)^emails = .*$", 'emails = ["you@example.com"]', toml); assert n == 1   # the address the sign-in checks use
 toml, n = re.subn(r'(?m)^mode = "google"', 'mode = "google"', toml); assert n == 1
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")

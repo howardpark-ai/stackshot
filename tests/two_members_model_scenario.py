@@ -217,7 +217,7 @@ def write_side(label, members_toml):
     for key, val in (("repo", d), ("store", f"{d}/store"), ("markdown", f"{d}/board.md"), ("brain", f"{d}/brain"), ("state", f"{d}/state"), ("secrets", f"{d}/secrets"), ("project_touch", f"{d}/touch"),
                      ("rules", f"{d}/RULES.md")):
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml, "Pat")
+    toml = _instance.drop_members(toml)                      # the members are the table the case writes
     board = "https://board.example.org"
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{board}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{board}"'),
                      (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^sync = false', 'sync = true'), (r'(?m)^issues_repo = ""', 'issues_repo = "o/r"'),

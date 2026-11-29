@@ -296,7 +296,7 @@ def launch(guard):
     conf = tmp / "stackshot.toml"
     toml = _instance.set_person(conf.read_text(encoding="utf-8"))
     for pattern, line in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{base}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{base}"'),
-                          (r'(?m)^allowed_emails = \[[^\]]*\]', f'allowed_emails = ["{EMAIL}"]'), (r'(?m)^git = true', "git = false")):
+                          (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^git = true', "git = false")):
         toml, n = re.subn(pattern, line, toml)
         assert n == 1, f"the example config no longer has one line for {pattern}"
     conf.write_text(toml, encoding="utf-8")

@@ -41,11 +41,9 @@ def toml_list(xs) -> str:
 
 
 def config(label, owner=None, aliases=None, emails=None, members=()):
-    """A config file under the run's folder: the example config with the old keys set as given (None: as the example has them), then one [[members]] table per dict of `members`."""
-    text = BASE
-    if owner:
-        text = _instance.set_person(text, owner)                                   # the one place a suite names the person
-    for key, val in (("owner", "" if owner == "" else None), ("owner_aliases", aliases), ("allowed_emails", emails)):
+    """A config file under the run's folder: the example config with its person in the old keys, set as given (None: as the example has them), then one [[members]] table per dict of `members`."""
+    text = _instance.as_old_keys(BASE)                                             # the example's person moved into the three old keys, its [[members]] table gone
+    for key, val in (("owner", owner), ("owner_aliases", aliases), ("allowed_emails", emails)):
         if val is None:
             continue
         rendered = json.dumps(val, ensure_ascii=False) if isinstance(val, str) else toml_list(val)
@@ -184,15 +182,15 @@ refused("alias-is-name", [{"name": "Pat", "aliases": ["LEE"]}, {"name": "Lee"}],
 refused("dup-address", [{"name": "Pat", "emails": ["x@example.com"]}, {"name": "Lee", "emails": ["x@example.com"]}], ['entry 2: the address "x@example.com" is already entry 1\'s'])
 refused("no-name", [{"aliases": ["PJ"]}], ["[[members]] entry 1 has no name"])
 refused("blank-name", [{"name": "  "}], ["[[members]] entry 1 has no name"])
-path = T / "not-tables.toml"; path.write_text('members = ["Pat"]\n' + BASE, encoding="utf-8")
+path = T / "not-tables.toml"; path.write_text('members = ["Pat"]\n' + _instance.as_old_keys(BASE), encoding="utf-8")
 r = run(path, "import stackshot.core.config")
 check("start refuses a `members` that is no list of tables", r.returncode != 0 and "[[members]] is not a list of tables" in r.stderr, r.stderr[-400:])
 # the table's first name is no longer read: a config that still has it is refused, and the line says what to do
-path = T / "old-table.toml"; path.write_text('[[people]]\nname = "Pat"\n' + BASE, encoding="utf-8")
+path = T / "old-table.toml"; path.write_text('[[people]]\nname = "Pat"\n' + _instance.as_old_keys(BASE), encoding="utf-8")
 r = run(path, "import stackshot.core.config")
 check("start refuses a config that still has [[people]], and says it is now [[members]]", r.returncode != 0 and "[[people]] is now [[members]]" in r.stderr, r.stderr[-400:])
 # the old key written as an empty list is the old table all the same
-path = T / "old-key-empty.toml"; path.write_text('people = []\n' + BASE, encoding="utf-8")
+path = T / "old-key-empty.toml"; path.write_text('people = []\n' + _instance.as_old_keys(BASE), encoding="utf-8")
 r = run(path, "import stackshot.core.config")
 check("start refuses `people = []` (the old key as an empty list) like the old table, with the same line", r.returncode != 0 and "[[people]] is now [[members]]" in r.stderr and "Traceback" not in r.stderr, r.stderr[-400:])
 # a value that is no text: told with its own line, never coerced, dropped or a crash
@@ -253,8 +251,8 @@ check("a reload to a list of two is no refusal (stage 5) and the running members
 check("a reload to another single person is no live change: the running person stays and the change waits for a restart", out is not None and out["after_changed"] == ["Pat"] and "members" in out["pending"], out)
 
 # the old table and the old key as an empty list are refused by a reload too, and the running members stay
-old_table = T / "reload-old-table.toml"; old_table.write_text(BASE + '\n[[people]]\nname = "Pat"\n', encoding="utf-8")
-old_key = T / "reload-old-key.toml"; old_key.write_text('people = []\n' + BASE, encoding="utf-8")
+old_table = T / "reload-old-table.toml"; old_table.write_text(_instance.as_old_keys(BASE) + '\n[[people]]\nname = "Pat"\n', encoding="utf-8")
+old_key = T / "reload-old-key.toml"; old_key.write_text('people = []\n' + _instance.as_old_keys(BASE), encoding="utf-8")
 for n, (label, bad) in enumerate((("[[people]]", old_table), ("`people = []`", old_key))):
     fresh = config(f"reload-good-{n}", members=[PAT])          # the script above rewrote `good` (it ends on the other person's file): each run starts from its own copy
     r = run(fresh, RELOAD, str(fresh), str(bad), str(other))

@@ -2,17 +2,18 @@
 
 The code carries no instance's values as defaults (machines, scopes, agents, the aliases a line of next opens with, ...); they are settings. A suite
 whose checks are about what a configured instance does (an `AE:` line of next, the ssh form for box-a, the work, home and ops scopes) builds its config
-and then passes the text through apply(): the values below are made-up test values. The owner's name is not set here (a suite sets `owner` itself where
-it checks a text that names the owner), and it does so through one function, set_person(): no suite patches the example config's `owner` line by its own pattern.
+and then passes the text through apply(): the values below are made-up test values. The person's name is not set here (a suite sets it itself where
+it checks a text that names the person), and it does so through one function, set_person(): no suite patches the example config's `[[members]]` name by its own pattern.
 tests/neutral_install_scenario.py checks the example config on its own.
 
     toml = _instance.apply(toml)              # before the suite writes its config file
-    toml = _instance.apply(toml, owner=True)  # a suite that does not set `owner` itself
+    toml = _instance.apply(toml, owner=True)  # a suite that does not set the person's name itself
     toml = _instance.apply(toml, login=True)  # a suite that checks the owner's GitHub login ([github] owner_login)
     toml = _instance.apply(toml, gbrain=True) # a suite that runs the gbrain-only tools with a fake `gb` (rename_page, page_keeper, page_debt)
     toml = _instance.apply(toml, keywords=True)  # a suite that checks the words of another language ([keywords.<feature>], Japanese here)
-    toml = _instance.as_member(toml)          # a suite that checks config.notes() or a reload's log: the person as a [[members]] table, no old key left (as_member(toml, "Pat Example") for another name)
-    toml = _instance.set_person(toml)         # a suite that names the person the tools speak of: `[instance] owner` = "Oliver" (set_person(toml, "Pat Example") for another name)
+    toml = _instance.set_person(toml)         # a suite that names the person the tools speak of: the example's one `[[members]]` table named "Oliver" (set_person(toml, "Pat Example") for another name)
+    toml = _instance.set_emails(toml, ["pat@example.org"])   # a suite that signs a person in: the addresses of that table
+    toml = _instance.as_old_keys(toml)        # a suite about the old keys (`[instance] owner`, `owner_aliases`, `[auth] allowed_emails`): the person moved out of the table into them
 
 The text a suite starts from is base_toml(): the example config, read through the tracked link tests/example_base.toml (-> ../stackshot.example.toml)
 and not by its own path. The selection of CI (tests/suitemap.py, *The example config* in its docstring) tells the two apart: a suite that reads the real
@@ -35,7 +36,7 @@ def base_toml() -> str:
 
 # section -> {key: toml value}; a key that is not in its section yet is added right after the header
 SETTINGS = {
-    "instance": {"owner_aliases": '["AE", "オリバー"]'},
+    "members": {"aliases": '["AE", "オリバー"]'},       # the example's one [[members]] table
     "pages": {"dirs": '["projects", "ops"]', "template_page": '"projects/example"', "timeline_source": '"falcon-main"',
               "rules_line": '"- Rules: [`RULES_EXAMPLE.md`](https://github.com/example-owner/ops-hub/blob/main/docs/RULES_EXAMPLE.md), sections *notes* and *board*."'},
     "registries.projects": {"match": '["projects/{value}", "ops/{value}", "{value}"]'},
@@ -90,7 +91,7 @@ KEYWORDS = {
 }
 # the settings a flag of apply() adds: section -> {key: toml value}
 FLAG_SETTINGS = {
-    "owner": {"instance": {"owner": '"Oliver"'}},
+    "owner": {"members": {"name": '"Oliver"'}},
     "login": {"github": {"owner_login": '"example-owner"'}},
     "gbrain": {"pages": {"flavor": '"gbrain"'}},
 }
@@ -125,7 +126,7 @@ agent = "example-site-builder"
 
 def _set(toml: str, section: str, key: str, value: str) -> str:
     lines = toml.split("\n")
-    head = f"[{section}]"
+    head = "[[members]]" if section == "members" else f"[{section}]"      # the one array of tables the example carries live
     start = next((i for i, ln in enumerate(lines) if ln.split("#")[0].strip() == head), None)
     if start is None and section.startswith("keywords."):        # a config that is not the example's text: the table is added at the end
         return toml.rstrip("\n") + f"\n[{section}]\n{key} = {value}\n"
@@ -140,24 +141,40 @@ def _set(toml: str, section: str, key: str, value: str) -> str:
 
 
 def set_person(toml: str, name: str = "Oliver") -> str:
-    """The config text with the person's name set: the one place a suite writes the example config's `owner` line (`[instance] owner`, the placeholder "the owner" in the example).
+    """The config text with the person's name set: the one place a suite writes the example config's `[[members]]` name (the placeholder "the owner" in the example).
     Asserts the line is there exactly once, so a suite that sets the person fails here when the example config's shape moves, not later on a missing name."""
-    toml, n = re.subn(r'(?m)^owner = "the owner"', lambda _m: f'owner = "{name}"', toml)
-    assert n == 1, f"expected one `owner = \"the owner\"` line in the config text, found {n}"
+    toml, n = re.subn(r'(?m)^name = "the owner"', lambda _m: f"name = {_quote(name)}", toml)
+    assert n == 1, f"expected one `name = \"the owner\"` line in the config text, found {n}"
     return toml
 
 
-def as_member(toml: str, name: str = "Oliver") -> str:
-    """The config text with the person as one `[[members]]` table instead of the old keys: the name, the aliases that `[instance] owner_aliases` holds (apply() sets them) and the addresses that `[auth] allowed_emails` holds
-    move into the table, and the two old lists are emptied, so the text names no old key's value (`config.notes()` has no old-key line). For a suite that checks `notes()` or a reload's log, which an old key would add to."""
+def set_emails(toml: str, emails: list[str]) -> str:
+    """The config text with the addresses that sign in set: the `emails` of the example's `[[members]]` table. Asserts the line is there exactly once."""
+    toml, n = re.subn(r'(?m)^emails = \[[^\]]*\]', lambda _m: f"emails = {_list(emails)}", toml)
+    assert n == 1, f"expected one `emails = [...]` line in the config text, found {n}"
+    return toml
+
+
+def drop_members(toml: str) -> str:
+    """The config text without the example's `[[members]]` table (its lines, comments of the table included): for a suite that writes the members itself, whose list must not start with the example's person."""
+    lines = toml.split("\n")
+    i = next(k for k, ln in enumerate(lines) if ln.startswith("[[members]]"))
+    j = i + 1
+    while j < len(lines) and lines[j].strip() and not lines[j].startswith("["):
+        j += 1
+    return "\n".join(lines[:i] + lines[j:])
+
+
+def as_old_keys(toml: str) -> str:
+    """The config text with the person in the old keys instead of the `[[members]]` table: the table's name becomes `[instance] owner`, its aliases `[instance] owner_aliases`, its addresses
+    `[auth] allowed_emails`, and the table is gone. For a suite about the old keys (the notes that name them, the one converter that reads them)."""
     import tomllib
-    cfg = tomllib.loads(toml)
-    aliases = list(cfg.get("instance", {}).get("owner_aliases", []))
-    emails = list(cfg.get("auth", {}).get("allowed_emails", []))
-    for section, key in (("instance", "owner_aliases"), ("auth", "allowed_emails")):
-        toml = _set(toml, section, key, "[]")
-    table = "\n[[members]]\nname = " + _quote(name) + "\n" + (f"aliases = {_list(aliases)}\n" if aliases else "") + (f"emails = {_list(emails)}\n" if emails else "")
-    return toml.rstrip("\n") + "\n" + table
+    member = (tomllib.loads(toml).get("members") or [{}])[0]
+    toml = drop_members(toml)
+    for section, key, value in (("instance", "owner", member.get("name")), ("instance", "owner_aliases", member.get("aliases", [])), ("auth", "allowed_emails", member.get("emails", []))):
+        if value is not None:
+            toml = _set(toml, section, key, _quote(value) if isinstance(value, str) else _list(value))
+    return toml
 
 
 def _quote(text: str) -> str:

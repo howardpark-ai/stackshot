@@ -30,9 +30,9 @@ def write_toml():
     toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
-                     (r'(?m)^allowed_emails = \[[^\]]*\]', f'allowed_emails = ["{EMAIL}", "{EMAIL2}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
+                     (r'(?m)^ui_open = true', 'ui_open = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    toml += f'\n[[members]]\nname = "Oliver"\nemails = ["{EMAIL}"]\n\n[[members]]\nname = "Pat <b>"\nemails = ["{EMAIL2}"]\n'
+    toml = _instance.drop_members(toml) + f'\n[[members]]\nname = "Oliver"\nemails = ["{EMAIL}"]\n\n[[members]]\nname = "Pat <b>"\nemails = ["{EMAIL2}"]\n'
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
     return toml
 

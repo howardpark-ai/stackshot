@@ -107,12 +107,12 @@ try:
         check(f"item {i}: one created line, in 'Your move', and no whose-move line", len(created) == 1 and mine in created[0] and false_move not in created[0] and not any(("whose move" in w or "moved to" in w) for _k, w in got), got)
 
     # ---- the check bites: with the owner unnamed no legacy name is derived, and the old commit reads as it is stored
-    running = _cfg.CFG["instance"]["owner"]
+    running = _cfg.CFG["members"][0]["name"]
     try:
-        _cfg.CFG["instance"]["owner"] = "the owner"
+        _cfg.CFG["members"][0]["name"] = "the owner"
         bad = lines("store", 1)
     finally:
-        _cfg.CFG["instance"]["owner"] = running
+        _cfg.CFG["members"][0]["name"] = running
     check("control: without a legacy name (owner unnamed) the same commits show the false move, 'On agent' then 'Your move'", any("On agent" in w for k, w in bad if k == "created") and any("moved to" in w and "Your move" in w for _k, w in bad), bad)
     check("…and the name is read at each call (a config reload is seen)", lines("store", 1) == lines("control", 1), None)
 

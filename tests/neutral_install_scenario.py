@@ -53,7 +53,7 @@ def edit(text, *subs):
 
 # ---- 0. the example config, as it ships
 ex = tomllib.loads(EXAMPLE)
-check("the example config: plain pages, no gbrain command, the owner a placeholder", ex["pages"]["flavor"] == "plain" and ex["gbrain"]["bin"] == "gbrain" and ex["instance"]["owner"] == "the owner", (ex["pages"], ex["gbrain"]))
+check("the example config: plain pages, no gbrain command, the owner a placeholder", ex["pages"]["flavor"] == "plain" and ex["gbrain"]["bin"] == "gbrain" and ex["members"][0]["name"] == "the owner", (ex["pages"], ex["gbrain"]))
 check("the example config: no value in it names the owner, its machines or a fleet tool", not [v for v in values(ex) if isinstance(v, str) and (PERSONAL.search(v) or FLEET.search(v))],
       [v for v in values(ex) if isinstance(v, str) and (PERSONAL.search(v) or FLEET.search(v))])
 check("the name check has teeth: it flags a planted box name and a planted made-up owner, machine and domain",
@@ -61,7 +61,7 @@ check("the name check has teeth: it flags a planted box name and a planted made-
 check("the example config: every machine and person setting is empty or generic",
       all(ex[s].get(k) in ("", [], {}) for s, k in (("runners", "owner"), ("runners", "boxes"), ("runners", "local_box"), ("steps", "owner_shell"), ("steps", "bash_host"), ("steps", "shell_name"), ("terminal", "fallback_project"),
                                                        ("project_agent", "form_machines"), ("project_agent", "bg_senders"), ("project_agent", "bg_machines"), ("model", "rebullet_machines"), ("model", "migration_machines"), ("model", "migration_senders"),
-                                                       ("said", "injected_prefixes"), ("said", "injected_phrases"), ("instance", "owner_aliases"), ("pages", "template_page"), ("pages", "rules_line")))
+                                                       ("said", "injected_prefixes"), ("said", "injected_phrases"), ("members", "aliases"), ("pages", "template_page"), ("pages", "rules_line")))
       and ex["project_scopes"]["order"] == ["general"] and ex["project_scopes"]["default"] == "general", ex.get("project_scopes"))
 
 # ---- the fixture: a fresh install
