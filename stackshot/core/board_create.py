@@ -31,6 +31,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import tomllib
@@ -107,7 +108,7 @@ def _lit(s: str) -> str:
 
 
 # What the hand-over gives to the board's login: every relation (table, partitioned table, sequence, view, materialized view) in every schema but the system ones, the
-# schemas themselves, the functions, procedures and aggregates, and the standalone types (enum, domain, range, multirange, composite). A member of an extension stays with the
+# schemas themselves, the functions, procedures and aggregates, and the standalone types (enum, domain, range, composite); a range's multirange type follows the range's owner and is refused on its own. A member of an extension stays with the
 # admin on purpose (the extension owns it, and an owner change on it is refused). `pg_toast` and the temp schemas are system schemas too.
 _HAND_OVER = """DO $do$ DECLARE r record; BEGIN
   FOR r IN SELECT format('ALTER TABLE %I.%I @WHO@ TO %I', schemaname, tablename, @LOGIN@) AS q FROM pg_tables
@@ -130,7 +131,7 @@ _HAND_OVER = """DO $do$ DECLARE r record; BEGIN
            WHERE p.prokind = 'a' AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(temp|toast_temp)_' AND pg_get_userbyid(p.proowner) = current_user
              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') LOOP EXECUTE r.q; END LOOP;
   FOR r IN SELECT format('ALTER TYPE %I.%I @WHO@ TO %I', n.nspname, t.typname, @LOGIN@) AS q FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
-           WHERE (t.typtype IN ('e', 'd', 'r', 'm') OR (t.typtype = 'c' AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.typrelid AND c.relkind = 'c')))
+           WHERE (t.typtype IN ('e', 'd', 'r') OR (t.typtype = 'c' AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.typrelid AND c.relkind = 'c')))
              AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_(temp|toast_temp)_' AND pg_get_userbyid(t.typowner) = current_user
              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = t.oid AND d.deptype = 'e') LOOP EXECUTE r.q; END LOOP;
   FOR r IN SELECT format('ALTER SCHEMA %I @WHO@ TO %I', n.nspname, @LOGIN@) AS q FROM pg_namespace n
@@ -288,11 +289,14 @@ def _forget_database_address(gbrain_home: Path) -> None:
     try:
         cfg = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(cfg, dict) and cfg.pop("database_url", None) is not None:
+            mode = stat.S_IMODE(path.stat().st_mode)
             fd, part = tempfile.mkstemp(dir=str(path.parent), prefix=".bc-", suffix=".part")
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    os.fchmod(f.fileno(), 0o600)
+                    os.fchmod(f.fileno(), mode)
                     json.dump(cfg, f, indent=2)
+                    f.flush()
+                    os.fsync(f.fileno())
                 os.replace(part, path)
             finally:
                 if os.path.exists(part):

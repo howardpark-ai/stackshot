@@ -563,11 +563,12 @@ def part_minter():
         # note 5: a run killed hard left database_url in the config; the next start removes it before gbrain runs, keeps the other keys, and leaves no part file
         home6 = T / "minter-home6"; (home6 / ".gbrain").mkdir(parents=True)
         (home6 / ".gbrain" / "config.json").write_text(json.dumps({"engine": "postgres", "database_url": f"postgresql://admin:{secret}@h:1/d", "other": 2}))
+        (home6 / ".gbrain" / "config.json").chmod(0o640)
         tok = bc.GbrainMinter(str(prog)).mint("lab", url, home6)
         cfg6 = json.loads((home6 / ".gbrain" / "config.json").read_text())
         check("minter: a database_url left by a killed run is gone before gbrain init starts", tok.startswith("gbrain_") and not (home6 / "stale-seen").exists(), sorted(x.name for x in home6.iterdir()))
-        check("minter: and gbrain's other keys stay, with no part file and mode 0600", "database_url" not in cfg6 and cfg6.get("other") == 1 and not list((home6 / ".gbrain").glob(".bc-*"))
-              and stat.S_IMODE((home6 / ".gbrain" / "config.json").stat().st_mode) == 0o600, cfg6)
+        check("minter: and gbrain's other keys stay, with no part file and the file's own mode", "database_url" not in cfg6 and cfg6.get("other") == 1 and not list((home6 / ".gbrain").glob(".bc-*"))
+              and stat.S_IMODE((home6 / ".gbrain" / "config.json").stat().st_mode) == 0o640, cfg6)
         home7 = T / "minter-home7"; (home7 / ".gbrain").mkdir(parents=True)
         (home7 / ".gbrain" / "config.json").write_text(json.dumps({"database_url": "postgresql://admin:zz@h:1/d", "keep": 3}))
         bc._forget_database_address(home7)
@@ -674,7 +675,7 @@ def part_psql():
         ext = next((x for x in ("pg_trgm", "hstore", "citext") if q(f"SELECT count(*) FROM pg_available_extensions WHERE name = '{x}'") == "1"), "")
         sup_d = lambda sql: run(psql, "-X", "-tA", "-v", "ON_ERROR_STOP=1", "-h", str(sock), "-p", str(port), "-U", "postgres", "-d", d, "-c", sql)
         made = sup_d("CREATE SCHEMA extra; CREATE TABLE extra.t1 (id serial PRIMARY KEY, c text); CREATE SEQUENCE extra.s1; CREATE VIEW extra.v1 AS SELECT id FROM extra.t1; "
-                     "CREATE TYPE extra.mood AS ENUM ('a','b'); CREATE DOMAIN extra.posint AS int CHECK (VALUE > 0); CREATE TYPE extra.pair AS (x int, y int); "
+                     "CREATE TYPE extra.mood AS ENUM ('a','b'); CREATE DOMAIN extra.posint AS int CHECK (VALUE > 0); CREATE TYPE extra.pair AS (x int, y int); CREATE TYPE extra.fr AS RANGE (subtype = float8); "
                      "CREATE FUNCTION extra.f2(int) RETURNS int LANGUAGE sql AS 'select $1'; CREATE PROCEDURE extra.p1() LANGUAGE sql AS 'select 1'; "
                      "CREATE AGGREGATE extra.agg1(int) (sfunc = int4pl, stype = int4, initcond = '0'); CREATE AGGREGATE extra.agg0(*) (sfunc = int8inc, stype = int8, initcond = '0'); "
                      + (f"CREATE EXTENSION {ext};" if ext else ""))
@@ -683,7 +684,7 @@ def part_psql():
         srv.hand_over(d, d)
         left = sup_d("SELECT 'rel ' || c.relname FROM pg_class c WHERE c.relnamespace = 'extra'::regnamespace AND c.relkind IN ('r','S','v','m','c') AND c.relowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database()) "
                      "UNION ALL SELECT 'proc ' || proname FROM pg_proc WHERE pronamespace = 'extra'::regnamespace AND proowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database()) "
-                     "UNION ALL SELECT 'type ' || typname FROM pg_type WHERE typnamespace = 'extra'::regnamespace AND typtype IN ('e','d') AND typowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database()) "
+                     "UNION ALL SELECT 'type ' || typname FROM pg_type WHERE typnamespace = 'extra'::regnamespace AND typtype IN ('e','d','r','m') AND typowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database()) "
                      "UNION ALL SELECT 'schema extra' FROM pg_namespace WHERE nspname = 'extra' AND nspowner <> (SELECT oid FROM pg_roles WHERE rolname = current_database())")
         check("psql: after hand_over every object of the non-public schema, types and aggregates included, is the login's", left.returncode == 0 and left.stdout.strip() == "", left.stdout + left.stderr)
         if ext:
