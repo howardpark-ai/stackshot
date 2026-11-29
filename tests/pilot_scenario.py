@@ -2352,8 +2352,11 @@ check("in place: location.reload is reached only through reload(), and reload() 
       and L.count("addEventListener('click',reload)") == 1 and L.count("fallback(") == 2 and "if(k==='fail')fallback(ts)" in L
       and "try{k=apply(t)}catch(e){k='fail'}" in L, L)
 check("in place: the page itself is fetched uncached, same-origin; a redirect or a non-OK answer reads as unreachable",
-      "fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin'" in L and L.count("if(!r.ok||r.redirected)throw 0") == 2
+      "fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin'" in L and L.count("if(!r.ok||r.redirected)throw 0") == 3
       and "new DOMParser().parseFromString(t,'text/html')" in L)
+check("long poll: the script asks /render-stamp?after=<newest stamp seen>, asks again at once after an answer that moved, stops while the tab is hidden, and the 60 s poll starts it again; an answer goes through seen() (the typing / field / selection deferral)",
+      "'/render-stamp?after='+a" in L and "function hang(){if(out||held||document.hidden)return;" in L and "var m=d.ts>a||Date.now()-t>=5000" in L and "if(m)hang()" in L
+      and "timer=setTimeout(poll,down?15000:60000);hang()" in L and "document.hidden&&held" in L and "seen(d.ts)" in L, L[:300])
 check("in place: a different shell (a deploy's script or style), a different block set or a missing block falls back to the reload",
       "if(!SH||!sh||sh.content!==SH.content)throw 0" in L and "if(!K.length||K.join(' ')!==Object.keys(V).join(' '))throw 0" in L and "if(!o||!n)throw 0" in L)
 check("in place: only a changed block is swapped; a block with a popover open waits; folds, the live audit line and the scroll are kept",

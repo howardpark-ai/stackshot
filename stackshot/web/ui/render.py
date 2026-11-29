@@ -1600,7 +1600,9 @@ _BFCACHE_JS = "<script>window.addEventListener('pageshow',function(e){if(e.persi
 # [publish] every_minutes (10) on the dot, so a fresh page is at most one timer period old: past 1.5 periods (15 minutes)
 # the "rendered … ago" stamp turns warn-coloured. The page polls /render-stamp (the render time of the home the server
 # holds, no-store) every 60 s and whenever the tab comes back (focus, visibility, online, a page restored from the back-forward
-# cache): unreachable (a failed fetch, a non-OK answer, a redirect to a sign-in, anything that is not the stamp) → the
+# cache); beside that poll it keeps one long poll open (/render-stamp?after=<the newest stamp seen>: the server holds it up to 25 s and answers the moment a draw ends after a write made
+# in that server process, then the script asks again at once; hang(), stopped while the tab is hidden, left to the 60 s poll when the server answers at once with the same stamp, as it does
+# beyond its cap of held requests); a write by another process is only seen by the 60 s poll. Its answer takes the path of the poll's: seen(). Unreachable (a failed fetch, a non-OK answer, a redirect to a sign-in, anything that is not the stamp) → the
 # warn banner, retried every 15 s until it answers; a newer render → the page updates itself in place, or the "newer board"
 # banner while a popover is open, a field has focus or text is selected, or an answer form holds a picked card or a typed note. That check comes before the frame check below: a refresh already on its way when
 # he picks, whose page differs in its frame (a deploy), would otherwise reload the page and take the pick and the note with it (tests/decision_pick_check.py).
@@ -1617,7 +1619,7 @@ _BFCACHE_JS = "<script>window.addEventListener('pageshow',function(e){if(e.persi
 def _every_m() -> float: return float(_cfg.get("publish", "every_minutes") or 10)   # read at each render: a reload is live
 def _stale_s() -> int: return int(_every_m() * 60 * 1.5)
 _LIVE_JS = r"""(function(){var M=document.querySelector('meta[name="stackshot-rendered"]'),R=M?+M.content:0,B=document.getElementById('conn');if(!B)return;
-var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.querySelector('meta[name="stackshot-blocks"]'),V=bl(document),KY='stackshot.reload.y',KF='stackshot.reload.for',down=false,newer=false,out=false,told=false,timer=null,last=0,tried=0,inflight=null;
+var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.querySelector('meta[name="stackshot-blocks"]'),V=bl(document),KY='stackshot.reload.y',KF='stackshot.reload.for',down=false,newer=false,out=false,told=false,timer=null,last=0,tried=0,inflight=null,held=null,lastts=R;
 function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 var y=ss(KY);if(y!==null){ss(KY,null);window.addEventListener('load',function(){window.scrollTo(0,+y)})}
 function typed(){var l=document.querySelectorAll('form.hanswer textarea,form.hanswer input[type=text],form.hanswer input:not([type])');for(var i=0;i<l.length;i++)if(l[i].value)return true;return !!document.querySelector('form.hanswer input[name=choice]:checked')||!!document.querySelector('form.hanswer .attach-chips .chip')}
@@ -1659,8 +1661,12 @@ document.dispatchEvent(new CustomEvent('stackshot:newer',{detail:ts}));
 if(busy()||tried===ts){newer=true;return}return update(ts)}
 function poll(){if(out)return;var t=Date.now();if(t-last<2000)return;last=t;clearTimeout(timer);document.dispatchEvent(new Event('stackshot:poll'));
 fetch('@ROOT@/render-stamp',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.json()})
-.then(function(d){if(!d||typeof d.ts!=='number')throw 0;down=false;return seen(d.ts)}).catch(function(){if(!out)down=true})
-.then(function(){draw();if(!out)timer=setTimeout(poll,down?15000:60000)})}
+.then(function(d){if(!d||typeof d.ts!=='number')throw 0;down=false;lastts=d.ts;return seen(d.ts)}).catch(function(){if(!out)down=true})
+.then(function(){draw();if(!out){timer=setTimeout(poll,down?15000:60000);hang()}})}
+function hang(){if(out||held||document.hidden)return;var a=Math.max(R,lastts),t=Date.now(),c=window.AbortController?new AbortController():null;held=c||{abort:function(){}};var me=held;
+fetch('@ROOT@/render-stamp?after='+a,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'},signal:c?c.signal:undefined}).then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.json()})
+.then(function(d){if(!d||typeof d.ts!=='number')throw 0;if(held===me)held=null;down=false;lastts=d.ts;var m=d.ts>a||Date.now()-t>=5000;return Promise.resolve(seen(d.ts)).catch(function(){}).then(function(){draw();if(m)hang()})}).catch(function(){if(held===me)held=null;draw()})}
+document.addEventListener('visibilitychange',function(){if(document.hidden&&held){var c=held;held=null;try{c.abort()}catch(e){}}})
 document.getElementById('conn-reload').addEventListener('click',reload);
 window.addEventListener('focus',poll);window.addEventListener('online',poll);
 window.addEventListener('offline',function(){down=true;draw()});

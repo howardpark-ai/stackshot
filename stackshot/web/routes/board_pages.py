@@ -4,6 +4,7 @@
 `register(mcp, *, contact_label)` adds the routes to the server's `mcp` in the order they were declared in server.py, the catch-all last. `contact_label` is the server's own, looked up when a call is made."""
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import inspect
 import json
@@ -26,9 +27,10 @@ from stackshot.service.store import _load
 from stackshot.web import i18n as _i18n, render as _rmod
 from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
+from stackshot.web import stopping as _stopping
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import under
-from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_slot, use_viewer as _use_viewer, viewer as _viewer
+from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
 from stackshot.web.routes.answers import _watch_box
 
 
@@ -203,7 +205,8 @@ def _receivers_response():
 # _BOARD_HOME_TTL_S, and dropped at once by a publish and by a write from a page of the board.
 _BOARD_HOME_LOCK = threading.Lock()         # one render at a time: a burst of requests after a drop makes one
 _BOARD_HOME_TTL_S = 30.0
-_BOARD_FAIL_BACKOFF_S = 10.0                # after a failed draw no other is tried for this long: the last good copy (or the plain 503) is served meanwhile
+_STAMP_HOLD_S = 25.0                        # how long /render-stamp?after= holds a request whose stamp has not moved
+_BOARD_FAIL_BACKOFF_S = 10.0               # after a failed draw no other is tried for this long: the last good copy (or the plain 503) is served meanwhile
 
 
 def _board_home_draw_locked() -> dict[str, Any]:
@@ -229,6 +232,7 @@ def _board_home_draw_locked() -> dict[str, Any]:
         slot["failed"] = 0.0
         with _BOARD_GEN_LOCK:                # a drop between the start of the draw and here is not overwritten: the next read draws again
             slot["at"] = now if slot["gen"] == gen else 0.0
+        _board_home_changed()                # the copy and its stamp are in the slot: a held /render-stamp reads them only now, never the stamp of the copy before
     except Exception as e:  # noqa: BLE001
         slot["failed"] = time.time()  # when it failed, not when it started: a slow failing draw still backs off
         print(f"home render failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -292,15 +296,55 @@ async def board_home(request: Request):
 async def board_render_stamp(request: Request):
     """{"ts": the draw time of the home the server holds}: its staleness and reachability poll. It never waits for a draw: when the held copy is expired or
     absent it starts one in the background (at most one at a time, not within the back-off after a failure) and answers at once with the stamp held, so an open page sees the new stamp at its next
-    poll. With none held it answers 503 JSON (the page's script reads that as unreachable and asks again in 15 s), never a ts of 0."""
+    poll. With none held it answers 503 JSON (the page's script reads that as unreachable and asks again in 15 s), never a ts of 0.
+
+    `?after=<stamp>` is the page's long poll: while the stamp is still that one the request is held up to _STAMP_HOLD_S and answers the moment a draw finishes after a write in this process
+    (a drop wakes it, it starts the draw, the end of the draw wakes it again and it reads the stamp then: the old stamp is never sent as new). A stamp that is not `after` at the start answers at once.
+    At most HOLD_MAX requests are held in the process; the rest, and any request once the server was told to stop, get the plain answer. A write made by another process is not seen here:
+    the page's 60 s poll covers it."""
     g = _ui_guard(request)
     if g is not None:
         return g
-    _board_home_kick()
-    ts = _board_home_stamp()
+    raw = request.query_params.get("after")
+    after = int(raw) if raw and raw.isdigit() and len(raw) < 16 else None
+    loop = ev = None
+    if after is not None and not _stopping.stopping():
+        loop, ev = asyncio.get_running_loop(), asyncio.Event()
+        if not _hold_enter(loop, ev):
+            ev = None
+    if ev is None:
+        _board_home_kick()
+        return _stamp_answer(_board_home_stamp())
+    try:
+        end = time.monotonic() + _STAMP_HOLD_S
+        while True:
+            ev.clear()                                   # cleared before the look: a wake after it is kept
+            ts = _board_home_stamp()
+            if ts is None or _board_home_dropped():
+                _board_home_kick()                       # nothing held, or a write dropped the copy: draw it now (not on a held copy that only aged, the page's 60 s poll does that one)
+            left = end - time.monotonic()
+            if ts is None or ts != after or left <= 0 or _stopping.stopping():
+                return _stamp_answer(ts)
+            woke = asyncio.ensure_future(ev.wait())
+            stop = asyncio.ensure_future(_stopping.pause(left))
+            try:
+                await asyncio.wait({woke, stop}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                woke.cancel(); stop.cancel()
+    finally:
+        _hold_leave(loop, ev)
+
+
+def _stamp_answer(ts: int | None):
     if ts is None:
         return JSONResponse({"error": "board not rendered yet"}, status_code=503, headers={"Cache-Control": "no-store"})
     return JSONResponse({"ts": ts}, headers={"Cache-Control": "no-store"})
+
+
+def _board_home_dropped() -> bool:
+    """A write dropped the held copy of this request's home and it is not drawn again yet."""
+    slot = _board_home_slot(_i18n.current(), _viewer())
+    return slot["html"] is not None and slot["at"] == 0.0
 
 
 async def site_file(request: Request):
