@@ -288,12 +288,12 @@ def puller_lag(st: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
 
 # ---------------------------------------------------------------------------- machines
 def names_table() -> dict[str, tuple[str, str]]:
-    """Lower-cased OS hostname and fleet name → (fleet name, letter), from paths.fleet_names (hostname ⇥ fleet name ⇥ letter)."""
+    """Lower-cased OS hostname and fleet name → (fleet name, letter), from paths.fleet_names (hostname ⇥ fleet name ⇥ letter ⇥ status ⇥ tags; a row with letter `-` or status `retired` is skipped)."""
     out: dict[str, tuple[str, str]] = {}
     try:
         for ln in open(_cfg.path("paths", "fleet_names"), encoding="utf-8"):
             c = [x.strip() for x in ln.rstrip("\n").split("\t")]
-            if ln.strip() and not ln.startswith("#") and len(c) >= 3:
+            if ln.strip() and not ln.startswith("#") and len(c) >= 3 and not _flt.row_skipped(c):
                 out[c[0].lower()] = out[c[1].lower()] = (c[1], c[2])
     except Exception:
         pass

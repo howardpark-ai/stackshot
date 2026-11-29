@@ -88,13 +88,18 @@ def sessions_unreadable() -> list[str]:
     return out
 
 
+def row_skipped(c: list[str]) -> bool:
+    """Whether a split row of paths.fleet_names is no machine: its letter is `-` (a box with no board letter) or its 4th column (status) is `retired`."""
+    return c[2].strip() == "-" or (len(c) >= 4 and c[3].strip().lower() == "retired")
+
+
 def names() -> dict[str, str]:
-    """letter → fleet name: session-names.tsv first (a box with no fleet state yet), then the fleet state's own `fleet` name; a letter in [fleet] retired_letters (`not_drawn`) is left out of both."""
+    """letter → fleet name: session-names.tsv first (a box with no fleet state yet; a row whose letter is `-` or whose status column says `retired` is skipped), then the fleet state's own `fleet` name; a letter in [fleet] retired_letters (`not_drawn`) is left out of both."""
     out: dict[str, str] = {}
     try:
         for ln in open(_cfg.path("paths", "fleet_names"), encoding="utf-8"):
             c = ln.rstrip("\n").split("\t")
-            if ln.strip() and not ln.startswith("#") and len(c) >= 3:
+            if ln.strip() and not ln.startswith("#") and len(c) >= 3 and not row_skipped(c):
                 out[c[2].strip()] = c[1].strip()
     except Exception:
         pass
@@ -129,7 +134,7 @@ def _names_rows() -> list[tuple[str, str, str]] | None:
     try:
         for ln in open(_cfg.path("paths", "fleet_names"), encoding="utf-8"):
             c = [x.strip() for x in ln.rstrip("\n").split("\t")]
-            if ln.strip() and not ln.startswith("#") and len(c) >= 3 and c[2]:
+            if ln.strip() and not ln.startswith("#") and len(c) >= 3 and c[2] and not row_skipped(c):
                 out.append((c[0], c[1], c[2]))
     except Exception:
         return None
