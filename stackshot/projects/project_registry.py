@@ -68,7 +68,8 @@ VERSION = "projects_schema"           # …and the field that holds their schema
 ID_RE = re.compile(r"^prj_[0-9a-f]{8}$")
 STATUSES = ("active", "archived")
 HOWS = ("made", "adopted", "migrated")
-_STR_FIELDS = ("name", "title", "type", "scope", "hub", "page")
+_STR_FIELDS = ("name", "title", "type", "scope", "hub", "page", "language")
+LANGUAGES = ("en", "ko")              # the codes an entry's `language` may hold (web/i18n.LANGS: the codes a person can pick); absent = no language set, the items read as they are written
 SURFACES = ("sala", "slack")          # where a front agent talks with him; the first is the default, and an entry never stores it
 DEFAULT_SURFACE = _kp.SALA
 SURFACE_REFUSAL = f"a surface is {' or '.join(SURFACES)}"
@@ -123,6 +124,8 @@ def parse(doc: Any) -> dict:
         for f in _STR_FIELDS:
             if f in e and not isinstance(e[f], str):
                 raise bad(f"{f} is not a string")
+        if e.get("language", "") not in ("", *LANGUAGES):
+            raise bad(f"language {e.get('language')!r} (one of {', '.join(LANGUAGES)})")
         if e.get("status", "active") not in STATUSES:
             raise bad(f"status {e.get('status')!r}")
         if "agents" in e:
@@ -209,7 +212,7 @@ def view(pid: str, e: dict, via: str = "") -> dict:
     """The read model of one project: what every reader asks of it, so none reads the entry's fields itself. `has_page` is whether the record says the project
     has a page at all (a pointer that is a link elsewhere counts); `page_key` is that pointer as a key of this instance's page store, "" when it is not one."""
     return {"id": pid, "name": e.get("name", ""), "title": e.get("title", ""), "type": e.get("type") or "project", "scope": e.get("scope", ""),
-            "status": e.get("status") or "active", "archived": (e.get("status") or "active") == "archived", "hub": e.get("hub", ""),
+            "status": e.get("status") or "active", "archived": (e.get("status") or "active") == "archived", "hub": e.get("hub", ""), "language": e.get("language", ""),
             "page": e.get("page", ""), "page_key": page_key(e), "has_page": bool(e.get("page")),
             "agents": copy.deepcopy(e.get("agents") or {}), "former_keys": list(e.get("former_keys") or []), "former_names": list(e.get("former_names") or []),
             "made": copy.deepcopy(e.get("made")), "retired": copy.deepcopy(e.get("retired")), "via": via}
@@ -275,6 +278,36 @@ def resolve(x: Any, hub_of: Callable[[str], str] | None = None) -> dict | None:
         if up:
             return view((cur.get(up) or old[up]), ents[cur.get(up) or old[up]], "sub_page")
     return None
+
+
+_LANG_CACHE: dict = {"sig": None, "by_key": {}}
+
+
+def language_of(x: Any) -> str:
+    """The language the items of a project are written in: "ko" or "en", "" when none is set. `x` is a page key (the page an item is filed on) or a project id. The entry of the page itself answers
+    first, then the entry of each page above it, the nearest first, so a project's own mark covers its sub-pages unless one of them sets its own. Read from the entries only (never the pages), and kept
+    under the record file's stamp."""
+    x = _norm_key(x)
+    if not x:
+        return ""
+    ents = entries()
+    if not ents:
+        return ""
+    sig = _CACHE["sig"]
+    if _LANG_CACHE["sig"] != sig:
+        _LANG_CACHE.update(sig=sig, by_key={})
+    hit = _LANG_CACHE["by_key"].get(x)
+    if hit is not None:
+        return hit
+    cur = by_page(ents)
+    if is_id(x):
+        chain = [ents[x]] if x in ents else []
+    else:
+        parts = x.split("/")
+        chain = [ents[cur[k]] for k in ("/".join(parts[:n]) for n in range(len(parts), 1, -1)) if k in cur]
+    out = next((str(e["language"]) for e in chain if e.get("language")), "")
+    _LANG_CACHE["by_key"][x] = out
+    return out
 
 
 def page_key_of(pid: str) -> str:

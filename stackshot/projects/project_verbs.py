@@ -866,6 +866,31 @@ def rename(project: str, new_name: str, *, by: str = "", io: Any = None, now: st
                    timeline=f"renamed from {old} to {new_name}" if changed and old else "", tag="rename")
 
 
+def language(project: str, lang: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
+    """Set the language the project's items are written in (`lang`: one of project_registry.LANGUAGES, or "" to take it off). The project's sub-pages follow it unless one sets its own. The page has no line for
+    it, so nothing is mirrored. A save on one of its items then flags text in another language (field_gates.language_note), and the server's own lines on its items are drawn in it (web/wait_words.py).
+    → {project, key, changed, entry, old, new}."""
+    lang = str(lang or "").strip().lower()
+    if lang and lang not in pr.LANGUAGES:
+        raise VerbError(400, f"language = {' | '.join(pr.LANGUAGES)}, or empty to take it off")
+
+    def work(ctx: Ctx) -> dict:
+        pid = ctx.pid_of(project)
+        if not pid:
+            raise VerbError(404, f"no project {project!r}: an id (prj_<8 hex>), a page key or a name")
+        e = ctx.entry(pid)
+        old = str(e.get("language") or "")
+        if lang:
+            e["language"] = lang
+        else:
+            e.pop("language", None)
+        return {"pid": pid, "old": old}
+
+    pages = pages if pages is not None else preread(project, io)
+    out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages)
+    return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={"old": out["old"], "new": lang}, by=by)
+
+
 def archive(project: str, *, by: str = "", how: str = "made", why: str = "", io: Any = None, now: str | None = None, dry: bool = False, today: str | None = None, pages: dict | None = None) -> dict:
     """Set the project's status to archived with `retired` = who (`by`), when and how (`how` is how the record entry came to say it: "made" by a verb, "migrated", "adopted"; `why` is the
     reason in words). The page's `status:` follows (mirror), with a timeline line when the page was changed. An archived project stays archived: said again, it changes nothing. → {project, key, changed, ...}."""
