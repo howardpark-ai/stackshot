@@ -180,6 +180,11 @@ def person_of(text: Any) -> Person | None:
     return None
 
 
+def is_member(who: Any) -> bool:
+    """Does `who` name a member, any of them: a name or an alias, in any case. Whether it is THIS member's move is model.names_member's question."""
+    return person_of(who) is not None
+
+
 def person_of_email(address: Any) -> Person | None:
     """The person a sign-in address belongs to, the address as written (no case folding, as a sign-in has always been checked); None when no person has it."""
     a = str(address or "")

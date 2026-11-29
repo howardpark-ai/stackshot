@@ -816,7 +816,7 @@ class Ctx:
         w = clean(who)
         if not w:
             return "is no one"
-        if _model.is_owner(w) or self.background_of(w, project):
+        if _members.is_member(w) or self.background_of(w, project):
             return ""
         st = self.session_state(w)
         if st in ("live", "cloud", "blind"):
@@ -829,7 +829,7 @@ def owner_mover_gap(m: dict[str, Any], mod: "_model.Model") -> str:
     this refuses him beside an agent's). Only an alive item with him as the mover is judged: a waiting item (outside, blocked, parked, verifying) has no mover, a closed one is never judged.
     He acts on a step (state your-step with its step), an ask (state your-call or needs decision; the ask line itself is the ask rule's, [ask] refuse_after) and nothing else: an item that
     is doing or queued (stored or derived) with him as the mover shows him no Your step and no ask on its page."""
-    if mod.state != _model.ALIVE or not _model.is_owner(mod.mover):
+    if mod.state != _model.ALIVE or not _members.is_member(mod.mover):
         return ""
     if not _model.owner_state(m, mod.today):
         return f"its state is {mod.today or 'doing'}, an agent's"
@@ -977,7 +977,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
                              f"and at the date it is his call again, needs decision with its ask, if it had one, and its options, no rewrite. Or keep the item on his move and release the park (clear_hold=true).")
     if mod.state == _model.ALIVE:
         clash = next((c for c in mod.conflicts if c.startswith("mover=")), "")
-        if clash and mod.mover_explicit and not _model.is_owner(mod.mover) and _model.owner_state(m, mod.today):
+        if clash and mod.mover_explicit and not _members.is_member(mod.mover) and _model.owner_state(m, mod.today):
             who_ = ctx.label(mod.mover)
             add("mover_state", f"{what} has {clash}. An item that is {H}'s makes him the mover: leave mover out, or set mover={H}, and name {who_} in then={who_} "
                                f"(his answer or Done hands the item to them). To give the item to {who_} now, take decision out of needs and name a session as mover instead.")

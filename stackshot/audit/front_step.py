@@ -35,6 +35,7 @@ from stackshot.audit import audit_checks as _ac
 from stackshot.core import config as _cfg
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
+from stackshot.core import members as _members
 from stackshot.waits import handover as _hv
 
 CLOCK = "stuck_since"
@@ -73,7 +74,7 @@ def _role(name: str, roles: dict[str, dict[str, Any]]) -> dict[str, Any]:
 
 def front_opener(name: str, roles: dict[str, dict[str, Any]], front_roles: tuple[str, ...]) -> bool:
     """Is `name` a front agent (a role in `front_roles`) or a retired session, by the role map? The owner never is: his steps are his."""
-    if not name or _model.is_owner(name):
+    if not name or _members.is_member(name):
         return False
     r = _role(name, roles)
     return bool(r) and (bool(r.get("retired")) or r.get("role") in front_roles)
@@ -201,7 +202,7 @@ def held(text: Any, mover: str, is_front: Callable[[str], bool], same: Callable[
     wakes it for the step, and the item's mover is a session other than it (`same`). Passes: a step that names no one or the owner, a step of the item's own mover, an item with no mover or one moved by the
     owner or an outside party, and any opener that is not a front agent (a background agent can be woken)."""
     nm, mv = _steps.opener(text), str(mover or "").strip()
-    if not nm or _model.is_owner(nm) or _ac._no_session(mv) or same(mv, nm) or not is_front(nm):
+    if not nm or _members.is_member(nm) or _ac._no_session(mv) or same(mv, nm) or not is_front(nm):
         return ""
     return nm
 
@@ -223,7 +224,7 @@ def month_count(items: dict[str, dict[str, Any]], roles: dict[str, dict[str, Any
             if s["status"] == _steps.OPEN or not isinstance(at, (int, float)) or isinstance(at, bool) or at < since:
                 continue
             nm = _steps.opener(s["text"])
-            if not nm or _model.is_owner(nm) or not isf(nm) or is_peer(nm, it, roles, front_only, s["text"]):      # a peer's step is no front-held step: the hand-over moves the item to it
+            if not nm or _members.is_member(nm) or not isf(nm) or is_peer(nm, it, roles, front_only, s["text"]):      # a peer's step is no front-held step: the hand-over moves the item to it
                 continue
             closed += 1
             by = str(s.get("by") or "").strip()

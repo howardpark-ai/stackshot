@@ -580,15 +580,10 @@ def _owner_logins() -> set[str]:
 
 
 def _is_owner_name(who: Any) -> bool:
-    """Does a name or GitHub login name the board's owner: model.is_owner (the instance owner's name), or one of _owner_logins?
+    """Does a name or GitHub login name the board's owner: members.is_member (the instance owner's name), or one of _owner_logins?
     A comma-joined sender (a burst's senders, anchor-hub's send_burst) is the owner's when any one of them is."""
-    try:
-        from stackshot.model import model as _model     # at call time
-        is_h = _model.is_owner
-    except Exception:  # noqa: BLE001
-        is_h = lambda x: _members.person_of(x) is not None  # noqa: E731
     logins = _owner_logins()
-    return any(w and (is_h(w) or w.lower() in logins) for w in (x.strip() for x in str(who or "").split(",")))
+    return any(w and (_members.is_member(w) or w.lower() in logins) for w in (x.strip() for x in str(who or "").split(",")))
 
 
 def names_owner(text: Any) -> bool:
@@ -633,7 +628,7 @@ def build_side_target(t: dict[str, Any], n: dict[str, Any], root: str, cx: Conte
     try:
         from stackshot.model import model as _model     # at call time
         mod = _model.derive(t)
-        if mod.state == _model.ALIVE and _model.is_owner(mod.mover):
+        if mod.state == _model.ALIVE and _members.is_member(mod.mover):
             return ""
         mover = str(mod.mover or "").strip()
     except Exception:  # noqa: BLE001

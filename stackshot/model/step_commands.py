@@ -1033,7 +1033,7 @@ def owner_facing(item: dict[str, Any]) -> bool:
     from stackshot.model import states as _states      # states imports this module, so it is read when called
     m = item.get("metadata") or {}
     s, _derived = _states.of(item)
-    return s in OWNER_STATES or _model.is_owner(_model.norm_who(m.get("mover"))) or "decision" in _states.kinds_of(m)
+    return s in OWNER_STATES or _members.is_member(_model.norm_who(m.get("mover"))) or "decision" in _states.kinds_of(m)
 
 
 def _outside_fences(description: Any) -> list[str]:
