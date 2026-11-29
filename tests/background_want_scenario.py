@@ -87,6 +87,7 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
+from stackshot.core import members as _members
 from stackshot.core import config as _cfg
 from stackshot.router import routing, router as _router, router_live as _live
 from stackshot.waits import held
@@ -354,12 +355,12 @@ finally:
 class Lookups:
     """Counts the role lookups (session_roles, the person's-name tests) while the want functions run."""
     def __enter__(self):
-        self.n = 0; self.saved = (_anc_mod.session_roles, _router._is_owner_name, _messaging._model.is_owner)
+        self.n = 0; self.saved = (_anc_mod.session_roles, _router._is_owner_name, _members.is_member)
         def counted(fn):
             def w(*a, **k): self.n += 1; return fn(*a, **k)
             return w
-        _anc_mod.session_roles = counted(self.saved[0]); _router._is_owner_name = counted(self.saved[1]); _messaging._model.is_owner = counted(self.saved[2]); return self
-    def __exit__(self, *e): _anc_mod.session_roles, _router._is_owner_name, _messaging._model.is_owner = self.saved
+        _anc_mod.session_roles = counted(self.saved[0]); _router._is_owner_name = counted(self.saved[1]); _members.is_member = counted(self.saved[2]); return self
+    def __exit__(self, *e): _anc_mod.session_roles, _router._is_owner_name, _members.is_member = self.saved
 from stackshot.anchors import anchors as _anc_mod
 def lookups(enabled):
     reset(enabled=enabled); n = recp(TXT, who=who_of("home-beta"))

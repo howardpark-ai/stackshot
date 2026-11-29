@@ -61,6 +61,7 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:500]}" if got is not None else ""))
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
+from stackshot.core import members as _members
 from stackshot.web import server, wiring
 from stackshot.service import answer as answer_svc
 from stackshot.service import event_activity as event_activity_svc
@@ -550,7 +551,7 @@ def probe_owner_main():
     try: tick()
     finally: _agents._main_agent = real
     return not any(x[1] in ("Oliver", _web_page_debts._session_id("Oliver")) for x in sent)
-rule("7 a page that names the owner as -main tells him nothing", probe_owner_main, [(_model, "is_owner", lambda who: False)])
+rule("7 a page that names the owner as -main tells him nothing", probe_owner_main, [(_members, "is_member", lambda who: False)])
 
 # ================================================================ 8. no flapping: 24 hours, the lifetime cap, `tried`
 def reopen_untaken(i, at, mins=30):
