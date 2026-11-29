@@ -155,7 +155,7 @@ a clock renewal (see the wait text in the description). Beside waits it is the l
 Your lines of the checklist, one step per line, each opening with who takes it, then a space (a label such as
 `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the
 others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next="my-x:
-test it\nmy-x: open the PR". An item that stays open keeps one open step, a parked one the step its date leads to. Never
+test it\nmy-x: open the PR" (one string, lines separated by \n, never a list). An item that stays open keeps one open step, a parked one the step its date leads to. Never
 reword an open step to add progress. next="none" removes your open lines; an empty next is next not passed.
 
 ## param ASK

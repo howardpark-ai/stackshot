@@ -20,7 +20,7 @@
         },
         "items": {
           "default": null,
-          "description": "Open items of this project the added URLs are about, items=[\"board#N\"] (a bare number N is read as board#N); omit for a project-wide anchor. Every URL in add is scoped to every id in items (several URLs with several ids give each URL all the items).",
+          "description": "Open items of this project the added URLs are about, items=[\"board#N\"] (strings, such as \"123\"; a bare number N as a string is read as board#N, a JSON number is refused); omit for a project-wide anchor. Every URL in add is scoped to every id in items (several URLs with several ids give each URL all the items).",
           "required": false,
           "type": "array<string> | null"
         },
@@ -406,7 +406,7 @@
         },
         "next": {
           "default": "",
-          "description": "The checklist, one step per line, each opening with who takes it: next=\"my-x: open the PR\" (or several lines with \\n). Results and PRs go on the project page, never in next. A line opening with `the owner:` that asks him to open or check something carries the link itself, never \"the link above\". A line opening with `the owner:` over 110 characters with several actions is split into one line per action (a lead-in that ends with a colon before `1) … 2) …` stays one line, its items indented `- ` lines under it; not one over 2000 characters or 20 actions).",
+          "description": "The checklist, one step per line, each opening with who takes it: next=\"my-x: open the PR\" (or several lines with \\n; next is one string, never a list). Results and PRs go on the project page, never in next. A line opening with `the owner:` that asks him to open or check something carries the link itself, never \"the link above\". A line opening with `the owner:` over 110 characters with several actions is split into one line per action (a lead-in that ends with a colon before `1) … 2) …` stays one line, its items indented `- ` lines under it; not one over 2000 characters or 20 actions).",
           "required": false,
           "type": "string"
         },
@@ -979,7 +979,7 @@
         },
         "next": {
           "default": "",
-          "description": "Your lines of the checklist, one step per line, each opening with who takes it, then a space (a label such as `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next=\"my-x: test it\\nmy-x: open the PR\". An item that stays open keeps one open step, a parked one the step its date leads to. Never reword an open step to add progress. next=\"none\" removes your open lines; an empty next is next not passed.",
+          "description": "Your lines of the checklist, one step per line, each opening with who takes it, then a space (a label such as `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next=\"my-x: test it\\nmy-x: open the PR\" (one string, lines separated by \\n, never a list). An item that stays open keeps one open step, a parked one the step its date leads to. Never reword an open step to add progress. next=\"none\" removes your open lines; an empty next is next not passed.",
           "required": false,
           "type": "string"
         },

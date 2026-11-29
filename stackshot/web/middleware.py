@@ -270,6 +270,33 @@ class _RetiredInputs(_MW):
         return await call_next(context)
 
 
+class _ArgShape(_MW):
+    """A call whose arguments are the wrong shape is refused here, before the tool runs, with a ToolError that says the shape in plain words (the schema check alone answers with a pydantic type error that
+    names no fix): `next` sent as a list (it is one string, one step per line, the lines separated by a newline), `items` of the anchors tool sent as anything but strings, and a keyword the tool does not take (the
+    refusal names the ones it takes). Runs after _RetiredInputs, so a retired input keeps its own refusal. Nothing is written for a refused call."""
+    def __init__(self, mcp) -> None:
+        self._mcp = mcp
+
+    async def on_call_tool(self, context, call_next):  # type: ignore[override]
+        msg = context.message
+        args = getattr(msg, "arguments", None)
+        name = str(getattr(msg, "name", "") or "")
+        if isinstance(args, dict) and args:
+            if isinstance(args.get("next"), (list, tuple)):
+                raise ToolError('Refused: next is one string, one step per line, the lines separated by a newline (\\n), not a list. Right: next="my-x: test it\\nmy-x: open the PR".')
+            if name == "anchors" and "items" in args and (not isinstance(args["items"], (list, tuple)) or any(not isinstance(i, str) for i in args["items"])):
+                raise ToolError('Refused: items must be a list of strings such as ["123"] or ["board#N"], not numbers.')
+            try:
+                tool = next((t for t in await self._mcp.list_tools(run_middleware=False) if t.name == name), None)
+                known = list((getattr(tool, "parameters", None) or {}).get("properties") or {})
+            except Exception:  # noqa: BLE001  — no schema to compare with: the call goes on to the tool's own check
+                known = []
+            extra = [k for k in args if known and k not in known]
+            if extra:
+                raise ToolError(f"Refused: {name} takes no {', '.join(repr(k) for k in extra)}; it takes only: {', '.join(known)}.")
+        return await call_next(context)
+
+
 class _Fingerprint(_MW):
     """The server/discover reply carries a tool-set fingerprint `[tools: <n> · <hash>]` in its instructions. Tested: a cloud/Cowork session's "Refresh mcp tools" DOES take the new instructions but still does not
     re-list tools (it showed "tools: 9" in the text next to its cached list of 8) — so the fingerprint is kept as a
