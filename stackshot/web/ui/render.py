@@ -1389,8 +1389,9 @@ body.pdrag,body.pdrag *{cursor:grabbing!important;user-select:none;-webkit-user-
 .pmi:hover:not(:disabled){background:color-mix(in srgb,var(--acc) 14%,var(--card))}.pmi:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;background:color-mix(in srgb,var(--acc) 14%,var(--card))}.pmi:disabled{opacity:.45;cursor:default}
 .pvh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 """
-def _abox(textarea: str, tid: str) -> str:
-    """The textarea (it carries id=tid) with its handle after it; the handle stays hidden until the script marks the box (.abox.js)."""
+def _abox(textarea: str, tid: str, grow: bool = False) -> str:
+    """The textarea (it carries id=tid) with its handle after it; the handle stays hidden until the script marks the box (.abox.js). `grow`: the box sizes itself to its text (one line at rest, up to six, then it scrolls: _ABOX_CSS .agrow, the fit in _ABOX_JS) and has no handle."""
+    if grow: return f'<div class="abox agrow">{textarea}</div>'
     return (f'<div class="abox">{textarea}<div class="rsz" role="separator" aria-orientation="horizontal" tabindex="0" '
             f'aria-controls="{tid}" aria-label="{esc(_t("home.resize_box"))}"></div></div>')
 _ABOX_CSS = """
@@ -1399,6 +1400,7 @@ textarea::placeholder{color:var(--iph);opacity:1}.abox{position:relative}.abox t
 .rsz::after{content:'';position:absolute;right:3px;bottom:2px;width:9px;height:9px;pointer-events:none;background:linear-gradient(135deg,transparent 0 50%,var(--grip,var(--mut)) 50% 60%,transparent 60% 75%,var(--grip,var(--mut)) 75% 85%,transparent 85%)}
 .rsz:hover,.rsz.drag,.rsz:focus-visible{--grip:var(--acc)}.rsz:focus-visible{outline:2px solid var(--acc);outline-offset:0}
 @media(pointer:coarse){.rsz{display:none}.abox textarea{max-height:__CVH__vh;max-height:__CVH__dvh}.abox.js textarea{min-height:0}}
+form.hanswer .abox.agrow textarea{field-sizing:content;line-height:20px;min-height:34px;max-height:134px;overflow-y:auto}
 """.replace("__CVH__", str(_ABOX_COARSE_VH))
 _MFILES_CSS = ".mfiles{margin-top:4px}.mfile{margin-right:10px;display:inline-block}.mimg img{display:block;max-height:160px;max-width:min(100%,320px);border:1px solid var(--line);border-radius:6px}"      # the files under a note in the History (Board.files_html)
 # The answer box's option cards (board answer box rebuilt on the root UI only, from the approved mockup v3). One card per option, a radio input styled as a card, so the form posts the same
@@ -1470,7 +1472,7 @@ def _cards_html(opts, named_only=False) -> str:
                      f'<span class="adot" aria-hidden="true"></span><span class="abody"><span class="alab">{key}{esc(shown)}</span>'
                      + (f' <span class="badge rec">{esc(_t("home.recommended"))}</span>' if o["recommended"] else "") + (f'<span class="adesc">{esc(line)}</span>' if line else "") + '</span></label>')
     return f'<div class="acards" role="radiogroup" aria-label="{esc(_t("home.options"))}">' + "".join(cards) + '</div>'
-_ABOX_JS = r"""(function(){var H={},seen=[],D=null,MQ=window.matchMedia?matchMedia('(pointer: coarse)'):null,RO=window.ResizeObserver?new ResizeObserver(function(l){l.forEach(function(e){var t=e.target,h=hd(t);if(h)sync(h);if(coarse())requestAnimationFrame(function(){grow(t)})})}):null;
+_ABOX_JS = r"""(function(){var H={},seen=[],D=null,MQ=window.matchMedia?matchMedia('(pointer: coarse)'):null,RO=window.ResizeObserver?new ResizeObserver(function(l){l.forEach(function(e){var t=e.target,h=hd(t);if(h)sync(h);if(coarse())requestAnimationFrame(function(){grow(t)})})}):null,NF=!(window.CSS&&CSS.supports&&CSS.supports('field-sizing','content'));
 function coarse(){return !!(MQ&&MQ.matches)}
 function hd(t){return t.parentNode&&t.parentNode.querySelector('.rsz')}
 function ta(h){return h.parentNode.querySelector('textarea')}
@@ -1488,7 +1490,11 @@ function fit(t){var h=hd(t),k=h&&key(h);
 if(coarse()){if(!t.hasAttribute('data-rows0')){t.setAttribute('data-rows0',t.rows);t.rows=2}grow(t)}
 else{if(t.hasAttribute('data-rows0')){t.rows=+t.getAttribute('data-rows0');t.removeAttribute('data-rows0');t.style.height=''}
 if(h&&k in H&&!t.style.height)t.style.height=H[k]+'px'}}
-function init(){[].slice.call(document.querySelectorAll('.abox .rsz')).forEach(function(h){var t=ta(h);if(!t)return;h.parentNode.classList.add('js');
+function ag(t){if(!NF||!t.getClientRects().length)return;if(!t.value){t.style.height='';t.style.overflowY='';return}
+var y=window.scrollY,c=getComputedStyle(t),b=(parseFloat(c.borderTopWidth)||0)+(parseFloat(c.borderBottomWidth)||0),m=parseFloat(c.maxHeight)||1e5;
+t.style.height='auto';var s=t.scrollHeight+b;t.style.height=Math.min(s,m)+'px';t.style.overflowY=s>m?'auto':'hidden';if(window.scrollY!==y)window.scrollTo(window.scrollX,y)}
+function agAll(){[].forEach.call(document.querySelectorAll('.abox.agrow textarea'),ag)}
+function init(){agAll();[].slice.call(document.querySelectorAll('.abox .rsz')).forEach(function(h){var t=ta(h);if(!t)return;h.parentNode.classList.add('js');
 fit(t);sync(h);if(RO&&seen.indexOf(t)<0){seen.push(t);RO.observe(t)}});
 seen=seen.filter(function(t){if(document.contains(t))return true;if(RO)RO.unobserve(t);return false})}
 document.addEventListener('pointerdown',function(e){var h=e.target.closest&&e.target.closest('.rsz');if(!h||D||coarse()||(e.pointerType==='mouse'&&e.button!==0))return;
@@ -1500,8 +1506,9 @@ document.addEventListener('keydown',function(e){var h=e.target.closest&&e.target
 var l=lim(ta(h)),s=e.shiftKey?64:16,v=cur(h);
 if(e.key==='ArrowDown')v+=s;else if(e.key==='ArrowUp')v-=s;else if(e.key==='Home')v=l[0];else if(e.key==='End')v=l[1];else return;
 e.preventDefault();set(h,v)});
-document.addEventListener('input',function(e){var t=e.target;if(coarse()&&t&&t.matches&&t.matches('.abox textarea'))grow(t)});
-window.addEventListener('resize',function(){if(coarse())[].slice.call(document.querySelectorAll('.abox textarea')).forEach(fit);else[].slice.call(document.querySelectorAll('.abox .rsz')).forEach(clamp)});
+document.addEventListener('input',function(e){var t=e.target;if(!t||!t.matches)return;if(t.matches('.abox.agrow textarea'))ag(t);else if(coarse()&&t.matches('.abox textarea'))grow(t)});
+document.addEventListener('reset',function(){setTimeout(agAll,0)});
+window.addEventListener('resize',function(){if(coarse())[].slice.call(document.querySelectorAll('.abox:not(.agrow) textarea')).forEach(fit);else[].slice.call(document.querySelectorAll('.abox .rsz')).forEach(clamp);agAll()});
 if(MQ&&MQ.addEventListener)MQ.addEventListener('change',init);
 init();document.addEventListener('stackshot:swapped',init);document.addEventListener('stackshot:inserted',init);window.addEventListener('pageshow',init)})();""".replace("__VH__", str(_ABOX_MAX_VH))
 # The For you list's "seen": the form is a plain POST to /for-you/seen that works without script; with script the page
@@ -3886,7 +3893,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         Drawn for `member` on a board of several members: only for a member with a part in the step (steps.takes_part), and none while a question asked of another member stands beside it (member_gates.held_for)."""
         if open_ask(r) or not _ip.step_block(r) or (member and (not _steps.takes_part(r["metadata"], member) or _mgates.held_for(r["metadata"]) not in ("", member))): return None
         form = (f'<form class="hanswer hstep" data-step method="post" action="{esc(id_href(r["gid"]))}/answer" data-gid="{esc(r["gid"])}"><input type="hidden" name="token" value=""><input type="hidden" name="back" value="">'
-                + _abox(f'<textarea id="astep-{esc(r["gid"])}" name="text" rows="2" maxlength="4000" aria-label="{esc(_t("home.step_note_aria"))}" placeholder="{esc(_t("home.step_note"))}"></textarea>', f'astep-{esc(r["gid"])}') +
+                + _abox(f'<textarea id="astep-{esc(r["gid"])}" name="text" rows="1" maxlength="4000" aria-label="{esc(_t("home.step_note_aria"))}" placeholder="{esc(_t("home.step_note"))}"></textarea>', f'astep-{esc(r["gid"])}', grow=True) +
                 f'<div class="abtns"><button type="submit" class="b main" name="act" value="done" disabled>{esc(_t("home.step_done"))}</button>'
                 f'<button type="submit" class="b" name="act" value="note" title="{esc(_t("home.step_send_note_hint"))}" data-hint="{esc(_t("home.step_send_note_hint"))}" data-needs-text disabled>{esc(_t("home.step_send_note"))}</button></div><p class="isent warn aerr" role="alert" hidden></p></form>')
         return self.your_step_html(r, home=True, member=member), form

@@ -3,6 +3,8 @@ config and fixture data (no live store, no network), signs a browser in with the
 
   - a "your step" row's Done is enabled once the page script has shown the form, with the box empty (Done finishes the step with or without a note), and stays enabled after a note
     is typed and after it is cleared again; its Send note is disabled while the box is empty, enabled once a note is typed, and disabled again when it is cleared;
+  - the step row's note box starts one line high and grows with the text up to six lines, then scrolls; it is one line again once cleared or sent, and nothing around it moves (also with
+    field-sizing switched off, where the page script fits it);
   - a decision row's Send (the form with option cards) is disabled until a card is picked or a note is typed, and goes back to disabled when the note is cleared.
 
     tests/run-suite home_step_send_check     → exit 0 / 1
@@ -78,6 +80,26 @@ from playwright.sync_api import sync_playwright
 STATE = """() => { const q = (s) => document.querySelector(s), v = (f) => !!f && !f.hidden && f.getClientRects().length > 0;
   const st = q('li#task-a-2 form.hstep'), dc = q('li#task-a-1 form[data-cards]');
   return {step: st && {shown: v(st), dis: st.querySelector('button[value=done]').disabled, note: st.querySelector('button[value=note]').disabled}, dec: dc && {shown: v(dc), dis: dc.querySelector('button[name=act]').disabled}}; }"""
+BOX = """() => { const t = document.getElementById('astep-a2'), r = t.getBoundingClientRect(), f = t.form, b = f.querySelector('.abtns').getBoundingClientRect(), fr = f.getBoundingClientRect();
+  return {h: r.height, top: r.top, formTop: fr.top, gap: b.top - r.bottom, over: t.scrollHeight > t.clientHeight, rows: t.rows, grip: !!f.querySelector('.rsz')}; }"""
+def grow_checks(pg, how):
+    """The step row's note box: one line high at rest, a line more for each typed line up to six, then it scrolls inside; one line again once cleared or after the form resets (a send);
+    the form's top, the box's top and the gap to the buttons stay put while it changes height. Heights are the box's: 20px lines, 12px padding, 2px border, so 34 and 134 at the ends."""
+    pg.wait_for_selector("#astep-a2", state="visible"); pg.wait_for_timeout(100)
+    r0 = pg.evaluate(BOX)
+    check(f"{how}: step note box has rows=1, no resize grip, and rests one line high (34px)", r0["rows"] == 1 and not r0["grip"] and abs(r0["h"] - 34) <= 1, r0)
+    pg.fill("#astep-a2", "one"); pg.wait_for_timeout(100); r1 = pg.evaluate(BOX)
+    check(f"{how}: one typed line keeps it one line high", abs(r1["h"] - r0["h"]) <= 1, r1)
+    pg.fill("#astep-a2", "one\ntwo\nthree"); pg.wait_for_timeout(100); r3 = pg.evaluate(BOX)
+    check(f"{how}: three typed lines make it three lines high (74px), still under the cap, no inner scroll", abs(r3["h"] - 74) <= 2 and not r3["over"], r3)
+    pg.fill("#astep-a2", "\n".join(f"line {i}" for i in range(12))); pg.wait_for_timeout(100); r12 = pg.evaluate(BOX)
+    check(f"{how}: twelve lines stop at the cap (six lines, 134px) and scroll inside the box", abs(r12["h"] - 134) <= 2 and r12["over"], r12)
+    check(f"{how}: the form's top, the box's top and the gap to the buttons do not move as it grows", all(abs(r[k] - r0[k]) <= 1 for r in (r1, r3, r12) for k in ("top", "formTop", "gap")), (r0, r3, r12))
+    pg.fill("#astep-a2", ""); pg.wait_for_timeout(100); rc = pg.evaluate(BOX)
+    check(f"{how}: clearing the box brings it back to one line", abs(rc["h"] - r0["h"]) <= 1 and not rc["over"], rc)
+    pg.fill("#astep-a2", "one\ntwo\nthree"); pg.wait_for_timeout(100)
+    pg.evaluate("document.getElementById('astep-a2').form.reset()"); pg.wait_for_timeout(100); rr = pg.evaluate(BOX)
+    check(f"{how}: the form's reset (what a send does) brings it back to one line", abs(rr["h"] - r0["h"]) <= 1 and pg.evaluate("document.getElementById('astep-a2').value") == "", rr)
 try:
     with sync_playwright() as p:
         try: br = p.chromium.launch()
@@ -95,13 +117,21 @@ try:
         check("step row: after the note is cleared Done stays enabled and Send note is disabled again", pg.evaluate(STATE)["step"]["dis"] is False and pg.evaluate(STATE)["step"]["note"] is True, pg.evaluate(STATE))
         pg.fill("#astep-a2", "   \n  "); pg.wait_for_timeout(100)
         check("step row: a note of spaces only leaves Send note disabled", pg.evaluate(STATE)["step"]["note"] is True, pg.evaluate(STATE))
+        grow_checks(pg, "native")
         pg.fill("#atext-a1", "a note"); pg.wait_for_timeout(100)
         check("decision row: typing a note enables Send", pg.evaluate(STATE)["dec"]["dis"] is False, pg.evaluate(STATE))
         pg.fill("#atext-a1", ""); pg.wait_for_timeout(100)
         check("decision row: clearing the note disables Send again", pg.evaluate(STATE)["dec"]["dis"] is True, pg.evaluate(STATE))
         pg.click("li#task-a-1 form[data-cards] .acard"); pg.wait_for_timeout(100)
         check("decision row: picking a card enables Send", pg.evaluate(STATE)["dec"]["dis"] is False, pg.evaluate(STATE))
-        ctx.close(); br.close()
+        ctx.close()
+        # the same checks where the browser has no field-sizing: the script fits the box (CSS.supports says no, and the style is forced off)
+        ctx2 = br.new_context(viewport={"width": 1000, "height": 900}); ctx2.add_cookies([COOKIE])
+        ctx2.add_init_script("(() => { const o = CSS.supports.bind(CSS); CSS.supports = function (a) { return String(a).indexOf('field-sizing') >= 0 ? false : o.apply(CSS, arguments); }; })()")
+        pg2 = ctx2.new_page(); pg2.goto(BASE + "/"); pg2.wait_for_selector("li#task-a-2 form.hstep:not([hidden])", timeout=8000)
+        pg2.add_style_tag(content="textarea{field-sizing:fixed !important}"); pg2.wait_for_timeout(300)
+        grow_checks(pg2, "script fit")
+        ctx2.close(); br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)
 print(f"ok: home step-buttons check, {len(ran)} checks" if not fails else f"{len(fails)} check(s) failed"); sys.exit(1 if fails else 0)

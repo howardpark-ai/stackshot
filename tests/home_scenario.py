@@ -567,7 +567,7 @@ check("step rows: the form has an optional note box and TWO buttons, Done (the m
           and 'value="send"' not in sform(S[n]) and 'value="comment"' not in sform(S[n]) and "data-step" in sform(S[n]).split(">", 1)[0]
           and 'placeholder="Note (optional)"' in sform(S[n]) and 'aria-label="Note for the next mover (optional)"' in sform(S[n])
           and "Send with an empty box finishes the step" not in sform(S[n]) and "A note, or nothing to finish the step" not in sform(S[n])
-          and ('<div class="abox"><textarea id="astep-a%d" name="text"' % n) in sform(S[n]) and 'aria-controls="astep-a%d"' % n in sform(S[n]) and 'name="token" value=""' in sform(S[n]) and 'name="back" value=""' in sform(S[n]) and 'action="/items/a%d/answer"' % n in sform(S[n])
+          and ('<div class="abox agrow"><textarea id="astep-a%d" name="text" rows="1" maxlength="4000"' % n) in sform(S[n]) and "rsz" not in sform(S[n]) and 'name="token" value=""' in sform(S[n]) and 'name="back" value=""' in sform(S[n]) and 'action="/items/a%d/answer"' % n in sform(S[n])
           and " hidden" not in sform(S[n]).split(">", 1)[0] for n in S), sform(S[50]))
 check("step rows: the item page is linked by the row's title for the viewer who gets no form", all(f'<a class="ir-link" href="/items/a{n}"' in S[n] for n in S))
 check("step rows: a decision row keeps today's shape (options, Send; no Done, no step form), and rows that are not step items carry no step form or Done",
