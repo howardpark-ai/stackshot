@@ -46,7 +46,7 @@ Each file is written whole to a temporary file and renamed into place, bytes bef
 
 ## The canvas tool
 
-One MCP tool, `canvas`, with `action` = `add | update | history | undo | list`. It is the same store as the import, so a canvas written here and one moved in read alike.
+One MCP tool, `canvas`, with `action` = `add | update | history | undo | list | read`. It is the same store as the import, so a canvas written here and one moved in read alike.
 
 | Action | What it does | Reply |
 |---|---|---|
@@ -55,8 +55,9 @@ One MCP tool, `canvas`, with `action` = `add | update | history | undo | list`. 
 | `undo` (`number`) | the newest version is the page again, with the title and item it had (a record saved before titles were kept keeps the current title), and the page it replaces is kept as a version with its own, so a second undo goes back | the address, `result: restored <id>` |
 | `history` (`number`) | the versions, newest first: id, size, who wrote it | one line each, or `canvas N has no earlier version` |
 | `list` | the canvases that have a page: number, size, age, address, title | one line each, or `no canvases` |
+| `read` (`number`, `revision`) | the body of the current page, or of one revision (`revision` 0 is the current page). Revisions count from 1, oldest first, the current page the highest; a revision the canvas does not have is refused | a line with the canvas and the revision, `bytes:`, `truncated:` (`yes` when the body is cut after 60000 characters), `revisions:` (each number with the time it was written, newest first), a line `---`, the body |
 
-`add`, `update` and `undo` are refused while `[canvas] write` is not true, and on a [standby copy](read-only-standby.md); `history` and `list` always answer. A revision is always `update`: a new `add` gives a new number and a new address, so a link to the old one would keep showing the old page.
+`add`, `update` and `undo` are refused while `[canvas] write` is not true, and on a [standby copy](read-only-standby.md); `history`, `list` and `read` always answer, to a caller the board lets in (the rule of the canvas page). A revision is always `update`: a new `add` gives a new number and a new address, so a link to the old one would keep showing the old page.
 
 A page is refused, with nothing saved, when it is empty, over 5 MiB, not UTF-8 or holds a NUL byte, when a title is over 200 characters, or when its first part holds no link to an item: a clickable `<a href="<board>/items/N">` (the board's own address, [instance] board_url), within the first 2000 characters once the head, comments, styles and scripts are left out. A `data-href`, a `<link>`, an anchor that is hidden or inside a title, textarea, noscript or template does not count; the first link found names the canvas's item. The bare text `board#N` is not a link. The canvas's item is the one the link names.
 

@@ -5,7 +5,7 @@ Covers: writes are off unless [canvas] write is true (add, update and undo are r
 text `board#N`, a link to another board, a link past the first part and a link in a script are all refused), is empty, holds a NUL byte or is over 5 MiB, with nothing written; the item
 link names the canvas's item; update keeps the number, saves the page it replaces as a version (id: the time, never twice, newer than the newest), refuses an unknown number, leaves the same page
 alone; history lists the versions newest first; undo restores the newest version, saves the page it replaces as one too (so a second undo goes back) and refuses when there is none; list gives
-number, size, age, address and title; the page is served with the default link color and the tooltip (and its stored bytes are the page as saved); a notice (not a refusal) on a decision page that is
+number, size, age, address and title; read gives the current body or a given revision (refusing one the canvas lacks, and a caller the board does not let in), cut and marked `truncated` over the cap; the page is served with the default link color and the tooltip (and its stored bytes are the page as saved); a notice (not a refusal) on a decision page that is
 too long or whose first line has no question or no recommendation, in the save reply and nowhere else; the tool's refusals read as tool refusals; two writers racing get two numbers.
 
     tests/run-suite canvas_write        -> exit 0 / 1"""
@@ -251,6 +251,57 @@ check("notice: a page of an item that is no decision gets none", "notice" not in
 out = call(action="add", page=f'{link(404)}<h1>Ship it</h1>')
 check("notice: a page of an item the board does not have is saved, no notice", out.split("\n")[0].startswith(BOARD) and "notice" not in out, out)
 check("notice: history and list carry none", "notice" not in call(action="list") and "notice" not in call(action="history", number=1))
+
+# ---------------------------------------------------------------- 9b. read: the body back
+from stackshot.web.auth import oauth as _oauth
+n_rd = int(call(action="add", page=page(9, "<p>r1</p>")).split("\n")[0].rsplit("/", 1)[1])
+call(action="update", number=n_rd, page=page(9, "<p>r2</p>"))
+call(action="update", number=n_rd, page=page(9, "<p>r3</p>"))
+
+
+def parts(out):
+    head, _, body = out.partition("\n---\n")
+    return head.split("\n"), body
+
+
+head, body = parts(call(action="read", number=n_rd))
+check("read: the current body, as saved", body == page(9, "<p>r3</p>"), body[:200])
+check("read: the first line names the canvas and its revision, the current one", head[0] == f"canvas {n_rd} revision 3: the current page", head)
+check("read: bytes and truncated no", f"bytes: {len(page(9, '<p>r3</p>').encode())}" in head and "truncated: no" in head, head)
+rev_line = next(x for x in head if x.startswith("revisions:"))
+check("read: the revisions with their times, newest first", re.fullmatch(r"revisions: 3 \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, 2 \S+, 1 \S+", rev_line), rev_line)
+head, body = parts(call(action="read", number=n_rd, revision=1))
+check("read: a given revision", body == page(9, "<p>r1</p>") and "revision 1: not the current page (the current one is revision 3)" in head[0], (head, body[:200]))
+head, body = parts(call(action="read", number=n_rd, revision=3))
+check("read: the highest revision is the current page", body == page(9, "<p>r3</p>") and head[0].endswith("the current page"), head)
+refused("read: a revision the canvas does not have", ("no revision 9", "1 to 3"), action="read", number=n_rd, revision=9)
+refused("read: a negative revision", ("revision",), action="read", number=n_rd, revision=-1)
+refused("read: an unknown canvas", ("no canvas 999",), action="read", number=999)
+call(action="undo", number=n_rd)
+head, body = parts(call(action="read", number=n_rd))
+check("read: after an undo the current page is the restored one", "<p>r2</p>" in body and head[0].startswith(f"canvas {n_rd} revision 3"), (head, body[:200]))
+big_body = "<p>" + "x" * (_w.READ_CAP + 500) + "</p>"
+n_big = int(call(action="add", page=page(9, big_body)).split("\n")[0].rsplit("/", 1)[1])
+head, body = parts(call(action="read", number=n_big))
+check("read: a body over the cap is cut and marked", len(body) == _w.READ_CAP and body == page(9, big_body)[:_w.READ_CAP] and any(x.startswith("truncated: yes") and str(_w.READ_CAP) in x for x in head), (len(body), head))
+head, body = parts(call(action="read", number=n_rd))
+check("read: a body within the cap is whole", "truncated: no" in head)
+_real_who = _oauth._who
+def _nobody():
+    raise ToolError("Refused: someone is not allowed on this board")
+_oauth._who = _nobody
+try:
+    for kw in ({}, {"revision": 1}):
+        try:
+            out = call(action="read", number=n_rd, **kw)
+            check(f"read: a caller the board does not let in gets nothing {kw}", False, out[:200])
+        except ToolError as e:
+            check(f"read: a caller the board does not let in gets nothing {kw}", "not allowed" in str(e) and "<p>r" not in str(e), str(e))
+finally:
+    _oauth._who = _real_who
+_cfg.CFG["canvas"]["write"] = False
+check("read: answers while writes are off", "truncated: no" in call(action="read", number=n_rd))
+_cfg.CFG["canvas"]["write"] = True
 
 # ---------------------------------------------------------------- 10. the standby, and two writers
 _ro._RO = True

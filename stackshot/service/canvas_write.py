@@ -1,4 +1,4 @@
-"""canvas_write.py: the canvas commands, the writes and reads on top of the store in service/canvas.py (docs/canvas.md): add, update, history, undo and list.
+"""canvas_write.py: the canvas commands, the writes and reads on top of the store in service/canvas.py (docs/canvas.md): add, update, history, undo, list and read.
 
     add(text, ...)        a new canvas under the next number (after the counter and after the highest folder, so a number is never given twice); the page is checked and the canvas's item is the one its link names
     update(n, text, ...)  a revision: the page replaces the current one under the same number, and the page it replaces is kept as a version, its id the time it was replaced
@@ -29,6 +29,7 @@ from stackshot.service import canvas as _c
 from stackshot.service import canvas_page as _page
 
 WRITE_OFF = "the canvas writes are off ([canvas] write = false) until the pages are moved in; the reads (history, list) work"
+READ_CAP = 60000      # characters of a page the read action returns: what fits a tool result with the lines around it
 _EMPTY = {"schema": _c.SCHEMA, "title": "", "item": None, "current": None, "versions": []}
 
 
@@ -234,6 +235,39 @@ def history(number: Any) -> list[dict[str, Any]]:
     """The versions of canvas `number`, newest first."""
     rec = _read(_number(number))
     return sorted(rec["versions"], key=lambda v: v["id"], reverse=True)
+
+
+def revisions(rec: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
+    """The revisions of a record as (revision number, entry), oldest first: the saved versions in the order they were replaced, then the current page, which holds the highest number."""
+    pages = [*sorted(rec["versions"], key=lambda v: v["id"]), rec["current"]]
+    return list(enumerate(pages, 1))
+
+
+def read_page(number: Any, revision: Any = 0) -> dict[str, Any]:
+    """The body of canvas `number` as {number, revision, current, bytes, text, truncated, revisions}: revision 0 is the current page, otherwise that revision (see revisions()); text is cut at
+    READ_CAP characters, `truncated` says so; `revisions` is [(revision number, time written)] newest first. A refusal for an unknown canvas, a canvas with no page yet or a revision it does not have."""
+    n = _number(number)
+    rec = _read(n)
+    if rec["current"] is None:
+        raise _refuse(f"canvas {n} has no current page yet")
+    rows = revisions(rec)
+    top = rows[-1][0]
+    want = revision if isinstance(revision, int) and not isinstance(revision, bool) else -1
+    if want < 0:
+        raise _refuse("revision is a whole number: 0 for the current page")
+    want = want or top
+    entry = next((e for r, e in rows if r == want), None)
+    if entry is None:
+        raise _refuse(f"canvas {n} has no revision {want}: its revisions are 1 to {top}")
+    try:
+        data = _c.page(n, entry)
+    except _c.Unreadable as e:
+        raise _refuse(str(e)) from None
+    if data is None:
+        raise _refuse(f"the bytes of revision {want} of canvas {n} are not on disk")
+    text = data.decode("utf-8", "replace")
+    return {"number": n, "revision": want, "current": top, "bytes": len(data), "text": text[:READ_CAP], "truncated": len(text) > READ_CAP,
+            "revisions": [(r, e.get("modified")) for r, e in reversed(rows)]}
 
 
 def listing() -> list[dict[str, Any]]:
