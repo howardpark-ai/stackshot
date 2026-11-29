@@ -5,8 +5,8 @@ Covers, for each way a config can name its members:
   * only the old keys (`[instance] owner`, `owner_aliases`, `[auth] allowed_emails`): one person, the aliases cleaned (no empty one, no repeat, never the name or `you`), every address that person's;
   * neither: one person called "the owner" with no alias and no address, a line of next opened by the word `the owner:` is no opener, `you:` is, and the start warns;
   * the answers: `person_of` (a name or an alias, any case, white space collapsed), `person_of_email` (the address as written: a different case is another address), `opener_person`,
-    `names`, `names_cf`, `emails`, and the thin wrappers config.owner(), owner_aliases(), owner_names(), opener_rx() and model.is_owner() that answer through it;
-  * an alias written as a mover is the person: the same answer as the name (model.is_owner);
+    `names`, `names_cf`, `emails`, and the thin wrappers config.owner(), owner_aliases(), owner_names(), opener_rx() that answer through it;
+  * an alias written as a mover is the person: the same answer as the name (members.is_member);
   * a list that is refused (at the start, by a reload that keeps the running config, and by `doctor`): a duplicate name or alias without regard to case, a duplicate address, an entry with no name,
     a value that is no list of tables, and the table's first name `[[people]]` (no longer read);
   * the review lows: a name or alias with doubled or tab spaces matches the same person; a value that is no text (a number as a name, alias or address, an aliases or emails that is no list) is refused with its own
@@ -77,7 +77,7 @@ print(json.dumps({
     "members": [[p.name, list(p.aliases), list(p.emails), p.declared] for p in members.members()],
     "owner": config.owner(), "aliases": config.owner_aliases(), "names": members.names(), "owner_names": config.owner_names(), "cf": sorted(members.names_cf()),
     "emails": members.emails(), "openers": config.owner_openers(),
-    "of": {t: name(members.person_of(t)) for t in probes}, "is_owner": {t: model.is_owner(t) for t in probes},
+    "of": {t: name(members.person_of(t)) for t in probes}, "is_member": {t: members.is_member(t) for t in probes},
     "mail": {m: name(members.person_of_email(m)) for m in mails},
     "line": {l: [name(members.opener_person(l)), bool(members.opener_rx().match(l)), bool(members.opener_rx(False).match(l))] for l in lines},
     "notes": config.notes(), "first": members.first().name,
@@ -107,7 +107,7 @@ if d:
     check("config.owner() is the first person's name, owner_aliases() its aliases, owner_names() the name then the aliases", d["owner"] == "Pat" and d["aliases"] == ["PJ", "パット", "pat"] and d["owner_names"] == ["Pat", "PJ", "パット", "pat"] and d["first"] == "Pat", d)
     check("person_of: the name and an alias in any case and with white space around, nothing else (no `you`, no other name, no empty text, no longer name)",
           d["of"] == {"Pat": "Pat", "pat": "Pat", "  PAT ": "Pat", "PJ": "Pat", "pj": "Pat", "パット": "Pat", "Alex": None, "AE": None, "you": None, "You": None, "the owner": None, "Lee": None, "": None, "Pat Lee": None}, d["of"])
-    check("an alias written as a mover is the person, as the name is (model.is_owner)", d["is_owner"] == {t: (v is not None) for t, v in d["of"].items()}, d["is_owner"])
+    check("an alias written as a mover is the person, as the name is (members.is_member)", d["is_member"] == {t: (v is not None) for t, v in d["of"].items()}, d["is_member"])
     check("person_of_email: either address of the person, as written (another case is another address), none for a stranger or empty",
           d["mail"] == {"pat@example.com": "Pat", "pat2@example.com": "Pat", "PAT@example.com": None, "Pat@Example.com": None, "a@example.com": None, "you@example.com": None, "": None}, d["mail"])
     check("emails() lists the addresses in the order written", d["emails"] == ["pat@example.com", "pat2@example.com"], d["emails"])
@@ -150,7 +150,7 @@ check("a config that names nobody loads", d is not None, r.stderr[-600:])
 if d:
     check("one placeholder person: the name `the owner`, no alias, no address, not declared", d["members"] == [["the owner", [], [], False]], d["members"])
     check("owner() says `the owner`; names() (the free-text matchers) has no name, names_cf() (the stored mover) has it", d["owner"] == "the owner" and d["names"] == [] and d["owner_names"] == [] and d["cf"] == ["the owner"], d)
-    check("a mover `the owner` (any case) is the person, as before; nothing else is", d["of"]["the owner"] == "the owner" and d["of"]["Pat"] is None and d["is_owner"]["the owner"] is True and d["is_owner"]["Alex"] is False, d["of"])
+    check("a mover `the owner` (any case) is the person, as before; nothing else is", d["of"]["the owner"] == "the owner" and d["of"]["Pat"] is None and d["is_member"]["the owner"] is True and d["is_member"]["Alex"] is False, d["of"])
     check("`the owner:` and `the owner's` are no opener, `you:` is (the placeholder is the person), and no address signs in", d["line"]["the owner: x"][0] is None and d["line"]["the owner's step"][0] is None and d["line"]["you: take it"][0] == "the owner" and not any(d["mail"].values()), d["line"])
     check("notes() warns that the board names its person by a placeholder", any("has no owner" in n for n in d["notes"]), d["notes"])
 d, r = report(config("placeholder-word", aliases=[]), ["the owner", "Pat"], ["you@example.com"], ["the owner: x", "you: x"])

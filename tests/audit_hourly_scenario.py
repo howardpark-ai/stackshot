@@ -79,6 +79,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:400]}" if got is not None else ""))
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
 from stackshot.service import gates
+from stackshot.core import members as _members
 from stackshot.web import server, wiring
 from stackshot.service import answer as answer_svc
 from stackshot.service import event_activity as event_activity_svc
@@ -967,13 +968,13 @@ check("24 …while the same mover's plain write (no kind given) does", rec24(9) 
 # the owner is the mover (the item waits on his decision): a session's status write is no update
 put(10, mover="home-peer", act=90, steps=[tagged(None)], needs=["decision"], state="your-call")
 save24(10, T0, status_of(10, "building while he decides", ts=T0))
-check("24 a session writing a status while the owner is the item's mover (it waits on his decision) is no update, whatever mover the item stores", (rec24(10) or {}).get("kind") != "update" and _model.is_owner(_model.derive(rd(10)).mover), (rec24(10), _model.derive(rd(10)).mover))
+check("24 a session writing a status while the owner is the item's mover (it waits on his decision) is no update, whatever mover the item stores", (rec24(10) or {}).get("kind") != "update" and _members.is_member(_model.derive(rd(10)).mover), (rec24(10), _model.derive(rd(10)).mover))
 put(16, mover="home-peer", act=90, steps=[tagged(None)]); d16 = rd(16); d16["metadata"].pop("mover"); (T / "store/a/16.json").write_text(json.dumps(d16))      # no stored mover: the model reads it from the needs
 save24(16, T0, status_of(16, "mover read from the needs", ts=T0), ctx=WR24.QUIET)
 put(17, mover="Oliver", act=90, steps=[tagged(None, who="Oliver")], next="Oliver: do the thing", needs=["decision"], state="your-call")
 save24(17, T0, status_of(17, "a session named as the owner", ts=T0, who="Oliver"), writer="Oliver")
 check("24 the mover is the model's, not the stored field alone (an item with no stored mover whose needs name the session: its write is an update), and a session that carries the owner's name while he is the mover is not him: no update",
-      rec24(16) == {"at": T0, "kind": "update", "what": "mover read from the needs"} and rec24(17) is None and _model.is_owner(_model.derive(rd(17)).mover), (rec24(16), rec24(17), mt(16).get("mover")))
+      rec24(16) == {"at": T0, "kind": "update", "what": "mover read from the needs"} and rec24(17) is None and _members.is_member(_model.derive(rd(17)).mover), (rec24(16), rec24(17), mt(16).get("mover")))
 # a mover known by another name of the same session: the registry's alias, and its id
 from stackshot.fleet import sessions_registry as SR24
 sala24 = T / "sala/a"; sala24.mkdir(parents=True)

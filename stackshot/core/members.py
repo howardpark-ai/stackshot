@@ -15,7 +15,7 @@ the placeholder, which no address matches.
 
 One exception, for what a name means (`naming`, behind `names`, `names_cf`, `person_of` and `opener_person`): on a machine where that members file is not there at all, a line of
 text is still read against the configured `[instance] owner` and `owner_aliases`, so the owner's steps are recognized where only the board's text is read. Whatever asks one of
-those four reads the owner there, the writers' rules among them (`model.is_owner`, `model.norm_who`: whether a mover or a step is the owner's, and the spelling a mover is
+those four reads the owner there, the writers' rules among them (`members.is_member`, `model.norm_who`: whether a mover or a step is the owner's, and the spelling a mover is
 stored with). Who is a member (`members`, `first`) and which address signs in (`person_of_email`) stay with the file: absent means nobody.
 
 The answer is built from the config as it stands: a suite or a reload that changes the inputs is read at the next call. The name is the key a person is

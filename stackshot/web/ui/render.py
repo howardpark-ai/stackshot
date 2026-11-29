@@ -2026,11 +2026,11 @@ class Board:
         try:
             mod = r.get("_mod") or _model.derive(r, self.now.timestamp())
             if mod.state == _model.ALIVE:
-                who = mod.then if _model.is_owner(mod.mover) else mod.mover
+                who = mod.then if _members.is_member(mod.mover) else mod.mover
             else:      # waiting: the one who picks it up when the wait ends; when the owner does, his `then`
-                who = (mod.then if _model.is_owner(mod.wait.mover) else mod.wait.mover) if mod.wait else ""
+                who = (mod.then if _members.is_member(mod.wait.mover) else mod.wait.mover) if mod.wait else ""
         except Exception: return ("", "")
-        if not who or _model.is_owner(who): return ("", "")
+        if not who or _members.is_member(who): return ("", "")
         return (who, "")
     def mover_word(self): return "mover"
     def lab(self, r):
@@ -2496,7 +2496,7 @@ class Board:
                 mod = _model.derive(v, self.now.timestamp(), after_open=after_open)
             except Exception: return ""
             return mod.mover if mod.state == _model.ALIVE else ""
-        def mover_show(w): return _t("item.log.no_one") if not w else (w if _model.is_owner(w) else self.mover_name(w))
+        def mover_show(w): return _t("item.log.no_one") if not w else (w if _members.is_member(w) else self.mover_name(w))
         def whose(v):
             if is_held(v): return _t("item.log.on_hold")
             return _t("item.log.completed_word") if v.get("status") == "completed" else list_word((v.get("metadata") or {}).get("state"), needs_kind({"metadata": v.get("metadata") or {}}))
@@ -2827,8 +2827,8 @@ class Board:
                         for (kind, (nm_, u, w, _sc, _h)), x in arows)
         mod = _queued.overlay(_model.view(r, _model.derive(r, now=tnow, after_open=after_open, anchored=lambda _i: bool(arows)), tnow, after_open), self.queue_map().get(r["gid"], ""))      # a doing item whose wake is far out with every step dated reads as waiting
         alive, waiting = mod.state == _model.ALIVE, mod.state == _model.WAITING
-        who_html = lambda w: e(w) if (not w or _model.is_owner(w)) else self.sess_html(self.mover_name(w))     # the owner as he is named; a session linked while its pane lives
-        who_text = lambda w: (w if (not w or _model.is_owner(w)) else self.mover_name(w))
+        who_html = lambda w: e(w) if (not w or _members.is_member(w)) else self.sess_html(self.mover_name(w))     # the owner as he is named; a session linked while its pane lives
+        who_text = lambda w: (w if (not w or _members.is_member(w)) else self.mover_name(w))
         # ---- the title and the state line
         goal = _ip.clean(m.get("goal")); title = self.bare(r["subject"])      # the subject as home shows it (no leading "[project]" tag), never the goal; the goal is the line under it
         since = _ip.since_of(r, mod)
@@ -3606,10 +3606,10 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         """A mover as a row shows him: the owner by name; a session by name, linked to its view in the fleet tool while its pane lives (sess_html). On a member's Home a member is named as the one it
         is, in the owner's color only when it is the viewer."""
         if not who: return f'<span class="hwho dim">{esc(_t("home.no_mover"))}</span>'
-        if self.viewer and _model.is_owner(who):
+        if self.viewer and _members.is_member(who):
             mine = _model.names_member(who, self.viewer)
             return f'<span class="{"hwho own" if mine else "hwho"}">{esc(_model.norm_who(who))}</span>'
-        if _model.is_owner(who): return f'<span class="hwho own">{esc(_model.norm_who(who))}</span>'
+        if _members.is_member(who): return f'<span class="hwho own">{esc(_model.norm_who(who))}</span>'
         return self.sess_html(self.mover_name(who), cls="hwho")
     def acts_for(self, who) -> str:
         """The member the session `who` acts as (`[[members]] agents`, by its name or any reference to it), "" for every other session: the board's agent."""
@@ -3968,7 +3968,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         w = mod.wait
         if w is None: return ""
         if not w.mover: bits = [esc(_t("home.nobody_picks"))]
-        elif _model.is_owner(w.mover): bits = [_t("home.owner_then", who=self.home_mover(w.mover), then=self.home_mover(mod.then)) if mod.then else _t("home.picks_up", who=self.home_mover(w.mover))]
+        elif _members.is_member(w.mover): bits = [_t("home.owner_then", who=self.home_mover(w.mover), then=self.home_mover(mod.then)) if mod.then else _t("home.picks_up", who=self.home_mover(w.mover))]
         else: bits = [_t("home.picks_up", who=self.home_mover(w.mover))]
         noticed = {"time": bool(w.until), "relay": bool(w.until), "item": bool(w.after or w.backstop), "anchor": bool(w.anchor or self.scoped_urls(r["gid"]))}.get(w.kind, True)
         if w.kind == "list" and mod.waits: bits.append(_t("home.watched_by", who=", ".join(esc(_home.watcher_word(x)) for x in _ip.list_watchers(mod))))      # each kind of line has its own watcher; the arrived lines need none

@@ -45,7 +45,7 @@ def list_of(mod: "_model.Model", viewer: str = "", meta: dict[str, Any] | None =
     if mod.state == _model.WAITING:
         return WAITING
     if mod.state == _model.ALIVE:
-        if not _model.is_owner(mod.mover):
+        if not _members.is_member(mod.mover):
             return AGENTS
         if not viewer:
             return YOUR_MOVE
@@ -82,7 +82,7 @@ def is_mover_name(name: str, known: tuple = ()) -> bool:
     n = _model.clean(name)
     if not n:
         return False
-    return _model.is_owner(n) or n.casefold() in {_model.clean(k).casefold() for k in known if k}
+    return _members.is_member(n) or n.casefold() in {_model.clean(k).casefold() for k in known if k}
 
 
 def first_next(text: Any, known: tuple = ()) -> tuple[str, str]:
