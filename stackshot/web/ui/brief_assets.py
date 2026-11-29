@@ -28,11 +28,6 @@ def panel_html() -> str:
 
 CSS = """
 :root{--bw:min(560px,48vw)}
-/* the row's button is a chip of its own, not a `.b` button: small to look at, a full target for a finger */
-.bopen{float:right;position:relative;margin:0 0 0 8px;padding:1px 10px;font:inherit;font-size:13px;line-height:20px;white-space:nowrap;border:1px solid var(--line);border-radius:999px;background:none;color:var(--mut);cursor:pointer}
-.bopen:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-@media(hover:hover){.bopen:hover{border-color:var(--acc);color:var(--fg)}}
-@media(pointer:coarse){.bopen::after{content:'';position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}}
 li.irow.hrow.is-open{background:var(--selbg);box-shadow:0 0 0 2px var(--acc)}
 li.irow.hrow.sent>.ir-top,li.irow.hrow.sent>.ir-det{opacity:.45}
 li.irow.hrow>.bnote{clear:both}
@@ -53,23 +48,21 @@ li.irow.hrow>.bnote{clear:both}
 .bitem{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;position:relative}
 .bitem>.bhelp{position:absolute;top:2px;right:4px;z-index:3}.bitem>.bhelp .xp-pop{left:auto;right:0}
 .bhead{flex:none;padding:4px 40px 10px 16px;border-bottom:1px solid var(--line);background:var(--card)}
-.bitem .btitle{margin:6px 0 0;font-size:13px;font-weight:400;line-height:20px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.btitle a{color:var(--mut);text-decoration:underline;text-decoration-color:var(--ibd);text-underline-offset:3px}
-.btitle a:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
-.bwhole .btitle{white-space:normal}
-@media(pointer:coarse){.bitem .btitle{margin:-4px 0 -10px;padding:15px 0}.btitle a{padding:15px 0}}
+.bhead .ir-proj{margin-top:6px}
+.bhead .ir-top{margin:0;font-family:inherit;font-size:15px;line-height:22px;font-weight:inherit}
+.bhead .ir-link:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media(pointer:coarse){.bhead .ir-link{padding:15px 0}li.irow.hrow a.ir-link{padding:11px 0}}
 .bq{display:flex;align-items:flex-start;gap:4px;margin:0;font-size:16px;font-weight:600;line-height:1.45}
 .bq>span{min-width:0}
-.bq>.xp{flex:none;margin-top:-2px}
 .bstate{margin:0 0 14px;font-size:14px;color:var(--mut)}
 .bitem .istep{display:flex;align-items:flex-start;gap:4px}
 .bitem .istep>.istepbody{flex:1 1 auto;min-width:0;margin-top:0}
 .bitem .istep>.xp{flex:none;margin-top:4px}
-@media(pointer:coarse){.bq>.xp{margin-top:-10px}.bitem .istep>.xp{margin-top:-4px}}
-.bitem .xp-pop{max-height:50vh;overflow-y:auto;overscroll-behavior:contain;white-space:pre-line}
+@media(pointer:coarse){.bitem .istep>.xp{margin-top:-4px}}
 .bbody{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;padding:12px 16px 0;overflow-wrap:anywhere}
 .bbody>*{flex:none;min-width:0}
 .bbody::after{content:'';order:1;flex:none;height:20px}
+.bfacts{margin:8px 0 0;font-size:13px;line-height:1.5;color:var(--mut)}
 .bitem .iask .breco{margin:6px 0 0;font-size:14px;line-height:1.5}
 .bitem .iask .iopts{margin-top:8px}
 .bsent .bnext,.bsent .bretry{margin:0 8px 12px 0}
@@ -124,7 +117,7 @@ body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
 .bbody .iask,.bbody .draft{margin-bottom:14px}.bbody .isent{margin-bottom:12px}
 """.replace("__NARROW__", _NARROW)
 
-# One script for both places. On the home page it opens the brief of a clicked row in the panel (the address becomes ?item=<key>: Back, Escape and the close button
+# One script for both places. On the home page it opens the brief of the row whose title was clicked in the panel (the address becomes ?item=<key>: Back, Escape and the close button
 # close it) and says when the open item changed under it. In both places an answer is the page's own form, posted to the one answer route with `Accept: application/json`;
 # the brief read again with ?sent=<code> says what happened, and is drawn in place. Nothing here leaves the page by itself: a brief that cannot be read says so, with a link.
 #
@@ -307,8 +300,6 @@ if(/[?&]sent=/.test(location.search)&&history.replaceState)history.replaceState(
 return}
 // ---- the panel
 var scrim=$('#brief-scrim'),root=document.documentElement,body=document.body,MQ=matchMedia('__NARROW__'),homeY=0,last=null,inerted=[],drag=null;
-function pills(){all('li.irow.hrow').forEach(function(li){if($('.bopen',li)||!keyOf(li))return;var p=$('.ir-proj',li);if(!p){p=document.createElement('div');p.className='ir-proj';li.insertBefore(p,li.firstChild)}
-var b=btn('bopen',SST('js.brief.open'));p.appendChild(b)})}
 function mark(){all('li.irow.is-open').forEach(function(li){li.classList.remove('is-open')});var li=cur&&rowFor(cur.k);if(li)li.classList.add('is-open')}
 // the sheet is modal: the rest of the page is inert under it. The panel on a wide screen is not, the lists stay in use beside it
 function lay(){var on=!!cur,n=on&&MQ.matches;root.classList.toggle('sheet',n);scrim.hidden=!n;if(n)P.setAttribute('aria-modal','true');else P.removeAttribute('aria-modal');
@@ -344,7 +335,7 @@ if(k)open(k,'step');else{close();say(SST('js.brief.all_done'))}}
 // the rows the page has now: each gets its draft once, and says what is held for it (while the item is open, its draft is the panel's to set aside, not a new row's)
 function restore(){all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)return;if(r&&!r._ss){r._ss=1;if(D[k]&&!li.classList.contains('sent'))put(k,r,!(cur&&cur.k===k&&boxForm()))}rowNote(k)})}
 document.addEventListener('stackshot:newer',function(e){if(cur&&cur.seen!==e.detail){cur.seen=e.detail;check()}});
-document.addEventListener('stackshot:swapped',function(){pills();Object.keys(ANSWERED).forEach(function(k){var li=rowFor(k);if(li&&rowForm(li)&&!li.classList.contains('sent'))delete ANSWERED[k]});      // a row that asks again is open again
+document.addEventListener('stackshot:swapped',function(){Object.keys(ANSWERED).forEach(function(k){var li=rowFor(k);if(li&&rowForm(li)&&!li.classList.contains('sent'))delete ANSWERED[k]});      // a row that asks again is open again
 restore();lockAll();mark();check()});
 // a row's own Send: one at a time per item, and the item's other forms are shut with it
 document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.matches||!f.matches('form.hanswer')||e.defaultPrevented)return;var k=keyOf(f.closest('li.irow.hrow')),tk=$('input[name=token]',f);if(!k||!tk||!tk.value)return;
@@ -353,10 +344,9 @@ var p=chosen(f),d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=noteOf(f);d.c=p?
 var s=SENDING[k]={v:e.submitter?e.submitter.value:'',row:true};save();
 setTimeout(lockAll,0);      // after the form's data is taken: a button shut now would not be sent
 setTimeout(function(){if(SENDING[k]!==s)return;delete SENDING[k];lockAll();failure(k,SST('js.brief.unsure'))},LIMIT)},true);
-document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0)return;var t=e.target,li=t.closest&&t.closest('li.irow.hrow');if(!li)return;
-if(!t.closest('.bopen')){if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
-if(!t.closest('a.ir-link')){var x=t.closest('a,button,summary,input,textarea,select,label,form,details,.draft,.sentline,.isent,.rsz,[data-tip],[title]:not([title=""])');if((x&&li.contains(x))||String(window.getSelection()))return}}
-var k=keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});
+// the panel opens from a row's title link alone: a click on the title (not one with a modifier key, which keeps the link's own new tab) opens it; a click anywhere else on the row does nothing of its own
+document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest('li.irow.hrow');
+var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});
 P.addEventListener('click',function(e){var b=e.target.closest('[data-bact]');if(b){var a=b.getAttribute('data-bact');if(a==='prev')step(-1);else if(a==='next')step(1);else if(a==='close')close();return}
 if(e.target.closest('.bnext'))nextOpen()});
 scrim.addEventListener('click',close);
@@ -380,4 +370,4 @@ all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)ret
 window.ssBrief={draft:function(){if(Object.keys(SENDING).length)return true;return Object.keys(D).some(function(k){var d=D[k];if(!(d.c||d.t||(!stored&&d.h)))return false;if(!stored)return true;
 var li=rowFor(k);return !!(cur&&cur.k===k&&boxForm())||!!(li&&rowForm(li)&&!li.classList.contains('sent'))})},
 takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest('li.irow.hrow'))}};
-pills();restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@ROOT@", PREFIX)
+restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@ROOT@", PREFIX)
