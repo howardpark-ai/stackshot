@@ -53,7 +53,7 @@ def commit(msg: str, **files) -> str:
     for name, text in files.items(): (ORIGIN / name).parent.mkdir(parents=True, exist_ok=True); (ORIGIN / name).write_text(text)
     git(ORIGIN, "add", "-A"); git(ORIGIN, "commit", "-q", "-m", msg); return git(ORIGIN, "rev-parse", "HEAD")
 git(T, "init", "-q", "-b", "main", str(ORIGIN))
-A = commit("first", **{**{f"stackshot/{d}__init__.py": "" for d in ("", "fleet/", "core/", "model/", "projects/")}, "stackshot/fleet/puller.py": 'VERSION = "6"\n', "stackshot/fleet/client.py": "x = 1\n", "stackshot/core/config.py": "y = 1\n", "stackshot/model/said.py": "z = 1\n", "README.md": "one\n", "stackshot/projects/pages.py": "x = 1\n", "client/hooks/client.sh": "echo 1\n"})
+A = commit("first", **{**{f"stackshot/{d}__init__.py": "" for d in ("", "fleet/", "core/", "model/", "projects/")}, "stackshot/fleet/puller.py": 'VERSION = "6"\n', "stackshot/version.py": "x = 1\n", "stackshot/fleet/client.py": "x = 1\n", "stackshot/core/config.py": "y = 1\n", "stackshot/model/said.py": "z = 1\n", "README.md": "one\n", "stackshot/projects/pages.py": "x = 1\n", "client/hooks/client.sh": "echo 1\n"})
 git(T, "clone", "-q", str(ORIGIN), str(BOX))
 VFILE = T / "claude-version"; VFILE.write_text("2.9.9")
 exe = T / "bin/claude"
@@ -240,12 +240,12 @@ check("a new target commit is tried at once, and the report holds the last 10 at
 Hc = J   # the checkout's commit from here on
 
 # ---- the release version: a self-update brings the tags and rewrites stackshot/_version.txt
-K = commit("the twelfth", **{"README.md": "eight\n"}); git(ORIGIN, "tag", "v0.9.0", K)
-rc, out = quiet(puller.keep_current, CUR(K), [])
+KV = commit("the twelfth", **{"README.md": "tagged\n"}); git(ORIGIN, "tag", "v0.9.0", KV)
+rc, out = quiet(puller.keep_current, CUR(KV), [])
 vfile = BOX / "stackshot" / "_version.txt"
-check("a self-update fetches the tag and writes the version file: git describe --long of the new commit", rc == puller.RELOAD and head() == K and vfile.is_file()
-      and vfile.read_text().strip() == f"v0.9.0-0-g{K[:len(vfile.read_text().strip()) - len('v0.9.0-0-g')]}", (out, vfile.read_text() if vfile.is_file() else None))
-Hc = K
+check("a self-update fetches the tag and writes the version file: git describe --long of the new commit", rc == puller.RELOAD and head() == KV and vfile.is_file()
+      and vfile.read_text().strip() == f"v0.9.0-0-g{KV[:len(vfile.read_text().strip()) - len('v0.9.0-0-g')]}", (out, vfile.read_text() if vfile.is_file() else None))
+Hc = KV
 
 # ---- the backoff schedule
 puller._STATE["tried"]["stackshot checkout"] = {"to": "t" * 12, "at": time.time(), "n": 1}
@@ -489,7 +489,7 @@ puller._fresh = _real_fresh; os.environ.pop(puller._BAD_RELOAD_ENV, None); os.en
 
 # ---- the mark covers the modules the puller imports: fixing one lifts it, an unrelated file does not
 dg = T / "digestdir"; dg.mkdir()
-for n_, t_ in (("stackshot/fleet/puller.py", 'VERSION = "9"\nfrom stackshot.fleet import helper_mod\n'), ("stackshot/fleet/client.py", "a = 1\n"), ("stackshot/core/config.py", "b = 1\n"), ("stackshot/model/said.py", "c = 1\n"), ("stackshot/fleet/helper_mod.py", "def (:\n"), ("stackshot/projects/pages.py", "p = 1\n")):
+for n_, t_ in (("stackshot/fleet/puller.py", 'VERSION = "9"\nfrom stackshot.fleet import helper_mod\n'), ("stackshot/fleet/client.py", "a = 1\n"), ("stackshot/core/config.py", "b = 1\n"), ("stackshot/model/said.py", "c = 1\n"), ("stackshot/version.py", "v = 1\n"), ("stackshot/fleet/helper_mod.py", "def (:\n"), ("stackshot/projects/pages.py", "p = 1\n")):
     (dg / n_).parent.mkdir(parents=True, exist_ok=True); (dg / n_).write_text(t_)
 d1 = puller._digest(str(dg)); (dg / "stackshot/projects/pages.py").write_text("p = 2\n")
 check("digest: a file nobody imports (pages.py) does not change it", puller._digest(str(dg)) == d1)
