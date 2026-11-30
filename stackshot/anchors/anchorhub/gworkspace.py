@@ -14,6 +14,10 @@ SENT_KEEP = 1000      # message ids remembered per mailbox as handled (saved wit
 GET_TRIES = 3         # messages.get attempts for one mail in all, the first included: a get that fails is tried again at a later poll, and given up on (with a log line) after this many
 RETRY_KEEP = 500      # failed gets kept per mailbox (saved with the cursor) for the next polls; past it the oldest is given up on, with a log line
 RETRY_SPACING = 60    # s between two tries of one mail's get: polls can follow each other at once (a cap or a page limit asks for the next), and a blip must not use up all the tries in seconds
+BACK_DAYS = 14        # how far back a new Gmail query anchor reads the mailbox (the board keeps no creation time for an item, so the window is the same for every anchor)
+BACK_MAX = 3000       # mails one backfill reads at most (the newest ones): 6 pages of messages.list
+LIST_PAGE = 500       # ids asked of messages.list per call (its largest page)
+SEEN_KEEP = 500       # mail ids remembered per query anchor as reported to it (saved with the cursor): a mail the backfill and the history both name is reported once
 CLOCK = time.time     # the reader's clock (a name, so a test can set it)
 GPOLL = 5   # s; fallback only — used while push for that account is unavailable
 def _gmail_poll() -> int: return int(_cfg.get("anchor_hub", "gmail_poll_seconds") or 300)  # s; a mailbox whose watch Google refuses is polled for good (an account with no Pub/Sub topic
@@ -40,6 +44,18 @@ def saved_page(v) -> str | None:
 def saved_sent(v) -> list:
     """The handled mail ids from the saved state, the last SENT_KEEP: a list of strings, else (a dict, a number, None, a list holding anything but strings) none at all."""
     return list(v[-SENT_KEEP:]) if isinstance(v, list) and all(isinstance(x, str) for x in v) else []
+def saved_q(v) -> dict:
+    """The query anchors' own state from the saved state: {"known": the anchors read from the start (None: a state saved before the backfill existed, where every anchor bound is known),
+    "seen": {anchor: the last mail ids reported to it}, "back": the backfill under way {"anchors", "since", "done", "fail"} or None}. Anything of another shape is dropped."""
+    v = v if isinstance(v, dict) else {}
+    strs = lambda x: [i for i in x if isinstance(i, str) and i] if isinstance(x, list) else []
+    known = strs(v["known"]) if isinstance(v.get("known"), list) else None
+    seen = {k: strs(x)[-SEEN_KEEP:] for k, x in v["seen"].items() if isinstance(k, str)} if isinstance(v.get("seen"), dict) else {}
+    b = v.get("back")
+    ok = isinstance(b, dict) and isinstance(b.get("since"), (int, float)) and not isinstance(b.get("since"), bool) and bool(strs(b.get("anchors")))
+    fail = {k: n for k, n in b.get("fail", {}).items() if isinstance(k, str) and isinstance(n, int) and not isinstance(n, bool)} if ok and isinstance(b.get("fail"), dict) else {}
+    back = {"anchors": strs(b["anchors"]), "since": float(b["since"]), "done": strs(b.get("done"))[-BACK_MAX:], "fail": fail} if ok else None
+    return {"known": known, "seen": seen, "back": back}
 def saved_retry(v) -> list:
     """The failed gets from the saved state, [id, thread id, tries so far, time of the last try] each, the last RETRY_KEEP: the time is missing from an entry saved by an earlier version (tried at once);
     an entry of any other shape (or one with no tries left) is dropped, the rest kept."""
@@ -90,14 +106,14 @@ def run(hub: Hub):
         resume = set()                                          # the kinds whose saved cursor this start keeps: the first pass leaves it alone instead of resetting it to now
         if saved_page(sv.get("page")): page = sv["page"]; resume.add("drive")                  # resume from the saved cursor, so a downtime's changes replay
         if hist and saved_hist(sv.get("hist")): hist = sv["hist"]; resume.add("gmail")         # (a Gmail history id older than about a week 404s → resync to now)
-        accounts.append({"email": email, "drive": drive, "gmail": gmail if (not gmail_only or email in gmail_only) else None, "page": page, "hist": hist, "sent": saved_sent(sv.get("sent")), "retry": saved_retry(sv.get("retry")),
+        accounts.append({"email": email, "drive": drive, "gmail": gmail if (not gmail_only or email in gmail_only) else None, "page": page, "hist": hist, "sent": saved_sent(sv.get("sent")), "retry": saved_retry(sv.get("retry")), "q": saved_q(sv.get("q")),
                          "resume": resume, "parents": {}})
         log.info("google: %s ready (drive cursor %s, gmail history %s)", email, page, hist)
     if not accounts: log.warning("google: no tokens in %s — run anchor-hub-google-auth.py", GDIR); return
     state = {"active": set(), "first": True, "last_health": 0.0, "last_fallback": {"drive": 0.0, "gmail": 0.0}}       # defined before the saver: the saver reads it
     def kept(kind): return state["first"] or kind in state["active"]
     # A cursor is saved while its kind is bound (and, until the first pass has seen what is bound, as loaded): a kind with no anchor stops being read, so its cursor goes stale, and a later start must not resume it.
-    hub.savers["google"] = lambda: {a["email"]: {"page": a["page"] if kept("drive") else None, "hist": a["hist"] if kept("gmail") else None, "sent": a["sent"], "retry": a["retry"]} for a in accounts}
+    hub.savers["google"] = lambda: {a["email"]: {"page": a["page"] if kept("drive") else None, "hist": a["hist"] if kept("gmail") else None, "sent": a["sent"], "retry": a["retry"], "q": a["q"] if kept("gmail") else None} for a in accounts}
     def drive_seen(a, fid, f):
         """Newest change by someone else: a folder's newest child (direct children only — Drive cannot query deeper),
         else the file itself, reaching back through its revisions when the owner made the last edit."""
@@ -220,6 +236,14 @@ def run(hub: Hub):
         own = {str(x).strip().lower() for x in [a["email"], *(_cfg.get("anchor_hub", "self_emails") or [])] if isinstance(x, str)}      # his own addresses: a mail to himself names nobody
         sent = list(a["sent"]); known = set(sent)        # the mail already handled in this mailbox (an inclusive startHistoryId repeats the last record); a mail given up on counts as handled
         seen, gets, stopped, failed, capped, now = set(), 0, None, [], False, CLOCK()     # failed: the gets that failed or wait, [mail id, thread id, tries so far, time of the last try], tried again at later polls
+        q = a["q"]
+        if q["known"] is None: q["known"] = list(readers)      # saved before the backfill existed: the anchors bound then were read from their binding on, and stay so
+        q["known"] = [x for x in q["known"] if x in keys]; q["seen"] = {k: v for k, v in q["seen"].items() if k in keys}      # an anchor taken off is new when it is added again
+        def seen_of(qa): return q["seen"].setdefault(qa, [])
+        def mark(qa, mid): s = seen_of(qa); s.append(mid); del s[:-SEEN_KEEP]
+        def summary_of(msg, hdr, tid):
+            return {"title": f"\"{hdr.get('subject', '(no subject)')[:60]}\"", "who": hdr.get("from", "?").split("<")[0].strip(' "'),
+                    "text": (msg.get("snippet") or "")[:140], "url": f"https://mail.google.com/mail/u/0/#all/{tid}", "ts": msg.get("internalDate")}
         def wanted(tid, labels=()): return bool(readers) or f"gmail:{tid}" in keys or (sent_on and "SENT" in labels)
         def fetch(mid, tid):
             """Get one mail and deliver it to the anchors that read it. False when the get failed: nothing was delivered, and the mail is not marked as handled."""
@@ -235,11 +259,10 @@ def run(hub: Hub):
                     except (TypeError, ValueError): ts = now
                     _sm.put({"mid": mid, "tid": tid, "box": a["email"], "ts": ts, "to": to, "cc": cc, "subject": hdr.get("subject", ""), "snip": msg.get("snippet") or ""})
             if "SENT" in labels or "DRAFT" in labels: return True   # self-suppression
-            url = f"https://mail.google.com/mail/u/0/#all/{tid}"
-            summ = {"title": f"\"{hdr.get('subject', '(no subject)')[:60]}\"", "who": hdr.get("from", "?").split("<")[0].strip(' "'),
-                    "text": (msg.get("snippet") or "")[:140], "url": url, "ts": msg.get("internalDate")}
+            summ = summary_of(msg, hdr, tid)
             if f"gmail:{tid}" in keys: hub.event(f"gmail:{tid}", summ, kind="gmail")
-            for qa in query_hits(readers, a["email"], hdr, bx): hub.event(qa, summ, kind="gmail")
+            for qa in query_hits(readers, a["email"], hdr, bx):
+                if mid not in seen_of(qa): mark(qa, mid); hub.event(qa, summ, kind="gmail")      # reported to this anchor once, whether the history or the backfill named the mail first
             return True
         def give_up(mid, why):
             log.warning("gmail %s: gave up on mail %s (%s)", a["email"], mid, why)
@@ -270,6 +293,45 @@ def run(hub: Hub):
                 if not fetch(mid, tid): failed.append([mid, tid, 1, now])
         if len(failed) > RETRY_KEEP:
             for e in failed[:-RETRY_KEEP]: give_up(e[0], f"more than {RETRY_KEEP} failed gets waiting")
+        def backfill() -> bool:
+            """A query anchor that is not known yet (it was added after the mail it should report arrived, or the service began reading Gmail for it just now) reads the mail of the last BACK_DAYS days:
+            messages.list with no label filter, so a mail that skipped the inbox is there, newest first. Each mail is matched against the new anchors only and reported to each once (the anchor's seen-set,
+            which the history path writes too). A poll makes at most MESSAGE_GETS gets in all; the rest of the list waits for the next poll, and the examined ids are saved meanwhile. → whether more is left."""
+            nonlocal gets
+            back = q["back"]
+            if back is not None and not [x for x in back["anchors"] if x in readers]: back = q["back"] = None      # every anchor it was for is gone
+            if back is None:
+                new = [x for x in readers if x not in q["known"]]
+                if not new: return False
+                back = q["back"] = {"anchors": new, "since": now - BACK_DAYS * 86400, "done": [], "fail": {}}
+            mine = [x for x in back["anchors"] if x in readers]
+            ids, token = [], None
+            while len(ids) < BACK_MAX:
+                r = a["gmail"].users().messages().list(userId="me", q=f"after:{int(back['since'])}", maxResults=LIST_PAGE, **({"pageToken": token} if token else {})).execute()
+                ids += [(m["id"], m.get("threadId") or "") for m in r.get("messages", []) if isinstance(m, dict) and m.get("id")]
+                token = r.get("nextPageToken")
+                if not token: break
+            done = set(back["done"])
+            for mid, tid in ids:
+                if mid in done: continue
+                if gets >= MESSAGE_GETS: return True
+                gets += 1
+                msg = None
+                try: msg = a["gmail"].users().messages().get(userId="me", id=mid, format="metadata", metadataHeaders=["From", "Subject", "To", "Cc"]).execute()
+                except Exception as e:
+                    n = back["fail"][mid] = back["fail"].get(mid, 0) + 1
+                    log.warning("gmail %s: backfill get of mail %s failed (%d): %s", a["email"], mid, n, str(e)[:120])
+                    if n < GET_TRIES: continue      # left undone: the next poll asks again
+                    log.warning("gmail %s: gave up on backfill mail %s", a["email"], mid)
+                if msg and not {"SENT", "DRAFT"} & set(msg.get("labelIds", [])):
+                    hdr = {x["name"].lower(): x["value"] for x in msg.get("payload", {}).get("headers", [])}
+                    hits = [qa for qa in query_hits(mine, a["email"], hdr, bx) if mid not in seen_of(qa)]
+                    summ = summary_of(msg, hdr, tid) if hits else None
+                    for qa in hits: mark(qa, mid); hub.event(qa, summ, kind="gmail")
+                back["done"].append(mid); done.add(mid)
+            if any(m not in done for m, _t in ids): return False      # a get failed: the backfill stays as it is, and the next poll asks for those mails again (more than BACK_MAX mail in the window: the older are left, the window is a cap)
+            q["known"] += [x for x in mine if x not in q["known"]]; q["back"] = None
+            return False
         a["sent"] = sent[-SENT_KEEP:]
         a["retry"] = failed[-RETRY_KEEP:]
         def last_id(upto):      # the id of the last record before `upto` that has one (Gmail gives every record one)
@@ -280,6 +342,8 @@ def run(hub: Hub):
         elif token and history:      # more pages than one poll reads: go on from the last record read, and read the rest at once
             a["hist"] = last_id(len(history)) or a["hist"]; again = True
         else: a["hist"] = r.get("historyId", a["hist"])
+        try: again = backfill() or again
+        except Exception as e: log.warning("gmail %s: backfill of a new query anchor: %s", a["email"], str(e)[:120])      # the history cursor is already moved; the backfill is tried again at the next poll
         if again: hub.triggers.put(("gmail", a["email"]))
 
     watches = {}
@@ -377,7 +441,7 @@ def run(hub: Hub):
                         if not (first and "drive" in a["resume"]): a["page"] = a["drive"].changes().getStartPageToken(supportsAllDrives=True).execute()["startPageToken"]
                         drive_watch(a)
                     if kind == "gmail" and a["gmail"] is not None:
-                        if not (first and "gmail" in a["resume"]): a["hist"] = a["gmail"].users().getProfile(userId="me").execute()["historyId"]; a["retry"] = []      # from now: nothing from before it is delivered, a failed get saved from before included
+                        if not (first and "gmail" in a["resume"]): a["hist"] = a["gmail"].users().getProfile(userId="me").execute()["historyId"]; a["retry"] = []; a["q"] = {**saved_q(None), "known": []}      # from now: the history delivers nothing from before it, a failed get saved from before included; every query anchor bound is new, and the backfill reads its past
                         gmail_watch(a)
                 except Exception as e: log.warning("google %s cursor reset %s: %s", a["email"], kind, str(e)[:120])
             try: hub.write_status()

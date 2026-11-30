@@ -1175,5 +1175,85 @@ def part_grammar():
 
 part_grammar()
 
+# ---- a query anchor added after its mail arrived reads the past (the backfill)
+NOW = 1_800_000_000
+DAY = 86400
+QB = "gmail:q:subject:verified"            # the anchor of the case: added after its mail came
+class Staged(Account):
+    """A mailbox whose history is empty (or names the staged mail on the poll `hist_at`) and whose search holds staged mail: [(id, thread, internalDate seconds, labels, subject)]. Gmail's messages.list
+    answers the ids newer than the `after:` of its q (all labels but spam and trash); the fake records every list call. It asks for another poll after each history.list until `stop_lists`."""
+    def __init__(self, email, mails, hist_at=None, stop_lists=2):
+        super().__init__(email); self.mails, self.hist_at, self.stop_lists = {m[0]: m for m in mails}, hist_at, stop_lists
+        self.lists, self.list_calls, self.gets = 0, [], 0; self.poke = lambda: None
+    def handle(self, key, kw):
+        if key == "gmail.users.getProfile": return {"historyId": "0"}
+        if key == "gmail.users.history.list":
+            self.lists += 1
+            rec = [{"id": "1", "messagesAdded": [{"message": {"id": self.hist_at[0], "threadId": self.mails[self.hist_at[0]][1]}}]}] if self.hist_at and self.lists == self.hist_at[1] else []
+            if self.lists >= self.stop_lists: self.stop()
+            else: self.poke()
+            return {"history": rec, "historyId": "0"}
+        if key == "gmail.users.messages.list":
+            self.list_calls.append(kw)
+            after = int(re.match(r"after:(\d+)$", kw["q"]).group(1))
+            return {"messages": [{"id": m[0], "threadId": m[1]} for m in sorted(self.mails.values(), key=lambda m: -m[2]) if m[2] > after]}
+        if key == "gmail.users.messages.get":
+            self.gets += 1; m = self.mails[kw["id"]]
+            return {"labelIds": m[3], "snippet": m[0], "internalDate": str(m[2] * 1000),
+                    "payload": {"headers": [{"name": "From", "value": "Notices <notices@example.test>"}, {"name": "Subject", "value": m[4]}]}}
+        return super().handle(key, kw)
+SKIP = ["Label_7"]                         # a mail a filter kept out of the inbox: no INBOX label
+VERIFIED = ("mv", "tv", NOW - 3 * DAY, SKIP, "Example Publisher is now verified")
+OLD = ("mo", "to", NOW - 20 * DAY, SKIP, "Example Publisher is now verified (a month ago)")      # older than the window
+OTHERMAIL = ("mx", "tx", NOW - 2 * DAY, ["INBOX"], "Weekly digest")
+MAILS = [VERIFIED, OLD, OTHERMAIL]
+def heard_at(got, a): return [t for x, t in got if x == a]
+with block("backfill"):
+    bound_later = lambda: (lambda hp: Bind(hp, QB))
+    got, pg, sv, _m = run_fake(lambda: Staged(ADA, MAILS), [], queue_of=bound_later(), CLOCK=lambda: NOW)
+    check("backfill: a query anchor bound after its mail arrived (under a skip-inbox label) reports it, once, across two polls",
+          heard_at(got, QB) == ["mv"] and pg.lists == 2, (got, pg.lists))
+    check("backfill: the second poll lists nothing again and gets nothing (the anchor is known by then)", len(pg.list_calls) == 1 and pg.gets == 2, (pg.list_calls, pg.gets))
+    check("backfill: the list asks for the last 14 days and puts no label filter on it (a skip-inbox mail is listed)",
+          pg.list_calls[0]["q"] == f"after:{NOW - 14 * DAY}" and "labelIds" not in pg.list_calls[0], pg.list_calls)
+    check("backfill: mail older than 14 days is not reported, nor mail the query does not match", "mo" not in heard_at(got, QB) and "mx" not in heard_at(got, QB), got)
+    check("backfill: the anchor is saved as known, the mail as reported to it, and no backfill is left", QB in sv["q"]["known"] and "mv" in sv["q"]["seen"][QB] and sv["q"]["back"] is None, sv["q"])
+    # a start of an upgraded service: the anchors bound already were read from now on, and replay nothing
+    got, pg, sv, _m = run_fake(lambda: Staged(ADA, MAILS), [QB], saved={"hist": "0"}, CLOCK=lambda: NOW)
+    check("backfill: an anchor bound before the backfill existed (a saved position with no query state) is known, and replays nothing", got == [] and pg.list_calls == [] and QB in sv["q"]["known"], (got, pg.list_calls, sv["q"]))
+    # a restart: the saved state says the anchor is not known yet
+    got, pg, sv, _m = run_fake(lambda: Staged(ADA, MAILS), [QB], saved={"hist": "0", "q": {"known": []}}, CLOCK=lambda: NOW)
+    check("backfill: an anchor the saved state does not know yet reports its mail once", heard_at(got, QB) == ["mv"], got)
+    got, pg, sv, _m = run_fake(lambda: Staged(ADA, MAILS), [QB], saved={"hist": "0", "q": sv["q"]}, CLOCK=lambda: NOW)
+    check("backfill: a restart with the anchor known reports nothing again", got == [] and pg.list_calls == [], (got, pg.list_calls))
+    # the history and the backfill name the same mail
+    got, pg, sv, _m = run_fake(lambda: Staged(ADA, MAILS, hist_at=("mv", 1)), [QB], saved={"hist": "0", "q": {"known": []}}, CLOCK=lambda: NOW)
+    check("backfill: a mail the history names in the same poll is reported once (the history path first)", heard_at(got, QB) == ["mv"], got)
+    got, pg, sv, _m = run_fake(lambda: Staged(ADA, MAILS, hist_at=("mv", 2)), [QB], saved={"hist": "0", "q": {"known": []}}, CLOCK=lambda: NOW)
+    check("backfill: a mail the history names in a later poll is reported once (the backfill first)", heard_at(got, QB) == ["mv"], got)
+    # an anchor that is known hears new mail from the history as before, and a second anchor added later backfills alone
+    got, pg, sv, _m = run_fake(lambda: Staged(ADA, MAILS), [QB, UN], saved={"hist": "0", "q": {"known": [QB]}}, CLOCK=lambda: NOW)
+    check("backfill: only the new anchor reads the past; the known one hears nothing again", heard_at(got, QB) == [] and heard_at(got, UN) == [], got)
+    # a failed get is asked for again at the next poll, and the mail is reported once
+    class FlakyBack(Staged):
+        def __init__(self, *a, **kw): super().__init__(*a, **kw); self.failed = 0
+        def handle(self, key, kw):
+            if key == "gmail.users.messages.get" and kw["id"] == "mv" and self.failed < 1: self.failed += 1; raise HttpErr(500, "Backend Error")
+            return super().handle(key, kw)
+    got, pg, sv, _m = run_fake(lambda: FlakyBack(ADA, MAILS), [QB], saved={"hist": "0", "q": {"known": []}}, CLOCK=lambda: NOW)
+    check("backfill: a mail whose get failed is asked for at the next poll and reported once", heard_at(got, QB) == ["mv"] and sv["q"]["back"] is None, (got, sv["q"]))
+    # the cap on gets: the backfill goes on at the next poll, where it stopped
+    many = [(f"b{i}", f"tb{i}", NOW - DAY - i, SKIP, "Example Publisher is now verified") for i in range(5)]
+    got, pg, sv, _m = run_fake(lambda: Staged(ADA, many, stop_lists=3), [QB], saved={"hist": "0", "q": {"known": []}}, CLOCK=lambda: NOW, MESSAGE_GETS=2)
+    check("backfill: with 2 gets a poll the five mails are read over the polls, each reported once", sorted(heard_at(got, QB)) == sorted(m[0] for m in many) and sv["q"]["back"] is None, (got, sv["q"]))
+    # a saved state of the wrong shape is ignored
+    for bad in (None, 5, "x", [], {"known": "x"}, {"known": [1, None]}, {"seen": 5}, {"back": {"anchors": [], "since": 1}}, {"back": {"anchors": ["a"], "since": True}}, {"back": 7}):
+        sq = gw.saved_q(bad)
+        check(f"backfill: a saved query state {bad!r} reads as a state with nothing in it", sq["known"] in (None, []) and sq["seen"] == {} and sq["back"] is None, sq)
+    # a send-only mail is not reported
+    SENTMAIL = ("ms", "ts", NOW - DAY, ["SENT"], "Example Publisher is now verified (my reply)")
+    got, pg, sv, _m = run_fake(lambda: Staged(ADA, [SENTMAIL]), [QB], saved={"hist": "0", "q": {"known": []}}, CLOCK=lambda: NOW)
+    check("backfill: a mail the user sent is not reported (the history's self-suppression)", got == [], got)
+
 print(f"{len(ran)} checks, {len(fails)} failed")
 sys.exit(1 if fails else 0)
