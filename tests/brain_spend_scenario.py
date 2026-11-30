@@ -3,7 +3,7 @@ a clock passed in, a fake gbrain runner. Nothing real is spent or paused.
 
 Covers: 9.99 total runs and 10.00 stops; the day rolls over at midnight KST (23:59:59 and 00:00:00) and resumes; Claude and Voyage are counted apart and added for the cap; a missing log
 stops rather than runs (and an unreadable or half-written one); an unreadable cap value is off, and off refuses the model steps; the enforcer pauses once, resumes only its own pause,
-and lifts nothing it did not set; `record` appends and the `status` command's exit code; the unit text board-create renders for the watcher.
+and lifts nothing it did not set; `record` appends and the `status` command's exit code; the feeder (a run's cost lands once, a failed run records nothing, over the cap stops the autopilot, the next KST day starts at zero); the unit text board-create renders for the watcher.
 
     tests/run-suite brain_spend          -> exit 0 / 1"""
 import contextlib, datetime as dt, io, json, os, pathlib, sys, traceback
@@ -183,16 +183,74 @@ def _enforce_checks(calls, said, held):
     check("and the rollover leaves it paused", calls == [] and not state.exists(), calls)
 
 
+def part_feed():
+    """The ledger of the brain's model calls feeds the Voyage meter: once, only what succeeded, over the cap it stops the autopilot, and the next KST day starts at zero."""
+    led, off = T / bs.AI_CALLS_NAME, T / bs.OFFSET_NAME
+    for f in (LOG, led, off):
+        f.unlink(missing_ok=True)
+
+    def call(t, tokens, outcome="ok", kind="embedding", model="voyage:voyage-4"):
+        iso = dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        return json.dumps({"ts": iso, "kind": kind, "outcome": outcome, "model": model, "input_tokens": tokens, "output_tokens": 0}) + "\n"
+
+    def add(*lines):
+        with open(led, "a", encoding="utf-8") as f:
+            f.write("".join(lines))
+
+    add(call(NOON, 1_000_000), call(NOON + 1, 500_000))
+    got = bs.feed(LOG, led)
+    check("a run's cost lands in the log: 1.5M tokens of voyage-4 at 0.06 a million is 0.09", got == D("0.09") and run_at(NOON).voyage == D("0.09"), (got, LOG.read_text()))
+    check("as one voyage event", len(LOG.read_text().splitlines()) == 1 and json.loads(LOG.read_text())["kind"] == "voyage")
+    check("a second pass over the same ledger records nothing more", bs.feed(LOG, led) == 0 and run_at(NOON).voyage == D("0.09"))
+    add(call(NOON + 2, 2_000_000, outcome="error"), call(NOON + 3, "unknown"), call(NOON + 4, 3_000_000, kind="chat", model="anthropic:claude"))
+    check("a failed call, one with no token count and a chat call record nothing", bs.feed(LOG, led) == 0 and run_at(NOON).voyage == D("0.09"), LOG.read_text())
+    whole = call(NOON + 5, 1_000_000)
+    add(whole[:-30])
+    check("a half-written last line waits", bs.feed(LOG, led) == 0 and run_at(NOON).voyage == D("0.09"))
+    add(whole[-30:])
+    check("and is counted once it is whole", bs.feed(LOG, led) == D("0.06") and run_at(NOON).voyage == D("0.15"), run_at(NOON).line)
+    add(call(NOON + 6, 1_000_000, model="voyage:voyage-9"))
+    check("a model the table lacks is charged at the dearest listed rate", bs.feed(LOG, led) == D("0.12"))
+    # over the cap: the autopilot is stopped by enforce
+    cfg = T / "feed.toml"; cfg.write_text("[brain_db]\nspend_cap_usd_per_day = 10\n")
+    state = LOG.with_name(bs.STATE_NAME); state.unlink(missing_ok=True)
+    calls = []
+    runner = lambda argv, env: (calls.append(argv[1:3]), 0)[1]
+    add(call(NOON + 7, 200_000_000))
+    check("a 200M token run is 12 dollars", bs.feed(LOG, led) == D("12"))
+    st = bs.enforce(LOG, cfg, "gbrain", "/h/gb", NOON + 10, runner, lambda m: None, lambda g, e: False)
+    check("a cost over the cap makes enforce stop the autopilot", not st.run and calls == [["autopilot", "pause"]] and state.exists(), (st.line, calls))
+    # the next KST day starts at zero and resumes
+    day2 = at(2026, 11, 30, 0, 0, 1)
+    st = bs.enforce(LOG, cfg, "gbrain", "/h/gb", day2, runner, lambda m: None, lambda g, e: False)
+    check("the next KST day starts at zero and the autopilot resumes", st.run and st.total == 0 and calls[-1] == ["autopilot", "resume"], (st.line, calls))
+    add(call(day2 + 5, 1_000_000))
+    bs.feed(LOG, led)
+    check("and that day counts only its own run", run_at(day2 + 10).voyage == D("0.06"), run_at(day2 + 10).line)
+    # one pass over a ledger that spans midnight records each day on its own day
+    for f in (LOG, led, off):
+        f.unlink(missing_ok=True)
+    add(call(at(2026, 11, 29, 23, 59, 58), 1_000_000), call(at(2026, 11, 30, 0, 0, 2), 2_000_000))
+    bs.feed(LOG, led)
+    check("a pass across midnight KST puts each day's cost on its own day", run_at(at(2026, 11, 29, 23, 59, 59)).voyage == D("0.06") and run_at(at(2026, 11, 30, 1)).voyage == D("0.12"))
+    led.write_text(call(at(2026, 11, 30, 2), 1_000_000))
+    check("a ledger that was cut short is read from its start", bs.feed(LOG, led) == D("0.06"))
+    led.unlink()
+    check("a missing ledger records nothing", bs.feed(LOG, led) == 0)
+
+
 def part_unit():
     text = bc.spend_unit_text("lab", "/opt/gb/gbrain", pathlib.Path("/b/lab/stackshot.toml"), pathlib.Path("/b/lab/brain-spend.log"), pathlib.Path("/b/lab/gbrain"), pathlib.Path("/opt/stackshot"))
     check("the unit text runs the watcher on the board's own log, config and gbrain home",
           "ExecStart=/usr/bin/python3 -m stackshot.core.brain_spend watch --log /b/lab/brain-spend.log --config /b/lab/stackshot.toml --gbrain /opt/gb/gbrain --gbrain-home /b/lab/gbrain" in text
           and "WorkingDirectory=/opt/stackshot" in text and "Restart=on-failure" in text, text)
+    bu = bc.brain_unit_text("lab", "/opt/gb/gbrain", pathlib.Path("/b/lab/secrets/brain.env"), pathlib.Path("/b/lab/gbrain"), 8052, pathlib.Path("/b/lab/brain-ai-calls.jsonl"))
+    check("the brain's unit points the call ledger at the file the watcher reads", "Environment=GBRAIN_AI_CALL_LOG=/b/lab/brain-ai-calls.jsonl\n" in bu, bu)
     check("the unit names its board", "stackshot-spend-lab.service" in text and "Description=gbrain spend cap for the stackshot board lab" in text)
 
 
 try:
-    for part in (part_cap, part_kinds, part_rollover, part_fail_closed, part_record_and_cli, part_enforce, part_unit):
+    for part in (part_cap, part_kinds, part_rollover, part_fail_closed, part_record_and_cli, part_enforce, part_feed, part_unit):
         try:
             part()
         except Exception:      # noqa: BLE001
