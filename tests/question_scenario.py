@@ -401,6 +401,100 @@ with TestClient(app) as c:
     down["on"] = False
     rc, o, e = run("get", "answer", gid_cli); check("…and the same call works again when the server does", rc == 0 and o == f"comment\t\tActually, wait.\t{W(TS(0))}\n", (rc, o, e))
 
+    # ---- 5a. post question-close: the script retires the question it filed, found by (machine, sender, request id)
+    from stackshot.service import answer as _answer_svc
+    from stackshot.service import update as _update_svc
+    def file_q(sender, rid, **kw):
+        rc, o, e = run("post", "question", "--project", "alpha", "--ask", ASK, "--option", "Cut=Cut the retry to three and go on.", "--option", "Keep=Keep five retries and wait.",
+                       "--recommended", "cut", "--sender", sender, "--request-id", rid, "--subject", SUBJ, stdin=BODY)
+        assert rc == 0, (rc, o, e); return o.strip()
+    def qclose(*argv): return run("post", "question-close", *argv)
+    def snap(shown): it_ = item(shown); return (it_["status"], it_["metadata"].get("outcome"), it_["metadata"].get("reason"), it_["metadata"].get("needs"), it_["metadata"].get("ask"), it_["updated"])
+    gq = file_q("qc-script", "qc-answered")
+    check("question-close: a fresh question is open with its decision need and ask", item(gq)["status"] == "open" and item(gq)["metadata"]["needs"] == ["decision"] and item(gq)["metadata"]["ask"] == ASK, snap(gq))
+    check("question-close: he answers it (the answer lands on the item)", _answer_svc._answer(_model_ids._norm_id(gq), "Cut", "Yes, cut it.", "answer") in ("decision", "done"), snap(gq))
+    rc, o, e = qclose("--request-id", "qc-answered", "--sender", "qc-script", "--reason", "answered and applied")
+    done = item(gq)
+    check("question-close after the answer: prints \"<item> closed\", exit 0, nothing on stderr", rc == 0 and o == f"{gq} closed\n" and e == "", (rc, o, e))
+    check("…the item is completed as done with the reason recorded, and its ask and decision need are gone", done["status"] == "completed" and done["metadata"].get("outcome") == "done" and done["metadata"].get("reason") == "answered and applied"
+          and "decision" not in (done["metadata"].get("needs") or []) and not done["metadata"].get("ask") and not done["metadata"].get("options"), snap(gq))
+    check("…the close says who closed it (sender and machine)", "qc-script" in done.get("outcome_text", "") + done.get("description", "") and me in done.get("outcome_text", "") + done.get("description", ""), (done.get("outcome_text"), done.get("description")))
+    before_repeat = snap(gq)
+    rc, o, e = qclose("--request-id", "qc-answered", "--sender", "qc-script", "--reason", "a second reason")
+    check("question-close repeated: \"<item> already closed\", exit 0, the item untouched", rc == 0 and o == f"{gq} already closed\n" and e == "" and snap(gq) == before_repeat, (rc, o, e, snap(gq), before_repeat))
+
+    gm = file_q("qc-script", "qc-moot")
+    rc, o, e = qclose("--request-id", "qc-moot", "--sender", "qc-script", "--reason", "moot: the run was cancelled")
+    mt_ = item(gm)
+    check("question-close with a reason that starts with moot: closed as dropped, the reason recorded", rc == 0 and o == f"{gm} closed\n" and mt_["status"] == "completed" and mt_["metadata"].get("outcome") == "dropped" and mt_["metadata"].get("reason") == "moot: the run was cancelled"
+          and not mt_["metadata"].get("ask") and "decision" not in (mt_["metadata"].get("needs") or []), (rc, o, e, snap(gm)))
+    gn = file_q("qc-script", "qc-noreason")
+    rc, o, e = qclose("--request-id", "qc-noreason", "--sender", "qc-script")
+    check("question-close with no reason: closed as done with a default reason", rc == 0 and o == f"{gn} closed\n" and item(gn)["metadata"].get("outcome") == "done" and item(gn)["metadata"].get("reason"), (rc, o, e, snap(gn)))
+    gc = file_q("client.py", "qc-default-sender")
+    rc, o, e = qclose("--request-id", "qc-default-sender")
+    check("question-close with no --sender: the filing's default sender (client.py) is the key", rc == 0 and o == f"{gc} closed\n" and item(gc)["status"] == "completed", (rc, o, e))
+
+    rc, o, e = qclose("--request-id", "qc-never-filed", "--sender", "qc-script")
+    check("question-close with a triple that filed nothing: \"no question for that token; nothing closed\", exit 0, no item changed", rc == 0 and o == "no question for that token; nothing closed\n" and e == "", (rc, o, e))
+
+    go = file_q("qc-owner-a", "qc-shared-token"); gp = file_q("qc-owner-b", "qc-shared-token")
+    rc, o, e = qclose("--request-id", "qc-shared-token", "--sender", "qc-intruder", "--reason", "mine now")
+    check("question-close by a different sender: nothing closed, said as for an unknown token", rc == 0 and o == "no question for that token; nothing closed\n" and snap(go)[0] == "open" and snap(gp)[0] == "open", (rc, o, e, snap(go), snap(gp)))
+    rc, o, e = qclose("--request-id", "qc-shared-token", "--reason", "no sender at all")
+    check("…a close with no sender cannot take a sender's question either", o == "no question for that token; nothing closed\n" and snap(go)[0] == "open" and snap(gp)[0] == "open", (rc, o, e))
+    st_, out_ = _rt_client._client_post("some-other-machine", "question-close", {"request_id": "qc-shared-token", "sender": "qc-owner-a"})
+    check("…nor can another machine with the same sender and token", st_ == 200 and out_["closed"] is False and out_["item"] == "" and snap(go)[0] == "open", (st_, out_))
+    rc, o, e = qclose("--request-id", "qc-shared-token", "--sender", "qc-owner-b", "--reason", "b is done")
+    check("…and each sender closes its own question and only that one", o == f"{gp} closed\n" and snap(gp)[0] == "completed" and snap(go)[0] == "open", (rc, o, snap(go), snap(gp)))
+    st_, out_ = _rt_client._client_post(me, "question-close", {"request_id": "qc-shared-token", "sender": "qc-owner-a", "reason": "a is done"})
+    check("…the first sender's question closes on its own call", st_ == 200 and out_["closed"] is True and snap(go)[0] == "completed" and item(go)["metadata"].get("reason") == "a is done", (st_, out_, snap(go)))
+
+    gd = file_q("qc-script", "qc-by-someone")
+    _update_svc.complete_item(gd, outcome="done", reason="settled in the thread", outcome_text="- settled in the thread", sender="home-sparrow-main")
+    settled = snap(gd)
+    rc, o, e = qclose("--request-id", "qc-by-someone", "--sender", "qc-script", "--reason", "moot: too late")
+    check("question-close on an item someone else completed: \"<item> already closed\", exit 0, their outcome and reason are kept", rc == 0 and o == f"{gd} already closed\n" and settled[0] == "completed" and snap(gd) == settled and settled[1] == "done" and settled[2] == "settled in the thread", (rc, o, e, settled, snap(gd)))
+    gr = file_q("qc-script", "qc-removed")
+    _service_store._path(_model_ids._norm_id(gr)).unlink()
+    rc, o, e = qclose("--request-id", "qc-removed", "--sender", "qc-script")
+    check("question-close on an item that was removed: \"<item> already closed\", exit 0", rc == 0 and o == f"{gr} already closed\n" and e == "", (rc, o, e))
+
+    gl = file_q("qc-script", "qc-long")
+    rc, o, e = qclose("--request-id", "qc-long", "--sender", "qc-script", "--reason", "r" * 5000)
+    check("question-close with a reason over the close reason cap: exit 1, the cap on stderr, nothing on stdout, the item still open", rc == 1 and o == "" and "reason_max" in e and snap(gl)[0] == "open", (rc, o, e))
+    rc, o, e = qclose("--sender", "qc-script", "--reason", "x")
+    check("question-close with no --request-id: usage on stderr, exit 1", rc == 1 and o == "" and "usage: client.py post question-close" in e, (rc, o, e))
+    rc, o, e = qclose("--request-id")
+    check("question-close with a flag and no value: exit 1", rc == 1 and o == "" and "needs a value" in e, (rc, o, e))
+    st_, out_ = _rt_client._client_post(me, "question-close", {"sender": "qc-script"})
+    check("question-close: the route refuses a missing request_id with a 400", st_ == 400 and "request_id is required" in out_["error"], (st_, out_))
+    down["on"] = True
+    rc, o, e = qclose("--request-id", "qc-long", "--sender", "qc-script")
+    down["on"] = False
+    check("question-close with the server not reached: exit 1, [0] on stderr, nothing on stdout", rc == 1 and o == "" and "[0]" in e and snap(gl)[0] == "open", (rc, o, e))
+    rc, o, e = qclose("--request-id", "qc-long", "--sender", "qc-script", "--reason", "finished")
+    check("…and the same call closes it when the server answers", rc == 0 and o == f"{gl} closed\n" and snap(gl)[0] == "completed", (rc, o, e))
+
+    # a question handed to a session that has its own open step: the close is refused while that step is open, and goes through once it is done
+    gs = file_q("qc-script", "qc-owed-step")
+    check("question-close, a handed-over question: he answers it first", _answer_svc._answer(_model_ids._norm_id(gs), "Cut", "Yes, cut it.", "answer") in ("decision", "done"), snap(gs))
+    def set_step(shown, status):      # the step is a line of the item's next written by the other session (open), or that line ticked (done)
+        from stackshot.model import nextlines as _nl
+        p_ = _service_store._path(_model_ids._norm_id(shown)); it_ = json.loads(p_.read_text(encoding="utf-8")); meta_ = it_["metadata"]; line_ = "home-sparrow-engineer: apply the cut"
+        if status == "open": _nl.set_rows(meta_, [(line_, "home-sparrow-engineer")]); meta_["steps"] = [{"text": line_, "status": "open", "by": "", "at": 0}]
+        else: _nl.set_rows(meta_, []); meta_["steps"] = [{"text": line_, "status": "done", "by": "home-sparrow-engineer", "at": 1}]
+        p_.write_text(json.dumps(it_), encoding="utf-8")
+    set_step(gs, "open")
+    before_refused = snap(gs)
+    rc, o, e = qclose("--request-id", "qc-owed-step", "--sender", "qc-script", "--reason", "answered and applied")
+    check("question-close while another session owes a step: exit 1, nothing on stdout, the refusal on stderr names that step and its session", rc == 1 and o == "" and "[400]" in e and "Refused" in e
+          and "apply the cut" in e and "owed by home-sparrow-engineer" in e and "already closed" not in e, (rc, o, e))
+    check("…and the item is still open, untouched", snap(gs) == before_refused and snap(gs)[0] == "open", (snap(gs), before_refused))
+    set_step(gs, "done")
+    rc, o, e = qclose("--request-id", "qc-owed-step", "--sender", "qc-script", "--reason", "answered and applied")
+    check("…and once that step is done, the same call closes it: \"<item> closed\", exit 0", rc == 0 and o == f"{gs} closed\n" and e == "" and snap(gs)[0] == "completed", (rc, o, e, snap(gs)))
+
 # ---- 5b. provenance: Oliver sees who filed it, on the item page and in the issue body (the mirror on)
 from stackshot.web.ui import render as ui_render
 from stackshot.github import ghsync as G
@@ -426,6 +520,8 @@ finally: write_toml(False)
 
 # ---- 6. the docs
 help_text = client.__doc__
+check("the client help and the contract document post question-close", "client.py post question-close --request-id <token>" in help_text and "nothing closed" in help_text
+      and "post question-close" in (pathlib.Path(STACK) / "docs" / "client-contract.md").read_text(encoding="utf-8") and "question-close" in _rt_client._client_post(me, "nope", {})[1]["error"])
 check("the client help documents both verbs, the stable answer line and the fresh-item-per-question rule", "client.py post question" in help_text and "client.py get answer" in help_text
       and "TAB" in help_text and "a fresh item for each question" in help_text and "answer <board#N>" in help_text
       and "A caller resumes only on a line\n                                whose kind is decision" in help_text and "his newest decision on the item" in help_text and "<when>" in help_text and "503" in help_text and "--request-id is required" in help_text and "Filed by <label>" in help_text and "clipped as it reads" in help_text)

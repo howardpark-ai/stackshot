@@ -127,6 +127,15 @@ Underneath it is one authenticated write:
   machine (401), or a server not reached (`[0]`). It never reads the project record, so it has no 503. `stackshot/fleet/client.py post question` exits 1
   on a refusal (400 the tool's checks, the missing subject or request id, a text over the limits; 404 no such project; 409 no front
   agent), on no token or a server not reached, and on 503 when the project record cannot be read right now (nothing was filed).
+- `stackshot/fleet/client.py post question-close --request-id <token> [--reason "<why>"] [--sender <label>]` (`POST /client/question-close`, body
+  `{"request_id", "reason"?, "sender"?}`) retires the question a script filed. The item is found by the same `(machine, sender, request_id)` triple the
+  filing is remembered by, so the call touches only the item that triple filed. The first call completes it through the update's own close: outcome
+  `done` and the reason recorded, or outcome `dropped` when the reason starts with `moot`; the close ends the item's ask and its need for the owner's
+  decision. It prints `<item> closed` and exits 0. A repeat, an item already closed by anyone, and an item that has been removed print
+  `<item> already closed`; a triple that filed nothing (another sender, machine or token) prints `no question for that token; nothing closed`; all exit 0
+  and change nothing. Exit 1 with the reason on stderr: no `--request-id` (400), a reason over `[close] reason_max` characters (400, not cut), a
+  server not reached, or a close refused because another session still owes a step on the item (400, the refusal text on stderr, the item stays open; the
+  caller may retry after that step is done, or leave it).
 - `GET /client/items?key=<session>` returns `{"items": [{gid, shown, subject, needs, state and state_fields (only for an item that stores a state), next, state_updated, confirmed, updated, held, list, mover, expected_by, wait, overdue (these three are kept so that a reader written against them does not break and are always empty: `expected_by` null, `wait` "", `overdue` null; they go in a later release), scope, step, roles, …}]}`:
   the open items the session moves, takes after the owner's answer or is named in (the board check's read). `list` is the home page's list the item is in, one of
   `"your-move"` (alive, the owner moves it), `"agents"` (alive, a session moves it) or `"waiting"` (waiting on a time, an anchor, another item or a relay), from `home.list_of` on the item
