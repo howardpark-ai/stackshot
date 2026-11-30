@@ -154,6 +154,7 @@ def feed(log: str | Path, ai_calls: str | Path | None = None) -> Decimal:
     """Record the Voyage cost of the embedding calls gbrain's ledger gained since the last pass, once; returns the dollars recorded.
     Only a call whose outcome is `ok` and whose token count is a number is charged; a half-written last line waits for the next pass; a ledger shorter than
     the saved position (rotated) is read from its start. Each KST day's share is recorded at the time of that day's last call, so a day's spend lands on that day.
+    (gbrain's ledger is append-only and never rotated; a file replaced by a larger one is not noticed.)
     The position is saved after the record: a crash between the two counts the batch twice (the cap stops early), never not at all."""
     ledger = Path(ai_calls) if ai_calls else Path(log).with_name(AI_CALLS_NAME)
     pos_file = Path(log).with_name(OFFSET_NAME)
@@ -181,9 +182,9 @@ def feed(log: str | Path, ai_calls: str | Path | None = None) -> Decimal:
                 continue
             t = datetime.fromisoformat(ev["ts"].replace("Z", "+00:00")).timestamp()
             usd = Decimal(ev["input_tokens"]) * VOYAGE_USD_PER_MTOK.get(ev.get("model"), top) / 1_000_000
-        except (ValueError, KeyError, TypeError, AttributeError):
+            d = day_of(t)       # a ts out of the clock's range (year 9999) raises here: that line is skipped
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError, InvalidOperation):
             continue
-        d = day_of(t)
         spent, last = per_day.get(d, (Decimal(0), 0.0))
         per_day[d] = (spent + usd, max(last, t))
     total = Decimal(0)
@@ -240,6 +241,18 @@ def enforce(log: str | Path, config: str | Path, gbrain: str, gbrain_home: str |
     return st
 
 
+def watch_pass(log: str | Path, ai_calls: str | Path | None, config: str | Path, gbrain: str, gbrain_home: str | Path) -> None:
+    """One pass of the watcher's loop. The feed can fail in any way and `enforce` still runs, so a ledger that cannot be read never keeps the cap from stopping the autopilot."""
+    try:
+        feed(log, ai_calls)
+    except Exception as e:      # noqa: BLE001
+        print(f"brain_spend: feed failed, the pass goes on: {e!r}", file=sys.stderr)
+    try:
+        enforce(log, config, gbrain, gbrain_home)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"brain_spend: {e}", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="brain_spend")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -271,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "feed":
         try:
             print("recorded voyage $" + _usd(feed(a.log, a.ai_calls)))
-        except (OSError, InvalidOperation) as e:
+        except Exception as e:      # noqa: BLE001
             print(f"brain_spend: {e}", file=sys.stderr)
             return 2
         return 0
@@ -280,11 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         print(st.line)
         return 0 if st.run else STOP_EXIT
     while True:
-        try:
-            feed(a.log, a.ai_calls)
-            enforce(a.log, a.config, a.gbrain, a.gbrain_home)
-        except (OSError, subprocess.SubprocessError) as e:
-            print(f"brain_spend: {e}", file=sys.stderr)
+        watch_pass(a.log, a.ai_calls, a.config, a.gbrain, a.gbrain_home)
         sys.stdout.flush()
         time.sleep(max(a.interval, 1.0))
 

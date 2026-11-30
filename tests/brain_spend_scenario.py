@@ -235,6 +235,25 @@ def part_feed():
     check("a pass across midnight KST puts each day's cost on its own day", run_at(at(2026, 11, 29, 23, 59, 59)).voyage == D("0.06") and run_at(at(2026, 11, 30, 1)).voyage == D("0.12"))
     led.write_text(call(at(2026, 11, 30, 2), 1_000_000))
     check("a ledger that was cut short is read from its start", bs.feed(LOG, led) == D("0.06"))
+    for f in (LOG, led, off):
+        f.unlink(missing_ok=True)
+    far = json.dumps({"ts": "9999-12-31T23:59:59Z", "kind": "embedding", "outcome": "ok", "model": "voyage:voyage-4", "input_tokens": 5_000_000}) + "\n"
+    add(call(NOON, 1_000_000), far, call(NOON + 1, 1_000_000))
+    check("a line with a ts out of the clock's range is skipped and the rest are counted", bs.feed(LOG, led) == D("0.12"), LOG.read_text())
+    # the loop: a feed that raises still lets enforce run, and the autopilot is paused at the cap
+    cfg2 = T / "loop.toml"; cfg2.write_text("[brain_db]\nspend_cap_usd_per_day = 0.05\n")
+    st2 = LOG.with_name(bs.STATE_NAME); st2.unlink(missing_ok=True)
+    seen = []
+    real_feed, real_enf = bs.feed, bs.enforce
+    bs.feed = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+    bs.enforce = lambda *a, **k: seen.append("enforce")
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            bs.watch_pass(LOG, None, cfg2, "gbrain", "/h/gb")
+    finally:
+        bs.feed, bs.enforce = real_feed, real_enf
+    check("a feed that raises still lets enforce run in the loop", seen == ["enforce"] and "feed failed" in err.getvalue(), (seen, err.getvalue()))
     led.unlink()
     check("a missing ledger records nothing", bs.feed(LOG, led) == 0)
 
