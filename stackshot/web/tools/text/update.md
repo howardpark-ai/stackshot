@@ -170,7 +170,7 @@ links it in the ask itself, [design](https://…), never a path on a machine or 
 the limit (a subscription or payment plan, software package or compound such as "the design system rollout" needs none).
 A link in the ask goes to a short decision page made for it (an artifact, a document or a mockup page), never a long project or notes page.
 With no options listed the Recommend is a yes or a no. The ask line never says I, you or me. "none"
-or clear_ask=true withdraws it.
+or clear_ask=true withdraws it; clear_ask=true with clear_needs=true in one call, by any front agent of the item's project, takes the card off his move on that save.
 
 ## param HOLD
 Retired beside a date: a call that passes hold with a date is refused. A park is until=<date> with wait_kind="time"
