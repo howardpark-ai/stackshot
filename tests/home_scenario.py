@@ -356,7 +356,7 @@ check("ask: the box has no corner grip (resize:none) and a bottom-edge handle af
       and "resize:none}form.hanswer textarea:focus-visible" in b._css() and "resize:vertical" not in b._css() and ".rsz{" in b._css() and "cursor:row-resize" in b._css()
       and "@media(pointer:coarse){.rsz{display:none}.abox" in b._css() and "setPointerCapture" in h and "'ArrowDown'" in h and "stackshot:swapped',init" in h, f1)
 check("in place: a handle that has the focus, or is being dragged, holds the swap like a box with text (busy() tests .rsz and .rsz.drag), so the drag never lands on a detached box",
-      "a.matches('.rsz')" in render._LIVE_JS and "document.querySelector('.rsz.drag')" in render._LIVE_JS, render._LIVE_JS[render._LIVE_JS.find("function busy"):][:400])
+      "a.matches('.rsz')" in render._LIVE_JS and "r.querySelector('.rsz.drag')" in render._LIVE_JS, render._LIVE_JS[render._LIVE_JS.find("function busy"):][:400])
 # the scripts parse (a string match cannot tell): node's syntax check, where the box has node (the CI runner has no DOM library to run them in; the behaviour is tests/phone_width_check.py's, in a browser)
 import shutil, subprocess
 if shutil.which("node"):
@@ -702,7 +702,7 @@ check("the page scripts handle the step form's two buttons: the card script enab
       and "if(window.ssCards)ssCards.sync(f)" in _hj and "hstep')) ssCards" not in _hj and ".hstep')&&" not in _hj.replace(" ", ""), (_cj[:600], _hj[:600]))
 _lj = render._LIVE_JS
 check("in place: a decision box with text in it holds the swap — busy() also tests every form.hanswer textarea and text input for a typed value, not only the focused element",
-      "form.hanswer textarea" in _lj and "form.hanswer input[type=text]" in _lj and "if(l[i].value)return true" in _lj and "||s||typed())" in _lj, _lj[_lj.find("function typed"):][:400])
+      "form.hanswer textarea" in _lj and "form.hanswer input[type=text]" in _lj and "if(l[i].value)return true" in _lj and "||typed(r))" in _lj, _lj[_lj.find("function typed"):][:400])
 check("home.copyables: a command leaves the line (several are numbered), a link stays in the text and is no block, a plain step has none",
       home.copyables("run `a b` then `c d`") == ("run command 1 below then command 2 below", ["a b", "c d"]) and home.copyables("open https://x.example/a?b=1.") == ("open https://x.example/a?b=1.", [])
       and home.copyables("do `one` thing") == ("do `one` thing", []) and home.copyables("[the page](https://x.example/p) now") == ("[the page](https://x.example/p) now", [])

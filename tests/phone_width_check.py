@@ -1294,6 +1294,35 @@ with sync_playwright() as p:
     pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy + 30, steps=3); pg.mouse.up(); pg.wait_for_timeout(100)
     check("swap 360: the new handle drags (it was bound by the page's document-level listeners, not by the old node)", abs(pg.evaluate(TH) - (nv[0] + 30)) < 2, (nv, pg.evaluate(TH)))
     ctx.close()
+    # busy holds only its own block: the block with the box (your-move) keeps the typed text; every other changed block (counts) swaps in place; the banner shows only when the held block itself changed
+    m1 = re.search(r'<meta name="stackshot-blocks" content="([^"]*)"', P1).group(1)
+    def newer_with(flip):
+        t = P2.replace(m3, m1)       # the newer render carries the first render's fingerprints, then the flipped blocks' differ
+        for k in flip:
+            hv = re.search(re.escape(k) + r"=(\w+)", m1).group(1); t = t.replace(k + "=" + hv, k + "=" + hv[::-1])
+        return t
+    def block_case(tag, typed, flip, want_landed, want_banner, want_b_swapped):
+        pagesx = {"n": 0, "stamp": ts1}; nt = newer_with(flip)
+        cx_ = br.new_context(viewport={"width": 360, "height": 800}); pgx = cx_.new_page()
+        def hx(route, request):
+            u = urllib.parse.urlparse(route.request.url)
+            if u.path == "/":
+                pagesx["n"] += 1; route.fulfill(status=200, content_type="text/html; charset=utf-8", body=P1 if pagesx["n"] == 1 else nt)
+            elif u.path == "/render-stamp": route.fulfill(status=200, content_type="application/json", body=json.dumps({"ts": pagesx["stamp"]}))
+            elif u.path == "/answer-tokens": route.fulfill(status=200, content_type="application/json", body=json.dumps({g: "TOK" for g in urllib.parse.parse_qs(u.query)["ids"][0].split(",")}))
+            else: route.fulfill(status=404, body="")
+        cx_.route(re.compile(r"^http://board\.test/"), hx)
+        pgx.goto("http://board.test/"); pgx.wait_for_selector("form.hanswer:not([hidden]) .rsz"); pgx.wait_for_timeout(300)
+        pgx.evaluate("document.getElementById('your-move').__old = 1; document.getElementById('counts').__old = 1")
+        if typed: pgx.fill("form.hanswer textarea", "typed words")
+        pagesx["stamp"] = ts2; pgx.wait_for_timeout(2200); pgx.evaluate("window.dispatchEvent(new Event('focus'))"); pgx.wait_for_timeout(1500)
+        got = pgx.evaluate("(() => ({r: document.querySelector('meta[name=stackshot-rendered]').content, banner: !document.getElementById('conn').hidden && document.getElementById('conn').classList.contains('new'), yold: !!document.getElementById('your-move').__old, cold: !!document.getElementById('counts').__old, txt: (document.querySelector('form.hanswer textarea') || {}).value}))()")
+        check(f"swap 360 blocks: {tag}", (got["r"] == str(ts2)) == want_landed and got["banner"] == want_banner and (not got["cold"]) == want_b_swapped and (not typed or (got["yold"] and got["txt"] == "typed words")), got)
+        cx_.close()
+    block_case("a typed answer in Your move, only the counts changed: the counts swap in place, no banner, the typed text stays", True, ["counts"], True, False, True)
+    block_case("a typed answer in Your move, Your move itself and the counts changed: the counts swap, Your move keeps its text and the banner shows", True, ["your-move", "counts"], False, True, True)
+    block_case("a typed answer in Your move, nothing changed: nothing swaps, no banner", True, [], True, False, False)
+    block_case("nothing busy, Your move changed: it swaps (a new node), no banner", False, ["your-move"], True, False, False)
     # a second finger or a second button while a drag is on does not start another; a rotation keeps the box within 70% of the new height
     ctx = br.new_context(viewport={"width": 360, "height": 800}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.evaluate(OPEN); pg.wait_for_timeout(200)
     pg.evaluate("document.querySelector('form.hanswer .rsz').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(150)
