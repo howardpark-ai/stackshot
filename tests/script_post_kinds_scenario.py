@@ -58,6 +58,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml = _instance.set_person(toml)       # the person the tools speak of
+toml += '\n[[members]]\nname = "Dana"\nagents = ["home-dana-pane"]\n'      # a second member, whose own session (a pane waiting in its terminal) asks her
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
@@ -70,10 +71,10 @@ def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
 # sala ids (S) and claude transcript ids (Tr) of every fixture session of the three parts: one row per session, the builder and the -main agent of projects/alpha shared by all of them.
 # The builder of alpha carries two transcript ids (eng_old, eng_new), one per run, and the old name home-sparrow-eng (the terminal-prompt part reaches the session by each).
 S = {"build": uid(101), "main": uid(102), "docs": uid(103), "nbmain": uid(104), "gbuild": uid(105), "gmain": uid(106), "tmain": uid(107), "wmain": uid(108), "wbuild": uid(109), "bmain": uid(110),
-     "loner": uid(111), "nofront": uid(112), "other": uid(113), "slug": uid(114), "longname": uid(115)}
+     "loner": uid(111), "nofront": uid(112), "other": uid(113), "slug": uid(114), "longname": uid(115), "dana": uid(116)}
 S["eng"] = S["build"]
 Tr = {"eng_old": uid(201), "eng_new": uid(202), "main": uid(203), "docs": uid(204), "nbmain": uid(205), "gbuild": uid(206), "gmain": uid(207), "tmain": uid(208), "wmain": uid(209), "wbuild": uid(210),
-      "bmain": uid(211), "loner": uid(212), "nofront": uid(213), "other": uid(214), "slug": uid(215), "longname": uid(216)}
+      "bmain": uid(211), "loner": uid(212), "nofront": uid(213), "other": uid(214), "slug": uid(215), "longname": uid(216), "dana": uid(217)}
 def row(key, name, project_key=None, aliases=(), transcripts=None, cwd="/home/user", **kw):
     transcripts = [key] if transcripts is None else transcripts
     return {"id": S[key], "name": name, "aliases": list(aliases), "project": None, "project_key": project_key, "role": None, "lane": "max", "model": "opus", "effort": "medium", "pane": name,
@@ -88,6 +89,7 @@ ROWS = [row("build", "home-sparrow-builder", "projects/alpha", aliases=["home-sp
         row("loner", "home-loner", None),                         # no project: filed under projects/example-two
         row("nofront", "home-nofront", "projects/gamma"),         # a project that lists no front agent: projects/example-two as well
         row("other", "home-other", "projects/alpha"),
+        row("dana", "home-dana-pane", "projects/alpha"),          # a session a second member's `agents` lists
         row("slug", "home-slug", None, project="alpha"),          # the project by its bare name only
         row("longname", LONGNAME, "projects/alpha")]
 (T / "sala/a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {r["id"]: r for r in ROWS}}), encoding="utf-8")
@@ -483,6 +485,22 @@ def part_terminal_prompt():
     check("…the marker keeps the whole name", itl["metadata"]["terminal_prompt"] == LONGNAME if st == 200 else False)
     st, _c = tp("clear", LONGNAME, None)
     check("…and it clears", st == 200 and _c["cleared"], (st, _c))
+
+    # ---- 1c. a session a member's `agents` lists asks that member; any other session asks the first member
+    def nxt_d(name, question): return nxt(name, question).replace("Oliver:", "Dana:", 1)
+    st, od = tp("open", "home-dana-pane", Q)
+    itd = item(od["item"]) if st == 200 else {"metadata": {}, "description": ""}; md = itd["metadata"]
+    check("a session in a second member's agents files an item whose mover is that member, with her name on the step line and in the description",
+          st == 200 and md.get("mover") == "Dana" and md.get("next") == nxt_d("home-dana-pane", Q) and md.get("state") == "your-step"
+          and itd["description"].splitlines()[0] == "- home-dana-pane is waiting in its terminal for Dana's answer", (st, od, md, itd["description"]))
+    modd = M.derive(itd) if st == 200 else None
+    check("...it is in her Your move list, with her as the mover", modd is not None and modd.state == M.ALIVE and H_.list_of(modd) == H_.YOUR_MOVE and modd.mover == "Dana", modd and (modd.state, modd.mover))
+    QD = "Which one?"
+    st, od2 = tp("open", "home-dana-pane", QD)
+    check("...a second open changes her item's question and files nothing (her step line is recognised as the pane's own)", st == 200 and od2["item"] == od["item"] and od2["repeat"] is True
+          and item(od["item"])["metadata"]["next"] == nxt_d("home-dana-pane", QD) and len([l for l in item(od["item"])["metadata"]["next"].splitlines() if l.strip()]) == 1, (st, od2))
+    st, cd = tp("clear", "home-dana-pane", None)
+    check("...and it clears", st == 200 and cd["cleared"] == [od["item"]], (st, cd))
 
     # ---- 2. a second open: the question changes, nothing is created
     n1 = len(items()); Q2 = "Run it now, or wait for the nightly window?"
