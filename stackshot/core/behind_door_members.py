@@ -15,7 +15,6 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import board_addresses as _addresses
 from stackshot.core import board_names as _names
 from stackshot.core import frontdoor_files as _files
-from stackshot.core.frontdoor_config import NAME
 
 RACY_SECONDS = 2.0                           # a members file younger than this when it was read is read again next time, whatever its stamp says (a rewrite inside the clock's tick)
 
@@ -69,7 +68,7 @@ def people(cfg: dict[str, Any] | None = None) -> tuple[tuple[str, tuple[str, ...
     s = _door.settings(cfg)
     if not s.members:
         return None
-    if not s.members_file or not NAME.fullmatch(s.board):
+    if not s.members_file or not _door.name_ok(s.board):
         return ()
     return tuple((m, rec.aliases, rec.emails) for m, rec in _read_members(s.members_file).items() if s.board in rec.boards)
 
@@ -79,7 +78,7 @@ def members_file_absent(cfg: dict[str, Any] | None = None) -> bool:
     path: a machine that only reads the board's text and never held the file. A file that is there and cannot be read or is not valid, a link that leads nowhere, a
     folder, or a path that cannot be looked at is not absent. For naming only (`members.naming`): who is a member and who may sign in never asks this."""
     s = _door.settings(cfg)
-    if not s.members or not s.members_file or not NAME.fullmatch(s.board):
+    if not s.members or not s.members_file or not _door.name_ok(s.board):
         return False
     try:
         os.lstat(os.path.expanduser(s.members_file))

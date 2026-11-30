@@ -15,7 +15,6 @@ from typing import Any
 from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
-from stackshot.core.frontdoor_config import NAME
 
 TABLE = "behind_frontdoor"
 MAX_AGE_LIMIT = 3600.0
@@ -41,6 +40,12 @@ class Check:
 
 def _text(v: Any) -> str:
     return v.strip() if isinstance(v, str) else ""
+
+
+def name_ok(board: str) -> bool:
+    """Whether `board` is written as a backend's name (the front door's rule). Asked only where a members file is read, so the rule is not named by the code every board runs."""
+    from stackshot.core.frontdoor_config import NAME
+    return NAME.fullmatch(board) is not None
 
 
 def parse(cfg: dict[str, Any] | None = None, files: bool = False) -> tuple[Settings, list[str]]:
@@ -76,10 +81,10 @@ def parse(cfg: dict[str, Any] | None = None, files: bool = False) -> tuple[Setti
     if members:
         if not members_file:
             out.append(f"[{TABLE}] members_file is not a path, so this board has no members until it is fixed: set it to the front door's members file")
-        if board and NAME.fullmatch(board) and (why := _names.valid(board)):
+        if board and name_ok(board) and (why := _names.valid(board)):
             out.append(f"[{TABLE}] board_name: {why}, so this board has no members until it is fixed: set it to this board's name in the front door's [[frontdoor.backends]]")
             board = ""      # a name the rule refuses names no board: the same fail-closed state as a missing one
-        elif not NAME.fullmatch(board):
+        elif not name_ok(board):
             out.append(f"[{TABLE}] board_name is {'missing' if not board else repr(board[:40])}, so this board has no members until it is fixed: set it to this board's name in the front door's "
                        f"[[frontdoor.backends]] (letters, digits, '.', '_' and '-')")
         if _cfg.get("members", cfg=cfg) is not None:
