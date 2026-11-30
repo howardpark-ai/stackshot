@@ -81,7 +81,7 @@ async def root(request: Request) -> Response:
     if request.scope.get("board_own_address") or not enabled():
         return await _bp.board_home(request)
     who = _signin._ui_signed_address(request)
-    if not who:
+    if not who or not _door_members.listed(who):      # no sign-in, or one whose address the file no longer lists on any board (struck out, or taken off the last board): the session has ended, as on every other page
         if not _signin._ui_is_navigation(request):
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
         return RedirectResponse("/ui/login?next=" + ROOT, status_code=302, headers=_HEADERS)

@@ -5,7 +5,7 @@ Covers:
   * signed in at `/`: a member of several boards sees exactly the boards the members file lists for the signing-in address: each a link with its title (the name when there is none), in the file's order, a
     brain and a name that cannot be an address left out; a member of exactly one board is sent to it (302, no-store, no meta refresh), or gets this board's home where the board is this one at the root address;
   * a member taken off a board, or off all of them, in the file while a session is open sees that from the next request, with no restart;
-  * a signed-in address on no board (no entry, an entry with no board, a brain only) gets the one sentence and the response holds no board name;
+  * a signed-in address on no board of the list (a brain only) gets the one sentence and the response holds no board name; an address the file does not list on any board (struck out, or taken off the last board) is signed out: the sign-in redirect, or the 401 for a script;
   * a member of B never gets a text that names A: the `/` body of a member of B is diffed against A's title and address;
   * `/<name>/` (the mark of this board's own address) is the home, `/` the list; `/boards` redirects to `/`;
   * titles are escaped (markup, quotes, ampersands), and a title the config cannot use (empty, long, a control character, not text) is a note and shows the name;
@@ -22,8 +22,8 @@ import _scratch, _instance
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="my-boards-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
-ADA, BEA, CYD, DEE, ZED, FAY, GUS = ("ada@example.invalid", "bea@example.invalid", "cyd@example.invalid", "dee@example.invalid", "zed@example.invalid",
-                                     "fay@example.invalid", "gus@example.invalid")
+ADA, BEA, CYD, DEE, ZED, FAY, GUS, HAL = ("ada@example.invalid", "bea@example.invalid", "cyd@example.invalid", "dee@example.invalid", "zed@example.invalid",
+                                     "fay@example.invalid", "gus@example.invalid", "hal@example.invalid")
 TITLE = 'Main <b>desk</b> & "Q" \'x\''
 MEMBERS = T / "members.json"
 
@@ -34,7 +34,7 @@ def write_members(d):
 
 BASE_MEMBERS = {"ada": {"boards": ["main", "side", "brain", "items"], "emails": [ADA]}, "bea": {"boards": ["side"], "emails": [BEA]},
                 "cyd": {"boards": [], "emails": [CYD]}, "dee": {"boards": ["main"], "emails": [DEE]},
-                "fay": {"boards": ["side", "extra"], "emails": [FAY]}, "gus": {"boards": ["brain"], "emails": [GUS]}}
+                "fay": {"boards": ["side", "extra"], "emails": [FAY]}, "gus": {"boards": ["brain"], "emails": [GUS]}, "hal": {"boards": ["brain"], "emails": [HAL]}}
 write_members(BASE_MEMBERS)
 
 toml = _instance.apply(_instance.base_toml())
@@ -121,7 +121,7 @@ with _writes.ITEM_LOCK:
 
 from starlette.testclient import TestClient
 
-COOKIE = {e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600})) for e in (ADA, BEA, CYD, DEE, ZED, FAY, GUS)}
+COOKIE = {e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600})) for e in (ADA, BEA, CYD, DEE, ZED, FAY, GUS, HAL)}
 app = server.mcp.http_app()
 
 
@@ -197,7 +197,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     site_title = site.group(1) if site else "\0"
     counts = re.findall(r'<a class="hcard[^"]*"[^>]*><b>(\d+)</b>', mem)
     check("the member's header carries the count cards", len(counts) >= 4, counts)
-    for who, why in ((FAY, "a member of two other boards"), (CYD, "a person on no board"), (ZED, "an address no entry has")):
+    for who, why in ((FAY, "a member of two other boards"), (GUS, "a member of a brain only")):
         r = req("GET", "/", who)
         check(f"{why}: 200, and no marker of this board's header or panel", r.status_code == 200 and not [m for m in MARKERS if m in r.text], [m for m in MARKERS if m in r.text])
         check(f"{why}: no board title, count card or search box in the page", site_title.lower() not in visible(r.text) and 'class="hcard' not in r.text and 'name="q"' not in r.text and "<nav" not in body_of(r.text), (site_title, 'class="hcard' in r.text, 'name="q"' in r.text, "<nav" in body_of(r.text)))
@@ -206,8 +206,16 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("a member of other boards sees their own boards in the list, with no header", rows(fay) == [("/side/", "side"), ("/extra/", "Extra room")] and "<header" not in fay, rows(fay))
     check("a member of this board only (dee) sees the header and the panel", all(m in req("GET", "/", DEE).text for m in MARKERS))
 
+    # ================================================================ an address the file does not list on any board is signed out
+    nav = {"sec-fetch-mode": "navigate"}
+    for who, why in ((ZED, "an address no entry has"), (CYD, "an entry that lists no board")):
+        r = req("GET", "/", who, headers=nav)
+        check(f"{why}: signed out, the sign-in redirect, never a 200 page, no board name", r.status_code == 302 and r.headers["location"].startswith("/ui/login") and not r.text and not re.search(r"\b(main|side|brain|extra)\b", str(dict(r.headers))), (r.status_code, dict(r.headers)))
+        r = req("GET", "/", who, headers={"sec-fetch-mode": "cors"})
+        check(f"{why}: the same for a script's fetch, the plain 401 and no page", r.status_code == 401 and "<li>" not in r.text and _i18n.t("boards.none") not in r.text, (r.status_code, r.text[-200:]))
+
     # ================================================================ a person on no board
-    for who, why in ((CYD, "an entry on no board"), (ZED, "an address no entry has")):
+    for who, why in ((GUS, "a member of a brain only"),):
         r = req("GET", "/", who)
         low = r.text.lower()
         check(f"{why}: 200 with the one sentence", r.status_code == 200 and _i18n.t("boards.none") in r.text and "<li>" not in r.text and "<ul" not in r.text, r.text[-400:])
@@ -224,10 +232,11 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("two boards taken down to one: the shortcut at the next request, to the one left", req("GET", "/", BEA).headers.get("location") == "/extra/")
     write_members({k: v for k, v in BASE_MEMBERS.items() if k != "bea"})
     r = req("GET", "/", BEA)
-    check("a member struck out of the file sees no board at the next request: the sentence only", r.status_code == 200 and _i18n.t("boards.none") in r.text and not re.search(r"\b(main|side)\b", visible(r.text)), r.text[-300:])
+    r = req("GET", "/", BEA, headers={"sec-fetch-mode": "navigate"})
+    check("a member struck out of the file is signed out at the next request: the sign-in redirect, not a 200 page, and no board name", r.status_code == 302 and r.headers["location"].startswith("/ui/login") and not r.text and not re.search(r"\b(main|side)\b", str(dict(r.headers))), (r.status_code, dict(r.headers)))
     write_members({**BASE_MEMBERS, "ada": {"boards": [], "emails": [ADA]}})
-    r = req("GET", "/", ADA)
-    check("a member with every board taken off sees the sentence and no name", _i18n.t("boards.none") in r.text and not re.search(r"\b(main|side|brain)\b", visible(r.text)), r.text[-300:])
+    r = req("GET", "/", ADA, headers={"sec-fetch-mode": "navigate"})
+    check("a member with every board taken off is signed out: the sign-in redirect, not a 200 page, and no board name", r.status_code == 302 and r.headers["location"].startswith("/ui/login") and not r.text and not re.search(r"\b(main|side|brain)\b", str(dict(r.headers))), (r.status_code, dict(r.headers)))
     MEMBERS.write_text("{ not json", encoding="utf-8")
     r = req("GET", "/", ADA)
     check("a members file that cannot be read is nobody's boards (never everybody's): the sign-in is refused too, and no name is shown", "<li>" not in r.text and not re.search(r"\b(main|side|brain)\b", visible(r.text)), r.text[-300:])
@@ -290,10 +299,10 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     # ================================================================ a member of B never gets a text that names A
     import html as _html
     A_ADDRESS = "main"
-    bodies = {who: re.sub(r"(?is)<(style|script)\b.*?</\1>", " ", req("GET", "/", who).text) for who in (ADA, FAY, CYD, ZED, GUS)}
+    bodies = {who: re.sub(r"(?is)<(style|script)\b.*?</\1>", " ", req("GET", "/", who).text) for who in (ADA, FAY, GUS, HAL)}
     pieces = {form[k:k + n] for form in (TITLE, _html.escape(TITLE), _html.escape(TITLE, quote=False)) for n in range(6, len(form) + 1) for k in range(len(form) - n + 1)}
     check("the member of A sees A's title and address (so the diff below is not vacuous)", _html.escape(TITLE) in bodies[ADA] and 'href="/index.html"' in bodies[ADA] and len(pieces) > 100, len(pieces))
-    for who, why in ((FAY, "a member of B and C"), (CYD, "a person on no board"), (ZED, "an address no entry has"), (GUS, "a member of a brain only")):
+    for who, why in ((FAY, "a member of B and C"), (HAL, "another member of a brain only"), (GUS, "a member of a brain only")):
         hit = sorted(p for p in pieces if p in bodies[who])
         check(f"{why}: no substring of A's title (6 characters or more) is in the `/` body", not hit, hit[:5])
         check(f"{why}: A's address is no word of the text, no link and no form of the `/` body", not re.search(rf"\b{A_ADDRESS}\b", visible(bodies[who])) and not re.search(rf'(?i)(href|action|src)="[^"]*{A_ADDRESS}', bodies[who]), visible(bodies[who])[:300])
@@ -301,7 +310,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     r = req("GET", "/", BEA)
     check("the 302 of a member of B says nothing of A: its Location is B's, its body is empty", r.headers["location"] == "/extra/" and not r.text and not any(A_ADDRESS in str(v).lower() for k, v in r.headers.items() if k != "location"), dict(r.headers))
     write_members(BASE_MEMBERS)
-    check("a signed-in person on no board gets the same words whoever they are: not told which boards exist", visible(bodies[CYD]) == visible(bodies[ZED]) and "<li>" not in bodies[CYD] and "extra" not in visible(bodies[CYD]), visible(bodies[CYD])[:200])
+    check("a signed-in person on no board gets the same words whoever they are: not told which boards exist", visible(bodies[HAL]) == visible(bodies[GUS]) and "<li>" not in bodies[HAL] and "extra" not in visible(bodies[HAL]), visible(bodies[HAL])[:200])
 
     # ================================================================ `/<name>/` is the board's home, `/` the list (the mark BoardAddress puts on the request)
     from stackshot.web import app as _webapp
@@ -327,7 +336,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     # ================================================================ no write
     before = tree()
     status0 = subprocess.run(["git", "-C", f"{tmp}/store", "status", "--porcelain"], capture_output=True, text=True).stdout
-    for who in (ADA, BEA, CYD, DEE, ZED, FAY, GUS, None):
+    for who in (ADA, BEA, CYD, DEE, ZED, FAY, GUS, HAL, None):
         r = req("GET", "/", who)
         sc = r.headers.get("set-cookie", "")
         check(f"a GET of / sets nothing but the renewal of the sign-in the server gives every visit ({who})", not sc or (sc.startswith("stackshot_ui=") and "," not in sc.split(";", 1)[0]), sc)
