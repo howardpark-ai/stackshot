@@ -711,6 +711,24 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
             check("...the held ones still answer on a write, and the slots are free again", all(results[f"c{i}"][0].json()["ts"] > cur for i in range(2)) and settle() and not _web_board_home._HOLDS, [results[f"c{i}"][0].text for i in range(2)])
         finally:
             _web_board_home.HOLD_MAX = real_max; _rt_board._STAMP_HOLD_S = real_hold
+        # a draw in the same second as the copy it replaces: the stamp counts whole seconds and an open page takes only a later one, so that draw carries the held stamp plus one
+        class _Same(_Count):
+            """Every draw carries the one stamp `same`, as two draws within one second do."""
+            def html(self):
+                return re.sub(r'(<meta name="stackshot-rendered" content=")\d+(">)', lambda m: f"{m.group(1)}{same}{m.group(2)}", self.b.html(), count=1)
+        same = get("/render-stamp").json()["ts"] + 1000; r2.Board = _Same
+        _wapp._board_home_drop(); get("/render-stamp"); settle()
+        first = get("/render-stamp").json()["ts"]
+        real_hold = _rt_board._STAMP_HOLD_S; _rt_board._STAMP_HOLD_S = 4.0
+        try:
+            th = threading.Thread(target=hold, args=("same", f"/render-stamp?after={first}")); th.start(); waiters_held(1)
+            t_write = time.time(); _wapp._board_home_drop(); th.join(10); lag = time.time() - t_write
+        finally:
+            _rt_board._STAMP_HOLD_S = real_hold
+        got = results["same"][0].json().get("ts") if "same" in results else None
+        check("a draw in the same second as the copy it replaces carries a later stamp all the same: the held request answers at once with it, and the home served carries it",
+              first == same and got == same + 1 and lag < 2 and settle() and f'<meta name="stackshot-rendered" content="{same + 1}">' in get("/").text, (first, same, got, lag))
+        r2.Board = _Fresh
         cur = get("/render-stamp").json()["ts"]
         # the stop signal releases a held request at once
         from stackshot.web import stopping as _stopping
