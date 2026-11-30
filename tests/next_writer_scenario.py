@@ -49,6 +49,7 @@ from stackshot.service import store as _service_store
 from stackshot.waits import handoff as _ho
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
@@ -291,8 +292,8 @@ check("write: lines that would not read back as the same lines raise before anyt
 # server-written lines (the cold call, a script) are the keeper's, which a session can replace
 gc = create(K1)
 upd(gc, GEN, next=A1)
-upd(gc, _ho.COLD, next=f"{_core_instance.OWNER}: answer the ask on the item", clear_next=True)
-check("cold call: its line is stored with the keeper as the writer, not 'cold-call'", who(gc) == [MAIN] and nx(gc) == f"{_core_instance.OWNER}: answer the ask on the item", (nx(gc), who(gc), rd(gc)["metadata"].get("next_by")))
+upd(gc, _ho.COLD, next=f"{_own_members.first_name()}: answer the ask on the item", clear_next=True)
+check("cold call: its line is stored with the keeper as the writer, not 'cold-call'", who(gc) == [MAIN] and nx(gc) == f"{_own_members.first_name()}: answer the ask on the item", (nx(gc), who(gc), rd(gc)["metadata"].get("next_by")))
 upd(gc, MAIN, next=f"{MAIN}: his answer is in, carry on")
 check("cold call: …so the keeper's next replaces it and it does not outlive his answer", lines(gc) == [f"{MAIN}: his answer is in, carry on"], nx(gc))
 upd(gc, GEN, next=A1)

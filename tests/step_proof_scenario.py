@@ -111,6 +111,7 @@ def item(i, nxt, project="projects/alpha", status="open", **meta):
 from stackshot.web import server
 from stackshot.service import update as _update_svc
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.core import config as _cfg
 from stackshot.model import steps as _steps
 from fastmcp.exceptions import ToolError
@@ -123,7 +124,7 @@ from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
-OWNER = _core_instance.OWNER
+OWNER = _own_members.first_name()
 OTHER = "other-owner/other"
 ALL = range(1, 27)
 def fixtures():

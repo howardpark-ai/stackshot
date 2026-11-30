@@ -54,6 +54,7 @@ def put(i, **meta):
 from stackshot.web import server
 from stackshot.service import update as _update_svc
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.anchors import anchors as _anc
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
@@ -71,7 +72,7 @@ def _tell_woken(gid, owner, note, tag="wake", **k):
 telling.tell_woken = _tell_woken
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 SID = _web_page_debts._session_id
-OWNER = _core_instance.OWNER
+OWNER = _own_members.first_name()
 
 def refusal(fn):
     try:

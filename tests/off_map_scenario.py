@@ -44,6 +44,7 @@ def check(name, cond, got=None):
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.anchors import anchors as A; from stackshot.tools import page_agent_report as PAR; from stackshot.audit import audit_run as AR
 from stackshot.service import messaging as _messaging
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.projects import projects as _prj
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.web import publish as _web_publish
@@ -55,7 +56,7 @@ from stackshot.service import telling
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
-OWNER = _core_instance.OWNER
+OWNER = _own_members.first_name()
 NOTE = "(note: "
 NAMES = {u: n for n, u in U.items()}
 LIVE = {MAIN, BUILD, LATE, EX3_ENG, EX3_DOCS, ECHO, STRAY, GUEST}

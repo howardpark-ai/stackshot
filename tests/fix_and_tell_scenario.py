@@ -1277,7 +1277,8 @@ def part_linkless_step_note():
         kw.setdefault("next", f"{MAIN}: carry on")
         return fx(lambda: _wt_create.stackshot_create(subject=subject, description=desc, project=STK, owner=MAIN, **kw))
     def gid_of(res): return _model_ids._norm_id(res.split()[1]) if isinstance(res, str) else ""
-    from stackshot.core.instance import OWNER as OWN
+    from stackshot.core import members as _own_members
+    OWN = _own_members.first_name()
     NOTE = "holds no link"
     def noted(res): return isinstance(res, str) and NOTE in res
     def seed(i): item(i, next_=f"{MAIN}: build it")

@@ -78,6 +78,7 @@ from stackshot.web import server; from stackshot.web.tools import route as _wt_r
 from stackshot.service import update as _update_svc
 from stackshot.github import ghsync as _gh
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
@@ -133,7 +134,7 @@ item(32, mover=BACK, subject="[home] project-wide: its step names box-b", next="
 item(33, mover=BACK, subject="[home] project-wide: no step names a machine", next="team-back: write the report")
 item(34, subject="[home] has its own box_online wait")
 item(35, mover=BACK, subject="[home] closed", status="completed")
-item(36, mover=_core_instance.OWNER, subject="[home] his step", next=f"{_core_instance.OWNER}: plug box-b in")
+item(36, mover=_own_members.first_name(), subject="[home] his step", next=f"{_own_members.first_name()}: plug box-b in")
 item(37, mover=BACK, subject="[home] needs box-a, which stays online")
 before = (T / "store/anchors.json").read_text()
 out = anchors(add=["machine:BOX-B"], items=["a30", "a31"])
@@ -232,8 +233,8 @@ check("own wait: a wait on another machine does not stop the notice for this one
 reset()
 for i in (60, 61, 62, 63):
     (T / f"store/a/{i}.json").unlink(missing_ok=True)
-item(60, then=BACK, subject="[home] waits on box-d, then his", next="team-back: run the sync on box-b", wait_kind="event", wait_event="box_online box-d", ask_by=day(5), mover=_core_instance.OWNER, needs=[])
-item(63, mover=_core_instance.OWNER, then=BACK, subject="[home] waits on box-d, his by the mover", next="team-back: run the sync on box-b", wait_kind="event", wait_event="box_online box-d", ask_by=day(5), needs=[])
+item(60, then=BACK, subject="[home] waits on box-d, then his", next="team-back: run the sync on box-b", wait_kind="event", wait_event="box_online box-d", ask_by=day(5), mover=_own_members.first_name(), needs=[])
+item(63, mover=_own_members.first_name(), then=BACK, subject="[home] waits on box-d, his by the mover", next="team-back: run the sync on box-b", wait_kind="event", wait_event="box_online box-d", ask_by=day(5), needs=[])
 item(61, then=BACK, subject="[home] waits on box-d, then the back agent", next="team-back: run the sync on box-b", wait_kind="event", wait_event="box_online box-d", ask_by=day(5), mover=BACK, needs=[])
 anchors(add=["machine:box-b"], items=["a60", "a61", "a63"])
 go_offline("host-b"); tick(); reset()
@@ -242,7 +243,7 @@ told_gids = [g for x in notices() for g in x[0].split(",")]
 check("waiting item: one whose post-wake mover is the owner gets no notice, though `then` and its stored mover are sessions; the same item with a session after the wait still does",
       "a60" not in told_gids and "a61" in told_gids, (SENT, mt(60)))
 check("waiting item: ...and the owner's item stays as it was (nothing turned, nothing saved)", mt(60).get("mover") and mt(60).get("wait_kind") == "event", mt(60))
-check("waiting item: one the owner picks up by its mover (by its mover) gets no notice either, and stays as it was", "a63" not in told_gids and mt(63).get("mover") == _core_instance.OWNER and mt(63).get("wait_kind") == "event", (SENT, mt(63)))
+check("waiting item: one the owner picks up by its mover (by its mover) gets no notice either, and stays as it was", "a63" not in told_gids and mt(63).get("mover") == _own_members.first_name() and mt(63).get("wait_kind") == "event", (SENT, mt(63)))
 
 # an item that is waiting (on a wake, another item, an outside party or an event) has no step that can go ahead: for a FRONT agent its machine notice is news. It goes to the front gate as a progress notice, one
 # message per item (so an item's board line carries only its own line, and the line is short enough to keep its link), while an item that is its mover's to do now keeps the notice that asks it to go on.

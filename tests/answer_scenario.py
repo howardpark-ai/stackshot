@@ -182,6 +182,7 @@ from stackshot.service import update as _update_svc
 from stackshot.web import answers as _web_answers
 from stackshot.waits import watchers as _watch
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.model import model as _model
 from stackshot.core import config as _cfg
 from stackshot.service import store as _service_store
@@ -215,7 +216,7 @@ def refused(name, f, *want):
     except ToolError as e:
         check(name, all(w in str(e) for w in want), str(e))
 
-check("the fixture: the mirror is on (the queue is read, never drained), the owner is Oliver", G.enabled() and _core_instance.OWNER == "Oliver")
+check("the fixture: the mirror is on (the queue is read, never drained), the owner is Oliver", G.enabled() and _own_members.first_name() == "Oliver")
 
 # ---- 1. the form, as the renderer draws it
 BOX = {"action": "/items/a1/answer", "token": "TOKEN", "sent": ""}

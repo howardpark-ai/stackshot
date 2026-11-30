@@ -78,6 +78,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.projects import pages as _pages
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import wakes as wakes_svc, watching as watching_svc
@@ -339,7 +340,7 @@ item(52, wait_kind="relay", wait_event="the parcel", ask_by=day(-1), mover=BACK,
 wakes_svc.wake_pass(); reset()
 answer_svc._answer("a52", ARR, "", "answer")
 m = mt(52)
-check("relay answer: arrived puts it with the post-wake mover, alive", m.get("mover") == BACK and m.get("needs") == [BACK] and "ask" not in m and "options" not in m and "wait_kind" not in m and m["woke"]["what"] == f"{_core_instance.OWNER} says it happened (waiting for: the parcel)", m)
+check("relay answer: arrived puts it with the post-wake mover, alive", m.get("mover") == BACK and m.get("needs") == [BACK] and "ask" not in m and "options" not in m and "wait_kind" not in m and m["woke"]["what"] == f"{_own_members.first_name()} says it happened (waiting for: the parcel)", m)
 check("relay answer: …the mover is told through the answer's own notice", any(x[1] == UB and x[3] == "answer" for x in SENT), sent())
 item(53, wait_kind="relay", wait_event="the quote", ask_by=day(-1), mover=BACK, needs=[], subject="[home] relay to drop")
 item(54, wait_kind="item", after=["a53"], mover=OTHER, ask_by=day(9), needs=[], subject="[home] waits on the one dropped")
@@ -576,11 +577,11 @@ check("review 4: a box-only answer on the relay ask hands the item to the post-w
 check("review 4: …the ask, the options and watch.asked are gone, the wait's own fields too, and no conflict is left", not any(k in m for k in ("ask", "options", "wait_kind")) and "asked" not in (m.get("watch") or {})
       and not _item_read._model_of({**rd(16), "gid": "a16"}).conflicts and _item_read._model_of({**rd(16), "gid": "a16"}).mover == BACK, m)
 check("review 4: …the wait's record stays in watch.was, so the mover can put the wait back", (m.get("watch") or {}).get("was", {}).get("wait_kind") == "relay" and m["watch"]["was"].get("wait_event") == "the lease", m.get("watch"))
-check("review 4: …the arrival line is neutral: his words, and nothing claims an arrival", m["woke"]["what"] == f'{_core_instance.OWNER} answered in words: "not yet, try next Friday"' and "arrived" not in m["woke"]["what"].replace("answered", "") and m["woke"]["to"] == BACK, m.get("woke"))
+check("review 4: …the arrival line is neutral: his words, and nothing claims an arrival", m["woke"]["what"] == f'{_own_members.first_name()} answered in words: "not yet, try next Friday"' and "arrived" not in m["woke"]["what"].replace("answered", "") and m["woke"]["to"] == BACK, m.get("woke"))
 check("review 4: …and the mover is told with his words", any(x[1] == UB and x[3] == "answer" and "not yet, try next Friday" in x[2] for x in SENT), sent("answer"))
 answer_svc._answer("a17", "", "drop it, not needed", "answer")
 check("review 4: the same on the stop-waiting ask: the item is not closed, it goes to the mover with his words", rd(17)["status"] == "open" and mt(17).get("mover") == BACK and "ask" not in mt(17) and "options" not in mt(17) and "then" not in mt(17)
-      and mt(17)["woke"]["what"] == f'{_core_instance.OWNER} answered in words: "drop it, not needed"' and (mt(17).get("watch") or {}).get("was", {}).get("wait_kind") == "relay" and "asked" not in (mt(17).get("watch") or {}), mt(17))
+      and mt(17)["woke"]["what"] == f'{_own_members.first_name()} answered in words: "drop it, not needed"' and (mt(17).get("watch") or {}).get("was", {}).get("wait_kind") == "relay" and "asked" not in (mt(17).get("watch") or {}), mt(17))
 answer_svc._answer("a18", "", "which lease is this?", "comment")
 check("review 4: a comment (not an answer) on a watcher ask leaves the ask up", mt(18).get("ask", "") == RQ("the lease") and mt(18).get("needs") == ["decision"], mt(18))
 

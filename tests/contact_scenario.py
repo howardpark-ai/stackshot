@@ -58,6 +58,7 @@ from stackshot.web.tools import get as _get_tool
 from stackshot.service import client_reads as client_reads_svc
 from stackshot.service import contacts as _contacts
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.github import ghsync as _gh
 from stackshot.core import config as _cfg
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
@@ -76,7 +77,7 @@ _web_page_debts._owing_note = lambda debtor: ""
 told = []                                              # every notice the server would send: recorded, never sent
 telling.tell_woken = lambda *a, **k: told.append((a, k))
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
-OWNER = _core_instance.OWNER
+OWNER = _own_members.first_name()
 
 def refusal(fn):
     try:

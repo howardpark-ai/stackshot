@@ -77,6 +77,7 @@ from stackshot.web import server; from stackshot.service import owner_words as _
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import update as _update_svc
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
@@ -97,7 +98,7 @@ telling.tell_woken = lambda gid, owner, note, tag="wake": None
 ST = T / "state/waiting.json"
 ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))   # no rollout runway in the way
 day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_OFFSET))
-OWNER = _core_instance.OWNER
+OWNER = _own_members.first_name()
 CAP = W.cap_days()
 
 # ================================================================ A. his words already in the store

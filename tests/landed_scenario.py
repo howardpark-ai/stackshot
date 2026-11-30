@@ -75,6 +75,7 @@ from stackshot.core import config as _cfg; from stackshot.service import landed 
 from stackshot.web import server
 from stackshot.service import store as _service_store
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
@@ -182,7 +183,7 @@ cl(3, outcome="superseded", reason="replaced", superseded_by="a1")
 check("a close to superseded makes no record", "a3" not in recs() and rd(3)["status"] == "completed", recs())
 # Oliver's own closes: his answer on the board (author), and a write whose sender is he (the tools refuse that sender, a server path may write as him)
 it4 = rd(4); it4["status"] = "completed"; it4["metadata"].update(outcome="dropped", reason="drop it"); it4["updated"] = it4["state_updated"] = time.time()
-writes.save("a4", it4, author=(_core_instance.OWNER, "board"))
+writes.save("a4", it4, author=(_own_members.first_name(), "board"))
 it5 = rd(5); it5["status"] = "completed"; it5["metadata"].update(outcome="done", reason="he did it"); it5["updated"] = it5["state_updated"] = time.time()
 writes.save("a5", it5, writer="Oliver")
 check("Oliver's own close makes no record, whether it is his board answer or a write whose sender is he", "a4" not in recs() and "a5" not in recs() and rd(4)["status"] == rd(5)["status"] == "completed", recs())
@@ -512,7 +513,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     # a close by Oliver of an item an agent closed before and that was reopened: no record
     _wt_update.stackshot_update("a10", status="open", sender="home-beta", description="- Goal: A thing\n- It lives here\n- Finished when it is done for good", next="home-beta: once more")
     it10 = rd(10); it10["status"] = "completed"; it10["metadata"].update(outcome="done", reason="he closed it"); it10["updated"] = it10["state_updated"] = time.time()
-    writes.save("a10", it10, author=(_core_instance.OWNER, "board"))
+    writes.save("a10", it10, author=(_own_members.first_name(), "board"))
     check("a close by Oliver after a reopen: no record, nothing on the page", "a10" not in recs() and board().landed_count() == 0)
     agree("a close by Oliver after a reopen", 0)
 

@@ -749,6 +749,7 @@ def part_own_step_decision():
     p.cmd_registry(quiet=True)
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import ids as _model_ids
     from stackshot.core import instance as _core_instance
+    from stackshot.core import members as _own_members
     from stackshot.service import store as _service_store
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
@@ -757,7 +758,7 @@ def part_own_step_decision():
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
     _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
-    O = _core_instance.OWNER
+    O = _own_members.first_name()
     DESC = "- Goal: The release of the fruit sorter\n- It lives in the sorter repo\n- Done when the release is out"
     YESNO = [{"label": "Yes", "line": "The step is done.", "recommended": True}, {"label": "No", "line": "The step is not done yet.", "recommended": False}]
     DONE_NOT = [{"label": "Done", "line": "The step is done.", "recommended": True}, {"label": "Not yet", "line": "Still to do.", "recommended": False}]

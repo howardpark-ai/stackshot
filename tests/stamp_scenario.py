@@ -161,6 +161,7 @@ def part_stamp():
     from stackshot.web import search as _search
     from stackshot.github import ghsync as _gh
     from stackshot.core import instance as _core_instance
+    from stackshot.core import members as _own_members
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
@@ -369,7 +370,7 @@ def part_stamp():
         t_a = time.time(); clk = [t_a]; real_time = time.time; time.time = lambda: clk[0]
         seed = copy.deepcopy(its["g8"]); seed["confirmed"] = t_a - 2 * 86400 + 30
         for k in ("hold", "wake", "after", "cap_ok", "end"): seed["metadata"].pop(k, None)            # not held (a held item is never stale), so its age shows
-        seed["metadata"]["needs"] = "decision"; seed["metadata"]["mover"] = _core_instance.OWNER
+        seed["metadata"]["needs"] = "decision"; seed["metadata"]["mover"] = _own_members.first_name()
         its[SEED] = seed; gids.append(SEED)
         def read():
             with (SP.frozen(t_a) if freeze else contextlib.nullcontext()):

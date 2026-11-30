@@ -100,6 +100,7 @@ def part_retired_inputs():
     from stackshot.web.tools import get as _get_tool
     from stackshot.service import client_reads as client_reads_svc
     from stackshot.core import instance as _core_instance
+    from stackshot.core import members as _own_members
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
@@ -111,7 +112,7 @@ def part_retired_inputs():
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     BACK, OTHER = "team-back", "home-other"
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
-    OWN = _core_instance.OWNER
+    OWN = _own_members.first_name()
 
     from fastmcp import Client
     async def _call(name, args):

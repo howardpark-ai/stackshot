@@ -70,7 +70,8 @@ sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
 from stackshot.service import update as _update_svc
 from stackshot.core import config as _cfg
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _own_members
+OWNER = _own_members.first_name()
 from stackshot.model import decision_gates as _dg
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts

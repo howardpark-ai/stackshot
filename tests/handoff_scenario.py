@@ -101,6 +101,7 @@ from stackshot.router import router as _router
 from stackshot.core import config as _cfg
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
@@ -765,7 +766,7 @@ check("11 told: …a loose charge names any page write, a timeline line included
 # 11.4 writes that are no session's: Oliver's board answer, a script, the server's own save
 item(17, needs=["decision"], ask=ASK, next=f"{OWN}: decide")
 it_ag = rd(17); it_ag["gid"] = "a17"; it_ag["metadata"].pop("needs"); it_ag["metadata"]["mover"] = "home-peer"; it_ag["metadata"]["next"] = "home-peer: carry it out"; it_ag.pop("gid")
-writes.save("a17", it_ag, note="answered on the board", author=(_core_instance.OWNER, "board"))
+writes.save("a17", it_ag, note="answered on the board", author=(_own_members.first_name(), "board"))
 check("11 no record: Oliver's board answer (author) creates no hand-off record, whoever the answer makes the mover", "handoff" not in mt(17) and not pushes_to("home-peer", "a17"), (mt(17), pushes()))
 item(18); it_ah = rd(18); it_ah["metadata"]["mover"] = "home-peer"; it_ah["metadata"]["next"] = "home-peer: do the thing"
 writes.save("a18", it_ah, writer="home-send via a script on testbox")
@@ -1169,7 +1170,7 @@ check("15 reopen: reopened with a new mover, the record names it", rd(95)["statu
 # 15.7 the owner's board answer, a script's save and the server's own save (no session wrote)
 item(96); hand(96, "home-peer"); drain()
 it96 = rd(96); it96["metadata"]["mover"] = "team-back"; it96["metadata"]["next"] = "team-back: carry out"
-writes.save("a96", it96, note="answered on the board", author=(_core_instance.OWNER, "board"))
+writes.save("a96", it96, note="answered on the board", author=(_own_members.first_name(), "board"))
 check("15 owner answer: the owner's answer that makes another the mover ends the record to the one left and makes none", "handoff" not in mt(96) and hist(96)[-1] == "home-peer" and not stale_now(96), mt(96))
 item(97); hand(97, "home-peer"); drain()
 it97 = rd(97); it97["metadata"]["mover"] = "team-back"; it97["metadata"]["next"] = "team-back: carry out"

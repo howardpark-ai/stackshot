@@ -63,6 +63,7 @@ def put(i, project="projects/sigma", **meta):
 from stackshot.web import server
 from stackshot.service import answer as answer_svc
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors
@@ -74,7 +75,7 @@ _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
 told = []
 telling.tell_woken = lambda gid, owner, note, tag="wake", **k: told.append((gid, owner, note, tag))
-OWNER = _core_instance.OWNER
+OWNER = _own_members.first_name()
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 STEP = "run the one line in a terminal"
 WAKE = time.strftime("%Y-%m-%d", time.gmtime(now0 + 5 * 86400))      # a few days out

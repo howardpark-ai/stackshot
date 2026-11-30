@@ -69,6 +69,7 @@ from stackshot.service import wait_fixes as _wait_fixes_svc
 from stackshot.web.tools import notes as _notes_tool
 from stackshot.service import update as _update_svc
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.service import store as _service_store
 from stackshot.web import answers as _web_answers
 from stackshot.core import config as _cfg
@@ -93,7 +94,7 @@ TIMED = f"{BACK}: at 08:00 run the nightly check and report"
 
 from stackshot.waits import server_fixes as SF; from stackshot.tools import board_report as BR
 from stackshot.audit import audit_checks as AC; from stackshot.audit import audit_run as AR
-OWN = _core_instance.OWNER
+OWN = _own_members.first_name()
 log = lambda i: [e["text"] for e in ((mt(i).get("stall") or {}).get("log") or [])]
 w3 = local_day(now0 + 3 * DAY)
 FRONT, BUILD, OTHER = "home-front", "team-back", "home-other"
@@ -242,8 +243,8 @@ check("4 (as before) a hold whose words wait on the owner's decision is mislabel
 check("4 a hold that records a pick the owner already made is not", "mislabeled-state" not in br(f"the export ships {w2}; {o} picked option A on the board") and "mislabeled-state" not in br(f"the export ships {w2}; {o} has approved the release"), br(f"the export ships {w2}; {o} picked option A"))
 check("4 …nor one that quotes his words", "mislabeled-state" not in br(f'the export ships {w2}; his answer was "{o} approves B"') and "mislabeled-state" not in br(f"the export ships {w2}; his note, 'waiting on {o} was over'"), None)
 check("4 …but a pick recorded beside a present wait on him is still found", "mislabeled-state" in br(f"{o} picked A; waiting on {o} for the date, after {w2}"), None)
-note_q = _notes_tool._form_notes(parked=True, meta={"next": f'{BACK}: his answer was "wait until {_core_instance.OWNER} decides"; carry out A'}, gid="a1")
-note_p = _notes_tool._form_notes(parked=True, meta={"next": f"{BACK}: wait until {_core_instance.OWNER} decides"}, gid="a1")
+note_q = _notes_tool._form_notes(parked=True, meta={"next": f'{BACK}: his answer was "wait until {_own_members.first_name()} decides"; carry out A'}, gid="a1")
+note_p = _notes_tool._form_notes(parked=True, meta={"next": f"{BACK}: wait until {_own_members.first_name()} decides"}, gid="a1")
 check("4 the server's hold note is quiet for a quoted past answer and still speaks for a present wait on him", "waits on" not in note_q and "waits on" in note_p, (note_q, note_p))
 
 # ================================================================ 5. never by the server
@@ -302,7 +303,7 @@ check("6.3 …while the same session within the day sending it again is kept as 
 # 6.4 a negation, a waiting word before the name and his name alone in quotes still wait on him
 check("6.4 'wait until <owner> has not yet decided' is still a wait on him", o in settled(f"wait until {o} has not yet decided") and o in settled(f"{o} hasn't decided"), settled(f"wait until {o} has not yet decided"))
 check("6.4 'parked until <owner> confirmed or rejected' is still a wait on him", o in settled(f"parked until {o} confirmed or rejected") and o in settled(f"waiting on {o} picked one"), settled(f"parked until {o} confirmed or rejected"))
-check("6.4 a quoted <owner> name alone ('blocked on <owner> approval') is the name, not a quoted answer", o in settled(f"blocked on '{o}' approval") and _notes_tool._waits_on_owner(f"blocked on '{_core_instance.OWNER}' approval"), settled(f"blocked on '{o}' approval"))
+check("6.4 a quoted <owner> name alone ('blocked on <owner> approval') is the name, not a quoted answer", o in settled(f"blocked on '{o}' approval") and _notes_tool._waits_on_owner(f"blocked on '{_own_members.first_name()}' approval"), settled(f"blocked on '{o}' approval"))
 check("6.4 …the readers find them: the board report calls each hold mislabeled", all("mislabeled-state" in br(f"{t} (after {w2})") for t in (f"wait until {o} has not yet decided", f"parked until {o} confirmed or rejected", f"blocked on '{o}' approval")), None)
 check("6.4 (as before) a past pick with nothing waiting before it is still blanked", o not in settled(f"the export ships; {o} has approved it") and o not in settled(f"{o} picked A"), None)
 
