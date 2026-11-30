@@ -1,0 +1,498 @@
+client.py — one machine's half of stackshot (the design doc). Stdlib only, so it
+runs on every box.
+
+  client.py mint <machine>      on the server box: a new token for that machine. The server keeps only its SHA-256, in
+                                <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
+                                for provisioning to carry to that box, and is never printed. Minting for the server box itself
+                                also installs it as <secrets>/client.token and points <secrets>/client.url at the local port.
+  client.py revoke <machine>    forget that machine's token, and its record in the server's client state (as `forget` does)
+  client.py forget <machine>    delete that machine's record from the server's client state (<state>/clients/state.json) and nothing else:
+                                a retired box's stale record, whose old puller version would keep it in the provisioning notice. <machine> is the
+                                record's key (the hostname the box registered under). Safe to repeat: no record is not an error.
+  client.py list                which machines hold a token (names and dates, nothing secret)
+  client.py keys list|approve <fingerprint>|revoke <fingerprint>
+                                on the server box: the public keys callers registered for themselves (`POST /keys/enroll`, docs/client-contract.md,
+                                *A caller's own key*). list: each key's state (pending | approved), its first 16 fingerprint characters, sender,
+                                label and the board item raised for it. approve: a pending key becomes trusted for the whole New session form, under its sender label and every label that starts with it and a `-`.
+                                revoke: delete the key, pending or approved (the passes it traded stop at once). A fingerprint is typed with at
+                                least its first 8 characters, as many as name one key.
+  client.py holds               the open parked items that nothing holds now (no open after item, pane recycle, needs=external or
+                                item-scoped anchor): item, mover, wake, who set it and when ("before the record" for a park stored
+                                before the server wrote one), one line each, so the item's mover can release them one by one
+                                (update clear_hold=true). Reads only: nothing is released here. Exit 0 listed · 1 not reached.
+  client.py get <read> [key]    registry | rules | brief | page-ts <page key | project id> | items <session> | involved <session> | item-record <id> | open-records <session> | anchors-record | projects-record | project <id | page key | slug> | holds |
+                                answer <board#N> (below) | for-you (below) | your-move (below) | test-items (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
+                                config = the instance's non-secret settings;
+                                roles = every session's role, {"generated": <UTC>, "sessions": {name: {role, project}}}; an agent
+                                the project record holds whose page line is still owed is listed under its project like a page's, front
+                                or back by its flag, with page_owed: true in its entry (no such key for a page's own agents);
+                                state-files = the files a box that does not run the server reads from its own state folder, as one JSON object:
+                                {host, generated, projects (projects.json), fleet ({letter: {machine, sessions}}), versions (site/versions.json),
+                                advertised_commit}; one that is not there is null or "". The puller of such a box keeps them current when
+                                `[client] mirror_server_state = true` (with roles.json from `roles`); a reader may also fetch it by hand;
+                                project = one project's record, {id, key, keeper, keeper_agent, keeper_source, agents: {name: {front, role,
+                                mandate_line, keeper?}}}: its permanent id (prj_<8 hex>), the page key it has now, the page's keeper and its
+                                agents (a name the page does not list yet carries page_owed: true). The keeper is a mark on one agent:
+                                `keeper: true` on that agent, set in the project record or by a `keeper: <agent>` line on the page (a sub-page can
+                                carry a mark of its own, `page_keepers` on the record entry above it). keeper_agent
+                                is that agent, else the project's builder, else its -main agent (a one-session page: its own session), and
+                                keeper_source says which: mark, derived (no mark), split (a page a split made: it follows the page its
+                                `split_from:` or `parent:` line names) or legacy (no mark, and the page's old name line or `agent:` names
+                                the keeper; a sub-page or hub-linked page with a name line of its own stays legacy). Both are empty for a retired
+                                project with no mark. With a mark, `keeper` is the marked agent too, except on a page a split made (source split): there
+                                `keeper` stays what the page's old fields name, so `keeper_agent` is the answer and wins. A page with a
+                                `split_from:` or `parent:` line also carries it as `split_from` (optional). Every API entry that takes a project takes the id or the key.
+  client.py get answer <board#N>
+                                Oliver's answer on a board item, as one line: <kind> TAB <chosen option's label> TAB <his text> TAB <when>.
+                                It is his newest decision on the item (kind decision: he answered it), even if he commented after it;
+                                only when he has decided nothing, his newest comment (kind comment). A caller resumes only on a line
+                                whose kind is decision, and keeps waiting on a comment. The label is empty when he picked none, the
+                                text's line breaks are " / ", and <when> is when he gave it, an ISO time in the instance's timezone
+                                (cut -f1, -f2, -f3, -f4 take it apart). On a board of several members, a comment's text opens with who
+                                wrote it (`<name>: <text>`, the name alone when there is no text); a decision's text stays the words
+                                typed, and who decided is a fifth tab field after the time (cut -f1 to -f4 still read it as on a
+                                board of one member). The text of an answer to a step
+                                another member had a part in, which left the item on a step, opens with who answered, which step, and
+                                who the step was with after that answer: one member's Done need not end the step.
+                                The line does not say which question it answers: an item that was
+                                answered before a question was filed on it returns that old answer, so
+                                a caller files a fresh item for each question (client.py post question). Prints nothing and exits 0 while he has not answered. Exit 1,
+                                the reason on stderr and nothing on stdout: no id given (usage; the server's 400 for an empty key),
+                                an id that names no item or is not an item id (404), no token on this machine (401) or a server that
+                                is not reached ([0]). Older ids work.
+  client.py get notice <id>     what the router did with a notice: the six hex characters a send to a project returns ("held for the router — the
+                                router rules notice a1b2c3 …"). Prints the same lines as the get tool for a notice id: sender, when, project, a one-line
+                                excerpt, the ruling (passed to whom, merged, archived, held or dropped), reason, rule, item, who ruled it and when; or, for a notice
+                                not ruled yet, that it is still held and when the router rules it. Exit 0 · 1 an id no routing log holds ([404] no notice
+                                <id>), no id given, no token or not reached.
+  client.py get for-you         the owner's For you list (what he should see: a close with his words on it, a decision asked of him, a done check
+                                that can never pass, a due date within 24 h), as JSON:
+                                {"generated": <ISO time, instance zone>, "rows": [...newest first...], "flags": {"board#N": "watch" | "mute"}}.
+                                A row: {id, kind (closed | reopened | decision | check_failed | due), item ("board#N"), project, what (one line), url, urgent, ts (epoch), when (ISO), slacked}. `flags` are his own
+                                Watch / Mute settings on items (an item with no flag is in neither); "watch" adds an item that is not watched by
+                                default, "mute" stops rows for it. A row leaves the list when he marks it seen on the board. Reads only.
+                                Exit 0 · 1 no token or not reached.
+  client.py get involved <session>
+                                the open items a session is the contact of or an observer on, whoever moves them, newest write first, as JSON: {"items": [{shown ("board#N"), subject, url (the item's page), mover (the name of whoever moves it now, as the item model reads it and `get item-facts` gives it),
+                                contact (the item's contact now, by name), observers ([names]), list ("your-move" | "agents" | "waiting", as `get items` gives it), held (as `get items` gives it: true for a parked item, one that waits on an open item or a doing item waiting for a stated wake), until (the day a held item comes back,
+                                "YYYY-MM-DD" as the home page's Waiting row dates it; null for an item that is not held or has no such day), state_updated and updated (epoch seconds, null for none), scope (the item's group: the scope of the board row its project's page rolls up to, one of the names in [project_scopes] order, the default one for an item with no project; `get items`, `get your-move` and `get item-facts` rows carry the same `scope`)}]}. <session> is read as `get items` reads it (a pane name, a transcript uuid, a cse_ id or a permanent id). A closed item is not in it; a session that is neither contact nor
+                                observer anywhere, or that no one knows, gets {"items": []}; no session is 400. No cap. Reads only. Exit 0 · 1 no token, a refusal or not reached.
+  client.py get test-items      every test item (a proof's or a live check's, made with create test=true), open or closed, newest write first, as JSON: {"items": [{shown ("board#N"), subject, status, project, url, updated}]}.
+                                The one list that shows them: the home page, the counts, the brief, board.md, `get your-move`, `get items` and the audit leave them out; `get item-record <id>` reads one by its id. Reads only. Exit 0 · 1 no token, a refusal or not reached.
+  client.py get your-move       every open item in Oliver's Your move group, as JSON: {"items": [{shown ("board#N"), subject, url (the item's page), ask (the open ask line, "" for none), updated (epoch seconds
+                                of the item's last write), scope}], "group": {"en": <the group's name>, "ko": <its name in the second language>}}. It is the home page's own list with no cap, in the home page's order (the item that has been his longest first; `get brief` shows the first
+                                five lines of the same list), and holds every item whose mover is him, whichever session it names or whether it names one. An empty group is {"items": [], "group": {...}}.
+                                `scope` is the name of the subsection the home page lists that item under (one of the names in [project_scopes] order; the default one for an item with no project).
+                                `group` is the heading the home page draws over the list in each language, as the string table gives it; a language with no catalog on the install has the English text. Reads only.
+                                Exit 0 · 1 no token or not reached.
+  client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] --mandate "<one line>" [--sender <session id | label>]
+                                ask to list a new agent of a project (<project> = its id, page key or bare slug). --surface is where a front agent talks with him: sala (the
+                                default, a session of sala's list) or slack (an agent that answers his Slack app messages: a front agent that is never the project's keeper, a background
+                                agent or its -main agent, and that no router, audit or stall notice is addressed to); the role slack stands for it (`--role slack --front`), and
+                                any other surface, or a slack agent with --back, is refused (400). The server
+                                accepts it only when the asking session, by its id, resolves through the fleet to the agent marked as the project's keeper
+                                or to a front agent its page lists: the id is $CLAUDE_CODE_SESSION_ID (Claude Code sets it in every Bash
+                                command) or --sender <transcript id | cse_ id>; a bare name is refused. That id is the session's own
+                                word, as every client call's sender is: the machine token proves the machine, nothing proves the session.
+                                One more caller: the fleet tool's New session form, which has no session. A call that carries a pass of an
+                                approved caller key (service/caller_pass.py) whose label covers --sender (the key's label, or a label that starts with it and a `-`)
+                                may list a new agent on any LISTED project, with or without agents (a hidden
+                                project: 403, list it again first with post project-list). The name must still start with the project's name;
+                                it never changes an agent already listed. A label without the key's pass, or a machine token that is not a key, gets the rules above.
+                                The fleet tool's timer, which lists a background agent (--back) for a project with an open want (`client.py background-wanted`), is such a
+                                call too, with its own key.
+                                The agent is written to the project's agents map in the project record, with its mandate line, and then the page's
+                                `agents:` block is written from the record (a project with no page of this instance's page store gets no page write):
+                                there is no line the page still owes, so the reply carries "page_owed": false and "page_yaml": "", and a "mirror"
+                                {state, key, note} that says whether the page was written ("failed": the record has the agent all the same, and the
+                                project's next change writes the page again). Said again as it stands it changes nothing; the same name with another front or
+                                mandate or surface is a 409 (retire or rename it first). Exit 0 listed · 1 refused or not reached.
+  client.py get projects --scope <scope|all> [--q <search text>]
+                                the projects the fleet tool's New session form offers (the tool is the only reader, over this machine's token): JSON
+                                {"scope", "q", "generated", "scopes": [...], "projects": [{id, key, title, name, scope, listed, hidden, listed_by,
+                                keeper, main, agents: {name: {front, role, mandate_line, page_owed?}}, items_30d, status, retired}]}. The listed projects of the
+                                scope (listed = it has agents, or a board item touched in the last 30 days, or it was made or listed again on
+                                purpose; a sub-page such as projects/example/notes never is), listed first, by key; with --q, the hidden ones
+                                of the scope (a retired project, page status archived | retired | closed | done | dropped | completed | merged, is never in it) whose key, name or page title holds the text (case-insensitive) follow, each with "hidden": true.
+                                A hidden project is never deleted. A scope is a project's group, set on purpose (post project, post project-list
+                                --scope) else derived: a key whose prefix [project_scopes.by_prefix] maps to a scope, else the page's org, else its tag, else the default scope. Exit 0 ·
+                                1 a bad scope (400), no token or not reached.
+  client.py get agent-name <project> <name> [<name> ...]
+                                would `post project-agent` take each name as a new agent of the project? The same checks, as a read: nothing is
+                                written, no --sender, no lock. Prints the server's JSON {"project", "key", "results": [{name, valid, code, reason}],
+                                "first_free", "prefixes"}: one result per name in the order asked, `code` one of ok | format | prefix | clash | listed |
+                                pending | hub | hidden | retired, `reason` the text the register gives for it (empty for ok), `first_free` the first name
+                                that is valid (null when none is), `prefixes` what the project's names must start with. A name already listed on the project
+                                is not valid (the register changes nothing for it only when side and mandate match); a name a pending entry holds is told held. At most
+                                20 names, none with a comma. A hub page, a hidden project and a retired one answer with that code for every name.
+                                Exit 0 when the call answers, even when every name is invalid · 1 an unknown or ambiguous project (404, 400),
+                                a bad call, no token or not reached.
+  client.py post project --scope <scope> (--key <projects/slug> | --name <name> [--page <page key or link>] [--make-page true|false]) [--title <title>] [--sender <label>]
+                                make a new project (project_verbs.create): its entry in the project record first (a new permanent id, the name, the scope, the
+                                mark that lists it), then its page when it has one. A page is optional: with `--name` alone the project has no page and none is
+                                made. `--key` is the New session form's own parameter: the project's page, made from the project template of the [pages]
+                                template_page page (Part 2) unless `--make-page false`, and the name is the page's slug unless `--name` is given. `--page` is a
+                                pointer (a page key of this instance, or a link to another knowledge base) and makes a page only with `--make-page true`.
+                                Under [pages] flavor = "plain" (the default) a page is a markdown file written into the server's pages checkout (paths.brain);
+                                it is not committed or pushed, the instance's own sync or the caller does that. Under "gbrain" it is written through the
+                                gbrain CLI on the server box. Prints the server's JSON {"project": <the record, as get project>, "created": true,
+                                "page": {key, state, display_name}, "page_yaml": "", "mirror": {state, key, note}, "note"}, exit 0. The record is right as soon
+                                as the call returns: a page that could not be written is told in page.state and the note, and the project's next change writes it again.
+                                For a page that was made, the note carries one offer of the ready `anchors` call (the project's repository releases and its Slack channel; off with [anchors] offers = false).
+                                Refused, reason on stderr, exit 1: a key outside the page dirs, or with a sub-path, or a slug that is not lowercase letters,
+                                digits and dashes when a page is made (400); a page that exists, has sub-pages or is some project's, or a name some project
+                                has (409: use post project-list); the record cannot be written (503). The project has no agent: add the first with
+                                `post project-agent`: on a project made or listed again this way, the first agent may be registered by a caller whose --sender
+                                is the label that made or listed it (within the hour, the keeper no live session). The project name follows the scope
+                                (`<scope>-<slug>`) for a page key, else it is the `--name` given.
+  client.py post project-list --key <id|key|slug> [--scope <scope>] [--sender <label>]
+                                list a hidden project again: it is marked listed on purpose (and given the scope, when one is passed). Prints
+                                {"project": <the record>, "changed": bool, "note"}, exit 0; a sub-page is refused (400, naming the page to
+                                list), an unknown project (404), an ambiguous slug (400).
+  client.py post project-agent-mandate <project> <name> --mandate "<one line>" [--sender <session id>]
+                                change the mandate line of an agent already listed on the project (<project> = its id, page key or bare slug);
+                                `post project-agent` refuses another line for a listed name (409), and a hand edit of the page's line is not read
+                                (the record wins, and the next page write restores it), so this is the way to change it. The server changes the line in
+                                the project's agents map in the project record, then writes the page's `agents:` block from the record, so the page and
+                                the record agree and the line stays. The agent keeps its side (front or background), its place in the map and who
+                                listed it. Same gate as `post project-agent`: the asking session's id ($CLAUDE_CODE_SESSION_ID, or --sender
+                                <transcript id | cse_ id>; a bare name is refused) must resolve to the agent marked as the project's keeper or a front agent its page lists;
+                                the New session form's label does not apply. Prints the server's JSON, exit 0: {"project", "key", "agent": {name:
+                                {front, role, mandate_line}}, "previous", "mirror" {state, key, note}, "note"}; the same line again is 200 "nothing
+                                changed". "mirror" state "failed" = the page was not written (the record is right; the project's next change writes it); "retired" = the page is in a brain marked shared (or [pages] copy_project_lines is false) and gets no copy: read the record with `projects fields`.
+                                Refused, reason on stderr, exit 1, nothing changed: 400 a missing field, a bad name, an empty line (to remove the agent use
+                                post project-agent-retire), a line over 600 characters or with a control character or a backslash, an ambiguous slug, a page that is not
+                                a hub · 403 a name as --sender, or a session that is neither the keeper mark's agent nor a front agent · 404 unknown project, or <name>
+                                not listed (list it first with post project-agent) · 503 the record cannot be written.
+  client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>]
+                                rename an agent's entry in the project's agents map in the project record (<project> = its id, page key or bare
+                                slug), in place: the entry keeps its mandate text, its place in the map and its front or background side. The page's
+                                `agents:` block is then written from the record (project_verbs.agent_rename), and the registry, projects.json and
+                                roles.json follow.
+                                It renames no session (the fleet tool's). Same gate as the New session form's calls: --sender must be the label of the key
+                                whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name and belong to no other project. Prints the server's JSON, exit 0:
+                                {"project", "key", "result": "renamed" | "already renamed", "old", "new", "front", "role", "mandate", "note"}. "already
+                                renamed" (200) = OLD is no longer listed and NEW is; the reply carries NEW's front, role and mandate so the caller
+                                can check it is the entry it expects. Treat it as done only for a rename you started (a retry after a lost reply):
+                                the server keeps no record of OLD, so a mistyped OLD with an existing NEW answers the same. Refused, reason on stderr, exit 1,
+                                nothing changed: 409 "<NEW> is already listed on <page>" (OLD still is too) · 404 "<OLD> is not listed on <page>" ·
+                                409 NEW belongs to another project, or is a pending agent here · 409 "a rename of <page> is in progress; try again"
+                                (another rename of that page is inside gbrain) · 400 a missing field, a bad name, NEW without the project's
+                                prefix (<project name>-), OLD and NEW the same, an ambiguous slug, a page that is not a hub · 403 not the form · 404 unknown project · 503 the record cannot be written.
+                                A page that could not be written is told in the answer's "mirror" (state "failed") and the note: the record is right.
+  client.py post project-agent-retire <project> <name> [--sender <label>]
+                                sala retired a session: stackshot takes the agent off its project (<project> = its id, page key or bare slug). The
+                                server takes the agent off the project's agents map in the project record (a pending entry of the name goes with it),
+                                then writes the page's `agents:` block from the record and adds a timeline line to the page: "<name> retired; its line
+                                removed from the agents map". A project with no page of this instance's page store gets no page write.
+                                When that leaves the project with no agent (an empty agents map, none pending) and no open item, the project is
+                                archived (the record's status first, then the page's `status:` line; the answer adds "archived": true and an
+                                "archive_note"; the Projects page then lists the project under Archived). With open items left the project stays as it is and is archived by stackshot's own ten-minute
+                                sweep once none is left, however they left (completed or handed to another project); a failed page write is told in
+                                the note and does not fail the retire. Nothing more is asked of the caller.
+                                Same gate as post project-agent-rename: --sender must be the label of the key whose pass the call carries
+                                (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused).
+                                Prints the server's JSON, exit 0: {"project", "key", "result", "agent", "note", ...} with
+                                200 "line removed" = the agent was on the project's agents map and is off it, the page written from the record (or the agent is the
+                                project's own session, named by its page's display-name, on a one-session project with no agents map: its agents map is now empty) ·
+                                200 "dropped" = the agent was only pending here: the pending entry is removed · 200 "not listed" (with a "reason") = the
+                                agent is on the project's map nowhere and not pending: nothing was changed (a repeat call after a lost reply is this).
+                                The answer carries "mirror" {state, key, note}: "failed" means the page was not written (the record is right; the project's
+                                next change writes it), "retired" that the page gets no copy of the record (a shared brain, or [pages] copy_project_lines off). Refused, reason on stderr, exit 1: 404 unknown project · 400 a
+                                missing field, a bad name, an ambiguous slug, a page that is not a hub · 403 not the form · 409 "a rename or retire of
+                                <page> is in progress; try again" · 503 the record cannot be written.
+  client.py post for-you-seen --id <row id | all> --sender <label>
+  client.py post watch --item <board#N> --state <watch|mute|default> --sender <label>
+                                the web server's two writes on the For you list (the fleet tool's web server): mark a row (or every row) seen, and set an
+                                item's Watch / Mute / Default. Both are refused (403) unless the call carries a pass of an approved caller key
+                                and `--sender` is that key's label or starts with it and a `-`,
+                                the same check as the New session form's: a session holding the machine token may not clear his list or mute
+                                his items. There is no default sender: pass the label. Prints the server's JSON, exit 0: for-you-seen
+                                {"ok", "seen": [ids marked], "rows": [the unseen rows, as get for-you]} (404 a row not on the list); watch
+                                {"ok", "item": "board#N", "state", "flags": {the whole map, as get for-you}} (404 an unknown item, 400 a bad
+                                state). Exit 1 and the reason on stderr when refused or not reached.
+  client.py post state ...      retired: an item stores alive or waiting directly now, so no call sets or clears a state. It prints the refusal (exit 1) that names what to pass through update instead:
+                                mover=<who moves it>, until with wait_kind="time" and wait_basis for a park (within the wait cap's days a park needs his recorded words), after=["board#N"] for another item, wait_kind with wait_event, until and mover (who takes it then) for a wait on something
+                                outside, needs=["decision"] with ask for Oliver's call, step=<one line, no command> for his own step. `get items` carries each item's `state` and `state_fields` {carry field: text} when
+                                an older item still stores a state, and neither when it stores none (the word an item reads as is not sent: its `list` and `get`'s model line say where it stands). It carries each item's `list` too: the home page's list the item is in, "your-move", "agents" or "waiting", so the items sheet groups as the page does.
+  client.py post question --project <key|id|slug> --ask "<ask line>" --subject "<subject>" --request-id <token>
+                                [--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>] [--test]
+                                for a script that has hit a question only Oliver can answer: file it as an open board item that needs
+                                his decision, and print its id. The question's text is read from stdin and becomes the item's
+                                description, one "- " bullet per line (each clipped as it reads to [description] line_max characters, and a line empty after its marker skipped), followed by the
+                                bullet "- Filed by <label> (a script on <machine>)", which the item page and
+                                the GitHub issue show Oliver. More lines than the description takes
+                                ([description] max_lines, less that one) or more than 8000 characters is refused (exit 1) and the
+                                script shortens it. The item
+                                is owned by the project's front agent (its -main agent first; refused when the project lists none), filed
+                                under the project's page, with needs = decision, the ask (`Decide: ... · Recommend: ... · Stakes: ... ·
+                                By: ...`, one line) and the options (--option "label=line", 2 to 6 of them, repeated; --recommended
+                                names the label of the one recommended, which is then required). --subject is required: the item's subject,
+                                the action and its object, with no tag in front (the item's group is its project's);
+                                omitted, the call is refused; a subject over [subject] max_length (80) is cut to it, not refused: write the action and its object, the rest in the description. <label> = the script's own name (default client.py); the
+                                item records "<label> (a script on <machine>)" as its creator, as `message --sender` does. The server
+                                runs the create tool's own checks (subject length, ask form, options, one decision per ask, project
+                                page, page debt, GitHub mirror), so it refuses what the tool would, with the tool's text. Prints exactly
+                                the new item's id (board#N) on stdout, exit 0; the reason on stderr, exit 1, when refused (400 a check of the
+                                tool, 404 no such project, 409 no front agent), not reached ([0]) or when the project record cannot be read
+                                right now (503, nothing filed).
+                                --request-id is required, and makes the call safe to
+                                repeat: the server remembers (machine, sender, request id) -> item, and the same triple again prints the
+                                same item id, exit 0, and files nothing, however the first call ended for the caller (a timeout after the
+                                item was filed, a retry). If that item has since been removed, the call files a new one. the fleet tool passes one
+                                per parked question (the same token every time that question is filed again) and the same --sender. A
+                                different sender, machine or token is a different question.
+                                --test marks the item as a test item (a proof's or a live check's): it is set only here, at the filing, and the item is on no
+                                home list, count, brief, For you row, Landed record, Slack post or audit pass; `get item-record <id>` still reads it.
+                                Read the answer with `client.py get answer <id>`; file a fresh item per question.
+  client.py post question-close --request-id <token> [--reason "<why>"] [--sender <label>]
+                                retires the question this script filed with `post question`: the item is found by the same (machine,
+                                --sender, --request-id) the filing was remembered by, so only that item is touched. It is completed as
+                                done with the reason recorded (a reason that starts with "moot" closes it as dropped), and its ask and
+                                its need for his decision end. The reason is at most [close] reason_max characters (refused otherwise).
+                                Prints "<item> closed" and exits 0; when the item is already closed or gone it prints "<item> already
+                                closed", and for a token that filed nothing "no question for that token; nothing closed", both exit 0.
+                                Exit 1 and the reason on stderr: no --request-id, a reason too long, a server that does not answer, or
+                                another session that still owes a step on the item (the item stays open; retry once that step is done).
+  client.py post terminal-prompt open --session <name|id> --question "<one line>" --sender <label>
+  client.py post terminal-prompt clear --session <name|id> --sender <label>
+                                for sala: a pane waits in its terminal for an answer (a question to Oliver, a guarded file, plan mode) that no hook can give.
+                                open files one open item per session, in the Your move list of the member whose `agents` list holds the session (else the first member, Oliver), and prints its id (exit 0): the subject "Answer
+                                <session> in its terminal", p1, mover that member, with the step "Answer <session>'s question in its
+                                terminal", next "<that member>: open <the pane's address> and answer: `<question>`" (the address is [client] session_view with the
+                                name, else the words "the pane of <name>"; the question stands as a code span, a backtick in it an apostrophe, and a line
+                                over [metadata.next] line_max has the question cut at a word with an ellipsis), filed under the session's project from the sala
+                                registry (else the [terminal] fallback_project page), the owner's answer, then its -main agent (the item's `then`), marked metadata.terminal_prompt = the session's name.
+                                The question is one line of at most 200 characters (refused otherwise). A second open for a session that has an open item
+                                changes its question and files nothing (prints the same id). clear closes the session's open item (outcome done, reason "the
+                                pane stopped waiting"); with none open it does nothing and exits 0, printing nothing. --session is a name, an old name, a sala
+                                id or a transcript id: the registry resolves it, so all reach one item. --sender (required) is the script's own label; the item
+                                records "<label> via a script on <machine>". The row owes no page and tells no session (it is a notification, and it opens and
+                                closes with the pane). The server runs the create tool's own checks (subject length, description and next gates, project page,
+                                GitHub mirror), except the guard on alarming words, which does not judge a pane's own question. Exit 0 · 1 and the reason on
+                                stderr when refused (400 a check, 409 no project with a front agent to file under), not reached ([0]) or misused (usage).
+  client.py post job-gap open <timer> <code> --repo <owner/name> [--detail "<text>"] [--sender <label>]
+  client.py post job-gap clear <timer> <code> [--sender <label>]
+                                for sala's job-gap watcher: a timer or service of a machine has a gap (<code> = no-description | no-lane | bad-lane | not-git |
+                                git-differs; <timer> = the unit's name) or the gap is fixed. open files ONE open item per (timer, code) and prints its id (exit 0): the subject
+                                "<the task>", as "Add X-Model-Lane= to <timer>" or "Put <timer> in git" (no tag in front; cut to [subject] max_length), p2, filed under the project page that owns --repo (the repository that holds the job's
+                                script: [job_gap.repos] maps "owner/name" to the page, default none; an instance maps its own repos; any other repo is refused with a 400 that names the known ones), moved by the project's builder (its background agent
+                                whose mandate builds; it is told once, at the create, and is in needs), the project's -main agent its creator (no front agent is woken),
+                                next "<builder>: put <timer>'s unit file in <repo> with an X-Model-Lane= line, linked from there" (the fix for the code), the description bullets
+                                say the gap and the fix (--detail, at most 600 characters, adds the watcher's own line), marked metadata.job_gap = "<timer>: <code>". A project
+                                with no builder moves the item by its -main agent: the item and a line on stderr say so (exit 0). A repeat open of an open (timer, code) changes
+                                nothing and prints the same id. clear closes the open item (outcome done, reason within [close] reason_max, the end state in outcome_text, the description unchanged)
+                                and prints its id; with none open it does nothing, prints "no open item" on stderr and exits 0. --sender is the script's own label
+                                (default client.py; sala-unit-gaps): at most 80 characters on one line, never the owner's name (the terminal prompt's gate); the item records
+                                "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
+                                project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent
+                                to file under), not reached ([0]) or misused (usage).
+  client.py post catch (- | --hook <name> --id <id> --t <ISO time with offset> --pane <session> --kind <kind> [--sender <raw sender>] [--outcome <text>] [--first <text>])
+                                for a front agent's hook: a turn that signed off with a no-ask phrase after a turn a trigger started is one "catch" in the server's catch log. `-` reads the fields
+                                as one JSON object on stdin ({"hook","id","t","pane","kind","sender","outcome","first"}, all text; a flag given as well wins). hook = the hook's name, id = the catch's own id
+                                (a replay of an id with the same t is safe: it prints "duplicate" and writes nothing more), t = when it happened, ISO 8601 with an offset or Z (from Jan 1st 2020 to two days ahead), pane = the front agent that signed off, kind = how the
+                                turn that began it was started (notice, message, script, ...), sender = that turn's raw sender, outcome = what the hook did, first = the first words of the reply (clipped to 200
+                                characters). The server works out the source (router notice, stackshot message, background-agent hand-back, front peer, script, other), the project and the day in its own timezone; the first catch
+                                of an hour for one pane and sender sends the project's builder one held word that starts no turn. Prints "ok" (or "duplicate") and exits 0; 1 and the reason on stderr when refused (400 a field), not
+                                reached ([0]) or misused (usage). The counts per source and day are the audit's `catches` report.
+  client.py post anchor-add -   for a plugin hook that has just seen a session make a pull request or an issue: add anchors to a project, or to some of its open items, the way the anchors tool's `add` does. `-` reads one JSON object on
+                                stdin: {"project": "<key|slug>", "add": ["<pull request or issue URL>", ...], "items": ["<item id>", ...] (optional: with none the anchors are project-wide), "sender": "<the session or script>"}; project, add and sender are required.
+                                The anchors tool's own checks all apply: a project that names no page, an item that is completed or belongs to another project is refused with the tool's text, and a URL that is not https://github.com/<owner>/<repo>/pull/<n> or /issues/<n> is refused (no other anchor shape is taken here). At most 10 URLs of 300 characters and 20 item ids a call; the sender is made one plain line of at most 80 characters. Adding only: the
+                                route takes no removal (a `remove` key is refused). The anchor records "<sender> via a script on <machine>". Prints the server's text (the project's anchors, as the tool lists them) and exits 0; 1 and the reason on stderr
+                                when refused (400), not reached ([0]) or misused (usage).
+  client.py post agent-state --file <path>
+                                for the fleet's session manager: push which registered agents are busy and which idle, the whole fleet in one JSON file that REPLACES the server's last snapshot
+                                (`POST /client/agent-state`, machine token; the body is {"schema": 1, "written": <epoch s>, "agents": {<name>: {...}}}). The file's bytes go to the server exactly as they are
+                                (never parsed or re-encoded here). A file that is missing, unreadable, not a regular file (a folder, a pipe, a device; a link to a regular file is read) or over 1,000,000 bytes is refused here with one line and exit 1, and nothing is sent; an empty --file value is a usage error. Prints the server's answer,
+                                {"ok": true, "agents": N}, and exits 0; any other answer prints the server's one-line reason on stderr and exits 1, as does a server that is not reached ([0]), no token, or a misuse
+                                (usage on stderr).
+  client.py post machines --file <path>
+                                for the fleet manager: post its machine list, which the server keeps as the last good list (`POST /client/machines`, machine token; the body is {"schema": 1, "written": <epoch s>,
+                                "machines": [{"name", "hostname", "letter", "ssh", "addresses", "roles", "retired", "sources"}], "not_read": [<file name>]}; docs/client-contract.md has every limit). Post it when the list
+                                changes and at least every few minutes: `written` is the list's age. `--file -` (or a bare `-`) reads the body from standard input. The file's bytes go to the server exactly as they are (never
+                                parsed or re-encoded here). A file that is missing, unreadable, not a regular file or over 1,000,000 bytes is refused here with one line and exit 1, and nothing is sent. Prints the server's answer,
+                                {"ok": true, "machines": N} (or {"ok": true, "kept": "newer"}: a list of an older `written` arrived late and the stored one stays), and exits 0; any other answer prints the server's one-line reason on
+                                stderr and exits 1 (400 a body that does not fit, the last good list stays; 413 a body over the limit), as does a server that is not reached ([0]), no token, or a misuse (usage on stderr). Run it with STACKSHOT_CLIENT_PASS unset: the route takes the machine token only.
+  client.py post item-open <marker> --project <key|id|slug> --subject "<action and object>" --mover <agent> --step "<agent>: <what it does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
+                                for a timer's script that finds work for a project's background agent (a project that lists none is a front-only project: the item is filed with its -main agent): open ONE board item for it and print its id (exit 0). <marker> = <kind>:<what> (for example
+                                test_trim:stackshot), the item's mark: while an item with that marker is open on the same project a repeat call prints the same id and files nothing; once it is closed a call files a new item. A project holds at most 10 open items filed by this route: past it a new marker is refused until one closes. --mover must be a
+                                background agent under `background:` on the project's page (refused otherwise, the refusal names the listed ones; a front-only project lists none, so the mover becomes its -main agent, named in no needs); it is named in needs and told once, at the create. --step is one line that starts
+                                with the mover's name and a colon. --subject is the action and its object with no tag in front: the server adds none. Each --line is one fact, a "- " bullet of the
+                                description (repeat it; at most [description] max_lines less one, each at most [description] line_max characters as a bullet; too many or too long is refused, never cut); the last bullet is
+                                "- Opened by <label> (a script on a client machine)", so no host name reaches the item or its GitHub issue. --sender is the script's own label (default client.py): one word of at most 60 characters, never the owner's
+                                name. The project's -main agent is the item's creator. The server runs the create tool's own checks (subject, description and next gates, project page, GitHub mirror) except the ones that judge a session's write: a description needs no Goal bullet, and the
+                                row owes no page. Exit 0 · 1 and the reason on stderr when refused (400 a check, 404 no such project, 409 no front agent to file under), not reached ([0]), misused (usage) or when the project record cannot be
+                                read right now (503, nothing filed).
+  client.py post item-sync <marker> open --project <key|id|slug> --subject "<action and object>" --mover <the person> --then <agent> --step "<what the person does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
+  client.py post item-sync <marker> refresh --line "<fact>" [--line "<fact>" ...] [--sender <label>]
+  client.py post item-sync <marker> close [--reason "<why>"] [--sender <label>]
+                                for a timer's script that keeps ONE board item for the person in step with a condition it checks (open while the condition holds, closed when it is gone). Each call prints one line and exits 0:
+                                "<item> opened", "<item> refreshed", "<item> closed", "<item> left open: open steps of others remain" (a close that found another writer's step open) or "no open item for <marker>; nothing was refreshed|closed" (a no-op, no error). <marker> = <kind>:<what> (for example
+                                plugin_sync:stackshot), the item's mark and its only key: refresh and close carry no project, and reach only an item this route opened (a machine token can touch no other item through it). open files an item
+                                whose mover is the person (--mover must be his name) and whose `then` is --then (an agent the project's page lists: it takes the item after his step), with --step as his one step (his name goes before it; one you wrote is not
+                                doubled), under the project's -main agent as its creator, the state your-step, as the terminal prompt's row; --subject is the action and its object with no tag in front (the server adds none); each --line is one fact, a "- " bullet of the description (repeat it; as for item-open: at most [description] max_lines less one, each at most [description] line_max characters, refused and never cut, and not judged by the Goal-first rule a session's description is; the last bullet
+                                is "- Opened by <label> (a script on a client machine)"). While an item with the marker is open a repeat open is a refresh
+                                (the description changes, never the subject) that may also set the sent step. Once he has finished or answered on the item (his Done, his note that names no later time, any step of his he marked done)
+                                no repeat sets a step on it again, so a script with a version in its step does not bring it back; the close and a new item ask him again. Until then only a step that differs from the one the route last sent is set, so one a session replaced, reworded, dropped
+                                or withdrew, is not asked again; a step a wait dropped before he answered it is asked again by the first repeat after the wait. No step is set while the item reads as waiting, while a decision ask to him is pending, for a
+                                step of none, clear or - (a first open refuses those), or while an open line of his that is not the route's own stands, unless one of his open lines reads as the sent step: then the item is only made to ask it
+                                when it asks him nothing, and a session's current step is never written over. A step not set for one of these reasons is set by a later open once the reason is gone. The route drops no line but its own, and an item that asked the one it drops asks the sent step instead. An item
+                                filed before the route kept these records is read from its first step, the line its create wrote; where that line cannot be told from a session's, no newer step is set while a line of his stands.
+                                Setting a step makes the person the mover again; a stored then stays, and with
+                                none stored the agent that had the item becomes then (or the project's builder in a front agent's place). A repeat's --mover and --then are checked and never written themselves. A refused step changes nothing; the same marker on another project is refused. Once it is closed an open files
+                                a new item. A project holds at most 10 open items of this route. refresh rewrites the description of the marker's open item and nothing else. close completes the open item as done through the update tool's own close
+                                (--reason is one line, cut to [close] reason_max; the default says the script saw the condition gone), ticks his open steps and says so in the history, and leaves the item open (ticking nothing) while another writer's step is open on it (a script may refresh with a line saying the condition cleared; the close completes once the others are done, or the agent that holds the item completes it). --sender is the script's own label (default client.py): one word of at most 60
+                                characters, never the person's name. The server files it through the create tool's own code (its subject and next gates, project page, GitHub mirror; the description's line count and length are the route's own pre-checks), and the row owes no page and tells no session. Exit 0 · 1 and the reason on stderr when
+                                refused (400 a check, 404 no such project, 409 no front agent to file under), not reached ([0]), misused (usage) or when the project record cannot be read right now (503, nothing filed).
+  client.py message <to> <text> --sender <label> [--fyi | --question]
+                                for a script: send a message the way a session's `message` tool does. <to> = a session's
+                                name or id, or a page key (projects/<slug>), which reaches that project (its router rules
+                                it) and is recorded in its routing log; <text> = the message, or - to read it from stdin; <label> =
+                                the script's own name (nightly-job, size-watch). Exit 0 delivered or queued · 1 refused or failed.
+                                --question: a front agent asks the session it writes to something; only a reply to it is an
+                                answer. Not with --fyi, and not in the owner's own name.
+                                --release green --pr <PR url> (release.sh after a clean deploy): to a pilot project's page, the
+                                result is logged, not delivered, and ruled merged by `stackshot (auto)`; the open items anchored
+                                to the PR get a comment, and it stays on the routing page.
+                                Only with --sender release and a PR of the server checkout's own repository; any
+                                other sender or PR, --release red, or none, is delivered as before. Exit 0 logged too.
+  client.py recycled [--kind recycle|reboot] [--since <epoch>] [--flag-at <epoch>] [--result ok|partial] [--skipped "<names>"]
+                                the fleet tool's end-of-recycle hook, called once per cleared recycle flag: the panes on
+                                this machine were relaunched, so the server takes the waits-for-recycle field off the open items
+                                that flag covered and tells their owners. --flag-at = the flag's time: an item flagged at or
+                                before it is covered, one flagged after it stays (omitted: --since decides, as before). With
+                                [client] recycle_env_prefix set, each flag defaults to <prefix>KIND / STARTED / FLAG_AT / RESULT /
+                                SKIPPED from the environment, so the hook line needs none; unset, only the flags count.
+                                Prints one line; exit 0 whatever happened.
+  client.py recycle-wanted      the fleet tool's watchdog: prints "<count> <id>[@<epoch>][~<repo>:pr<N>]…", the open items not on
+                                hold that a recycle of this machine would serve now. @<epoch> is the whole second the recycle was
+                                asked for; ~<repo>:pr<N> is the pull request anchored to the item (its latest), which the fleet
+                                tool waits to see live before it recycles; either is left out when the item has none. Prints
+                                nothing when the server cannot be asked. Exit 0 whatever happened.
+  client.py puller-lag          the fleet tool's watchdog: one line "<hostname> <reported> <current>" per box
+                                whose puller reports a VERSION behind puller.py's; nothing when every box is current or the
+                                server cannot be asked. Reads only. Exit 0 whatever happened.
+  client.py background-wanted   the fleet tool's timer: one line "<project key> <name prefix> <front agent>" per project whose
+                                messages have no background agent to go to and that could use one (the agent is called
+                                <name prefix>-<role>); nothing when none, when [background_agent] enabled is off or when the
+                                server cannot be asked. Reads only. Exit 0 whatever happened. The timer lists the agent with `post project-agent --back`,
+                                a call trusted by the sender's registered key (see there).
+  client.py project-activity [--json]
+                                for a script that decides whether a project is quiet: per project, when it last heard from outside and when
+                                its owner last gave input. Plain output is one line per project, "<project key> <anchor> <owner>", each a
+                                whole epoch second or - for none; --json prints {"projects": {"<project key>": {"anchor": <epoch|null>,
+                                "owner": <epoch|null>}}}. anchor = the newest anchor notice from outside (an event on a watched thing; not
+                                a board notice, a message, a routine event on the fleet's own repository, a log-only anchor or the hub's
+                                own warning). owner = the newest of his board actions (an answer, decision, Done, note or comment on an
+                                item, on the board or on its GitHub issue; not a step the server settled on a mail) and his front-chat
+                                messages (the time he last typed in a front agent's pane; not a notice, a relayed message or a background
+                                agent's pane). A sub-page counts for its project. Only projects with either time are listed; a project
+                                not listed has had neither. Reads only. Exit 0 and the answer (nothing printed when no project has
+                                either) · 1 and the reason on stderr when the server cannot be asked or refuses, so a script never reads
+                                a failure as "no activity".
+  client.py recycle-due --item <id> | --pr <PR url>
+                                for a script: mark a recycle of this machine's panes as due on an existing open item, as a
+                                session would with update(recycle=true): the item by id, or the open items whose anchors include
+                                that pull request (release.sh does this after a deploy whose session pick is a recycle). It never files an item:
+                                when none covers the change, run [fleet] recycle_when_idle "<reason>" if one is set. Running it again changes
+                                nothing. One line per item. Exit 0 marked (or already) · 1 refused or not reached.
+  client.py released --pr <PR url> --sha <merge commit> [--dry-run]
+                                for release.sh, once main's full run passed on a released merge and it recorded it as last-good: the
+                                server settles the open items built for that pull request. Refused, with nothing written, when the PR is not
+                                merged, --sha is missing or holds no merge of it, or the merge is not in the last-good commit and the
+                                checkout's HEAD (a main run still going, a rollback). A PR of another repository counts only when the
+                                server's [released.repos] lists it (else refused, naming the ones it lists): its merge must then be an
+                                ancestor of that repository's checkout HEAD (it has no last-good; the server reads the checkout the entry
+                                names, over ssh when it is on another machine). Only a release step counts: one that says it releases
+                                the PR ("release PR #N", "release #N", or "release" before the PR's URL; never "not release", "don't release"
+                                or "pre-release"), on an item anchored to the PR or naming its URL. A step is a pure release only when
+                                nothing follows the release phrase or only a short parenthetical naming nothing to do ("(in its turn)",
+                                "(after #7)"); anything else after it ("and verify the pages", ", restart x", " - check prod", "(needs an
+                                ok)") is a follow-up: nothing ticked, nothing closed, the mover told once. A step that only mentions the PR
+                                (investigate, review, verify, another repository's PR) is never ticked and never closes the item. An item whose
+                                only open steps are that release is completed, outcome done, by the server, with no session turn; an item
+                                with any other open step gets the release step ticked done and its mover one real notice ("PR #N is live; its
+                                step is ticked; the item's other open steps remain"; none when every other open step is a release of another
+                                PR), stamped on the item so a rerun never sends a second. Parked items, whose needs name a decision
+                                or a session other than the mover, or completed are left alone, each with why. --dry-run prints what it
+                                would do and writes nothing. One line per item. Exit 0 · 1 refused or not reached.
+  client.py sweep-released [--dry-run]
+                                once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
+                                checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
+                                Exit 0 · 1 refused or not reached.
+  client.py event --kind recycle|fleet_op|job_run [--machine M] [--verb V] [--name N] [--sessions N] [--result R] [--text "<what happened>"]
+                                a fleet script reports an event an item may wait on (an event wait: update(wait_kind="event",
+                                wait_event="fleet_op many", until=<backstop day>)). The server turns every open item whose event wait this
+                                one ends to its post-wake mover with what happened, and prints the items it woke. fleet_op needs --verb (the
+                                op: lane, provision, update, recycle …) and reports --sessions (how many sessions the op covered; "fleet_op
+                                many" waits for an op over more than one); job_run needs --name; --machine is the token's when left off. The
+                                fleet tool posts one fleet_op report at the end of every op; nothing posts job_run yet. A
+                                recycle (client.py recycled) and a PR's release (client.py released) are reported by their own hooks.
+                                Exit 0 reported · 1 refused or not reached.
+  client.py job-failed <unit> <host> <ISO-Z time of the failing run> <project>
+  client.py job-ok <unit> <host> <ISO-Z time>
+                                for a scheduled job's failure hook and its success hook (no --sender: the label is `job alert`). job-failed files ONE board item
+                                per (unit, host) for the project's builder (<project> = a project page key, a `scope/project` label, or a single `-` when the unit has none; a `-` or
+                                a project this server has no page for is filed under the builder of the general project [job_alert] fallback_project names, and the item says so; none set is refused), or, when that item is open, adds the
+                                run's time to it and counts it; prints the item's id, exit 0. job-ok closes the open item of (unit, host) with the run's time as the reason;
+                                with none open (or the success older than the item's latest failed run) it prints nothing and exits 0, and sending it twice closes once.
+                                Exit 1 and the reason on stderr when refused, not reached or misused (usage): a caller that must not fail on it ignores the status,
+                                and re-sends a job-ok that did not arrive.
+  client.py sweep-step-proof [--dry-run]
+                                once, by hand (the server also does it every couple of minutes): every open step that names the event which
+                                finishes it (`release PR #N`, `merge PR #N`, or a step_proof on the item) whose event has happened (the pull
+                                request is merged, or merged and live with main's tests passed) is ticked by the server, its mover told what
+                                the next step is, the item closed when no step is left; a step with a follow-up, or a condition, is not
+                                ticked and its mover is told once. --dry-run lists what it would do and writes nothing. One line per item.
+                                Exit 0 · 1 refused or not reached.
+  client.py backfill-contact [--apply]
+                                once, by hand: every open item without a live contact (the front agent the owner talks to about it) gets one, the
+                                creator when that was a front agent, else the project's -main agent; an item whose contact is no front agent any
+                                more falls to the -main agent too. Without --apply it is a dry run: it lists what it would set and the counts by
+                                rule, and writes nothing. Exit 0 · 1 refused or not reached. (tools/backfill_contact.py is the dry run on a copy.)
+  client.py repoint <from> <to> [--apply]
+                                before a session is retired: hand what open items hold under its name to another listed session: mover, then, needs, observers, the open next lines that name it,
+                                contact, and tell_him when <to> is a front agent. It also lists the settings and project marks that name <from>, which it does not edit. A new holder that is not a
+                                front agent gets one notice. Without --apply it is a dry run: it writes nothing. Exit 0 · 1 refused, not reached or misused.
+  client.py setup-result --ok | --failed --step "<step name>" [--reason "<short text>"]
+                                for a machine's provisioning script: report how its setup run ended. The server keeps the latest
+                                result for this machine (the token's); a failed run shows on the machine's column of the board's
+                                Machines panel, with the step named. Prints one line. Exit 0 recorded · 1 refused or not reached.
+  client.py post inbox-hold <key> [<key> ...] [--kind msg|hub] [--minutes N]
+  client.py post inbox-release <key> [<key> ...] [--kind msg|hub]
+                                hold a session's inbox so a line is not handed out while its pane is relaunched, and lift it: the keys are the session's transcript id
+                                and its name; without --kind both sources (msg and hub) are named, as the file hold does. The server keeps these holds in a file of their
+                                own and honors them together with the ones a tool on its box writes into held-<source>.txt. A hold lasts --minutes (above 0, at most 1440; 0 is refused; without it [client] inbox_hold_minutes,
+                                10), and holding again refreshes it; one never released is taken out within a minute after its time is up. At most 500 keys are held at a time. A release lifts only holds made by this call: a key that is held in
+                                another tool's file stays held and is named in `held_elsewhere`. Prints the server's JSON ({held, expires} or
+                                {released, held_elsewhere?}). Exit 0 · 1 refused or not reached.
+  client.py get item-record <id>
+                                one item's stored record exactly as the board's file holds it, open or closed, nothing derived, with the anchors that name it: {"id": the store's id, "shown": "board#N", "record":
+                                {subject, status, metadata: {steps, phase, mover, wait fields …}, …}, "anchors": [{url, items, added, by, page, pages}]}. 400 a bad id, 404 an id that names no item, 503 a file that does not read. Reads only.
+  client.py get open-records <session>
+                                the stored records of the open items a session moves, takes after an answer or is named on (the items of `get items`, each as `get item-record` gives it), in one call:
+                                {"session", "total": how many open items it has, "truncated": true when the answer left some out (at most 300 records and about 4 MB), "unreadable": [ids of items whose file does not read], "items": [{id, shown, record, anchors}]}.
+                                A closed item is not in it. 400 a bad key, 503 an anchors file that does not read. Reads only.
+  client.py get anchors-record  the anchors map as the board's file holds it: {"anchors": {<project key>: [{url, items, added, by}]}, "truncated": true when a very large map was cut}; {} without a file, 503 when it does not read. Reads only.
+  client.py get projects-record the project record alone, the value `get state-files` carries as `projects` (projects.json as the server publishes it, one JSON object), without that read's other files. 503 when it is not there or does not read. Reads only.
+  client.py get inbox-holds [<key>]
+                                what is held: {"holds": [{kind, key, origin (api | file | resume: which file holds it), since, expires}], "now"}, since and expires (epoch, null for none) only for a hold
+                                made by post inbox-hold. With a key, that key's rows. Reads only.
+  client.py get inbox-waiting <name>[,<transcript id>]
+                                does a line wait in the server's inbox for that session (a line whose address, transcript id, name or permanent id is one of the keys),
+                                held or not: {"keys", "hub": n, "msg": n, "waiting": bool, "held": {"hub", "msg"}}. Reads only.
+  client.py register            a session's SessionStart hook: tell the server this session exists (the hook's JSON on stdin
+                                names it; its name, Remote Control link and version come from the CLI's own registry)
+  client.py seen                its Stop hook: a sign of life (the hook's JSON on stdin)
+  client.py drain               its UserPromptSubmit hook on a machine with no puller: print what waits in the server's inbox
+                                for this session, so it reaches the session with the prompt, and confirm it
+                                The three hook verbs never fail a hook: they answer within a few seconds and exit 0 whatever
+                                happened, printing only what the session should read.
+
+The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml.
+Who the call is from: this machine's token (<secrets>/client.token), unless $STACKSHOT_CLIENT_PASS holds a value: then that value goes as the
+Bearer of every get and post of that process instead, and the token file is not read. A caller with a key of its own (docs/client-contract.md, *A caller's
+own key*) trades a signed claim at POST /keys/pass for a pass (ssp_...) and sets the variable for the New session form's calls (post project-agent,
+project-agent-rename, project-agent-retire) only. The client sends the value as it is; the server decides what a pass opens, and refuses what it does not.
+An unset or empty variable changes nothing. The value is never printed, logged or written to a file, and no error text of this client repeats it.
+The machine's fetcher is puller.py, next to this file.

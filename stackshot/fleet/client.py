@@ -43,7 +43,7 @@ runs on every box.
                                 `keeper` stays what the page's old fields name, so `keeper_agent` is the answer and wins. A page with a
                                 `split_from:` or `parent:` line also carries it as `split_from` (optional). Every API entry that takes a project takes the id or the key.
   client.py get answer <board#N>
-                                {OWNER}'s answer on a board item, as one line: <kind> TAB <chosen option's label> TAB <his text> TAB <when>.
+                                @MEMBER@'s answer on a board item, as one line: <kind> TAB <chosen option's label> TAB <his text> TAB <when>.
                                 It is his newest decision on the item (kind decision: he answered it), even if he commented after it;
                                 only when he has decided nothing, his newest comment (kind comment). A caller resumes only on a line
                                 whose kind is decision, and keeps waiting on a comment. The label is empty when he picked none, the
@@ -79,7 +79,7 @@ runs on every box.
                                 observer anywhere, or that no one knows, gets {"items": []}; no session is 400. No cap. Reads only. Exit 0 · 1 no token, a refusal or not reached.
   client.py get test-items      every test item (a proof's or a live check's, made with create test=true), open or closed, newest write first, as JSON: {"items": [{shown ("board#N"), subject, status, project, url, updated}]}.
                                 The one list that shows them: the home page, the counts, the brief, board.md, `get your-move`, `get items` and the audit leave them out; `get item-record <id>` reads one by its id. Reads only. Exit 0 · 1 no token, a refusal or not reached.
-  client.py get your-move       every open item in {OWNER}'s Your move group, as JSON: {"items": [{shown ("board#N"), subject, url (the item's page), ask (the open ask line, "" for none), updated (epoch seconds
+  client.py get your-move       every open item in @MEMBER@'s Your move group, as JSON: {"items": [{shown ("board#N"), subject, url (the item's page), ask (the open ask line, "" for none), updated (epoch seconds
                                 of the item's last write), scope}], "group": {"en": <the group's name>, "ko": <its name in the second language>}}. It is the home page's own list with no cap, in the home page's order (the item that has been his longest first; `get brief` shows the first
                                 five lines of the same list), and holds every item whose mover is him, whichever session it names or whether it names one. An empty group is {"items": [], "group": {...}}.
                                 `scope` is the name of the subsection the home page lists that item under (one of the names in [project_scopes] order; the default one for an item with no project).
@@ -213,15 +213,15 @@ runs on every box.
                                 state). Exit 1 and the reason on stderr when refused or not reached.
   client.py post state ...      retired: an item stores alive or waiting directly now, so no call sets or clears a state. It prints the refusal (exit 1) that names what to pass through update instead:
                                 mover=<who moves it>, until with wait_kind="time" and wait_basis for a park (within the wait cap's days a park needs his recorded words), after=["board#N"] for another item, wait_kind with wait_event, until and mover (who takes it then) for a wait on something
-                                outside, needs=["decision"] with ask for {OWNER}'s call, step=<one line, no command> for his own step. `get items` carries each item's `state` and `state_fields` {carry field: text} when
+                                outside, needs=["decision"] with ask for @MEMBER@'s call, step=<one line, no command> for his own step. `get items` carries each item's `state` and `state_fields` {carry field: text} when
                                 an older item still stores a state, and neither when it stores none (the word an item reads as is not sent: its `list` and `get`'s model line say where it stands). It carries each item's `list` too: the home page's list the item is in, "your-move", "agents" or "waiting", so the items sheet groups as the page does.
   client.py post question --project <key|id|slug> --ask "<ask line>" --subject "<subject>" --request-id <token>
                                 [--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>] [--test]
-                                for a script that has hit a question only {OWNER} can answer: file it as an open board item that needs
+                                for a script that has hit a question only @MEMBER@ can answer: file it as an open board item that needs
                                 his decision, and print its id. The question's text is read from stdin and becomes the item's
                                 description, one "- " bullet per line (each clipped as it reads to [description] line_max characters, and a line empty after its marker skipped), followed by the
                                 bullet "- Filed by <label> (a script on <machine>)", which the item page and
-                                the GitHub issue show {OWNER}. More lines than the description takes
+                                the GitHub issue show @MEMBER@. More lines than the description takes
                                 ([description] max_lines, less that one) or more than 8000 characters is refused (exit 1) and the
                                 script shortens it. The item
                                 is owned by the project's front agent (its -main agent first; refused when the project lists none), filed
@@ -256,8 +256,8 @@ runs on every box.
                                 another session that still owes a step on the item (the item stays open; retry once that step is done).
   client.py post terminal-prompt open --session <name|id> --question "<one line>" --sender <label>
   client.py post terminal-prompt clear --session <name|id> --sender <label>
-                                for sala: a pane waits in its terminal for an answer (a question to {OWNER}, a guarded file, plan mode) that no hook can give.
-                                open files one open item per session, in the Your move list of the member whose `agents` list holds the session (else the first member, {OWNER}), and prints its id (exit 0): the subject "Answer
+                                for sala: a pane waits in its terminal for an answer (a question to @MEMBER@, a guarded file, plan mode) that no hook can give.
+                                open files one open item per session, in the Your move list of the member whose `agents` list holds the session (else the first member@FIRST@), and prints its id (exit 0): the subject "Answer
                                 <session> in its terminal", p1, mover that member, with the step "Answer <session>'s question in its
                                 terminal", next "<that member>: open <the pane's address> and answer: `<question>`" (the address is [client] session_view with the
                                 name, else the words "the pane of <name>"; the question stands as a code span, a backtick in it an apostrophe, and a line
@@ -503,6 +503,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import datetime, getpass, glob, hashlib, json, os, re, secrets, socket, stat, sys, urllib.error, urllib.parse, urllib.request
 
 from stackshot.core import config as _cfg
+from stackshot.core import members as _members
 from stackshot.core import retired_inputs as _retired
 
 SECRETS = str(_cfg.secrets())
@@ -1524,7 +1525,8 @@ def hook(verb: str, timeout: float = 4.0) -> int:
 
 
 def _usage() -> str:
-    """The module's usage text with the instance's owner named ({OWNER}) and, when the owner runs steps in PowerShell or in sala's Shell ([steps] owner_shell), where a command runs (@WHERE@)."""
+    """The module's usage text with the member the sentence is about named (@MEMBER@: the name on a board of one member, "the item's member" on a board of several; @FIRST@: ", <name>" on a board of one, nothing on several) and, when the owner runs steps in PowerShell or in sala's Shell ([steps] owner_shell), where a command runs (@WHERE@)."""
+    alone = len(_members.members()) == 1
     mode = _cfg.owner_shell_mode()
     host = str(_cfg.get("steps", "bash_host", default="") or "").strip()
     name = str(_cfg.get("steps", "shell_name", default="") or "").strip()
@@ -1536,7 +1538,7 @@ def _usage() -> str:
         where = f' with where it runs ("In PowerShell: …", {host or "a Linux host"} as `ssh -t {host or "<host>"} \'<command>\'`; {never})'
     else:
         where = f" ({never})"
-    return (__doc__ or "").replace("{OWNER}", _cfg.owner()).replace("@WHERE@", where)
+    return (__doc__ or "").replace("@FIRST@", f", {_members.first_name()}" if alone else "").replace("@MEMBER@", _members.first_name() if alone else "the item's member").replace("@WHERE@", where)
 
 
 def main(argv: list[str]) -> int:
