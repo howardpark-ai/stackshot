@@ -32,7 +32,9 @@ from stackshot.model import nextlines as _nl
 from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _item_url, _norm_id
-from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_of, _needs_store
+from stackshot.model import work as _work
+from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_of, _needs_sessions, _needs_store
+from stackshot.waits import handoff as _ho
 from stackshot.projects import pages as _pages
 from stackshot.service import answer_handover as _handover
 from stackshot.service import handoff as _handoff
@@ -233,11 +235,12 @@ def _ask_authors(item: dict[str, Any]) -> "list[str]":
     return [x for x in (_telling.holder(item), str(meta.get("owner") or "")) if x and not _members.is_member(x)]
 
 
-def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "") -> str:
+def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: str = "") -> str:
     """Take the standing ask off the owner's move: the ask, its options and his stored your-call go, `decision` leaves needs, the item goes back to its author (a live session; else as any answered
     decision's hand-over leaves it), one History line says what and why, and metadata.ask_left keeps the ask and its options so that his late answer is kept as a comment (_answer). Only its
     author's own plain sentence (`why`) calls for it; `expect` = the ask the caller saw, so a write that changed it meanwhile leaves it alone. The server's own save: it
-    answers nothing for him, writes no ask and closes nothing. → the reply line ("" when nothing was taken off)."""
+    answers nothing for him, writes no ask and closes nothing. `moved` (in place of the author's word) says why the server did it on its own, what changed under the standing ask or who took the item
+    over (`_ask_take_down`); it only words the History line, the notice and the reply. → the reply line ("" when nothing was taken off)."""
     with _writes.ITEM_LOCK:
         try:
             item = _svcstore._load(gid)
@@ -259,34 +262,76 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "") -> str:
         if back and _handover._then_live(back, meta):
             meta["then"] = back      # the author takes the item back; read below, so the hand-over sees the `then` set here and not the one stored before
         mover_in, then_in = _model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then"))      # after the line above: _decision_hand_over reads the then that stands now
-        meta[_askl.LEFT] = {"at": now, "ask": ask, "how": "word", "why": why[:200], "by": str(rec.get("by") or ""), **({"options": shown_opts} if shown_opts else {}), **({"draft": _draft.normalize(_draft.kept(item))} if offered else {})}
+        meta[_askl.LEFT] = {"at": now, "ask": ask, "how": "moved" if moved else "word", "why": why[:200], "by": str(rec.get("by") or ""), **({"options": shown_opts} if shown_opts else {}), **({"draft": _draft.normalize(_draft.kept(item))} if offered else {})}
         _handover._decision_hand_over(meta, mover_in, then_in, parked=False, waiting=_item_read._model_of({**item, "gid": gid, "metadata": meta}).state == _model.WAITING, now=now)
-        _stall.note(meta, now, f"ask taken off {_members.first_name()}'s move by the server (its author said so: {_clip_line(why, 110)}): \"{_clip_line(ask, 90)}\"")
+        _stall.note(meta, now, f"ask taken off {_members.first_name()}'s move by the server ({moved or 'its author said so: ' + _clip_line(why, 110)}): \"{_clip_line(ask, 90)}\"")
         item["metadata"] = meta
         item["updated"] = item["state_updated"] = item["confirmed"] = now
         _writes.save(gid, item, note="ask taken off his move")
     _hooks().publish()
     item["gid"] = gid
     to = _telling.holder(item)
-    line = (f"[stackshot] the ask on {_gh.shown(gid)} was taken off {_members.first_name()}'s move (its author said it is wrong: {_clip_line(why, 140)}). "
+    line = (f"[stackshot] the ask on {_gh.shown(gid)} was taken off {_members.first_name()}'s move ({moved or 'its author said it is wrong: ' + _clip_line(why, 140)}). "
             f"The item is back with {_sr._session_label(to) if to else 'its default mover'}. If he answers it late, his answer is kept as a comment → {_item_url(gid) or _telling.notice_link(gid)}")
     if to and not (sender.strip() and _handoff.ho_same(to, sender)):
         try:
             _telling.tell_woken(gid, _hooks().session_id(to), line, tag="ask")
         except Exception as e:  # noqa: BLE001  — the ask is off his move; a notice that fails is a stderr line
             print(f"ask: {gid} mover not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    print(f"ask: {gid} taken off the owner's move (its author's word): {why}", file=sys.stderr, flush=True)
+    print(f"ask: {gid} taken off the owner's move ({'by the server' if moved else 'its author' + chr(39) + 's word'}): {why}", file=sys.stderr, flush=True)
+    if moved:
+        return (f"\n(the server took the ask off {_members.first_name()}'s move: {moved}, so the question he would answer is not the one asked. "
+                f"The item is back with {_sr._session_label(to) if to else 'its default mover'}; History says so. To put it on his move again, write the ask (and its options) in one call.)")
     return (f"\n(the server took the ask off {_members.first_name()}'s move: you said it is wrong, \"{_clip_line(why, 110)}\". "
             f"The item is back with {_sr._session_label(to) if to else 'its default mover'}; History says so. His late answer, if one comes, is kept as a comment.)")
 
 
-def _ask_after_write(pre: "dict[str, Any]", sender: str, ask: str, clear_ask: bool, texts: "list[str]") -> str:
+def _in_progress(work: Any) -> bool:
+    """Does the call's `work` parameter mark a step in progress (a status line with that state, not a removal)?"""
+    if work is None or work == "" or work == {}:
+        return False
+    try:
+        spec = _work.parse(work)
+    except ValueError:
+        return False
+    return spec.get("state") == "in progress" and not spec.get("remove")
+
+
+def _names_session(item: dict[str, Any], who: str) -> bool:
+    """Is `who` a session the item names to move it: its mover or `then`, a session in its needs, or the one a hand-off record names?"""
+    meta = item.get("metadata") or {}
+    rec = _ho.record_of(item) or {}
+    named = [meta.get("mover"), meta.get("then"), rec.get("to"), rec.get("to_id"), *_needs_sessions(meta)]
+    return any(_handoff.ho_same(who, str(n)) for n in named if n and not _members.is_member(str(n)))
+
+
+def _ask_moved(pre: "dict[str, Any]", item: dict[str, Any], now_ask: str, who: str, ask: str, work: Any) -> "tuple[str, bool]":
+    """(why the question under the standing ask is no longer the one asked, whether the call wrote a fresh ask beside it) for a write on an item that was on the owner's move. The reasons: the write changed the
+    ask, the options or the draft, or a session the item names took it over and marked its step in progress. "" when none holds, or when the item was not on his move before this write. A fresh ask is an `ask` the
+    call passed whose text differs from the one that stood: it puts the question back on his move, so the caller keeps the item there (`_ask_after_write`)."""
+    if not pre.get("ask"):
+        return "", False
+    meta = item.get("metadata") or {}
+    norm = lambda t: " ".join(str(t or "").split())      # noqa: E731
+    asked = norm(now_ask) != norm(pre.get("ask"))
+    parts = (["ask"] if asked else []) + _askl.fields_changed(meta, pre.get("meta") or {})
+    fresh = bool(ask.strip()) and asked
+    if parts:
+        return "this write changed its " + ", ".join(parts), fresh
+    if who and not _members.is_member(who) and _in_progress(work) and _names_session(item, who):
+        return f"{_sr._session_label(who) or who} took the item over and marked it in progress", fresh
+    return "", False
+
+
+def _ask_after_write(pre: "dict[str, Any]", sender: str, ask: str, clear_ask: bool, texts: "list[str]", work: Any = None) -> str:
     """An update's tail for the ask on its item (the reply's extra lines). Three things, in this order:
       a write that sets an ask → the ask-time check: his comments and notes since the item's last ask are shown, so one that already answers the ask is seen at the write;
       a write by the ask's author whose ENTIRE new text (every text parameter of the call, _ASK_TEXT_PARAMS in web/tools/update.py; a line the item already held whole is not new) is one plain sentence, "the ask is wrong|moot|stale|...", the closed shape of
         ask_leaves.author_says_wrong → the server takes the ask off his move (_ask_leave);
       a write by the session that wrote the ask, moves the item or created it, while the ask still stands → the one-line reminder to withdraw it if it is wrong or moot, with his notes since the ask; for the
         ask's author it also says which board item the ask waits on was dropped after the ask was written (ask_leaves.dropped_deps), the only thing the server does about a dropped dependency.
+    Before those, a write on an item that stood on his move takes it off in the same call (`_ask_leave`, the one path the author's word uses) when it changed the ask, the options or the draft, or when a session the
+    item names took it over and marked its step in progress (`work`), unless the call itself wrote a fresh ask (`_ask_moved`); the reply says which.
     A write that clears the ask, or leaves none, adds nothing. Never fails the write: the update is saved."""
     gid = pre.get("gid") if pre else ""
     if not gid:
@@ -301,9 +346,15 @@ def _ask_after_write(pre: "dict[str, Any]", sender: str, ask: str, clear_ask: bo
         who = sender.strip()      # a write with no sender is nobody's own word: it takes no ask off his move and gets no reminder
         shared = _mgates.many()
         asked = _mgates.asked_member(meta) if shared else _members.first_name()      # whom the ask is asked of: only their notes may answer it
+        moved, fresh = _ask_moved(pre, item, now_ask, who, ask, work)      # the question under a standing ask changed, or a session took the item over: it leaves his move in this call unless the call asks again
+        if moved and not fresh:
+            out = _ask_leave(gid, moved, sender=who, expect=now_ask, moved=moved)
+            if out:
+                return out
         if ask.strip():
+            kept = f"\n(the ask stays on {asked}'s move: {moved}, and this call wrote a fresh ask with it)" if moved and fresh and moved != "this write changed its ask" else ""
             notes = _askl.notes_since(meta, float(pre.get("look") or 0), asked)
-            return _askl.check_line(asked, _askl.notes_line(notes, _clip_line, _ask_when)) if notes else ""
+            return kept + (_askl.check_line(asked, _askl.notes_line(notes, _clip_line, _ask_when)) if notes else "")
         authors = _ask_authors(item)
         mine = bool(who) and any(_handoff.ho_same(who, a) for a in authors)
         if _cfg.ask_leaves_on():

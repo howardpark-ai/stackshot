@@ -10,6 +10,7 @@ the filing pass (every ten minutes, in the server) share one copy of the rules.
   filing_findings(items, anchors, now, env)   the filing rules (is the item filed in the right state?): stuck-elsewhere, arbitrary-hold, mislabeled-state, mover-no-session (the mover is no session), reads-as-wait, step-handover, ask-options (check_ask_options), title-cut (check_title_cut: a stored subject that ends in "..." or an ellipsis), and why-not-now for a wake that is the
                                               whole of a wait (date_only_wait: the shape the write parks, found in code every ten minutes, no model call, no cap); → (findings, flags)
   check_mover_no_session(mover, names)        an open item whose mover is a session name that no live or known session carries (its notices wait in a queue nobody reads); `session_names()` reads the names once per pass
+  check_ask_edited(meta)                      an item on his move whose draft or options were changed after its ask was written (the two times the save stamps in ask_rec)
   check_ask_options(meta)                     an ask that shows Yes / No under an open question or whose Recommend is no yes or no while it lists no options, or whose Recommend does not match its Decide or its options (reads with ask_read.py, the write gates' own matchers)
   check_step_handover(item, meta, mover, known, roles, now)   a finished step that did not hand the item on: a delivery step with no proof before another session's step, or a next session never reached after a done step
   dates_findings(items, anchors, now, env)    the dates rule (has the item's own wake passed with nobody acting?): the stale check's date half; → (findings, idle-pass entries)
@@ -30,6 +31,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from stackshot.model import ask_leaves as _askl  # noqa: E402
 from stackshot.model import ask_read as _ar  # noqa: E402
 from stackshot.model import title_label as _tl  # noqa: E402
 from stackshot.model import title_short as _ts  # noqa: E402
@@ -79,6 +81,7 @@ FIX = {
     "event-missing": "add an event type for it to event_waits.py, or tell the mover to wait on a time or a relay",
     "ask-options": f"rewrite the ask with options ({_render.OPTIONS_MIN} to {_render.OPTIONS_MAX} answers {_cfg.owner()} could pick, one recommended and named in the Recommend part), or reword the Decide part as a yes/no whose Recommend answers yes or no",
     "title-cut": "reword the subject as the whole short title (never a clipped one, no \"...\" or ellipsis at its end); the rest of the thought goes in the description bullets",
+    "ask-edited": "the draft or the options changed after the ask was written, so what he sees is not what was asked: write the ask again with its options in one call (ask=, options=), or take the item off his move (needs back to its mover, with the mover's name)",
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
 }
 
@@ -90,7 +93,7 @@ FIX = {
 #                   step-handover (a session hands the item on), proof-wait (a session stages the event and closes the item), wait-loop (items that wait on each other: a session ends the newest link)
 #   needs him       stale (an item he moves is past its own wake: only he writes a date, a decision or a done; the dates pass leaves an item he moves alone today, so it is kept for a pass that does)
 #   its own `to`    stuck-elsewhere (the session whose step it is), event-missing (the builder): not the person's findings, unchanged; mover-no-session (the project's front agent, which sets the mover; it needs nothing of him either)
-NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
+NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "ask-edited", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
                             "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut"})
 
 
@@ -418,10 +421,25 @@ def field_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], no
 
 # ---------- the filing rules: is the item filed in the right state? ----------
 FILING_KINDS = ("arbitrary-hold", "mislabeled-state")      # the board report's kinds that are filing rules (all of them now)
-CHECKS_FILING = ("stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
+CHECKS_FILING = ("stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
 
 
 _YESNO_FIRST_RX = re.compile(r"\s*(?:yes|no|approve|decline)\b", re.I)      # a Recommend part that opens by answering a yes/no
+
+
+def check_ask_edited(meta: dict[str, Any]) -> str:
+    """Why an open item on the owner's move shows him something the ask did not ask, "" when it does not: the draft or the options were changed after the ask was written. The save stamps the time of such a change
+    beside the ask's own (`ask_rec.fields_at`, ask_leaves.stamp), so the check compares two stored times and reads no text. The update tool takes such an item off his move in the same call; this finds the ones a
+    path past it left (a script's write, an older server). An ask with no record, a watcher's own ask and an item that needs no decision are no case; quiet once the ask is written again (a new record) or the item leaves his move."""
+    kinds = _states.kinds_of(meta)
+    if "decision" not in [k.lower() for k in kinds] or _watch.asked_of(meta):
+        return ""
+    got = _askl.stale_fields(meta)
+    if not got:
+        return ""
+    at, changed = got
+    zone = lambda t: dt.datetime.fromtimestamp(t, _cfg.tz()).strftime("%Y-%m-%d %H:%M")      # noqa: E731
+    return f"the ask was written {zone(at)} and its draft or options were changed {zone(changed)}, after it, with the item still on {_cfg.owner()}'s move"
 
 
 def check_ask_options(meta: dict[str, Any]) -> str:
@@ -605,6 +623,9 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
         ao = check_ask_options(meta)
         if ao:
             add(gid, meta, mover, "ask-options", ao)
+        ae = check_ask_edited(meta)
+        if ae:
+            add(gid, meta, mover, "ask-edited", ae)
         tc = check_title_cut(it)
         if tc:
             add(gid, meta, mover, "title-cut", tc)

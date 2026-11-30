@@ -834,11 +834,11 @@ for why, o_ in (("one entry", BAD1), ("two recommended", BAD2), ("none recommend
     check(f"…and nothing changed ({why})", rd("a", 11)["metadata"].get("options") == OPTS)
 refused("update: clear_options does not go with a new list", lambda: _wt_update.stackshot_update("a11", options=OPTS[:2], clear_options=True, sender="home-here"), "clear_options")
 refused("update: clear_ask does not go with a new ask", lambda: _wt_update.stackshot_update("a11", ask=YESNO, clear_ask=True, sender="home-here"), "clear_ask")
-r_ = _wt_update.stackshot_update("a11", options=[], sender="home-here")
+r_ = _update_svc._update("a11", options=[], sender="home-here")
 check("update: options=[] clears the options and leaves the ask", r_.startswith("updated a11") and "options" not in rd("a", 11)["metadata"] and rd("a", 11)["metadata"].get("ask") == ASK, r_)
 _update_svc._update("a11", options=OPTS, sender="home-here")
 check("fixture: the options are back", rd("a", 11)["metadata"].get("options") == OPTS)
-r_ = _wt_update.stackshot_update("a11", clear_options=True, sender="home-here")
+r_ = _update_svc._update("a11", clear_options=True, sender="home-here")
 check("update: clear_options=true clears them too", r_.startswith("updated a11") and "options" not in rd("a", 11)["metadata"] and rd("a", 11)["metadata"].get("ask") == ASK, r_)
 r_ = _wt_update.stackshot_update("a11", clear_ask=True, sender="home-here")
 check("update: clear_ask=true clears the ask", r_.startswith("updated a11") and "ask" not in rd("a", 11)["metadata"], r_)
@@ -1207,7 +1207,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     pick_ = lambda g, shown_, **more: post(f"/items/{g}/answer", {"token": tok(g), "ref": shown_, "choice": "B · Ship", "act": "answer", "text": "", **more})
     on_item = lambda p_: (re.findall(FIELD, "".join(forms(p_, "ianswer"))) or [""])[0]
     p_ = page("/items/a240").text; shown = on_item(p_)
-    wrote = _wt_update.stackshot_update("a240", draft=DRAFT2, sender="home-agent")
+    wrote = _update_svc._update("a240", draft=DRAFT2, sender="home-agent")
     b4 = raw_(240); told.clear(); r_ = pick_("a240", shown)
     check("a pick posted from a page that showed the draft before a session rewrote it is stale and writes nothing",
           "the total is 40" in p_ and shown and wrote.startswith("updated a240") and rd("a", 240)["metadata"].get("draft") == DRAFT2 and r_.headers["location"] == "/items/a240?sent=stale" and raw_(240) == b4 and not told,
@@ -1217,13 +1217,13 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           (r_.headers.get("location"), said(240)))
     hf = home_form("a241"); shown = (re.findall(FIELD, hf) or [""])[0]; before_ = page("/").text
     spaced = DRAFT.replace("\n\n  the", "\n\n   the")
-    wrote = _wt_update.stackshot_update("a241", draft=spaced, sender="home-agent"); b4 = raw_(241); r_ = pick_("a241", shown, back="/")
+    wrote = _update_svc._update("a241", draft=spaced, sender="home-agent"); b4 = raw_(241); r_ = pick_("a241", shown, back="/")
     check("a rewrite of the draft in its spacing alone refuses the pick of the home page drawn before it",
           "the total is 40" in before_ and shown and wrote.startswith("updated a241") and rd("a", 241)["metadata"].get("draft") == spaced != DRAFT and r_.headers["location"].startswith("/?sent=stale&item=a241") and raw_(241) == b4,
           (wrote[:300], r_.headers.get("location"), said(241)))
-    shown = on_item(page("/items/a242").text); wrote = _wt_update.stackshot_update("a242", draft=DRAFT, sender="home-agent"); r_ = pick_("a242", shown)
+    shown = on_item(page("/items/a242").text); wrote = _update_svc._update("a242", draft=DRAFT, sender="home-agent"); r_ = pick_("a242", shown)
     check("the same draft written again does not refuse the pick", wrote.startswith("updated a242") and r_.headers["location"] == "/items/a242?sent=decision", (wrote[:300], r_.headers.get("location")))
-    shown = on_item(page("/items/a243").text); wrote = _wt_update.stackshot_update("a243", clear_draft=True, sender="home-agent"); b4 = raw_(243); r_ = pick_("a243", shown)
+    shown = on_item(page("/items/a243").text); wrote = _update_svc._update("a243", clear_draft=True, sender="home-agent"); b4 = raw_(243); r_ = pick_("a243", shown)
     check("a draft cleared after the page showed it refuses the pick", wrote.startswith("updated a243") and "draft" not in rd("a", 243)["metadata"] and r_.headers["location"] == "/items/a243?sent=stale" and raw_(243) == b4,
           (wrote[:300], r_.headers.get("location"), said(243)))
 

@@ -50,7 +50,8 @@ it and, if so, start Monday" is one decision and passes). An ask that approves o
 links it in the ask itself, [design](https://…), never a path on a machine or a summary alone; a short link text keeps room under
 the limit (a subscription or payment plan, software package or compound such as "the design system rollout" needs none).
 A link in the ask goes to a short decision page made for it (an artifact, a document or a mockup page), never a long project or notes page.
-With no options listed the Recommend is a yes or a no. The ask line never says I, you or me.
+With no options listed the Recommend is a yes or a no. The ask line never says I, you or me. Once the item is on his
+move, a later update that changes its draft, options or ask comes off his move in the same call unless it writes a fresh ask.
 
 ## param brief
 The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required when this create puts a decision to him (needs=decision, with or without an ask): without one the create is refused.

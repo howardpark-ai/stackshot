@@ -588,7 +588,9 @@ for j, (p, (v, took)) in enumerate(REAL.items()):
     k = 830 + j
     item(k, mover="home-agent"); upd(f"a{k}", ask=ASK, needs=["decision"], options=OPTS)
     r = upd(f"a{k}", description=DW("The ask is wrong."), **{p: v})
-    if not (stood(k) and "took the ask off" not in r and took(rd(k)["metadata"], rd(k))): bad_r.append((p, r[:200]))
+    if p == "draft":      # a changed draft is the server's own take-down (ask_stale_fields): the author's sentence is not what read it
+        if stood(k) or "changed its draft" not in r: bad_r.append((p, r[:200]))
+    elif not (stood(k) and "took the ask off" not in r and took(rd(k)["metadata"], rd(k))): bad_r.append((p, r[:200]))
 check("through the update tool: the sentence in the description plus a new subject, goal, draft, owner_name or next line leaves the ask standing, and the write itself was accepted", not bad_r, bad_r)
 item(840, mover="home-agent"); upd("a840", ask=ASK, needs=["decision"], options=OPTS)
 r = upd("a840", description=DW("The ask is wrong."), next="home-agent: the next step", subject=rd(840)["subject"])
@@ -617,7 +619,9 @@ for j, p in enumerate(TP):
     item(k, mover="home-agent", needs=["decision"], ask=ASK, ask_rec={"by": "home-agent", "at": now - 600, "text": ASK})
     how, r = real(k, **{p: ("[home] " + SAY) if p == "subject" else PVAL.get(p, SAY)})
     (acc if how == "accepted" else ref).append(p)
-    if not stood(k) or "took the ask off" in r: bad_t.append(p)
+    if p == "draft" and how == "accepted":      # the changed draft takes it down by the server's own rule, not by the sentence
+        if stood(k) or "changed its draft" not in r: bad_t.append(p)
+    elif not stood(k) or "took the ask off" in r: bad_t.append(p)
 print(f"real update, text parameters accepted as sent: {acc}; refused as sent: {ref}")
 check("through the real update, the sentence in the description plus a new value of any one of the %d text parameters leaves the ask standing" % len(TP), not bad_t, bad_t)
 check("... wait_anchor and then, which store a free string as written, are among the text parameters", {"wait_anchor", "then"} <= set(TP), None)
