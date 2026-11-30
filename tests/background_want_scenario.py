@@ -235,8 +235,8 @@ routed("the project's own front agent writes to its own key (ruled archived by t
 routed("…the same with the ruling's target naming it", SOLO_KEY, TXT, SOLO, False, "archived", ln=CALL, who=who_of(SOLO))
 routed("…and a pass (a rule in code) from the project's own front agent", SOLO_KEY, TXT, SOLO, False, None, ln={"ruling": "passed", "source": "code", "rule": "test"}, who=who_of(SOLO))
 routed("a front agent of another project writes to the key (ruled archived by the call, no target): the channel between front agents", SOLO_KEY, TXT, "", False, "archived", ln=CALL, who=who_of("alpha-main"))
-routed("the person's own message to the key, ruled archived by the call, records none (as by name)", SOLO_KEY, TXT, "", False, "archived", ln=CALL, who=_messaging.OWNER)
-routed("…and ruled dropped", SOLO_KEY, TXT, "", False, "dropped", ln={**CALL, "ruling": "dropped"}, who=_messaging.OWNER)
+routed("the person's own message to the key, ruled archived by the call, records none (as by name)", SOLO_KEY, TXT, "", False, "archived", ln=CALL, who=_members.first_name())
+routed("…and ruled dropped", SOLO_KEY, TXT, "", False, "dropped", ln={**CALL, "ruling": "dropped"}, who=_members.first_name())
 routed("the audit's own line (the label its cue is pushed as, a script) ruled archived records none", SOLO_KEY, TXT, "", False, "archived", ln=CALL, who="stackshot audit (a script on box-a)")
 routed("…and under the audit agent's name", SOLO_KEY, TXT, "", False, "archived", ln=CALL, who=_cfg.audit_agent())
 routed("a session that is no front agent (a home session) ruled archived with no target still records one", SOLO_KEY, TXT, "", True, "archived", ln=CALL, who=who_of("home-beta"))
@@ -284,7 +284,7 @@ by_name("a marked message naming an open item of his, the person not with the ag
 by_name("a marked message that says nothing is needed from him (held as a note)", f"{_messaging._FOR_OWNER}\nthe export page is fine, no action needed", True, starts="held for solo-main")
 by_name("a done or no-action note with no mark (held as a note)", "the export page is fine, no action needed", True, starts="held for solo-main")
 by_name("a message with needs: decision away from the first line (refused: the mark goes on the first line)", "the export page reads fine\nit now needs: decision", True, starts="Refused")
-by_name("the person's own message (refused: no mark; he is no session)", "the export page reads fine", False, sender=_messaging.OWNER, starts="Refused")
+by_name("the person's own message (refused: no mark; he is no session)", "the export page reads fine", False, sender=_members.first_name(), starts="Refused")
 _messaging.MSG_LOG.unlink(missing_ok=True); log_row(SOLO, "home-beta", 5)
 by_name("an answer to a question the front agent itself put to the sender", "yes, the export is ready", True)
 _messaging.MSG_LOG.unlink(missing_ok=True)
@@ -330,7 +330,7 @@ for lab in ("stackshot audit bot", "my-stackshot audit", f"{_cfg.audit_agent()}-
 check("3s: the helper compares the whole name: nothing that merely contains the audit's name or label is the audit", not any(_cfg.is_audit_sender(x) for x in ("stackshot audit bot", "my-stackshot audit", f"{_cfg.audit_agent()}-2", f"x{_cfg.audit_agent()}", "audit")))
 # a script's label is blanked for the role tests (it is no session): a script that is labeled with a front agent's name, or the person's, is no peer and no person, so its message records the want
 by_name("a script labeled with a front agent's name (the label is blanked: no peer front agent)", "the export page reads fine", True, sender="other-main", origin="box-a")
-by_name("a script labeled with the person's name (the label is blanked: no person)", "the export page reads fine", True, sender=_messaging.OWNER, origin="box-a")
+by_name("a script labeled with the person's name (the label is blanked: no person)", "the export page reads fine", True, sender=_members.first_name(), origin="box-a")
 # a recipient that is no front agent records none: the name-line session of a front-only project (a retired one, its pane running) is addressable but is no front agent
 pane("solo")
 reset(); r_nl = msg("solo", "the export page reads fine", "home-beta"); k_nl = keys(); reset(enabled=False); r_nl_off = msg("solo", "the export page reads fine", "home-beta")
