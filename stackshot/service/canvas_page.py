@@ -186,8 +186,9 @@ def _best(bg: tuple[int, int, int] | None) -> str:
     return max((LINK_COLOR, LINK_LIGHT), key=lambda c: contrast(_rgb(c), on))      # type: ignore[arg-type]
 
 
-def link_style(page: str, body_style: str = "") -> str:
-    """The style element that gives a page its default link color: one color for the page's own background, and for a dark scheme the page sets in a media query, the one for that."""
+def link_style(page: str, body_style: str = "", adaptive: bool = False) -> str:
+    """The style element that gives a page its default link color: one color for the page's own background, and for a dark scheme the page sets in a media query, the one for that. `adaptive`: the page
+    sets no background and is drawn in the board's scheme, so on a dark one (the browser's own dark surface, near #121212, where the default reads at 4.1) it gets the light color too."""
     css = _plain_css(page) + (f"\nbody{{{body_style}}}" if body_style else "")
     dark = _DARK_MEDIA.findall(css)
     base = _background(_AT_BLOCK.sub("", css))
@@ -195,6 +196,8 @@ def link_style(page: str, body_style: str = "") -> str:
     if dark:
         bg = _background(dark[-1]) or base
         out += f"@media (prefers-color-scheme:dark){{:where(a:link,a:visited){{color:{_best(bg)}}}}}"
+    elif adaptive and base is None:
+        out += f"@media (prefers-color-scheme:dark){{:where(a:link,a:visited){{color:{LINK_LIGHT}}}}}"
     return f"<style data-canvas-link>{out}</style>"
 
 
@@ -307,9 +310,16 @@ def dark_notices(page: str) -> list[str]:
     return []
 
 
-def _theme_style(theme: str) -> str:
-    """The base stylesheet every page is served with: the page's color scheme is the board's theme (both when none is given), so a page with no colors of its own is drawn dark in a dark board. `:where` gives it
-    no weight: any rule of the page's own wins."""
+def _light_only(page: str) -> bool:
+    """True when the page sets colors of its own and has no dark-mode ones: it assumes a light surface (dark text, light boxes), so the board draws it on one in either theme."""
+    return sets_own_colors(page) and not has_dark_styles(page)
+
+
+def _theme_style(theme: str, light_only: bool = False) -> str:
+    """The base stylesheet every page is served with: the page's color scheme is the board's theme (both when none is given), so a page with no colors of its own is drawn dark in a dark board. A page that is
+    `light_only` is drawn light in either theme, on a white surface it paints itself (the frame may be transparent). `:where` gives it no weight: any rule of the page's own wins."""
+    if light_only:
+        return "<style data-canvas-theme>:where(html){color-scheme:light;background-color:#fff}</style>"
     return f"<style data-canvas-theme>:where(html){{color-scheme:{theme if theme in THEMES else 'light dark'}}}</style>"
 
 
@@ -436,9 +446,9 @@ def served(page: str, theme: str = "") -> str:
     facts.close()
     extra = ""
     if not facts.theme_sheet and (theme in THEMES or not facts.scheme_meta):
-        extra += _theme_style(theme)
+        extra += _theme_style(theme, _light_only(page))
     if facts.anchor and not sets_link_color(page):
-        extra += link_style(page, facts.body_style)
+        extra += link_style(page, facts.body_style, not _light_only(page))
     if facts.tip and not facts.own_tip_script:
         extra += _STYLE_TIP + _SCRIPT_TIP
     out = _put(page, extra, facts) if extra else page
