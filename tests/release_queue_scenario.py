@@ -264,6 +264,8 @@ s = q("q-add", "25", "35", "25")
 check("queue: PRs are recorded in order (one queued twice stays where it is) and EVERY waiting one starts at once, as release.sh N, marked as started by the queue and still in the queue file until it is deployed",
       s["rc"] == 0 and s["started"] == ["25", "35"] and s["queue"] == ["25", "35"] and s["started_marks"] == ["25", "35"] and "queued PR #25" in s["out"] and "PR #25 is queued already" in s["out"]
       and "release queue, in order: 25 35" in s["out"] and s["order"] == ["start:25", "start:35"] and [l.split()[:3] for l in s["gh"].splitlines()] == [["pr", "checks", "25"], ["pr", "checks", "35"]], (s["rc"], s["started"], s["queue"], s["out"], s["gh"]))
+check("queue: each PR it queues prints one `log <path>` line right after `queued PR #n`, the path the release writes (not for a PR queued already)",
+      s["out"].splitlines()[:5] == ["queued PR #25", f"log {s['dir']}/releases/pr-25.log", "queued PR #35", f"log {s['dir']}/releases/pr-35.log", "PR #25 is queued already"], s["out"])
 s2 = q("q-add-more", "37", reuse=s, units="25 35")
 check("queue: a PR added while others run starts at once too (the cap is four)", s2["rc"] == 0 and s2["started"] == ["25", "35", "37"] and s2["queue"] == ["25", "35", "37"] and s2["started_marks"] == ["25", "35", "37"], (s2["started"], s2["queue"], s2["out"]))
 s3 = q("q-list", "--list", reuse=s2, units="25 35 37")
