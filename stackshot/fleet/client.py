@@ -250,6 +250,14 @@ runs on every box.
                                 --test marks the item as a test item (a proof's or a live check's): it is set only here, at the filing, and the item is on no
                                 home list, count, brief, For you row, Landed record, Slack post or audit pass; `get item-record <id>` still reads it.
                                 Read the answer with `client.py get answer <id>`; file a fresh item per question.
+  client.py post question-close --request-id <token> [--reason "<why>"] [--sender <label>]
+                                retires the question this script filed with `post question`: the item is found by the same (machine,
+                                --sender, --request-id) the filing was remembered by, so only that item is touched. It is completed as
+                                done with the reason recorded (a reason that starts with "moot" closes it as dropped), and its ask and
+                                its need for his decision end. The reason is at most [close] reason_max characters (refused otherwise).
+                                Prints "<item> closed" and exits 0; when the item is already closed or gone it prints "<item> already
+                                closed", and for a token that filed nothing "no question for that token; nothing closed", both exit 0.
+                                Exit 1 and the reason on stderr: no --request-id, a reason too long, or a server that does not answer.
   client.py post terminal-prompt open --session <name|id> --question "<one line>" --sender <label>
   client.py post terminal-prompt clear --session <name|id> --sender <label>
                                 for sala: a pane waits in its terminal for an answer (a question to {OWNER}, a guarded file, plan mode) that no hook can give.
@@ -1124,6 +1132,25 @@ def question(argv: list[str], timeout: float = 60.0, text: str | None = None) ->
     print(d["item"]); return 0
 
 
+QUESTION_CLOSE_USAGE = 'usage: client.py post question-close --request-id <token> [--reason "<why>"] [--sender <label>]'
+
+
+def question_close(argv: list[str], timeout: float = 60.0) -> int:
+    """A script retires the question it filed with `post question` (found by the same sender and request id) -> exit 0 and "<item> closed", "<item> already closed" or "no question for that
+    token; nothing closed" on stdout; 1 and the reason on stderr when refused, not reached or misused."""
+    opt = _opts(argv, ("request-id", "reason", "sender"), QUESTION_CLOSE_USAGE)
+    if opt is None: return 1
+    rid, reason, sender = opt.get("request-id", "").strip(), opt.get("reason", "").strip(), opt.get("sender", "").strip()
+    if not rid: print(QUESTION_CLOSE_USAGE, file=sys.stderr); return 1
+    body = {"request_id": rid}
+    if reason: body["reason"] = reason
+    if sender: body["sender"] = sender
+    status, d = post("question-close", body, timeout)
+    if status != 200 or not isinstance(d, dict) or not d.get("note"):
+        print(f"stackshot: question not closed [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
+    print(d["note"]); return 0
+
+
 TERMINAL_PROMPT_USAGE = ('usage: client.py post terminal-prompt open --session <name|id> --question "<one line, at most 200 characters>" --sender <label>\n'
                          '       client.py post terminal-prompt clear --session <name|id> --sender <label>')
 TERMINAL_PROMPT_Q_MAX = 200
@@ -1588,6 +1615,9 @@ def main(argv: list[str]) -> int:
     if cmd == "post" and len(argv) > 2 and argv[2] == "question":
         try: return question(argv[3:])
         except Exception as e: print(f"stackshot: question not filed ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "post" and len(argv) > 2 and argv[2] == "question-close":
+        try: return question_close(argv[3:])
+        except Exception as e: print(f"stackshot: question not closed ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
     if cmd == "post" and len(argv) > 2 and argv[2] == "terminal-prompt":
         try: return terminal_prompt(argv[3:])
         except Exception as e: print(f"stackshot: terminal prompt not sent ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1

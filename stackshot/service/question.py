@@ -18,17 +18,20 @@ from stackshot.core.instance import OWNER
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
-from stackshot.model.field_gates import _bullets_on, _description_limits, _fit, _subject_max
+from stackshot.model.field_gates import _bullets_on, _close_reason_max, _description_limits, _fit, _subject_max
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import create as _create_svc
 from stackshot.service import item_read as _item_read
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
+from stackshot.service import terminal_prompt as _terminal
+from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
 
 
 _QUESTION_LOCK = threading.Lock()
+_CLOSE_REASON_DEFAULT = "the script no longer needs the answer"
 _QUESTION_MAX_CHARS = 8000       # a question's text, well under GitHub's 65,536-character issue body
 
 
@@ -118,3 +121,44 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return 400, {"error": str(e)}
     return 200, {"item": _gh.shown(gid), "project": str(meta.get("project") or key), "owner": _sr._session_label(str(meta.get("owner") or "")) or front[0],
                  "repeat": _reply.startswith("already created")}
+
+
+def _question_close(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """`client.py post question-close --request-id T [--reason "<why>"] [--sender L]`: the script that filed a question with `post question` retires it. The item is found by the same
+    (machine, sender, request_id) triple the filing is remembered by (REQUESTS in service/create.py), so a call closes only the item that triple filed, never one another sender, machine or
+    token filed. A reason that starts with "moot" closes it as dropped, any other (or none) as done; the close is the update's own (outcome, reason, the end state in outcome_text), which also
+    ends the item's ask and its need for the owner's decision. A reason over [close] reason_max is a 400, not cut. An item that is already closed (by this route, by a session or by the owner)
+    is a 200 that does nothing, and so is a triple the map does not know or whose item is gone.
+    -> (status, {item, closed, note})."""
+    rid, sender, reason = (str(body.get(k) or "").strip() for k in ("request_id", "sender", "reason"))
+    if not rid:
+        return 400, {"error": "request_id is required (--request-id): the token the question was filed with"}
+    if len(rid) > 120 or any(ord(c) < 32 or ord(c) == 127 for c in rid):
+        return 400, {"error": "request_id = a token of the script's own: one line of at most 120 characters"}
+    sender = sender or "client.py"
+    if len(sender) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in sender):
+        return 400, {"error": "sender = the script's own label: one line of at most 80 characters (nightly-job, size-watch)"}
+    cap = _close_reason_max()
+    if any(ord(c) < 32 or ord(c) == 127 for c in reason):
+        return 400, {"error": "reason = one line of text"}
+    if cap and len(reason) > cap:
+        return 400, {"error": f"reason is {len(reason)} characters and at most {cap} are taken ([close] reason_max): shorten it"}
+    try:
+        with _QUESTION_LOCK, _writes.ITEM_LOCK:
+            gid = _gh.resolve(_create_svc._requests().get(f"question\x1f{machine}\x1f{sender}\x1f{rid}") or "")
+            if not gid:
+                return 200, {"item": "", "closed": False, "note": "no question for that token; nothing closed"}
+            if not _svcstore._path(gid).exists() or _svcstore._load(gid).get("status") != "open":      # removed, or closed by anyone
+                return 200, {"item": _gh.shown(gid), "closed": False, "note": f"{_gh.shown(gid)} already closed"}
+            moot = reason.lower().startswith("moot")
+            reason = reason or _CLOSE_REASON_DEFAULT
+            text = _terminal._terminal_bullets(f"{'Dropped' if moot else 'Closed'} by {sender} (a script on {machine}): {reason}")
+            _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True      # a script's write: no alarm-word judgement, no session told
+            try:
+                with _writes.close_write():
+                    _update_svc._update(gid, outcome_text=text, status="completed", outcome="dropped" if moot else "done", reason=reason, sender=f"{sender} (a script on {machine})")
+            finally:
+                _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
+    except ToolError as e:
+        return 400, {"error": str(e)}
+    return 200, {"item": _gh.shown(gid), "closed": True, "note": f"{_gh.shown(gid)} closed"}

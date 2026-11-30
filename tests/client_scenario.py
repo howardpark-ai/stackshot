@@ -891,6 +891,7 @@ def part_client():
         "project -> _new_project",
         "project-list -> _project_list",
         "question -> _question_svc._question",
+        "question-close -> _question_svc._question_close",
         "terminal-prompt -> _terminal_prompt_svc._terminal_prompt",
         "job-gap -> _job_gap._jobgap_post",
         "catch -> _catches._catch_post",
