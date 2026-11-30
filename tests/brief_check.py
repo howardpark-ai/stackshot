@@ -177,6 +177,23 @@ def rowstate(pg, i):
         return {form: !!f, pick: c ? c.value : '', note: t ? t.value : '', sent: li.classList.contains('sent'), hidden: f ? f.hidden : null, text: li.innerText} }""", row(i))
 
 
+ROW_PUT_AWAY = """(s) => { const li = document.querySelector(s); if (!li) return false; const f = li.querySelector('form.hanswer');
+    return (!f || f.hidden) && (!li.classList.contains('sent') || li.innerText.includes('Sent')) }"""
+
+
+def row_put_away(pg, i):
+    """(whether, the row now) once the row of a sent item has no box to send it twice, waiting up to 10 s. Two rows are right: the one the panel marked (class `sent`, a Sent line, the box hidden),
+    and the one the lists' own refresh drew from the board after the answer (the item no longer asks, so no box and no mark). Which of the two is on the page when this reads depends on the timing
+    of that refresh, so neither is asserted alone; a box that is still there and shown, or a mark with no Sent line, is what fails."""
+    try:
+        pg.wait_for_function(ROW_PUT_AWAY, arg=row(i), timeout=10000)
+    except Exception:  # noqa: BLE001  — the caller's check reports the row as it stands
+        pass
+    try: r = rowstate(pg, i)
+    except Exception as e: r = {"row": f"not on the page ({type(e).__name__})"}      # noqa: BLE001
+    return pg.evaluate(ROW_PUT_AWAY, row(i)), {"waited for": f"the row of a{i} to have no shown box, and a Sent line if marked sent", **r}
+
+
 def visible(pg, sel):
     return pg.evaluate("(s) => { const e = document.querySelector(s); return !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible' ? 'visible' : 'hidden' }", sel)
 
@@ -318,8 +335,8 @@ def desktop(br, errors):
     open_(pg, 2); pg.click("#brief .acard:has-text('Drop')")
     pg.fill("#brief textarea", "sent from the panel"); pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent .bnext", timeout=10000); s = state(pg)
     check("one answer is recorded, from one click", len(answers(2)) == 1 and "Drop" in str(answers(2)[0].get("choice")) and answers(2)[0].get("text") == "sent from the panel", answers(2))
-    r = rowstate(pg, 2)
-    check("the row says it was sent and its box is put away", r["sent"] and r["hidden"] in (True, None) and "Sent" in r["text"], r)
+    ok, r = row_put_away(pg, 2)
+    check("the row says it was sent and its box is put away", ok, r)
     check("the panel says so, with no box left", pg.query_selector("#brief form.ianswer[data-cards]") is None and not pg.is_visible("#brief textarea") and s["inside"], s)
     shot(pg, "desktop-sent")
     pg.click("#brief .bnext"); pg.wait_for_function("() => document.querySelector('#brief article') && document.querySelector('#brief article').getAttribute('data-key') !== 'a2'")
@@ -750,6 +767,17 @@ def sc_next_folded(pg, say):
     say("next goes on to a question in a folded part of the list instead of saying all are answered", went and state(pg)["open"], state(pg))
 
 
+def sc_row_redrawn(pg, say):
+    """the lists' refresh lands right after a send and draws the row anew, as it does at random in the check above: the row then has no box and no mark, and that is right"""
+    n = fresh(); home(pg); open_(pg, n); pg.click("#brief .acard:has-text('Drop')"); pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent .bnext")
+    unmarked = f"() => {{ const l = document.querySelector({json.dumps(row(n))}); return !l || !l.classList.contains('sent') }}"
+    poll(pg, unmarked)      # the focus brings the refresh now, not at the page's own pace
+    redrawn = soon(pg, unmarked)
+    say("the lists' refresh after a send draws the row anew, with no mark of the panel's", redrawn, rowstate(pg, n))
+    ok, r = row_put_away(pg, n)
+    say("…and the row then has no box to send it twice", ok and not r.get("form"), r)
+
+
 def sc_redrawn_tip(pg, say):
     n = fresh(); home(pg); open_(pg, n); tid, button = f"#xp-brief-help-a{n}", f"#xpb-brief-help-a{n}"
     pg.click(button)
@@ -762,7 +790,7 @@ def sc_redrawn_tip(pg, say):
     say("…and one left open when the panel was left is not open when the item is opened again", visible(pg, tid) == "hidden", state(pg))
 
 
-SCENARIOS = (sc_double, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_redrawn_tip)
+SCENARIOS = (sc_double, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
     ("no form is locked during a send", "function lock(f,v){", "function lock(f,v){return;", sc_double, "…the item opened again has its Send shut and says it is sending"),
