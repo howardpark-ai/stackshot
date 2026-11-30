@@ -4,6 +4,7 @@
     update(n, text, ...)  a revision: the page replaces the current one under the same number, and the page it replaces is kept as a version, its id the time it was replaced
     undo(n, ...)          the newest version is the current page again; the page it replaces is kept as a version, so a second undo goes back
     history(n), listing() the versions of one canvas newest first, and the canvases
+    read_page(n, version) the stored page of a canvas, or of one of its versions, as text, cut at READ_CAP bytes with a line that says how much was left out
 
 A page is saved only when it holds, in its first part, a link to an item (`href="<board>/items/N"`, canvas_page.item_link), is text (UTF-8, no NUL byte, not empty, at most MAX_BYTES). A decision page that
 is long or opens without a question and a recommendation is saved all the same, with a notice in the answer (canvas_page.notices). Writes are off until `[canvas] write` is true (they stay off until the
@@ -28,7 +29,8 @@ from stackshot.model.ids import _norm_id
 from stackshot.service import canvas as _c
 from stackshot.service import canvas_page as _page
 
-WRITE_OFF = "the canvas writes are off ([canvas] write = false) until the pages are moved in; the reads (history, list) work"
+READ_CAP = 200_000       # what one read returns of a page (an MCP result is no place for 5 MiB); the rest is at the page's address
+WRITE_OFF = "the canvas writes are off ([canvas] write = false) until the pages are moved in; the reads (history, list, read) work"
 _EMPTY = {"schema": _c.SCHEMA, "title": "", "item": None, "current": None, "versions": []}
 
 
@@ -56,13 +58,13 @@ def _number(n: Any) -> int:
         raise _refuse(str(e)) from None
 
 
-def _read(number: int) -> dict[str, Any]:
+def _read(number: int, reading: bool = False) -> dict[str, Any]:
     try:
         rec = _c.read(number)
     except _c.Unreadable as e:
-        raise _refuse(f"{e}: nothing written over it") from None
+        raise _refuse(str(e) if reading else f"{e}: nothing written over it") from None
     if rec is None:
-        raise _refuse(f"no canvas {number}: a new canvas is add")
+        raise _refuse(f"no canvas {number}" + ("" if reading else ": a new canvas is add"))
     return rec
 
 
@@ -247,3 +249,32 @@ def listing() -> list[dict[str, Any]]:
         if rec and rec["current"]:
             out.append({"number": n, "title": rec["title"], "bytes": rec["current"].get("bytes", 0), "modified": rec["current"]["modified"]})
     return out
+
+
+def read_page(number: Any, version: Any = "") -> str:
+    """The stored page of canvas `number`, or of its version `version` (an id from history), as text. A page over READ_CAP bytes is cut there (never inside a character) and a last line says how many bytes
+    were left out and where the whole page is. Writes nothing."""
+    if not number:
+        raise _refuse("read takes number=<the canvas's number>")
+    number = _number(number)
+    rec = _read(number, reading=True)
+    vid = str(version or "").strip()
+    if vid:
+        entry = next((v for v in rec["versions"] if v["id"] == vid), None)
+        if entry is None:
+            raise _refuse(f"no version {vid} of canvas {number}: history lists them")
+    else:
+        entry = rec["current"]
+        if entry is None:
+            raise _refuse(f"canvas {number} has no current page yet")
+    try:
+        data = _c.page(number, entry)
+    except _c.Unreadable as e:
+        raise _refuse(str(e)) from None
+    if data is None:
+        raise _refuse(f"the bytes of {'version ' + vid + ' of ' if vid else ''}canvas {number} are not on disk")
+    if len(data) <= READ_CAP:
+        return data.decode("utf-8", "replace")
+    head = data[:READ_CAP].decode("utf-8", "ignore")
+    kept = len(head.encode("utf-8"))
+    return f"{head}\n[{len(data) - kept} bytes left out after the first {kept}: the full page is at {address(number)}{'/versions/' + vid if vid else ''}]"

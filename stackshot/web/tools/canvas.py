@@ -14,8 +14,8 @@ from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _sender_required
 from stackshot.web.tools.text import _lead, load_text
 
-_T = load_text("canvas", {"CAP_MIB": str(_store.MAX_BYTES // (1024 * 1024)), "TITLE_MAX": str(_store.TITLE_MAX), "SCREEN_CHARS": str(_page.SCREEN_CHARS)})
-ACTIONS = ("add", "update", "history", "undo", "list")
+_T = load_text("canvas", {"CAP_MIB": str(_store.MAX_BYTES // (1024 * 1024)), "TITLE_MAX": str(_store.TITLE_MAX), "SCREEN_CHARS": str(_page.SCREEN_CHARS), "READ_KB": str(_w.READ_CAP // 1000)})
+ACTIONS = ("add", "update", "history", "undo", "list", "read")
 
 
 def _age(seconds: float) -> str:
@@ -35,7 +35,8 @@ def stackshot_canvas(action: Annotated[str, Field(description=_T.param("action")
                      number: Annotated[int, Field(description=_T.param("number"))] = 0,
                      page: Annotated[str, Field(description=_T.param("page"))] = "",
                      title: Annotated[str, Field(description=_T.param("title"))] = "",
-                     sender: Annotated[str, Field(description=_T.param("sender"))] = "") -> str:
+                     sender: Annotated[str, Field(description=_T.param("sender"))] = "",
+                     version: Annotated[str, Field(description=_T.param("version"))] = "") -> str:
     _oauth._who()
     action = str(action or "").strip().lower()
     if action not in ACTIONS:
@@ -53,6 +54,8 @@ def stackshot_canvas(action: Annotated[str, Field(description=_T.param("action")
     if action == "history":
         rows = _w.history(number)
         return "\n".join(f"{v['id']} {v.get('bytes', 0)} bytes {v.get('session') or '-'}" for v in rows) or f"canvas {number} has no earlier version"
+    if action == "read":
+        return _w.read_page(number, version)
     rows = _w.listing()
     now = time.time()
     return "\n".join(f"{c['number']} {c['bytes']} bytes {_age(now - c['modified'])} {_w.address(c['number'])}" + (f" {c['title']}" if c["title"] else "") for c in rows) or "no canvases"
