@@ -27,7 +27,7 @@ One run at a time (the lock is a file in the runtime directory, so for each user
 
 The server's writes wait during steps 2 and 3. A command that is stopped (`SIGSTOP`, `SIGTSTP`) while it holds the locks keeps them until it is continued or killed, since nothing in it runs meanwhile, and the server's writes wait all that time. On a made-up instance of about 9,800 files and 380 MB, with a writer at work, thirty runs held the locks for 57 to 102 ms, about 70 ms in the middle (340 to 429 ms without the first copy of step 1); the time grows with the number of files and with what changes between steps 1 and 3. Each run prints the figure and writes it into the manifest, with the attempts it gave up while a lock was not free (how many, and how long they held locks in all and at most).
 
-The anchors' daily pass has a lock of its own (`anchor-daily`) that only keeps two passes apart and is held for a whole pass; the command does not take it.
+The anchors' daily pass has a lock of its own (`anchor-daily`) that only keeps two passes apart and is held for a whole pass; the command does not take it. The daily twin check has one too (`twin-pairs`), with the same use.
 
 ### Writers with locks of their own
 
