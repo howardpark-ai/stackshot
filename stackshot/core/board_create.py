@@ -16,7 +16,7 @@ A board lives in one folder, `<boards_dir>/<name>`:
     stackshot-spend-<name>.service    the unit text of the spend watcher (core/brain_spend.py): pauses the brain's autopilot at the daily cap, resumes it next day (KST); never installed
     brain-spend.log                   the board's spend log, empty (core/brain_spend.py appends one line per spend event; a missing log stops the brain's model steps)
     brain-ai-calls.jsonl              not made here: the brain's unit points GBRAIN_AI_CALL_LOG at it, gbrain appends its model calls, and the spend watcher turns the embedding ones into Voyage spend
-    secrets/brain.env                 the line `GBRAIN_DATABASE_URL=...` (with the login's password) that unit reads, and on a socket server PGHOST, PGPORT, PGUSER and PGPASSWORD (0600)
+    secrets/brain.env                 the line `GBRAIN_DATABASE_URL=...` (with the login's password) that unit reads, and on a socket server PGHOST, PGPORT, PGUSER and PGPASSWORD, and an empty `VOYAGE_API_KEY=` for the owner to fill (0600)
     secrets/brain.token               a bearer token of read and write scope only (no admin), made by `gbrain auth create`, for the front door's `token_file` (0600)
     secrets/oauth.env                 the board's machine token (STACKSHOT_PORTAL_TOKEN, new and random) and two marked placeholders for the Google client id and secret (0600)
     secrets/frontdoor.token           the same machine token, for the front door's `token_file` of the board (0600)
@@ -649,9 +649,12 @@ def _env_value(v: str) -> str:
     return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+VOYAGE_PLACEHOLDER = "# The embeddings key (Voyage): put the value after the = by hand, then restart the brain's unit. Never overwritten by a repeat run.\nVOYAGE_API_KEY=\n"
+
+
 def _env_file(url: str, extra: dict[str, str]) -> str:
-    """The text of `secrets/brain.env`: the database address, then the variables a socket server needs (PGHOST, PGPORT, PGUSER, PGPASSWORD)."""
-    return "".join(f"{k}={_env_value(v)}\n" for k, v in {"GBRAIN_DATABASE_URL": url, **extra}.items())
+    """The text of `secrets/brain.env`: the database address, then the variables a socket server needs (PGHOST, PGPORT, PGUSER, PGPASSWORD), then `VOYAGE_API_KEY=` empty, for the owner to fill (the embeddings key gbrain reads)."""
+    return "".join(f"{k}={_env_value(v)}\n" for k, v in {"GBRAIN_DATABASE_URL": url, **extra}.items()) + VOYAGE_PLACEHOLDER
 
 
 def uv_program() -> str:
