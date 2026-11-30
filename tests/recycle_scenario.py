@@ -160,6 +160,16 @@ _st = {"machines": {"box-c": {"fleet": "box-c", "puller_version": "2"}, "box-e":
                     "home-ahead": {"fleet": "home-ahead", "puller_version": "99"}}, "sessions": {}}
 check("puller-lag: the boxes behind puller.py's VERSION, by hostname; current, ahead and never-reported boxes left out",
       _cl.puller_lag(_st) == [("box-c", "2", _cl.puller_current()), ("box-e", "3", _cl.puller_current())], _cl.puller_lag(_st))
+# a retired letter ([fleet] retired_letters) is never provisioned again: its stale record leaves the notice, a live box with the same old version stays
+from stackshot.core import config as _cfgmod
+_old = {"machines": {"box-gone": {"letter": "y", "fleet": "box-gone", "puller_version": "1"}, "box-live": {"letter": "x", "fleet": "box-live", "puller_version": "1"}}, "sessions": {}}
+_cfgmod.CFG.setdefault("fleet", {})["retired_letters"] = ["y"]
+try:
+    check("puller-lag: a retired letter's record is left out, a live box with the same old version stays",
+          [h for h, _, _ in _cl.puller_lag(_old)] == ["box-live"], _cl.puller_lag(_old))
+finally:
+    _cfgmod.CFG["fleet"].pop("retired_letters", None)
+check("puller-lag: with nothing retired both boxes lag", [h for h, _, _ in _cl.puller_lag(_old)] == ["box-gone", "box-live"], _cl.puller_lag(_old))
 _cl.LAG_FLAG = pathlib.Path(_scratch.mkdtemp()) / "puller-lag"
 check("flag: first write lists the lagging boxes", _cl.flag_lag(_st) and _cl.LAG_FLAG.read_text() == f"box-c 2 {_cl.puller_current()}\nbox-e 3 {_cl.puller_current()}\n", _cl.LAG_FLAG.read_text())
 check("flag: unchanged lines → the file is not rewritten (the path unit fires once per change)", not _cl.flag_lag(_st))

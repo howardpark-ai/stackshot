@@ -274,13 +274,15 @@ def puller_lag(st: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
     """(hostname, reported, current) for every box whose puller reports a VERSION behind this checkout's, sorted by hostname
     (a box can run version 2 while the host runs version 5, when nothing provisioned it after a bump; the fleet tool's
     watchdog asks through `client.py puller-lag` and provisions them). A box that never reported a version is left out: it runs no puller
-    to compare. Versions compare as numbers when both are, else any difference counts."""
+    to compare. Versions compare as numbers when both are, else any difference counts. A box whose letter is not drawn
+    ([fleet] retired_letters) is left out too: it is gone, and nothing will ever provision it."""
     cur = puller_current()
     if not cur: return []
     out = []
+    gone = _flt.not_drawn()
     for name, m in (st or load())["machines"].items():
         rep = str(m.get("puller_version") or "")
-        if not rep or rep == cur: continue
+        if not rep or rep == cur or m.get("letter") in gone: continue
         behind = int(rep) < int(cur) if rep.isdigit() and cur.isdigit() else True
         if behind: out.append((str(m.get("fleet") or name), rep, cur))
     return sorted(out)
@@ -319,6 +321,18 @@ def _machine(st: dict[str, Any], machine: str) -> dict[str, Any]:
             letter = next((ch for ch in "abdefghijklmnopqrtuvwxyz" if ch not in used), "z")
     m = st["machines"][machine] = {"letter": letter, "fleet": fleet, "first": _iso()}
     return m
+
+
+def forget(machine: str) -> bool:
+    """Delete the machine's record from state.json (its letter, facts and puller version), under the file's lock and through its atomic
+    write; the sessions stay as last known. Run when a machine is revoked, so a retired box leaves no stale record. → True when a record
+    was removed, False when there was none (not an error: running it again is harmless). The view follows at the next `tick`."""
+    with _locked():
+        st = load()
+        if st["machines"].pop(machine, None) is None:
+            return False
+        _write(STATE, st)
+        return True
 
 
 online = _lv.puller_online          # online(m, now): the machine's puller checked in within the online window
