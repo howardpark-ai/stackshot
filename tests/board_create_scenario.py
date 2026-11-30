@@ -7,6 +7,8 @@ Covers:
   * a run: the folder's files and modes, the id and the login named from it, the database made once with the board's name as its comment, the config parses and carries
     the board's port, name and members, the data repository has its first commit, the members land in the members file as invite entries;
   * a repeat changes nothing (every file, the members file and the server's calls are the same) and its plan says there is nothing to do; a new member is added alone;
+  * a runnable board: the unit's ExecStart is the main unit's (uv run --locked --extra server), oauth.env and frontdoor.token are made once (0600, one token, none printed,
+    none overwritten), and `frontdoor-token --board` copies a board-create board's token;
   * refusals: another port for an existing board, a held login without its password file, a server not set or not reached (nothing is made), a members file that is
     not there;
   * a failing database step and a failing file step leave nothing behind (no folder, no login, no members), and a second run then succeeds;
@@ -154,6 +156,10 @@ def make(name="lab", members=("alice@example.com", "bob@example.com"), port=8051
     return plan
 
 
+def plan_text(fake, name="lab", port=8051):
+    return bc.render_plan(bc.make_plan(settings(), bc.Request(name, ("alice@example.com",), port), fake, minter=MINT))
+
+
 def states(plan):
     return {ln.what: ln.state for ln in plan.lines}
 
@@ -282,6 +288,87 @@ def part_run():
           and m["bob@example.com"]["invited"]["by"] == "alice@example.com" and m["alice@example.com"]["invited"]["by"] == "board-create" and m["zed"]["boards"] == ["main"], m)
     check("run: the registered entries have no mail sent (the command has no such step)", "smtplib" not in sys.modules and "stackshot.fleet.gmail" not in sys.modules)
     check("run: the plan was new throughout", plan.home_is_new)
+
+
+def part_runnable():
+    """A board this command makes can be started and reached: its unit runs the server where fastmcp is, and its token files are there."""
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    fake, out, home = Fake(), [], BOARDS / "lab"
+    plan0 = bc.make_plan(settings(), bc.Request("lab", ("alice@example.com",), 8051), fake, lambda: "a" * 32, MINT)
+    check("runnable: the plan names the machine token as new", states(plan0)["machine token"] == "new" and "oauth.env" in bc.render_plan(plan0) and "frontdoor.token" in bc.render_plan(plan0))
+    make(members=("alice@example.com",), fake=fake, sink=out.append)
+    unit = (home / "stackshot-board-lab.service").read_text()
+    exec_line = next(ln for ln in unit.splitlines() if ln.startswith("ExecStart="))
+    main = next(ln for ln in (pathlib.Path(STACK) / "units/stackshot.service.in").read_text().splitlines() if ln.startswith("ExecStart="))
+    uv = exec_line.split()[0][len("ExecStart="):]
+    check("runnable: the unit runs the server through uv with the server extra, as stackshot.service does", os.path.basename(uv) == "uv"
+          and exec_line == main.replace("@UV@", uv).replace("@CHECKOUT@", STACK), (exec_line, main))
+    check("runnable: the unit does not run bin/stackshot on the system python", "bin/stackshot" not in unit and "/usr/bin/python" not in exec_line, exec_line)
+    check("runnable: no standby drop-in is generated, and the unit says why", not [p for p in home.rglob("*") if p.name.endswith(".conf") or p.name.endswith(".service.d")]
+          and "No read-only standby drop-in" in unit, sorted(str(p.relative_to(home)) for p in home.rglob("*") if "conf" in p.name))
+    env, door = home / "secrets/oauth.env", home / "secrets/frontdoor.token"
+    check("runnable: oauth.env and frontdoor.token are there, both mode 600", env.is_file() and door.is_file() and stat.S_IMODE(env.stat().st_mode) == 0o600 and stat.S_IMODE(door.stat().st_mode) == 0o600)
+    kv = dict(ln.split("=", 1) for ln in env.read_text().splitlines() if "=" in ln and not ln.startswith("#"))
+    token = kv.get("STACKSHOT_PORTAL_TOKEN", "")
+    check("runnable: the machine token is 64 hex digits, and frontdoor.token holds the same", re.fullmatch(r"[0-9a-f]{64}", token) and door.read_text() == token + "\n")
+    check("runnable: the Google client id and secret are marked placeholders, and the file says why", kv["STACKSHOT_GOOGLE_CLIENT_ID"].startswith("REPLACE") and kv["STACKSHOT_GOOGLE_CLIENT_SECRET"].startswith("REPLACE")
+          and "refuses to start without" in env.read_text())
+    check("runnable: nothing printed holds the token", token not in "\n".join(out))
+    from stackshot.frontdoor import boardtoken as bt
+    check("runnable: the board reads that token as its machine token", bt.board_token(str(env)) == token)
+    # never overwritten: a file there stays, and the other is made from it
+    door.unlink(); env.write_text("STACKSHOT_PORTAL_TOKEN=" + "f" * 40 + "\n"); env.chmod(0o600)
+    make(members=("alice@example.com",), fake=fake)
+    check("runnable: an existing oauth.env is kept, and the missing frontdoor.token is made from its token", env.read_text() == "STACKSHOT_PORTAL_TOKEN=" + "f" * 40 + "\n" and door.read_text() == "f" * 40 + "\n")
+    door.write_text("kept\n")
+    make(members=("alice@example.com",), fake=fake)
+    check("runnable: an existing frontdoor.token is kept", door.read_text() == "kept\n")
+    check("runnable: with both there the plan has nothing new for it", states(bc.make_plan(settings(), bc.Request("lab", ("alice@example.com",), 8051), fake, minter=MINT))["machine token"] == "present")
+    env.write_text("STACKSHOT_PORTAL_TOKEN=short\n"); door.unlink()
+    lines = []
+    make(members=("alice@example.com",), fake=fake, sink=lines.append)
+    check("runnable: an oauth.env with no usable token is left as it is, frontdoor.token is not made, and the run says so", env.read_text() == "STACKSHOT_PORTAL_TOKEN=short\n" and not door.exists()
+          and "no usable machine token" in plan_text(fake), lines)
+    check("runnable: and the plan says present, not new, for it, since apply makes nothing", states(bc.make_plan(settings(), bc.Request("lab", ("alice@example.com",), 8051), fake, minter=MINT))["machine token"] == "present")
+    # frontdoor.token only: a new oauth.env is seeded from it, and the two agree
+    t1 = "a1" * 20
+    env.unlink(); door.write_text(t1 + "\n"); door.chmod(0o600)
+    plan1 = bc.make_plan(settings(), bc.Request("lab", ("alice@example.com",), 8051), fake, minter=MINT)
+    lines = []
+    make(members=("alice@example.com",), fake=fake, sink=lines.append)
+    check("runnable: frontdoor.token alone seeds the new oauth.env, which then holds the same token, mode 600, and frontdoor.token is untouched",
+          states(plan1)["machine token"] == "new" and env.is_file() and bt.board_token(str(env)) == t1 and door.read_text() == t1 + "\n" and stat.S_IMODE(env.stat().st_mode) == 0o600
+          and not any(t1 in m for m in lines), lines)
+    # both there with different usable tokens: nothing changes, the run says so, and no line holds a token
+    t2 = "b2" * 20
+    env.write_text(f"STACKSHOT_PORTAL_TOKEN={t2}\n"); before = (env.read_bytes(), door.read_bytes())
+    lines = []
+    make(members=("alice@example.com",), fake=fake, sink=lines.append)
+    check("runnable: two files with different tokens are left as they are, the run names both paths and no token", (env.read_bytes(), door.read_bytes()) == before
+          and any("hold different machine tokens" in m and str(env) in m and str(door) in m for m in plan_text(fake).splitlines()) and t1 not in plan_text(fake) and t2 not in plan_text(fake)
+          and states(bc.make_plan(settings(), bc.Request("lab", ("alice@example.com",), 8051), fake, minter=MINT))["machine token"] == "present", lines)
+    # frontdoor.token with no usable token and no oauth.env: nothing is made, and the run says so
+    env.unlink(); door.write_text("short\n"); lines = []
+    make(members=("alice@example.com",), fake=fake, sink=lines.append)
+    check("runnable: an unusable frontdoor.token is not overwritten and no oauth.env is made beside it", door.read_text() == "short\n" and not env.exists()
+          and "holds no usable machine token" in plan_text(fake), lines)
+    door.unlink()
+    make(members=("alice@example.com",), fake=fake)      # both new again: one token in both
+    check("runnable: with neither file there both are made again with one token", bt.board_token(str(env)) == door.read_text().strip() and len(door.read_text().strip()) == 64)
+    # `stackshot frontdoor-token --board lab` for a board on another port than this config's own
+    env.write_text(f"STACKSHOT_PORTAL_TOKEN={token}\n")
+    ident = T / "identity.key"; ident.write_text("i" * 40 + "\n"); ident.chmod(0o600)
+    cfg = T / "door-cfg.toml"
+    cfg.write_text(OWNER_CFG.read_text() + f'\n[[frontdoor.backends]]\nname = "lab"\nurl = "http://127.0.0.1:8051/mcp"\ntoken_file = "{door}"\n', encoding="utf-8")
+    def tok(*args):
+        return subprocess.run([sys.executable, "-m", "stackshot.frontdoor.boardtoken", *args], cwd=STACK, env={**os.environ, "STACKSHOT_CONFIG": str(cfg)}, capture_output=True, text=True, timeout=60)
+    r = tok("--board", "lab")
+    check("runnable: frontdoor-token --board lab copies that board's token to its token file", r.returncode == 0 and door.read_text() == token + "\n" and stat.S_IMODE(door.stat().st_mode) == 0o600
+          and token not in r.stdout + r.stderr, (r.returncode, r.stdout, r.stderr))
+    r = tok("--board", "lab", "--check")
+    check("runnable: and --check says it holds", r.returncode == 0, (r.returncode, r.stdout, r.stderr))
+    r = tok()
+    check("runnable: with no --board a board on another port is still not this config's own", r.returncode == 2 and "name one with --board" in r.stderr, (r.returncode, r.stderr))
 
 
 def part_repeat():
@@ -466,6 +553,34 @@ def part_cli():
     snap, mem = tree(BOARDS), MEMBERS.read_bytes()
     code, out = run_cli("lab", "alice@example.com", "bob@example.com", "--port", "8051", "--yes", server=fake)
     check("cli: a second run says there is nothing to do and changes nothing", code == 0 and "nothing to do" in out and tree(BOARDS) == snap and MEMBERS.read_bytes() == mem, (code, out))
+    # the machine token note is in the plan, so it shows in the dry run, in "nothing to do" and in the apply run, and names paths only
+    senv, sdoor = BOARDS / "lab/secrets/oauth.env", BOARDS / "lab/secrets/frontdoor.token"
+    keep = (senv.read_bytes(), sdoor.read_bytes())
+    ta, tb = "c3" * 20, "d4" * 20
+    args = ("lab", "alice@example.com", "bob@example.com", "--port", "8051")
+    def note_runs(want, tokens, label):
+        for extra in ((), ("--yes",)):
+            code, out = run_cli(*args, *extra, server=fake)
+            check(f"cli: {label}{' with --yes' if extra else ' dry run'} exits 0 and prints the note on the machine token line", code == 0
+                  and any(want in ln and str(senv) in ln and "machine token" in ln for ln in out.splitlines()), (code, out))
+            check(f"cli: {label}{' with --yes' if extra else ' dry run'} prints no token", not any(t in ln for t in tokens for ln in out.splitlines()), out)
+        check(f"cli: {label}: the --yes run still says there is nothing to do", "nothing to do" in out, out)
+    senv.write_text(f"STACKSHOT_PORTAL_TOKEN={ta}\n"); sdoor.write_text(tb + "\n")
+    note_runs("hold different machine tokens", (ta, tb), "two different tokens")
+    check("cli: two different tokens: both files are as they were", senv.read_text() == f"STACKSHOT_PORTAL_TOKEN={ta}\n" and sdoor.read_text() == tb + "\n")
+    senv.write_text("STACKSHOT_PORTAL_TOKEN=short\n")
+    note_runs("no usable machine token", (ta, tb), "an unusable oauth.env")
+    # a dangling link is there and unusable: never written through or replaced
+    senv.write_bytes(keep[0]); sdoor.unlink(); gone = T / "no-such-target"
+    os.symlink(gone, sdoor)
+    note_runs("holds no usable machine token", (ta, tb), "a dangling frontdoor.token")
+    check("cli: a dangling frontdoor.token is still a link and its target was not made", os.path.islink(sdoor) and not gone.exists() and senv.read_bytes() == keep[0])
+    sdoor.unlink(); senv.unlink(); os.symlink(gone, senv)
+    sdoor.write_bytes(keep[1])
+    note_runs("no usable machine token", (ta, tb), "a dangling oauth.env")
+    check("cli: a dangling oauth.env is still a link and its target was not made", os.path.islink(senv) and not gone.exists())
+    senv.unlink(); senv.write_bytes(keep[0]); sdoor.write_bytes(keep[1])
+    check("cli: with both files usable again the plan has no note", "[note:" not in run_cli(*args, server=fake)[1])
     code, out = run_cli("Bad_Name", "alice@example.com", "--port", "8052", server=fake)
     check("cli: a bad name exits 2", code == 2 and "is not allowed" in out and not (BOARDS / "Bad_Name").exists(), (code, out))
     # a reserved and an invalid name, with --yes: refused before the server is asked or anything is written
@@ -728,7 +843,7 @@ def part_psql():
 
 
 try:
-    for part in (part_name, part_plan, part_run, part_repeat, part_refusals, part_failures, part_cli, part_minter, part_handover_text, part_psql):
+    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_refusals, part_failures, part_cli, part_minter, part_handover_text, part_psql):
         try:
             part()
         except Exception:      # noqa: BLE001

@@ -18,6 +18,8 @@ A board lives in one folder, `<boards_dir>/<name>`:
     brain-ai-calls.jsonl              not made here: the brain's unit points GBRAIN_AI_CALL_LOG at it, gbrain appends its model calls, and the spend watcher turns the embedding ones into Voyage spend
     secrets/brain.env                 the one line `GBRAIN_DATABASE_URL=...` (with the login's password) that unit reads (0600)
     secrets/brain.token               a bearer token of read and write scope only (no admin), made by `gbrain auth create`, for the front door's `token_file` (0600)
+    secrets/oauth.env                 the board's machine token (STACKSHOT_PORTAL_TOKEN, new and random) and two marked placeholders for the Google client id and secret (0600)
+    secrets/frontdoor.token           the same machine token, for the front door's `token_file` of the board (0600)
     gbrain/                           the brain's GBRAIN_HOME (0700); `gbrain init` writes the admin's database address into its config, and this command removes that key again
 
 and its members are entries of the front door's members file, written by `invites.register`. Nothing else is written, and no mail is sent.
@@ -395,7 +397,7 @@ def paths_of(home: Path, name: str) -> dict[str, Path]:
     return {"id": home / "board.id", "config": home / "stackshot.toml", "password": home / "secrets" / "brain-db.password", "data": home / "data",
             "unit": home / f"stackshot-board-{name}.service", "secrets": home / "secrets",
             "brain_unit": home / f"stackshot-brain-{name}.service", "spend_unit": home / f"stackshot-spend-{name}.service", "spend_log": home / "brain-spend.log", "brain_env": home / "secrets" / "brain.env", "token": home / "secrets" / "brain.token",
-            "gbrain_home": home / "gbrain"}
+            "oauth_env": home / "secrets" / "oauth.env", "door_token": home / "secrets" / "frontdoor.token", "gbrain_home": home / "gbrain"}
 
 
 def brain_backend_name(name: str) -> str:
@@ -530,6 +532,9 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     lines.append(Line("brain process", f"{p['brain_unit']}  (the unit text of `gbrain serve --http` on 127.0.0.1:{req.brain}: not installed, enabled or started)", has(p["brain_unit"])))
     lines.append(Line("spend counter", f"{p['spend_log']} and {p['spend_unit']}  (the board's spend log, and the unit text of the watcher that pauses the brain's autopilot at the daily cap: not installed, enabled or started)",
                       PRESENT if p["spend_log"].exists() and p["spend_unit"].exists() else NEW))
+    _tok, write_env, write_door, token_note = machine_token(p)
+    lines.append(Line("machine token", f"{p['oauth_env']} (the machine token, and placeholders for the Google client id and secret to fill in) and {p['door_token']} (the same token, for the front door's token_file); "
+                                       f"both 0600, never overwritten, no value printed" + (f"  [note: {token_note}]" if token_note else ""), NEW if write_env or write_door else PRESENT))
     lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address with its password, read by that unit, 0600)", has(p["brain_env"])))
     if p["token"].exists():
         tok_state, tok_where = PRESENT, ""
@@ -586,7 +591,7 @@ def _private_dir(path: Path) -> None:
 
 def _write_new(path: Path, text: str, mode: int = 0o600) -> None:
     """Write `path` as one rename when it is not there; a file already there is left as it is."""
-    if path.exists():
+    if os.path.lexists(path):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, part = tempfile.mkstemp(dir=str(path.parent), prefix=".bc-", suffix=".part")
@@ -600,11 +605,75 @@ def _write_new(path: Path, text: str, mode: int = 0o600) -> None:
             os.unlink(part)
 
 
-def unit_text(name: str, config: Path, checkout: Path) -> str:
+def uv_program() -> str:
+    """The uv the board's unit runs: the one on PATH, else `~/.local/bin/uv` (what install.sh renders into @UV@ for stackshot.service)."""
+    return shutil.which("uv") or os.path.join(os.path.expanduser("~"), ".local", "bin", "uv")
+
+
+def unit_text(name: str, config: Path, checkout: Path, uv: str = "") -> str:
+    """The board's unit, run the way units/stackshot.service.in runs the main one: `uv run --locked --extra server` gives the server fastmcp, which the system python lacks.
+    No standby drop-in is written beside it: that file (docs/read-only-standby.md) makes a standby box's copy read-only, and a board made here is the live one."""
+    exec_line = " ".join(_unit_word(w, True) for w in (uv or uv_program(), "run", "--project", str(checkout), "--locked", "--extra", "server", "stackshot", "server"))
     return (f"# stackshot-board-{name}.service: the board {name!r}. Written by `stackshot board-create`; install it with `systemctl --user link` (or copy it to the user unit folder), then enable and start it.\n"
+            f"# Secrets: secrets/oauth.env in the board's folder. No read-only standby drop-in: this board is the live one (docs/front-door.md, Creating a board).\n"
             f"[Unit]\nDescription=stackshot board {name}\nAfter=network-online.target\n\n[Service]\nWorkingDirectory={checkout}\n"
-            f"Environment=STACKSHOT_CONFIG={config}\nEnvironment=CAIO_IMPL=linux\nExecStart={checkout}/bin/stackshot server\n"
+            f"Environment=STACKSHOT_CONFIG={config}\nEnvironment=CAIO_IMPL=linux\nExecStart={exec_line}\n"
             f"ExecReload=/bin/kill -HUP $MAINPID\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n")
+
+
+OAUTH_ENV = """# oauth.env of the board {name!r}: written by `stackshot board-create` (mode 600), never overwritten. The board reads it when it starts.
+# STACKSHOT_PORTAL_TOKEN is the board's machine token; secrets/frontdoor.token holds the same value for the front door.
+# The board's [auth] mode is "google", and the board refuses to start without a Google client id and secret: replace both placeholders
+# below with the board's own OAuth client (or set [auth] mode = "off" in its stackshot.toml, for local testing only).
+STACKSHOT_GOOGLE_CLIENT_ID=REPLACE-WITH-GOOGLE-CLIENT-ID
+STACKSHOT_GOOGLE_CLIENT_SECRET=REPLACE-WITH-GOOGLE-CLIENT-SECRET
+STACKSHOT_PORTAL_TOKEN={token}
+"""
+
+
+def _usable(token: str) -> str:
+    """`token` when the board accepts it as a machine token (32 characters or more, printable, no space), else ""."""
+    token = token.strip()
+    return token if len(token) >= 32 and token.isprintable() and not any(c.isspace() for c in token) else ""
+
+
+def _env_token(path: Path) -> str:
+    # read as the board and `frontdoor-token` read it (frontdoor/boardtoken.py board_token; core/ imports nothing of frontdoor/): the first line of a name counts, quotes come off
+    try:
+        found: dict[str, str] = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                found.setdefault(k.strip(), v.strip().strip('"'))
+    except (OSError, UnicodeError):
+        return ""
+    return _usable(found.get("STACKSHOT_PORTAL_TOKEN") or found.get("BOARD_MCP_PORTAL_TOKEN") or "")
+
+
+def machine_token(p: dict[str, Path]) -> tuple[str, bool, bool, str]:
+    """What to do about the board's machine token: (token, write oauth.env, write frontdoor.token, a note for the run's output, which names paths and never the token).
+    A file already there is never changed. The token is the one of oauth.env, else the one of frontdoor.token (it seeds a new oauth.env), else a new random one.
+    Two files that hold different usable tokens, or a file that holds none, change nothing, and the note says so."""
+    env, door = p["oauth_env"], p["door_token"]
+    # lexists: a dangling link is a file that is there and holds nothing usable; it is never written through or replaced
+    env_there, door_there = os.path.lexists(env), os.path.lexists(door)
+    env_tok = _env_token(env) if env_there else ""
+    try:
+        door_tok = _usable(door.read_text(encoding="utf-8")) if door_there else ""
+    except (OSError, UnicodeError):
+        door_tok = ""
+    if env_there and not env_tok:
+        return "", False, False, f"{env} is present and names no usable machine token, so nothing is made for it: fix the file, then run the command again"
+    if door_there and not door_tok:
+        return "", False, False, f"{door} is present and holds no usable machine token, so nothing is made for it: fix the file, then run the command again"
+    if env_tok and door_tok:
+        return env_tok, False, False, ("" if env_tok == door_tok else f"{env} and {door} hold different machine tokens: neither is changed; make them the same (`stackshot frontdoor-token --board <name>` copies oauth.env's)")
+    if env_tok:
+        return env_tok, False, True, ""
+    if door_tok:
+        return door_tok, True, False, ""
+    import secrets as _secrets
+    return _secrets.token_hex(32), True, True, ""
 
 
 def _unit_word(text: str, exec_line: bool = False) -> str:
@@ -703,6 +772,11 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         _write_new(p["config"], config, 0o600)
         _git_init(p["data"], rules)
         _write_new(p["unit"], unit_text(plan.name, p["config"], checkout), 0o644)
+        mtoken, write_env, write_door, _note = machine_token(p)     # the note is in the plan's machine token line
+        if write_env:
+            _write_new(p["oauth_env"], OAUTH_ENV.format(name=plan.name, token=mtoken), 0o600)
+        if write_door:
+            _write_new(p["door_token"], mtoken + "\n", 0o600)
         _write_new(p["brain_env"], f"GBRAIN_DATABASE_URL={plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1)}\n", 0o600)
         _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain, p["spend_log"].with_name("brain-ai-calls.jsonl")), 0o644)
         _write_new(p["spend_log"], "", 0o600)

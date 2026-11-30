@@ -1243,7 +1243,7 @@ PROGRAMS = {
     "server": ("stackshot.web.server", "the MCP connector and the board (needs the server extra: uv run --extra server stackshot server)"),
     "minute": ("stackshot.web.minute", "the minute set's runner as a process of its own, when [runner] process = \"unit\" (needs the server extra: uv run --extra server stackshot minute)"),
     "requests": ("stackshot.tools.request_summary", "the server's request log: `requests summary` (p50 and p95 per route, the slowest calls, the errors, the starts)"),
-    "frontdoor-token": ("stackshot.frontdoor.boardtoken", "copy the board's machine token into the front door's token file, after a new token (docs/front-door.md)"),
+    "frontdoor-token": ("stackshot.frontdoor.boardtoken", "copy a board's machine token (its oauth.env; --board NAME for a board made by board-create) into the front door's token file, after a new token (docs/front-door.md)"),
     "publish": ("stackshot.web.publish", "the stackshot publisher"),
     "standby-copy": ("stackshot.tools.standby_copy", "one consistent copy of the server's data for a standby, and `standby-copy --verify DIR` to check a received one (docs/standby-copy.md)"),
     "standby-push": ("stackshot.tools.standby_push", "push one consistent copy of the server's data to a standby over ssh, on the settings of [standby_copy] (docs/standby-copy.md)"),
@@ -1338,7 +1338,8 @@ def setup_main(argv: list[str]) -> int:
 
     b = sub.add_parser("board-create", help="make one more board with its brain database (a plan first; --yes makes it)",
                        description="Print the plan for a board NAME with its data repository, config, process unit text, brain database login, the unit text of its gbrain, "
-                                   "a read-and-write-only token for it (written to a 0600 file, never printed) and members; "
+                                   "a read-and-write-only token for it (written to a 0600 file, never printed), its secrets/oauth.env (a new machine token, and placeholders to replace for the "
+                                   "Google client id and secret) and secrets/frontdoor.token (the same machine token), and members; "
                                    "with --yes make what the plan marks new. A second run changes nothing. It sends no mail and starts nothing. "
                                    "The database server is read from [board_create.brain_server] of the config, the gbrain program from [board_create] gbrain_program.")
     b.add_argument("name", help="the board's name: 2 to 32 lower-case letters, digits and hyphens, a letter first")
