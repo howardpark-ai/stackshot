@@ -60,7 +60,7 @@ def shell(rec: dict[str, Any], version: str | None) -> str:
     title = name + (f" · {rec['title']}" if rec["title"] else "")
     bar = [f'<a href="{_esc(under("/"))}">&#8249; {_esc(t("canvas.board"))}</a><span class="cv-name">{_esc(title)}</span>']
     if rec["item"]:
-        bar.append(f'<a href="{_esc(under("/items/" + _gh.href_id(rec["item"])))}">{_esc(_gh.shown(rec["item"]))}</a>')
+        bar.append(f'<a href="{_esc(under(_gh.item_path(rec["item"])))}">{_esc(_gh.shown(rec["item"]))}</a>')
     if version:
         bar.append(f'<a href="{_esc(address(number))}">{_esc(t("canvas.current"))}</a>')
     rows = []

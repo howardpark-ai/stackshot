@@ -39,7 +39,7 @@ async def item_brief(request: Request) -> Response:
     at = _gh.href_id(gid)      # one address per item, the item page's: an old form of an id goes to it, the query kept
     if at != raw:
         q = request.url.query
-        return RedirectResponse(under(f"/items/{at}/brief") + (f"?{q}" if q else ""), status_code=301)
+        return RedirectResponse(under(_gh.item_page(at, "/brief")) + (f"?{q}" if q else ""), status_code=301)
     g = _ui_guard(request)
     if g is not None:
         return g

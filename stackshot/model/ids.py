@@ -116,8 +116,16 @@ def _plain_text(text: str) -> str:
     return _QUOTED.sub(blank, _CODE_SPAN.sub(blank, _CODE_FENCE.sub(blank, str(text or ""))))
 
 
+def _link_starts(base: str) -> str:
+    """The regex for where a link to a board page may start: the board's address `base` ([instance] board_url, with the board's name in the path when it has one) or, then, the bare origin
+    too, which is where the board's links started before it had a name (a stored or pasted old-form link still reads)."""
+    origin = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://[^/]+", base)
+    forms = [base] + ([origin.group(0)] if origin and origin.group(0) != base else [])
+    return "(?:" + "|".join(re.escape(b) for b in forms) + ")"
+
+
 def _item_url(gid: str) -> str:
     """An item's page: <board_url>/items/<gid>, an issue-numbered one's at /items/<n>, a temporary id's at
     /items/board-tmp-<machine>-<n> (ghsync.href_id)."""
     base = _inst.BOARD_URL.rstrip("/")
-    return f"{base}/items/{_gh.href_id(gid)}" if base else ""
+    return base + _gh.item_path(gid) if base else ""

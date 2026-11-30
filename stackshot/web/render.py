@@ -477,7 +477,7 @@ def _vtime(v):
         try: out = max(out, float(v.get(k) or 0))
         except (TypeError, ValueError): pass
     return out
-def id_href(g): return f"/items/{_gh.href_id(g)}"                 # an item's own page: /items/s5,
+def id_href(g): return _gh.item_path(g)                # an item's own page: /items/s5,
 def item_href(r): return id_href(r["gid"])                         # an issue-numbered item's at /items/<n>, a temporary one's at /items/board-tmp-<machine>-3
 def shown_full(g): return _gh.shown(g)                             # an id as a session reads it: board#N, board-tmp-<machine>#3, an older letter-and-number id as it is
 def shown(g):                                                      # an id on the board itself: #7 ("board" crowds the UI), the rest as shown_full

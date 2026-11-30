@@ -25,6 +25,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
+from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _norm_id
 from stackshot.service import canvas as _c
 from stackshot.service import canvas_page as _page
@@ -89,7 +90,7 @@ def _checked(text: Any, title: Any) -> tuple[bytes, str, str]:
         raise _refuse("this board has no address ([instance] board_url), so a page has no item link to check")
     found = _page.item_link(text, base)
     if found is None:
-        raise _refuse(f'the page has no item link in its first part: open it with <a href="{base}/items/N">board#N</a>, the link to the item it is for (the text board#N alone is not a link)')
+        raise _refuse(f'the page has no item link in its first part: open it with <a href="{base}{_gh.item_page("N")}">board#N</a>, the link to the item it is for (the text board#N alone is not a link)')
     return data, name, _norm_id(f"board#{found}")
 
 

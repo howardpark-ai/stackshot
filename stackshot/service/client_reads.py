@@ -532,7 +532,7 @@ def _client_involved(key: str) -> tuple[int, str, str]:
             continue
         r = _item_row(gid, p, it, ctx, queue, sc)
         names = list(dict.fromkeys(_sr._session_label(o) or o for o in observers))
-        row = {"shown": r["shown"], "subject": r["subject"], "url": f"{base}/items/{_gh.href_id(gid)}", "mover": _item_mover_label(dict(it, gid=gid), nm), "contact": r["contact"], "observers": names,
+        row = {"shown": r["shown"], "subject": r["subject"], "url": base + _gh.item_path(gid), "mover": _item_mover_label(dict(it, gid=gid), nm), "contact": r["contact"], "observers": names,
                "list": r["list"], "held": r["held"], "until": _back_on(dict(it, gid=gid)) if r["held"] else None, "state_updated": r["state_updated"], "updated": r["updated"],
                "scope": r["scope"]}
         found.append((float(r["updated"] or r["state_updated"] or 0.0), row))
@@ -553,7 +553,7 @@ def _client_test_items() -> tuple[int, str, str]:
         if not _store.is_test(it):
             continue
         rows.append({"shown": _gh.shown(gid), "subject": str(it.get("subject") or ""), "status": str(it.get("status") or ""), "project": str((it.get("metadata") or {}).get("project") or ""),
-                     "url": f"{base}/items/{_gh.href_id(gid)}", "updated": float(it.get("updated") or 0)})
+                     "url": base + _gh.item_path(gid), "updated": float(it.get("updated") or 0)})
     rows.sort(key=lambda r: -r["updated"])
     return 200, "application/json", json.dumps({"items": rows}, ensure_ascii=False)
 
