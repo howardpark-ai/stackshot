@@ -41,7 +41,7 @@ from fastmcp.exceptions import ToolError
 from stackshot import paths as _paths
 from stackshot.anchors import anchors as _anc
 from stackshot.core import agentbox as _ab, config as _cfg, interp as _interp, members as _members, store as _store, xlock as _xlock
-from stackshot.core.instance import NAME, OWNER
+from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index
 from stackshot.github import ghsync as _gh
@@ -105,7 +105,12 @@ def _hooks() -> Hooks:
     return _hooks_
 
 
-_FOR_OWNER = f"[for {OWNER}]"      # the first member's mark, kept for the suites and the advice texts that name no item; what an item's notice carries is `_mark_of(item)`
+_FOR_OWNER = _members.for_mark()      # the first member's mark, kept for the suites and the advice texts that name no item; what an item's notice carries is `_mark_of(item)`
+
+
+def _front_member_name(session: str) -> str:
+    """The name of the member a front agent acts as (`[[members]] agents`); the first member's for any other session (the first member on a board of one)."""
+    return (_members.agent_member(session) or _members.first()).name
 
 
 def _mark_of(item: dict[str, Any]) -> str:
@@ -741,7 +746,7 @@ def front_verdict(gid: str, owner: str, kind: str) -> tuple[str, str]:
     if not row:
         return "hold", "its pane is not on this box"
     if not presence_here(owner, idx=idx):
-        return "hold", f"{OWNER} is not there for its pane ({presence_minutes():g} min)"
+        return "hold", f"{_front_member_name(owner)} is not there for its pane ({presence_minutes():g} min)"
     try:
         since = float(row[1].get("startedAt") or 0) / 1000.0
     except (TypeError, ValueError):
@@ -821,7 +826,7 @@ def front_gate(gid: str, owner: str, note: str, tag: str, kind: str, nid: str = 
             fyi_ok = _held.add(_held.key_of(owner), held_kind, note, sender=NAME, gid=gid, nid=nid, whole=whole)
         if verdict == "fyi" and not fyi_ok:
             why = "its hook cannot fetch held lines, and a new turn is not worth it"
-        reason = f"held: front agent, rides {OWNER}'s next turn (fyi, {kind})" if fyi_ok else f"archived: front agent, {why} ({kind})"
+        reason = f"held: front agent, rides {_front_member_name(owner)}'s next turn (fyi, {kind})" if fyi_ok else f"archived: front agent, {why} ({kind})"
         FRONT_HINT.result = ("fyi", "") if fyi_ok else ("held", why)
         if board and kind in ("progress", "message"):
             _front_board_line(gid, owner, fyi_ok, why, note)      # the board keeps the news whether or not the pane hears it
@@ -928,9 +933,9 @@ def tell_owner(gid: str, item: dict[str, Any], what: str, writer: str, decision:
         return quiet_line(item, owner)
     if front:
         words = tell_close_owner(gid, item, owner, project, writer) if close else ""       # a close with his words on it is the one thing a front agent mover hears
-        row_note = f"{OWNER}'s words are on it ({words}), so it is a row on his For you list"     # no "not told;" in it: the mover's part is settled (owner_reached); the mover itself is told by tell_owner_close
+        row_note = f"{_fyev.item_member(item).name}'s words are on it ({words}), so it is a row on his For you list"     # no "not told;" in it: the mover's part is settled (owner_reached); the mover itself is told by tell_owner_close
         if words and _fyev._foryou_key(gid, "closed", item) in _FORYOU_FELL:
-            row_note = f"{OWNER}'s words are on it ({words}), but the For you list could not be written, so the old notice marked {_mark_of(item)} was sent to {_session_label(owner)} instead"
+            row_note = f"{_fyev.item_member(item).name}'s words are on it ({words}), but the For you list could not be written, so the old notice marked {_mark_of(item)} was sent to {_session_label(owner)} instead"
         if not stew or h.session_id(stew) == h.session_id(writer):
             return f"\n(its {word} {_session_label(owner)} is a front agent: {row_note})" if words else quiet_line(item, owner)
         tell_kind("close" if close else "progress", gid, h.session_id(stew), f"[stackshot] {_gh.shown(gid)} ({word} {_session_label(owner)}, a front agent) {what} by {who}: {_title(item)} → {notice_link(gid)}", tag="owner")
