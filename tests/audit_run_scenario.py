@@ -1133,11 +1133,11 @@ SESS_OK = ({"alpha-main", "bravo-main", "alpha-builder"}, {"alpha-lead"})
 f26 = build(clean(1))
 rec_clear(); fake(); rec = go(f26, env_=env(sessions=lambda: SESS_OK, registry=lambda: PREG))
 pa_msgs = {to: (text, fyi) for to, text, fyi in sent if "Page agent lines" in text and to != "projects/example"}
-check("page agent lines: one message to each page's -main agent, not fyi, kind page-agents on the record", sorted(pa_msgs) == ["alpha-main", "bravo-main"] and all(fyi is False for _, fyi in pa_msgs.values())
-      and sorted((m["to"], m["lines"]) for m in rec["messages"] if m.get("kind") == "page-agents") == [("alpha-main", 1), ("bravo-main", 2)], (sorted(pa_msgs), rec["messages"]))
-check("...a front agent's starts with [for Oliver], the other's does not; the lines are '<page> · <line> · <name> · <fix>'", pa_msgs["alpha-main"][0].startswith("[for Oliver]") and not pa_msgs["bravo-main"][0].startswith("[for Oliver]")
-      and "projects/alpha · agents line · alpha-gone · " in pa_msgs["alpha-main"][0] and all(len(l.split(" · ")) == 4 for t, _ in pa_msgs.values() for l in t.splitlines() if l.startswith("projects/")), pa_msgs)
-check("...a retired page is skipped, an alias counts as live", "charlie" not in pa_msgs["alpha-main"][0] + pa_msgs["bravo-main"][0] and "alpha-lead" not in pa_msgs["alpha-main"][0], pa_msgs)
+check("page agent lines: one message to each page's -main agent, not fyi, kind page-agents on the record", sorted(pa_msgs) == ["bravo-main", "falcon-engineer"] and all(fyi is False for _, fyi in pa_msgs.values())
+      and sorted((m["to"], m["lines"]) for m in rec["messages"] if m.get("kind") == "page-agents") == [("bravo-main", 2), ("falcon-engineer", 1)], (sorted(pa_msgs), rec["messages"]))
+check("...a front agent is never the recipient and no message carries the owner's mark (the page's front agent's lines go to the audit's builder); the lines are '<page> · <line> · <name> · <fix>'", not any("[for" in t for t, _ in pa_msgs.values())
+      and "projects/alpha · agents line · alpha-gone · " in pa_msgs["falcon-engineer"][0] and all(len(l.split(" · ")) == 4 for t, _ in pa_msgs.values() for l in t.splitlines() if l.startswith("projects/")), pa_msgs)
+check("...a retired page is skipped, an alias counts as live", "charlie" not in pa_msgs["falcon-engineer"][0] + pa_msgs["bravo-main"][0] and "alpha-lead" not in pa_msgs["falcon-engineer"][0], pa_msgs)
 check("the record carries them apart from the item findings: page_agents, no finding and no category count", rec["page_agents"]["checked"] is True and len(rec["page_agents"]["findings"]) == 3
       and rec["findings"] == [] and "page agent lines" not in rec["by_category"] and rec["page_agents"]["findings"][0].keys() >= {"page", "line", "name", "to"}, rec["page_agents"])
 check("the summary says how many", any("page agent lines 3" in t for to, t, fy in sent if to == "projects/example"), [t for to, t, fy in sent if to == "projects/example"])
@@ -1153,14 +1153,14 @@ rec_clear(); sent.clear(); out = []
 res = AR.run(dry=True, now=now, items=f26, anchors={}, env=env(sessions=lambda: SESS_OK, registry=lambda: PREG), rubric=RUBRIC_TEXT, out=out.append)
 check("a dry run lists the page agent lines and sends nothing, writes no record", any("[page-agents] projects/bravo" in l for l in out) and len(res["page_agents"]["findings"]) == 3 and sent == [] and list((T / "state/audit").glob("run-*.json")) == [], (out, sent))
 rec_clear()
-# a project page with items and no agents map (the moved page that had no -main agent): its line goes the same way as the others, to the audit's -main agent when no page agent is live, marked [for Oliver]
+# a project page with items and no agents map (the moved page that had no -main agent): its line goes the same way as the others, to the audit's builder when no page agent is live, never marked for the owner
 AXREG = {"projects/alpha": {"session": "", "role": "", "status": "active", "type": "project", "agents": None, "back_agents": None, "title": ""}}      # f26's item names projects/alpha
 ROLES["falcon-main"] = {"role": "front"}
 rec_clear(); rec = go(f26, env_=env(sessions=lambda: SESS_OK, registry=lambda: AXREG))
 axm = [(to, t) for to, t, fy in sent if "Page agent lines" in t and to != "projects/example"]
-check("a project page with items and no agents map: one message to the audit's -main agent, marked [for Oliver], with the line and a header that says what is wrong",
-      [to for to, t in axm] == ["falcon-main"] and axm[0][1].startswith("[for Oliver]") and "projects/alpha · no agents map · 1 open item · its items have no contact" in axm[0][1] and "need a fix" in axm[0][1]
-      and [(m["to"], m["lines"], m["kind"]) for m in rec["messages"] if m.get("kind") == "page-agents"] == [("falcon-main", 1, "page-agents")], (axm, rec["messages"]))
+check("a project page with items and no agents map: one message to the audit's builder, unmarked, with the line and a header that says what is wrong",
+      [to for to, t in axm] == ["falcon-engineer"] and "[for" not in axm[0][1] and "projects/alpha · no agents map · 1 open item · its items have no lead" in axm[0][1] and "need a fix" in axm[0][1] and "-main agent" not in axm[0][1]
+      and [(m["to"], m["lines"], m["kind"]) for m in rec["messages"] if m.get("kind") == "page-agents"] == [("falcon-engineer", 1, "page-agents")], (axm, rec["messages"]))
 check("…it is on the record's page_agents and in no item category", [(f["page"], f["line"]) for f in rec["page_agents"]["findings"]] == [("projects/alpha", "no agents map")] and "page agent lines" not in rec["by_category"], rec["page_agents"])
 rec_clear(); rec = go(f26, env_=env(sessions=lambda: SESS_OK, registry=lambda: {"projects/alpha": {**AXREG["projects/alpha"], "agents": {"alpha-main": "keeps it"}}}))
 check("…and with the agents map added there is no such message", not [1 for to, t, fy in sent if "no agents map" in t], sent)
@@ -1173,17 +1173,17 @@ rec_clear(); rec = go(f26, env_=env(sessions=lambda: ({"other-main", "alpha-solo
 check("…and a one-session project that lists its session as a front agent is not flagged", not [1 for to, t, fy in sent if "Page agent lines" in t and to != "projects/example"], sent)
 rec_clear(); out = []
 res = AR.run(dry=True, now=now, items=f26, anchors={}, env=env(sessions=lambda: SESS_OK, registry=lambda: AXREG), rubric=RUBRIC_TEXT, out=out.append)
-check("the dry run lists it as a page-agents line", any("[page-agents] projects/alpha · no agents map · 1 open item" in l and "(to falcon-main)" in l for l in out), out)
+check("the dry run lists it as a page-agents line", any("[page-agents] projects/alpha · no agents map · 1 open item" in l and "(to falcon-engineer)" in l for l in out), out)
 ROLES.pop("falcon-main", None)
 rec_clear()
-# a live session that created an item of a project whose agents map has no line for it: one more kind of page agent line, to the page's -main agent, marked [for Oliver]
+# a live session that created an item of a project whose agents map has no line for it: one more kind of page agent line, never marked for the owner
 OFFREG = {"projects/alpha": {"session": "alpha", "role": "name", "status": "active", "type": "project", "agents": {"alpha-main": "keeps it"}, "back_agents": {}, "title": ""}}
 f_off = build(item(1, owner="alpha-ghost"), item(2, owner="alpha-ghost"), item(3))
 rec_clear(); rec = go(f_off, env_=env(sessions=lambda: ({"alpha-main", "alpha-ghost"}, set()), registry=lambda: OFFREG))
 offm = [(to, t) for to, t, fy in sent if "Page agent lines" in t and to != "projects/example"]
-check("a session its project's agents map has no line for: one message to the page's -main agent, marked [for Oliver], with the line and the header that names the kind",
-      [to for to, t in offm] == ["alpha-main"] and offm[0][1].splitlines()[0] == "[for Oliver]" and "projects/alpha · session off the map · alpha-ghost (2 items) · " in offm[0][1] and "need a fix" in offm[0][1]
-      and [(m["to"], m["lines"], m["kind"]) for m in rec["messages"] if m.get("kind") == "page-agents"] == [("alpha-main", 1, "page-agents")], (offm, rec["messages"]))
+check("a session its project's agents map has no line for: one message to the audit's builder (the page's -main agent is a front agent), unmarked, with the line and the header that names the kind",
+      [to for to, t in offm] == ["falcon-engineer"] and "[for" not in offm[0][1] and "projects/alpha · session off the map · alpha-ghost (2 items) · " in offm[0][1] and "need a fix" in offm[0][1]
+      and [(m["to"], m["lines"], m["kind"]) for m in rec["messages"] if m.get("kind") == "page-agents"] == [("falcon-engineer", 1, "page-agents")], (offm, rec["messages"]))
 check("…it is on the record's page_agents and in no item category", [(f["page"], f["line"]) for f in rec["page_agents"]["findings"]] == [("projects/alpha", "session off the map")] and "page agent lines" not in rec["by_category"], rec["page_agents"])
 rec_clear(); rec = go(f_off, env_=env(sessions=lambda: ({"alpha-main", "alpha-ghost"}, set()), registry=lambda: {"projects/alpha": {**OFFREG["projects/alpha"], "agents": {"alpha-main": "keeps it", "alpha-ghost": "builds it"}}}))
 check("…and once the map lists the session there is no such message", not [1 for to, t, fy in sent if "session off the map" in t], sent)
@@ -1200,12 +1200,12 @@ try:
     check("the real fallback names the gone -main agent (the premise: a message there would queue silently)", genv.main_of("projects/delta") == "delta-main", genv.main_of("projects/delta"))
     rec_clear(); rec = go(f26, env_=genv)
     gmsgs = [(to, t) for to, t, fy in sent if "Page agent lines" in t and to != "projects/example"]
-    check("a gone -main agent: its page's line goes to the audit's -main agent, marked [for Oliver], never to the gone name",
-          [to for to, t in gmsgs] == ["falcon-main"] and gmsgs[0][1].startswith("[for Oliver]") and "projects/delta · agents line · delta-gone · " in gmsgs[0][1] and not any(to == "delta-main" for to, t, fy in sent)
-          and [(m["to"], m["lines"]) for m in rec["messages"] if m.get("kind") == "page-agents"] == [("falcon-main", 2)], (gmsgs, rec["messages"]))
+    check("a gone -main agent: its page's line goes to the audit's builder, unmarked, never to the gone name",
+          [to for to, t in gmsgs] == ["falcon-engineer"] and "[for" not in gmsgs[0][1] and "projects/delta · agents line · delta-gone · " in gmsgs[0][1] and not any(to == "delta-main" for to, t, fy in sent)
+          and [(m["to"], m["lines"]) for m in rec["messages"] if m.get("kind") == "page-agents"] == [("falcon-engineer", 2)], (gmsgs, rec["messages"]))
     rec_clear(); out = []
     res = AR.run(dry=True, now=now, items=f26, anchors={}, env=genv, rubric=RUBRIC_TEXT, out=out.append)
-    check("the dry run names the same recipient", any("[page-agents] projects/delta" in l and "(to falcon-main)" in l for l in out), out)
+    check("the dry run names the same recipient", any("[page-agents] projects/delta" in l and "(to falcon-engineer)" in l for l in out), out)
     # a project with a background agent and no front (its mandate has no build/maintain/merge/engineer word): its chores go to that agent, not the scope's general -main agent or [audit] main
     BREG = {**GREG, "projects/theta": {"session": "theta", "role": "name", "status": "active", "agents": {"theta-docs": "writes the chapters"}, "back_agents": {"theta-docs": "writes the chapters"}}}
     _anc.registry = lambda: BREG

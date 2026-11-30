@@ -1,4 +1,4 @@
-"""tools/page_agent_report.py — the daily audit's page agent lines check: which names on a project page's agent lines does sala no longer know, and which project page has items and no agents.
+"""tools/page_agent_report.py — the daily audit's page agent lines check: which names on a project page's agent lines does sala no longer know, and which project page has items and no lead.
 
 A project page names sessions in three places: the `agents:` map (user-facing and `background:` entries), a sub-page's `agent:` line and the page's `display-name:` line. Sessions get renamed and retired; the page does not follow
 on its own, so a line goes on naming a session that is gone and a notice or a message to it goes nowhere. This lists those lines, each with the agent it is to go to (the page's -main agent, else the parent page's, the hub's and the
@@ -12,8 +12,8 @@ What counts as a leftover (a page that is retired, done or moved is skipped; so 
                    starts with `<display-name>-`. An alias does not excuse it: `<display-name>-` as the start of an alias only says the old name of a session outlives the project's own name (the page was not
                    renamed when its sessions were)
   no agents        a page that is `type: project`, not a sub-page and not retired, done or moved, with no front agent on its `agents:` map (no map at all, or only `background:` entries), (`projects.agent_gap`), and with board items
-                   open or touched in the last `projects.LISTED_DAYS` days (a sub-page's items count for the page above it): its items have no contact and nobody takes its notices. The line is `no agents map` or
-                   `no front agent`, the name is the item count. A one-session project lists its one session as its one front agent: a name line is no agent. When the board items cannot be read it says so on stderr and makes none
+                   open or touched in the last `projects.LISTED_DAYS` days (a sub-page's items count for the page above it): and with no lead (`anchors.background_lead`: a live background agent of the project). The configured one front is the contact of every project, so a missing front agent alone is no finding. The line is `no agents map` or
+                   `no lead`, the name is the item count. A one-session project lists its one session as its one front agent: a name line is no agent. When the board items cannot be read it says so on stderr and makes none
 
   session off the map   a live session that created, moves or is the contact of an open item of a project, while the page's agents map (the page, its parent, its hub) has no line for it, and it is listed on no page
                    or is named for this project (`anchors.off_map`, the rule the write note uses too). One line for each project page: the name lists the sessions with their item counts. A session listed on another
@@ -55,11 +55,11 @@ _ID_RX = _prj.SESSION_ID_RX       # a session id is no name to look up
 FIX_AGENTS = "write the session's new name on the line, or take the line off the page (retire the name)"
 FIX_DISPLAY = "write the project's name that its live sessions start with, or retire the name"
 LINE_NO_AGENTS = "no agents map"
-LINE_NO_FRONT = "no front agent"
+LINE_NO_FRONT = "no lead"
 LINE_OFFMAP = "session off the map"
 OFFMAP_SHOWN = 4         # sessions named on a page's line; the rest are counted
-FIX_OFFMAP = "the page's agents map has no line for it, so no agent knows it works here: add its line (ask the -main agent) or move its items to a session on the map"
-FIX_NO_AGENTS = "its items have no contact and nobody to take its notices; add the agents map with its -main agent (ask the scope's general -main agent if no one owns it)"
+FIX_OFFMAP = "the page's agents map has no line for it, so no agent knows it works here: add its line or move its items to a session on the map"
+FIX_NO_AGENTS = "its items have no lead to build them: list a live background agent that builds on its page, or move the items to a project that has one"
 
 UNKNOWN_SHARE = 0.25     # more than this share of the distinct names read being unknown means sala's list is cut short, not that the pages are stale
 UNKNOWN_MIN = 10         # the share applies only from this many unknown names: a handful of leftovers on a small registry is real
@@ -113,14 +113,17 @@ def item_counts(items: Any, reg: dict[str, dict[str, Any]], now: float | None = 
     return out
 
 
-def agentless(key: str, e: dict[str, Any], reg: dict[str, dict[str, Any]], counts: dict[str, dict[str, int]] | None) -> dict[str, str] | None:
-    """The finding for a `type: project` page that `projects.agent_gap` says has no one to take its items (no front agent on its agents map: a one-session project lists its one session as a front agent) and that has open
-    or recently touched items; None for any other page."""
+def agentless(key: str, e: dict[str, Any], reg: dict[str, dict[str, Any]], counts: dict[str, dict[str, int]] | None, live: set[str] | None = None) -> dict[str, str] | None:
+    """The finding for a `type: project` page that has open or recently touched items and no lead to build them: `projects.agent_gap` says its agents map lists no front agent, and `anchors.background_lead` finds no
+    live background agent for it (`live` = the names sala knows: a lead that is not live is no lead; None reads the roles' own retired mark). The configured one front (`anchors.sole_front`) is the contact of every
+    project, so a project with no front agent of its own is no finding while it has a lead. None for any other page."""
     gap = _prj.agent_gap(key, e, reg)
     if not gap:
         return None
     c = (counts or {}).get(key) or {}
     if not c.get("open") and not c.get("recent"):
+        return None
+    if _anc.has_front(key, reg) or _anc.background_lead(key, reg, retired=(lambda n: n not in live) if live is not None else None):
         return None
     if c.get("open"):
         n = f"{c['open']} open item{'' if c['open'] == 1 else 's'}"
@@ -183,7 +186,7 @@ def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict
         if not active(e):
             continue
         seen_pages += 1
-        gap = agentless(key, e, reg, counts)
+        gap = agentless(key, e, reg, counts, known)
         if gap:
             gaps.append(gap)
         for n in dict.fromkeys(str(x) for x in (e.get("agents") or {})):
@@ -199,7 +202,7 @@ def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict
             line = str(e.get("legacy_session") or "").strip()
             if line and not _ID_RX.match(line):
                 read_names.add(line)
-        if line and not _ID_RX.match(line) and line not in known:
+        if line and not _ID_RX.match(line) and line not in known and not any(f["page"] == key and f["name"] == line for f in found):   # a name the page's map already flagged is told once
             found.append({"page": key, "line": LINE_AGENT, "name": line, "fix": FIX_AGENTS})
         if is_display_name(e) and not _ID_RX.match(s) and not display_ok(s, names, aliases):
             found.append({"page": key, "line": LINE_DISPLAY, "name": s, "fix": FIX_DISPLAY})

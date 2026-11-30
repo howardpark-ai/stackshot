@@ -468,21 +468,23 @@ def part_page_agent_report():
         "projects/empty": proj(),                                                                      # no items at all
         "projects/stale": proj(),                                                                      # one completed item, long ago
         "projects/touched": proj(),                                                                    # no open item, one completed 3 days ago
-        "projects/bgonly": proj({"bgonly-builder": "builds"}, {"bgonly-builder": "builds"}),           # a background agent is no contact
+        "projects/bgonly": proj({"bgonly-builder": "builds"}, {"bgonly-builder": "builds"}),           # a live background agent is the lead: no front agent of its own is no fault
+        "projects/bgdead": proj({"bgdead-builder": "builds"}, {"bgdead-builder": "builds"}),           # its only background agent is gone: no lead
     }
     NITEMS = [it(1, "projects/example-three"), it(2, "projects/example-three"), it(3, "projects/example-three", "completed", 5), it(4, "projects/staffed"), it(5, "projects/hub/sub"), it(6, "projects/retired"), it(7, "projects/memo"),
-              it(8, "projects/stale", "completed", 90), it(9, "projects/touched", "completed", 3), it(10, "projects/bgonly"), it(11, "example-three")]      # item 11 names the page by its bare slug
+              it(8, "projects/stale", "completed", 90), it(9, "projects/touched", "completed", 3), it(10, "projects/bgonly"), it(11, "example-three"), it(12, "projects/bgdead")]      # item 11 names the page by its bare slug
     NSESS = lambda: ({"staffed-main", "hub-main", "bgonly-builder"}, set())
-    gaps = lambda r: {f["page"]: f for f in r["findings"] if f["line"] in ("no agents map", "no front agent")}
+    gaps = lambda r: {f["page"]: f for f in r["findings"] if f["line"] in ("no agents map", "no lead")}
     res = PAR.read(NREG, NSESS, NITEMS, NOW)
     g = gaps(res)
     check("an agentless project page with open items is flagged: the example-three case", "projects/example-three" in g and g["projects/example-three"]["line"] == "no agents map" and g["projects/example-three"]["name"] == "3 open items", g)
-    check("…its text says the items have no contact, and what to do", "no contact" in g["projects/example-three"]["fix"] and "add the agents map" in g["projects/example-three"]["fix"] and "-main" in g["projects/example-three"]["fix"] and "general -main" in g["projects/example-three"]["fix"], g["projects/example-three"])
+    check("…its text says the items have no contact, and what to do", "no lead" in g["projects/example-three"]["fix"] and "background agent" in g["projects/example-three"]["fix"] and "agents map" not in g["projects/example-three"]["fix"] and "-main" not in g["projects/example-three"]["fix"], g["projects/example-three"])
     check("…and its line fits the audit's 'page · line · name · fix' with the fix under its clip", len(g["projects/example-three"]["fix"]) <= 240 and " · " not in g["projects/example-three"]["fix"], len(g["projects/example-three"]["fix"]))
-    check("a page with only a background agent is flagged as having no front agent", g.get("projects/bgonly", {}).get("line") == "no front agent", g)
+    check("a page with only a live background agent has a lead: not flagged, the configured front is its contact", "projects/bgonly" not in g, g)
+    check("a page whose only background agent is gone has no lead: flagged as no lead", g.get("projects/bgdead", {}).get("line") == "no lead" and g["projects/bgdead"]["name"] == "1 open item", g)
     check("a project with no open item but one touched in the last days is flagged, in those words", g.get("projects/touched", {}).get("name") == "1 item touched in 30 days", g)
     check("not flagged: staffed, a sub-page, a retired page, a note, no items, only old completed items", not {"projects/staffed", "projects/hub", "projects/hub/sub", "projects/retired", "projects/memo", "projects/empty", "projects/stale"} & set(g), sorted(g))
-    check("exactly the three are flagged, and nothing else changed in the leftovers", sorted(g) == ["projects/bgonly", "projects/example-three", "projects/touched"] and res["findings"] == list(g.values()), key(res))
+    check("exactly the three are flagged, and nothing else changed in the leftovers", sorted(g) == ["projects/bgdead", "projects/example-three", "projects/touched"] and [f for f in res["findings"] if f["line"] != "agents line"] == list(g.values()), key(res))
     check("a flagged page gets its recipient like any line (the field is there; '' when no agent is live)", all("to" in f for f in res["findings"]), res["findings"])
     NREG2 = {**NREG, "projects/example-three": proj({"example-three-main": "keeps it"})}
     check("after the agents map with a -main agent is added, the page is not flagged", "projects/example-three" not in gaps(PAR.read(NREG2, NSESS, NITEMS, NOW)), gaps(PAR.read(NREG2, NSESS, NITEMS, NOW)))
@@ -499,9 +501,9 @@ def part_page_agent_report():
     write_sessions([row("staffed-main"), row("hub-main"), row("bgonly-builder")])
     rc, out, err = run(tool, "--json")
     js = json.loads(out) if rc == 0 else {}
-    check("the CLI reads the items of the store: --json carries the same three", rc == 0 and sorted(f["page"] for f in js["findings"]) == ["projects/bgonly", "projects/example-three", "projects/touched"], (rc, out[:400], err[:300]))
+    check("the CLI reads the items of the store: --json carries the same three", rc == 0 and sorted({f["page"] for f in js["findings"]}) == ["projects/bgdead", "projects/example-three", "projects/touched"], (rc, out[:400], err[:300]))
     rc, out, _ = run(audit_py, "page-agents")
-    check("the listing shows the line with its page, kind, count and fix", rc == 0 and "projects/example-three · no agents map · 3 open items · its items have no contact" in out and out.splitlines()[-1].startswith("Page agent lines: 3 line(s) on 3 page(s)"), out)
+    check("the listing shows the line with its page, kind, count and fix", rc == 0 and "projects/example-three · no agents map · 3 open items · its items have no lead" in out and out.splitlines()[-1].startswith("Page agent lines: 4 line(s) on 3 page(s)"), out)
     # ---- 10. a page is an agentless project when no front agent is listed for it, whatever its name line says (a one-session project lists its session as its one front agent)
     def one(name, role="name", **kw): return {"session": name, "role": role, "status": kw.pop("status", "active"), "type": "project", "agents": kw.pop("agents", None), "back_agents": kw.pop("back", None), "title": kw.pop("title", "")}
     SREG = {
@@ -519,11 +521,11 @@ def part_page_agent_report():
     SITEMS = [it(i, k) for i, k in enumerate(SREG, 1)]
     SLIVE = lambda: ({"harbor-main", "harbor-builder", "solo-site", "gear-design", "harbor-lantern", "bgk", "bgk-builder"}, set())
     rs = PAR.read(SREG, SLIVE, SITEMS, NOW)
-    sg = {f["page"]: f for f in rs["findings"] if f["line"] in ("no agents map", "no front agent")}
+    sg = {f["page"]: f for f in rs["findings"] if f["line"] in ("no agents map", "no lead")}
     check("a project that lists a front agent is not flagged, a sub-page neither, whatever the name lines say", not {"projects/solo", "projects/harbor", "projects/harbor/web"} & set(sg), sorted(sg))
     check("a name line alone (live or not), no session, a session id and an agent: line are flagged as no agents map", all(sg.get(k, {}).get("line") == "no agents map" for k in ("projects/gear", "projects/lantern", "projects/gone-name", "projects/no-session", "projects/id-session", "projects/agent-line")), sorted(sg))
-    check("a page with background agents only is flagged as no front agent", sg.get("projects/bg-keeper", {}).get("line") == "no front agent", sg.get("projects/bg-keeper"))
-    check("exactly those seven are flagged", sorted(sg) == ["projects/agent-line", "projects/bg-keeper", "projects/gear", "projects/gone-name", "projects/id-session", "projects/lantern", "projects/no-session"], sorted(sg))
+    check("a page with a live background agent only (no -main agent, no front agent of its own) has a lead: not flagged", "projects/bg-keeper" not in sg, sorted(sg))
+    check("exactly those six are flagged", sorted(sg) == ["projects/agent-line", "projects/gear", "projects/gone-name", "projects/id-session", "projects/lantern", "projects/no-session"], sorted(sg))
     check("no finding names a session of another project any more", not [f for f in rs["findings"] if f["line"] == "other project's session"])
     SREG2 = {**SREG, "projects/lantern": one("harbor-lantern", agents={"lantern-main": "keeps it"})}
     check("…and a flagged page clears when it lists a front agent", "projects/lantern" not in {f["page"] for f in PAR.read(SREG2, lambda: (SLIVE()[0] | {"lantern-main"}, set()), SITEMS, NOW)["findings"] if f["line"] != "agents line"}, None)
@@ -532,11 +534,29 @@ def part_page_agent_report():
     import io, contextlib
     err = io.StringIO()
     with contextlib.redirect_stderr(err): rr = PAR.read(SREG, SLIVE, 5, NOW)
-    check("items that cannot be read: one note on stderr, no such finding, the leftovers still made", "board items could not be read" in err.getvalue() and err.getvalue().count("\n") == 1 and not [f for f in rr["findings"] if f["line"] in ("no agents map", "no front agent")] and rr["checked"] is True, (err.getvalue(), rr["findings"]))
+    check("items that cannot be read: one note on stderr, no such finding, the leftovers still made", "board items could not be read" in err.getvalue() and err.getvalue().count("\n") == 1 and not [f for f in rr["findings"] if f["line"] in ("no agents map", "no lead")] and rr["checked"] is True, (err.getvalue(), rr["findings"]))
     check("a parent: key on an entry makes no sub-page here, as in rename_page.py (one rule: projects.agent_gap)", PAR.agentless("projects/no-session", {**SREG["projects/no-session"], "parent": "projects/harbor"}, SREG, PAR.item_counts(SITEMS, SREG, NOW)) is not None)
     err = io.StringIO()
     with contextlib.redirect_stderr(err): PAR.read(SREG, SLIVE, SITEMS, NOW)
     check("items that read: no note", err.getvalue() == "", err.getvalue())
+    # ---- 11. one configured front serves every project: a project is flagged for what is wrong with its lead, a name sala lost is flagged once
+    LREG = {
+        "projects/lead-only": one("lead-only", agents={"lead-only-builder": "builds and merges"}, back={"lead-only-builder": "builds and merges"}),   # no -main agent at all, a live lead
+        "projects/no-lead": one("no-lead", agents={"no-lead-builder": "builds and merges"}, back={"no-lead-builder": "builds and merges"}),             # items to build, its only agent is not live
+        "projects/stale": one("stale", agents={"stale-main": "keeps it", "stale-ghost": "was renamed"}),                                              # a name the registry no longer knows
+        "projects/stale-both": one("stale-ghost", role="agent", agents={"stale-ghost": "was renamed", "stale-main": "keeps it"}),                          # the same name on the agent: line and the map
+    }
+    LLIVE = lambda: ({"lead-only-builder", "stale-main"}, set())
+    LITEMS = [it(i, k) for i, k in enumerate(("projects/lead-only", "projects/no-lead", "projects/stale"), 1)]
+    rl = PAR.read(LREG, LLIVE, LITEMS, NOW)
+    lg = {f["page"]: f for f in rl["findings"] if f["line"] in ("no agents map", "no lead")}
+    check("a project with no -main agent but a live lead is not flagged", "projects/lead-only" not in lg and not [f for f in rl["findings"] if f["page"] == "projects/lead-only"], rl["findings"])
+    check("a project with items to build and no live lead is flagged as no lead, with the fix that names only that", lg.get("projects/no-lead", {}).get("line") == "no lead" and "-main" not in lg["projects/no-lead"]["fix"] and "agents map" not in lg["projects/no-lead"]["fix"], lg)
+    check("…and no finding of the check advises adding an agents map with a -main agent", not [f for f in rl["findings"] if "-main" in f["fix"] or "add the agents map" in f["fix"]], rl["findings"])
+    st = [f for f in rl["findings"] if f["page"] == "projects/stale"]
+    check("a page naming a session the registry no longer knows: one stale-name finding for it", [(f["line"], f["name"]) for f in st] == [("agents line", "stale-ghost")], st)
+    sb = [f for f in PAR.read(LREG, LLIVE, LITEMS, NOW)["findings"] if f["page"] == "projects/stale-both" and f["name"] == "stale-ghost"]
+    check("…once, though the page names it on the map and on its agent: line", len(sb) == 1, sb)
     return ran, fails
 
 
