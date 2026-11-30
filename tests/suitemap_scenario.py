@@ -2187,6 +2187,7 @@ DOCUSE_ALLOW = {
     ("stackshot/web/tools/rules.py", ".resource("): (1, "the mcp.resource(...)(function) registration of the rules resource: given its description in the call"),
     ("tests/requestlog_scenario.py", "@.tool"): (2, "the two tools of a throwaway FastMCP instance, registered to see how a call is named in the request log; no docstring is read"),
     ("tests/_frontdoor_brains.py", "@.tool"): (4, "the four tools of the throwaway FastMCP stand-in brain the several-brains front door scenario and probe run against (one has an argument named board); no docstring is read, a client lists their descriptions from the stand-in"),
+    ("tests/frontdoor_pages_scenario.py", "@.tool"): (7, "the seven tools of the throwaway FastMCP stand-in brain the page-written front door scenario runs against; no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/frontdoor_scenario.py", "@.tool"): (12, "the twelve tools of the throwaway FastMCP stand-ins (five of a board, five of a brain, two of a board with a clashing argument name) the front door is tested against; no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/release_queue_scenario.py", "import *"): (1, "the release harness's own helpers; no function of the checkout is read through them by a docstring"),
     ("tests/release_scenario.py", "import *"): (1, "the release harness's own helpers; no function of the checkout is read through them by a docstring"),
