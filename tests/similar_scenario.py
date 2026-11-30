@@ -156,6 +156,24 @@ r, far = create("[home] Plan the team offsite agenda", project=STK, goal="Agree 
 check("goal: an unrelated goal on another subject flags nothing", not note(r) and created(r, far), r)
 r, noted = create("[home] Quarterly tax filing review", project=STK, goal="A thing")
 check("goal: the one-word goal of the older cases never matches (the same single word is no twin)", not note(r), r)
+# a goal match passes at the goal bar (0.40), not the title bar (0.55): the pairs below score between the two, or just under 0.40
+def ko(*n): return " ".join("".join(chr(0xAC00 + 97 * i + 13 * j) for j in range(2)) for i in n)
+W = "river maple cedar lantern quartz willow pebble harbor meadow falcon".split()
+G_A = " ".join(W[:4] + "ember frost glade hollow thistle orchid".split())      # 10 words
+G_B = " ".join(W[:4] + "tundra prairie canyon bayou summit fjord".split())    # 10 words, 4 shared: 0.40
+check("goal bar: the 0.40 pair scores 0.40, a pair of 4 shared in 10 and 11 words just under it",
+      abs(GS(GW(desc(G_A)), GW(desc(G_B))) - 0.40) < 1e-9 and GS(GW(desc(G_A)), GW(desc(G_B + " delta"))) < GMIN, "")
+r, ga = create("[home] Oak kiln inventory", project=OTH, owner=OTHER, goal=G_A)
+r, gb = create("[home] Basalt ferry timetable", project=STK, goal=G_B)
+check("goal bar: two goals sharing 4 of 10 words (Dice 0.40) name the older item at create", f'{_gh.shown(ga)} "' in note(r) and created(r, gb), r)
+r, gc = create("[home] Zinc stable roster", project=STK, goal=G_B + " delta")
+check("goal bar: a pair just under 0.40 (4 shared, 10 and 11 words) names nothing", f'{_gh.shown(ga)} "' not in note(r) and created(r, gc), r)
+K_A = ko(*range(0, 7))        # 7 words
+K_B = ko(0, 1, 2, 3, 20, 21, 22, 23)      # 8 words, 4 shared: 8/15 = 0.53
+check("goal bar: the Korean pair scores between 0.40 and 0.55", 0.40 <= GS(GW(desc(K_A)), GW(desc(K_B))) < 0.55, GS(GW(desc(K_A)), GW(desc(K_B))))
+r, ka = create("[home] Quay depot ledger", project=OTH, owner=OTHER, goal=K_A)
+r, kb = create("[home] Mica relay schedule", project=STK, goal=K_B)
+check("goal bar: a Korean-token pair at about 0.53 names the older item at create", f'{_gh.shown(ka)} "' in note(r) and created(r, kb), r)
 
 # ---- the daily pass over parked items
 from stackshot.service import twin_pass as _tp

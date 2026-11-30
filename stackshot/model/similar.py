@@ -91,11 +91,11 @@ def _similar_note(gid: str, subject: str, project: str, items: Iterable[tuple[st
                 continue
         other = _ip.key_of(it.get("metadata") or {})
         score = _similar_score(words, _subject_words(str(it.get("subject") or "")), bool(project) and other == project, bool(other) and parent_of(other) == mine_parent) if words else 0.0
-        if score < _SIMILAR_MIN - 1e-9 and len(gwords) >= _GOAL_SHARED:
+        hit = score >= _SIMILAR_MIN - 1e-9      # a float sum may land a hair under the bound it equals
+        if not hit and len(gwords) >= _GOAL_SHARED:
             score = _goal_score(gwords, _goal_words(str(it.get("description") or "")))
-            if score < _GOAL_MIN - 1e-9:
-                continue
-        if score >= _SIMILAR_MIN - 1e-9:      # a float sum may land a hair under the bound it equals
+            hit = score >= _GOAL_MIN - 1e-9      # a goal match passes at its own bar, the one the daily pass uses
+        if hit:
             rows.append((score, int(g[1:]) if g[1:].isdigit() else 0, g, it, status))
     rows.sort(key=lambda r: (-r[0], -r[1]))
     if not rows:
