@@ -17,7 +17,7 @@ from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.model.field_gates import _fleet_tool, _when_idle
 from stackshot.web.tools.notes import _off_map_note_item, _owner_param, _sender_required
-from stackshot.web.tools.text import _AFTER_PARAM, _ALIASES, _ASK_NONE, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _MOVER_PARAM, _OPTIONS_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _P_BARE, _P_EX2, _P_OLD, _P_PLACE_STEP, _REASON_PARAM, _SAID_PARAM, _SELF_WAIT_FORM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text
+from stackshot.web.tools.text import _SEVERAL, _AFTER_PARAM, _ALIASES, _ASK_NONE, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _MOVER_PARAM, _OPTIONS_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _P_BARE, _P_EX2, _P_OLD, _P_PLACE_STEP, _REASON_PARAM, _SAID_PARAM, _SELF_WAIT_FORM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text
 
 _ask_after_write = None      # set by register: the server's own, looked up at each call
 _sender_not_owner = None      # set by register: the server's own, looked up at each call
@@ -25,7 +25,7 @@ _update = None      # set by register: the server's own, looked up at each call
 _busy_live = None      # set by register: the server's proof of what of a mover's own runs on an item (gates.gate_busy_hold); None passes every write
 
 
-_OPEN_ITEMS = [OWNER, *_ALIASES[:1], "you"]
+_OPEN_ITEMS = ["a member's name", "you"] if _SEVERAL else [OWNER, *_ALIASES[:1], "you"]
 _OPEN_LIST = ", ".join(f"{i}:" for i in _OPEN_ITEMS[:-1]) + f" or {_OPEN_ITEMS[-1]}:"
 _T = load_text("update", {
     "OPEN_LIST": _OPEN_LIST, "WORK_TEXT_MAX": str(_work.TEXT_MAX), "STATE_LINE_MAX": str(_states.LINE_MAX), "STEP_SPLIT_OVER": str(_step_split.SPLIT_OVER), "STEP_SPLIT_MAX": str(_step_split.SPLIT_MAX), "STEP_SPLIT_ACTIONS": str(_step_split.MAX_ACTIONS), "STEP_SUMMARY_MAX": str(_step_split.SUMMARY_MAX), "P_PLACE_STEP": _P_PLACE_STEP, "P_OLD": _P_OLD,

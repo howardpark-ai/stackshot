@@ -16,14 +16,20 @@ from stackshot.model.decision_gates import _OPT_FORM
 from stackshot.model.field_gates import NEXT_PREFIX_ROOM, _close_reason_max, _subject_max
 from stackshot.web.tools import textfile as _tf
 
-_FOR_OWNER = f"[for {OWNER}]"   # the mark a message to a front agent carries on its first line ("[for <owner>]" on the owner's instance)
+# On a board of several members (a restart-only setting) the static text says "the item's member" where it means the member an item is for, never the first member: a board of one reads as it always did.
+_SEVERAL = len(_members.members()) > 1
+_WHO = "the item's member" if _SEVERAL else OWNER      # fills {{OWNER}}: the name (one member) or the role (several; its possessive is "the item's member's")
+_BOARD = "the board" if _SEVERAL else OWNER      # fills {{BOARD_WORD}}: where the rulebook, the sessions and the fleet are meant, which no item owns
+_FOR_OWNER = "[for <member>]" if _SEVERAL else f"[for {OWNER}]"   # the mark a message to a front agent carries on its first line ("[for <name>]" on the instance's)
+_STARTS = "with a member's name and a colon" if _SEVERAL else f"`{OWNER}:`"      # what a next line that is a member's step starts with
 # Tool text that names the owner's names and the shell the owner runs steps in: built here once from the owner's aliases and [steps] owner_shell / bash_host / shell_name.
 _ALIASES = _cfg.first_aliases()
 _ALIAS_PAREN = (" (or " + ", ".join(f"`{a}:`" for a in _ALIASES) + ")") if _ALIASES else ""
 _OPENERS_TXT = ", ".join(f"`{o}:`" for o in _cfg.owner_openers())
 # Said only when the board has more than one member (a restart-only setting): empty, so a one-member board reads the text exactly as before.
 _MEMBERS_NOTE = ("" if len(_members.members()) < 2 else
-                 f" The board has several members ({', '.join(p.name for p in _members.members())}): where this text says {OWNER}, it means the member the item is for. A decision, a step of a member's "
+                 f" The board has several members ({', '.join(p.name for p in _members.members())}). The item's member is the mover when the mover is a member, the member named in `next` when the mover is a session, "
+                 "the member the ask points at when a decision is pending. A decision, a step of a member's "
                  "or a line that opens `you:` must name that member (mover=<member>, or open the line with the member's name); `you:` alone is refused, and an ask beside a step names the same member as the step. "
                  f"A message to a front agent for a member carries that member's mark on its first line ({', '.join(_members.for_mark(p) for p in _members.members())}); the agent takes any member's.")
 
@@ -36,7 +42,7 @@ if _sc.shell_rule():
     _P_CHK = " (where it runs, the ssh form)"
     _P_EX = '"In PowerShell:"'
     _P_EX2 = '"In PowerShell: ssh -t ' + _HOST + " '…'" + '"'
-    _P_PLACE_STEP = f'with the place it runs ("In PowerShell: …", on a Windows machine, the default; a command for {_HOST} is `{_FIX}` inside it; never a `! ` line, the pane form, which is refused in a step and in a next line that starts `{OWNER}:`, whatever else the line says). '
+    _P_PLACE_STEP = f'with the place it runs ("In PowerShell: …", on a Windows machine, the default; a command for {_HOST} is `{_FIX}` inside it; never a `! ` line, the pane form, which is refused in a step and in a next line that starts {_STARTS}, whatever else the line says). '
     _P_OLD = f": a command names where it runs, bash for {_HOST} has the ssh form"
     _P_BARE = f", a command for {_HOST} written bare, or a command with no word that says where it runs"
 elif _sc.sala_shell():
@@ -50,7 +56,7 @@ elif _sc.sala_shell():
     _P_EX = '"In sala\'s Shell:"'
     _P_EX2 = '"In sala\'s Shell: ls -la"'
     _P_PLACE_STEP = (f"as typed in {_PLACE}, a terminal in the sala web UI that runs bash on {_HOST} (a command for {_HOST} is written as it stands, one for another machine as `{_OTHER}`; "
-                     f"he pastes there with Shift+Insert, not Ctrl+V); never a `! ` line, the pane form, which is refused in a step and in a next line that starts `{OWNER}:`, whatever else the line says. ")
+                     f"he pastes there with Shift+Insert, not Ctrl+V); never a `! ` line, the pane form, which is refused in a step and in a next line that starts {_STARTS}, whatever else the line says. ")
     _P_OLD = ""
     _P_BARE = ""
 else:
@@ -59,7 +65,7 @@ else:
     _P_CHK = ""
     _P_EX = '"In a terminal:"'
     _P_EX2 = '"In a terminal: ls -la"'
-    _P_PLACE_STEP = f"never a `! ` line, the pane form, which is refused in a step and in a next line that starts `{OWNER}:`, whatever else the line says. "
+    _P_PLACE_STEP = f"never a `! ` line, the pane form, which is refused in a step and in a next line that starts {_STARTS}, whatever else the line says. "
     _P_OLD = ""
     _P_BARE = ""
 
@@ -75,7 +81,8 @@ _NEXT_LINE_MAX = int(_cfg.CFG.get("metadata", {}).get("next", {}).get("line_max"
 # The words are in text/shared.md (the pieces and parameter texts more than one tool uses) and in one text/<tool>.md per tool; a {{NAME}} in them is filled
 # from the values here or from the values the tool's own module passes to load_text. A name no text uses, or a {{NAME}} nothing defines, fails at import.
 VALUES = {
-    "OWNER": OWNER,
+    "OWNER": _WHO,
+    "BOARD_WORD": _BOARD,
     "NAME": NAME,
     "FOR_OWNER": _FOR_OWNER,
     "SUBJECT_MAX": str(_SUBJECT_MAX),

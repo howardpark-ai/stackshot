@@ -1,5 +1,5 @@
 ## description sessions
-{{OWNER}}'s Claude sessions and machines, from the live fleet state on the server box — for a session that cannot read
+{{BOARD_WORD}}'s Claude sessions and machines, from the live fleet state on the server box — for a session that cannot read
 it itself (on another machine, in the cloud, in Cowork). Each session: its name, its link (for a pane, the URL the
 fleet tool's store gives it, where one is configured; for a cloud or Cowork session, its claude.ai link; link a
 session by it; empty = no link, name it plainly), its machine, and its role where a project page names it (front agent,
