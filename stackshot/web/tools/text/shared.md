@@ -496,5 +496,5 @@ A sender off the project's agents map gets a note naming its front agent
 While the GitHub mirror is on, sender is required on every update, confirm and complete, the mover's own included.
 
 ## text LEAD trail
-If your session did not load {{OWNER}}'s standing rulebook at start (a cloud or Cowork session), call the rules tool first and follow
+If your session did not load {{BOARD_WORD}}'s standing rulebook at start (a cloud or Cowork session), call the rules tool first and follow
 it; it overrides defaults.
