@@ -13,6 +13,7 @@ from typing import Any
 
 from stackshot.core import members as _members
 from stackshot.anchors import anchors as _anc
+from stackshot.core import store as _cstore
 from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
@@ -104,6 +105,8 @@ def _foryou_raise(gid: str, item: dict[str, Any], kind: str, disc: Any) -> dict[
 def _foryou_on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any], writer: str = "", own: bool = False) -> None:
     """Called by writes.save with the item as the file held it (`before`, None for a create) and as it is now: the rows for what changed.
     `own` = his own answer from the board, which makes no row (he did it) but still takes a decision row off the list."""
+    if _cstore.is_test(item):
+        return      # a test item makes no row (_foryou_watched also refuses it, for the passes that make a row by another way)
     if _rows.decision_left(before, item):
         try:
             _fy.resolve(gid, "decision")
@@ -128,6 +131,8 @@ def _landed_on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any
     or dropped that the owner did not make is a record, unseen: whoever the writer is (a session, or no one for the server's own done check). The owner's own close is
     `own` (his answer on the board, e.g. "drop it" on a watcher's ask) or a write whose sender is he (the tools refuse that sender, _sender_not_owner, but a server path may
     write as him); it lands nothing and takes any record of the item off. A reopen takes the record off too: the item has not landed any more, and its next close is a new record."""
+    if _cstore.is_test(item):
+        return      # a proof's or a live check's item lands nothing, and has no record to take off
     what = _rows.landing(before, item)
     if what == "close":
         if own or (writer and (_members.is_member(writer) or _members.is_member(_session_label(writer)))):

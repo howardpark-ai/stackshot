@@ -35,6 +35,7 @@ from typing import Any
 
 from stackshot.core import agentbox as _ab  # noqa: E402  (the agents' box over ssh, when [agents_box] ssh names one)
 from stackshot.core import config as _cfg  # noqa: E402  (stackshot.toml; next to this module)
+from stackshot.core import store as _cstore  # noqa: E402  (is_test: a test item is on no list)
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.core import filecache as _fc  # noqa: E402  (a file's stamp, and its parse kept while the file is as it was)
 from stackshot.core import passmemo as _pm  # noqa: E402  (what one pass works out once)
@@ -368,6 +369,8 @@ def items_read() -> tuple[list[dict[str, Any]], list[str]]:
             continue
         if not isinstance(t, dict) or "id" not in t:
             continue
+        if _cstore.is_test(t):
+            continue          # a test item is on no list of the router, the sessions page or a project's rename check
         t["gid"] = f"{os.path.basename(os.path.dirname(f))}{t['id']}"
         out.append(t)
     return out, sorted(failed)

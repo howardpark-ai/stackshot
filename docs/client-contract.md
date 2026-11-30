@@ -83,14 +83,14 @@ reads the answer later, from a shell, with the machine's token:
 
 ```
 echo "<the question, a few lines>" | stackshot/fleet/client.py post question --project <key|id|slug> --ask "Decide: … · Recommend: … · Stakes: … · By: …" \
-    --subject "<subject>" --request-id <token> [--option "<label>=<line>" ...] [--recommended <label>] [--sender <script label>]
+    --subject "<subject>" --request-id <token> [--option "<label>=<line>" ...] [--recommended <label>] [--sender <script label>] [--test]
 stackshot/fleet/client.py get answer board#<n>
 ```
 
 `post question` prints the new item's id (`board#N`) and exits 0; a refusal, or a server it cannot reach, is one line on stderr and exit 1.
 Underneath it is one authenticated write:
 
-- `POST /client/question`, `Authorization: Bearer <machine token>`, body `{"project", "ask", "text", "subject", "request_id", "sender"?, "options"?}`
+- `POST /client/question`, `Authorization: Bearer <machine token>`, body `{"project", "ask", "text", "subject", "request_id", "sender"?, "options"?, "test"?}`
   (`options`: `[{"label", "line", "recommended"}]`). `project` is an id, a page key or a bare slug of a page in the registry (404
   unknown, 400 ambiguous). The item is open, `needs` = `decision`, with the ask and the options, filed under the project's page,
   and owned by the project's front agent, its `-main` agent first, else the first front agent by name (409 when the page and its hub
@@ -103,6 +103,7 @@ Underneath it is one authenticated write:
   the owner who filed it. `sender` (default `stackshot/fleet/client.py`) is also kept in
   the item's `filed_by`; the machine is the token's.
 - `subject` is required (400 without it): the action and its object. No tag is asked for or added: the item's group is its project's; the create gate then checks the length as for the tool.
+- `test` (optional, `--test` on the command line) is `true` to file a test item, one a proof or a live check makes: it is stored with the item, set only here, and the item is on no home list, count, brief, `board.md`, For you row, Landed record, Slack post or audit pass. `GET /client/test-items` (`get test-items`) lists such items, open or closed, newest write first, as `{"items": [{shown, subject, status, project, url, updated}]}`; `get item-record` reads one by its id.
 - `request_id` is required (400 without it; one line of at most 120 characters) and makes the write idempotent per `(machine, sender,
   request_id)`: the server keeps the item in its request map (`<state>/requests.json`, where a tool create's `request_id` lives), and
   the same triple again answers the same item (`"repeat": true`, the same id printed, exit 0) and files nothing. If that item has since

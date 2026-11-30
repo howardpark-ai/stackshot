@@ -35,6 +35,7 @@ from typing import Any
 from stackshot.audit import audit as _audit
 from stackshot.audit import audit_run as _ar
 from stackshot.core import config as _cfg
+from stackshot.core import store as _cstore
 from stackshot.waits import wait_loop as _wl
 from stackshot.waits import watchers as _watch
 
@@ -116,7 +117,7 @@ def read_raw(store: Path | None = None) -> tuple[dict[str, tuple[str, tuple[str,
             d = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(d, dict):
+        if isinstance(d, dict) and not _cstore.is_test(d):      # a test item is no loop to warn of
             raw[gid] = row = row_of(d)
             cache[gid] = (sig, row)
     for gone in [g for g in cache if g not in raw]:

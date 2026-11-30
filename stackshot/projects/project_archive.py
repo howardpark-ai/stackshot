@@ -42,6 +42,7 @@ from stackshot.projects import project_registry as _pr
 from stackshot.projects import project_verbs as _verbs
 from stackshot.projects import projects as _prj
 from stackshot.core import readonly as _ro
+from stackshot.core import store as _cstore
 
 STATUS = "archived"
 
@@ -60,7 +61,7 @@ def open_items_by_key(keys, reg: dict | None = None) -> dict[str, list[str]]:
             if p.name.startswith(".") or not p.stem.isdigit(): continue
             try: it = json.loads(p.read_text(encoding="utf-8"))
             except Exception: continue
-            if not isinstance(it, dict) or it.get("status") == "completed": continue
+            if not isinstance(it, dict) or it.get("status") == "completed" or _cstore.is_test(it): continue      # a test item blocks no archive
             try: v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # read through the item's project id
             except AttributeError: continue
             if v.endswith(".md"): v = v[:-3]

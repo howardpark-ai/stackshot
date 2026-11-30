@@ -17,6 +17,7 @@ RELEASE_LIST = "release"   # the home page's fourth list, beside home.py's three
 from stackshot.model import title_label as _tl   # the leading tag an older title still carries, hidden wherever a title is shown (title_label.py)
 from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
 from stackshot.model import ask_ref as _askref   # the reference of an open question, a hidden field of the forms that answer it (ask_ref.py)
+from stackshot.core import store as _cstore   # is_test: a test item is read by no list
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import members as _members
@@ -121,13 +122,15 @@ def receiver_state(v):
 
 
 # ---------------- text helpers (pure: no board state) ----------------
-def load_dir(d):
+def load_dir(d, test=False):
+    """Every item file of a letter folder by id; a test item (metadata.test) is left out unless `test` is True, so no board list, count or page of the board reads it."""
     out = {}
     for p in sorted(glob.glob(os.path.join(d, "*.json"))):
         if os.path.basename(p).startswith("."): continue
         try: t = json.load(open(p, encoding="utf-8"))
         except Exception: continue
         if not isinstance(t, dict) or "id" not in t: continue      # not a task file
+        if not test and _cstore.is_test(t): continue
         t["_path"] = p; out[str(t.get("id"))] = t
     return out
 

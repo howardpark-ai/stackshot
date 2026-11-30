@@ -203,6 +203,7 @@ def create_item(
     until: str = "",
     waits: list[dict[str, Any]] | str | None = None,
     wait_mode: str = "",
+    test: bool = False,
 ) -> tuple[str, str]:
     """Every gate and every write of the create tool, without its identity check (_who: the tool checks it, the client API's
     question write is proved by its machine token instead) -> (the new item's id, the tool's reply). The one place an item is
@@ -212,7 +213,8 @@ def create_item(
     except the page's keeper: the page debt is charged to the keeper of a pilot project's page (the keeper, or a page's own agent that
     is not a front agent) and told to it through the pilot relay, and to no one when the project has none; never to the creator, so a
     burst of filings leaves the creator's own page debts as they were (_owing_note is skipped for the script, so the filing's reply says nothing of the creator's debts either). The mover is told nothing (a front agent mover is never messaged about its item, and no session is named in needs here);
-    each session the caller names in needs is told once, as for the tool."""
+    each session the caller names in needs is told once, as for the tool.
+    `test` True: the item is one a proof or a live check makes (metadata.test, set here and never by an update); no list, count, notice or Slack post of a person's shows it (core/store.is_test)."""
     h = _hooks()
     fc = _faults.current()          # the faults of the form this create finds are kept and refused together (model/faults.py)
     if request_id:
@@ -261,6 +263,8 @@ def create_item(
     said_bad = fc.count > n_said                                # his words are not known: the cap on a wait, which they lift, is not judged beside it
     chk = fc.call(_checks.parse_check, check, default="") if check.strip() and check.strip().lower() not in h.ask_none else ""   # the done check: gated on its form; a create is never refused for a hand-off
     meta: dict[str, Any] = {"owner": owner, "project": project, **(extra or {})}     # extra = a script route's own marks (the terminal prompt's), written with the item
+    if test is True:
+        meta["test"] = True            # settable only here: an update keeps what the file holds (the key is not an update parameter)
     until_v = _model.clean(until)
     if until_v.lower() in h.ask_none:
         until_v = ""                   # a "none" on a create is nothing to clear
