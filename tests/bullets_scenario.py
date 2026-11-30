@@ -423,7 +423,7 @@ else: n_cfg["line_max"] = was_next
 # ---- 6b. short titles and close reasons: a subject over 80 characters and a close reason over 120 are refused where they are written
 subj = lambda n: "[home] " + "s" * (n - 7)         # a subject of exactly n characters, an old tag counted (it is stored as written)
 refused("create: a subject of 81 characters is refused, with its length, the limit and the fix", lambda: create(subject=subj(81)),
-        "Refused: the subject is 81 characters and the limit is 80", "Shorten it", "description bullets")
+        "Refused: the subject is 81 characters and the limit is 80", "Reword it short", "description bullets")
 passes("create: a subject of 80 characters passes", lambda: create(subject=subj(80)))
 def long_subject_item(i, subject):
     now = time.time()

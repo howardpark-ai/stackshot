@@ -44,6 +44,7 @@ from stackshot.model import nested_repair as _nested
 from stackshot.model import next_backfill as _nbf
 from stackshot.model import nextlines as _nl
 from stackshot.model import steps as _steps
+from stackshot.model import title_short as _ts
 from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _norm_id
@@ -461,6 +462,47 @@ def _close_description_repair(apply: bool = False, days: float = 14.0, now: floa
                     _writes.save(gid, it, background=True, ctx=_writes.QUIET)      # a body sync behind the live writes: nobody waits on a repair; it writes the description and the outcome text and nothing else: no mover is settled, no hand-off record ended
                 except Exception as e:  # noqa: BLE001  — one item never stops the repair
                     print(f"close-repair: {gid} not repaired: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+                    skipped["failed"] = skipped.get("failed", 0) + 1
+                    continue
+        out.append(row)
+    return out, skipped
+
+
+def _cut_title_repair(apply: bool = False) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """The one-off repair of the titles an older server stored cut (tools/restore_cut_titles.py runs it): every item, open or closed, whose subject ends in "..." or an ellipsis gets the title its own words
+    give back (title_short.restore: the description's first line when it opens with the very words the cut title kept, else the cut title as far as it was written, whole and with no cut mark, within
+    [subject] max_length). An item whose words give no whole title is left (counted as "no_title"). Dry by default (reads, writes nothing); `apply` saves each repaired item as the server's own quiet save,
+    under the item lock, after reading the file again: an item whose subject changed since the scan is left (counted as `moved`). The old title stays in the item's History; clocks, mover, status and every
+    other field stay as they were. -> (one row per item repaired or to repair: {gid, shown, before, after}, a count per reason an item was left)."""
+    lim = int(_cfg.CFG["subject"].get("max_length", 80) or 0)
+    out: list[dict[str, Any]] = []
+    skipped: dict[str, int] = {}
+    for gid, _p in _item_files():
+        try:
+            with open(_path(gid), encoding="utf-8") as f:
+                it = json.load(f)
+        except (OSError, ValueError):
+            continue
+        before = str(it.get("subject") or "")
+        if not _ts.ends_cut(before):
+            continue
+        after = _ts.restore(before, it.get("description"), None, lim)
+        if not after or _ts.ends_cut(after) or after == before or (lim and len(after) > lim):
+            skipped["no_title"] = skipped.get("no_title", 0) + 1
+            continue
+        row = {"gid": gid, "shown": _gh.shown(gid), "before": before, "after": after}
+        if apply:
+            with _writes.ITEM_LOCK:
+                try:
+                    with open(_path(gid), encoding="utf-8") as f:
+                        it = json.load(f)
+                    if str(it.get("subject") or "") != before:
+                        skipped["moved"] = skipped.get("moved", 0) + 1
+                        continue
+                    it["subject"] = after
+                    _writes.save(gid, it, background=True, ctx=_writes.QUIET)      # a body sync behind the live writes: it writes the title and nothing else
+                except Exception as e:  # noqa: BLE001  — one item never stops the repair
+                    print(f"cut-title repair: {gid} not repaired: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
                     skipped["failed"] = skipped.get("failed", 0) + 1
                     continue
         out.append(row)

@@ -102,7 +102,7 @@ check("1 an update that sets a title with an old tag is accepted and stores it a
 LONG = " ".join(["finishing"] * 12)
 res, made = create(LONG)
 gl = gid_of(res)
-check("1 a long title with no tag is cut at a word, with an ellipsis, within the limit", gl and len(rd(gl)["subject"]) <= 80 and rd(gl)["subject"].endswith(" …") and kinds(made).count("subject-cut") == 1, (rd(gl)["subject"] if gl else res, made))
+check("1 a long title with no tag is refused, with the ask to reword it short, and never stored cut", isinstance(res, ToolError) and "Reword it short" in str(res) and not gl, (res, made))
 res, made = create("w" * 90)
 check("1 a title with no word that fits is refused for its length; the text names no tag", isinstance(res, ToolError) and "limit is 80" in str(res) and "prefix" not in str(res), res)
 check("1 the form gate has no tag rule: subject_faults of a bare title is empty, and a long one has only the length fault", _fg.subject_faults("A title with no tag") == [] and len(_fg.subject_faults("x" * 90)) == 1)
@@ -252,10 +252,9 @@ row17 = {"subject": "[work] No group reads here"}
 tb17.item_group = lambda r: ""
 check("6 titled() falls back to the bare title alone (no dangling ' · ') when an item's group reads empty", tb17.titled(row17) == "No group reads here", tb17.titled(row17))
 
-tagonly_subj = "[work] " + "y" * 74      # 81 characters: only "[work]" fits before the limit, so the cut must not leave the tag alone
-tagonly_cut = _fg.fix_long_subject(tagonly_subj, None)
-check("6 fix_long_subject's tag-only guard: a cut that would leave only the tag standing is skipped, so the gate below refuses the whole title for its length instead of storing the tag alone",
-      tagonly_cut == tagonly_subj, tagonly_cut)
+tagonly_subj = "[work] " + "y" * 74      # 81 characters: only "[work]" fits before the limit
+res, made = create(tagonly_subj)
+check("6 a title of a tag and one word too long for the limit is refused for its length (nothing is cut to the tag alone)", isinstance(res, ToolError) and "the subject is 81 characters" in str(res), res)
 
 res, made = create("[work] Recycle the panes")
 check("6 the recycle gate reads past a leading tag too: a tagged subject that is only a recycle is refused the same as a bare one", isinstance(res, ToolError) and "a recycle is not an item" in str(res), res)

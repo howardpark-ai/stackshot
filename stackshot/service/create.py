@@ -224,7 +224,6 @@ def create_item(
             return prev, f"already created as {_gh.shown(prev)} (same request_id).\n" + h.fmt(it) + h.nag()
     subject, description, next, ask = (_shown_ids(x) for x in (subject, description, next, ask))   # g7 →
     subject_sent = subject       # all its words, for the title note
-    subject = _fg.fix_long_subject(subject)       # a subject over the limit is cut at its last word that fits (a pure form fix; the reply says so)
     for f_ in _fg.subject_faults(subject):
         fc.add(f_, text=True)
     fc.call(_fg._gate_recycle_item, subject)

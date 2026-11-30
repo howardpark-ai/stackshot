@@ -7,7 +7,7 @@ the filing pass (every ten minutes, in the server) share one copy of the rules.
                                               stale; an item with no date of its own is given the hourly audit line and the idle hand-over, audit/hourly.py, audit/hand_idle.py); → (findings, idle-pass entries, open items read); `env` supplies role_map().
                                               `ten_minute=True` adds the filing and dates passes' checks back, which is how the scenarios compare the passes with what the daily run used to find
   check_stale / check_ask_missing / check_stuck_elsewhere / idle_pass    the per-item rules behind it
-  filing_findings(items, anchors, now, env)   the filing rules (is the item filed in the right state?): stuck-elsewhere, arbitrary-hold, mislabeled-state, mover-no-session (the mover is no session), reads-as-wait, step-handover, ask-options (check_ask_options), and why-not-now for a wake that is the
+  filing_findings(items, anchors, now, env)   the filing rules (is the item filed in the right state?): stuck-elsewhere, arbitrary-hold, mislabeled-state, mover-no-session (the mover is no session), reads-as-wait, step-handover, ask-options (check_ask_options), title-cut (check_title_cut: a stored subject that ends in "..." or an ellipsis), and why-not-now for a wake that is the
                                               whole of a wait (date_only_wait: the shape the write parks, found in code every ten minutes, no model call, no cap); → (findings, flags)
   check_mover_no_session(mover, names)        an open item whose mover is a session name that no live or known session carries (its notices wait in a queue nobody reads); `session_names()` reads the names once per pass
   check_ask_options(meta)                     an ask that shows Yes / No under an open question or whose Recommend is no yes or no while it lists no options, or whose Recommend does not match its Decide or its options (reads with ask_read.py, the write gates' own matchers)
@@ -32,6 +32,7 @@ from typing import Any, Callable
 
 from stackshot.model import ask_read as _ar  # noqa: E402
 from stackshot.model import title_label as _tl  # noqa: E402
+from stackshot.model import title_short as _ts  # noqa: E402
 from stackshot.audit import audit as _audit  # noqa: E402
 from stackshot.model import bullet_text as _bt  # noqa: E402
 from stackshot.waits import dated_wait as _dw  # noqa: E402
@@ -77,6 +78,7 @@ FIX = {
     "wait-loop": "end the newest link of the loop: clear that item's `after`, or reword its step as the action to take now, and say what it does instead",
     "event-missing": "add an event type for it to event_waits.py, or tell the mover to wait on a time or a relay",
     "ask-options": f"rewrite the ask with options ({_render.OPTIONS_MIN} to {_render.OPTIONS_MAX} answers {_cfg.owner()} could pick, one recommended and named in the Recommend part), or reword the Decide part as a yes/no whose Recommend answers yes or no",
+    "title-cut": "reword the subject as the whole short title (never a clipped one, no \"...\" or ellipsis at its end); the rest of the thought goes in the description bullets",
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
 }
 
@@ -89,7 +91,7 @@ FIX = {
 #   needs him       stale (an item he moves is past its own wake: only he writes a date, a decision or a done; the dates pass leaves an item he moves alone today, so it is kept for a pass that does)
 #   its own `to`    stuck-elsewhere (the session whose step it is), event-missing (the builder): not the person's findings, unchanged; mover-no-session (the project's front agent, which sets the mover; it needs nothing of him either)
 NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
-                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session"})
+                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut"})
 
 
 def needs_person(category: Any) -> bool:
@@ -107,6 +109,18 @@ def goal_view(item: dict[str, Any]) -> tuple[str, str] | None:
 def goal_sig(subject: str, goal: str) -> str:
     """A short stamp of a (subject, goal) pair: the pair is judged once, and again only when either text changes."""
     return hashlib.sha1(f"{' '.join(subject.split())}\n{' '.join(goal.split())}".encode("utf-8")).hexdigest()[:12]
+
+
+def check_title_cut(item: dict[str, Any]) -> str:
+    """The evidence line of a title-cut finding, "" when there is none: the item's stored subject ends in "..." or an ellipsis, so it reads as cut (title_short.ends_cut; an older server stored a subject over its
+    limit cut at a word with ` …`, the write gate now refuses one). The line quotes the stored title and the whole title the item's own words give back (title_short.restore: the description's first line when it opens with the
+    very words the cut title kept, else the title as far as it was written), which the mover rewords or takes."""
+    subject = _tl.bare(item.get("subject")).strip()
+    if not _ts.ends_cut(subject):
+        return ""
+    lim = int(_cfg.CFG["subject"].get("max_length", 80) or 0)
+    back = _ts.restore(subject, item.get("description"), None, lim)
+    return f"the stored subject {_clip(subject, 100)!r} ends cut" + (f"; the item's own words give {_clip(back, 100)!r}" if back and back != subject else "")
 
 
 def _f(v: Any) -> float:
@@ -404,7 +418,7 @@ def field_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], no
 
 # ---------- the filing rules: is the item filed in the right state? ----------
 FILING_KINDS = ("arbitrary-hold", "mislabeled-state")      # the board report's kinds that are filing rules (all of them now)
-CHECKS_FILING = ("stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "why-not-now", "wait-end", "event-missing", "wait-loop")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
+CHECKS_FILING = ("stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
 
 
 _YESNO_FIRST_RX = re.compile(r"\s*(?:yes|no|approve|decline)\b", re.I)      # a Recommend part that opens by answering a yes/no
@@ -591,6 +605,9 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
         ao = check_ask_options(meta)
         if ao:
             add(gid, meta, mover, "ask-options", ao)
+        tc = check_title_cut(it)
+        if tc:
+            add(gid, meta, mover, "title-cut", tc)
         hits, broad = wait_words(it, after_open, now)
         wgaps, handled = wait_end_gaps(gid, it, meta, mover, after_open, by_shown, items, now, wfacts)
         spoken = covered_lines(meta, [g for g in wgaps if g.kind != _we.EVENT]) | handled if (wgaps or handled) else set()

@@ -52,7 +52,7 @@ from stackshot.fleet import caller_keys as _keys
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
 from stackshot.model import member_gates as _mgates
-from stackshot.model.field_gates import _description_limits, _fit, _subject_max
+from stackshot.model.field_gates import _description_limits, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import answer_handover as _ah
@@ -277,7 +277,7 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
                            {"label": REJECT, "line": "Drop the key; nothing changes", "recommended": True}]
                 _writes.QUESTION.on = True
                 try:
-                    gid, _reply = _create_svc.create_item(subject=_fit(_svcstore._shown_ids(subject), _subject_max()), description=desc, project=rec["key"], owner=front[0], then=front[0],
+                    gid, _reply = _create_svc.create_item(subject=fit_subject(_svcstore._shown_ids(subject)), description=desc, project=rec["key"], owner=front[0], then=front[0],
                                                           needs=["decision"], ask=ask, options=options, by=BY, extra={"caller_key": fp})
                 finally:
                     _writes.QUESTION.on = False

@@ -1106,7 +1106,6 @@ def update_unlocked(
         fc.add(f_, text=True)
     subject_sent = subject       # all its words, for the title note
     if subject:
-        subject = _fg.fix_long_subject(subject, str(item.get("subject") or ""))       # a subject over the limit is cut at its last word that fits (the reply says so)
         for f_ in _fg.subject_faults(subject, str(item.get("subject") or "")):
             fc.add(f_, text=True)
         item["subject"] = subject

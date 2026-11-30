@@ -26,6 +26,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import step_split as _ss
 from stackshot.model import steps as _steps
 from stackshot.model import title_label as _tl
+from stackshot.model import title_short as _ts
 from stackshot.model.bullet_text import _clip_line
 from stackshot.web import render as _rmod
 
@@ -66,8 +67,11 @@ def subject_faults(subject: str, current: str | None = None) -> list[str]:
         out.append("Refused: the subject is empty (once any leading tag is taken off). Say the finished outcome in a few words.")
     lim = _subject_max()
     if lim and len(subject) > lim and subject != current:
-        out.append(f"Refused: the subject is {len(subject)} characters and the limit is {lim}. Shorten it to the work that closes the item; "
+        out.append(f"Refused: the subject is {len(subject)} characters and the limit is {lim}. Reword it short (a title is the finished outcome in a few words, not a clipped sentence): "
                    "the detail goes in the description bullets (and the project page's timeline).")
+    if _ts.ends_cut(subject) and subject != current:
+        out.append("Refused: the subject ends in \"...\" or an ellipsis, so it reads as cut. Reword it as a whole short title"
+                   + (f" of at most {lim} characters" if lim else "") + "; the rest of the thought goes in the description bullets.")
     return out
 
 
@@ -210,7 +214,7 @@ def subject_reads_as(subject: str) -> str:
     """"a question", "a should or must sentence" or "a statement" when the subject plainly is one and so does not read as work, else "". Read past any tag an older title carries. A question mark at the end is a question, as
     is a part that opens `how to` or `whether to` (the first part, or one after a label of at most five words) in a title that goes on to state nothing, and a Korean last part that asks by its ending
     (_ko_question). A Korean last part is a "should" sentence or a statement by its ending. An English title is neither when any part opens with a task's verb; else each part is read for a verb of its own. A
-    subject that ends with " …", as the server's cut (fix_long_subject) leaves one, is not read: the cut may have taken the words that decide. An ellipsis or dots typed onto the last word are dropped."""
+    subject that ends with " …" (a cut one, which the write gate refuses and the title pass rewords) is not read: the cut may have taken the words that decide. An ellipsis or dots typed onto the last word are dropped."""
     s = next((subject[len(p):] for p in _cfg.CFG["subject"]["prefixes"] if subject.startswith(p)), subject).strip()
     if len(s) > _READ_MAX or s.endswith(" …"):
         return ""
@@ -289,20 +293,11 @@ def language_note(lang: str, fields: dict[str, Any], was: dict[str, Any] | None 
             f"write the {'text' if len(hits) == 1 else 'texts'} in {_LANG_NAMES[lang]}; nothing was refused)")
 
 
-def fix_long_subject(subject: str, current: str | None = None) -> str:
-    """A subject over [subject] max_length, put right instead of refused: cut at the last word that fits with " …" after it, the whole counted in the limit (bullet_text.cut_words: no word is cut in two, the kept
-    words are as written, a leading tag an older title carries included), and the reply says so (call_log.fixed). The subject as given when it fits, when it is the stored text sent back (a long one stored before the limit)
-    or when no word fits: the gate then refuses it as before."""
+def fit_subject(text: str) -> str:
+    """A subject the server builds itself (a script's item, a job's alert), said short instead of cut: whole clauses within [subject] max_length, never a mark of a cut (title_short.short), so a gate never refuses
+    it and none is stored clipped. The text with its spaces collapsed when it fits. For a session's own subject the gate refuses a long one and asks for a reword."""
     lim = _subject_max()
-    if not lim or len(subject) <= lim or subject == current:
-        return subject
-    new = _bt.cut_words(subject, lim)
-    kept = (new or "")[:-2].strip()
-    if not kept or not _tl.bare(kept, or_blank=True).strip():          # the cut left nothing, or only a leading tag an older title carries (title_label.bare: no care for case, stacked tags taken off too)
-        return subject
-    _calls.fixed("subject-cut", f"the subject was {len(subject)} characters and the limit is {lim}: it was cut at the last word that fits and ends with an ellipsis; to change it, send a shorter subject",
-                 fields=["subject"], stored=new, sent=subject)
-    return new
+    return _ts.short(text, lim) or re.sub(r"\s+", " ", str(text or "")).strip()[:lim or None]
 
 
 def fix_bare_urls(description: str, stored: str | None = None, session: bool = False) -> str:

@@ -1,10 +1,10 @@
-"""Scenario test for the five misshaped writes the server fixes with a default instead of refusing, and tells the writer how — fixture data, the tools called in-process, no live store, no network.
+"""Scenario test for the misshaped writes the server fixes with a default instead of refusing, and tells the writer how — fixture data, the tools called in-process, no live store, no network.
 
 Each of these was a refusal because it has two reasonable fixes; the writer's choice is now the default below, the reply carries one plain line saying what was changed, the call log counts it under
 fixes (the weekly report's "corrected by the server instead of refused"), and the History gets no line of its own (nothing the writer wrote is lost):
 
   1  step-kept     an update whose next no longer lists an open step of the writer's, with no done/dropped/reword for it: the step stays open, its line carried over unchanged into next
-  2  subject-cut   a subject over [subject] max_length: cut at the last whole word that fits, ` …` after it, the whole counted in the limit (a create and an update)
+  2  (retired)     a subject over [subject] max_length was cut at a word with ` …`; a title is never cut now, so the write gate refuses a long or cut subject (section 2 below checks the refusal)
   3  work-cut      a status line (work) over 40 characters: cut the same way
   4  ask-by-day    an ask-by day given with a time of day (ask_by, until or wake on a relay or event wait): the day is kept, the time dropped
   5  description-url  a session's bare http(s) address in a description: written as a link to itself, [address](address)
@@ -100,7 +100,7 @@ def num(g): return re.sub(r"\D", "", g)
 def noise(i):
     """the History lines (metadata.stall.log) of the item that speak of one of the five fixes: none may"""
     log = [x.get("text") or "" for x in ((rd(i).get("metadata") or {}).get("stall") or {}).get("log") or []]
-    return [t for t in log if re.search(r"step-kept|subject-cut|work-cut|ask-by-day|description-url|kept open|cut at|time of day|link to itself|dropped the time|carried", t)]
+    return [t for t in log if re.search(r"step-kept|work-cut|ask-by-day|description-url|kept open|cut at|time of day|link to itself|dropped the time|carried", t)]
 def steps_of(i): return [(x["status"], S.first_line(x["text"])) for x in S.view(mt(i))]
 
 # ================================================================ 1. a step left out of next stays open
@@ -189,25 +189,23 @@ item(65)
 res, made = upd(65, next="falcon-main: build it (in progress)\nfalcon-main: test it", dropped=[1])
 check("1 a step marked dropped beside a new line is no case: the mark says what became of it, no fix", kinds(made) == [] and mt(65)["next"] == "falcon-main: build it (in progress)\nfalcon-main: test it", (res if isinstance(res, ToolError) else "", mt(65), made))
 
-# ================================================================ 2. a subject over its limit is cut at a word
-def expected_cut(text, limit=SUBJ_MAX, keep_to=0):
-    """the longest run of whole words of `text` that, with ` …` after it, fits the limit (independent of the server's code)"""
-    best = ""
-    for n in range(1, len(text.split(" ")) + 1):
-        cand = " ".join(text.split(" ")[:n])
-        if len(cand) + 2 <= limit: best = cand
-    return best + " …"
+# ================================================================ 2. a subject over its limit, or one that ends cut, is refused (never cut by the server)
 WORDS = " ".join(["measure", "the", "export", "run", "before", "and", "after", "the", "queue", "change", "lands", "on", "every", "box"] * 2)
 LONG = "[home] " + WORDS
 assert len(LONG) > SUBJ_MAX and " " in LONG[8:]
 res, made = create(subject=LONG)
-g = gid_of(res)
-check("2 create: a subject over the limit is cut at the last word that fits and ends with the mark, the whole within the limit", subj(g) == expected_cut(LONG) and len(subj(g)) <= SUBJ_MAX and subj(g).startswith("[home] "), (res, subj(g) if g else ""))
-check("2 create: …one subject-cut fix, which says the length and the limit", kinds(made) == ["subject-cut"] and str(len(LONG)) in made[0][1] and str(SUBJ_MAX) in made[0][1], made)
-check("2 create: …and the History has no line for it", noise(g) == [], noise(g))
+check("2 create: a subject over the limit is refused with its length, the limit and the ask to reword it short; nothing is stored", isinstance(res, ToolError) and str(len(LONG)) in str(res) and f"limit is {SUBJ_MAX}" in str(res) and "Reword it short" in str(res), (res, made))
+check("2 create: …no cut fix is made (the call log has no fix of a cut subject)", kinds(made) == [], made)
 item(20)
 res, made = upd(20, subject=LONG)
-check("2 update: the same cut on a new subject; the stored subject is the cut one", rd(20)["subject"] == expected_cut(LONG) and kinds(made) == ["subject-cut"], (rd(20)["subject"], made))
+check("2 update: the same long subject is refused, and the stored subject stays as it was", isinstance(res, ToolError) and "Reword it short" in str(res) and rd(20)["subject"] == "[home] a thing" and kinds(made) == [], (res, rd(20)["subject"], made))
+for cut in ("[home] Measure the export run before and after the …", "[home] Measure the export run before and after the queue...", "[home] Measure the export run before and after the queue…", "[home] Measure the export run before and after the queue ...\""):
+    res, made = upd(20, subject=cut)
+    check(f"2 update: a subject that ends cut ({cut[-12:]!r}) is refused, with the ask to word it whole, and not stored", isinstance(res, ToolError) and "ellipsis" in str(res) and "whole short title" in str(res) and rd(20)["subject"] == "[home] a thing", (res, rd(20)["subject"]))
+res, made = create(subject="[home] Measure the export run before and after …")
+check("2 create: a cut subject within the limit is refused too (no item is filed with a clipped title)", isinstance(res, ToolError) and "ellipsis" in str(res), res)
+res, made = create(subject="[home] Measure the export run... later")
+check("2 create: dots in the middle of a title are no cut mark", not isinstance(res, ToolError), res)
 EXACT = "[home] " + " ".join(["word"] * 100)
 EXACT = EXACT[:SUBJ_MAX].rstrip()
 item(21)
@@ -232,9 +230,17 @@ res, made = upd(24, subject=STORED_LONG)
 check("2 …one that sets the very subject it has: untouched, no fix", rd(24)["subject"] == STORED_LONG and kinds(made) == [], (rd(24)["subject"], made))
 item(25)
 res, made = create(subject="[home] " + "s" * 81)
-check("2 a subject whose first word alone does not fit is still refused, with its length and the limit", isinstance(res, ToolError) and "the subject is" in str(res) and "limit is 80" in str(res) and kinds(made) == [], (res, made))
+check("2 a subject whose first word alone does not fit is refused, with its length and the limit", isinstance(res, ToolError) and "the subject is" in str(res) and "limit is 80" in str(res) and kinds(made) == [], (res, made))
 res, made = create(subject="[mine] " + WORDS)
-check("2 a long subject that opens with a tag of no list is cut at a word like any other: no tag is asked for", not isinstance(res, ToolError) and kinds(made) == ["subject-cut"] and len(subj(gid_of(res))) <= 80 and subj(gid_of(res)).startswith("[mine] "), (res, made))
+check("2 a long subject that opens with a tag of no list is refused like any other: no tag is asked for", isinstance(res, ToolError) and "Reword it short" in str(res) and "tag" not in str(res).lower(), res)
+STORED_CUT = "[home] " + " ".join(["stored"] * 8) + " …"
+item(26, subject=STORED_CUT)
+res, made = upd(26, description=DESC + "\n- one more fact")
+check("2 an update that leaves subject out on an item stored with a cut title: untouched, not refused (the title audit asks its mover)", not isinstance(res, ToolError) and rd(26)["subject"] == STORED_CUT, (res, rd(26)["subject"]))
+res, made = upd(26, subject=STORED_CUT)
+check("2 …one that sets the very subject it has: untouched, not refused", not isinstance(res, ToolError) and rd(26)["subject"] == STORED_CUT, (res, rd(26)["subject"]))
+res, made = upd(26, subject="[home] Stored words, said whole")
+check("2 …and one that words it whole is stored byte for byte", not isinstance(res, ToolError) and rd(26)["subject"] == "[home] Stored words, said whole", (res, rd(26)["subject"]))
 for name, text, limit, want in (
         ("a code span", "[work] Fix `the long code span that continues here` now", 40, "[work] Fix …"),
         ("link words", "[work] See [the long documentation page about things](https://example.com/x) more", 40, "[work] See …"),
@@ -244,9 +250,7 @@ for name, text, limit, want in (
     got = BT.cut_words(text, limit)
     check(f"2 cut_words: a cut never ends inside {name} (it falls before it)", got == want and len(got) <= limit, got)
 check("2 cut_words: no gap outside a code span or parentheses means no cut (the caller refuses)", BT.cut_words("`" + "word " * 30 + "`", 20) is None and BT.cut_words("(" + "word " * 30 + ")", 20) is None, None)
-res, made = create(subject="[work] Fix `the long code span that continues here and goes on and on and on` now and later")
-g = gid_of(res)
-check("2 create: a long subject with a code span is cut before the span, never inside it", g and subj(g).count("`") % 2 == 0 and len(subj(g)) <= SUBJ_MAX and subj(g).endswith(" …") and kinds(made) == ["subject-cut"], (res if isinstance(res, ToolError) else "", subj(g) if g else ""))
+
 
 # ================================================================ 3. a work line over its limit is cut at a word
 WL = "reading the export run before the queue change lands everywhere"
@@ -577,7 +581,6 @@ def mw_ask(): return run_mw("update", {"item_id": "a1", "sender": MAIN}, lambda:
 item(50); item(51); item(52); item(53)
 shown = {}
 out, err = mw_update(50, next="falcon-main: test it"); shown["step-kept"] = txt(out)
-out, err = mw_update(51, subject=LONG); shown["subject-cut"] = txt(out)
 out, err = mw_update(52, work={"text": WL, "state": "in progress"}); shown["work-cut"] = txt(out)
 out, err = mw_ask(); shown["ask-by-day"] = txt(out)
 out, err = mw_update(53, description=f"- Goal: A thing\n- Lives at {URL}"); shown["description-url"] = txt(out)
@@ -586,14 +589,14 @@ for kind, text in shown.items():
     check(f"6 reply: {kind} puts one plain '(fixed for you: …)' line on the reply, with no invitation to send it again", note.count("fixed for you") == 0 and note != "" and note.rstrip().endswith(".)") and "send it again" not in note and "write that field again" not in note, text[-400:])
 rows = list(CL.read(0, time.time() + 86400))
 mine = [r for r in rows if r.get("fix")]
-check("6 call log: each of the five calls is logged ok with its one fix kind", sorted(k for r in mine for k in r["fix"]) == sorted(["step-kept", "subject-cut", "work-cut", "ask-by-day", "description-url"]) and all(r["ok"] is True for r in mine), mine)
+check("6 call log: each of the four calls is logged ok with its one fix kind", sorted(k for r in mine for k in r["fix"]) == sorted(["step-kept", "work-cut", "ask-by-day", "description-url"]) and all(r["ok"] is True for r in mine), mine)
 cur = RR.tally(rows)
-check("6 report: the tally counts each of the five kinds once under fixes", all(cur["fixes"][k] == 1 for k in ("step-kept", "subject-cut", "work-cut", "ask-by-day", "description-url")), dict(cur["fixes"]))
+check("6 report: the tally counts each of the four kinds once under fixes", all(cur["fixes"][k] == 1 for k in ("step-kept", "work-cut", "ask-by-day", "description-url")), dict(cur["fixes"]))
 report = RR.build(dt.date(2026, 11, 16), cur, RR.tally([]))
-check("6 report: the text says each kind under 'corrected by the server instead of refused'", "corrected by the server instead of refused" in report and all(f"{k} 1" in report for k in ("step-kept", "subject-cut", "work-cut", "ask-by-day", "description-url")), report)
-check("6 report: none of the five counts as a refusal", not cur["refused"], dict(cur["refused"]))
-check("6 call log: the five kinds are in NO_RESEND, and the send-back check knows the text fixes", {"step-kept", "subject-cut", "work-cut", "ask-by-day", "description-url"} <= set(CL.NO_RESEND) and {"subject-cut", "description-url"} <= set(CL.CHECKED), (CL.NO_RESEND, CL.CHECKED))
-for kind, field, stored, sent, other in (("subject-cut", "subject", "[home] cut …", LONG, "[home] words of my own"), ("description-url", "description", f"- Goal: A\n- [{URL}]({URL})", f"- Goal: A\n- {URL}", "- Goal: A\n- the doc, not the link")):
+check("6 report: the text says each kind under 'corrected by the server instead of refused'", "corrected by the server instead of refused" in report and all(f"{k} 1" in report for k in ("step-kept", "work-cut", "ask-by-day", "description-url")), report)
+check("6 report: none of the four counts as a refusal", not cur["refused"], dict(cur["refused"]))
+check("6 call log: the four kinds are in NO_RESEND, and the send-back check knows the text fixes", {"step-kept", "work-cut", "ask-by-day", "description-url"} <= set(CL.NO_RESEND) and "description-url" in CL.CHECKED and "subject-cut" not in CL.NO_RESEND and "subject-cut" not in CL.CHECKED, (CL.NO_RESEND, CL.CHECKED))
+for kind, field, stored, sent, other in (("description-url", "description", f"- Goal: A\n- [{URL}]({URL})", f"- Goal: A\n- {URL}", "- Goal: A\n- the doc, not the link"),):
     d = {"fields": [field], "stored": CL._h(stored), "sent": CL._h(sent)}
     check(f"6 send-back: {kind}: a later write of the field with other words undoes the fix", CL.undone(kind, d, {field: other}) is True, None)
     check(f"6 send-back: {kind}: the stored text or the text first sent, written again, is no undoing", CL.undone(kind, d, {field: stored}) is False and CL.undone(kind, d, {field: sent}) is False and CL.undone(kind, d, {}) is False, None)
@@ -605,7 +608,7 @@ check("6 a refusal that remains (words added to a step) is logged refused, with 
 from stackshot.web.tools import text as _wt_text
 shared = (pathlib.Path(STACK) / "stackshot/web/tools/text/shared.md").read_text(encoding="utf-8")
 upd_md = (pathlib.Path(STACK) / "stackshot/web/tools/text/update.md").read_text(encoding="utf-8")
-check("7 tool text: it says a longer subject is cut at a word, a bare address in a description becomes a link, and a time of day on an ask-by is dropped", "a longer one is cut at a word" in shared and "in a description it becomes a link to itself" in shared and "a time of day is dropped" in shared, None)
+check("7 tool text: it says a longer subject, or one ending in an ellipsis, is refused (never cut), a bare address in a description becomes a link, and a time of day on an ask-by is dropped", "is refused, so reword it, never clip it" in shared and "a longer one is cut at a word" not in shared and "in a description it becomes a link to itself" in shared and "a time of day is dropped" in shared, None)
 check("7 tool text: it says a step left out unmarked stays open and the reply names it, and no longer says it is refused", "keeps that step open as written and the reply names it" in upd_md and "the old one is refused" not in upd_md, None)
 app_src = (pathlib.Path(STACK) / "stackshot/web/app.py").read_text(encoding="utf-8")
 check("7 tool text: the server instructions no longer say a left-out line is marked done or dropped in that update", "is marked done or dropped in that update" not in app_src and "stays open unless marked done or dropped" in app_src, None)
