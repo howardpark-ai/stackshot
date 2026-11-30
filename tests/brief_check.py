@@ -1006,14 +1006,14 @@ def canvascontrast(br, errors):
 
 
 def canvasfit(br, errors):
-    """a long canvas in the panel has no scroll box of its own: its frame is as tall as the page, the panel is the one thing that scrolls, the canvas's own link works and the panel's other parts stay in reach"""
+    """a long canvas in the panel has no scroll box of its own: its frame is as tall as the page, the panel is the one thing that scrolls (the answer box's own textarea, a form control a few pixels taller inside than its 38 px box, is not a scroll box of the layout), the canvas's own link works and the panel's other parts stay in reach"""
     item(43)
     page = (f'<!doctype html><title>t</title><h1 id="cv">longword</h1><p><a id="go" href="#end">to the end</a></p><div style="height:3000px;background:linear-gradient(#ddd,#999)">tall</div><p id="end">the end</p>').encode()
     sha = hashlib.sha256(page).hexdigest(); cdir = T / "state/canvas/8"; cdir.mkdir(parents=True); (cdir / f"{sha}.html").write_bytes(page)
     (cdir / "canvas.json").write_text(json.dumps({"schema": 1, "number": 8, "title": "a long one", "item": "a43", "current": {"sha256": sha, "bytes": len(page), "modified": now - 60, "session": "x"}, "versions": []}))
     git("add", "-A"); git("commit", "-q", "-m", "a43 and its long canvas"); board_home._board_home_drop()
     scrolls = ("() => { const out = []; for (const e of document.querySelectorAll('#brief, #brief *')) { const s = getComputedStyle(e); "
-               "if (/(auto|scroll)/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 1 && e.getClientRects().length) out.push(e.tagName.toLowerCase() + (e.className ? '.' + String(e.className).split(' ')[0] : '')) } return out }")
+               "if (e.tagName !== 'TEXTAREA' && /(auto|scroll)/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 1 && e.getClientRects().length) out.push(e.tagName.toLowerCase() + (e.className ? '.' + String(e.className).split(' ')[0] : '')) } return out }")
     for name, size in (("desktop", {"width": 1280, "height": 800}), ("phone", {"width": 390, "height": 844})):
         ctx = br.new_context(ignore_https_errors=True, viewport=size); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
         pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
