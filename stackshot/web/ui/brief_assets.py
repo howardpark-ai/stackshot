@@ -9,6 +9,7 @@ import html as _html
 
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import PREFIX
+from stackshot.web.ui.canvas import FIT_JS
 
 _NARROW = "(max-width:799.98px)"      # the complement of min-width:800px, the width the summary panel docks from
 
@@ -141,13 +142,7 @@ function btn(cls,text,fn){var b=el('button',cls,text);b.type='button';if(fn)b.ad
 function link(k,cls,text){var a=el('a',cls,text);a.setAttribute('href',page(k));return a}
 // a canvas frame is as tall as its page, so the panel is the one thing that scrolls: the page (served with ?fit=1) posts its height to this window, and only the frame it came from is sized, within 120 to 20000 px.
 // A frame drawn again (the panel redrawn) starts at the height its page last gave, and with the board's theme in its address before it is inserted, so it is asked for once.
-var FIT={};
-function fitKey(f){return (f.getAttribute('src')||'').replace(/&theme=[a-z]*/,'')}
-function fitIn(r){var t=document.documentElement.getAttribute('data-theme');t=t==='dark'||t==='light'?t:'';
-all('.bcanvas>iframe',r).forEach(function(f){var s=f.getAttribute('src')||'',u=fitKey(f)+(t?'&theme='+t:'');if(u!==s)f.setAttribute('src',u);var h=FIT[fitKey(f)];if(h)f.style.height=h+'px'})}
-window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='object'?d.canvasHeight:0;if(typeof h!=='number'||!isFinite(h))return;
-var f=all('.bcanvas>iframe').filter(function(x){return x.contentWindow===e.source})[0];if(!f)return;
-h=Math.max(120,Math.min(20000,Math.ceil(h)));FIT[fitKey(f)]=h;f.style.height=h+'px'});
+@FIT@
 function load(url){var c=window.AbortController?new AbortController():null,t=c?setTimeout(function(){c.abort()},15000):0;
 return fetch(url,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'},signal:c?c.signal:undefined})
 .then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(x){clearTimeout(t);var a=new DOMParser().parseFromString(x,'text/html').querySelector('article.bitem');if(!a)throw 0;return a},function(e){clearTimeout(t);throw e})}
@@ -387,4 +382,4 @@ takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest
 function tint(){fitIn(document)}
 if(window.MutationObserver){new MutationObserver(tint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});new MutationObserver(tint).observe(document.body,{childList:true,subtree:true})}
 tint();
-restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@ROOT@", PREFIX)
+restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@ROOT@", PREFIX).replace("@FIT@", FIT_JS)

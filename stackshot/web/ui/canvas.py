@@ -78,6 +78,17 @@ def shell(rec: dict[str, Any], version: str | None) -> str:
             f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
 
 
+FIT_JS = r"""var FIT={};
+function fitKey(f){return (f.getAttribute('src')||'').replace(/&theme=[a-z]*/,'')}
+function fitIn(r){var t=document.documentElement.getAttribute('data-theme');t=t==='dark'||t==='light'?t:'';
+[].slice.call((r||document).querySelectorAll('.bcanvas>iframe')).forEach(function(f){var s=f.getAttribute('src')||'',u=fitKey(f)+(t?'&theme='+t:'');if(u!==s)f.setAttribute('src',u);var h=FIT[fitKey(f)];if(h)f.style.height=h+'px'})}
+window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='object'?d.canvasHeight:0;if(typeof h!=='number'||!isFinite(h))return;
+var f=[].slice.call(document.querySelectorAll('.bcanvas>iframe')).filter(function(x){return x.contentWindow===e.source})[0];if(!f)return;
+h=Math.max(120,Math.min(20000,Math.ceil(h)));FIT[fitKey(f)]=h;f.style.height=h+'px'});
+"""      # the script that sizes a canvas frame to its page and tells it the theme, shared by the board's panel (brief_assets.py) and the item page
+ITEM_FIT = "<script>(function(){" + FIT_JS + "function t(){fitIn(document)}t();if(window.MutationObserver)new MutationObserver(t).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})})()</script>"
+
+
 def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
     """(the canvases of the item `gid` drawn for the brief and the item page, whether it has any). Every canvas that names the item is drawn, whatever the item's state (service/canvas.py for_item):
     the newest in a frame of its own raw address, in the same sandboxed frame the shell uses (`allow-scripts` and nothing else), with a link under it to its page (its versions, the way back); the

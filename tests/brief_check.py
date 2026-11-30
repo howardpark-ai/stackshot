@@ -1040,6 +1040,36 @@ def canvasfit(br, errors):
         ctx.close()
 
 
+def canvasitempage(br, errors):
+    """the item's own page (/items/a45, a long canvas with no colors of its own): the canvas follows the board's theme the way the panel's does (the switch's choice wins over the device's), its backdrop is not
+    pinned white, and its frame is as tall as the canvas page with no scroll box of its own, so the page is the one thing that scrolls"""
+    # a canvas of its own with no colors set (a page that sets its own light colors and has no dark ones is rightly drawn light in either theme, as canvasfit's gradient page is), 3000 px tall
+    item(45)
+    page = b'<!doctype html><title>t</title><h1 id="cv">plainword</h1><div style="height:3000px">tall</div><p>the end</p>'
+    sha = hashlib.sha256(page).hexdigest(); cdir = T / "state/canvas/20"; cdir.mkdir(parents=True); (cdir / f"{sha}.html").write_bytes(page)
+    (cdir / "canvas.json").write_text(json.dumps({"schema": 1, "number": 20, "title": "a plain one", "item": "a45", "current": {"sha256": sha, "bytes": len(page), "modified": now - 60, "session": "x"}, "versions": []}))
+    git("add", "-A"); git("commit", "-q", "-m", "a45 and its plain canvas"); board_home._board_home_drop()
+    for name, size in (("desktop", {"width": 1280, "height": 800}), ("phone", {"width": 390, "height": 844})):
+        for chosen, device in (("dark", "light"), ("light", "dark"), ("dark", "dark"), ("light", "light")):
+            ctx = br.new_context(ignore_https_errors=True, viewport=size, color_scheme=device); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+            ctx.add_init_script(f"try{{localStorage.setItem('stackshot-theme','{chosen}')}}catch(e){{}}")
+            pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.goto(f"{BOARD}/items/a45")
+            try:
+                pg.wait_for_function(f"() => (document.querySelector('.bcanvas iframe').getAttribute('src') || '').includes('theme={chosen}')")
+                pg.wait_for_function("() => document.querySelector('.bcanvas iframe').getBoundingClientRect().height > 2900")
+                inner = pg.frame_locator(".bcanvas iframe").locator("html").evaluate("e => ({scheme: getComputedStyle(e).colorScheme, sh: e.scrollHeight, ch: e.clientHeight})")
+                box = pg.eval_on_selector(".bcanvas iframe", "e => ({h: e.getBoundingClientRect().height, bg: getComputedStyle(e).backgroundColor, cs: getComputedStyle(e).colorScheme})")
+            except Exception as e:  # noqa: BLE001  (the check below says it)
+                inner = box = str(e)
+            ok = isinstance(inner, dict) and inner["scheme"] == chosen and box["bg"] in ("rgba(0, 0, 0, 0)", "transparent") and box["cs"] == chosen
+            check(f"{name}: the item page's canvas is drawn {chosen} when the board's choice is {chosen} and the device is {device}, on no white backdrop", ok, (inner, box))
+            check(f"{name}: the item page's canvas frame is as tall as its page, with no scroll box of its own ({chosen}, device {device})",
+                  isinstance(inner, dict) and inner["sh"] <= inner["ch"] + 1 and box["h"] >= 3000, (inner, box))
+            if (chosen, device) == ("dark", "light"): shot(pg, f"{name}-item-page-canvas-dark")
+            ctx.close()
+
+
 def canvastime(br, errors):
     """how long the panel takes to show an item's canvas at 390 px on a phone profile (touch, 2x, slow 4G: 150 ms, 1.6 Mbit/s down, 0.75 up), from the click on the row's title: the frame in the panel,
     the script of the canvas run, the last answer of the canvas's address, and how many times that address was asked. It prints the numbers (the logs of a run on main and of one on a branch are
@@ -1076,7 +1106,7 @@ def canvastime(br, errors):
 def run(br):
     errors = []
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
-    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvastime(br, errors)
+    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); canvastime(br, errors)
     check("no script error on any page", errors == [], errors)
 
 
