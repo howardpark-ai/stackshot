@@ -28,6 +28,7 @@ shared directory without a caller changing.
 from __future__ import annotations
 
 import copy
+import functools
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -285,6 +286,22 @@ def mark_person(text: Any) -> Person | None:
     """The member whose mark `text` holds (see `mark_in`); None when it holds none."""
     m = mark_in(text)
     return next((p for p in members() if for_mark(p) == m), None) if m else None
+
+
+def name_alt() -> str:
+    """A regex alternation (no group) of every member's name and alias, the longest first so a name that starts another is not cut short. On a board of one member with no alias it is that name."""
+    words = {w for p in members() for w in (p.name, *p.aliases)}
+    return "|".join(re.escape(w) for w in sorted(words, key=lambda w: (-len(w), w)))
+
+
+@functools.lru_cache(maxsize=64)
+def _compiled(pattern: str, flags: int) -> "re.Pattern[str]":
+    return re.compile(pattern, flags)
+
+
+def names_rx(template: str, flags: int = 0) -> "re.Pattern[str]":
+    """`template` with each `{names}` read as `(?:` + name_alt() + `)` and compiled; cached by the finished pattern, so it follows the members the config holds now."""
+    return _compiled(template.replace("{names}", "(?:" + name_alt() + ")"), flags)
 
 
 def marks_rx() -> "re.Pattern[str]":

@@ -14,7 +14,6 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
-from stackshot.core.instance import OWNER
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
@@ -239,7 +238,7 @@ def _form_notes(description: str = "", next_: str = "", parked: bool = False, me
 # A hold whose next says it waits on him draws a note, never a refusal (a wake on an item he has already answered is legitimate).
 # Narrow on purpose: a waiting word, then the owner or "his"/"<owner>'s" with a decision noun, or "until/for <owner> to decide" and
 # the like. A next that only mentions him ("per the owner's call, deploy") stays quiet.
-_O = re.escape(OWNER)
+_O = "{names}"      # every member's name and alias, filled in by `_members.names_rx` when the pattern is used
 
 
 _DECIDE_NOUN = r"(?:call|decision|answer|reply|go-ahead|go|ok|okay|approval|pick|choice|word|review|sign-off|input|confirmation)"
@@ -248,17 +247,17 @@ _DECIDE_NOUN = r"(?:call|decision|answer|reply|go-ahead|go|ok|okay|approval|pick
 _DECIDE_VERB = r"(?:decide|decides|answer|answers|reply|replies|approve|approves|pick|picks|choose|chooses|confirm|confirms|sign off|signs off|weigh in|weighs in)"
 
 
-_WAITS_ON_OWNER_RX = re.compile(
+_WAITS_ON_OWNER_TEMPLATE = (
     rf"\b(?:wait(?:s|ing|ed)?|await(?:s|ing)?|blocked|pending|parked|held|hold(?:s|ing)?|until|till)\s+(?:(?:on|for|upon)\s+)?"
     rf"(?:{_O}(?!['’])\b|(?:{_O}['’]s|his)\s+{_DECIDE_NOUN}\b)"
     rf"|\bneeds?\s+(?:{_O}['’]s|his)\s+{_DECIDE_NOUN}\b"
-    rf"|\b(?:until|till|once|when|for)\s+{_O}\s+(?:to\s+)?{_DECIDE_VERB}\b", re.I)
+    rf"|\b(?:until|till|once|when|for)\s+{_O}\s+(?:to\s+)?{_DECIDE_VERB}\b")
 
 
 def _waits_on_owner(text: str) -> bool:
     """True when text says the item waits on the owner (waiting on the owner, his call, until the owner decides); a passing mention is not, nor is a quoted span or a pick he already made
     (server_fixes.settled_out: 'his answer was "wait until Oliver decides"', 'Oliver picked A')."""
-    return bool(_WAITS_ON_OWNER_RX.search(_sf.settled_out(text, _sf.owner_names())))
+    return bool(_members.names_rx(_WAITS_ON_OWNER_TEMPLATE, re.I).search(_sf.settled_out(text, _sf.owner_names())))
 
 
 def _holds_unexplained() -> list[dict[str, Any]]:

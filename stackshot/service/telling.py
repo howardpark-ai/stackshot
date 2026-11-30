@@ -1006,7 +1006,7 @@ def _owner_is_session(owner: str) -> bool:
     if not o:
         return False
     norm = lambda x: re.sub(r"[^0-9a-z]+", " ", str(x or "").lower()).strip()
-    if norm(o) in {norm(OWNER), norm(OWNER) + " board"}:
+    if any(norm(o) in {norm(w), norm(w) + " board"} for p in _members.members() for w in (p.name, *p.aliases)):
         return False
     if _anc.is_id(o):
         return True
