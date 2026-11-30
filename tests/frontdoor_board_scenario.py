@@ -154,7 +154,7 @@ def part_on():
     T, secret, paths = setup("on")
     F = Fixture(); check = F.check
     import logging; logging.disable(logging.INFO)
-    from stackshot.core import behind_door as door, config as cfgmod, frontdoor_files as ffiles, frontdoor_identity as ident, members as mem
+    from stackshot.core import behind_door as door, behind_door_members as dmem, config as cfgmod, frontdoor_files as ffiles, frontdoor_identity as ident, members as mem
     from stackshot.web import door_guard as guard
     from stackshot.web import server
     from stackshot.web.auth import oauth
@@ -244,7 +244,7 @@ def part_on():
 
     # ---- 3. the members the board reads from the front door
     mfile = pathlib.Path(paths["members"])
-    def listed(cfg_text=None): return door.members(cfgd(cfg_text) if cfg_text else None)
+    def listed(cfg_text=None): return dmem.members(cfgd(cfg_text) if cfg_text else None)
     check("members: the board's own name picks its members out of the front door's file, in the file's order", listed() == (ALICE, CAROL), listed())
     check("members: the list of the board is the front door's: names and sign-in addresses are the identities", [(p.name, p.emails) for p in mem.members()] == [(ALICE, (ALICE,)), (CAROL, (CAROL,))], mem.members())
     check("members: person_of_email finds a listed member and nobody else", mem.person_of_email(ALICE) and mem.person_of_email(CAROL) and mem.person_of_email(BOB) is None and mem.person_of_email(DAVE) is None and mem.person_of_email("") is None)
@@ -268,29 +268,29 @@ def part_on():
         def __init__(self, age): self.fixed = _Stat(age)
         def stat(self, p): return self.fixed
         def __getattr__(self, n): return getattr(os, n)
-    real_os = door.os
+    real_os = dmem.os
     try:
         for age, want in ((0.1, ["bbb@example.test"]), (500.0, ["aaa@example.test"])):
-            door._cache.clear(); door.os = _OsWith(age)
-            mfile.write_text(A); door.members(); mfile.write_text(B)
-            got = list(door.members() or ())
+            dmem._cache.clear(); dmem.os = _OsWith(age)
+            mfile.write_text(A); dmem.members(); mfile.write_text(B)
+            got = list(dmem.members() or ())
             check(f"members: with an unchanged stamp, a file {'written 0.1 s ago is read again' if age < 1 else 'written 500 s ago is kept from the cache'}", got == want, (age, got))
     finally:
-        door.os = real_os; door._cache.clear()
+        dmem.os = real_os; dmem._cache.clear()
     # a file older than the racy window when it is read is kept in the cache while its stamp is the same, and a change after it is read at the next call: a member removed with the same size and
     # the same modified time put back is told by the change time alone
     old_t = time.time() - 600
     def aged(text): mfile.write_text(text); os.utime(mfile, (old_t, old_t))
     S1 = json.dumps({"alice@example.test": ["main"], "bob@example.test": ["main"]}); S2 = json.dumps({"alice@example.test": ["main"], "bob@example.test": ["side"]}); assert len(S1) == len(S2)
-    door._cache.clear(); aged(S1)
-    r1 = list(door.members() or ()); kept = [c[1] for c in door._cache.values()]
+    dmem._cache.clear(); aged(S1)
+    r1 = list(dmem.members() or ()); kept = [c[1] for c in dmem._cache.values()]
     check("members: a file older than the racy window is read, and kept in the cache", r1 == [ALICE, BOB] and kept == [True], (r1, kept))
     time.sleep(0.05); aged(S2)
-    r2 = list(door.members() or ())
+    r2 = list(dmem.members() or ())
     check("members: a member removed from a file the cache holds (same size, same modified time) is gone at the next call, never listed from the cache", r2 == [ALICE], r2)
-    time.sleep(0.05); aged(S1); r3 = list(door.members() or ())
+    time.sleep(0.05); aged(S1); r3 = list(dmem.members() or ())
     check("members: and added back, the member is there at the next call", r3 == [ALICE, BOB], r3)
-    door._cache.clear()
+    dmem._cache.clear()
     for label, body in (("an empty file", ""), ("a file that is no JSON", "{not json"), ("a JSON list", '["alice@example.test"]'), ("a file that lists nobody for the board", '{"alice@example.test": ["side"]}')):
         mfile.write_text(body)
         check(f"members: {label} leaves nobody (the placeholder, which no address matches), never everybody",
@@ -512,12 +512,12 @@ def part_off():
     T, secret, paths = setup("off")
     F = Fixture(); check = F.check
     import logging; logging.disable(logging.INFO)
-    from stackshot.core import behind_door as door, config as cfgmod, frontdoor_identity as ident, members as mem
+    from stackshot.core import behind_door as door, behind_door_members as dmem, config as cfgmod, frontdoor_identity as ident, members as mem
     from stackshot.web import door_guard as guard, server
     from stackshot.web.auth import oauth
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
-    check("off: the settings are all off", door.settings() == door.Settings() and door.members() is None)
+    check("off: the settings are all off", door.settings() == door.Settings() and dmem.members() is None)
     check("off: the config notes say nothing about a front door", not [n for n in cfgmod.notes() if "front door" in n or "behind_frontdoor" in n], [n for n in cfgmod.notes() if "front door" in n])
     app = server.mcp.http_app()
     check("off: the board's HTTP app is not wrapped by the guard", not any(isinstance(a, guard.DoorGuard) for a in _chain(app)), [type(a).__name__ for a in _chain(app)])

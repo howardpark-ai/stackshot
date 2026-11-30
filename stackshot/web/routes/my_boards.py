@@ -2,7 +2,7 @@
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
 header made from a bearer token), so the caller of this page is known from the board's own session, and the boards are those the front door's members file lists for that sign-in address
-(`behind_door.boards_of`, read at each request by file stamp: a member taken off a board is gone from the next request, in a session that is still open).
+(`behind_door_members.boards_of`, read at each request by file stamp: a member taken off a board is gone from the next request, in a session that is still open).
 
 The page is read only: no store, no write, no cookie renewal. Each row is a link to the board's home (this server's own board: its address here, `/` until `[web] path_prefix` names it; another board: `/<name>/`) with the board's title (`[[frontdoor.backends]] title`, else its name). A person on no board gets one sentence
 and no board name. A board that does not read its members from a front door's file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), has no such page and no link. Every text is escaped as it is put in."""
@@ -14,6 +14,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
 from stackshot.core import behind_door as _door
+from stackshot.core import behind_door_members as _door_members
 from stackshot.web import i18n as _i18n
 from stackshot.web import ui as _ui
 from stackshot.web.auth import signin as _signin
@@ -74,7 +75,7 @@ async def my_boards(request: Request) -> Response:
         if not _signin._ui_is_navigation(request):
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
         return RedirectResponse("/ui/login?next=" + PATH, status_code=302, headers=_HEADERS)
-    return HTMLResponse(page(_door.boards_of(who) or (), member=bool(_signin._ui_email(request))), headers=_HEADERS)
+    return HTMLResponse(page(_door_members.boards_of(who) or (), member=bool(_signin._ui_email(request))), headers=_HEADERS)
 
 
 def register(mcp) -> None:

@@ -7,7 +7,7 @@ A front door (`stackshot/frontdoor/`, docs/front-door.md) calls a board with its
     does not verify under the shared secret inside the replay window, is refused (`web/door_guard.py` is the ASGI wrapper that asks, `web/auth/oauth.py: _who` asks again
     where a tool needs the caller);
   * it reads its members from the front door's members file (one source): `members(cfg)` is the identities the file lists for this board, read at each call,
-    which `core/members.py` turns into the board's people.
+    which `core/members.py` turns into the board's people (that part is `core/behind_door_members.py`).
 
 The `[behind_frontdoor]` table of the config:
 
@@ -30,11 +30,9 @@ from __future__ import annotations
 import hmac
 import os
 import sys
-import time
 from dataclasses import dataclass
 from typing import Any
 
-from stackshot.core import board_addresses as _addresses
 from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_files as _files
@@ -44,7 +42,6 @@ from stackshot.core.frontdoor_config import NAME
 TABLE = "behind_frontdoor"
 SCOPE_KEY = "stackshot.door_identity"        # the key of the request's ASGI scope the guard puts the verified identity on (a client cannot write a scope)
 MAX_AGE_LIMIT = 3600.0
-RACY_SECONDS = 2.0                           # a members file younger than this when it was read is read again next time, whatever its stamp says (a rewrite inside the clock's tick)
 
 # What a refused call is told. HTTP 403 with one of these as plain text: never 401, which would make a front door whose backend credential is an OAuth client ask for a new token and retry.
 NO_IDENTITY = "refused: this board takes calls through its front door only, and this call carries no signed identity."
@@ -206,117 +203,3 @@ def check_verify(value: str | None, cfg: dict[str, Any] | None = None, now: floa
         _tell("verify_secret_file and identity_secret_file hold the same value, so this board answers no token check until they differ: give the sign-in service a secret of its own")
         return Check(refusal=SAME_SECRET)
     return Check(who=who)
-
-
-# ------------------------------------------------------------------------------------------------ the members
-
-_cache: dict[str, tuple[tuple[int, int, int, int], bool, dict[str, _files.Member]]] = {}
-
-
-def _nothing_at(p: str) -> bool:
-    """Whether nothing at all is at this path (a link that leads nowhere, a folder or a path that cannot be looked at is not nothing)."""
-    try:
-        os.lstat(p)
-    except FileNotFoundError:
-        return True
-    except (OSError, ValueError):
-        return False
-    return False
-
-
-def _read_members(path: str) -> dict[str, _files.Member]:
-    """The front door's members file, `{member: Member}` (`frontdoor_files.read_member_records`), read again only when its stamp changed (one stat per call), and always when it was written within RACY_SECONDS of being read.
-    A file that cannot be read is nobody (said once in the log), never everybody."""
-    p = os.path.expanduser(path)
-    try:
-        st = os.stat(p)
-        sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
-    except OSError:
-        st, sig = None, (0, 0, 0, 0)
-    have = _cache.get(p)
-    if have is not None and st is not None and have[0] == sig and have[1]:
-        return have[2]
-    try:
-        said: list[str] = []
-        data = _files.read_member_records(p, said)
-        for line in said:
-            _tell(line)
-    except _files.FileError as e:
-        if _SERVING or not _nothing_at(p):      # a reading-only tool on a machine that never held the file has nothing to say; a file that is there and fails says so everywhere
-            _tell(str(e))
-        _cache.pop(p, None)
-        return {}
-    if st is not None:
-        _cache[p] = (sig, time.time() - st.st_mtime > RACY_SECONDS, data)
-    return data
-
-
-def people(cfg: dict[str, Any] | None = None) -> tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] | None:
-    """The members the front door's members file lists for this board, in the file's order, each as (name, aliases, sign-in addresses); () when it lists none or cannot be read; None when this board does not
-    read its members from a front door. The name is the member's key in the file, which is also the identity the front door signs for the member's calls."""
-    s = settings(cfg)
-    if not s.members:
-        return None
-    if not s.members_file or not NAME.fullmatch(s.board):
-        return ()
-    return tuple((m, rec.aliases, rec.emails) for m, rec in _read_members(s.members_file).items() if s.board in rec.boards)
-
-
-def members_file_absent(cfg: dict[str, Any] | None = None) -> bool:
-    """Whether this board reads its members from a front door's file (`[behind_frontdoor]` members_file and board_name, both usable) and nothing at all is at that
-    path: a machine that only reads the board's text and never held the file. A file that is there and cannot be read or is not valid, a link that leads nowhere, a
-    folder, or a path that cannot be looked at is not absent. For naming only (`members.naming`): who is a member and who may sign in never asks this."""
-    s = settings(cfg)
-    if not s.members or not s.members_file or not NAME.fullmatch(s.board):
-        return False
-    try:
-        os.lstat(os.path.expanduser(s.members_file))
-    except FileNotFoundError:
-        return True
-    except (OSError, ValueError):
-        return False
-    return False
-
-
-def members(cfg: dict[str, Any] | None = None) -> tuple[str, ...] | None:
-    """The identities the front door's members file lists for this board, in the file's order; () when it lists none or cannot be read; None when this board does not read its members from a front door."""
-    p = people(cfg)
-    return None if p is None else tuple(name for name, _a, _e in p)
-
-
-def own_address(cfg: dict[str, Any] | None = None) -> str:
-    """The address this board has been given ("" when none): the entry of `board-addresses.json` beside the members file, else the `address` of this board's `[[frontdoor.backends]]` table in this
-    config. A board with neither (or one that reads no members file) has none, so it keeps the root address: its id alone is never turned into one. Never raises."""
-    try:
-        from stackshot.core import frontdoor_config as _fc
-        s = settings(cfg)
-        if not s.members or not s.members_file or not s.board:
-            return ""
-        declared = next((b.address for b in _fc.parse(cfg)[0].backends if b.name == s.board and b.kind == "board"), "")
-        got = _addresses.stored(s.members_file).get(s.board, "") or declared
-        return got if got and not _names.valid(got) else ""
-    except Exception:
-        return ""
-
-
-def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
-    """The boards the member whose sign-in address is `address` is on, each as (address, title), in the file's order; () when the file has no member with that address (or cannot be read); None when this
-    board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The title is the
-    one `[[frontdoor.backends]]` gives the board in this config (its name when there is none, or when this config has no such table). A brain, and a name that cannot be an address, is not a board of the list."""
-    from stackshot.core import frontdoor_config as _fc
-    s = settings(cfg)
-    if not s.members or not s.members_file:
-        return None
-    records = _read_members(s.members_file)
-    who = _files.member_of_address(records, address)
-    if not who:
-        return ()
-    known = {b.name: b for b in _fc.parse(cfg)[0].backends}
-    file = _addresses.stored(s.members_file)
-    out = []
-    for name in records[who].boards:
-        b = known.get(name)
-        if (b is not None and b.kind != "board") or _names.valid(name):
-            continue
-        out.append((_addresses.resolve(name, b.address if b is not None else "", file.get(name, "")), (b.title if b is not None else "") or name))
-    return tuple(out)

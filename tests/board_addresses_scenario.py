@@ -1,4 +1,4 @@
-"""Scenario test for the board addresses (stackshot/core/board_addresses.py, the `address` key of core/frontdoor_config.py, core/behind_door.py boards_of, cli.py `board-rename`,
+"""Scenario test for the board addresses (stackshot/core/board_addresses.py, the `address` key of core/frontdoor_config.py, core/behind_door_members.py boards_of, cli.py `board-rename`,
 `board-addresses`, `doctor`, core/board_create.py choose_address) -- made-up members and boards, a temp folder, no network, no server process.
 
 Covers:
@@ -28,7 +28,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 
-from stackshot.core import board_addresses as ba, behind_door, board_create as bc
+from stackshot.core import board_addresses as ba, behind_door_members, board_create as bc
 from stackshot.core import frontdoor_config as fc
 
 MEMBERS = T / "members.json"
@@ -86,12 +86,12 @@ cfg = {"behind_frontdoor": {"members_file": MF, "board_name": "main"}, "frontdoo
     {"name": "main-brain", "kind": "brain", "board": "main", "url": "http://127.0.0.1:2/mcp", "token_file": str(T / "t")},
     {"name": "side", "kind": "board", "url": "http://127.0.0.1:3/mcp", "token_file": str(T / "t"), "address": "sidekick"}]}}
 (T / "t").write_text("x", encoding="utf-8"); os.chmod(T / "t", 0o600)
-got = behind_door.boards_of(PAT, cfg)
+got = behind_door_members.boards_of(PAT, cfg)
 check("before: each board is listed by its id (the backend's address when it has one)", got == (("main", "Main desk"), ("team", "team")), got)
 got, err = rn("main", "Pat-Lee", actor=PAT)
 check("a member renames their board; case is folded", got == "pat-lee" and err is None, (got, err))
 check("the file holds it", json.loads(FILE.read_text()) == {"main": "pat-lee"} and oct(FILE.stat().st_mode & 0o777) == "0o644", FILE.read_text())
-got = behind_door.boards_of(PAT, cfg)
+got = behind_door_members.boards_of(PAT, cfg)
 check("boards_of shows the new address at the next call, the id is unchanged in the title", got == (("pat-lee", "Main desk"), ("team", "team")), got)
 check("the old file is whole after a rename (no part file)", not list(T.glob(".board-addresses-*")), list(T.iterdir()))
 got, err = rn("team", "Pat-Lee", actor=PAT)
@@ -144,7 +144,7 @@ FILE.unlink()
 FILE.write_text("{not json", encoding="utf-8")
 got, err = rn("main", "pat-lee")
 check("a file that is not valid is refused and left alone", err is not None and "not valid JSON" in str(err) and FILE.read_text() == "{not json", err)
-check("and reads as no address (the boards keep their ids)", ba.stored(MF) == {} and behind_door.boards_of(PAT, cfg)[0][0] == "main")
+check("and reads as no address (the boards keep their ids)", ba.stored(MF) == {} and behind_door_members.boards_of(PAT, cfg)[0][0] == "main")
 FILE.write_text(json.dumps({"main": "items"}), encoding="utf-8")
 got, err = rn("main", "pat-lee")
 check("a reserved word in the file is not valid", err is not None and "not a usable" in str(err) and ba.stored(MF) == {}, err)
