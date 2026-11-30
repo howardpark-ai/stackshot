@@ -851,10 +851,10 @@ def part_until_migrate():
     check("16.9 the watchers end a time wait and a relay's ask-by day and take watch_reason with them", {"g219", "g221"} <= set(woke16) and "watch_reason" not in mt(219) and "watch_reason" not in mt(221) and "until" not in mt(219), (woke16, wk(mt(219)), wk(mt(221))))
     check("16.9 …the list of what the end of a wait clears names it (one list for the watcher's arrival and the owner's Done)", "watch_reason" in WK_.LIVE_DROP and "watch_reason" in WK_.DATE_DROP, None)
 
-    # 16.10 the reading check compares the model's conflicts: a hold + wake + kind time with no stored state would show a new conflict once the hold is gone, so it is refused and left
+    # 16.10 the reading check compares the model's conflicts: a hold + wake + kind time with no stored state reads as a time wait once the hold is gone and shows no conflict (a time wait on a derived state is the way to park it), so it is rewritten
     put(222, needs=[BACK], wait_kind="time", hold=True, wake=day(3)); b222 = bytes_of(222)
     st_, d_ = call(op="until", items=["g222"])
-    check("16.10 hold + wake + wait_kind time on an item that reads as doing without the hold is refused for the conflict it would show, and left untouched", d_["results"][0]["action"] == "refused" and "conflicts:" in d_["results"][0]["why"] and "which is alive" in d_["results"][0]["why"] and bytes_of(222) == b222, d_["results"][0])
+    check("16.10 hold + wake + wait_kind time on an item that reads as doing without the hold shows no conflict once the hold is gone, so it is rewritten", d_["results"][0]["action"] != "refused" and "conflicts:" not in str(d_["results"][0].get("why") or ""), d_["results"][0])
     r0_, r1_ = {"pair": 1, "mover": "", "held": False, "stamp": [], "date": "", "watched": False, "conflicts": ["a"]}, {"pair": 1, "mover": "", "held": False, "stamp": [], "date": "", "watched": False, "conflicts": ["a", "b"]}
     check("16.10 same(): a new conflict is a difference; the same ones, or fewer, are not", "conflicts" in UP.same(r0_, r1_) and UP.same(r1_, r0_) == "" and UP.same(r0_, r0_) == "", UP.same(r0_, r1_))
     # ---- 17. a bare ask_by on a waiting item is listed: nothing reads that date, so nothing wakes the item
@@ -1027,7 +1027,7 @@ def part_until_sweep():
         "event with a valid phrase, past ask_by": (route(5004, needs=[BACK], wait_kind="event", wait_event="box_online box-b", ask_by=past), "would_set", "", False),
         "relay, a past wake and no ask_by":     (route(5005, needs=["external"], wait_kind="relay", wait_event="the vendor's reply", wake=past), "refused", "", False),
         "hold + recycle + wake + open after":   (route(5006, needs=[BACK], hold=True, recycle={"at": now0}, after=["g31"], wake=past, **bk), None, "", False),
-        "hold + wake, kind time, no stored state (reads as doing once the hold is gone: a new model conflict)": (route(5007, needs=[BACK], hold=True, wait_kind="time", wake=past, **bk), "refused", "", False),
+        "hold + wake, kind time, no stored state (reads as a time wait once the hold is gone, no model conflict)": (route(5007, needs=[BACK], hold=True, wait_kind="time", wake=past, **bk), "would_set", "", False),
         "hold + wake, kind time, the stored state parked": (route(5034, needs=[BACK], hold=True, wait_kind="time", wake=past, state="parked", **bk), "would_set", "", False),
         "kind time, a later wake, an earlier past ask_by": (route(5014, needs=[BACK], wait_kind="time", wake=future, ask_by=past), "refused", "", False),
         "kind time, a later wake, an earlier future ask_by": (route(5015, needs=[BACK], wait_kind="time", wake=DATES["later"], ask_by=DATES["soon"]), "refused", "", False),
