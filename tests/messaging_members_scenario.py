@@ -25,7 +25,10 @@ def bare(text: str) -> str:
     return text.replace(msg._marks_said(), "<marks>")
 dana, oli = N.collect("dana-main"), N.collect("oliver-front")
 NO_MEMBER = ("unmarked, no background agent, hold", "decision off the board", "logged, decision off the board", "question from a member", "envelope", "script envelope")      # sentences that name no front agent's member
-FRONT = [k for k in dana if k not in NO_MEMBER]
+FRONT = [k for k in dana if k not in NO_MEMBER and k != "marked for another member, off"]
+# a message marked for another member than the one the front agent acts as: the refusal names the member the agent acts as, whoever the mark names (the docs' `message` row)
+check("[for Oliver] sent to Dana's front agent: the refusal names Dana", "and [for Oliver] must name an open item of Dana's" in dana["marked for another member, off"] and "Oliver's" not in dana["marked for another member, off"], dana["marked for another member, off"])
+check("[for Dana] sent to Oliver's front agent: the refusal names Oliver", "and [for Dana] must name an open item of Oliver's" in oli["marked for another member, off"] and "Dana's" not in oli["marked for another member, off"], oli["marked for another member, off"])
 for k in FRONT:
     check(f"{k}: names Dana, the member of dana-main, and no other", "Dana" in bare(dana[k]) and "Oliver" not in bare(dana[k]) and "Eli" not in bare(dana[k]), dana[k])
 for k in FRONT:
