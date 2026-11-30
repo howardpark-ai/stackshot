@@ -606,6 +606,7 @@ def part_involved():
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.core import instance as _inst
+    from stackshot.core import members as _own_members
     from stackshot.core import passmemo as _passmemo
     from stackshot.core import readonly as _ro
     from stackshot.core import store as _store
@@ -623,7 +624,7 @@ def part_involved():
     from stackshot.web import server
     from stackshot.web.routes import client_api as _rt_client
 
-    OWNER = _inst.OWNER
+    OWNER = _own_members.first_name()
     put, drop, D = _reads_kit(T, now0, DAY)
     shown = lambda n: _gh.shown(f"a{n}")
 
@@ -934,6 +935,7 @@ def part_your_move():
 
     from stackshot.core import config as _cfg
     from stackshot.core import instance as _inst
+    from stackshot.core import members as _own_members
     from stackshot.core import passmemo as _passmemo
     from stackshot.core import readonly as _ro
     from stackshot.core import store as _store
@@ -948,7 +950,7 @@ def part_your_move():
     from stackshot.web.ui import kit as _kit
     from stackshot.web.ui import render as _ui
 
-    OWNER = _inst.OWNER
+    OWNER = _own_members.first_name()
     ASK = "Decide: take the cheaper plan? · Recommend: yes · Stakes: low · By: Mon"
     put, drop, D = _reads_kit(T, now0, DAY)
 

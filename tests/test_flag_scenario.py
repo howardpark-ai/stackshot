@@ -46,6 +46,7 @@ def rd(g):
 
 from stackshot.web import server
 from stackshot.core import config as _cfg, instance as _core_instance, store as cstore
+from stackshot.core import members as _own_members
 from stackshot.github import ghsync as _gh
 from stackshot.service import client_reads as client_reads_svc, foryou as fy, foryou_events as fyev, landed as ld, question as _question_svc
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, render as rmod
@@ -69,7 +70,7 @@ _writes._gh = _MirrorOn()
 posted = []                                                 # the Slack posts of urgent rows: recorded, never sent
 fyev._foryou_slack = lambda row: posted.append(str(row.get("gid") or row.get("item") or row))
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
-OWNER = _core_instance.OWNER
+OWNER = _own_members.first_name()
 TODAY = dt.datetime.now(_cfg.tz()).date().isoformat()
 ASK = "Decide: whether to ship the export · Recommend: Yes · Stakes: a week · By: no date"
 

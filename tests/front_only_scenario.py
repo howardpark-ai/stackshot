@@ -338,6 +338,7 @@ def part_ladder():
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.waits import handoff as H; from stackshot.waits import stall as S
     from stackshot.service import pane_recovery as _pane_recovery
     from stackshot.core import instance as _core_instance
+    from stackshot.core import members as _own_members
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
@@ -404,7 +405,7 @@ def part_ladder():
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": status, "statusUpdatedAt": int(at * 1000), "updatedAt": int(at * 1000)}))
     def no_row(who): (T / f"cli/{os.getpid()}-{who}.json").unlink(missing_ok=True)
     handoff_svc.CLI_SESSIONS = T / "cli"
-    OWN = _core_instance.OWNER
+    OWN = _own_members.first_name()
     FUT = time.strftime("%Y-%m-%d", time.gmtime(now0 + 5 * 86400 + ZONE_OFFSET))
     ASK = "Decide: ship the thing now · Recommend: ship it · Stakes: a week of delay · By: no date"
     MIN = 60.0
@@ -606,13 +607,14 @@ def part_project():
     from stackshot.waits import handoff as H
     from stackshot.service import handoff as handoff_svc, telling
     from stackshot.core import instance as _core_instance, config as _cfg
+    from stackshot.core import members as _own_members
     from stackshot.router import routing as _routing, router as _router
     from stackshot.anchors import anchors as _anc
     from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
     from stackshot.model import ids as _model_ids
     _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
     _web_page_debts._owing_note = lambda debtor: ""
-    OWN = _core_instance.OWNER
+    OWN = _own_members.first_name()
     # every push to a session the server would make goes to a recorder: [session id, text]
     PUSHLOG = T / "push.log"
     (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")

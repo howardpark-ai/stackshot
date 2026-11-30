@@ -108,6 +108,7 @@ from stackshot.service import answer as answer_svc
 from stackshot.service import asks as asks_svc
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import telling
@@ -125,7 +126,7 @@ upd = lambda i, **kw: _wt_update.stackshot_update(i, **{"sender": "home-agent", 
 history = lambda i: [str(x.get("text") if isinstance(x, dict) else x) for x in (rd(i)["metadata"].get("stall") or {}).get("log", [])]
 stood = lambda i: bool(rd(i)["metadata"].get("ask")) and "decision" in _model_needs._needs_kinds(rd(i)["metadata"])
 
-check("the fixture: the owner is Oliver", _core_instance.OWNER == "Oliver")
+check("the fixture: the owner is Oliver", _own_members.first_name() == "Oliver")
 
 # ---- 0. the pure readers
 S = AL.author_says_wrong

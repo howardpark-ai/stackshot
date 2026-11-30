@@ -79,6 +79,7 @@ from stackshot.web import server; from stackshot.web.tools import anchors as _wt
 from stackshot.service import released as released_svc
 from stackshot.service import update as _update_svc
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.model import steps as _steps
 from fastmcp.exceptions import ToolError
@@ -87,7 +88,7 @@ from stackshot.service import checks as checks_svc, proofs as proofs_svc, releas
 from stackshot.web.tools import create as _wt_create
 from stackshot.service import telling
 from stackshot.service import writes
-OWNER = _core_instance.OWNER
+OWNER = _own_members.first_name()
 IDS = (1, 2, 3, 4, 5, 6, 7, 8, 9)
 def fixtures():
     for f in (T / "store/a").glob("*.json"): f.unlink()

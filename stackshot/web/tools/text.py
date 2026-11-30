@@ -7,7 +7,7 @@ from pydantic import Field
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
-from stackshot.core.instance import NAME, OWNER
+from stackshot.core.instance import NAME
 from stackshot.core.lines import MSG_MAX      # re-exported: server.py and the tools read it from here
 from stackshot.model import brief_text as _brief_text, draft as _draft, step_commands as _sc
 from stackshot.waits import event_waits as _ew, waiting as _wt
@@ -18,10 +18,10 @@ from stackshot.web.tools import textfile as _tf
 
 # On a board of several members (a restart-only setting) the static text says "the item's member" where it means the member an item is for, never the first member: a board of one reads as it always did.
 _SEVERAL = len(_members.members()) > 1
-_WHO = "the item's member" if _SEVERAL else OWNER      # fills {{OWNER}}: the name (one member) or the role (several; its possessive is "the item's member's")
-_BOARD = "the board" if _SEVERAL else OWNER      # fills {{BOARD_WORD}}: where the rulebook, the sessions and the fleet are meant, which no item owns
-_FOR_OWNER = "[for <member>]" if _SEVERAL else f"[for {OWNER}]"   # the mark a message to a front agent carries on its first line ("[for <name>]" on the instance's)
-_STARTS = "with a member's name and a colon" if _SEVERAL else f"`{OWNER}:`"      # what a next line that is a member's step starts with
+_WHO = "the item's member" if _SEVERAL else _members.first_name()      # fills {{OWNER}}: the name (one member) or the role (several; its possessive is "the item's member's")
+_BOARD = "the board" if _SEVERAL else _members.first_name()      # fills {{BOARD_WORD}}: where the rulebook, the sessions and the fleet are meant, which no item owns
+_FOR_OWNER = "[for <member>]" if _SEVERAL else f"[for {_members.first_name()}]"   # the mark a message to a front agent carries on its first line ("[for <name>]" on the instance's)
+_STARTS = "with a member's name and a colon" if _SEVERAL else f"`{_members.first_name()}:`"      # what a next line that is a member's step starts with
 # Tool text that names the owner's names and the shell the owner runs steps in: built here once from the owner's aliases and [steps] owner_shell / bash_host / shell_name.
 _ALIASES = _cfg.first_aliases()
 _ALIAS_PAREN = (" (or " + ", ".join(f"`{a}:`" for a in _ALIASES) + ")") if _ALIASES else ""

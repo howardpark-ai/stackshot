@@ -69,6 +69,7 @@ from stackshot.service import update as _update_svc
 from stackshot.service import store as _service_store
 from stackshot.anchors import anchors as _anc
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
@@ -324,8 +325,8 @@ item(11, needs=[BACK], subject="[home] never written by a session"); before11 = 
 check("author: a server save of an item no session wrote adds nothing: no writer, the file as it was (but for the activity clock an item from before that field gains at its first save, seeded with its last update: activity.py, and the stored phase every save of an open item writes)",
       {k: ({kk: vv for kk, vv in v.items() if kk != "phase"} if k == "metadata" else v) for k, v in rd(11).items() if k not in ("activity",)} == json.loads(before11) and rd(11).get("written_by") is None
       and rd(11).get("activity") == max(json.loads(before11)["updated"], json.loads(before11)["state_updated"]), rd(11))
-it_ = _service_store._load("a10"); writes.save("a10", it_, note="answered", author=(_core_instance.OWNER, "board"))
-check("author: the owner's answer on the board records his name and `board`", wb(10) == (_core_instance.OWNER, "board"), wb(10))
+it_ = _service_store._load("a10"); writes.save("a10", it_, note="answered", author=(_own_members.first_name(), "board"))
+check("author: the owner's answer on the board records his name and `board`", wb(10) == (_own_members.first_name(), "board"), wb(10))
 _update_svc._update("a10", sender="home-front", status="completed", outcome="done", reason="finished", description="- Goal: The thing is done and closed")
 check("author: a close records its writer", wb(10) == ("home-front", U["home-front"]), wb(10))
 check("author: a create records the owner (the writer of a create)", rd(cid, "s").get("written_by") == "home-front" and rd(cid, "s").get("written_by_id") == U["home-front"], rd(cid, "s"))
@@ -350,7 +351,7 @@ out = _wt_create.stackshot_create(**_mc(subject="[home] owner create", owner="ho
 check("create: an owner still accepted before the cut-off is stored as the creator, with a note that names mover and the model page",
       "(note: owner is going away: it is accepted until " in out and "mover=" in out and PAGE_ in out and rd(re.search(r"created (?:board#|s)(\d+)", out)[1], "s")["metadata"]["owner"] == U["home-front"], out[-500:])
 refused("create: no sender and no owner is refused, with sender and mover named", lambda: _wt_create.stackshot_create(**_mc()), "pass sender=", "mover=", PAGE_)
-refused("create: a sender that names the owner is refused as on update", lambda: _wt_create.stackshot_create(**_mc(sender=_core_instance.OWNER)), "Only the board writes as")
+refused("create: a sender that names the owner is refused as on update", lambda: _wt_create.stackshot_create(**_mc(sender=_own_members.first_name())), "Only the board writes as")
 _CUT = _cfg.CFG["model"].get("owner_param_until")
 n0 = nfiles()
 _cfg.CFG["model"]["owner_param_until"] = (_dt.datetime.now(_cfg.tz()).date() - _dt.timedelta(days=1)).isoformat()      # patch the date: yesterday was the last day
@@ -381,7 +382,7 @@ check("get: a waiting item's mover line says who picks it up when the wait ends,
 check("get: a closed item has no mover line", not any(l.startswith("mover:") for l in _wt_get.stackshot_get("a21").split("\n")), _wt_get.stackshot_get("a21")[:200])
 check("brief: the open items carry the model line that names the mover; the brief's items show `keeper of record:` too", "model: alive · mover team-back" in _wt_brief.stackshot_brief() and not re.search(r"(?m)^owner:", _wt_brief.stackshot_brief()), None)
 check("the tool descriptions say mover, name the model page and say owner only to say it is going", all(PAGE_ in str(f) for f in (_wt_text._MODEL_FORM, _wt_get.stackshot_get.__doc__)) and "mover" in _wt_update._UPDATE_DESC
-      and not re.findall(r"(?<![A-Za-z_{<])owner(?![A-Za-z_}:/=-])", _wt_text._NEEDS_FORM.replace(_core_instance.OWNER, "")), re.findall(r".{30}(?<![A-Za-z_{<])owner(?![A-Za-z_}:/=-]).{30}", _wt_text._NEEDS_FORM.replace(_core_instance.OWNER, "")))
+      and not re.findall(r"(?<![A-Za-z_{<])owner(?![A-Za-z_}:/=-])", _wt_text._NEEDS_FORM.replace(_own_members.first_name(), "")), re.findall(r".{30}(?<![A-Za-z_{<])owner(?![A-Za-z_}:/=-]).{30}", _wt_text._NEEDS_FORM.replace(_own_members.first_name(), "")))
 check("create's schema takes sender and no longer requires owner", "sender" in _inspect.signature(_wt_create.stackshot_create).parameters and _inspect.signature(_wt_create.stackshot_create).parameters["owner"].default == "", None)
 _sw = _cfg.CFG["model"].get("switchover")
 _cfg.CFG["model"]["switchover"] = True

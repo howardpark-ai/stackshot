@@ -150,7 +150,7 @@ def first() -> Person:
 
 
 def first_name() -> str:
-    """The first member's name: what the `OWNER` constant of core/instance.py holds, read from the list when it is called."""
+    """The first member's name: read from the list when it is called."""
     return first().name
 
 

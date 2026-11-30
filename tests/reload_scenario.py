@@ -78,6 +78,7 @@ def part_reload():
     from stackshot.web import page_debts as _pdebts
     from stackshot.waits import waiting as _wt
     from stackshot.core import instance as _core_instance
+    from stackshot.core import members as _own_members
     from stackshot.web import publish as _web_publish
     from stackshot.service import fleet_events as fleetev
     from stackshot.web.auth import signin as _signin
@@ -159,7 +160,7 @@ def part_reload():
     check("restart-only: the running values stay in CFG", config.get("server", "port") == 8020 and config.get("members")[0]["name"] == "Oliver"
           and str(config.path("paths", "store")) == f"{tmp}/store" and config.audit_at() == ["05:00", "20:00"] and config.freshness_days()["call_days"] == 1.0,
           (config.get("server", "port"), config.get("members"), config.path("paths", "store")))
-    check("restart-only: what was wired at import agrees with CFG", _core_instance.OWNER == "Oliver" and _core_store.STORE == T / "store")
+    check("restart-only: what was wired at import agrees with CFG", _own_members.first_name() == "Oliver" and _core_store.STORE == T / "store")
     for k in ("members", "paths.store", "freshness.call_days"):
         check(f"restart-only: {k} is logged as waiting for the restart", f"config reload: {k} changed: takes effect at the next restart\n" in log, log)
     for k in ("audit.at", "server.port"):

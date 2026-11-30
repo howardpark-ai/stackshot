@@ -73,6 +73,7 @@ from stackshot.service import pane_recovery as _pane_recovery
 from stackshot.service import update as _update_svc
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.core import config as _cfg
 from stackshot.anchors import anchors as _anc
 from stackshot.web import publish as _web_publish
@@ -107,7 +108,7 @@ def M(i):
 item(1)                                                                       # a plain on-agent item
 check("a plain item: the stored mover's move", M(1) == {"kind": "session", "who": U["home-owner"]}, M(1))
 item(2, needs=["decision"], ask="Decide: x · Recommend: y · Stakes: z · By: no date", su=now0 - 1 * DAY)
-check("needs decision: Oliver's move", M(2) == {"kind": "owner", "who": _core_instance.OWNER}, M(2))
+check("needs decision: Oliver's move", M(2) == {"kind": "owner", "who": _own_members.first_name()}, M(2))
 item(3, needs=["external"], su=now0 - 4 * DAY)
 check("needs external: an outside party's move, however long ago it was set", M(3)["kind"] == "outside", M(3))
 item(4, needs=["team-back"], su=now0 - 1 * DAY)

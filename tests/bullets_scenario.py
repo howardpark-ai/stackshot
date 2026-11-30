@@ -48,6 +48,7 @@ from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 from stackshot.core import call_log as _CL
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.web import render as _rmod
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
@@ -141,7 +142,7 @@ check("_next_len: the characters after the prefix; a line with no prefix, or a l
       [_fg._next_len(x) for x in ("home-other: abc", "my-x (builder): abc", "1. **my-x:** abc", "abc def ghi", "Status: abc", "home-other:abc")])
 refused("a long line among short ones is refused", lambda: create(next="home-other: first\n- " + n_long), "a line of next is")
 passes("a link in next counts by its text", lambda: create(next=f"home-other: read {link} " + "w" * 150))
-passes("a long command line of the owner's is not judged", lambda: create(next=f"{_core_instance.OWNER}: `" + "x " * 150 + "`"))
+passes("a long command line of the owner's is not judged", lambda: create(next=f"{_own_members.first_name()}: `" + "x " * 150 + "`"))
 r, g = create(next="ops-x: merged 0109c0de0, 12 tests passed")
 check("the report notes stay notes: the item is created and the reply carries the note", "next reads like a report" in r and _service_store._path(g).exists(), r)
 check("a line over 200 characters is no longer a note", _notes_tool._report_note("ops-x: " + "word " * 60) == "", _notes_tool._report_note("ops-x: " + "word " * 60))
@@ -211,11 +212,11 @@ for name, md in (("a titled link", f'[board#1]({url} "a title")'), ("a titled li
 refused("…while text after such a link still counts", lambda: create(f'- See [board#1]({url} "a title") ' + "w" * 120), "description bullet is")
 
 # ---- 6c. next: the owner exemption is a whole backtick command, the ask exemption only next's first line without an ask
-cmd = f"{_core_instance.OWNER}: `" + "x " * 150 + "`"
+cmd = f"{_own_members.first_name()}: `" + "x " * 150 + "`"
 passes("a long command in one backtick span is not judged", lambda: create(next=cmd))
 passes("…also under a bullet marker and with a closing full stop", lambda: create(next="- " + cmd + "."))
-refused("a long prose line starting with the owner's name is judged and refused", lambda: create(next=f"{_core_instance.OWNER}: " + "please read this and decide " * 10), "a line of next is")
-refused("…even when it holds a backtick span", lambda: create(next=f"{_core_instance.OWNER}: run `ls` " + "and then think about it " * 10), "a line of next is")
+refused("a long prose line starting with the owner's name is judged and refused", lambda: create(next=f"{_own_members.first_name()}: " + "please read this and decide " * 10), "a line of next is")
+refused("…even when it holds a backtick span", lambda: create(next=f"{_own_members.first_name()}: run `ls` " + "and then think about it " * 10), "a line of next is")
 ASKL = "Decide: " + "ship it " * 20 + "· Recommend: ship · Stakes: a week · By: no date"
 check("fixture: the ask line is over 200 characters and a valid ask", 200 < len(ASKL) <= 240 and _rmod.parse_ask(ASKL) is not None, (len(ASKL), _rmod.parse_ask(ASKL)))
 passes("an ask line as next's first line is not judged when the call passes no ask", lambda: create(next=ASKL + "\nhome-other: do it", needs=["decision"], options=[{"label": "Ship", "line": "a", "recommended": True}, {"label": "Hold", "line": "b"}]))
@@ -270,9 +271,9 @@ def timed(name, f, limit=2.0):          # CPU time of this process, so a loaded 
     check(f"timing: {name} takes under {limit:g} s", dt_ < limit, round(dt_, 2))
 for name, line in (("brackets", "[" * 40000), ("closing brackets", "]" * 40000), ("open links", "[a](<" * 8000), ("open titles", "[a](x (" * 6000), ("open quotes", '[a](x "' * 6000),
                    ("spaces after a destination", "[a](x" + " " * 40000), ("spaces inside the paren", "[a](" + " " * 40000), ("urls", "http://" * 5700), ("parens", "[a](" + "(" * 40000),
-                   ("backticks", "`" * 40000), ("link texts", "[a]" * 13000), ("words", "word " * 8000), ("a command line", _core_instance.OWNER + ": `" + "x" * 40000)):
+                   ("backticks", "`" * 40000), ("link texts", "[a]" * 13000), ("words", "word " * 8000), ("a command line", _own_members.first_name() + ": `" + "x" * 40000)):
     timed(f"_visible_len on {name}", lambda line=line: _fg._visible_len(line))
-for name, line in (("words", "home-other: " + "word " * 8000), ("brackets", "home-other: " + "[" * 40000), ("open links", "home-other: " + "[a](<" * 8000), ("a command", _core_instance.OWNER + ": `" + "x" * 40000), ("spaces", _core_instance.OWNER + ":" + " " * 40000 + "x")):
+for name, line in (("words", "home-other: " + "word " * 8000), ("brackets", "home-other: " + "[" * 40000), ("open links", "home-other: " + "[a](<" * 8000), ("a command", _own_members.first_name() + ": `" + "x" * 40000), ("spaces", _own_members.first_name() + ":" + " " * 40000 + "x")):
     def run_next(line=line):
         try: _fg._gate_next(line)
         except ToolError: pass
@@ -289,7 +290,7 @@ timed("judge on 8 lines that open a fence and never close it, 40k times over a l
 timed("judge on a fenced block of 40,000 characters of words", lambda: BT.judge("```\n" + "word " * 8000 + "\n```", 8, 120))
 check("judge: fences pair off one at a time (a second block is a block, an unpaired last fence is none)",
       BT.judge("```\nprose a\n```\n- ok\n```x\nprose b\n```\n```\nprose c", 10, 120) == ("marker", "```", 0), BT.judge("```\nprose a\n```\n- ok\n```x\nprose b\n```\n```\nprose c", 10, 120))
-check("an owner-name line with spaces round the backticks is the whole-command form; prose after it is not", _fg._owner_command(f"  {_core_instance.OWNER}: `ls -l`  ") and not _fg._owner_command(f"{_core_instance.OWNER}: `ls` and more"), None)
+check("an owner-name line with spaces round the backticks is the whole-command form; prose after it is not", _fg._owner_command(f"  {_own_members.first_name()}: `ls -l`  ") and not _fg._owner_command(f"{_own_members.first_name()}: `ls` and more"), None)
 
 # ---- 6g. the way back, and the re-bullet pass held to the same line limit
 from stackshot.model import rebullet as RB

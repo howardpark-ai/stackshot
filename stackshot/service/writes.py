@@ -288,7 +288,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     """Write the item's file. `writer` is the session whose write this is (a name or id; '' = the server's own act: a wake,
     a release, a migration). `note` is the server's own line on one of its passes that is an event on the item
     (a wake, a release from hold, a recycle done) and `author` = (name, id) of a write that is neither a session's nor the server's
-    own pass: only the owner's answer on the board, `(OWNER, "board")`. Neither reaches GitHub since an earlier change (the issue mirror carries the subject, open or
+    own pass: only the owner's answer on the board, `(a member's name, "board")`. Neither reaches GitHub since an earlier change (the issue mirror carries the subject, open or
     closed and the description alone, with no comment); the arguments stay for the callers. `author` still stamps the revision (record_writer). A session's write to an item settles an answer it was told of (the pending answer's ack). `ctx`: what this write
     must do differently (WriteContext): an update that names the mover, or only files, passes NAMED or QUIET, and the save leaves the mover as the write has it (his step on the checklist is still made or dropped when the update names the mover; a filing save leaves it).
     `mirror` False: no job for the GitHub queue (the migration

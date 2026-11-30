@@ -264,7 +264,8 @@ res, made = create("[work] Recycle")
 check("6 …and the tag really is stripped first: a start-anchored word ('Recycle' alone, no 'panes/sessions/fleet' after it) is seen only once the tag in front of it is gone", isinstance(res, ToolError) and "a recycle is not an item" in str(res), res)
 
 from stackshot.service import item_sync as _isync
-from stackshot.core.instance import OWNER as _ISOWNER
+from stackshot.core import members as _own_members
+_ISOWNER = _own_members.first_name()
 plan, err = _isync._itemsync_plan({"project": WORK, "subject": "[work] Ship the feature", "step": "ship it", "mover": _ISOWNER, "then": MAIN})
 check("6 item_sync's open strips a leading tag off the subject before it is stored (the group comes from the project)", err is None and plan.get("subject") == "Ship the feature", (plan, err))
 plan2, err2 = _isync._itemsync_plan({"project": WORK, "subject": "[work] ", "step": "ship it", "mover": _ISOWNER, "then": MAIN})

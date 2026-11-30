@@ -41,6 +41,8 @@ def check(name, cond, got=None):
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 
 from stackshot.core import instance as _inst
+
+from stackshot.core import members as _own_members
 from stackshot.core import readonly as _ro
 from stackshot.fleet import client
 from stackshot.github import ghsync as _gh
@@ -49,7 +51,7 @@ from stackshot.service import client_reads as cr
 from stackshot.web import server
 from stackshot.web.routes import client_api as _rt_client
 
-OWNER = _inst.OWNER
+OWNER = _own_members.first_name()
 ASK = "Decide: take the cheaper plan? · Recommend: yes · Stakes: low · By: Mon"
 BRIEF = "Why: see [the page](https://example.test/p) and a7.\nRecommend: yes."
 DESC = "- A thing, see [it](https://example.test/x)\n- Related to a7"

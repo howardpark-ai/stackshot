@@ -73,6 +73,7 @@ from stackshot.service import wait_gates as wait_gates_svc, released as released
 from stackshot.service import update as _update_svc
 from stackshot.web.tools import update as _wt_update
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
@@ -125,7 +126,7 @@ g = gaps("team-back: wait for board#" "999 to close")
 check("1 …a closed or unknown item is nothing to wait for", g == [], g)
 g = gaps("home-other: wait for board#" "812 to close")
 check("1 …another session's step is not read", g == [], g)
-g = gaps(f"{_core_instance.OWNER}: wait for board#" "812 to close")
+g = gaps(f"{_own_members.first_name()}: wait for board#" "812 to close")
 check("1 …nor is the owner's", g == [], g)
 g = gaps("team-back: do not wait for board#" "812 to close; write the summary now")
 check("1 …a negated wait is no wait", g == [], g)
@@ -268,7 +269,7 @@ check("4 …and is not set again", not mt(9215).get("step_proof"), mt(9215))
 
 # ================================================================ 5. never
 for p in (T / "store/g").glob("*.json"): p.unlink()
-item(9301, f"{_core_instance.OWNER}: wait for board#" "9302 to close", mover=_core_instance.OWNER, needs=[_core_instance.OWNER])
+item(9301, f"{_own_members.first_name()}: wait for board#" "9302 to close", mover=_own_members.first_name(), needs=[_own_members.first_name()])
 item(9302, "home-other: build the thing")
 item(9303, "home-front: wait for board#" "9302 to close", mover="home-front", needs=["home-front"])
 item(9304, "team-back: wait for board#" "9302 to close", hold=True, wake=(dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)).strftime("%Y-%m-%d"))
@@ -621,7 +622,7 @@ from zoneinfo import ZoneInfo
 TODAY = dt.datetime.fromtimestamp(now, ZoneInfo("Asia/Dubai")).date()
 day = lambda n: (TODAY + dt.timedelta(days=n)).isoformat()
 SCOPED = "https://github.com/acme/widgets/issues/61"
-OWN = _core_instance.OWNER
+OWN = _own_members.first_name()
 def waiting(i, updated=None, keep_state="", **meta):
     """A waiting item as the connector wrote the real ones: no stored state (unless asked for), no needs of the helper's, only the fields given."""
     item(i, meta.pop("nxt", "team-back: take the answer when it comes"), updated=updated, **meta)

@@ -54,7 +54,8 @@ from stackshot.model import steps as st
 from stackshot.github import ghsync as _gh
 from stackshot.fleet import client, sessions_registry as sr
 from stackshot.core import config as cfg
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _own_members
+OWNER = _own_members.first_name()
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
 told = []                                              # every notice the server would send: recorded, never sent

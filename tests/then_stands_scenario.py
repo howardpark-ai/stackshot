@@ -101,7 +101,8 @@ FUT = day(5)
 
 def its(**meta): return {"status": "open", "metadata": {"project": "projects/zedwork", **meta}}
 from stackshot.core import instance as _core_instance
-OWNER =_core_instance.OWNER
+from stackshot.core import members as _own_members
+OWNER =_own_members.first_name()
 GOAL = "- Goal: A thing\n- It lives here\n- Done when done"
 NOTE = f"then dropped: it stands only while {OWNER} moves the item; to hand it on, set mover=<session>"
 ASK = "Decide: whether to ship it \u00b7 Recommend: yes \u00b7 Stakes: none \u00b7 By: no date"

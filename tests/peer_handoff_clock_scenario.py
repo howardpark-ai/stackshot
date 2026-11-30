@@ -80,6 +80,7 @@ sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.waits import handoff as H; from stackshot.waits import stall as S
 from stackshot.service import pane_recovery as _pane_recovery
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
@@ -150,7 +151,7 @@ def set_gone(who, on=True):
     (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", **({"gone": DEAD_ISO} if on and n == who else {})} for n, u in U.items()}))
 def no_row(who): (T / f"cli/{os.getpid()}-{who}.json").unlink(missing_ok=True)
 handoff_svc.CLI_SESSIONS = T / "cli"
-OWN = _core_instance.OWNER
+OWN = _own_members.first_name()
 FUT = time.strftime("%Y-%m-%d", time.gmtime(now0 + 5 * 86400 + ZONE_OFFSET))
 ASK = "Decide: ship the thing now · Recommend: ship it · Stakes: a week of delay · By: no date"
 MIN = 60.0

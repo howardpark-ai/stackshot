@@ -135,6 +135,7 @@ from stackshot.web.tools import update as _wt_update
 from stackshot.service import writes
 from stackshot.service import telling
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
 from stackshot.service import front_turn as _front_turn
 _front_turn.warranted = lambda *a, **k: True      # he is with every front agent, so a marked pass or message to one is a turn: this suite is about the board, the items and what is delivered where; the gate (a turn only while he is there, or on his ask) has its own: front_turn, front_hold
@@ -1203,17 +1204,17 @@ check("minute loop: the server's backstop day on that item is a real wake, so th
 (T / "store/a/777.json").unlink()
 # an item waiting on the owner is never held. The refusal
 # names the after form; a hold whose next says it waits on him is noted, never refused (a wake on an item he has answered is fine)
-NOTE_OWNER = f"this park's next says it waits on {_core_instance.OWNER}: park his call with needs=[<session>] and mover={_core_instance.OWNER} (his ask returns at the date), or give it needs=decision with its ask, or after=[<the item that carries the ask>]"
+NOTE_OWNER = f"this park's next says it waits on {_own_members.first_name()}: park his call with needs=[<session>] and mover={_own_members.first_name()} (his ask returns at the date), or give it needs=decision with its ask, or after=[<the item that carries the ask>]"
 for i in (74, 75, 76): item(i, "projects/beta", B)
-res = _update_svc._update("a74", hold=True, wake=D(2), next=f"waiting on {_core_instance.OWNER}'s call on the pricing", sender="home-beta")
+res = _update_svc._update("a74", hold=True, wake=D(2), next=f"waiting on {_own_members.first_name()}'s call on the pricing", sender="home-beta")
 check("hold (owner wait): a hold whose next says it waits on the owner gets the note and still applies", NOTE_OWNER in res and held_("a74") and wk_(rd("a74")["metadata"]) == D(2), res)
-res = _update_svc._update("a75", hold=True, wake=D(2), next=f"- deploy once the CI run is green\n- until {_core_instance.OWNER} decides, keep the old flag", sender="home-beta")
+res = _update_svc._update("a75", hold=True, wake=D(2), next=f"- deploy once the CI run is green\n- until {_own_members.first_name()} decides, keep the old flag", sender="home-beta")
 check("hold (owner wait): 'until <owner> decides' is noted too", NOTE_OWNER in res and held_("a75"), res)
-res = _update_svc._update("a76", hold=True, wake=D(2), next=f"per {_core_instance.OWNER}'s call of Mon Mar 2nd, deploy after the CI run; tell {_core_instance.OWNER} when it is live", sender="home-beta")
-check("hold (owner wait): a hold that mentions the owner only in passing gets no note", "waits on " + _core_instance.OWNER not in res and held_("a76"), res)
-check("hold (owner wait): the matcher stays narrow", [_notes_tool._waits_on_owner(t) for t in (f"blocked on {_core_instance.OWNER}", f"pending his answer", f"needs {_core_instance.OWNER}'s go-ahead",
-      f"for {_core_instance.OWNER} to pick A or B", f"held until {_core_instance.OWNER}'s trip ends, then ship", f"{_core_instance.OWNER}'s decision of Mon: ship it", f"ask {_core_instance.OWNER} about the logo on Thu",
-      f"waiting on the CI run {_core_instance.OWNER} asked for")] == [True, True, True, True, False, False, False, False])
+res = _update_svc._update("a76", hold=True, wake=D(2), next=f"per {_own_members.first_name()}'s call of Mon Mar 2nd, deploy after the CI run; tell {_own_members.first_name()} when it is live", sender="home-beta")
+check("hold (owner wait): a hold that mentions the owner only in passing gets no note", "waits on " + _own_members.first_name() not in res and held_("a76"), res)
+check("hold (owner wait): the matcher stays narrow", [_notes_tool._waits_on_owner(t) for t in (f"blocked on {_own_members.first_name()}", f"pending his answer", f"needs {_own_members.first_name()}'s go-ahead",
+      f"for {_own_members.first_name()} to pick A or B", f"held until {_own_members.first_name()}'s trip ends, then ship", f"{_own_members.first_name()}'s decision of Mon: ship it", f"ask {_own_members.first_name()} about the logo on Thu",
+      f"waiting on the CI run {_own_members.first_name()} asked for")] == [True, True, True, True, False, False, False, False])
 for i in (74, 75, 76): (T / f"store/a/{i}.json").unlink()   # out of the fixture again: the sections below count the held items
 runner_svc.WAKE_EVENT.clear()
 res = _update_svc._update("a3", hold=True, wake=D(2), sender="home-beta")
@@ -1670,7 +1671,7 @@ def actor_hits(label, line):
     return _dg._actor_note({"options": opt_pair(label, line)}, ask=False)
 res = actor_hits("I unpublish", "you click Unpublish")
 check("actor: the real case (label \"I unpublish\", line \"you click Unpublish\") is noted once for that option, with an example",
-      res.count("name who acts") == 1 and "option \u201cI unpublish\u201d says \u201cI\u201d" in res and f"\u201c{_core_instance.OWNER} unpublishes\u201d instead of \u201cI unpublish\u201d" in res, res)
+      res.count("name who acts") == 1 and "option \u201cI unpublish\u201d says \u201cI\u201d" in res and f"\u201c{_own_members.first_name()} unpublishes\u201d instead of \u201cI unpublish\u201d" in res, res)
 res = actor_hits("Pat unpublishes", "you click Unpublish")
 check("actor: a named label with a \"you\" line is noted as the option's line", "the line of option \u201cPat unpublishes\u201d says \u201cyou\u201d: name who acts" in res, res)
 for word in ["I", "I'm", "I'll", "I've", "me", "my", "mine", "myself", "we", "we'll", "our", "ours", "us", "you", "your", "yours", "you'll", "yourself"]:
@@ -1697,7 +1698,7 @@ res = _dg._actor_note({"options": opt_pair("I a", "you b") + [{"label": "Third: 
 check("actor: the module holds the word-list names", all(hasattr(_dg, n) for n in ("_OPT_PRONOUN_RX", "_ACTOR_EXAMPLE", "_PRONOUN_HEAD", "_PRONOUN_TAIL")), "")
 check("actor: at most three option notes, one per option", res.count("name who acts") == 3, res)
 res = _dg._actor_note({"ask": "Decide: do you ship it", "options": opt_pair("I a", "you b") + [{"label": "Third: me", "line": "x"}, {"label": "Fourth: my", "line": "y"}]})
-check("actor: three option notes fill the cap and the ask-line note still comes after them", res.count("name who acts") == 4 and res.rstrip().endswith("name who acts, e.g. " + f"\u201c{_core_instance.OWNER} unpublishes\u201d instead of \u201cI unpublish\u201d.)") and "the ask line says \u201cyou\u201d" in res.split("\n")[-1], res)
+check("actor: three option notes fill the cap and the ask-line note still comes after them", res.count("name who acts") == 4 and res.rstrip().endswith("name who acts, e.g. " + f"\u201c{_own_members.first_name()} unpublishes\u201d instead of \u201cI unpublish\u201d.)") and "the ask line says \u201cyou\u201d" in res.split("\n")[-1], res)
 res = actor_hits("", "you click Unpublish")
 check("actor: an option with an empty label is named by its place, not by empty quotes", "the line of option 1 says \u201cyou\u201d" in res and "\u201c\u201d" not in res, res)
 res = mk(needs="decision", ask=NAMED_ASK, options=opt_pair("Flag", "you approve it, we wait")); gl = gid_of(res)
@@ -1918,7 +1919,7 @@ n0 = len(wait_push(0))
 res = _update_svc._update("a74", needs="decision", ask=ASKO, options=OPTS, sender="work-osprey-y"); wait_push(n0 + 2); time.sleep(0.5); p = wait_push(0)
 mo_ = [m for m in p[n0:] if m[0] == S and "a74 now needs" in m[1]]
 check("D2: a move to needs=decision by another agent reaches the mover, with the ask and the options, unmarked", len(mo_) == 1
-      and mo_[0][1].startswith(f"[stackshot] a74 now needs {_core_instance.OWNER}'s call") and ASKO in mo_[0][1] and "Vendor A (recommended): Cheaper" in mo_[0][1]
+      and mo_[0][1].startswith(f"[stackshot] a74 now needs {_own_members.first_name()}'s call") and ASKO in mo_[0][1] and "Vendor A (recommended): Cheaper" in mo_[0][1]
       and "set by work-osprey-y" in mo_[0][1] and _wt_text._FOR_OWNER not in mo_[0][1] and "keeper of record" not in res, (p[n0:], res))
 _wt_complete.stackshot_complete("a74", sender="work-osprey", outcome="dropped", reason="test item", description="- Goal: Dropped"); time.sleep(0.5)
 n0 = len(wait_push(0)); res = _update_svc._update(gl, next="a next step", sender="work-osprey-y"); time.sleep(0.5)
@@ -1942,7 +1943,7 @@ check("decided: adding a session beside decision tells it 'now needs you' (not '
 n0 = len(wait_push(0)); res = _update_svc._update(gl, needs=["work-osprey-y"], next="his call: vendor A; place the order", sender="work-osprey-main"); p = wait_push(n0 + 2)
 dd = [m for m in p[n0:] if m[0] == ya]
 check("decided: decision leaving needs tells the session still named at once, with the next line, and the reply says so", len(dd) == 1
-      and dd[0][1].startswith(f"[stackshot] {gl}: {_core_instance.OWNER} has decided (decision left its needs, by work-osprey-main), so the move is yours as named in its needs:")
+      and dd[0][1].startswith(f"[stackshot] {gl}: {_own_members.first_name()} has decided (decision left its needs, by work-osprey-main), so the move is yours as named in its needs:")
       and "next: his call: vendor A; place the order" in dd[0][1] and "work-osprey-y has been told the move is its now that the decision is in" in res, (p[n0:], res))
 check("decided: the create and update descriptions carry the sequencing rule", all(x in _wt_text._NEEDS_FORM for x in ("needs names only who can move now", "the session goes first and adds decision when it is done", "when unsure, in sequence", "the sessions still named are told at once"))
       and _wt_text._NEEDS_FORM in _wt_update._UPDATE_DESC)
@@ -2110,9 +2111,9 @@ for name_, nx_ in (
         ("a word of hex letters only", "ops-x: check the defaced and decaded pages"),
         ("a date", "ops-x: review by 20261023"),
         ("add tests", "ops-x: add 3 tests for the parser"),
-        ("a command Oliver runs, hash included", f"{_core_instance.OWNER}: `stackshot-rollback --rev 0a0a0a0a0`"),
-        ("a long command Oliver runs", f"{_core_instance.OWNER}: `" + "x " * 150 + "`"),
-        ("Oliver's line reporting", f"{_core_instance.OWNER}: merged and 12 tests passed"),
+        ("a command Oliver runs, hash included", f"{_own_members.first_name()}: `stackshot-rollback --rev 0a0a0a0a0`"),
+        ("a long command Oliver runs", f"{_own_members.first_name()}: `" + "x " * 150 + "`"),
+        ("Oliver's line reporting", f"{_own_members.first_name()}: merged and 12 tests passed"),
         ("a line of 150 characters", "ops-x: " + "word " * 28)):
     check(f"report note: {name_} → no note", rnote(nx_) == "", (nx_, rnote(nx_)))
 r_ = rnote("merged 0a0a0a0a0, 12 tests passed\nPR #3 deployed")
@@ -2877,7 +2878,7 @@ def why(fn):
 n0 = len(wait_push(0)); MK = _wt_text._FOR_OWNER
 (T / "store/a/900.json").write_text(json.dumps({"id": "900", "subject": "[home] vendor choice", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": A, "then": A, "needs": "decision", "project": "projects/alpha"}, "updated": 1.0}))      # an item that waits on his decision: a marked message must name one
 from stackshot.waits import held as _held_g; _held_g.mark_client(A, "work-osprey-main")      # the rollout gate: its hook fetches held lines (a message the gate cannot hand to the background agent is held for the next turn)
-OW = _core_instance.OWNER; _held_g.take(A, "work-osprey-main")
+OW = _own_members.first_name(); _held_g.take(A, "work-osprey-main")
 r = _messaging._message("work-osprey-main", "can you look at the vendor thread?", "home-gamma"); pp = wait_push(n0 + 1)
 check("an unmarked message to a front agent goes to the project's background agent, and the reply says what was done, why and how to reach the front agent",
       r.startswith(f"Not for {OW}, so it went to work-osprey-x, the project's background agent, instead of work-osprey-main, which takes only what {OW} has to do and did not get it: delivered")
@@ -2915,13 +2916,13 @@ res = _messaging._message("projects/alpha", "a plain line for the project", "hom
 check("a message to the project page is held for the router, unaffected: nobody is messaged", res.startswith("held for the router") and len(pp) == n0 + 3, (res, pp[-1:]))
 # a marked message that says nothing is needed from him is a note: held for the next turn, never a turn
 n0 = len(wait_push(0)); NOT = _messaging._NOT_FOR_OWNER
-check("gate: the phrase list is short and fixed", NOT == (f"nothing needed from {_core_instance.OWNER}", f"nothing for {_core_instance.OWNER}", "no action needed", f"no action for {_core_instance.OWNER}",
+check("gate: the phrase list is short and fixed", NOT == (f"nothing needed from {_own_members.first_name()}", f"nothing for {_own_members.first_name()}", "no action needed", f"no action for {_own_members.first_name()}",
                                                        "no decision needed", "nothing to decide", "FYI", "for your information", "for the record", "no reply needed"), NOT)
 PRESENT[0] = False      # the gate files a message for the agent's next turn (front_verdict: a message always rides it); with the person talking to the agent it would send it as a turn
 for ph in NOT:
     r = _messaging._message("work-osprey-main", f"{MK} the build is live. {ph}, the rest is on the page.", "home-beta")      # names no item of his: a note that names one (a900) is a real ask and is delivered
     check(f"gate: a marked message to a front agent that says {ph!r} is held for its next turn, the reply naming the phrase and saying it starts no turn",
-          r.startswith(f"held for work-osprey-main's next turn ({MK} marks only what {_core_instance.OWNER} has to do, and this says nothing is needed from him ({ph!r}) and names no open item of his, so it starts no turn)"), r)
+          r.startswith(f"held for work-osprey-main's next turn ({MK} marks only what {_own_members.first_name()} has to do, and this says nothing is needed from him ({ph!r}) and names no open item of his, so it starts no turn)"), r)
 r = _messaging._message(A, f"{MK} the zebra page\nthe release is live: NO ACTION NEEDED.", "home-beta")
 check("gate: ...without regard to case, on a later line, and by its transcript id", r.startswith("held for ") and "('NO ACTION NEEDED')" in r, r)
 hl = _held_g.take(A, "work-osprey-main")
@@ -2931,7 +2932,7 @@ res = _messaging._message("work-osprey-main", f"{MK} a900 Decide: is the satisfy
 check("gate: a marked message with something to decide is delivered (a phrase inside a word does not count)", res.startswith("delivered") and pp[-1][0] == "work-osprey-main", (res, pp[-1:]))
 res = _messaging._message("work-osprey-x", "the build is live, no action needed", "home-beta"); pp = wait_push(n0 + 2)
 check("gate: the same words to a background agent are delivered", res.startswith("delivered") and pp[-1][0] == "work-osprey-x", pp[-1:])
-res = _messaging._message("work-osprey", f"{MK} a900 FYI the build is live, nothing for {_core_instance.OWNER}", "home-beta"); pp = wait_push(n0 + 3)
+res = _messaging._message("work-osprey", f"{MK} a900 FYI the build is live, nothing for {_own_members.first_name()}", "home-beta"); pp = wait_push(n0 + 3)
 check("gate: …and to the keeper, marked or not", res.startswith("delivered") and pp[-1][0] == "work-osprey", pp[-1:])
 (T / "store/projects.json").write_text(_reg_a)
 
@@ -3843,7 +3844,7 @@ Xn = "work-osprey-x"
 def told_owner(to, g):
     """The [board] lines this section's notices put to one session for one item (the pilot relay's own lines start `[board] a1 changed`)."""
     return [m for m in wait_push(0) if m[0] == to and m[1].startswith(f"[board] {g} home · item ")]
-for i_, o_ in ((78, B), (79, B), (93, _core_instance.OWNER), (94, "Kim Lee")): item(i_, "projects/beta", o_)
+for i_, o_ in ((78, B), (79, B), (93, _own_members.first_name()), (94, "Kim Lee")): item(i_, "projects/beta", o_)
 item(95, "projects/alpha", A)
 time.sleep(0.3); n0 = len(wait_push(0))
 res = _update_svc._update("a78", next="Live since 09:15", sender=Xn); wait_push(n0 + 1); time.sleep(0.3)
@@ -3875,7 +3876,7 @@ n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a79", sender=Xn, 
 t7 = [m for m in wait_push(0) if m[0] == B and m[1].startswith("[stackshot] a79 was completed")]
 check("tell owner: …and a close with no change before it is told too", len(t7) == 1 and "(dropped: not needed) by work-osprey-x" in t7[0][1] and not told_owner(B, "a79"), (t7, told_owner(B, "a79")))
 n1 = len(wait_push(0)); _update_svc._update("a93", next="a step", sender=Xn); _update_svc._update("a94", next="a step", sender=Xn); time.sleep(0.5)
-check("tell owner: an item Oliver moves, or one whose mover is no session, tells no one named Oliver or Kim; the project's default holder (here its keeper) hears the one change", not told_owner(_core_instance.OWNER, "a93") and not told_owner("Kim Lee", "a94") and len(wait_push(0)) <= n1 + 2, wait_push(0)[n1:])
+check("tell owner: an item Oliver moves, or one whose mover is no session, tells no one named Oliver or Kim; the project's default holder (here its keeper) hears the one change", not told_owner(_own_members.first_name(), "a93") and not told_owner("Kim Lee", "a94") and len(wait_push(0)) <= n1 + 2, wait_push(0)[n1:])
 
 def to_page(n1): return [m for m in wait_push(0)[n1:] if "may need to act" in m[1]]
 # the reviewer's five scenarios, and the page key's own cases: one event makes at most one inbound

@@ -863,6 +863,7 @@ from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.web.ui import render as ui_render
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
@@ -1794,7 +1795,7 @@ U = lambda n: f"11111111-1111-4111-8111-{n:012d}"
     entry(U(17), "Page: projects/alpha Today: 2026-06-16 — curate it.", kind=None, ps="sdk"),      # a claude -p turn: no origin at all, promptSource sdk
 ]) + "\n")
 (T / "transcripts-team" / "-home-user-other" / f"{FRONT}.jsonl").write_text(entry(U(21), "relayed: yes, go with the trailers", ps="queued", ts="2026-06-16T09:57:00.000Z") + "\n")
-OWN = _core_instance.OWNER; LINK = lambda n, k: f"https://board.example.org/items/{n}#said-{k}"
+OWN = _own_members.first_name(); LINK = lambda n, k: f"https://board.example.org/items/{n}#said-{k}"
 said_of = lambda g: json.loads((STORE / g[0] / f"{g[1:]}.json").read_text())["metadata"].get("said") or []
 g_t = mk("[home] the trailers"); n_t = G.issue_of(g_t, STORE); F.log.clear()
 _update_svc._update(g_t, next="first step", sender="home-here"); G.drain(GH, STORE, say=lambda s: None); snap("before the trailers")   # a git version without his words, for section 7's fallback

@@ -57,6 +57,7 @@ from stackshot.web import server; from stackshot.web.tools import anchors as _wt
 from stackshot.service import client_reads as client_reads_svc
 from stackshot.service import update as _update_svc
 from stackshot.core import instance as _core_instance
+from stackshot.core import members as _own_members
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
@@ -68,7 +69,7 @@ _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
-OWNER = _core_instance.OWNER
+OWNER = _own_members.first_name()
 
 def refusal(fn):
     try:

@@ -332,6 +332,7 @@ def part_marks():
     from stackshot.service import wait_gates as wait_gates_svc
     from stackshot.service import update as _update_svc
     from stackshot.core import instance as _core_instance
+    from stackshot.core import members as _own_members
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
@@ -530,6 +531,7 @@ def part_keeps_description():
     from stackshot.service import update as _update_svc
     from fastmcp.exceptions import ToolError
     from stackshot.core import instance as _core_instance
+    from stackshot.core import members as _own_members
     from stackshot.model import said as _said
     from stackshot.web import publish as _web_publish
     from stackshot.web import page_debts as _web_page_debts
@@ -575,11 +577,11 @@ def part_keeps_description():
     refused("a legacy description that is not bullets is refused as the outcome text", lambda: _wt_complete.stackshot_complete("a8", outcome="done", reason="finished", description="It is finished."), "outcome_text line is not a `- ` bullet")
 
     # ---- 2b. whose words: a close is judged on what it wrote (the outcome text and the reason), not on the background the description keeps
-    QUOTE = f'- {_core_instance.OWNER}, Wed Oct 28th: "ship it"'
+    QUOTE = f'- {_own_members.first_name()}, Wed Oct 28th: "ship it"'
     bg_quote = {"status": "completed", "description": QUOTE, "metadata": {"outcome_text": NEW, "reason": "shipped"}}
     check("_owner_words on a close: the owner quoted only in the kept description does not count (no For you row for every close)", _said._owner_words(bg_quote) == "", _said._owner_words(bg_quote))
     check("…quoted in the outcome text it counts", _said._owner_words({**bg_quote, "description": DESC, "metadata": {"outcome_text": QUOTE, "reason": "shipped"}}) == "quoted in the text")
-    check("…quoted in the reason it counts", _said._owner_words({**bg_quote, "description": DESC, "metadata": {"outcome_text": NEW, "reason": f'{_core_instance.OWNER}, Wed Oct 28th: "ship it"'}}) == "quoted in the text")
+    check("…quoted in the reason it counts", _said._owner_words({**bg_quote, "description": DESC, "metadata": {"outcome_text": NEW, "reason": f'{_own_members.first_name()}, Wed Oct 28th: "ship it"'}}) == "quoted in the text")
     check("an open item is still judged on its description", _said._owner_words({"status": "open", "description": QUOTE, "metadata": {}}) == "quoted in the text")
     check("a closed item with no outcome text (stored before this change) is still judged on its description", _said._owner_words({"status": "completed", "description": QUOTE, "metadata": {"reason": "shipped"}}) == "quoted in the text")
 
@@ -696,6 +698,7 @@ def part_own_steps():
     from stackshot.service import wait_gates as wait_gates_svc
     from stackshot.service import update as _update_svc
     from stackshot.core import instance as _core_instance
+    from stackshot.core import members as _own_members
     from stackshot.web.tools import text as _web_tools_text
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
@@ -703,7 +706,7 @@ def part_own_steps():
     from stackshot.service import checks as checks_svc
     from stackshot.web.tools import update as _wt_update
     from stackshot.web.tools import complete as _wt_complete
-    OWNER = _core_instance.OWNER
+    OWNER = _own_members.first_name()
     _web_publish._publish = lambda: None
     _web_page_debts._owing_note = lambda debtor: ""
 
