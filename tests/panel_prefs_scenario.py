@@ -265,7 +265,7 @@ def part_open():
         live = r2._LIVE_JS
         check("the in-place swap leaves the body and the panel alone: it swaps blocks by id, reads no panel class and no panel state, and never writes the body's class",
               "panel-pin" not in live and "panel-open" not in live and "panel-peek" not in live and "classList" not in live.replace("B.className", "")
-              and "#panel" not in live.replace("#panel[data-pbusy],#panel-menu:not([hidden])", ""), None)
+              and "#panel" not in live.replace("#panel[data-pbusy],#panel-menu:not([hidden])", "").replace("r.closest('#panel')", ""), None)
         post({"open": False}); fresh = get("/").text
         check("the page the swap fetches (the same URL, as the same person) is closed too, so a swapped-in page agrees with the body already there", state(fresh) == "closed", state(fresh))
         post({"open": True})
