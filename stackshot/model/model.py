@@ -377,7 +377,7 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
             conflicts.append(note)
             kind_set = ""
     waiting = bool(kind_set) or bool(su) or today in WAITING_STATES
-    if kind_set and today in ALIVE_STATES and not (kind_set in ("event", "relay", _wl.LIST) and derived):      # an event, relay or list wait on an item with no stored state is the way to store one (the state it would read as is the wait's own, never a stored alive one)
+    if kind_set and today in ALIVE_STATES and not (kind_set in ("event", "relay", "time", _wl.LIST) and derived):      # an event, relay, time or list wait on an item with no stored state is the way to store one (the state it would read as is the wait's own, never a stored alive one: a hold that ended the stored state leaves needs, which still read as doing or your-step)
         conflicts.append(f"wait_kind={kind_set} on an item whose state is {today}, which is alive: the wait wins. To drop the wait, update clear_wait=true; to keep it, end the stored state with a bare update hold=true (no date beside it){' in an update of its own, not beside waits' if kind_set == _wl.LIST else ''}{' and wait_basis=<what it waits on, with its date YYYY-MM-DD>' if kind_set == 'time' else ''}: that park ends a stored work-in-hand state, and a new until alone leaves it and this line standing")
     if not waiting:
         mv_d, then_d = _defaults(m, today)
