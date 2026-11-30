@@ -2332,7 +2332,7 @@ be = ui_render.Board(f"{tmp}/store", now=_now); he = be.html()
 check("errors: the page carries its render stamp in the head", f'<meta name="stackshot-rendered" content="{int(_now.timestamp())}">' in he[:600], he[:600])
 check("errors: the unreachable banner, hidden, with the render time in the board's zone",
       '<div id="conn" class="conn" role="status" aria-live="polite" hidden>' in he and "Can't reach stackshot — showing the board as of Mon Feb 23rd 12:55. Retrying…" in he, he[he.find('id="conn"'):][:400])
-check("errors: the newer-board banner with its reload button", 'A newer board is available — <button type="button" id="conn-reload" class="b warn">Reload</button>' in he)
+check("errors: the newer-board banner with its reload button", 'The board changed while you were working. <button type="button" id="conn-reload" class="b warn">Reload</button> to see it.' in he)
 L = ui_render._LIVE_JS
 check("errors: the poll script is on the page, polls /render-stamp uncached, every 60 s and on focus / visibility / online / bfcache",
       L in he and "fetch('/render-stamp',{cache:'no-store'" in L and "setTimeout(poll,down?15000:60000)" in L
