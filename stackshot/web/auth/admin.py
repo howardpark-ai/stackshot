@@ -1,0 +1,57 @@
+"""admin.py (web/auth): the admin's routes: the data behind the side panel's Machines, Runners, Anchor hub and Audit sections, which only the board's admin may read or start.
+
+The admin is the person who runs the board (core/members.py `admins`: a member written `admin = true`, else the first member); not the owner of an item. The panel leaves those four sections
+out of every other person's page, and the routes that feed them answer 403 to anyone else, so hiding them is not the only wall. `guard` is `_ui_guard` first (signed out is the sign-in or the plain 401, as
+on every page) and then this check; it returns None when the request may go on. A request with no sign-in on a board whose sign-in is left to the edge is the one member of a one-member board (the
+admin) or, on a board of several, nobody the board can name (refused)."""
+from __future__ import annotations
+
+import re
+
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
+
+from stackshot.core import members as _members
+from stackshot.web.auth import signin as _signin
+
+REFUSED = "refused: this is for the board's admin"
+
+
+def is_admin(request: Request) -> bool:
+    """Whether the request comes from an admin of the board."""
+    email = _signin._ui_email(request)
+    return _members.is_admin_email(email) if email else _members.is_admin_viewer("")
+
+
+def guard(request: Request):
+    """None when the request may use an admin route, else the answer: the sign-in's (signed out) or a 403 with no-store."""
+    g = _signin._ui_guard(request)
+    if g is not None:
+        return g
+    if is_admin(request):
+        return None
+    return PlainTextResponse(REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
+
+
+_MD_HIDDEN = ("Machines", "Anchor hub")      # board.md's sections that only the admin reads (the panel's Machines and Anchor hub; it prints no Runners or Audit text)
+_MD_HEAD = re.compile(r" · machines: .*?(?= · rendered by |_?$)", re.M)
+_FENCE = re.compile(r"^ {0,3}(```|~~~)")
+
+
+def board_md_for(text: str, admin: bool) -> str:
+    """board.md as one viewer may read it: whole for the admin; for anyone else without the Machines and Anchor hub sections (a section runs to the next `## ` heading outside a code fence) and without the head line's `machines:` part."""
+    if admin:
+        return text
+    out, hidden, fence = [], False, ""
+    for ln in text.split("\n"):
+        m = _FENCE.match(ln)
+        if fence:
+            if m and m.group(1) == fence: fence = ""
+        elif m:
+            fence = m.group(1)
+        elif ln.startswith("## "):
+            hidden = ln[3:].strip() in _MD_HIDDEN
+        if not hidden:
+            out.append(ln)
+    res = _MD_HEAD.sub("", "\n".join(out), count=1)
+    return res + "\n" if text.endswith("\n") and not res.endswith("\n") else res

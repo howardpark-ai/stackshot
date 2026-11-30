@@ -72,6 +72,10 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ the list of boards at `/` and the link to it at the top of every board page
     "boards.title": "My boards",
     "boards.none": "You are not on any board yet.",
+    "boards.menu": "My boards list",
+    "boards.current": "✓ current",
+    "boards.switch": "Switch board",
+    "boards.tip": "Other boards appear here once you are invited to them",
     "invite.mail.subject": "You are invited to the {board} board",
     "invite.mail.body": "Open this link and set up the stackshot connection for me: {link}\n"
                         "The connection is the one MCP address shown on that page, and I sign in with Google once, by hand.\n"
