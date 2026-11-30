@@ -30,6 +30,7 @@ from stackshot.model.needs import _needs_kinds
 from stackshot.projects import projects as _prj
 from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
+from stackshot.service import foryou_events as _fyev
 from stackshot.service import telling as _telling
 from stackshot.service import wait_fixes as _wait_fixes
 from stackshot.service.store import _legacy_hold, _legacy_needs, _load
@@ -100,10 +101,10 @@ def _owner_param(tool: str, owner: str) -> str:
     if dt.datetime.now(_cfg.tz()).date() > until:
         raise ToolError(f"Refused: owner is not a parameter of {tool} any more (it was accepted until {until:%Y-%m-%d}). "
                         + ("Pass sender=<your own session>: the server records it as the item's creator. " if tool == "create" else "")
-                        + f"Say who moves the item with mover=<a session, {_members.first_name()} or the project's background agent> (and then=<who takes it after {_members.first_name()}'s answer or step>). To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {_MODEL_PAGE}.")
+                        + f"Say who moves the item with mover=<a session, {_wttext._WHO} or the project's background agent> (and then=<who takes it after {_wttext._WHO}'s answer or step>). To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {_MODEL_PAGE}.")
     return (f"\n(note: owner is going away: it is accepted until {until:%Y-%m-%d} and refused after. "
             + ("Pass sender=<your own session> instead: the server records it as the item's creator. " if tool == "create" else "To hand the item to a session, set mover=<session>. ")
-            + f"Say who moves the item with mover=, and who takes it after {_members.first_name()}'s answer or step with then=. To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {_MODEL_PAGE}.)")
+            + f"Say who moves the item with mover=, and who takes it after {_wttext._WHO}'s answer or step with then=. To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {_MODEL_PAGE}.)")
 
 
 _SENDER_MIRROR = _T.piece("SENDER_MIRROR")      # the sender rule's wording, read by the complete tool's text and a test
@@ -143,7 +144,7 @@ def _command_note(meta: dict[str, Any]) -> str:
     nxt = str(meta.get("next") or "")
     if not _cmd_rx().search(str(meta.get("ask") or "") + "\n" + nxt) or "`" in nxt or "](" in nxt or re.search(r"https?://", nxt):
         return ""
-    return (f"this item waits on {_members.first_name()} running a command or a paste, but next carries neither the command (a `code span`) nor a link to it: "
+    return (f"this item waits on {_fyev.item_member({'metadata': meta}).name} running a command or a paste, but next carries neither the command (a `code span`) nor a link to it: "
             "the item carries it, in next when it is short, otherwise on the project page with next linking to it; a chat reply alone scrolls past")
 
 
@@ -152,6 +153,12 @@ def _command_note(meta: dict[str, Any]) -> str:
 # he runs) is exempt from every signal. A markdown link's URL and a naked URL are cut out first, so a hash in a link target (and a PR or
 # issue link alone) is quiet, while a bare hash or one in link text counts. The matchers live in next_rules.py (report_signals), which the daily audit's tools/next_report.py reads too.
 _RX_LINK_URL = _nr.RX_LINK_URL
+
+
+def _member_line(line: str) -> bool:
+    """Does the line open with a member's name and a colon (`<member>:`, any letter case): a step a member runs, whichever member it is?"""
+    low = line.lower()
+    return any(low.startswith(f"{p.name.lower()}:") for p in _members.members())
 
 
 def _report_note(next_: str) -> str:
@@ -163,7 +170,7 @@ def _report_note(next_: str) -> str:
     lines: list[str] = []
     for raw in str(next_ or "").splitlines():
         ln = re.sub(r"^\s*(?:[-*\u2022]\s+)?", "", raw)
-        if not ln.strip() or ln.lower().startswith(f"{_members.first_name().lower()}:"):
+        if not ln.strip() or _member_line(ln):
             continue
         ln = _NAKED_URL.sub("", _RX_LINK_URL.sub(r"\1", ln))
         hit = False
@@ -192,15 +199,15 @@ _BACK_EN = (r"\b(?:link|url|mockup|mock-up|page|preview|demo|prototype)s?\b(?: \
 _HAS_LINK = re.compile(r"https?://|\]\(")
 
 
-def _linkless_open_note(step: str = "", next_: str = "") -> str:
+def _linkless_open_note(step: str = "", next_: str = "", meta: dict[str, Any] | None = None) -> str:
     """The note when a step for the owner (the step text, or a line of next that opens with `<owner>:`) asks him to open, check or test something by pointing back at a link
     ("the link above", "an earlier message") and the step itself holds no link ([words](url) or a bare https URL); "" otherwise."""
     verb = _cfg.kw_rx("server.open", lambda a: _OPEN_EN + _cfg.kw_pipe(a), (("server", "open_cues"),), re.I)
     back = _cfg.kw_rx("server.back", lambda a: _BACK_EN + _cfg.kw_pipe(a), (("server", "back_refs"),), re.I)
-    texts = [str(step or "")] + [ln for ln in str(next_ or "").splitlines() if re.sub(r"^\s*(?:[-*\u2022]\s+)?", "", ln).lower().startswith(f"{_members.first_name().lower()}:")]
+    texts = [str(step or "")] + [ln for ln in str(next_ or "").splitlines() if _member_line(re.sub(r"^\s*(?:[-*\u2022]\s+)?", "", ln))]
     if not any(t.strip() and not _HAS_LINK.search(t) and verb.search(t) and back.search(t) for t in texts):
         return ""
-    return (f"this step asks {_members.first_name()} to open or check something but holds no link, and it points back at a link elsewhere (above, an earlier message): a step is read alone, "
+    return (f"this step asks {_fyev.item_member({'metadata': meta or {}}).name} to open or check something but holds no link, and it points back at a link elsewhere (above, an earlier message): a step is read alone, "
             "so put the link in the step itself, as [words](url)")
 
 
@@ -228,7 +235,7 @@ def _form_notes(description: str = "", next_: str = "", parked: bool = False, me
         out.append(why)
     if why := _report_note(next_):
         out.append(why)
-    if why := _linkless_open_note(step, next_):
+    if why := _linkless_open_note(step, next_, meta):
         out.append(why)
     return "".join(f"\n(note: {x}.)" for x in out)
 

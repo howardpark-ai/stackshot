@@ -102,6 +102,58 @@ try:
 finally:
     telling.front_keeper, telling.tell_kind, telling.tell_woken = _kf, _tk, _tw
 
+# a line telling and the tool notes write about one item names the item's member (a front agent: the member it acts as), never the first member
+from stackshot.web.tools import notes as wtnotes
+_ask, _pres, _tu = telling._front_turn.asked, telling.presence_here, telling._sessions_index
+_hk = telling._hooks
+class _Hooks:      # the hooks, with a pane that is on this box (the hooks object is frozen)
+    def __init__(self, real): self._real = real
+    def __getattr__(self, name): return getattr(self._real, name)
+    def handoff_pane_row(self, who, idx=None): return ("p", {"sessionId": "sid", "startedAt": 1})
+telling._front_turn.asked = lambda *a, **k: False; telling.presence_here = lambda *a, **k: False
+telling._sessions_index = lambda *a, **k: {}; telling._hooks = lambda: _Hooks(_hk())
+try:
+    v_dana, v_oli = telling.front_verdict("a4", "dana-main", "progress"), telling.front_verdict("a5", "oliver-front", "progress")
+finally:
+    telling._front_turn.asked, telling.presence_here, telling._sessions_index, telling._hooks = _ask, _pres, _tu, _hk
+check("a front agent that acts as the second member: the hold names her, not the first member", v_dana[0] == "hold" and v_dana[1].startswith("Dana is not there for its pane") and "Oliver" not in v_dana[1], v_dana)
+check("...a front agent in no member's agents: the first member's, as ever", v_oli[0] == "hold" and v_oli[1].startswith("Oliver is not there for its pane"), v_oli)
+logged: list[str] = []
+_vf, _fh, _hc, _ha, _fl, _fs = telling.front_verdict, telling._front_held_log, telling._held.can_fetch, telling._held.add, telling._front_board_line, telling.front_sender
+telling.front_sender = lambda who: True
+telling.front_verdict = lambda gid, owner, kind: ("fyi", ""); telling._front_held_log = lambda gid, owner, kind, reason, note, filed=False: logged.append(reason)
+telling._held.can_fetch = lambda *a, **k: True; telling._held.add = lambda *a, **k: True; telling._front_board_line = lambda *a, **k: None
+try:
+    telling.front_gate("a4", "dana-main", "n", "progress", "progress"); telling.front_gate("a5", "oliver-front", "n", "progress", "progress")
+finally:
+    telling.front_verdict, telling._front_held_log, telling._held.can_fetch, telling._held.add, telling._front_board_line, telling.front_sender = _vf, _fh, _hc, _ha, _fl, _fs
+check("a note held for a front agent rides its member's next turn: Dana's for the agent she acts as, Oliver's for any other",
+      logged == ["held: front agent, rides Dana's next turn (fyi, progress)", "held: front agent, rides Oliver's next turn (fyi, progress)"], logged)
+rows_told: list[str] = []
+_kt, _fk, _tco, _gr, _pr = telling.tell_kind, telling.front_keeper, telling.tell_close_owner, telling.gate_result, telling._anc.pilot_root
+telling._anc.pilot_root = lambda project: "root"
+telling.tell_kind = lambda *a, **k: None; telling.front_keeper = lambda who, project="": (True, "")
+telling.tell_close_owner = lambda *a, **k: "go ahead"; telling.gate_result = lambda: ("", "")
+try:
+    for gid in ("a9", "a8"):
+        rows_told.append(telling.tell_owner(gid, _load(gid), "closed", "writer-w", close=True))
+finally:
+    telling.tell_kind, telling.front_keeper, telling.tell_close_owner, telling.gate_result, telling._anc.pilot_root = _kt, _fk, _tco, _gr, _pr
+check("a close with a member's words on it names that member in the For you line (Dana for her item, Oliver for his)",
+      "Dana's words are on it (go ahead), so it is a row on his For you list" in rows_told[0] and "Oliver" not in rows_told[0]
+      and "Oliver's words are on it (go ahead), so it is a row" in rows_told[1] and "Dana" not in rows_told[1], rows_told)
+cmd_note = wtnotes._command_note({"mover": "Dana", "needs": ["decision"], "ask": "run this command", "next": "Dana: run it"})
+check("the command note names the item's member (Dana), not the first member", cmd_note.startswith("this item waits on Dana running a command") and "Oliver" not in cmd_note, cmd_note)
+OPEN = "open the link above"
+check("the linkless-step note names the item's member", wtnotes._linkless_open_note(OPEN, "", {"mover": "Eli"}).startswith("this step asks Eli to open") and wtnotes._linkless_open_note(OPEN, "", {"mover": "Oliver"}).startswith("this step asks Oliver to open"),
+      wtnotes._linkless_open_note(OPEN, "", {"mover": "Eli"}))
+check("a next line that opens with any member's name is a step of his, not a report (the report note skips it); a line with no member's name is read",
+      wtnotes._report_note("Dana: merged in abc1234, 12 tests pass") == "" and wtnotes._report_note("eli: merged in abc1234") == "" and wtnotes._report_note("Oliver: merged in abc1234") == ""
+      and wtnotes._report_note("Zed: merged in abc1234, 12 tests pass") != "")
+check("a linkless step on a line that opens with the second member's name is found", wtnotes._linkless_open_note("", "Dana: open the link above").startswith("this step asks"), wtnotes._linkless_open_note("", "Dana: open the link above"))
+param = wtnotes._owner_param("update", "x")
+check("the owner-parameter note says the item's member, never a member's name", "the item's member's answer or step" in param and "Oliver" not in param and "Dana" not in param, param)
+
 # a row whose member has no command, with no shared command set, is not posted and nothing is logged (another member's command must not turn the post on for it)
 _cfg_get, _om = fyslack._cfg.get, fyev._owner_moves
 fyev._owner_moves = lambda gid, it: True      # the new items are each their member's move
