@@ -39,6 +39,9 @@ def item(i, subject, status="open", su=None, written_by=None, **meta):
          "metadata": {"owner": HERE, "project": "projects/alpha", **meta}}
     if written_by: d["written_by"] = written_by
     (T / f"store/a/{i}.json").write_text(json.dumps(d))
+WHOLE80 = "[home] " + "Make the export run finish before the queue change lands on every box today"[:73].rstrip()      # a title at the limit, never cut
+LEGACY_CUT = "[home] Make the export run finish before the queue change lands on every …"        # what an older server stored for a longer one: shown as stored (the repair and the title audit put it right)
+item(90, WHOLE80, mover="home-other", next="home-other: x"); item(91, LEGACY_CUT, mover="home-other", next="home-other: x")
 FIVE = "\n".join(f"Oliver: step {k}" for k in range(1, 6))
 item(1, "[home] ask item", goal="Ship the thing", needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="home-other", next=FIVE, priority="p1")
 item(2, "[home] agent item", mover="home-other", next="do the first thing\nhome-other: second thing\n- a sub step\nhome-other: third\nhome-other: fourth",
@@ -135,6 +138,8 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
 # ---- 1. the title and the state line
+check("the item page shows the whole title, never a clipped one: the heading and the page title carry a title of the limit's length byte for byte, and a title stored cut is shown as stored (no second cut)",
+      all(f'<h1><span class="hid">a{i}</span> {html.escape(t[len("[home] "):])}</h1>' in page(f"a{i}") and f"<title>a{i} · {html.escape(t[len('[home] '):])}</title>" in page(f"a{i}") for i, t in ((90, WHOLE80), (91, LEGACY_CUT))), [re.findall(r"<h1>.*?</h1>", page("a90") + page("a91"))])
 wt = lambda h: html.unescape(re.sub(r"<[^>]+>", " ", (re.search(r'<section class="iwait">.*?</section>', h, re.S) or [""])[0]))
 p1, p2, p3, p4, p5, p6, p7 = (page(f"a{i}", answer=BOX) for i in (1, 2, 3, 4, 5, 6, 7))
 check("the title is the id and the subject (the prefix dropped), the goal under it; no goal, no goal line", '<h1><span class="hid">a1</span> ask item</h1><p class="igoal">Ship the thing</p>' in p1 and "<title>a1 · ask item</title>" in p1

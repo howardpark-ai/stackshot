@@ -327,7 +327,7 @@ def part_job_gap():
     st, o = jg("open", timer=LONG, code="no-lane")
     sub = item(o["item"])["subject"] if st == 200 else ""
     check("a unit name too long for the subject limit still opens: 200, a subject of at most 80 characters that keeps the task and the cut name", st == 200 and len(sub) <= 80 and sub.startswith("Add X-Model-Lane= to sala-very-long")
-          and sub.endswith(" …"), (st, o, sub))
+          and "…" not in sub and "..." not in sub, (st, o, sub))
     check("…the mark keeps the whole name and a clear by the whole name closes it", item(o["item"])["metadata"]["job_gap"] == f"{LONG}: no-lane" and jg("clear", timer=LONG, repo=None)[1]["cleared"] == [o["item"]])
     st, o = jg("open", timer="t" * 120, code="a" * 40)
     sub = item(o["item"])["subject"] if st == 200 else ""
@@ -477,11 +477,11 @@ def part_terminal_prompt():
     check("…the row owes no page: no debt is charged to the script, the keeper of record, the page's keeper or anyone (the page is older than the item, so a debt would stand)", _pdebts._owed_load() == {}, _pdebts._owed_load())
     check("…the item is in the brief as the owner's", out["item"] in _wt_get.stackshot_get(out["item"]) and "your-step" in _wt_get.stackshot_get(out["item"]), _wt_get.stackshot_get(out["item"])[:300])
 
-    # ---- 1b. a long pane name: the server's own subject is cut to the limit, never refused
+    # ---- 1b. a long pane name: the server's own subject is said short within the limit (no cut mark), never refused
     st, outl = tp("open", LONGNAME, Q)
     itl = item(outl["item"]) if st == 200 else {"subject": ""}
-    check("a pane name too long for the subject limit still opens: 200, a subject of at most 80 characters that keeps the words after the name",
-          st == 200 and len(itl["subject"]) <= 80 and itl["subject"].startswith("Answer home-sparrow-n") and itl["subject"].endswith(" …" + " in its terminal"), (st, outl, itl["subject"]))
+    check("a pane name too long for the subject limit still opens: 200, a subject of at most 80 characters that keeps the task and the name, with no cut mark",
+          st == 200 and len(itl["subject"]) <= 80 and itl["subject"].startswith("Answer home-sparrow-n") and "…" not in itl["subject"] and "..." not in itl["subject"], (st, outl, itl["subject"]))
     check("…the marker keeps the whole name", itl["metadata"]["terminal_prompt"] == LONGNAME if st == 200 else False)
     st, _c = tp("clear", LONGNAME, None)
     check("…and it clears", st == 200 and _c["cleared"], (st, _c))
@@ -929,12 +929,12 @@ def part_job_alert():
     st, late = failed(unit="chatty.service", time_="2026-11-30T00:00:00Z")
     check("…the same for a run a day earlier", st == 200 and late["action"] == "seen" and late["failures"] == 23, (st, late))
 
-    # ---- 7. a subject that is too long is cut, never refused
+    # ---- 7. a subject that is too long is said short whole, never cut or refused
     LONG = "very-long-unit-name-" * 5 + "x.service"          # 105 characters: the subject would be over 80
     st, o = failed(unit=LONG)
     sub = item(o["item"])["subject"] if st == 200 else ""
-    check("a unit name too long for the subject limit still opens: a subject of at most 80 characters that keeps the cut name and the machine", st == 200 and len(sub) <= 80 and sub.startswith("Fix very-long")
-          and sub.endswith(" … on host-a"), (st, o, sub))
+    check("a unit name too long for the subject limit still opens: a subject of at most 80 characters, no cut mark anywhere in it (said short whole, never an ellipsis)", st == 200 and len(sub) <= 80 and sub.startswith("Fix very-long")
+          and "…" not in sub and "..." not in sub, (st, o, sub))
     check("…the mark keeps the whole name, and a job-ok by the whole name closes it", item(o["item"])["metadata"]["job_alert"] == f"{LONG} on host-a" and ok(unit=LONG)[1]["closed"] == [o["item"]])
     st, o = failed(unit="u" * 120, host="h" * 63)
     sub = item(o["item"])["subject"] if st == 200 else ""

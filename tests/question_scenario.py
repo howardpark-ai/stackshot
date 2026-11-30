@@ -532,13 +532,13 @@ check("the docs' client contract documents POST /client/question and GET /client
 check("the pilot_charge docstring says a script's filing is never charged to the owner, the keeper being the owner included", "the owner itself" in telling.pilot_charge.__doc__)
 check("the 404 lists of the client API name the new entries", "question" in _rt_client._client_post(me, "nope", {})[1]["error"] and "answer?key=" in client_reads_svc._client_get("nope", {})[2])
 
-# ---- a script's subject is cut to the subject limit, never refused (a script's item must not be lost on a 400)
+# ---- a script's subject is said short within the subject limit (whole clauses, no cut mark), never refused (a script's item must not be lost on a 400)
 LONG_SUBJ = "[home] " + " ".join(f"Cut the retry of step {i}?" for i in range(1, 8))       # about 170 characters
 check("fixture: the long subject is over 150 characters", len(LONG_SUBJ) > 150, len(LONG_SUBJ))
 st, outc = q(subject=LONG_SUBJ[:150])
 cut = item(outc["item"])["subject"] if st == 200 else ""
-check("post question with a 150-character subject files the item, its subject at most 80 characters, its tag and the start of the words kept, cut at a word with an ellipsis",
-      st == 200 and len(cut) <= 80 and cut.startswith("[home] Cut the retry of step 1?") and cut.endswith(" …") and len(cut) > 60, (st, outc, cut))
+check("post question with a 150-character subject files the item, its subject at most 80 characters, its tag and the first whole clauses kept, with no cut mark",
+      st == 200 and len(cut) <= 80 and cut.startswith("[home] Cut the retry of step 1?") and cut.endswith("?") and "…" not in cut and "..." not in cut and len(cut) > 40, (st, outc, cut))
 st, outd = q(subject="[home] " + "s" * 73)
 check("…a subject of exactly 80 characters is kept as it is", st == 200 and item(outd["item"])["subject"] == "[home] " + "s" * 73, (st, outd))
 (T / "store/g").mkdir(exist_ok=True)

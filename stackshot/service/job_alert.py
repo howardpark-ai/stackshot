@@ -28,7 +28,7 @@ from stackshot.core import datewords as _datewords
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
-from stackshot.model.field_gates import _close_reason_max, _fit, _next_line_max, _subject_max
+from stackshot.model.field_gates import _close_reason_max, _fit, _next_line_max, _subject_max, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import agents as _agents
@@ -279,10 +279,9 @@ def _jobalert_open(project: str, unit: str, host: str, when: str, machine: str, 
     desc = _jobalert_text(unit, host, meta, machine)
     head_, tail_ = "Fix ", f" on {host}"      # a task, as every title is: the failure is in the description
     unit_ = _svcstore._shown_ids(unit)
-    room_ = (_subject_max() - len(head_) - len(tail_)) if _subject_max() else 0      # a long unit name is cut so the server's own subject is never refused
-    subject = f"{head_}{_fit(unit_, room_) if 8 <= room_ < len(unit_) else unit_}{tail_}"
+    subject = f"{head_}{unit_}{tail_}"      # the whole unit name: fit_subject says a long one short below, so no cut title is ever stored
     if _subject_max():
-        subject = _fit(subject, _subject_max())
+        subject = fit_subject(subject)
     nxt = _fit(f"{mover}: read the journal of {unit} on {host}, fix the cause; the next successful run closes this item", _next_line_max())
     extra: dict[str, Any] = {"job_alert": mark, "job_alert_unit": unit, "job_alert_host": host, **meta, "job_alert_fallback": bool(why or not builder)}
     gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else "", priority="p2", mover=mover, by=by, extra=extra)

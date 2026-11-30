@@ -24,7 +24,7 @@ from stackshot.model import bullet_text as _bt
 from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
-from stackshot.model.field_gates import _description_limits, _fit, _next_line_max, _subject_max
+from stackshot.model.field_gates import _description_limits, _next_line_max, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import create as _create_svc
@@ -213,8 +213,7 @@ def _terminal_open(found: list[str], session: str, name: str, question: str, sen
     desc = _terminal_bullets(f"{name} is waiting in its terminal for {_asked(name)}'s answer", f"Opened by {sender} (a script on {machine}); it closes when the pane stops waiting")
     head_, tail_ = "Answer ", " in its terminal"      # a task, as every title is
     name_ = _svcstore._shown_ids(name)
-    room_ = (_subject_max() - len(head_) - len(tail_)) if _subject_max() else 0      # a long pane name is cut so the server's own subject is never refused
-    subject = f"{head_}{_fit(name_, room_) if 0 < room_ < len(name_) else name_}{tail_}"
+    subject = fit_subject(f"{head_}{name_}{tail_}")      # a long pane name is said short (no cut mark) so the server's own subject is never refused
     gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, priority="p1", mover=_asked(name), then=owner, by=by, extra={"terminal_prompt": name})      # The member the session acts as answers (the first member for a session no `agents` lists), then the project's -main agent takes it
     try:                     # a create sets no step: the state is a second write, and an item the state fails for (a refusal or any error) is closed again, never left half made
         _terminal_state(gid, name, by)

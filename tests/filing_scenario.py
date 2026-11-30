@@ -7,6 +7,8 @@ recorders, no live store, no network, no model call.
   1d mover-no-session (audit_checks.check_mover_no_session): an open item whose mover is a name no session of the registry (a name, an alias, a retired row) or of the fleet's session files carries is a finding naming the mover and the
      item's last write, whose fix sets the mover to the project's front agent (else asks for a live session); none for a live session, an alias of one, a person, no mover, a closed item, a cloud session or an outside party; a registry
      that cannot be read finds nothing
+  1e title-cut (audit_checks.check_title_cut): an open item whose stored subject ends in "..." or an ellipsis (an older server stored a long one cut) is a finding that quotes the stored title and the whole one its own words
+     give back, whose fix asks the mover to reword it whole and short; none for a whole title, dots inside a title, a closed item; the pass sends it once, to the mover
   2  the words of an alive item's next are read from next itself (audit_checks.wait_words): a precise line, the broad words only when no line reads as a wait, a negation, a waiting item, a closed one;
      the note that get carries comes from the same words (nothing is stored), and a flag stored by an older write is ignored
   3  the pass: findings go to their movers, one message per recipient, headed as a filing check; a second pass sends nothing (the same finding is not sent again while its item is unwritten) and keeps the stamps;
@@ -206,6 +208,27 @@ finally:
     else: client_cfg["session_links"] = had_links
     SR.reset(); clear_state()
 check("1d with no registry at all (no store configured) nothing is found for an unknown mover", no_session(ghosts) == [])
+
+# ---- 1e. title-cut: a stored subject that ends cut is a finding that asks the mover for the whole short title
+def titled(i, subject, desc="- Goal: Make the export finish before the queue change lands on every box\n- It lives in the export unit", status="open"):
+    k, d = clean(i) if status == "open" else item(i, status=status)
+    d["subject"] = subject; d["description"] = desc
+    return k, d
+tc_items = build(titled(70, "[home] Make the export finish before the queue change lands on every …"),
+                 titled(71, "Make the export finish before the queue change..."),
+                 titled(72, "[home] Make the export finish before the queue change lands"),
+                 titled(73, "[home] Make the export finish... then check it"),
+                 titled(74, "[home] Make the export finish before the queue change lands on every …", status="completed"))
+fs, _fl = AC.filing_findings(tc_items, {}, now, env())
+tc = [f for f in fs if f["category"] == "title-cut"]
+check("1e a stored subject that ends in an ellipsis or in dots is a title-cut finding; a whole title, dots inside one and a closed item are none", sorted(f["id"] for f in tc) == [BID(70), BID(71)], cats(fs))
+f70 = next(f for f in tc if f["id"].endswith("70"))
+check("1e the evidence quotes the stored title and the whole title the item's own words give, and the fix asks for the whole short title", "ends cut" in f70["detail"] and "Make the export finish before the queue change lands on every …" in f70["detail"]
+      and "every box" in f70["detail"] and "whole short title" in f70["fix"] and f70["mover"] == f70["owner"] and f70["source"] == "code", f70)
+check("1e title-cut is a filing category with a fix and needs no decision of the person", "title-cut" in AC.CHECKS_FILING and AC.FIX["title-cut"] and not AC.needs_person("title-cut"), None)
+clear_state(); r_tc = AR.filing_pass(now=now, items=tc_items, anchors={}, env=env())
+lines_tc = [l for _to, t, _f in sent for l in t.splitlines() if l.startswith("board")]
+check("1e the pass sends the finding to the mover as '<id> · title-cut · <evidence> · <fix>', one line per item", sorted(l.split(" · ")[1] for l in lines_tc if l.split(" · ")[0] in (BID(70), BID(71))) == ["title-cut", "title-cut"] and r_tc["findings"] >= 2, (sent, r_tc))
 
 # ---- 2. the words of next
 alive = lambda nxt: item(20, wrote=now - H, state="doing", needs=["home-agent"], next=nxt)[1]
