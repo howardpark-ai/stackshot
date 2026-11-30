@@ -71,7 +71,7 @@ def shell(rec: dict[str, Any], version: str | None) -> str:
     if rows:
         label = _esc(t("canvas.versions"))
         bar.append(f'<details><summary aria-label="{label}" title="{label}">{_CLOCK}</summary><ul>{"".join(rows)}</ul></details>')
-    fresh = "" if version else (f'<div class="cv-new" id="cv-new" role="status" hidden data-rev="{_esc(rec["current"]["sha256"])}" data-url="{_esc(address(number) + "/revision")}">'
+    fresh = "" if version or not rec.get("current") else (f'<div class="cv-new" id="cv-new" role="status" hidden data-rev="{_esc(rec["current"]["sha256"])}" data-url="{_esc(address(number) + "/revision")}">'
                                 f'<span>{_esc(t("canvas.newer"))}</span><button type="button">{_esc(t("canvas.reload"))}</button></div>')
     return (f'<!doctype html><html lang="{_esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
             f'<title>{_esc(title)}</title><link rel="icon" href="{_esc(under("/favicon.svg"))}" type="image/svg+xml"><style>{_CSS}</style></head><body><header>{"".join(bar)}</header>{fresh}'
