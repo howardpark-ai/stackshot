@@ -21,7 +21,7 @@ from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import instance as _inst
 from stackshot.core import readonly as _ro
 from stackshot.core import retired_inputs as _retired
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _item_url, _norm_id
 from stackshot.service.store import _path
@@ -263,7 +263,7 @@ class _RetiredInputs(_MW):
         msg = context.message
         args = getattr(msg, "arguments", None)
         if str(getattr(msg, "name", "") or "") in _retired.TOOLS and isinstance(args, dict) and any(k in args for k in _retired.RETIRED):
-            why = _retired.refusal(args, OWNER)
+            why = _retired.refusal(args, _members.first_name())
             if why:
                 raise ToolError(why)
             msg.arguments = {k: v for k, v in args.items() if k not in _retired.RETIRED}

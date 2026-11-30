@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.model import step_split as _step_split
 from stackshot.service import create as _create_svc, gates as _gates, released_live as _rlive, writes as _writes
 from stackshot.waits import wait_list_write as _wlw, waiting as _wt
@@ -85,7 +85,7 @@ def stackshot_create(
     owner = str(sender or "").strip() or str(owner or "").strip()    # the creator: the record's keeper
     if not owner:
         raise ToolError("Refused: pass sender=<your own session name or id>: the server records the sender as the item's creator. "
-                        f"Say who moves the item with mover=<a session, {OWNER} or the project's background agent>. The item model: {_MODEL_PAGE}.")
+                        f"Say who moves the item with mover=<a session, {_members.first_name()} or the project's background agent>. The item model: {_MODEL_PAGE}.")
     subject, description, gloss_note = _glossary.apply(subject, description)      # a retired role word with one term is rewritten; one with several is saved as written and the reply names its terms
     fixes: list[tuple[str, str, str]] = []; fix_note = ""
     vals = {"mover": mover, "then": then}
