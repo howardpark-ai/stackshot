@@ -28,6 +28,7 @@ from stackshot.web import i18n as _i18n, render as _rmod
 from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
 from stackshot.web import stopping as _stopping
+from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
@@ -423,6 +424,6 @@ def register(mcp, *, contact_label) -> None:
     global _contact_label
     _contact_label = contact_label
     mcp.custom_route("/index.html", methods=["GET"])(board_home)
-    mcp.custom_route("/", methods=["GET"])(board_home)
+    mcp.custom_route("/", methods=["GET"])(_my_boards.root)      # the list of the person's boards, else this board's home (web/routes/my_boards.py)
     mcp.custom_route("/render-stamp", methods=["GET"])(board_render_stamp)
     mcp.custom_route("/{name:path}", methods=["GET"])(site_file)

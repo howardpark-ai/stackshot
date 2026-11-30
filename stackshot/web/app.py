@@ -263,7 +263,7 @@ class BoardAddress:
         elif where == "none" or not _signin._ui_email(request):      # signed in, and no member of this board (or this is no board of this server's)
             await self._not_found(scope, receive, send)
             return
-        inner = {**scope, "path": rest, "raw_path": rest.encode("utf-8")}
+        inner = {**scope, "path": rest, "raw_path": rest.encode("utf-8"), "board_own_address": True}      # the mark that tells `/<name>/` (this board's home) from the root `/` (the list of web/routes/my_boards.py)
         swapped = False
 
         async def answer(message: dict[str, Any]) -> None:

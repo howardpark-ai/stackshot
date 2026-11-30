@@ -111,6 +111,17 @@ def own_address(cfg: dict[str, Any] | None = None) -> str:
         return ""
 
 
+def listed(address: str, cfg: dict[str, Any] | None = None) -> bool:
+    """Whether the front door's members file still has this sign-in address on at least one board (a brain counts: it is listed, though it is no board of the list). False for an address the file does not
+    have, an entry that lists no board (a person taken off their last board, which the invitations keep only to refuse their account), a file that cannot be read, and a board that reads no such file."""
+    s = _door.settings(cfg)
+    if not s.members or not s.members_file:
+        return False
+    records = _read_members(s.members_file)
+    who = _files.member_of_address(records, address)
+    return bool(who and records[who].boards)
+
+
 def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
     """The boards the member whose sign-in address is `address` is on, each as (address, title), in the file's order; () when the file has no member with that address (or cannot be read); None when this
     board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The title is the

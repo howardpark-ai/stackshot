@@ -270,9 +270,8 @@ def _safe_next(v) -> str:
 
 
 def _landing() -> str:
-    """Where sign-in returns to when no page was asked for: the person's list of boards on a board that has one (web/routes/my_boards.py), else the home page, as ever."""
-    from stackshot.web.routes import my_boards as _mb      # at the call: that module reads this one
-    return _mb.PATH if _mb.enabled() else "/"
+    """Where sign-in returns to when no page was asked for: always "/", which is the person's list of boards, or their one board, or the home page on a board with no such list (web/routes/my_boards.py)."""
+    return "/"
 
 
 async def ui_login(request: Request):

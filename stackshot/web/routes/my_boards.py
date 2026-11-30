@@ -1,11 +1,16 @@
-"""my_boards.py (web/routes): `GET /boards`, the one screen of the boards the signed-in person is on, and the link to it that every board page carries.
+"""my_boards.py (web/routes): the person's boards at `/`, and the link to it that every board page carries.
+
+`GET /`, signed in, on a board that reads its members from the front door's file: one board is a 302 to that board's address (`/<address>/`, no meta refresh, so Back does not loop), several are a list
+with each board's title, none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
+`GET /boards` is an alias that sends the browser to `/`.
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
-header made from a bearer token), so the caller of this page is known from the board's own session, and the boards are those the front door's members file lists for that sign-in address
-(`behind_door_members.boards_of`, read at each request by file stamp: a member taken off a board is gone from the next request, in a session that is still open).
+header made from a bearer token), so the caller is known from the board's own session, and the boards are those the front door's members file lists for that sign-in address
+(`behind_door_members.boards_of`, read at each request by file stamp: a member taken off a board is gone from the next request, in a session that is still open). Nothing else is read: never this board's store,
+so a person sees no text that names a board they are not on.
 
-The page is read only: no store, no write, no cookie renewal. Each row is a link to the board's home (this server's own board: its address here, `/` until `[web] path_prefix` names it; another board: `/<name>/`) with the board's title (`[[frontdoor.backends]] title`, else its name). A person on no board gets one sentence
-and no board name. A board that does not read its members from a front door's file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), has no such page and no link. Every text is escaped as it is put in."""
+The answer is read only: no store, no write, no cookie renewal, and `no-store` on every answer at `/`. Each row is a link to the board's home (this server's own board: its address here, `/index.html`
+until `[web] path_prefix` names it; another board: `/<address>/`) with the board's title (`[[frontdoor.backends]] title`, else its name). Every text is escaped as it is put in."""
 from __future__ import annotations
 
 import html
@@ -19,7 +24,8 @@ from stackshot.web import i18n as _i18n
 from stackshot.web import ui as _ui
 from stackshot.web.auth import signin as _signin
 
-PATH = "/boards"      # the root address, never under a board's prefix: it is no board's page (core/board_names.py reserves the name)
+PATH = "/boards"      # the old address of the list: an alias of `/`, never under a board's prefix (core/board_names.py reserves the name)
+ROOT = "/"
 
 _HEADERS = {
     "Cache-Control": "no-store",
@@ -35,13 +41,15 @@ def enabled() -> bool:
 
 def link() -> str:
     """The link every board page carries at its top, '' when there is no page."""
-    return f'<a class="myb" href="{PATH}">{html.escape(_i18n.t("boards.title"))}</a>' if enabled() else ""
+    return f'<a class="myb" href="{ROOT}">{html.escape(_i18n.t("boards.title"))}</a>' if enabled() else ""
 
 
 def _href(name: str) -> str:
-    """Where a board's home is. This server's own board is at `under("/")`: the root address today, `/<name>/` once `[web] path_prefix` names it (the per-board address of docs/front-door.md).
-    Any other board has no address on this server, and is a link to `/<name>/`, the address the edge gives it."""
-    return _ui.under("/") if name == _door.settings().board else "/" + name + "/"
+    """Where a board's home is. This server's own board is at `under("/")`: `/<name>/` once `[web] path_prefix` names it (the per-board address of docs/front-door.md); before that the root address is the list, so
+    the board's home is `/index.html`. Any other board has no address on this server, and is a link to `/<name>/`, the address the edge gives it."""
+    if name != _door.settings().board:
+        return "/" + name + "/"
+    return _ui.under("/") if _ui.PREFIX else "/index.html"
 
 
 def _row(name: str, title: str) -> str:
@@ -67,17 +75,32 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False) -> str:
             + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
 
 
-async def my_boards(request: Request) -> Response:
-    if not enabled():
-        return PlainTextResponse("not found", status_code=404, headers=_HEADERS)
+async def root(request: Request) -> Response:
+    """`GET /`. At this board's own address (`/<name>/`, the mark BoardAddress puts on the request) and on a board with no list: the home page. Else the list, the one board's shortcut, or the sentence."""
+    from stackshot.web.routes import board_pages as _bp
+    if request.scope.get("board_own_address") or not enabled():
+        return await _bp.board_home(request)
     who = _signin._ui_signed_address(request)
-    if not who:
+    if not who or not _door_members.listed(who):      # no sign-in, or one whose address the file no longer lists on any board (struck out, or taken off the last board): the session has ended, as on every other page
         if not _signin._ui_is_navigation(request):
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
-        return RedirectResponse("/ui/login?next=" + PATH, status_code=302, headers=_HEADERS)
-    return HTMLResponse(page(_door_members.boards_of(who) or (), member=bool(_signin._ui_email(request))), headers=_HEADERS)
+        return RedirectResponse("/ui/login?next=" + ROOT, status_code=302, headers=_HEADERS)
+    boards = _door_members.boards_of(who) or ()
+    if len(boards) == 1:
+        name = boards[0][0]
+        if name == _door.settings().board and not _ui.PREFIX:      # the one board is this one at the root address: its home is this answer, a redirect would only come back here
+            return await _bp.board_home(request)
+        return RedirectResponse(_href(name), status_code=302, headers=_HEADERS)
+    return HTMLResponse(page(boards, member=bool(_signin._ui_email(request))), headers=_HEADERS)
+
+
+async def my_boards(request: Request) -> Response:
+    """`GET /boards`: the old address of the list, now `/`."""
+    if not enabled():
+        return PlainTextResponse("not found", status_code=404, headers=_HEADERS)
+    return RedirectResponse(ROOT, status_code=302, headers=_HEADERS)
 
 
 def register(mcp) -> None:
-    """Add the route, before the catch-all of board_pages. It is always registered and says 404 when `enabled()` is false, so a config change needs no restart."""
+    """Add the alias route, before the catch-all of board_pages (`/` itself is registered there, with `root`). It is always registered and says 404 when `enabled()` is false, so a config change needs no restart."""
     mcp.custom_route("/boards", methods=["GET"])(my_boards)      # the literal address: the read-only suite reads each route's methods from its decorator (PATH is the same text)
