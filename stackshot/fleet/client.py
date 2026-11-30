@@ -265,9 +265,9 @@ runs on every box.
   client.py post terminal-prompt open --session <name|id> --question "<one line>" --sender <label>
   client.py post terminal-prompt clear --session <name|id> --sender <label>
                                 for sala: a pane waits in its terminal for an answer (a question to {OWNER}, a guarded file, plan mode) that no hook can give.
-                                open files one open item per session, in {OWNER}'s Your move list, and prints its id (exit 0): the subject "Answer
-                                <session> in its terminal", p1, mover {OWNER}, with the step "Answer <session>'s question in its
-                                terminal", next "{OWNER}: open <the pane's address> and answer: `<question>`" (the address is [client] session_view with the
+                                open files one open item per session, in the Your move list of the member whose `agents` list holds the session (else the first member, {OWNER}), and prints its id (exit 0): the subject "Answer
+                                <session> in its terminal", p1, mover that member, with the step "Answer <session>'s question in its
+                                terminal", next "<that member>: open <the pane's address> and answer: `<question>`" (the address is [client] session_view with the
                                 name, else the words "the pane of <name>"; the question stands as a code span, a backtick in it an apostrophe, and a line
                                 over [metadata.next] line_max has the question cut at a word with an ellipsis), filed under the session's project from the sala
                                 registry (else the [terminal] fallback_project page), the owner's answer, then its -main agent (the item's `then`), marked metadata.terminal_prompt = the session's name.
@@ -1169,7 +1169,7 @@ TERMINAL_PROMPT_Q_MAX = 200
 
 
 def terminal_prompt(argv: list[str], timeout: float = 60.0) -> int:
-    """`post terminal-prompt open|clear --session S [--question Q] --sender L`: sala says a pane waits in its terminal (open: one item in the owner's Your move list, a second open
+    """`post terminal-prompt open|clear --session S [--question Q] --sender L`: sala says a pane waits in its terminal (open: one item in the Your move list of the member whose `agents` list holds the session, else the first member, a second open
     for the session changes its question) or has stopped waiting (clear: the item closes, no item open is no error) -> exit 0 (open prints the item's id); 1 and the reason on
     stderr when refused, not reached or misused."""
     verb = argv[0] if argv else ""

@@ -16,7 +16,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
@@ -96,15 +96,20 @@ def _terminal_projects(session: str) -> list[dict[str, Any]]:
     return out
 
 
+def _asked(name: str) -> str:
+    """The member a pane waiting in its terminal asks: the member whose `[[members]] agents` lists the session, else the first member (the board's own sessions)."""
+    return (_members.agent_member(name) or _members.first()).name
+
+
 def _terminal_next(name: str, question: str) -> str:
-    """The item's one next line, "<owner>: open <the pane's address> and answer: `<question>`". The address is [client] session_view with the name url-quoted (with none set, the line says "the pane of <name>"). The
+    """The item's one next line, "<member>: open <the pane's address> and answer: `<question>`". The address is [client] session_view with the name url-quoted (with none set, the line says "the pane of <name>"). The
     question is the pane's own free text, so it stands as a code span (a backtick in it becomes an apostrophe): the next guards read prose, and a question that says "wait for
     the nightly window" is no wait of the item's. A line over [metadata.next] line_max (the address does not count) has its question cut at a word with an ellipsis, where the next gate
     would refuse it."""
     from urllib.parse import quote
     view = str(_cfg.get("client", "session_view") or "")
     link = view.replace("{name}", quote(name, safe="")) if view else f"the pane of {name}"
-    head, q = f"{OWNER}: open {link} and answer: ", question.replace("`", "'")
+    head, q = f"{_asked(name)}: open {link} and answer: ", question.replace("`", "'")
     limit = _next_line_max()
     if limit and _bt.visible_len(f"{head}`{q}`") > limit:
         q = _bt.clip_bullet(head + q, max(limit - 2, 1))[len(head):]
@@ -119,7 +124,7 @@ def _terminal_prompt(machine: str, body: dict[str, Any]) -> tuple[int, dict[str,
     stops being one when the pane stops waiting. body: action (open | clear), session, sender, and for open the question (one line, at most 200 characters).
     open: one open item per session. It is filed through create_item (service/create.py), the create tool's own code, so the subject length, the description and next gates, the project page, the
     owner as mover and the GitHub mirror all apply and a refusal is the tool's text (400): the subject "Answer <session> in its terminal", under the session's
-    project from the registry (else projects/example-two), p1, mover the owner, then the project's front agent (its -main agent first, as _question), next "<owner>:
+    project from the registry (else projects/example-two), p1, mover the member whose `agents` list holds the session (else the first member), then the project's front agent (its -main agent first, as _question), next "<member>:
     open <the pane's address> and answer: <question>", marked metadata.terminal_prompt = the session's name; then its state is set to your-step with the step "Answer <session>'s
     question in its terminal" (a create sets no step). A second open for a session that has an open item changes that item's next line and creates nothing; the same question
     again writes nothing. clear: closes the session's open item (outcome done, reason "the pane stopped waiting"); with none open it does nothing and answers 200. The session is
@@ -145,7 +150,7 @@ def _terminal_prompt(machine: str, body: dict[str, Any]) -> tuple[int, dict[str,
         if not question:
             return 400, {"error": "question is required (--question): the one line the pane is asking"}
         if len(question.splitlines()) > 1:
-            return 400, {"error": f"question must be one line (it is shown on {OWNER}'s row); shorten it, the pane has the rest"}
+            return 400, {"error": f"question must be one line (it is shown on {_asked(_sr._session_label(session))}'s row); shorten it, the pane has the rest"}
         if len(question) > _TERMINAL_Q_MAX or any(ord(c) < 32 or ord(c) == 127 for c in question):
             return 400, {"error": f"question must be one line of at most {_TERMINAL_Q_MAX} characters ({len(question)} now); shorten it, the pane has the rest"}
     name = _sr._session_label(session)
@@ -182,7 +187,7 @@ def _terminal_state(gid: str, name: str, by: str) -> None:
 
 def _terminal_question_line(text: str) -> bool:
     """Is the step the terminal prompt's own question line (the shape _terminal_next writes)? Only that line is dropped when the question changes, by its position in the checklist: another writer's lines stay, and two equal lines never clash."""
-    return text.startswith(f"{OWNER}: open ") and " and answer: `" in text.splitlines()[0]
+    return any(text.startswith(f"{p.name}: open ") for p in _members.members()) and " and answer: `" in text.splitlines()[0]
 
 
 _hs.ALIKE = _terminal_question_line      # the question line the terminal prompt writes is his step itself: the server adopts it (records it as its step) rather than adding a second beside it
@@ -205,12 +210,12 @@ def _terminal_open(found: list[str], session: str, name: str, question: str, sen
     rec = cands[0]
     key = rec["key"]
     owner = _item_read._front_keepers(key)[0]
-    desc = _terminal_bullets(f"{name} is waiting in its terminal for {OWNER}'s answer", f"Opened by {sender} (a script on {machine}); it closes when the pane stops waiting")
+    desc = _terminal_bullets(f"{name} is waiting in its terminal for {_asked(name)}'s answer", f"Opened by {sender} (a script on {machine}); it closes when the pane stops waiting")
     head_, tail_ = "Answer ", " in its terminal"      # a task, as every title is
     name_ = _svcstore._shown_ids(name)
     room_ = (_subject_max() - len(head_) - len(tail_)) if _subject_max() else 0      # a long pane name is cut so the server's own subject is never refused
     subject = f"{head_}{_fit(name_, room_) if 0 < room_ < len(name_) else name_}{tail_}"
-    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, priority="p1", mover=OWNER, then=owner, by=by, extra={"terminal_prompt": name})      # The owner answers, then the project's -main agent takes it
+    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, priority="p1", mover=_asked(name), then=owner, by=by, extra={"terminal_prompt": name})      # The member the session acts as answers (the first member for a session no `agents` lists), then the project's -main agent takes it
     try:                     # a create sets no step: the state is a second write, and an item the state fails for (a refusal or any error) is closed again, never left half made
         _terminal_state(gid, name, by)
     except Exception:  # noqa: BLE001  — re-raised below; a crash between the two writes is repaired by the next open (the repeat path)

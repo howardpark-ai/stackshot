@@ -286,7 +286,7 @@ Exit 1 prints the reason on stderr (a usage line on misuse). Underneath it is on
 
 - **One open item per session**, marked `metadata.terminal_prompt` = the session's name as the registry has it. The session is matched through the sala registry (`stackshot/fleet/sessions_registry.py`), so a name, an
   old name (an alias), a sala id and a transcript id reach one item. The item: subject `Answer <session> in its terminal` (no tag in front: the group is the project's),
-  priority p1, the owner the mover, state `your-step` with the step `Answer <session>'s question in its terminal` (one line, no command), and one next line, `<owner>: open <the pane's address> and answer: `<question>``.
+  priority p1, the member whose `agents` list holds the session (else the first member) the mover, state `your-step` with the step `Answer <session>'s question in its terminal` (one line, no command), and one next line, `<member>: open <the pane's address> and answer: `<question>``.
   The address is `[client] session_view` with the name url-quoted, else no link: the pane is named in words ("the pane of <name>"). It is filed under the session's project (the registry row's `project_key`, else its `project`) when that
   project lists a front agent, else under `projects/example-two`; the project's `-main` agent is its creator and takes it after the owner (`then`, as `post question` files), the script is recorded as the creator (`<label> via a script on <machine>`).
 - **The question** is one line of at most 200 characters (`--question`; 400 otherwise, and the client refuses it before sending). It stands in next as a code span, because the next guards read prose and the pane's
