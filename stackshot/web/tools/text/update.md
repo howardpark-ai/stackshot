@@ -169,6 +169,7 @@ it and, if so, start Monday" is one decision and passes). An ask that approves o
 links it in the ask itself, [design](https://…), never a path on a machine or a summary alone; a short link text keeps room under
 the limit (a subscription or payment plan, software package or compound such as "the design system rollout" needs none).
 A link in the ask goes to a short decision page made for it (an artifact, a document or a mockup page), never a long project or notes page.
+A decision made from a parent item that has a canvas gets a canvas of its own: add a copy of the page whose first link is the new item (a canvas names one item), never an empty panel (the reply carries a `notice:` line when a decision has no canvas and its ask holds no link).
 With no options listed the Recommend is a yes or a no. The ask line never says I, you or me. An item already on his
 move comes off it, in the same call, when the call changes its draft, options or ask without a fresh ask beside the change:
 pass the new ask with its options in that call to keep it there. "none"
