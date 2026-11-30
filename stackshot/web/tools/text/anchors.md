@@ -24,7 +24,8 @@ for the subject, joined by a space or AND (both must match) and OR, AND before O
 for one key over several values, e.g. gmail:q:from:(a@x.com OR b@x.com) subject:invoice; OR and AND in capitals, text
 with a parenthesis or colon in quotation marks; no negation and no other Gmail operator, and a query the matcher
 cannot evaluate is refused when added, saying what is wrong; a query stored before the grammar is read by it and can
-read differently), a Notion page or database (any row added or edited, or a comment on a row), a GitHub issue/PR (its
+read differently; a new query also reports the matching mail of the last 14 days, once each, in any label, a mail that
+skipped the inbox included, so mail that came before the anchor was added is not missed), a Notion page or database (any row added or edited, or a comment on a row), a GitHub issue/PR (its
 comments, state and CI results), a repo's …/releases, or a repo root (what {{OWNER}}'s GitHub account is notified of
 there) (optionally #mention=<text>). Right calls: list: anchors(project="projects/widgets"); add one for the project:
 anchors(project="projects/widgets", add=["https://github.com/acme/widgets/pull/12"]); scope it to an open item:
