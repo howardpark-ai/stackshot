@@ -129,8 +129,8 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
     ts = _r._home.since(r, p["mod"], _r.same_ref)
     since = datetime.datetime.fromtimestamp(ts, board.now.tzinfo) if ts else None
 
-    def drawn_head(age: str) -> str:      # the home row's own top (ui/kit.py top): project and owner, then `#id title` as the item's link, wrapping, and the age at the right; the link is the one way to the detail view
-        return ('<header class="bhead">' + _ui.top(href=_r.item_href(r), rid=_r.rid(r), title=title, age_html=age, new_tab=False, project_html=board.row_line(r), heading=heading, title_id="brief-title") + '</header>')
+    def drawn_head(age: str) -> str:      # the home row's own top (ui/kit.py top): project, then `#id title` as the item's link, wrapping, and the age at the right; the link is the one way to the detail view
+        return ('<header class="bhead">' + _ui.top(href=_r.item_href(r), rid=_r.rid(r), title=title, age_html=age, new_tab=False, project_html=board.project_line(r), heading=heading, title_id="brief-title") + '</header>')
     head = drawn_head(board.stamp(since, "ir-age") if since else "")
     facts = _facts(board, r["gid"], p["pa"] if p["ask"] else None)
     shown, has = _canvas_block(r["gid"])

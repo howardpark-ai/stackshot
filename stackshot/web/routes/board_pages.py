@@ -135,7 +135,7 @@ def _details_page(request: Request, key: str):
     if g is not None:
         return g
     try:
-        return HTMLResponse(_ui_mods()[0].Board(str(_store.STORE), contact_of=_contact_label).routing_html(key), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(_ui_mods()[0].Board(str(_store.STORE)).routing_html(key), headers={"Cache-Control": "no-store"})
     except KeyError:
         return PlainTextResponse("no such project", status_code=404)
 
@@ -226,7 +226,7 @@ def _board_home_draw_locked() -> dict[str, Any]:
         gen = slot["gen"]
     try:
         from stackshot.web.ui import render as r2
-        page = _stamp_past(r2.Board(str(_store.STORE), contact_of=_contact_label, **({"viewer": who} if who else {})).html(), slot["html"])
+        page = _stamp_past(r2.Board(str(_store.STORE), **({"viewer": who} if who else {})).html(), slot["html"])
         slot["drawn"] = int(now)
         slot["sig"] = sig
         slot["html"] = page

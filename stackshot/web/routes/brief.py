@@ -21,13 +21,13 @@ from stackshot.web.routes.board_pages import _answer_box
 from stackshot.web.ui import under
 
 
-_contact_label = None      # the server's own, set by register(): who an item's row names, so the brief's head reads as the home row does
+_contact_label = None      # the server's own, set by register(); no head draws the owner now, kept so the wiring stays as it was
 
 
 def _draw(gid: str, box: dict | None) -> str:
     """The page. KeyError for an id the store does not hold."""
     from stackshot.web.ui import brief, render
-    return brief.page(render.Board(str(_store.STORE), contact_of=_contact_label), gid, box)
+    return brief.page(render.Board(str(_store.STORE)), gid, box)
 
 
 async def item_brief(request: Request) -> Response:
