@@ -85,6 +85,60 @@ def part_machines():
     check("machine cards carry no hover text: no title attribute on any card, name or row",
           ncards(sec) == 4 and all("title=" not in c for c in sec.split('<div class="mcol">')[1:]), sec[:600])
 
+    # ---- gbrain per machine: `installed = "fleet"` with `fact = "gbrain"` reads the machine.json key of that name; a machine without it has no gbrain row
+    pkgs = ver._cfg.CFG["machines_panel"]["packages"]; old_gb = next(p for p in pkgs if p["name"] == "gbrain"); host_only = dict(old_gb)
+    old_gb.clear(); old_gb.update({"name": "gbrain", "owner": "", "installed": "fleet", "fact": "gbrain", "self_cmd": "~/.bun/bin/gbrain --version", "latest": "github-release:x/y"})
+    for L, v in (("b", "1.9.0"), ("x", "1.9.12")):          # box-c and box-e report gbrain; box-a (the publisher) reads its own binary; box-b reports none
+        m = json.loads((T / f"fleet/{L}/machine.json").read_text()); m["gbrain"] = v; (T / f"fleet/{L}/machine.json").write_text(json.dumps(m))
+    ver.write(force=True); sec = panel()
+    gb = {n: [r for r in rows(card(sec, n)) if r[1] == "gbrain"] for n in ("box-a", "box-c", "box-b", "box-e")}
+    check("gbrain per machine: a machine that reports it shows its own version (behind shows the arrow), the publisher its own binary's, an offline one offline",
+          [(r[0], r[2], r[3]) for r in gb["box-a"]] == [("latest", "1.9.12", "latest ✓")] and [(r[0], r[2], r[3]) for r in gb["box-c"]] == [("update", "1.9.0", "→ 1.9.12")]
+          and len(gb["box-e"]) == 1 and gb["box-e"][0][0] == "offline", gb)
+    check("gbrain per machine: a machine that reports no gbrain has no gbrain row (its claude row stays)", gb["box-b"] == [] and len(rows(card(sec, "box-b"))) == 1, rows(card(sec, "box-b")))
+    check("gbrain per machine: the claude row reads claude, not the gbrain key", [r[2] for r in rows(card(sec, "box-c")) if r[1] == "claude code"] == ["1.7.30"], rows(card(sec, "box-c")))
+    old_gb.clear(); old_gb.update(host_only)                # the host-only form (cmd: and machines = [..]) is unchanged: box-c's own gbrain key is not read
+    ver.write(force=True); sec = panel()
+    check("gbrain host-only form: a `cmd:` package still shows on the publisher only, whatever other machines report",
+          [r[1] for r in rows(card(sec, "box-a"))] == ["claude code", "gbrain"] and all(r[1] != "gbrain" for n in ("box-c", "box-b", "box-e") for r in rows(card(sec, n))), [rows(card(sec, n)) for n in ("box-a", "box-c")])
+
+    # ---- the puller's gbrain fact and the server keeping it
+    import stat, time as _time
+    from stackshot.fleet import puller as pl, clients as cl
+    bin_ = T / "gbbin"; bin_.mkdir(); home_ = T / "home"; (home_ / ".bun/bin").mkdir(parents=True)
+    saved = (os.environ.get("PATH"), os.environ.get("HOME"))
+    os.environ["PATH"] = str(bin_); os.environ["HOME"] = str(home_)
+    def fake(path, body):
+        path.write_text("#!/bin/sh\n" + body + "\n"); path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    def ask():
+        pl._GB["at"] = 0.0; return pl.gbrain_version()
+    try:
+        check("puller gbrain fact: no gbrain on the box is an empty answer, no error", ask() == "")
+        fake(home_ / ".bun/bin/gbrain", 'echo "gbrain 1.9.12"')
+        check("puller gbrain fact: found at ~/.bun/bin, the first version-shaped token", ask() == "1.9.12", ask())
+        fake(bin_ / "gbrain", 'echo "v2.0.1"')
+        check("puller gbrain fact: found on PATH first, a leading v dropped", ask() == "2.0.1", ask())
+        fake(bin_ / "gbrain", "exit 3")
+        check("puller gbrain fact: a binary that prints no version is skipped (the next candidate answers)", ask() == "1.9.12", ask())
+        fake(home_ / ".bun/bin/gbrain", "exit 3")
+        check("puller gbrain fact: …and none answering is an empty answer", ask() == "")
+        fake(bin_ / "gbrain", 'echo 5.5.5'); pl._GB["at"] = _time.time()
+        check("puller gbrain fact: the answer is kept for ten minutes (no process per poll)", pl.gbrain_version() == "", pl.gbrain_version())
+    finally:
+        for k, v in zip(("PATH", "HOME"), saved):
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v
+    view_was = cl.VIEW; cl.VIEW = T / "view"                               # a view folder of its own: the server prunes the machines it does not know
+    NOW_ = _time.time(); (T / "names.tsv").write_text("box-a-os\tbox-a\ta\n", encoding="utf-8")     # the names table maps the check-in's host to letter a (removed again below)
+    cl.checkin("box-a-os", [], {"claude": "1.7.40", "gbrain": "1.9.12"}, now=NOW_)
+    mj = lambda: (cl.tick(NOW_ + 70), json.loads((T / "view/a/machine.json").read_text()))[1]
+    check("server: a check-in's gbrain fact is kept on the machine and written into machine.json", mj().get("gbrain") == "1.9.12", mj())
+    cl.checkin("box-a-os", [], {"claude": "1.7.40"}, now=NOW_ + 30)
+    check("server: a check-in with no gbrain key leaves the last one", mj().get("gbrain") == "1.9.12", mj())
+    cl.checkin("box-a-os", [], {"claude": "1.7.40", "gbrain": ""}, now=NOW_ + 60)
+    check("server: an empty gbrain fact (removed from the box) drops the version", "gbrain" not in mj(), mj())
+    (T / "names.tsv").unlink(); cl.VIEW = view_was
+
     # ---- an alert card stays outside the machine's card
     m = json.loads((T / "fleet/b/machine.json").read_text())
     m["setup"] = {"at": "2026-10-15T00:00:00Z", "ok": False, "step": "Install Claude Code", "reason": "winget exited"}; (T / "fleet/b/machine.json").write_text(json.dumps(m))

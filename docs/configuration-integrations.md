@@ -40,6 +40,7 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `machines_panel.packages[].name` | `"claude code"` | One row of the Machines panel, top to bottom. | |
 | `machines_panel.packages[].owner` | `""` | The session with jurisdiction over the package; the card links to it. | |
 | `machines_panel.packages[].installed` | `"fleet"` | fleet (per machine, from its reported CLI version) or `cmd:<command>` (this box). | |
+| `machines_panel.packages[].fact` | `"claude"` | With `installed = "fleet"`: the machine fact the row reads, a key the puller reports and the machine's record keeps. `"gbrain"` gives a gbrain row to every machine whose puller finds gbrain (`~/.bun/bin/gbrain` or on PATH, `gbrain --version`); a machine without it has no row. `self_cmd` still reads the server box's own copy. A `cmd:<command>` package with `machines = ["a"]` stays the host-only form. | if used |
 | `machines_panel.packages[].self_cmd` | `"~/.local/bin/claude --version"` | How the server box reads its own copy. | if used |
 | `machines_panel.packages[].latest` | `"npm:@anthropic-ai/claude-code"` | Where the latest version comes from: `npm:<package>` or `github-release:<owner/repo>`. | |
 | `gbrain.mirror_url` | `"https://github.com/example/brain/blob/main/{key}.md"` | The link the board puts on a page key. | yes |

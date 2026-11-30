@@ -434,9 +434,11 @@ def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] 
         if not _lv.puller_online(m, now):
             m["online_since"] = _iso(now)
         m["seen"] = m["puller"] = _iso(now)
-        for k in ("claude", "platform", "puller_version", "stackshot", "stackshot_version"):   # stackshot: the box's checkout commit (puller 9)
+        for k in ("claude", "gbrain", "platform", "puller_version", "stackshot", "stackshot_version"):   # stackshot: the box's checkout commit (puller 9)
             if (facts or {}).get(k):
                 m[k] = str(facts[k])
+        if facts and "gbrain" in facts and not facts["gbrain"]:   # the puller says gbrain is not on the box (any more): the old version goes
+            m.pop("gbrain", None)
         if isinstance((facts or {}).get("updates"), list):                   # the helper's update attempts (optional; absent leaves the last list)
             m["updates"] = clean_updates(facts["updates"])
         keep = set()
@@ -730,7 +732,7 @@ def _view(st: dict[str, Any], now: float) -> dict[str, tuple[dict[str, Any], dic
                               "checked": m.get("seen") or _iso(now)}
         if m.get("puller"):
             mj["online"] = {"ok": on, "since": m.get("online_since") if on else m["puller"]}
-        for k in ("setup", "updates", "stackshot", "stackshot_version"):       # the last setup run, update attempts (setup_result, checkin) and the box's checkout commit, when reported
+        for k in ("setup", "updates", "stackshot", "stackshot_version", "gbrain"):       # the last setup run, update attempts (setup_result, checkin), the box's checkout commit and its gbrain version, when reported
             if m.get(k):
                 mj[k] = m[k]
         if operator:                                      # the running session of that name first, else the one gone most recently

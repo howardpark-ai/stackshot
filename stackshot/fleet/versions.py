@@ -1,7 +1,7 @@
 """versions.py — installed vs latest for the Machines panel.
 
 The packages come from stackshot.toml [machines_panel]: `installed = "fleet"` (one version per machine, from the machine.json
-`claude` of the session and machine state the server keeps of its clients (clients.py, fleet.py), the publisher's own from
+`claude` (or the key `fact` names, e.g. `fact = "gbrain"`: only the machines that report it get a row) of the session and machine state the server keeps of its clients (clients.py, fleet.py), the publisher's own from
 `self_cmd`) or `"cmd:<command>"` (this box; the first version-shaped token the command prints); `latest = "npm:<package>"` or
 `"github-release:<owner/repo>"`; `machines = [letters]` where a host-only package runs.
 A machine is online while its puller checks in, within [client] online_minutes (machine.json `online`, written by clients.py),
@@ -106,8 +106,8 @@ def _local(iso: str) -> str:
     return dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone(ZONE).strftime("%m-%d %H:%M %Z")
 
 
-def machines_state() -> tuple[dict[str, str], dict[str, str]]:
-    """(letter → CLI version, letter → "live" | "offline since …") from the session and machine state: a machine is online
+def machines_state(fact: str = "claude") -> tuple[dict[str, str], dict[str, str]]:
+    """(letter → the version in machine.json `fact` (the CLI's `claude` unless a package names another), letter → "live" | "offline since …") from the session and machine state: a machine is online
     while its puller checks in (machine.json `online`, written by clients.py), the publisher always; a machine with no puller
     on record is offline since it was last seen."""
     machines: dict[str, str] = {}; state: dict[str, str] = {}
@@ -115,7 +115,7 @@ def machines_state() -> tuple[dict[str, str], dict[str, str]]:
         d = _fleet.read(L, "machine")
         if not d:
             continue
-        machines[L] = _norm(d.get("claude", ""))
+        machines[L] = _norm(d.get(fact, ""))
         if L == _pub():
             state[L] = "live"; continue
         on = d.get("online") if isinstance(d.get("online"), dict) else None
@@ -138,7 +138,7 @@ def write(force: bool = False) -> dict:
         name = pk["name"]; inst_spec = str(pk.get("installed") or "")
         extra: dict = {}
         if inst_spec == "fleet":
-            machines, state = machines_state()
+            machines, state = machines_state(str(pk.get("fact") or "claude"))
             own = _installed_cmd(pk["self_cmd"]) if pk.get("self_cmd") else ""
             if own:
                 machines[_pub()] = own; state[_pub()] = "live"          # this box: the binary itself, not its fleet file
