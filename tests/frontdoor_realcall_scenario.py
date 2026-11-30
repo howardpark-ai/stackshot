@@ -536,10 +536,11 @@ fresh(f"STACKSHOT_PORTAL_TOKEN={TOKEN}")
 refused("an unknown board", "no [[frontdoor.backends]] board is named 'elsewhere'", args=("--board", "elsewhere"))
 refused("a config with no [frontdoor] table", "no [frontdoor] table", cfg=config("t-nodoor.toml", door=False))
 refused("no board of this machine and no --board", "no [[frontdoor.backends]] board is this machine's own", cfg=config("t-far.toml", backend_url="https://board.example.invalid/mcp"))
-for label, url in (("elsewhere", "https://board.example.invalid/mcp"), ("on this machine at another port", f"http://127.0.0.1:{dead_port}/mcp")):
+for label, url, word in (("elsewhere", "https://board.example.invalid/mcp", "board main is not this machine's own board"),
+                         ("on this machine at another port, with no oauth.env beside its token_file", f"http://127.0.0.1:{dead_port}/mcp", "door/oauth.env cannot be read")):
     fresh(f"STACKSHOT_PORTAL_TOKEN={TOKEN}"); write_private(TOKEN_FILE, WRONG)       # that board's own token, which must stay
     for args in (("--board", "main"), ("--board", "main", "--check")):
-        refused(f"{' '.join(args)} for a board {label}, and leaves its token file as it was", "board main is not this machine's own board", args=args, cfg=config("t-far2.toml", backend_url=url))
+        refused(f"{' '.join(args)} for a board {label}, and leaves its token file as it was", word, args=args, cfg=config("t-far2.toml", backend_url=url))
 OAUTH.unlink()
 refused("a named board that is not this machine's own before oauth.env is read", "is not this machine's own board", args=("--board", "main"), cfg=config("t-far2.toml", backend_url="https://board.example.invalid/mcp"))
 fresh(f"STACKSHOT_PORTAL_TOKEN={TOKEN}")

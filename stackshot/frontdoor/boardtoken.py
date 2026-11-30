@@ -14,8 +14,9 @@ reads its token file at each request, so it needs no restart; between the restar
 The token is read from oauth.env as the board reads it, and written to a new file beside the target, readable by its owner only, which then takes the target's
 place in one step: a reader sees the old file or the new one, never a part. The value is never printed, never an argument of a program and never in a message.
 
---board names the [[frontdoor.backends]] board. Left out, it is the one whose url is this machine's own board (a loopback address on [server] port). A named board
-whose url is not such an address is refused before anything is read or written: the token of this oauth.env is this machine's board's, and no other's.
+--board names the [[frontdoor.backends]] board. Left out, it is the one whose url is this machine's own board (a loopback address on [server] port), and the token is
+that of `<paths.secrets>/oauth.env`. A named board on another loopback port (one `stackshot board-create` made) has its token in the oauth.env beside its token_file, in
+`<board folder>/secrets/`. A named board whose url is no loopback address is refused before anything is read or written: no oauth.env of this machine is its own.
 
 Exit 0: the file holds the board's token (written now, or already). 1: --check found that it does not. 2: nothing was done, and the line says why.
 """
@@ -27,6 +28,7 @@ import os
 import sys
 import tempfile
 from typing import Any
+from urllib.parse import urlsplit
 
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_config as _fc
@@ -76,10 +78,19 @@ def backend(settings: _fc.Settings, name: str) -> _fc.Backend:
     b = found[0]
     if b.oauth:
         raise Refused(f"board {b.name} is reached with OAuth client credentials, so the front door has no token file for it")
-    if not _config.is_own_board(b.url):
-        raise Refused(f"board {b.name} is not this machine's own board (its url is no loopback address on [server] port), and the token in oauth.env is this machine's board's: "
-                      f"if {b.name} is this machine's board, give its entry such a url")
+    if not name and not _config.is_own_board(b.url):
+        raise Refused(f"board {b.name} is not this machine's own board (its url is no loopback address on [server] port)")
     return b
+
+
+def env_file_of(b: _fc.Backend) -> str:
+    """The oauth.env the board's token is read from. This config's own board: `<paths.secrets>/oauth.env`. Another board on this machine (a loopback url on any other port, named
+    with --board): the oauth.env beside its token_file, which is where `stackshot board-create` puts both (`<board folder>/secrets/`). A board elsewhere is refused."""
+    if _config.is_own_board(b.url):
+        return str(_cfg.secrets("oauth.env"))
+    if (urlsplit(b.url).hostname or "").lower() not in _fc._LOOPBACK:
+        raise Refused(f"board {b.name} is not this machine's own board (its url is no loopback address), and an oauth.env here is the token of a board on this machine")
+    return os.path.join(os.path.dirname(os.path.realpath(os.path.expanduser(b.token_file))), "oauth.env")
 
 
 def _same_file(a: str, b: str) -> bool:
@@ -141,7 +152,8 @@ def write(path: str, token: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m stackshot.frontdoor.boardtoken", description="Copy the board's machine token into the front door's token file for that board.")
-    ap.add_argument("--board", default="", metavar="NAME", help="the [[frontdoor.backends]] board (default: this machine's own)")
+    ap.add_argument("--board", default="", metavar="NAME", help="the [[frontdoor.backends]] board (default: this config's own, whose token is in <paths.secrets>/oauth.env; a board on another loopback port, "
+                                                                  "such as one board-create made, has it in the oauth.env beside its token_file)")
     ap.add_argument("--check", action="store_true", help="say whether the file holds the board's token, and write nothing")
     a = ap.parse_args(argv)
     try:
@@ -149,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         if not settings.present:
             raise Refused(f"the config has no [frontdoor] table (config {_cfg.PATH})")
         b = backend(settings, a.board)
-        env_file = str(_cfg.secrets("oauth.env"))
+        env_file = env_file_of(b)
         target = target_of(settings, b, env_file)
         token = board_token(env_file)
         same, why = holds(target, token)
