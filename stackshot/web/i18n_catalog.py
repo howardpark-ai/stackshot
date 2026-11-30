@@ -421,7 +421,7 @@ CATALOG: dict[str, str] = {
     "home.rendered_tip": "normally re-rendered at least every {every} minutes; older than {stale} minutes means the server has not published since",
     "home.drawn_tip": "this page was drawn at {when}; reload for the current board",
     "home.conn.down": "Can't reach stackshot — showing the board as of {as_of}. Retrying…",
-    "home.conn.new": "A newer board is available — {btn}",
+    "home.conn.new": "The board changed while you were working. {btn} to see it.",
     "home.conn.reload": "Reload",
     "home.conn.out": "Signed out — {link}",
     "home.conn.signin": "sign in again",

@@ -854,7 +854,7 @@ check("the 'rendered' line carries the stale threshold (1.5 times the publish pe
       and "g.classList.toggle('old',n-(+gs.getAttribute('data-ts'))>+g.getAttribute('data-stale'))" in he and "#rendered.old{color:var(--warn)" in he, r2._stale_s())
 check("the unreachable banner is hidden and names the render time in the board's zone; the newer-board banner has its reload button",
       '<div id="conn" class="conn" role="status" aria-live="polite" hidden>' in he and f"Can't reach stackshot — showing the board as of {bd13.when(t13)}. Retrying…" in he
-      and 'A newer board is available — <button type="button" id="conn-reload" class="b warn">Reload</button>' in he)
+      and 'The board changed while you were working. <button type="button" id="conn-reload" class="b warn">Reload</button> to see it.' in he)
 ids13 = [p.split("=")[0] for p in bm(he).split()]
 check("the block fingerprints list the page's blocks by id in page order: counts and status first, then the lists, then the panel's blocks", ids13[:2] == ["counts", "status"]
       and [x for x in ids13 if x in ("your-move", "agents-at-work", "queued-release", "waiting-list")] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and {"machines", "runners", "audit-panel"} <= set(ids13), ids13)
