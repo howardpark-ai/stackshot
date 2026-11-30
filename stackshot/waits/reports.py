@@ -30,13 +30,14 @@ from __future__ import annotations
 import re
 
 from stackshot.core import config as _cfg
+from stackshot.github import ghsync as _gh
 
 _MARK = re.compile(r"\[for [^\]\n]{1,40}\]", re.I)
 _ADDRESS = re.compile(r"\A\s*for\s+[\w-]+\s*[,:]", re.I)
 _FENCE = re.compile(r"```|~~~")
 _SPAN = re.compile(r"`([^`\n]*)`")
 _SPAN_OK = re.compile(r"[\w./#:@=~$+*-]+(?: [\w./#:@=~$+*\"'-]+){0,3}")           # an id, sha, path or short command: no prose
-_IDS = re.compile(r"\bboard#\d+|\b[a-z]\d+\b|#\d+|\b(?:pr|pull request)s? #?\d+|\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b|\b\d[\d:.,/-]*\b", re.I)
+_IDS = _gh.NamedRx(r"(?<![\w/-])<B>#\d+|\b[a-z]\d+\b|#\d+|\b(?:pr|pull request)s? #?\d+|\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b|\b\d[\d:.,/-]*\b", re.I)
 
 # "no change(s)" is a status, but not when a status word follows it: "No changes were merged." and "No change landed." say that nothing happened.
 _NO_CHANGE_DONE = (r"(?![ ]+(?:(?:were|was|is|are|got|been) )?(?:merged|deployed|landed|live|released|pushed|fixed|removed|retired|closed|opened|completed?|finished|done|shipped|applied)(?![\w-]))")

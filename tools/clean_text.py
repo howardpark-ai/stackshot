@@ -5,7 +5,7 @@ Standard library only (Python 3.12+). CI runs it on every pull request (.github/
 commit-msg hook can run it on a message file or a branch name. CONTRIBUTING.md ("Commit and PR text") states the rule.
 
 What is checked, line by line:
-  * generic patterns built in (they are no one's data): a board item id (board#N, board-tmp-<name>#N), a link to a
+  * generic patterns built in (they are no one's data): a board item id (board#N, board-tmp-<name>#N, and <board name>#N for the names in board_names()), a link to a
     board site's items/<n> path (a URL with a host);
   * attribution lines, which this public repository refuses (a push cannot be taken back, and GitHub keeps every pull
     request ref): a `Co-Authored-By:` trailer of any author, a `Claude-Session:` trailer, a claude.ai/claude.com session
@@ -45,6 +45,53 @@ GENERIC = [
     ("board item id (board-tmp-<name>#N)", re.compile(r"board-tmp-[a-z0-9-]+#\d+", re.I)),
     ("link to a board item (host/items/N)", re.compile(r"https?://[^\s/]+/items/\d+", re.I)),
 ]
+
+_BOARD_NAME_OK = re.compile(r"[a-z][a-z0-9-]{1,31}")          # a board's name (stackshot/core/board_names.py)
+_CONFIG_NAME = []                                              # the board name the stackshot config gives, read once
+
+
+def board_names_file():
+    """The per-user list of this board's own names, ${XDG_CONFIG_HOME:-$HOME/.config}/stackshot/clean-text-board-names (never in the repository)."""
+    base = os.environ.get("XDG_CONFIG_HOME", "")
+    if not os.path.isabs(base):
+        base = os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "stackshot", "clean-text-board-names")
+
+
+def board_names():
+    """The names a board item id of this instance may be written with besides `board`: the whitespace- or comma-separated words of
+    CLEAN_TEXT_BOARD_NAMES, else of the per-user file, plus the name the instance's own stackshot config gives this board when that
+    can be read (the hook runs in the repository, so its stackshot package is importable). A word that is no board name is dropped;
+    "board" is always checked. Never raises: a name that cannot be had only means `<name>#N` is not looked for."""
+    raw = os.environ.get("CLEAN_TEXT_BOARD_NAMES", "")
+    if not raw.strip():
+        try:
+            with open(board_names_file(), encoding="utf-8", errors="replace") as f:
+                raw = f.read()
+        except OSError:
+            raw = ""
+    names = set(re.split(r"[\s,]+", raw.lower()))
+    if not _CONFIG_NAME:
+        got = ""
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        sys.path.insert(0, here)
+        try:
+            from stackshot.core import config as _cfg
+            got = str(_cfg.path_prefix()).strip("/").lower()
+        except Exception:
+            got = ""
+        finally:
+            sys.path.remove(here)
+        _CONFIG_NAME.append(got)
+    names.add(_CONFIG_NAME[0])
+    return sorted(n for n in names if n != "board" and _BOARD_NAME_OK.fullmatch(n))
+
+
+def own_name_patterns():
+    """[(label, regex)] for `<own name>#N`, the board's id once it has a name (stackshot reads it as it reads board#N). A name that is
+    another board's, or a repository's (`owner/<name>#N`), is not matched: the left side must not be a word character or a slash."""
+    return [("board item id (<board name>#N)", re.compile(r"(?<![\w/])" + re.escape(n) + r"#\d+", re.I)) for n in board_names()]
+
 
 # Attribution lines are refused in this public repository, whoever the author. They are kept apart from GENERIC because a hit never
 # prints its line: the kind of hit and its place are enough, and the check does not repeat a refused session URL in its own output
@@ -186,6 +233,7 @@ def check_field(label, text, deny, is_message=False, exempt_attribution=False):
     text of a line a deny or an attribution pattern hit is None: the log never repeats it. exempt_attribution switches off the
     attribution patterns only (the commits in ATTRIBUTION_EXEMPT_SHAS)."""
     hits = []
+    own_patterns = own_name_patterns()
     if is_message:                       # the subject of a standard merge is skipped, but the branch names in it and its attribution are not
         first = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")[0]
         for name in merge_branches(first) or []:
@@ -196,7 +244,7 @@ def check_field(label, text, deny, is_message=False, exempt_attribution=False):
         deny_hits = [n for n, rx in deny if rx.search(line)]
         attr = [] if exempt_attribution else attribution_hits(line)
         shown = None if deny_hits or attr else line
-        for name, rx in GENERIC:
+        for name, rx in GENERIC + own_patterns:
             if rx.search(line):
                 hits.append((label, no, shown, name))
         for name in attr:

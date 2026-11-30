@@ -46,6 +46,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item: from every project's page
 from stackshot.waits import event_waits as _ew
 from stackshot.core import config as _cfg
+from stackshot.github import ghsync as _gh
 from stackshot.core import members as _members
 from stackshot.fleet import fleet as _fleet
 from stackshot.model import model as _model
@@ -175,12 +176,12 @@ def alarm_in(text: Any) -> tuple[str, str]:
 _MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 _WEEKDAY = r"(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)"      # the names and their abbreviations only: never monitor, thumbs, satisfied, money, thus
 _DATE = (rf"(?:\d{{4}}-\d{{2}}-\d{{2}}|{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b|\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\b|\b{_WEEKDAY}\b|"
-         rf"tomorrow|next\s+(?:week|month)|board#\d+|#\d+)")
-_PRECISE: tuple[tuple[str, "re.Pattern[str]"], ...] = (
+         rf"tomorrow|next\s+(?:week|month)|<B>#\d+|#\d+)")
+_PRECISE: tuple[tuple[str, Any], ...] = (
     ("wait for / on / until", re.compile(r"\bwait\s+(?:for|on|until|till)\b|\bwait(?:s|ed)\s+(?:on|until|till)\b", re.I)),      # "waits for" is a verb of code and tests as often as of a person: not here
     ("waiting on / for / until / to hear", re.compile(r"\bwaiting\s+(?:on|for|until|till|to\s+hear)\b", re.I)),
     ("blocked on / by", re.compile(r"\bblocked\s+(?:on|by)\b", re.I)),
-    ("until a date or item", re.compile(rf"\b(?:until|till)\s+{_DATE}", re.I)),
+    ("until a date or item", _gh.NamedRx(rf"\b(?:until|till)\s+{_DATE}", re.I)),
     ("once X lands / merges / replies", re.compile(r"\bonce\b[^.\n]{0,80}?\b(?:lands?|landed|merges?|merged|replies|replied|reply)\b", re.I)),
     ("\"on hold\" in next", re.compile(r"\bon\s+hold\b", re.I)),
 )
@@ -495,7 +496,7 @@ def reads_as_timed_step(text: Any, wake: Any, today: Any = None, dated_only: boo
 
 # ---------------------------------------------------------------------------------------------------------------- a next line that defers on another item in words
 _DEFER_WORD_RX = re.compile(r"\b(?:once|after|when|until|till|before|as\s+soon\s+as)\b", re.I)
-_BOARD_REF_RX = re.compile(r"\bboard#([1-9]\d*)", re.I)
+_BOARD_REF_RX = _gh.NamedRx(r"(?<![\w/-])<B>#([1-9]\d*)", re.I)      # board#N or <this board's name>#N
 _SENTENCE_END_RX = re.compile(r"[.;:!?\n]")
 _DEFER_REACH = 8         # words after the deferring word that may hold the id ("once the owner's steps are done", "when the review in an earlier change lands")
 # Another language puts the trigger after the id ("board#N closes", "after board#N", in a language where the word comes last): the instance's own phrases ([keywords.model_guards] defer_after_id:

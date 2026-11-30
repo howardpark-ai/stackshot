@@ -193,7 +193,7 @@ for label, args in (("title", ["--title", "Fix the row (board#9044)"]),
     rc, out = tool(args)
     check(f"a board id in the {label} fails", rc == 1 and f"FAIL {label}" in out and "board item id" in out, (rc, out))
 check("the offending line is printed", "See board#9046 for why." in tool(["--body-file", os.path.join(tmp, "body-bad.md")])[1])
-for text, what in (("see board-tmp-boxa#2", "temporary id"), ("https://board.example.invalid/items/57", "items link"),
+for text, what in (("see board-tmp-boxa#2", "temporary id"), ("ht" + "tps://board.example.invalid" + "/it" + "ems/57", "items link"),
                    ("BOARD#9", "upper case"), ("Board#9 again", "mixed case"),
                    ("see _board#5", "an underscore before board"), ("see xboard#5", "a letter before board"),
                    ("Anchor the dashboard#2 element", "a word ending in board (the price of no left boundary)"),
@@ -567,7 +567,7 @@ def hcommit(repo, name, msg, *flags):
 n0 = count(hk)
 rc, out = hcommit(hk, "a.txt", "Fix the row (board#5)")
 check("commit-msg: a message with a board id is refused and nothing is committed", rc != 0 and "board item id" in out and "line 1" in out and count(hk) == n0, (rc, out))
-rc, out = hcommit(hk, "a.txt", "Fix the row\n\nSee https://board.example.invalid/items/12 for why.")
+rc, out = hcommit(hk, "a.txt", "Fix the row\n\nSee " + "ht" + "tps://board.example.invalid" + "/it" + "ems/12 for why.")
 check("commit-msg: a link to an items path is refused", rc != 0 and count(hk) == n0, (rc, out))
 rc, out = hcommit(hk, "a.txt", "Fix the row\n\n" + TRAILERS.strip())
 check("commit-msg: a message with a Co-Authored-By and a Claude-Session trailer is refused and nothing is committed", rc != 0 and count(hk) == n0 and "refused" in out and "line 3" in out and "line 4" in out, (rc, out))
@@ -949,6 +949,34 @@ check("global core.hooksPath naming the repo's own hooks: pre-push passes (no re
 hgit(hg, "reset", "-q", "--hard", "HEAD")
 HENV = GENV; stand_in_remove(); shutil.rmtree(GXALT, ignore_errors=True)
 check("global hook: pre-push leaves no temporary file behind, pass or fail", os.listdir(GXTMP) == [], os.listdir(GXTMP))
+
+# the board's own name: <name>#N is the same private id once the board is named, so it is checked where its name is known
+NAMES = {"CLEAN_TEXT_BOARD_NAMES": "zebra"}
+rc, out = tool(["--title", "Fix the row (zebra#2023)"], extra=NAMES)
+check("own name: <name>#N in a title is refused when the name is known", rc == 1 and "board item id" in out and "line 1" in out, (rc, out))
+rc, out = tool(["--title", "Fix the row (zebra#2023)"])
+check("own name: with no name known, zebra#N is no id (only board#N and board-tmp-<name>#N are generic)", rc == 0, (rc, out))
+rc, out = tool(["--title", "x", "--body-file", write("zebra-body.md", "Fine.\nSee Zebra#9 for why.\n")], extra=NAMES)
+check("own name: case-insensitive, and the line number is named", rc == 1 and "line 2" in out, (rc, out))
+for text, what, bad in (("see octo/zebra#12", "a repository of the same name (owner/name#N)", False), ("see zebra#", "no digits", False),
+                        ("see azebra#4", "a longer word that ends in the name", False), ("see other#4", "another board's name", False),
+                        ("see PR#12", "PR#N", False)):
+    rc, out = tool(["--title", text], extra=NAMES)
+    check(f"own name: {what} is not an id of this board", (rc == 1) == bad, (text, rc, out))
+rc, out = tool(["--title", "Fix the row (" + "bo" + "ard#5)"], extra=NAMES)
+check("own name: board#N is still refused with a name known", rc == 1, (rc, out))
+nf = os.path.join(tmp, "zebra-xdg", "stackshot"); os.makedirs(nf)
+with open(os.path.join(nf, "clean-text-board-names"), "w") as f: f.write("yak, Zebra\nBOARD x\n")
+rc, out = tool(["--title", "Fix the row (yak#7)"], extra={"XDG_CONFIG_HOME": os.path.join(tmp, "zebra-xdg")})
+check("own name: the per-user names file is read (a word that is no board name, x, is dropped)", rc == 1 and "board item id" in out, (rc, out))
+HENV = {**GENV, "CLEAN_TEXT_BOARD_NAMES": "zebra"}
+n9 = count(hg)
+rc, out = hcommit(hg, "zebra.txt", "Fix the row (zebra#5)")
+check("own name: the commit-msg hook refuses <name>#N and nothing is committed", rc != 0 and "board item id" in out and count(hg) == n9, (rc, out))
+HENV = GENV
+rc, out = hcommit(hg, "zebra2.txt", "Fix the row (zebra#5)")
+check("own name: the same message passes the hook where the name is not known", rc == 0 and count(hg) == n9 + 1, (rc, out))
+hgit(hg, "reset", "-q", "--hard", "HEAD~1")
 
 if fails: print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
 print(f"ok: clean_text, {len(ran)} checks"); sys.exit(0)

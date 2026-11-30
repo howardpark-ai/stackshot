@@ -92,6 +92,7 @@ from typing import Any, Callable
 from stackshot import paths as _paths
 HERE = _paths.ROOT
 from stackshot.audit import audit as _audit  # noqa: E402
+from stackshot.github import ghsync as _gh  # noqa: E402
 from stackshot.model import title_label as _tl  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import MSG_MAX  # noqa: E402  — the message tool's cap
@@ -119,7 +120,7 @@ FAIL_STOP = 3                 # model calls in a row that fail (no answer) end t
 # what the message tool says when a message goes to a front agent without the mark (service/messaging.py `_gate_front`)
 FRONT_REFUSAL = "is a front agent of"
 CHECKS_MODEL = ("next-done", "wrong-needs", "older-than-page", "goal-unclear")      # the kinds with a model call (docs/audit.md, "Turning a check back on"; the rubric audit_rubric.txt has the text of each)
-_BOARD_RX = re.compile(r"\bboard#(\d+)\b")
+_BOARD_RX = _gh.NamedRx(r"(?<![\w/-])<B>#(\d+)\b")      # board#N or <this board's name>#N
 
 
 # ---------- small helpers ----------

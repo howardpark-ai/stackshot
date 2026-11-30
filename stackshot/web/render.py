@@ -738,7 +738,7 @@ def md_inline(text):
 # `backticked` span (within one text run: a stray backtick never pairs across cells) and an entity (&#x27; would read as the
 # id x27); left to right, so the first match wins
 _MSKIP = r"<a\b[^>]*>.*?</a>|<(?P<raw>code|pre|script|style)\b[^>]*>.*?</(?P=raw)>|<[^>]*>|`[^`<>\n]+`|&#?\w+;"
-_BOARD_MENTION = r"board-tmp-[a-z0-9-]*[a-z0-9]#[1-9]\d*|board#[1-9]\d*"   # an issue-numbered or temporary id as a person writes it
+_BOARD_MENTION = r"board-tmp-[a-z0-9-]*[a-z0-9]#[1-9]\d*|<B>#[1-9]\d*"   # an issue-numbered or temporary id as a person writes it (<B>: board or this board's own name, ghsync.id_word)
 def badge(txt, cls=""): return f'<span class="badge {cls}">{esc(txt)}</span>'
 NO_OUTCOME = "closed (no outcome recorded)"      # what an item the migration back-filled as `unrecorded` is called wherever the outcome is shown
 
@@ -966,7 +966,7 @@ class Board:
             self._mnames = {k[5:] for k in self.sess if k.startswith("name:") and k[5:] not in mach
                             and self.sess_href(k[5:])}   # the names with a live pane (sess_href): each links to its view
             alt = "".join(re.escape(n) + "|" for n in sorted(self._mnames, key=len, reverse=True))
-            self._mrx = re.compile(_MSKIP + r"|(?<![\w-])(?P<m>" + _BOARD_MENTION + "|" + alt + r"[a-z]\d+)(?![\w-]|\.\d)", re.S)
+            self._mrx = re.compile(_MSKIP + r"|(?<![\w-])(?P<m>" + _BOARD_MENTION.replace("<B>", _gh.id_word()) + "|" + alt + r"[a-z]\d+)(?![\w-]|\.\d)", re.S)
         return self._mrx
     def mentions(self, h, own=""):
         """Escaped HTML → the same, with every inline mention of a board item or a session linked:
@@ -977,7 +977,7 @@ class Board:
             t = m.group("m")
             if not t: return m.group(0)
             if t in self._mnames: return self.sess_html(t, inner=t)
-            g = _gh.norm(t) if t.startswith("board") else t   # → g7, board-tmp-<machine>#3 → l3 (another machine's: no item)
+            g = _gh.norm(t) if "#" in t else t   # → g7, board-tmp-<machine>#3 → l3 (another machine's: no item)
             r = self._mids.get(g)
             if r is None or g == own: return t
             return f'<a href="{item_href(r)}" target="_blank" rel="noopener" title="{esc(self.titled(r))}">{esc(shown(g))}</a>'

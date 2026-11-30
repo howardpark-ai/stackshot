@@ -887,7 +887,19 @@ def tid_of(raw):
     return item_key(r)
 
 # the item's id in the server's reply, in every form it is shown: board#N, board-tmp-<machine>#3, or a store id (s5)
-_REPLY_ID = r"board-tmp-[A-Za-z0-9-]*[A-Za-z0-9][#-]\d+|board#\d+|[a-z]\d+"
+def _id_word():
+    """The words an item id may start with before the #, as a regex group: board, and this board's own name once it has one (ghsync.id_word); board alone when ghsync cannot be had."""
+    g = _ghsync()
+    try: return g.id_word() if g else "(?:board)"
+    except Exception: return "(?:board)"
+
+def _id_names():
+    g = _ghsync()
+    try: return g.id_names() if g else ("board",)
+    except Exception: return ("board",)
+
+def _reply_id():
+    return r"board-tmp-[A-Za-z0-9-]*[A-Za-z0-9][#-]\d+|" + _id_word() + r"#\d+|[a-z]\d+"
 
 _KNOWN = None   # {normalized key: exists()'s answer} while one touch run is going (cmd_touch sets it), else None: nothing is remembered
 
@@ -923,8 +935,8 @@ def _touch_mcp_record(payload, inp, name):
     if not proj: proj = reply_project(text)
     # the item: the call's own item_id first (a portal script's one reply may speak of several items), else the reply's id
     # the id may come linked, [s1](…); the server shows an issue-numbered item as board#N, not as a store id
-    m = (re.search(r"\b(?:created|updated|completed)\s+\[?(" + _REPLY_ID + r")\b", text)
-         or re.search(r"(?<![\w#/-])\[?(" + _REPLY_ID + r")\]?(?:\([^)\s]*\))?\s+\[", text))
+    m = (re.search(r"\b(?:created|updated|completed)\s+\[?(" + _reply_id() + r")\b", text)
+         or re.search(r"(?<![\w#/-])\[?(" + _reply_id() + r")\]?(?:\([^)\s]*\))?\s+\[", text))
     own = inp.get("item_id") if isinstance(inp.get("item_id"), str) else ""
     tid = (tid_of(own) or own.strip()) if own else (tid_of(m.group(1)) if m else "")
     sid = sid_of(payload)
@@ -1076,14 +1088,15 @@ def other_write(payload, inbound=None):
 # /client/handover); the server decides who is a background agent and which items are named, so this side only skips a text that
 # names no id at all (no network call for the ordinary message). Never blocks and never fails the hook: a server out of reach means
 # no naming and nothing said. The server's line comes back as the hook's additionalContext, so the sender knows what was named.
-_ITEM_REF = re.compile(r"(?i)board#\d+|board-tmp-[a-z0-9-]+[#-]\d+|(?<![\w#/-])[a-z]\d+\b|/items/[a-z0-9-]*\d")
+def _item_ref():
+    return re.compile(r"(?i)" + _id_word() + r"#\d+|board-tmp-[a-z0-9-]+[#-]\d+|(?<![\w#/-])[a-z]\d+\b|/items/[a-z0-9-]*\d")
 
 def handover(payload):
     """→ the server's line on what it named ("[stackshot] (named … in …'s needs: …)"), for the hook's additionalContext, or ""."""
     inp = payload.get("tool_input") or {}
     to = str(inp.get("to") or inp.get("recipient") or "").strip()
     text = str(inp.get("message") or inp.get("content") or "")
-    if not to or not _ITEM_REF.search(text): return ""
+    if not to or not _item_ref().search(text): return ""
     sid = sid_of(payload)
     try:
         from stackshot.fleet import client as _client
@@ -1681,7 +1694,10 @@ BOARD_LIST = 8   # items named in the question; the rest are counted
 # item and board-tmp-<machine>#3 (or -3) for a temporary one, and the store id (g7, l3, s5; s#5 too) as before. Every form is
 # read as the store id (item_key), and every id the hook text names is written as shown (item_shown): an id shown to the owner in
 # a session's text must be one he can look up.
-_ITEM_TOKEN = r"[A-Za-z]#?\d+|(?:[Bb][Oo][Aa][Rr][Dd])?#[1-9]\d*|[Bb][Oo][Aa][Rr][Dd]-[Tt][Mm][Pp]-[A-Za-z0-9-]*[A-Za-z0-9][#-][1-9]\d*"
+_ITEM_TOKEN_TMP = r"[Bb][Oo][Aa][Rr][Dd]-[Tt][Mm][Pp]-[A-Za-z0-9-]*[A-Za-z0-9][#-][1-9]\d*"
+
+def _item_token():
+    return r"[A-Za-z]#?\d+|(?i:" + _id_word() + r")?#[1-9]\d*|" + _ITEM_TOKEN_TMP
 
 def _ghsync():
     try:
@@ -1710,7 +1726,7 @@ def item_aliases(items):
         if not g: continue
         sh = item_shown(it).lower()
         out[sh] = g
-        if sh.startswith("board#"): out[sh[5:]] = g
+        if "#" in sh and sh.split("#", 1)[0] in _id_names(): out["#" + sh.split("#", 1)[1]] = g      # #N: the word before the # is board or this board's own name
         elif "#" in sh: out[sh.replace("#", "-")] = g
     return out
 
@@ -1724,7 +1740,7 @@ def item_key(tok, aliases=None):
     try: k = g.norm(t) if g else ""
     except Exception: k = ""
     if k: return k
-    m = re.fullmatch(r"(?:board)?#([1-9]\d*)", t)
+    m = re.fullmatch(r"(?:" + _id_word() + r")?#([1-9]\d*)", t)
     return f"g{m.group(1)}" if m else ""
 
 _BOARD_VERDICT = _Lazy(lambda: _cfg.kw_rx("pages.verdict", lambda a: r"^[ \t>]*(?:[-*•][ \t]+)?(?:\*\*|__)?(?:Board" + _cfg.kw_pipe(a) + r")([ \t]+[^:：\n]{1,200}?)?(?:\*\*|__)?[ \t]*[:：][ \t]*(?:\*\*|__)?[ \t]*(.+)$", (("pages", "board_label"),), re.M | re.I))
@@ -1772,7 +1788,7 @@ def board_verdicts(text, gids, rejects=None, aliases=None, stands=()):
     accepted, with why. An item in `stands` (listed for its open ask) is also covered by `ask stands, <reason>`."""
     got, lines = {}, []
     for group, body, line in board_lines(text):
-        targets = verdict_targets(group, _ITEM_TOKEN)
+        targets = verdict_targets(group, _item_token())
         if targets is None:
             if rejects is not None and _NOCHANGE.match(body): rejects.append((line, "the part before the colon is not a list of item ids"))
             continue
@@ -1874,7 +1890,7 @@ def board_foreign(sid, final, act):
     item), or, for a closed one, closed by this turn. One server read (item-facts), only when a Board line names an id."""
     ids = []
     for group, _, _ in board_lines(final):
-        for t in verdict_targets(group, _ITEM_TOKEN) or []:
+        for t in verdict_targets(group, _item_token()) or []:
             k = item_key(t)
             if k: ids.append(k)
     wrote = act.get("items") or {}
