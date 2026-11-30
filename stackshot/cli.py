@@ -527,7 +527,8 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     inst = owner_cfg.get("instance") or {}
     tzname = str(inst.get("timezone") or "UTC")
     from stackshot.core import members as _members
-    owner = _members.build(owner_cfg)[0].name                # the front door's own first member: the board's rulebook speaks of them
+    from stackshot.core import board_create as _bc
+    owner = _members.build(owner_cfg)[0].name               # the front door's own first member: the board's rulebook speaks of them
     base = (req.base_url or f"http://127.0.0.1:{req.port}").rstrip("/")
     home, data = plan.home, plan.home / "data"
     t = EXAMPLE.read_text(encoding="utf-8")
@@ -552,7 +553,8 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         t = patch(t, sec, key, val)
     t = write_members(t, None, [])                           # the board's people are the members the front door's file lists for it: the example's member names nobody
     door = owner_cfg.get("frontdoor") or {}
-    behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}"]
+    behind = [f"members_file = {toml_str(members_file)}", f"board_name = {toml_str(plan.name)}",
+              f"verify_secret_file = {toml_str(str(plan.home / 'secrets' / _bc.VERIFY_KEY))}"]
     if door.get("identity_secret_file"):
         behind.insert(0, f"identity_secret_file = {toml_str(str(door['identity_secret_file']))}")
     t += ("\n# --- written by `stackshot board-create` ---\n[behind_frontdoor]\n" + "\n".join(behind) + "\n"

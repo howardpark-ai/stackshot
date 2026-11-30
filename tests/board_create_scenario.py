@@ -102,6 +102,14 @@ class Fake:
         self._maybe("admin_address")
         return f"postgresql://admin:{'A' * 20}@127.0.0.1:5999/{database}"
 
+    sock_env = None      # set to a dict to stand in for a socket server: what `env` / `admin_env` give
+
+    def env(self, login, password=""):
+        return {**self.sock_env, "PGUSER": login, "PGPASSWORD": password} if self.sock_env else {}
+
+    def admin_env(self):
+        return {**self.sock_env, "PGUSER": "admin", "PGPASSWORD": "A" * 20} if self.sock_env else {}
+
     def prepare(self, database):
         self._maybe("prepare")
         self.extras[database, "vector"] = True
@@ -115,10 +123,11 @@ class FakeMinter:
     """A stand-in TokenMinter: a different token per call, every call kept (the database address it was given too), one failure on request."""
 
     def __init__(self):
-        self.calls, self.fail = [], None
+        self.calls, self.fail, self.envs = [], None, []
 
-    def mint(self, name, url, gbrain_home):
+    def mint(self, name, url, gbrain_home, env=None):
         self.calls.append((name, url, gbrain_home))
+        self.envs.append(env)
         if self.fail:
             raise bc.CreateError(self.fail)
         return "gbrain_" + f"{len(self.calls):02d}" + "t" * 30
@@ -255,6 +264,17 @@ def part_run():
           and [c for c in fake.calls if c in ("create", "prepare", "admin_address", "hand_over")] == ["create", "prepare", "admin_address", "hand_over"], fake.calls)
     check("run: the database address with the password is in a 0600 env file only", (sec / "brain.env").read_text() == f"GBRAIN_DATABASE_URL=postgresql://{login}:{pw}@127.0.0.1:5999/{login}\n"
           and stat.S_IMODE((sec / "brain.env").stat().st_mode) == 0o600 and pw not in (home / "stackshot.toml").read_text())
+    vk = sec / "frontdoor-verify.key"
+    vsecret = vk.read_text().strip() if vk.exists() else ""
+    check("run: the verify secret is a random 64 hex digit value in a 0600 file, the board's own, not the machine token or the password",
+          re.fullmatch(r"[0-9a-f]{64}", vsecret) and stat.S_IMODE(vk.stat().st_mode) == 0o600 and vsecret not in (tok, pw, (sec / "oauth.env").read_text()), vk.exists())
+    check("run: the config's [behind_frontdoor] names that file, and its value is in no output or config",
+          cfg["behind_frontdoor"]["verify_secret_file"] == str(vk) and vsecret not in "\n".join(out) and vsecret not in (home / "stackshot.toml").read_text() and "verify secret" in bc.render_plan(plan))
+    from stackshot.core import frontdoor_files as _ff
+    from stackshot.core import behind_door_settings as _bds
+    _set, _notes = _bds.parse(cfg, files=True)
+    check("run: the board's own settings offer the token check and find nothing to note about the file", _set.verify and _set.verify_file == str(vk) and not any("verify_secret_file" in n for n in _notes)
+          and _ff.read_secret(str(vk), "verify_secret_file") == vsecret, (_set, _notes))
     check("run: no output holds the token or the password", tok not in "\n".join(out) and pw not in "\n".join(out) and "  brain token (read and write): made" in out, out)
     bu = (home / "stackshot-brain-lab.service").read_text()
     check("run: the brain unit serves http on loopback, hides the bootstrap token, reads the env file and holds no secret",
@@ -629,7 +649,7 @@ def part_cli():
 FAKE_GBRAIN = """#!/bin/sh
 # stand-in gbrain: init writes the database address into its config, apply-migrations can fail with a long stderr, auth create prints a token
 case "$1" in
-  init) mkdir -p "$GBRAIN_HOME/.gbrain"; if grep -q database_url "$GBRAIN_HOME/.gbrain/config.json" 2>/dev/null; then echo seen > "$GBRAIN_HOME/stale-seen"; fi
+  init) mkdir -p "$GBRAIN_HOME/.gbrain"; printf '%s|%s|%s|%s' "$PGHOST" "$PGPORT" "$PGUSER" "${PGPASSWORD:+set}" > "$GBRAIN_HOME/pg-seen"; if grep -q database_url "$GBRAIN_HOME/.gbrain/config.json" 2>/dev/null; then echo seen > "$GBRAIN_HOME/stale-seen"; fi
          if [ -n "$FAKE_GBRAIN_ROLE" ]; then echo "FATAL: role $FAKE_GBRAIN_ROLE does not exist" >&2; exit 4; fi
          printf '{"engine":"postgres","database_url":"%s","other":1}' "$GBRAIN_DATABASE_URL" > "$GBRAIN_HOME/.gbrain/config.json" ;;
   apply-migrations)
@@ -701,6 +721,52 @@ def part_minter():
         os.environ.pop("FAKE_GBRAIN_FAIL", None); os.environ.pop("FAKE_GBRAIN_SECRET", None); os.environ.pop("FAKE_GBRAIN_ROLE", None)
 
 
+def part_socket():
+    """A server on a unix socket: gbrain's driver takes no socket folder in a URL (`?host=/dir` is sent to the server as a setting, `%2Fdir` is looked up as a name, and a URL with a user and no
+    host is refused as an invalid URL), so the address is `postgresql:///<db>` and the folder, port, user and password travel as PGHOST, PGPORT, PGUSER and PGPASSWORD."""
+    sock = "/run/postgresql"
+    srv = bc.PsqlServer(bc.ServerSettings(host=sock, port=5434, admin_user="boards_admin"))
+    check("socket: the login's address holds no host, no user and no password; the environment holds the folder, port, user and the password given",
+          srv.address("brain_x", "brain_x") == "postgresql:///brain_x" and srv.env("brain_x") == {"PGHOST": sock, "PGPORT": "5434", "PGUSER": "brain_x"}
+          and srv.env("brain_x", "pw") == {"PGHOST": sock, "PGPORT": "5434", "PGUSER": "brain_x", "PGPASSWORD": "pw"}, (srv.address("brain_x", "brain_x"), srv.env("brain_x")))
+    pwf = T / "sock-admin.pw"; pwf.write_text("adm-pw\n"); pwf.chmod(0o600)
+    withpw = bc.PsqlServer(bc.ServerSettings(host=sock, port=5434, admin_user="boards_admin", admin_password_file=str(pwf)))
+    check("socket: an admin with a password file passes it in PGPASSWORD, never in the address", withpw.admin_address("brain_x") == "postgresql:///brain_x" and withpw.admin_env()["PGPASSWORD"] == "adm-pw"
+          and "adm-pw" not in withpw.admin_address("brain_x"))
+    tcp = bc.PsqlServer(bc.ServerSettings(host="db.example", port=5434, admin_user="boards_admin"))
+    check("socket: a server reached by host and port keeps its address and needs no environment", tcp.address("brain_x", "brain_x") == "postgresql://brain_x@db.example:5434/brain_x" and tcp.env("brain_x", "pw") == {}
+          and tcp.admin_env() == {})
+    # the minter hands the environment to gbrain and nothing of the caller's PG variables
+    prog = T / "fake-gbrain-sock"
+    prog.write_text(FAKE_GBRAIN); prog.chmod(0o755)
+    os.environ["PGHOST"] = "caller-host"
+    try:
+        os.environ.pop("FAKE_GBRAIN_FAIL", None)
+        home = T / "sock-home"
+        tok = bc.GbrainMinter(str(prog)).mint("lab", "postgresql:///brain_x", home, {"PGHOST": sock, "PGPORT": "5434", "PGUSER": "boards_admin", "PGPASSWORD": "adm-pw"})
+        check("socket: gbrain init sees the folder, port, user and a password, and not the caller's PGHOST", tok.startswith("gbrain_") and (home / "pg-seen").read_text() == f"{sock}|5434|boards_admin|set", (home / "pg-seen").read_text())
+        tok = bc.GbrainMinter(str(prog)).mint("lab", "postgresql://admin:x@127.0.0.1:5999/d", T / "sock-home2")
+        check("socket: with no environment given, gbrain sees no PG variable of the caller's", (T / "sock-home2" / "pg-seen").read_text() == "|||", (T / "sock-home2" / "pg-seen").read_text())
+        os.environ["FAKE_GBRAIN_FAIL"] = "1"; os.environ["FAKE_GBRAIN_SECRET"] = "adm-pw"
+        e = raised(bc.GbrainMinter(str(prog)).mint, "lab", "postgresql:///brain_x", T / "sock-home3", {"PGHOST": sock, "PGPORT": "5434", "PGUSER": "boards_admin", "PGPASSWORD": "adm-pw"})
+        check("socket: a failure text holds no PGPASSWORD value", isinstance(e, bc.CreateError) and "adm-pw" not in str(e) and bc.MASK in str(e), e)
+    finally:
+        for k in ("PGHOST", "FAKE_GBRAIN_FAIL", "FAKE_GBRAIN_SECRET"):
+            os.environ.pop(k, None)
+    # the whole run against a socket stand-in: the brain's env file, the minter's environment
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    fake = Fake(); fake.sock_env = {"PGHOST": sock, "PGPORT": "5434"}
+    minted = len(MINT.calls)
+    make(fake=fake)
+    home = BOARDS / "lab"; login = "brain_" + "a" * 32
+    pw = (home / "secrets/brain-db.password").read_text().strip()
+    envtext = (home / "secrets/brain.env").read_text()
+    check("socket: brain.env holds the address and the socket's variables, 0600, with the login's password", envtext == f"GBRAIN_DATABASE_URL=postgresql://{login}:{pw}@127.0.0.1:5999/{login}\nPGHOST={sock}\nPGPORT=5434\nPGUSER={login}\nPGPASSWORD={pw}\n"
+          and stat.S_IMODE((home / "secrets/brain.env").stat().st_mode) == 0o600, envtext.replace(pw, "<pw>"))
+    check("socket: the minter was given the admin's environment", MINT.envs[minted] == {"PGHOST": sock, "PGPORT": "5434", "PGUSER": "admin", "PGPASSWORD": "A" * 20}, MINT.envs[minted:])
+    check("socket: a value with a space or a quote is quoted for systemd", bc._env_file("u", {"PGHOST": '/a b/"c"'}) == 'GBRAIN_DATABASE_URL=u\nPGHOST="/a b/\\"c\\""\n' and bc._env_file("u", {}) == "GBRAIN_DATABASE_URL=u\n")
+
+
 def part_handover_text():
     # notes 3 and 4, without a server: the hand-over SQL names every kind of object, in any non-system schema, and skips extension members on purpose
     sql = bc._HAND_OVER
@@ -756,7 +822,7 @@ def part_psql():
         check("psql: the login owns its database", q(f"SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '{a}'") == a)
         check("psql: its own login may connect, the other board's may not", q(f"SELECT has_database_privilege('{a}', '{a}', 'CONNECT')") == "t"
               and q(f"SELECT has_database_privilege('{b}', '{a}', 'CONNECT')") == "f")
-        check("psql: the address has no password", "p" * 32 not in srv.address(a, a) and srv.address(a, a).startswith(f"postgresql://{a}@"))
+        check("psql: the address has no password", "p" * 32 not in srv.address(a, a) and srv.address(a, a) == f"postgresql:///{a}" and srv.env(a, "p" * 32) == {"PGHOST": str(sock), "PGPORT": str(port), "PGUSER": a, "PGPASSWORD": "p" * 32})
         srv.drop(a, a)
         check("psql: drop takes both away and the other board stays", srv.state(a, a) == (False, False) and srv.state(b, b) == (True, True))
         srv.drop(a, a)
@@ -770,7 +836,8 @@ def part_psql():
         pwf = T / "admin.pw"; pwf.write_text("p@ss/word\n"); pwf.chmod(0o600)
         withpw = bc.PsqlServer(bc.ServerSettings(host="db.example", port=5434, admin_user="boards_admin", admin_password_file=str(pwf))).admin_address("brain_x")
         check("psql: the admin address carries the password, percent-encoded", withpw == "postgresql://boards_admin:p%40ss%2Fword@db.example:5434/brain_x", withpw)
-        check("psql: a socket admin address names the folder and holds no password", srv.admin_address("d") == f"postgresql://postgres@:{port}/d?host={sock}", srv.admin_address("d"))
+        check("psql: a socket admin address is the form gbrain's driver takes (no host in it), the folder, port and user in the environment",
+              srv.admin_address("d") == "postgresql:///d" and srv.admin_env() == {"PGHOST": str(sock), "PGPORT": str(port), "PGUSER": "postgres"}, (srv.admin_address("d"), srv.admin_env()))
         # hand_over: objects the admin made belong to the board's login after it, and the login can use them
         c = "brain_" + "3" * 32
         srv.create(c, c, "hand", "r" * 32)
@@ -843,7 +910,7 @@ def part_psql():
 
 
 try:
-    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_refusals, part_failures, part_cli, part_minter, part_handover_text, part_psql):
+    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_refusals, part_failures, part_cli, part_minter, part_socket, part_handover_text, part_psql):
         try:
             part()
         except Exception:      # noqa: BLE001

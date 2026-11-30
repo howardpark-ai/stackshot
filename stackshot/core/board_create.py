@@ -16,10 +16,11 @@ A board lives in one folder, `<boards_dir>/<name>`:
     stackshot-spend-<name>.service    the unit text of the spend watcher (core/brain_spend.py): pauses the brain's autopilot at the daily cap, resumes it next day (KST); never installed
     brain-spend.log                   the board's spend log, empty (core/brain_spend.py appends one line per spend event; a missing log stops the brain's model steps)
     brain-ai-calls.jsonl              not made here: the brain's unit points GBRAIN_AI_CALL_LOG at it, gbrain appends its model calls, and the spend watcher turns the embedding ones into Voyage spend
-    secrets/brain.env                 the one line `GBRAIN_DATABASE_URL=...` (with the login's password) that unit reads (0600)
+    secrets/brain.env                 the line `GBRAIN_DATABASE_URL=...` (with the login's password) that unit reads, and on a socket server PGHOST, PGPORT, PGUSER and PGPASSWORD (0600)
     secrets/brain.token               a bearer token of read and write scope only (no admin), made by `gbrain auth create`, for the front door's `token_file` (0600)
     secrets/oauth.env                 the board's machine token (STACKSHOT_PORTAL_TOKEN, new and random) and two marked placeholders for the Google client id and secret (0600)
     secrets/frontdoor.token           the same machine token, for the front door's `token_file` of the board (0600)
+    secrets/frontdoor-verify.key      the secret the sign-in service signs its token check with: random, 0600, named by the board's `[behind_frontdoor] verify_secret_file`; the sign-in service's own `verify_secret_file` holds the same value
     gbrain/                           the brain's GBRAIN_HOME (0700); `gbrain init` writes the admin's database address into its config, and this command removes that key again
 
 and its members are entries of the front door's members file, written by `invites.register`. Nothing else is written, and no mail is sent.
@@ -74,10 +75,16 @@ class BrainServer(Protocol):
         """Take the database and the login away (a rollback, and a test's clean-up)."""
 
     def address(self, login: str, database: str) -> str:
-        """The connection address of the database, with no password in it."""
+        """The connection address of the database, with no password in it. A server on a unix socket gives `postgresql:///<database>`: gbrain's driver takes no socket folder in a URL, so `env` carries it."""
 
     def admin_address(self, database: str) -> str:
-        """The connection address of the database as the admin login, password included (a secret: for gbrain's setup steps only, never printed or stored)."""
+        """The connection address of the database as the admin login, password included (a secret: for gbrain's setup steps only, never printed or stored). A socket server: as `address`, and `admin_env` carries the rest."""
+
+    def env(self, login: str, password: str = "") -> dict[str, str]:
+        """The environment variables the address of `login` needs besides itself: PGHOST, PGPORT, PGUSER (and PGPASSWORD when `password` is given) for a socket server, which gbrain's driver reads; {} for a server reached by host and port."""
+
+    def admin_env(self) -> dict[str, str]:
+        """As `env` for the admin login (a secret when it has a password: for gbrain's setup steps only, never printed or stored)."""
 
     def prepare(self, database: str) -> None:
         """What gbrain's setup needs a superuser for before it runs: the `vector` extension in the database. Safe to repeat."""
@@ -97,6 +104,10 @@ class ServerSettings:
 
     def usable(self) -> bool:
         return bool(self.host and 0 < self.port < 65536 and self.admin_user)
+
+    @property
+    def socket(self) -> bool:
+        return self.host.startswith("/")
 
 
 MASK = "[masked secret]"      # what stands for a password, an address that holds one or a token in any line this command prints or raises
@@ -195,23 +206,39 @@ class PsqlServer:
         self._run(f"DROP DATABASE IF EXISTS {_ident(database)} WITH (FORCE);\nDROP ROLE IF EXISTS {_ident(login)};")
 
     def address(self, login: str, database: str) -> str:
-        host = self.s.host if not self.s.host.startswith("/") else ""
-        extra = f"?host={self.s.host}" if self.s.host.startswith("/") else ""
-        return f"postgresql://{login}@{host}:{self.s.port}/{database}{extra}"
+        # gbrain's driver (postgres.js) reads no socket folder from a URL: `?host=/dir` is sent to the server as a setting, a `%2Fdir` host is looked up as a name, and a URL with a user and
+        # no host is refused. A socket server is `postgresql:///<database>`, with the folder, port and user in PGHOST, PGPORT and PGUSER (`env`).
+        if self.s.socket:
+            return f"postgresql:///{database}"
+        return f"postgresql://{login}@{self.s.host}:{self.s.port}/{database}"
+
+    def _socket_env(self, user: str, password: str) -> dict[str, str]:
+        if not self.s.socket:
+            return {}
+        return {"PGHOST": self.s.host, "PGPORT": str(self.s.port), "PGUSER": user, **({"PGPASSWORD": password} if password else {})}
+
+    def env(self, login: str, password: str = "") -> dict[str, str]:
+        return self._socket_env(login, password)
+
+    def _admin_password(self) -> str:
+        from stackshot.core import frontdoor_files as files
+        if not self.s.admin_password_file:
+            return ""
+        try:
+            return files.read_secret(self.s.admin_password_file, "admin_password_file", min_len=1)
+        except files.FileError as e:
+            raise BrainServerError(str(e)) from None
+
+    def admin_env(self) -> dict[str, str]:
+        return self._socket_env(self.s.admin_user, self._admin_password() if self.s.socket else "")
 
     def admin_address(self, database: str) -> str:
         from urllib.parse import quote
-        from stackshot.core import frontdoor_files as files
-        password = ""
-        if self.s.admin_password_file:
-            try:
-                password = files.read_secret(self.s.admin_password_file, "admin_password_file", min_len=1)
-            except files.FileError as e:
-                raise BrainServerError(str(e)) from None
+        if self.s.socket:
+            return f"postgresql:///{database}"
+        password = self._admin_password()
         who = quote(self.s.admin_user, safe="") + (":" + quote(password, safe="") if password else "")
-        host = self.s.host if not self.s.host.startswith("/") else ""
-        extra = f"?host={quote(self.s.host, safe='/')}" if self.s.host.startswith("/") else ""
-        return f"postgresql://{who}@{host}:{self.s.port}/{database}{extra}"
+        return f"postgresql://{who}@{self.s.host}:{self.s.port}/{database}"
 
     def prepare(self, database: str) -> None:
         self._run("CREATE EXTENSION IF NOT EXISTS vector;", db=database)
@@ -228,13 +255,13 @@ ERROR_TEXT_MAX = 6000      # the most of gbrain's error text an error message ca
 
 
 class TokenMinter(Protocol):
-    def mint(self, name: str, url: str, gbrain_home: Path) -> str:
+    def mint(self, name: str, url: str, gbrain_home: Path, env: dict[str, str] | None = None) -> str:
         """Set the brain database at `url` up (the admin login's address, its password in it) and make a bearer token of read and write scope only on it; return the token.
-        May raise CreateError; the message holds no secret."""
+        `env` is what a socket server's address needs besides it (`BrainServer.admin_env`). May raise CreateError; the message holds no secret."""
 
 
 def _url_password(url: str) -> str:
-    """The password part of a database address as written (percent-encoded), or "" when it has none: a socket admin's address is `postgresql://user@:port/db?host=/dir`, with no password."""
+    """The password part of a database address as written (percent-encoded), or "" when it has none: a socket admin's address is `postgresql:///db` (its password, if any, is in PGPASSWORD)."""
     from urllib.parse import urlsplit
     try:
         return urlsplit(url).password or ""
@@ -258,12 +285,16 @@ class GbrainMinter:
         text = re.sub(r"(postgres(?:ql)?://[^/@\s:]*:)[^/@\s]*@", lambda m: m.group(1) + MASK + "@", text)
         return TOKEN.sub(MASK, text)
 
-    def mint(self, name: str, url: str, gbrain_home: Path) -> str:
+    def mint(self, name: str, url: str, gbrain_home: Path, env: dict[str, str] | None = None) -> str:
+        extra = dict(env or {})
         env = {**os.environ, "GBRAIN_DATABASE_URL": url, "GBRAIN_HOME": str(gbrain_home)}
-        env.pop("DATABASE_URL", None)
+        for k in ("DATABASE_URL", "PGHOST", "PGPORT", "PGUSER", "PGUSERNAME", "PGPASSWORD"):    # the driver reads these: none of the caller's own may steer the admin's connection
+            env.pop(k, None)
+        env.update(extra)
         _private_dir(gbrain_home)
         _forget_database_address(gbrain_home)      # a run killed hard leaves the admin's address in gbrain's config; it goes before anything reads or writes it
         password = _url_password(url)
+        pg_password = extra.get("PGPASSWORD", "")
         out = ""
         try:
             for args in (*self.STEPS, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
@@ -275,7 +306,7 @@ class GbrainMinter:
                     raise CreateError(f"gbrain {args[0]} did not finish in 300 seconds") from None
                 if r.returncode != 0:
                     # All of gbrain's stderr (its last line alone is a documentation link), secrets masked, and its stdout when stderr is empty.
-                    text = self._mask((r.stderr.strip() or r.stdout.strip() or "failed"), url, password)
+                    text = self._mask((r.stderr.strip() or r.stdout.strip() or "failed"), url, password, pg_password)
                     raise CreateError(f"gbrain {args[0]} failed (exit {r.returncode}):\n" + "\n".join("    " + ln for ln in text[-ERROR_TEXT_MAX:].splitlines()))
                 out = r.stdout
         finally:
@@ -393,11 +424,15 @@ class Plan:
         return all(ln.state in (PRESENT, STUB) for ln in self.lines)
 
 
+VERIFY_KEY = "frontdoor-verify.key"      # the board's verify secret, in its secrets folder; the board's `[behind_frontdoor] verify_secret_file` names it (cli.board_files)
+
+
 def paths_of(home: Path, name: str) -> dict[str, Path]:
     return {"id": home / "board.id", "config": home / "stackshot.toml", "password": home / "secrets" / "brain-db.password", "data": home / "data",
             "unit": home / f"stackshot-board-{name}.service", "secrets": home / "secrets",
             "brain_unit": home / f"stackshot-brain-{name}.service", "spend_unit": home / f"stackshot-spend-{name}.service", "spend_log": home / "brain-spend.log", "brain_env": home / "secrets" / "brain.env", "token": home / "secrets" / "brain.token",
-            "oauth_env": home / "secrets" / "oauth.env", "door_token": home / "secrets" / "frontdoor.token", "gbrain_home": home / "gbrain"}
+            "oauth_env": home / "secrets" / "oauth.env", "door_token": home / "secrets" / "frontdoor.token", "gbrain_home": home / "gbrain",
+            "verify": home / "secrets" / VERIFY_KEY}
 
 
 def brain_backend_name(name: str) -> str:
@@ -535,6 +570,8 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     _tok, write_env, write_door, token_note = machine_token(p)
     lines.append(Line("machine token", f"{p['oauth_env']} (the machine token, and placeholders for the Google client id and secret to fill in) and {p['door_token']} (the same token, for the front door's token_file); "
                                        f"both 0600, never overwritten, no value printed" + (f"  [note: {token_note}]" if token_note else ""), NEW if write_env or write_door else PRESENT))
+    lines.append(Line("verify secret", f"{p['verify']}  (the secret the sign-in service signs its token check with: random, 0600, never overwritten, no value printed; the board's [behind_frontdoor] verify_secret_file names it "
+                                       f"and the sign-in service's own verify_secret_file must hold the same value)", has(p["verify"])))
     lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address with its password, read by that unit, 0600)", has(p["brain_env"])))
     if p["token"].exists():
         tok_state, tok_where = PRESENT, ""
@@ -603,6 +640,18 @@ def _write_new(path: Path, text: str, mode: int = 0o600) -> None:
     finally:
         if os.path.exists(part):
             os.unlink(part)
+
+
+def _env_value(v: str) -> str:
+    """A value as systemd's EnvironmentFile reads it: bare when plain, else in double quotes with backslash and double quote escaped."""
+    if re.fullmatch(r"[A-Za-z0-9_./:@%+=,-]*", v):
+        return v
+    return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _env_file(url: str, extra: dict[str, str]) -> str:
+    """The text of `secrets/brain.env`: the database address, then the variables a socket server needs (PGHOST, PGPORT, PGUSER, PGPASSWORD)."""
+    return "".join(f"{k}={_env_value(v)}\n" for k, v in {"GBRAIN_DATABASE_URL": url, **extra}.items())
 
 
 def uv_program() -> str:
@@ -777,7 +826,8 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
             _write_new(p["oauth_env"], OAUTH_ENV.format(name=plan.name, token=mtoken), 0o600)
         if write_door:
             _write_new(p["door_token"], mtoken + "\n", 0o600)
-        _write_new(p["brain_env"], f"GBRAIN_DATABASE_URL={plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1)}\n", 0o600)
+        _write_new(p["verify"], _secrets.token_hex(32) + "\n")
+        _write_new(p["brain_env"], _env_file(plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1), server.env(login, password)), 0o600)
         _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain, p["spend_log"].with_name("brain-ai-calls.jsonl")), 0o644)
         _write_new(p["spend_log"], "", 0o600)
         _write_new(p["spend_unit"], spend_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["config"], p["spend_log"], p["gbrain_home"], checkout), 0o644)
@@ -785,7 +835,7 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
             assert minter is not None
             server.prepare(login)
             say("  brain extension vector: made by the admin login")
-            token = minter.mint(plan.name, server.admin_address(login), p["gbrain_home"])
+            token = minter.mint(plan.name, server.admin_address(login), p["gbrain_home"], server.admin_env())
             server.hand_over(login, login)
             say(f"  brain schema: made by the admin login and handed to {login}")
             _write_new(p["token"], token + "\n", 0o600)
