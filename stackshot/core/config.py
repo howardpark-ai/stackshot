@@ -566,7 +566,7 @@ def model_busy_hold_guard() -> bool:
 
 
 def model_brief_required() -> bool:
-    """[model] brief_required (default true): a session's create or update that puts a decision to the owner with no brief is refused (gates.gate_brief_owed). false = the check never runs. Read live."""
+    """[model] brief_required (default true): a session's create or update that puts a decision or a step to the owner with no brief is refused (gates.gate_brief_owed). false = the check never runs. Read live."""
     v = get("model", "brief_required")
     return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
 

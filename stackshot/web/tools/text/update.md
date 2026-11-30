@@ -333,7 +333,7 @@ no, or hold a sentence that asks nothing (or a part set off by a semicolon or a 
 Re-files the item under this page, as `(filed on X)` shows it, never the shown top-level key.
 
 ## param brief
-The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the decision's mover; the home panel shows it. Required on a write that puts a decision to him (needs=decision, or a changed ask) when the item has none: that write is refused without it. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it.
+The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required on a write that puts a decision or a step to him (needs=decision, a changed ask or options, or a new or changed step=) when the item has none: that write is refused without it. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it.
 
 ## param clear_brief
 Remove the item's brief (the field, not the `brief` tool); the same as brief="none". Does not go with a new brief.

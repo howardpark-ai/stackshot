@@ -326,15 +326,15 @@ issue, pull request or commit link, or a link to the board, does not count). dra
 removes it; a create can store one before the step exists.
 
 ## text BRIEF_FORM lead trail
-brief (the item's brief, a field of the item; not the `brief` tool, which lists the board): the text a decision's mover writes when it asks for {{OWNER}}'s call, so he
-can decide from the item's panel without reading the item. Write it as these labeled lines, each on its own line, one go: Question: (what he is asked to decide),
+brief (the item's brief, a field of the item; not the `brief` tool, which lists the board): the text the mover writes when it asks for {{OWNER}}'s call or hands him a step, so he
+can decide or act from the item's panel without reading the item. Write it as these labeled lines, each on its own line, one go: Question: (what he is asked to decide or do),
 Recommendation: (what you advise and why), Now: (what happens today), After: (what happens after, each as one real scenario with real names and numbers, never a
 description of the change), Risk: (what could go wrong and how likely), How to check: (what he can open or run to see it for himself), First said: (where he first said it:
 his own words, the session or item). At most {{BRIEF_MAX}} characters, kept as written; a longer one is refused with the limit. Give it on a create, or on an update
-that puts the decision to him (needs="decision", with or without an ask). A create or update that puts a decision to him without a brief is refused, and the refusal says to add brief= to the same call. An update that leaves an
-already open decision's ask alone is not refused (an old decision gets its brief when its ask next changes; until then a write returns a hint line). Later writes that do not
+that puts the decision or step to him (needs="decision", with or without an ask; or step=, which makes the item his step). A create or update that leaves a decision put to him or a step for him with no brief is refused, and the refusal says to add brief= to the same call; one that clears the decision or step in the same write (needs="none", step="none"), a done or dropped step and an item that waits on no one of his are not. An update that leaves an
+already open decision's ask and options or step alone is not refused (an old decision or step gets its brief when it next changes; until then a write to a decision returns a hint line). Later writes that do not
 pass brief keep it; brief="none" (or update clear_brief=true) removes it. The panel on his home page shows the brief under the item's canvas (when it has one) and no longer repeats the
-home row's line; get prints it as a `brief:` block (the `brief` tool only says it is there). An old decision keeps no brief until a write that changes its ask gives one.
+home row's line; get prints it as a `brief:` block (the `brief` tool only says it is there). An old decision or step keeps no brief until a write that changes it gives one.
 
 ## param STEP_PROOF
 The event that finishes a step, so the server ticks it: [{step: its 1-based position or exact first line, proof:

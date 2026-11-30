@@ -6,8 +6,9 @@ It is one string of plain text, many lines, stored and shown as written. Its sev
 real scenario each, the risk, how he can check it, and where he first said it. A mover writes it in one go and a person can read it raw; the panel (ui/brief.py) draws each labeled part under
 its own label and any other text as it is. At most MAX characters; this module is the one place that reads, cuts and measures it.
 
-Required on a session's write that puts a decision to the owner (owed, REFUSAL): a create or update through the tools that leaves an open decision with no brief, and that sets the decision (the
-need is new, or its ask changes), is refused. A decision already open keeps working: a write that leaves its ask alone is not refused, only hinted (hint). A later write that does not pass the
+Required on a session's write that puts a decision or a step to the owner (owed, REFUSAL): a create or update through the tools that leaves an open item with a decision put to him (needs has
+decision) or a step for him (state your-step, he is the mover) and no brief, and that sets it (the decision or step is new, or its ask, options or step text changes), is refused. A decision or step
+already open keeps working: a write that leaves it alone is not refused (a decision with no brief is only hinted, hint). A later write that does not pass the
 brief keeps it; clear_brief=true, or brief="none", removes it.
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from stackshot.model import draft as _draft
 from stackshot.model.needs import _needs_of
 
 MAX = 2000                                    # the characters a brief may hold
@@ -80,9 +82,9 @@ def hint(item: dict[str, Any]) -> str:
     return HINT if item.get("status") == "open" and deciding and not kept(item) else ""
 
 
-REFUSAL = ("Refused: a decision put to him needs a brief, and this write leaves none. Add brief=<text> to this same call: labeled lines Question (what he is asked to decide), Recommendation, "
+REFUSAL = ("Refused: {what} needs a brief, and this write leaves none. Add brief=<text> to this same call: labeled lines Question (what he is asked to decide or do), Recommendation, "
            "Now, After (each a real scenario with names and numbers), Risk, How to check, First said (his own words, the session or item); at most {max} characters. It is the item's own field "
-           "(not the `brief` tool); his panel shows it. Nothing was written.")
+           "(not the `brief` tool); his panel shows it. Nothing was written. (To put nothing to him instead, clear the step or the decision in the same call.)")
 
 
 CLEAR_NOTE = (" This write only clears the ask of a decision that is still open, which also leaves it with no brief: to drop the decision, change needs in the same call; "
@@ -99,11 +101,27 @@ def deciding(item: dict[str, Any] | None) -> bool:
     return bool(item) and item.get("status") == "open" and "decision" in [x.lower() for x in _needs_of(item.get("metadata") or {})]
 
 
+def stepping(item: dict[str, Any] | None) -> bool:
+    """Is this an open item that holds a step for the owner (state your-step, the owner as the mover, a step written)? A done or dropped step is not one: it is no longer the item's step."""
+    return bool(item) and item.get("status") == "open" and _draft.owner_steps(item) and bool(_draft.clean((item.get("metadata") or {}).get("step")))
+
+
+def _put(item: dict[str, Any] | None) -> tuple[Any, Any]:
+    """What the item puts to him, as a write can change it: the decision's ask and options (None when it holds no decision) and the step's text (None when it holds no step of his)."""
+    m = (item or {}).get("metadata") or {}
+    return ((str(m.get("ask") or "").strip(), m.get("options")) if deciding(item) else None, str(m.get("step") or "").strip() if stepping(item) else None)
+
+
+def what(item: dict[str, Any]) -> str:
+    """The words for what the item puts to him, for the refusal."""
+    return {(True, False): "a decision put to him", (False, True): "a step for him"}.get((deciding(item), stepping(item)), "a decision put to him and a step for him")
+
+
 def owed(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
-    """Does this write owe a brief? The item as the write leaves it is an open decision with no brief, and the write sets the decision: it was not one open before, or its ask changes.
-    A decision already open whose ask this write leaves alone is not owed (an old decision is given its brief when someone next changes its ask, never on an unrelated write)."""
-    if not deciding(item) or kept(item):
+    """Does this write owe a brief? The item as the write leaves it holds a decision put to the owner or a step for him (deciding, stepping) and has no brief, and the write sets it: what it puts
+    to him was not there before, or its ask, options or step text changes. What an open item already put to him that this write leaves alone is not owed (an old item is given its brief when
+    someone next changes what it puts to him, never on an unrelated write); a decision or step this write clears, a completed or dropped step and an item that puts nothing to him are not judged."""
+    if not (deciding(item) or stepping(item)) or kept(item):
         return False
-    if not deciding(was):
-        return True
-    return str((item.get("metadata") or {}).get("ask") or "").strip() != str((was.get("metadata") or {}).get("ask") or "").strip()
+    now, before = _put(item), _put(was)
+    return any(n is not None and n != b for n, b in zip(now, before))
