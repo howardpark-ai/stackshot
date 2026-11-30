@@ -18,7 +18,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import members as _members
 from stackshot.core import call_log as _calls
-from stackshot.core.instance import NAME, OWNER
+from stackshot.core.instance import NAME
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import holders as _holders
 from stackshot.model import model as _model
@@ -194,7 +194,7 @@ def _owner_then_default(item_was: dict[str, Any] | None, meta: dict[str, Any], s
     if not who:
         return ""
     meta["then"] = who
-    return f"\n(then {_sr._session_label(who) or who}: the agent doing the work takes it after {OWNER}'s answer or step; pass then=<session> to name another)"
+    return f"\n(then {_sr._session_label(who) or who}: the agent doing the work takes it after {_members.first_name()}'s answer or step; pass then=<session> to name another)"
 
 
 def _owner_state_mover(item_now: dict[str, Any], meta: dict[str, Any], named: bool, item_was: dict[str, Any] | None = None) -> str:
@@ -223,7 +223,7 @@ def _owner_state_mover(item_now: dict[str, Any], meta: dict[str, Any], named: bo
             ch = {**ch, "then": better}
     then_before = _model.norm_who(meta.get("then"))
     _holders._settle_apply(meta, ch)
-    dropped = THEN_DROPPED_NOTE.format(owner=OWNER) if then_before and not _model.norm_who(meta.get("then")) and not ch.get("mover") else ""      # the `then` went and no mover change took it (a hand-back that makes it the mover says so itself)
+    dropped = THEN_DROPPED_NOTE.format(owner=_members.first_name()) if then_before and not _model.norm_who(meta.get("then")) and not ch.get("mover") else ""      # the `then` went and no mover change took it (a hand-back that makes it the mover says so itself)
     if "mover" not in ch:
         return dropped                      # only a `then` that nothing reads went
     if ch["mover"] == h:
@@ -249,7 +249,7 @@ def _then_stands(item_now: dict[str, Any], meta: dict[str, Any]) -> str:
     if ch != {"then": ""}:
         return ""          # a mover change is the mover step's: only a stray `then` alone is this step's
     _holders._settle_apply(meta, ch)
-    return THEN_DROPPED_NOTE.format(owner=OWNER)
+    return THEN_DROPPED_NOTE.format(owner=_members.first_name())
 
 
 def _settle_mover_on_save(item: dict[str, Any], before: dict[str, Any] | None) -> bool:
@@ -317,7 +317,7 @@ def _state_check_notes(item: dict[str, Any]) -> list[str]:
         return []
     m = item.get("metadata") or {}
     out = []
-    who = _states.next_names_owner(m.get("next"), OWNER)
+    who = _states.next_names_owner(m.get("next"), _members.first_name())
     if who:
         s = _eff_state(item)
         if s in _states.AGENT_STATES and not _item_read.parked_for_owner(item):      # a call parked for him names him in next on purpose

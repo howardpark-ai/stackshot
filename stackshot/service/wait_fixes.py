@@ -23,7 +23,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
-from stackshot.core.instance import NAME, OWNER
+from stackshot.core.instance import NAME
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import holders as _holders
@@ -147,7 +147,7 @@ def _wake_park(gid: str, now: float) -> "dict[str, Any]":
             return {"parked": False, "why": "not an open item with a wake and no park"}
         mod = _item_read._model_of(item)
         if not mod.mover or _members.is_member(mod.mover) or _waits_decision(meta):
-            return {"parked": False, "why": f"{OWNER} moves it"}
+            return {"parked": False, "why": f"{_members.first_name()} moves it"}
         wake = str(_wt.wake_value(meta))
         if _sf.declined(meta, _sf.WAKE_PARK, wake):
             return {"parked": False, "why": "the mover sent this wake back"}
@@ -236,7 +236,7 @@ def _wait_end_fix(gid: str, plan: "dict[str, Any]", now: float) -> "dict[str, An
         alive = mod.state == _model.ALIVE
         mover = mod.mover if alive else (mod.wait.mover if mod.wait else "")
         if not mover or _members.is_member(mover):
-            return no(f"{OWNER} moves it")
+            return no(f"{_members.first_name()} moves it")
         if _sf.declined(meta, _sf.WAIT_END, tok) or _sf.marked(meta, _sf.WAIT_END, tok):
             return no("this line was fixed or sent back already")
         gap = next((g for g in _we.item_gaps(gid, meta, mover, "alive" if alive else "waiting", facts, _item_read._open_item_named, _handoff.ho_same, now,
@@ -356,7 +356,7 @@ def _anchored_wait(gid: str, meta: dict[str, Any]) -> str:
     except Exception:
         scoped = []
     if not any(e["url"] in str(meta.get("next") or "") for e in scoped):
-        return (f"parking an item that waits on someone outside: such an item is not parked but stays with needs=external, unless {OWNER} "
+        return (f"parking an item that waits on someone outside: such an item is not parked but stays with needs=external, unless {_members.first_name()} "
                 f"parked it or the thread it waits on is anchored to it (anchors(project, add=[url], items=[{gid or 'its id'}])) and named in next")
     cap = _wt.cap_days()
     try:
@@ -364,7 +364,7 @@ def _anchored_wait(gid: str, meta: dict[str, Any]) -> str:
     except ValueError:
         far = False
     return (f"parked on an anchored thread with a wake more than {cap:g} days out: the wake is only a backstop, "
-            f"at most {cap:g} days away (a longer one needs {OWNER}'s words), since the anchor's notice wakes you sooner") if far else ""
+            f"at most {cap:g} days away (a longer one needs {_members.first_name()}'s words), since the anchor's notice wakes you sooner") if far else ""
 
 
 # The hold investigation (many holds on many items, he asked for few): who set a hold is recorded

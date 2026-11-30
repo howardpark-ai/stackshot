@@ -26,7 +26,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.projects import keeper_reads as _reads
 from stackshot.core import ghbudget as _gb
-from stackshot.core.instance import NAME, OWNER
+from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index
 from stackshot.github import ghsync as _gh
@@ -102,7 +102,7 @@ def step_proof_set(meta: dict[str, Any], steps: list[dict[str, Any]], spec: Any)
                     _hooks().wait_end_sent_back(meta, (_we.PR, _we.DELIVERY))      # a proof the server set from the line's words, sent back
                 continue
             if _steps.is_his(steps[i]["text"], unnamed_is_his=False):
-                raise ToolError(f"Refused: step {i + 1} is {OWNER}'s own step: it is ticked by his answer, never by an event, so it takes no proof")
+                raise ToolError(f"Refused: step {i + 1} is {_members.first_name()}'s own step: it is ticked by his answer, never by an event, so it takes no proof")
             key = proof_ref(pr, own)
             if kind == _sp.PR_RELEASED and key.rsplit("#", 1)[0] != own and _live.released_foreign(key.rsplit("#", 1)[0]) is None:
                 raise ToolError(f"Refused: step {i + 1}: pr_released is for this repository's pull requests ({own or 'no origin remote'}), which release.sh releases, and for a repository in [released.repos] ({_live.released_foreign_why()}); {key} is another repository's: use pr_merged")

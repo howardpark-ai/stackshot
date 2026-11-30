@@ -20,7 +20,6 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
-from stackshot.core.instance import OWNER
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
@@ -262,14 +261,14 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "") -> str:
         mover_in, then_in = _model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then"))      # after the line above: _decision_hand_over reads the then that stands now
         meta[_askl.LEFT] = {"at": now, "ask": ask, "how": "word", "why": why[:200], "by": str(rec.get("by") or ""), **({"options": shown_opts} if shown_opts else {}), **({"draft": _draft.normalize(_draft.kept(item))} if offered else {})}
         _handover._decision_hand_over(meta, mover_in, then_in, parked=False, waiting=_item_read._model_of({**item, "gid": gid, "metadata": meta}).state == _model.WAITING, now=now)
-        _stall.note(meta, now, f"ask taken off {OWNER}'s move by the server (its author said so: {_clip_line(why, 110)}): \"{_clip_line(ask, 90)}\"")
+        _stall.note(meta, now, f"ask taken off {_members.first_name()}'s move by the server (its author said so: {_clip_line(why, 110)}): \"{_clip_line(ask, 90)}\"")
         item["metadata"] = meta
         item["updated"] = item["state_updated"] = item["confirmed"] = now
         _writes.save(gid, item, note="ask taken off his move")
     _hooks().publish()
     item["gid"] = gid
     to = _telling.holder(item)
-    line = (f"[stackshot] the ask on {_gh.shown(gid)} was taken off {OWNER}'s move (its author said it is wrong: {_clip_line(why, 140)}). "
+    line = (f"[stackshot] the ask on {_gh.shown(gid)} was taken off {_members.first_name()}'s move (its author said it is wrong: {_clip_line(why, 140)}). "
             f"The item is back with {_sr._session_label(to) if to else 'its default mover'}. If he answers it late, his answer is kept as a comment → {_item_url(gid) or _telling.notice_link(gid)}")
     if to and not (sender.strip() and _handoff.ho_same(to, sender)):
         try:
@@ -277,7 +276,7 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "") -> str:
         except Exception as e:  # noqa: BLE001  — the ask is off his move; a notice that fails is a stderr line
             print(f"ask: {gid} mover not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     print(f"ask: {gid} taken off the owner's move (its author's word): {why}", file=sys.stderr, flush=True)
-    return (f"\n(the server took the ask off {OWNER}'s move: you said it is wrong, \"{_clip_line(why, 110)}\". "
+    return (f"\n(the server took the ask off {_members.first_name()}'s move: you said it is wrong, \"{_clip_line(why, 110)}\". "
             f"The item is back with {_sr._session_label(to) if to else 'its default mover'}; History says so. His late answer, if one comes, is kept as a comment.)")
 
 
@@ -301,7 +300,7 @@ def _ask_after_write(pre: "dict[str, Any]", sender: str, ask: str, clear_ask: bo
             return ""
         who = sender.strip()      # a write with no sender is nobody's own word: it takes no ask off his move and gets no reminder
         shared = _mgates.many()
-        asked = _mgates.asked_member(meta) if shared else OWNER      # whom the ask is asked of: only their notes may answer it
+        asked = _mgates.asked_member(meta) if shared else _members.first_name()      # whom the ask is asked of: only their notes may answer it
         if ask.strip():
             notes = _askl.notes_since(meta, float(pre.get("look") or 0), asked)
             return _askl.check_line(asked, _askl.notes_line(notes, _clip_line, _ask_when)) if notes else ""
