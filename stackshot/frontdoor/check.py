@@ -206,8 +206,8 @@ def check_signin(s: Setup, base: str, board: _fc.Backend | None, installed: bool
     if got != 200:
         raise Failed(f"/healthz answered {got}, not 200")
     if installed:
-        from stackshot.core import behind_door
-        if not behind_door.settings().verify_file:
+        from stackshot.core import behind_door_settings
+        if not behind_door_settings.settings().verify_file:
             return "/healthz 200; its token check was not tried: this config's board has no [behind_frontdoor] verify_secret_file"
     got = status(base + "/verify")
     if got != 401:

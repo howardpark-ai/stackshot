@@ -21,6 +21,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from stackshot.core import behind_door as _door
+from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import members as _members
@@ -121,5 +122,5 @@ def make():
 
 def register(mcp: Any) -> None:
     """Add the route on a board that checks the front door's signed identity; otherwise there is none."""
-    if _door.settings().identity:
+    if _door_settings.settings().identity:
         mcp.custom_route(PATH, methods=["POST"])(make())

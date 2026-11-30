@@ -23,25 +23,23 @@ Absent table: `settings()` is all off and every function here answers "not behin
 identities and cannot read its secret refuses every call, and a board that was told to read its members and cannot refuses everyone (never the other way: an unreadable file lets nobody in).
 `notes` says what is wrong, as every other table's notes do.
 
+The parts: this module is the identity check and its refusal texts; the table read into settings is `core/behind_door_settings.py`, the log line and the serving flag are `core/behind_door_log.py`, the members file is
+`core/behind_door_members.py`. The names of the first two are re-exported at the foot, so `behind_door.settings` still answers; code that reads one part names that part.
+
 The module reads files and the config and imports nothing of fastmcp or the web layer (the board server does not import `stackshot/frontdoor/`; the shared code is in core/).
 """
 from __future__ import annotations
 
 import hmac
-import os
-import sys
 from dataclasses import dataclass
 from typing import Any
 
-from stackshot.core import board_names as _names
-from stackshot.core import config as _cfg
+from stackshot.core import behind_door_settings as _set
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import frontdoor_identity as _ident
-from stackshot.core.frontdoor_config import NAME
+from stackshot.core.behind_door_log import _tell
 
-TABLE = "behind_frontdoor"
 SCOPE_KEY = "stackshot.door_identity"        # the key of the request's ASGI scope the guard puts the verified identity on (a client cannot write a scope)
-MAX_AGE_LIMIT = 3600.0
 
 # What a refused call is told. HTTP 403 with one of these as plain text: never 401, which would make a front door whose backend credential is an OAuth client ask for a new token and retry.
 NO_IDENTITY = "refused: this board takes calls through its front door only, and this call carries no signed identity."
@@ -57,105 +55,16 @@ VERIFY_WHO = "token-check"             # what the signature covers: the header p
 
 
 @dataclass(frozen=True)
-class Settings:
-    identity: bool = False          # check the signed identity of every call (the key identity_secret_file is present, whatever its value)
-    secret_file: str = ""
-    max_age: float = _ident.MAX_AGE
-    members: bool = False           # read the members from the front door's file (the key members_file is present, whatever its value)
-    members_file: str = ""
-    board: str = ""
-    verify: bool = False            # offer the token check to the sign-in service (the key verify_secret_file is present, whatever its value)
-    verify_file: str = ""
-
-
-@dataclass(frozen=True)
 class Check:
     who: str = ""                   # the identity the call is for ("" when refused)
     refusal: str = ""               # the text the caller is told ("" when accepted)
-
-
-def _text(v: Any) -> str:
-    return v.strip() if isinstance(v, str) else ""
-
-
-def parse(cfg: dict[str, Any] | None = None, files: bool = False) -> tuple[Settings, list[str]]:
-    """(the settings, the problems) of the config `cfg` (the running one when None). Never raises. `files`: also stat the secret file for the problems (the notes do; a call never does)."""
-    t = _cfg.get(TABLE, cfg=cfg)
-    if t is None:
-        return Settings(), []
-    if not isinstance(t, dict):
-        return Settings(identity=True, members=True, verify=True), [f"[{TABLE}] is not a table, so this board accepts no call, answers no token check and has no members until it is fixed: write [{TABLE}] with identity_secret_file, members_file and board_name"]
-    out: list[str] = []
-    identity, secret_file = "identity_secret_file" in t, _text(t.get("identity_secret_file"))
-    if identity:
-        if not secret_file:
-            out.append(f"[{TABLE}] identity_secret_file is not a path, so this board accepts no call until it is fixed: set it to the file that holds the secret the front door signs with")
-        elif files:
-            bad = _cfg.secret_file_mode_problem(os.path.expanduser(secret_file))
-            if bad:
-                out.append(f"[{TABLE}] identity_secret_file {os.path.expanduser(secret_file)} {bad}")
-    verify, verify_file = "verify_secret_file" in t, _text(t.get("verify_secret_file"))
-    if verify:
-        if not verify_file:
-            out.append(f"[{TABLE}] verify_secret_file is not a path, so this board answers no token check until it is fixed: set it to the file that holds the secret the sign-in service signs a check with")
-        elif files:
-            bad = _cfg.secret_file_mode_problem(os.path.expanduser(verify_file))
-            if bad:
-                out.append(f"[{TABLE}] verify_secret_file {os.path.expanduser(verify_file)} {bad}")
-    age = t.get("identity_max_age_seconds", _ident.MAX_AGE)
-    if isinstance(age, bool) or not isinstance(age, (int, float)) or not 1 <= age <= MAX_AGE_LIMIT or age != age:
-        out.append(f"[{TABLE}] identity_max_age_seconds = {str(age)[:60]!r} is not a number from 1 to {MAX_AGE_LIMIT:g}, so {_ident.MAX_AGE:g} is used")
-        age = _ident.MAX_AGE
-    members, members_file = "members_file" in t, _text(t.get("members_file"))
-    board = _text(t.get("board_name"))
-    if members:
-        if not members_file:
-            out.append(f"[{TABLE}] members_file is not a path, so this board has no members until it is fixed: set it to the front door's members file")
-        if board and NAME.fullmatch(board) and (why := _names.valid(board)):
-            out.append(f"[{TABLE}] board_name: {why}, so this board has no members until it is fixed: set it to this board's name in the front door's [[frontdoor.backends]]")
-            board = ""      # a name the rule refuses names no board: the same fail-closed state as a missing one
-        elif not NAME.fullmatch(board):
-            out.append(f"[{TABLE}] board_name is {'missing' if not board else repr(board[:40])}, so this board has no members until it is fixed: set it to this board's name in the front door's "
-                       f"[[frontdoor.backends]] (letters, digits, '.', '_' and '-')")
-        if _cfg.get("members", cfg=cfg) is not None:
-            out.append(f"[[members]] is not read while [{TABLE}] members_file is set: the front door's list is the board's one list of members (the older "
-                       f"single-person keys of [instance] and [auth] name nobody to sign in either)")
-    elif "board_name" in t:
-        out.append(f"[{TABLE}] board_name is used only with members_file, which is not set")
-    return Settings(identity, secret_file, float(age), members, members_file, board, verify, verify_file), out
-
-
-def settings(cfg: dict[str, Any] | None = None) -> Settings:
-    return parse(cfg)[0]
-
-
-def notes(cfg: dict[str, Any] | None = None) -> list[str]:
-    """The `[behind_frontdoor]` lines of the config notes: [] when the config has no such table."""
-    return parse(cfg, files=True)[1]
-
-
-_told: set[str] = set()
-_SERVING = False      # set by serving(): this process is the board server (or its runner), where a members file that is not there is a real fault
-
-
-def serving() -> None:
-    """Say that this process serves the board (web/publish.serving calls it, from `stackshot server` and `stackshot minute`). A tool that only reads the config does not call it."""
-    global _SERVING
-    _SERVING = True
-
-
-def _tell(msg: str) -> None:
-    """One line on standard error for each distinct message (a members file that stays unreadable is said once, not at every call)."""
-    if msg not in _told and len(_told) < 50:
-        _told.add(msg)
-        print(f"board behind a front door: {msg}", file=sys.stderr, flush=True)
 
 
 # ------------------------------------------------------------------------------------------------ the signed identity
 
 def check(value: str | None, cfg: dict[str, Any] | None = None, now: float | None = None) -> Check:
     """Who the signed identity `value` (the header's text) is for, or the refusal text. Call it only for a board that checks (`settings().identity`): the secret is read now, so a rotated one applies to the next call."""
-    s = settings(cfg)
+    s = _set.settings(cfg)
     if not value or not value.strip():
         return Check(refusal=NO_IDENTITY)
     try:
@@ -188,7 +97,7 @@ def check_verify(value: str | None, cfg: dict[str, Any] | None = None, now: floa
     """Whether `value` (the header's text) was signed by the sign-in service: `Check(who=VERIFY_WHO)` or the refusal text. Call it only for a board that offers the check (`settings().verify`):
     the secret is read now, so a rotated one applies to the next request. The same window as the signed identity's (`identity_max_age_seconds`). A board that also checks identities and whose two
     secret files hold the same value answers no check (the service holds the verify secret, and with the identity secret it could sign a call as anyone); only a correctly signed request is told that."""
-    s = settings(cfg)
+    s = _set.settings(cfg)
     if not value or not value.strip():
         return Check(refusal=NO_VERIFY)
     try:
@@ -203,3 +112,8 @@ def check_verify(value: str | None, cfg: dict[str, Any] | None = None, now: floa
         _tell("verify_secret_file and identity_secret_file hold the same value, so this board answers no token check until they differ: give the sign-in service a secret of its own")
         return Check(refusal=SAME_SECRET)
     return Check(who=who)
+
+
+# Names that moved to the parts, still answered here for a reader that names this module (the importers in the tree name the part they read; `_SERVING` stays in behind_door_log only: an assignment to a copy would set nothing).
+from stackshot.core.behind_door_log import serving  # noqa: E402,F401
+from stackshot.core.behind_door_settings import MAX_AGE_LIMIT, TABLE, Settings, notes, parse, settings  # noqa: E402,F401

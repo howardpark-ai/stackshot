@@ -44,7 +44,7 @@ from pathlib import Path
 
 from stackshot.core import agentbox as _agentbox  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
-from stackshot.core import behind_door as _door  # noqa: E402
+from stackshot.core import behind_door_log as _door  # noqa: E402
 from stackshot.projects import pages as _pages  # noqa: E402
 from stackshot.projects import project_registry as _preg  # noqa: E402  — roles.json and projects.json follow a publish
 from stackshot.web.board_home import _board_home_drop  # noqa: E402  — a publish drops the board's kept home

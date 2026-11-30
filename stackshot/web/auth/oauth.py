@@ -12,6 +12,7 @@ import sys
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import behind_door as _door
+from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import invites as _invites
@@ -64,7 +65,7 @@ def _auth():
     identity = _cfg.CFG["auth"].get("portal_identity")
     if not identity:
         mine = _members.emails()
-        identity = mine[0] if mine or not _door.settings().members else ""      # only a board that reads its members from a front door may list nobody at its start; any other still fails here as before
+        identity = mine[0] if mine or not _door_settings.settings().members else ""      # only a board that reads its members from a front door may list nobody at its start; any other still fails here as before
 
     class _Provider(GoogleProvider):
         """Google OAuth for every client (claude.ai, panes) PLUS one machine bearer token for the MCP portal:
@@ -121,7 +122,7 @@ def _who() -> str:
     put it on the request's scope), whatever the sign-in mode: a request the guard did not pass has none and is refused, and an identity the board's members do not list is refused. The identity is
     the member's key in the front door's file (an address, or a name), matched exactly; the answer is one of the person's sign-in addresses, which is what the rest of the board reads
     (the signed identity itself for a person the file gives no address)."""
-    if _door.settings().identity:
+    if _door_settings.settings().identity:
         try:
             from fastmcp.server.dependencies import get_http_request
             who = _door.caller_of(get_http_request().scope)

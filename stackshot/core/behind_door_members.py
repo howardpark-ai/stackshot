@@ -1,8 +1,8 @@
 """behind_door_members.py: the members of a board behind a front door, read from the front door's members file (the part of `core/behind_door.py` that reads that file).
 
 `people(cfg)` is the members the file lists for this board, `members(cfg)` their names, `boards_of(address, cfg)` the boards one member is on, `members_file_absent(cfg)` whether
-nothing at all is at the file's path. Which file, and which board's name to read it under, come from `behind_door.settings`; what is said in the log goes through `behind_door._tell`, and
-`behind_door._SERVING` says whether this process is the board server. `core/members.py` turns `people` into the board's people. Nothing here runs at import.
+nothing at all is at the file's path. Which file, and which board's name to read it under, come from `behind_door_settings.settings`; what is said in the log goes through `behind_door_log._tell`, and
+`behind_door_log._SERVING` says whether this process is the board server. `core/members.py` turns `people` into the board's people. Nothing here runs at import.
 """
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ import os
 import time
 from typing import Any
 
-from stackshot.core import behind_door as _door
+from stackshot.core import behind_door_log as _log
+from stackshot.core import behind_door_settings as _door
 from stackshot.core import board_addresses as _addresses
 from stackshot.core import board_names as _names
 from stackshot.core import frontdoor_files as _files
@@ -51,10 +52,10 @@ def _read_members(path: str) -> dict[str, _files.Member]:
         said: list[str] = []
         data = _files.read_member_records(p, said)
         for line in said:
-            _door._tell(line)
+            _log._tell(line)
     except _files.FileError as e:
-        if _door._SERVING or not _nothing_at(p):      # a reading-only tool on a machine that never held the file has nothing to say; a file that is there and fails says so everywhere
-            _door._tell(str(e))
+        if _log._SERVING or not _nothing_at(p):      # a reading-only tool on a machine that never held the file has nothing to say; a file that is there and fails says so everywhere
+            _log._tell(str(e))
         _cache.pop(p, None)
         return {}
     if st is not None:

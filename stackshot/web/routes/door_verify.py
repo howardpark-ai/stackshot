@@ -36,6 +36,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 
 from stackshot.core import behind_door as _door
+from stackshot.core import behind_door_settings as _door_settings
 from stackshot.web.auth import oauth as _oauth
 
 PATH = "/frontdoor/verify"
@@ -122,6 +123,6 @@ def make(mcp: Any):
 
 def register(mcp: Any) -> None:
     """Add the route when this board offers the check (`[behind_frontdoor] verify_secret_file`); otherwise the board has no such route."""
-    if not _door.settings().verify:
+    if not _door_settings.settings().verify:
         return
     mcp.custom_route(PATH, methods=["GET"])(make(mcp))

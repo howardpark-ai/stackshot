@@ -1549,15 +1549,15 @@ from stackshot.core.config_notes import notes, stall_auth, stall_item_answers, s
 
 
 def behind_door_settings(cfg: dict[str, Any] | None = None) -> Any:
-    """The `[behind_frontdoor]` settings (core/behind_door.py: a board that checks a front door's signed identity and reads its members from the door's file). Imported at call time: that module reads this one."""
-    from stackshot.core import behind_door
-    return behind_door.settings(cfg)
+    """The `[behind_frontdoor]` settings (core/behind_door_settings.py: a board that checks a front door's signed identity and reads its members from the door's file). Imported at call time: that module reads this one."""
+    from stackshot.core import behind_door_settings as _bds
+    return _bds.settings(cfg)
 
 
 def behind_door_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """The lines for the `[behind_frontdoor]` table: [] when the config has no such table."""
-    from stackshot.core import behind_door
-    return behind_door.notes(cfg)
+    from stackshot.core import behind_door_settings as _bds
+    return _bds.notes(cfg)
 
 
 def invites_notes(cfg: dict[str, Any] | None = None) -> list[str]:

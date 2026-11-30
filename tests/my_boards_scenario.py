@@ -97,7 +97,7 @@ def check(name, cond, got=None):
 
 
 from stackshot.web import server
-from stackshot.core import behind_door as _door, behind_door_members as _door_members, config as _cfg, frontdoor_config as _fc
+from stackshot.core import behind_door_members as _door_members, config as _cfg, frontdoor_config as _fc
 from stackshot.service import store as _svcstore, writes as _writes
 from stackshot.web import publish as _web_publish, i18n as _i18n
 from stackshot.web.auth import signin as _signin
