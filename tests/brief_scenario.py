@@ -391,6 +391,10 @@ def part_brief():
               order == ["12", "7", "3"] and '<details class="bcanvas-older"><summary>2 older canvases</summary>' in ip20
               and ip20.find("/canvas/12/raw") < ip20.find('class="bcanvas-older"') < ip20.find("/canvas/7/raw") < ip20.find("/canvas/3/raw"), order)
         check("the canvas is not read into the page, and its frame is sandboxed with scripts only", "revisedword" not in ip20 and "allow-same-origin" not in ip20)
+        check("the item's page asks each frame for its page's height and sets the board's theme in its address, and pins the frame to neither a white backdrop nor a light scheme nor a height of its own",
+              "/raw?v=" in ip20 and "&amp;fit=1" in ip20 and "function fitIn(" in ip20 and "attributeFilter:['data-theme']" in ip20
+              and ".imain .bcanvas>iframe{width:100%;height:360px;border:0;" in ip20 and "background:#fff;color-scheme:light" not in ip20 and "min(70vh,520px)" not in ip20)
+        check("an item with no canvas carries no frame-sizing script on its page", "function fitIn(" not in page_of("a15"))
         put_canvas(14, "a4", PAGE("closedcanvasword"))
         ip4, b4 = page_of("a4"), article(brief("a4")[0].text)
         check("a completed item keeps its canvas on its page and in its brief", "/canvas/14/raw" in ip4 and "/canvas/14/raw" in b4 and "closedcanvasword" not in ip4, ip4[:200])
