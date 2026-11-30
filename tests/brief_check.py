@@ -899,7 +899,7 @@ def canvasview(br, errors):
         check(f"{name}: the canvas is drawn in the panel and the page's own script runs in it", ran_in_frame and pg.eval_on_selector_all("#brief iframe", "l => l.length") == 1)
         panel = pg.eval_on_selector("#brief", "e => { const r = e.getBoundingClientRect(); return {x: r.x, r: r.right} }")
         fr = pg.eval_on_selector("#brief iframe", "e => { const r = e.getBoundingClientRect(); return {x: r.x, r: r.right, h: r.height, sandbox: e.getAttribute('sandbox')} }")
-        check(f"{name}: the frame is sandboxed with scripts only, inside the panel's width and tall enough to read", fr["sandbox"] == "allow-scripts" and fr["x"] >= panel["x"] and fr["r"] <= panel["r"] + 1 and fr["h"] >= 300, (panel, fr))
+        check(f"{name}: the frame is sandboxed with scripts only, inside the panel's width", fr["sandbox"] == "allow-scripts" and fr["x"] >= panel["x"] and fr["r"] <= panel["r"] + 1 and fr["h"] >= 100, (panel, fr))
         text = pg.inner_text("#brief")
         check(f"{name}: the panel's own text has the question, the recommendation, the choices and the item's link, and none of the canvas's words",
               all(w in text for w in ("whether to ship the next version", "Recommend", "sample question a9", "Ship it now as it is")) and "canvasword" not in text and "ranword" not in text, text)
@@ -1005,10 +1005,78 @@ def canvascontrast(br, errors):
                     ctx.close()
 
 
+def canvasfit(br, errors):
+    """a long canvas in the panel has no scroll box of its own: its frame is as tall as the page, the panel is the one thing that scrolls, the canvas's own link works and the panel's other parts stay in reach"""
+    item(41)
+    page = (f'<!doctype html><title>t</title><h1 id="cv">longword</h1><p><a id="go" href="#end">to the end</a></p><div style="height:3000px;background:linear-gradient(#ddd,#999)">tall</div><p id="end">the end</p>').encode()
+    sha = hashlib.sha256(page).hexdigest(); cdir = T / "state/canvas/8"; cdir.mkdir(parents=True); (cdir / f"{sha}.html").write_bytes(page)
+    (cdir / "canvas.json").write_text(json.dumps({"schema": 1, "number": 8, "title": "a long one", "item": "a41", "current": {"sha256": sha, "bytes": len(page), "modified": now - 60, "session": "x"}, "versions": []}))
+    git("add", "-A"); git("commit", "-q", "-m", "a41 and its long canvas"); board_home._board_home_drop()
+    scrolls = ("() => { const out = []; for (const e of document.querySelectorAll('#brief, #brief *')) { const s = getComputedStyle(e); "
+               "if (/(auto|scroll)/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 1 && e.getClientRects().length) out.push(e.tagName.toLowerCase() + (e.className ? '.' + String(e.className).split(' ')[0] : '')) } return out }")
+    for name, size in (("desktop", {"width": 1280, "height": 800}), ("phone", {"width": 390, "height": 844})):
+        ctx = br.new_context(ignore_https_errors=True, viewport=size); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        home(pg); open_(pg, 41)
+        try:
+            pg.wait_for_function("() => document.querySelector('#brief iframe').getBoundingClientRect().height > 2900"); sized = True
+        except Exception:  # noqa: BLE001  (the check below says it)
+            sized = False
+        fr = pg.eval_on_selector("#brief iframe", "e => { const r = e.getBoundingClientRect(); return {h: r.height, w: r.width} }")
+        inner = pg.frame_locator("#brief iframe").locator("html").evaluate("e => ({sh: e.scrollHeight, ch: e.clientHeight})") if sized else None
+        check(f"{name}: the frame of a long canvas is as tall as the page, so it has no scroll box of its own", sized and inner["sh"] <= inner["ch"] + 1 and fr["h"] >= 3000, (fr, inner))
+        got = pg.evaluate(scrolls)
+        check(f"{name}: exactly one thing scrolls, the panel's body", got == ["div.bbody"], got)
+        pg.eval_on_selector("#brief .bbody", "e => { e.scrollTop = e.scrollHeight }")
+        pg.wait_for_timeout(200)
+        after = pg.evaluate("() => { const b = document.querySelector('#brief .bbody'), c = document.querySelector('#brief .acard'), r = c && c.getBoundingClientRect(); return {top: b.scrollTop, card: !!r && r.height > 0 && r.bottom <= innerHeight + 1, send: !!document.querySelector('#brief button[type=submit], #brief .abtns-send button')} }")
+        check(f"{name}: scrolling the panel reaches the choices and Send after the canvas, and the canvas's own scroll stays still",
+              after["top"] > 1000 and after["card"] and after["send"] and pg.frame_locator("#brief iframe").locator("html").evaluate("e => e.scrollTop") == 0, after)
+        pg.eval_on_selector("#brief .bbody", "e => { e.scrollTop = 0 }")
+        pg.frame_locator("#brief iframe").locator("#go").click()
+        check(f"{name}: a link in the canvas works and the panel stays open on the item", pg.frame_locator("#brief iframe").locator("html").evaluate("() => location.hash") == "#end"
+              and pg.eval_on_selector_all("#brief a[href='/canvas/8']", "l => l.length") == 1 and pg.is_visible("#brief"), None)
+        shot(pg, f"{name}-panel-canvas-long")
+        ctx.close()
+
+
+def canvastime(br, errors):
+    """how long the panel takes to show an item's canvas at 390 px on a phone profile (touch, 2x, slow 4G: 150 ms, 1.6 Mbit/s down, 0.75 up), from the click on the row's title: the frame in the panel,
+    the script of the canvas run, the last answer of the canvas's address, and how many times that address was asked. It prints the numbers (the logs of a run on main and of one on a branch are
+    compared); it asserts only that the page ran."""
+    import statistics
+    for chosen in ("dark", ""):
+        runs = []
+        for _ in range(5):
+            ctx = br.new_context(ignore_https_errors=True, viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, color_scheme="light")
+            ctx.add_cookies([cookie()]); ctx.set_default_timeout(15000)
+            if chosen: ctx.add_init_script(f"try{{localStorage.setItem('stackshot-theme','{chosen}')}}catch(e){{}}")
+            pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            home(pg)
+            cdp = ctx.new_cdp_session(pg); cdp.send("Network.enable")
+            cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 150, "downloadThroughput": 200000, "uploadThroughput": 93750})
+            asked, done = [], []
+            pg.on("request", lambda r: asked.append(time.perf_counter()) if "/canvas/4/raw" in r.url else None)
+            pg.on("requestfinished", lambda r: done.append(time.perf_counter()) if "/canvas/4/raw" in r.url else None)
+            t0 = time.perf_counter()
+            pg.click(f"{row(9)} a.ir-link"); pg.wait_for_selector("#brief iframe", state="attached"); t1 = time.perf_counter()
+            try:
+                pg.frame_locator("#brief iframe").locator("#cv").filter(has_text="ranword").wait_for(); ran = True
+            except Exception:  # noqa: BLE001  (the check below says it)
+                ran = False
+            t2 = time.perf_counter(); pg.wait_for_timeout(2500)
+            runs.append((ran, (t1 - t0) * 1000, (t2 - t0) * 1000, ((done[-1] - t0) * 1000) if done else -1, len(asked)))
+            ctx.close()
+        ms = lambda i: [round(r[i]) for r in runs]
+        print(f"timing 390px phone, slow 4G, theme {chosen or 'the device'}: frame in the panel {statistics.median(ms(1))} ms, canvas script ran {statistics.median(ms(2))} ms "
+              f"(runs {ms(2)}), last answer of the canvas address {statistics.median(ms(3))} ms, times the canvas address was asked {sorted(r[4] for r in runs)}", flush=True)
+        check(f"timing: the canvas ran in the panel on every run, theme {chosen or 'the device'}", all(r[0] for r in runs), runs)
+
+
 def run(br):
     errors = []
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
-    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors)
+    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvastime(br, errors)
     check("no script error on any page", errors == [], errors)
 
 
