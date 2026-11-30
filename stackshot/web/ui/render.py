@@ -3340,7 +3340,7 @@ class Board:
                 print()
             print("Shared by every Claude session on every machine. Items are human-level: deliverables, decisions, blockers, handoffs. Ask any session to add, complete or reprioritise; every write publishes at once.")
             print(); print("## Task board"); print()
-            for sc in SCOPES:
+            for sc in SCOPES + sorted({proj_scope(k) for k in by_proj} - set(SCOPES)):      # a scope the order does not list still has its table: the head counts every open item
                 ks = [k for k in sorted(by_proj, key=lambda k: (k == "", proj_title(k).lower())) if proj_scope(k) == sc]
                 if not ks: continue
                 print(f"### {sc}"); print()

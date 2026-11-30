@@ -15,7 +15,7 @@ Every open item is in exactly one of the home page's lists, from model.derive (t
     the right-hand panel (Machines, Runners, Anchor hub, Audit, all open), the theme and reload buttons kept.
 
     tests/run-suite home        → exit 0 / 1"""
-import datetime, json, os, re, sys, pathlib, tempfile, time, logging
+import datetime, json, os, re, shutil, sys, pathlib, tempfile, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 sys.path.insert(0, STACK)
@@ -28,6 +28,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml = _instance.set_person(toml)
+toml = toml.replace("[scopes.by_prefix]", "[scopes.by_prefix]\n\"ghost/\" = \"ghost\"", 1); assert "\"ghost/\"" in toml      # a scope the scopes order does not list (the table-holds-every-counted-item check)
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
@@ -182,6 +183,27 @@ for _name, _B in (("root", root_render.Board(str(T / "store"), now=NOW)), ("ui",
     _seen = _md[:_md.find("## Machines")] + "".join(f"\n## {t}\n" for t in re.findall(r"(?m)^## (.*)$", _md)) + "\n" + "\n".join(l for l in _br.splitlines() if re.match(r"(Board:|  alive|  states:)", l)) + "\n" + "".join(f"\n{l[:14]}" for l in _br.splitlines()) + "\n"
     _hit = re.search(r"need your call|on others|\n## (Needs your call|On others|On agent)\n|\n  states: |\n  (your call|on others): |verifying", _seen)
     check(f"counts ({_name} renderer): none of the old lane words or the seven state words is in the head, the sections' titles or the brief's counting lines", not _hit, _hit and _seen[max(_hit.start() - 80, 0):_hit.end() + 80])
+# the Task board table of board.md holds every item the head counts: its three columns hold as many items as the head's your move, on agents and waiting, each once
+def _table_ids(md):
+    sec = md[md.find("\n## Task board\n"):]
+    sec = sec[:sec.find("\n## ", 5)] if "\n## " in sec[5:] else sec
+    cols = ([], [], [])
+    for ln in sec.splitlines():
+        if not ln.startswith("|") or ln.startswith("|---") or ln.startswith("| project"):
+            continue
+        cells = re.sub(r"<[^>]*>", " ", ln).split(" | ")
+        for col, cell in zip(cols, cells[-3:]):
+            col.extend(re.findall(r"#task-a-(\d+)\)", cell))
+    return cols
+# The fixture board plus one agent item on a project whose scope ("ghost", by its key prefix) the scopes order does not list: the head counts it, so the table holds it too, under a table of its own
+shutil.copytree(T / "store", T / "store2")
+(T / "store2/a/90.json").write_text(json.dumps({"id": "90", "subject": "[home] an item in a scope the order does not list", "description": "A fixture item.", "status": "open", "updated": now - H, "state_updated": now - H,
+                                                "confirmed": now - H, "metadata": {"owner": SESS["back"], "next": "team-back: do the thing", "needs": ["team-back"], "project": "ghost/one"}}))
+for _name, _B in (("root", root_render.Board(str(T / "store2"), now=NOW)), ("ui", render.Board(str(T / "store2"), now=NOW))):
+    _md = _B.markdown(); _m = _hm(_md); _cols = _table_ids(_md)
+    check(f"table ({_name} renderer): an item in a scope the order does not list is in the table", "90" in _cols[1], [sorted(c, key=int) for c in _cols])
+    check(f"table ({_name} renderer): the Task board holds as many items under your move, on agents and waiting as the head counts, each once",
+          _m and tuple(len(c) for c in _cols) == tuple(int(x) for x in _m.groups()[1:]) and all(len(set(c)) == len(c) for c in _cols), (_m and _m.group(0), [sorted(c, key=int) for c in _cols]))
 # a Waiting row whose model carries no wait (home.wait_words is "") gets no " · on " in the brief's waiting line
 assert home.wait_words(model.Model(model.WAITING)) == "" and home.wait_words(model.Model(model.ALIVE)) == ""
 for _name, _cls in (("root", root_render.Board), ("ui", render.Board)):

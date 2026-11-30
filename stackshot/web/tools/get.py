@@ -37,6 +37,7 @@ from stackshot.service import checks as _checks
 from stackshot.service import contacts as _contacts
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
+from stackshot.service import item_times as _item_times
 from stackshot.service import memo_files as _memo
 from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import proofs as _proofs
@@ -281,6 +282,27 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     return "\n".join(out)
 
 
+def _when(t: float) -> str:
+    return _rmod.when_words(dt.datetime.fromtimestamp(t, _wttext.ZONE))
+
+
+def times_line(gid: str, tm: _item_times.Times | None = None) -> str:
+    """`times: created <t> · completed <t> · last progress <t>` from the item's History (service/item_times.py), "" when none can be read. A time shows only when known; `completed` only for a closed item."""
+    tm = tm or _item_times.of(gid, time.time())
+    parts = [f"{w} {_when(t)}" for w, t in (("created", tm.created), ("completed", tm.completed), ("last progress", tm.progress)) if t]
+    return "times: " + " · ".join(parts) if parts else ""
+
+
+def fmt_timed(item: dict[str, Any], brief: bool = False) -> str:
+    """`_fmt` with the `times:` line right under the item's first line."""
+    text = _fmt(item, brief=brief)
+    line = times_line(str(item.get("gid") or "")) if _GID.match(str(item.get("gid") or "")) else ""
+    if not line:
+        return text
+    head, sep, rest = text.partition("\n")
+    return head + "\n" + line + (sep + rest if sep else "")
+
+
 # ----------------------------------------------------------------------------- a notice's ruling (get with a notice id)
 _RULING_SAYS = {"merged": "merged into a digest (nobody is told at once)", "archived": "archived (kept in the daily digest record or for the page pass; nobody is told at once)",
                 "held": "held for an agent's next turn (nobody is told at once)",
@@ -374,7 +396,7 @@ def stackshot_get(item_id: Annotated[str, Field(description=_T.param("item_id"))
     if nid:
         return _notice_report(nid)
     gid = _norm_id(item_id, bare=True); it = _load(gid); it["gid"] = gid
-    return _fmt(it) + _nag()
+    return fmt_timed(it) + _nag()
 
 
 def register(mcp) -> None:

@@ -7,4 +7,11 @@ it as waiting until <time> (<why>)`. A `state:` line shows only for an item that
 line reads as in get. A line at the top says what changed in stackshot for 7 days after a release that changes a tool.
 A `Waits no watcher can end` line lists the open items whose wait has no date or anchor a watcher reads, and names those
 nothing wakes at all: give each an until, an after or a wait_anchor.
+Each item carries a `times:` line as get shows it (created, completed, last progress). To list what was completed in a
+window, pass completed_since (`7d`, `36h` or a day `2026-11-23`): the call then returns only the completed items, newest
+first, with created and completed times, the pull requests recorded as merged for each, its count of next lines and its
+checklist (done/all), at most 100 rows and a head line that says when the rest was cut.
 The item model: docs/design. The full board is at {{BOARD_URL}} (markdown: board.md next to it).
+
+## param completed_since
+A window, to list the completed items instead of the board: `7d` or `36h` back from now, or a day `YYYY-MM-DD` (from its start, in the board's time zone). Leave it empty for the board. With it set the call returns only the completed list, newest first, one line per item (at most 100; the head line says when the rest was cut): the item, its title, its outcome, `created`, `completed`, the pull requests recorded as merged for it, the count of its next lines and its checklist (done/all). A completed item that stores no time at all is not listed.

@@ -27,7 +27,9 @@ Read one item by id as shown (board#N, or the older letter-and-number form for a
 its state), `observers:` and `contact:` (the front agent the person talks to about the item: the one configured front, or a front agent the project lists). `project:` is the item's
 top-level project; `(filed on <page>)` is the page it is filed on, the one update(project=) takes. It leads with
 `mover:` (who moves the item now) and `then:` (who takes it after his answer or step; shown only while he moves the item or picks it up); History says who created
-it. A `state:` line (with the fields that state carries) shows only for an item that stores a state; an item that
+it. A `times:` line under the title gives `created <time>`, `completed <time>` (a closed item) and `last progress <time>`, read from the item's History in the store's git and shown in the board's time zone. Last
+progress is the last change that moved the item: a step marked done or dropped, a state change (the status, the wait, the mover, the state or the needs: an answer that hands the item on is one), a pull request recorded as merged, or a
+mover's work line with new text; a confirm, an audit line, a note, a reply, a new or reworded step and a description edit do not move it. A time that cannot be read from the History is left out. A `state:` line (with the fields that state carries) shows only for an item that stores a state; an item that
 stores none shows no state line and no derived one, and its `model:` line says alive or waiting and who moves it.
 `model:` says alive or waiting, the mover and what it waits on (a time, the close of other items, an anchor, an answer
 relayed to a person, or a fleet event, shown as `a fleet event (<the event>; backstop <day>)`); on a doing item the
