@@ -4,7 +4,7 @@ Covers: the rule (`anchors.off_map`): a session that no page of the project's hu
 background, by its name or an old name), a visitor listed on another project's map, the owner, a server or audit label, a cloud session, a script label no fleet knows and a session sala no longer lists are not;
 the reply of create, update and a message to a project page ends with a note naming the project's -main agent (the write goes through: a note, never a refusal), and a page with no agents map names the -main agent
 it falls to; the daily page agent lines check carries a fourth kind of line, `session off the map`, one for each project page, next to the `no agents map` line; the replay of the page that was moved and left with no
-agents map (items created by sessions named for it) is caught on both counts, its lines reach the agent the page falls to, marked for the owner, through the audit's own delivery (`audit_run.page_agent_groups`,
+agents map (items created by sessions named for it) is caught on both counts, its lines reach the agent the page falls to, unmarked and to the board's keeper, through the audit's own delivery (`audit_run.page_agent_groups`,
 `compose`); a mapped session, a visitor and a completed item add no line, and a line clears once the map lists the session.
 
     tests/run-suite off_map        → exit 0 / 1"""
@@ -152,7 +152,7 @@ check("the moved page is caught as having no agents map (the earlier check) and 
       ("projects/example-three", "no agents map") in L and ("projects/example-three", "session off the map") in L, sorted(L))
 f = L[("projects/example-three", "session off the map")]
 check("…the line names each session with the open items it created, moves or is the contact of: a completed item adds nothing", f["name"] == f"{EX3_ENG} (3 items), {EX3_DOCS} (1 item)", f)
-check("…and the text says what to do, under the audit's clip, with no separator in it", len(f["fix"]) <= 240 and " · " not in f["fix"] and "add its line" in f["fix"] and "-main" in f["fix"], f["fix"])
+check("…and the text says what to do, under the audit's clip, with no separator in it", len(f["fix"]) <= 240 and " · " not in f["fix"] and "add its line" in f["fix"] and "-main" not in f["fix"], f["fix"])
 check("…it goes to the agent the page falls to, as the other lines do", f["to"] == MAIN and L[("projects/example-three", "no agents map")]["to"] == MAIN, (f["to"], L[("projects/example-three", "no agents map")]["to"]))
 fd = L.get(("projects/delta", "session off the map")) or {}
 check("the mapped page: the off-map sessions are named, the visitor and the mapped agents are not", fd.get("name") == f"{LATE} (3 items), {STRAY} (1 item)" and ECHO not in fd.get("name", "") and MAIN not in fd.get("name", ""), fd)
@@ -171,18 +171,18 @@ check("a page with many such sessions has one line: four named, the rest counted
 
 # ---- 4. the same line through the audit's delivery
 env = AR.Env(roles={MAIN: {"role": "front"}, BUILD: {"role": "background"}}, registry=lambda: REG, sessions=sess(), fallback=lambda p: MAIN, builder=lambda p: BUILD)
-groups = AR.page_agent_groups(res, env)
-check("the lines are grouped for the agent the page falls to, a front agent: marked", list(groups) == [(MAIN, True)] and groups[(MAIN, True)]["front"] is True, {k: v["front"] for k, v in groups.items()})
+groups = AR.page_agent_groups(res, env, False); KEEP = AR._cfg.audit_builder()
+check("the lines are grouped for the board's keeper, not the front agent the page falls to, and not marked", list(groups) == [(KEEP, False)] and groups[(KEEP, False)]["front"] is False, {k: v["front"] for k, v in groups.items()})
 check("…the group carries both kinds for the moved page and counts as a gap, so the header says what is wrong",
-      any("projects/example-three · session off the map · " in ln for ln in groups[(MAIN, True)]["lines"]) and any("projects/example-three · no agents map · " in ln for ln in groups[(MAIN, True)]["lines"]) and groups[(MAIN, True)]["gaps"] >= 3, groups[(MAIN, True)]["lines"])
+      any("projects/example-three · session off the map · " in ln for ln in groups[(KEEP, False)]["lines"]) and any("projects/example-three · no agents map · " in ln for ln in groups[(KEEP, False)]["lines"]) and groups[(KEEP, False)]["gaps"] >= 3, groups[(KEEP, False)]["lines"])
 sent = []
 env.deliver = lambda to, text, fyi=False: (sent.append((to, text, fyi)) or (True, "[200] ok"))
 head = "[stackshot] Page agent lines test: need a fix"
-text = AR.compose(groups[(MAIN, True)]["lines"], head, groups[(MAIN, True)]["front"])
-check("the message to the -main agent starts with the owner's mark on line 1 (the rule for a front agent)", text.splitlines()[0] == f"[for {OWNER}]" and "session off the map" in text, text.splitlines()[:3])
+text = AR.compose(groups[(KEEP, False)]["lines"], head, groups[(KEEP, False)]["front"])
+check("the message carries no owner's mark on line 1", f"[for {OWNER}]" not in text and text.startswith(head) and "session off the map" in text, text.splitlines()[:3])
 out = []
 AR.run(dry=True, now=time.time(), items={t_["gid"]: t_ for t_ in A.items()}, anchors={}, env=env, rubric="", out=out.append)
-check("the daily run's dry listing shows the line with the agent it goes to", any("[page-agents] projects/example-three · session off the map" in l and f"(to {MAIN})" in l for l in out), out)
+check("the daily run's dry listing shows the line with the agent it goes to", any("[page-agents] projects/example-three · session off the map" in l and f"(to {KEEP})" in l for l in out), out)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()

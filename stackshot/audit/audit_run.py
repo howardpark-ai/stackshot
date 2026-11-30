@@ -865,25 +865,29 @@ def par_line(f: dict[str, Any]) -> str:
     return f"{f['page']} · {f['line']} · {f['name']} · {_clip(f.get('fix'), 320)}"
 
 
-def par_target(f: dict[str, Any], env: Env) -> tuple[str, bool]:
+def par_target(f: dict[str, Any], env: Env, marked: bool = True) -> tuple[str, bool]:
     """(the agent a page agent line goes to, whether its message is marked `[for <owner>]`). `tools/page_agent_report.py` names only an agent that sala knows; when it names none (the page's own -main agent and the
     fallbacks are all gone) the line goes straight to the audit's -main agent, marked like any front recipient: not through `env.main_of`, which walks the same candidates without asking sala and can answer the gone name,
-    and a message to a gone name queues silently."""
+    and a message to a gone name queues silently. With `marked` False (the page agent lines check: admin work for the board's keeper, never for the owner) the message is never marked and never goes to a front
+    agent, who would be given a turn only by the mark: a line whose agent is a front agent goes to the audit's builder, the session that keeps the board."""
     to = str(f.get("to") or "").strip()
+    if not marked:
+        r = env.role_map().get(to) or {}
+        return (to if to and r.get("role") != "front" and not r.get("retired") else _cfg.audit_builder()), False
     if to and not (env.role_map().get(to) or {}).get("retired"):
         return to, (env.role_map().get(to) or {}).get("role") == "front"
     return _cfg.audit_main(), True
 
 
-def page_agent_groups(res: dict[str, Any], env: Env) -> dict[tuple[str, bool], dict[str, Any]]:
+def page_agent_groups(res: dict[str, Any], env: Env, marked: bool = True) -> dict[tuple[str, bool], dict[str, Any]]:
     """The page agent lines by the agent they go to and whether the message is marked for the owner: {(to, front): {"front", "lines", "pages"}}, as `deliver_findings` keys its groups (the one agent can be reached both
     ways: a line that names a background session, and a line that falls to the audit's -main agent when that agent is the same session). A page whose own -main agent and fallbacks are none that sala knows goes to the audit's -main agent (`par_target`)."""
     groups: dict[tuple[str, bool], dict[str, Any]] = {}
     for f in res.get("findings") or []:
-        to, front = par_target(f, env)
+        to, front = par_target(f, env, marked)
         g = groups.setdefault((to, front), {"front": front, "lines": [], "pages": set(), "gaps": 0})
         g["lines"].append(par_line(f))
-        g["gaps"] += f.get("line") in ("no agents map", "no front agent", "session off the map")      # a project with items and no agent, or a session its map has no line for (tools/page_agent_report.py `agentless`, `offmap`), not a name sala has lost
+        g["gaps"] += f.get("line") in ("no agents map", "no lead", "session off the map")      # a project with items and no agent, or a session its map has no line for (tools/page_agent_report.py `agentless`, `offmap`), not a name sala has lost
         g["pages"].add(f["page"])
     return groups
 
@@ -1556,7 +1560,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
             say(f"  [suspect{' · over the cap' if s not in picked else ''}] {s['id']} · {', '.join(s['checks'])} · " + " | ".join(f"{c}: {_clip(s['evidence'][c], 100)}" for c in s["checks"]))
         say("  [page-agents] " + (f"{len(pa['findings'])} line(s) on {len({f['page'] for f in pa['findings']})} page(s)" if pa["checked"] else f"not checked ({pa['note']})"))
         for f in pa["findings"]:
-            say(f"  [page-agents] {par_line(f)}  (to {par_target(f, env)[0]})")
+            say(f"  [page-agents] {par_line(f)}  (to {par_target(f, env, False)[0]})")
         if not rg.get("silent"):
             say("  [registry · " + ("sending on" if _cfg.registry_audit_send() else "sending off: [registry_audit] send = false") + "] " + (f"{len(rg['findings'])} problem(s) on {len({f['page'] for f in rg['findings']})} page(s)" + (f" · {rg['note']}" if rg["note"] else "") if rg["checked"] else f"not checked ({rg['note']})"))
         for f in rg["findings"]:
@@ -1654,11 +1658,11 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     # the unmoved digest lists an item once: the run that first finds it unmoved chases it to the builder, and only a delivered digest counts as a chase; the record's `stuck` and the summary keep naming it until it is written
     send_unmoved_digest(env, unmoved_jobs(env, stuck), label, sent)
 
-    # the page agent lines: one message per agent, listing its pages' leftovers (a front agent's starts with [for <owner>]); it asks the agent to fix the line or retire the name, so it is no fyi
-    for (to, _front), g in sorted(page_agent_groups(pa, env).items()):
+    # the page agent lines: one message per agent, listing its pages' leftovers (never marked for the owner: admin work for the board's keeper); it asks the agent to fix the line or retire the name, so it is no fyi
+    for (to, _front), g in sorted(page_agent_groups(pa, env, False).items()):
         head = (f"[stackshot] Page agent lines {label}: {len(g['lines'])} line(s) on {len(g['pages'])} page(s) name a session sala no longer knows (page · line · name · what fixes it); fix the line or retire the name."
                 if not g["gaps"] else
-                f"[stackshot] Page agent lines {label}: {len(g['lines'])} line(s) on {len(g['pages'])} page(s) need a fix (page · line · name · what fixes it): a session sala no longer knows, a project with items and no agents map, or a session working on a project whose agents map has no line for it; each line says the fix.")
+                f"[stackshot] Page agent lines {label}: {len(g['lines'])} line(s) on {len(g['pages'])} page(s) need a fix (page · line · name · what fixes it): a session sala no longer knows, a project with items and no lead to build them, or a session working on a project whose agents map has no line for it; each line says the fix.")
         text = compose(g["lines"], head, g["front"])
         ok, said = _send(env, to, text)
         sent.append({"to": to, "lines": len(g["lines"]), "delivered": ok, "said": _clip(said, 120), "kind": "page-agents"})
