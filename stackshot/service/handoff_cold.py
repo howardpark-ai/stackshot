@@ -20,7 +20,6 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
-from stackshot.core.instance import OWNER
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.github import ghsync as _gh
 from stackshot.model import cold_call as _cold
@@ -97,7 +96,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
         stall = bool(rec0.get("stall"))      # the stall ladder's cold call (step 2): it offers hand_to and close only and never asks the owner; no taker → the builder (step 3)
         project = str(meta.get("project") or "")
         agents = handoff_agents(project)
-        msg = _cold.build_message(_gh.shown(gid), item, handoff_page_state(project), agents, _cfg.tz(), time.time(), OWNER)
+        msg = _cold.build_message(_gh.shown(gid), item, handoff_page_state(project), agents, _cfg.tz(), time.time(), _members.first_name())
         status, ans, note, res = _cold.run(msg, COLD_RUNNER, stall=stall)
         try:
             _router._append(_router.calls_path(), {"call": "", "kind": "cold_call", "ts": time.time(), "project": project, "item": gid, "status": status, "model": _router.model(),
@@ -149,7 +148,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
                     elif ans["action"] == "close":
                         _hooks().update(gid, status="completed", outcome=ans["outcome"], reason=_fg._fit(_shown_ids(ans["reason"]), _fg._close_reason_max()), outcome_text=ans["outcome_text"], sender=_ho.COLD)     # the model's reason is cut to the limit after its ids are expanded (g7 to board#N, which _update does), never refused
                     else:
-                        _hooks().update(gid, needs=["decision"], ask=ans["ask"], options=ans["options"], next=f"{OWNER}: answer the ask on the item", clear_next=True, sender=_ho.COLD,    # his item's next is this line alone, as before: the server's own write wipes the others
+                        _hooks().update(gid, needs=["decision"], ask=ans["ask"], options=ans["options"], next=f"{_members.first_name()}: answer the ask on the item", clear_next=True, sender=_ho.COLD,    # his item's next is this line alone, as before: the server's own write wipes the others
                                 **({"clear_mover": True} if cmeta.get("mover") else {}))      # a stored mover would stay the mover beside decision
             refused, how = handoff_write(gid, f"the cold call's {ans['action']}", write)
             if refused:                                  # refused twice, or an error inside the write: the item is not returned to its sender over a write stackshot's own ladder could not make; the fleet's builder is asked, with the text
@@ -160,7 +159,7 @@ def handoff_cold(gid: str, cold_at: float) -> None:
                 handoff_cold_end(gid, "failed", why, cold_at)
                 handoff_recover(gid, why)
                 return
-            handoff_cold_end(gid, "done", f"the cold call: {ans['action']}" + (f" {ans.get('to') or ans.get('outcome') or ''}" if ans["action"] != "ask_owner" else f" ({OWNER})")
+            handoff_cold_end(gid, "done", f"the cold call: {ans['action']}" + (f" {ans.get('to') or ans.get('outcome') or ''}" if ans["action"] != "ask_owner" else f" ({_members.first_name()})")
                               + (f": {ans['reason']}" if ans.get("reason") else ""), cold_at)
     except Exception as e:  # noqa: BLE001
         print(f"handoff: cold call for {gid} failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)

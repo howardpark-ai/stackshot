@@ -28,7 +28,6 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import store as _store
-from stackshot.core.instance import OWNER
 from stackshot.core.store import _item_files
 from stackshot.fleet import session_ids as _sid
 from stackshot.fleet import sessions_registry as _sr
@@ -126,7 +125,7 @@ def migrate_owner_mover() -> list[str]:
                             did.append("then dropped (it stands only while he moves the item)")
                 r = _ho.pending_his(it) if _handoff.handoff_on() else None
                 if r is not None:
-                    to = _model.norm_who(r.get("to")) if _mgates.many() else OWNER      # whom it went to: their answer ends it, nobody else's
+                    to = _model.norm_who(r.get("to")) if _mgates.many() else _members.first_name()      # whom it went to: their answer ends it, nobody else's
                     answers = [float(a.get("ts") or 0) for a in (it["metadata"].get("answers") or []) if isinstance(a, dict) and float(a.get("ts") or 0) >= float(r.get("at") or 0) and _mgates.said_by(a, to)]
                     if answers:
                         _ho.answered(it, time.time(), f"{to}'s answer was already on the item", at=min(answers))

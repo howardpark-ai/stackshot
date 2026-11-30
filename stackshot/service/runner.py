@@ -38,7 +38,7 @@ from stackshot.anchors import anchor_sweep as _anchor_sweep
 from stackshot.core import config as _cfg
 from stackshot.core import runner as _minute
 from stackshot.core import runner_files as _files
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.fleet import fleet as _fl
 from stackshot.projects import pages as _pages
 from stackshot.router import routing as _routing
@@ -248,7 +248,7 @@ def watchdog(now: float | None = None) -> str:
     last = f"this server started at {dt.datetime.fromtimestamp(float(ref), _pages.zone_now().tzinfo):%a %H:%M %Z}" if unseen else f"its last round ended at {dt.datetime.fromtimestamp(float(ref), _pages.zone_now().tzinfo):%a %H:%M %Z}"
     _fleetev.inbox_flag_send(to, f"[stackshot] The minute set's runner has completed no round for {mins:.0f} min ({last}): "
                                  f"{where}, and no wake, anchor, event wait or hand-off runs meanwhile (GET /audit/status has each tick's last_run). "
-                                 f"Sent once for this stall; nothing here is for {OWNER} and no reply is owed.")
+                                 f"Sent once for this stall; nothing here is for {_members.first_name()} and no reply is owed.")
     return "told"
 
 

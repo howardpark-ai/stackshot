@@ -14,7 +14,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
@@ -102,7 +102,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     key = recs[0]["key"]
     front = _item_read._front_keepers(key)
     if not front:
-        return 409, {"error": f"{key} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to take the question after {OWNER} answers; "
+        return 409, {"error": f"{key} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to take the question after {_members.first_name()} answers; "
                               "a front agent lists itself first (client.py post project-agent)"}
     desc, why = _question_text(text, machine, sender)
     if why:

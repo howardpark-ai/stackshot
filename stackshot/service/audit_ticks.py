@@ -25,7 +25,6 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import readonly as _ro
-from stackshot.core.instance import OWNER
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import queued as _queued
@@ -347,7 +346,7 @@ def _busy_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
         try:
             gids, lines = [g for g, _k, _l in rows_], [l for _g, _k, l in rows_]
             body = lines[0] + "." if len(lines) == 1 else f"{len(lines)} items had only the audit's lines for hours:\n" + "\n".join("- " + x for x in lines)
-            _telling.tell_woken(",".join(gids), _hooks().session_id(to) or to, f"[stackshot] {body}\nNo reply is owed to the audit; nothing here is for {OWNER}. → "
+            _telling.tell_woken(",".join(gids), _hooks().session_id(to) or to, f"[stackshot] {body}\nNo reply is owed to the audit; nothing here is for {_members.first_name()}. → "
                                 + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
         except Exception as e:  # noqa: BLE001
             print(f"audit: {to} not told of the busy stretches: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -466,7 +465,7 @@ def _front_pickup_tick(now: "float | None" = None, items: "dict[str, dict[str, A
             if cur is None or not _handoff.ho_same(cur["mover"], row["mover"]):
                 continue
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
-            text = f"[stackshot] {_fp.words(cur, lead)}.\nNo reply is owed to the audit; nothing here is for {OWNER}. → {_telling.notice_link(gid)}"
+            text = f"[stackshot] {_fp.words(cur, lead)}.\nNo reply is owed to the audit; nothing here is for {_members.first_name()}. → {_telling.notice_link(gid)}"
             _fp.mark(gid, now, items)      # before the send, so it is at most once an hour; a delivery that fails turns it into a half-hour backoff below
             res: dict[str, Any] = {}
             try:
@@ -663,7 +662,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
         try:
             gids, lines = [g for g, _l in pairs], [l for _g, l in pairs]
             body = lines[0] + "." if len(lines) == 1 else f"{len(lines)} items had no activity for an hour and nothing the audit could verify:\n" + "\n".join("- " + x for x in lines)
-            _telling.tell_news(dict(pairs), ",".join(gids), _hooks().session_id(main) or main, f"[stackshot] {body}\nNothing is asked of you and no reply is owed; nothing here is for {OWNER}. → "
+            _telling.tell_news(dict(pairs), ",".join(gids), _hooks().session_id(main) or main, f"[stackshot] {body}\nNothing is asked of you and no reply is owed; nothing here is for {_members.first_name()}. → "
                         + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall_summary")
         except Exception as e:  # noqa: BLE001
             print(f"audit: {main} not told of the idle items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -671,7 +670,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
         try:
             gids, lines = [g for g, _l in pairs], [l for _g, l in pairs]
             body = lines[0] + "." if len(lines) == 1 else f"{len(lines)} items of yours have had no activity and no builder was free to take them:\n" + "\n".join("- " + x for x in lines)
-            _telling.tell_woken(",".join(gids), _hooks().session_id(mover) or mover, f"[stackshot] {body}\nNo reply is owed to the audit; nothing here is for {OWNER}. → "
+            _telling.tell_woken(",".join(gids), _hooks().session_id(mover) or mover, f"[stackshot] {body}\nNo reply is owed to the audit; nothing here is for {_members.first_name()}. → "
                                 + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
         except Exception as e:  # noqa: BLE001
             print(f"audit: {mover} not told of its idle items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -720,7 +719,7 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
         try:
             gids, lines = [g for g, _l in pairs], [l for _g, l in pairs]
             body = lines[0] + "." if len(lines) == 1 else f"{len(lines)} items of yours have had no update for over an hour; update each or hand it back:\n" + "\n".join("- " + x for x in lines)
-            _telling.tell_woken(",".join(gids), _hooks().session_id(mover) or mover, f"[stackshot] {body}\nNo reply is owed to the audit; nothing here is for {OWNER}. → "
+            _telling.tell_woken(",".join(gids), _hooks().session_id(mover) or mover, f"[stackshot] {body}\nNo reply is owed to the audit; nothing here is for {_members.first_name()}. → "
                                 + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
         except Exception as e:  # noqa: BLE001
             print(f"audit: {mover} not told of its idle items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -888,7 +887,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
         try:
             gids, lines = [g for g, _l in pairs], [l for _g, l in pairs]
             body = lines[0] + "." if len(lines) == 1 else f"{len(lines)} items stay where they are:\n" + "\n".join("- " + x for x in lines)
-            _telling.tell_news(dict(pairs), ",".join(gids), _hooks().session_id(main) or main, f"[stackshot] {body}\nNothing is asked of you and no reply is owed; nothing here is for {OWNER}. → "
+            _telling.tell_news(dict(pairs), ",".join(gids), _hooks().session_id(main) or main, f"[stackshot] {body}\nNothing is asked of you and no reply is owed; nothing here is for {_members.first_name()}. → "
                         + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall_summary")
         except Exception as e:  # noqa: BLE001
             print(f"balance: {main} not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)

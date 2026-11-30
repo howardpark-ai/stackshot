@@ -19,7 +19,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import members as _members
-from stackshot.core.instance import NAME, OWNER
+from stackshot.core.instance import NAME
 from stackshot.model import draft as _draft
 from stackshot.model import holders as _holders
 from stackshot.model import member_gates as _mgates
@@ -213,7 +213,7 @@ def _check_his_step(meta: dict[str, Any], step: str, now: float, by: str = "", m
     if not mine:
         return ""
     for i in mine:
-        cl[i] = {"text": cl[i]["text"], "status": _steps.DONE, "by": by or OWNER, "at": now}
+        cl[i] = {"text": cl[i]["text"], "status": _steps.DONE, "by": by or _members.first_name(), "at": now}
     _nl.prune(meta, [cl[i]["text"] for i in mine], str(meta.get("owner") or ""))
     meta["steps"] = _steps.stored(cl)
     return _steps.first_line(cl[mine[0]]["text"])
@@ -260,7 +260,7 @@ def _keep_note(gid: str, item: dict[str, Any], note: str, code: str, pick: str =
             return float(a.get("ts") or 0)
         except (TypeError, ValueError):      # a hand-edited record
             return 0.0
-    who = by or OWNER
+    who = by or _members.first_name()
     for a in (meta.get("answers") if isinstance(meta.get("answers"), list) else [])[-3:]:
         if isinstance(a, dict) and _mgates.said_by(a, who) and now - _ts(a) < 600 and (a.get("text") == text or (pick and a.get("choice") == pick and a.get("text") == note)):
             return code

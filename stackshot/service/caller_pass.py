@@ -46,7 +46,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.core.store import _item_files
 from stackshot.fleet import caller_keys as _keys
 from stackshot.github import ghsync as _gh
@@ -361,12 +361,12 @@ def _settle_one(fp: str, have: list[tuple[str, dict[str, Any]]]) -> None:
                 if not _keys.approve(fp)[0]:
                     print(f"caller keys: {_keys.short(fp)} was not approved: it is no longer waiting; the item stays open", file=sys.stderr, flush=True)
                     continue
-                done, reason = "done", f"{OWNER} approved the key"
+                done, reason = "done", f"{_members.first_name()} approved the key"
             elif choice == REJECT.lower():
                 if not _keys.revoke(fp)[0]:
                     print(f"caller keys: {_keys.short(fp)} was not dropped: it is no longer waiting; the item stays open", file=sys.stderr, flush=True)
                     continue
-                done, reason = "dropped", f"{OWNER} rejected the key"
+                done, reason = "dropped", f"{_members.first_name()} rejected the key"
         else:
             done, reason = "dropped", "the key is gone (revoked or expired)"
         if done:

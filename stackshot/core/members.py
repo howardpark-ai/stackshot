@@ -147,6 +147,11 @@ def first() -> Person:
     return members()[0]
 
 
+def first_name() -> str:
+    """The first member's name: what the `OWNER` constant of core/instance.py holds, read from the list when it is called."""
+    return first().name
+
+
 def naming() -> list[Person]:
     """The people a line of text is read against: `members()`, except where the front door's members file the config names is absent (`behind_door_members.members_file_absent`),
     and then the configured `[instance] owner` with its aliases and no sign-in address, followed by the placeholder (so "the owner" still reads). Never empty. Membership and

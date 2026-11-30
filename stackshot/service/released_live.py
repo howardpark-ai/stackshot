@@ -26,7 +26,7 @@ from fastmcp.exceptions import ToolError
 from stackshot import paths as _paths
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.model.ids import _norm_id
 from stackshot.service import writes as _writes
@@ -377,8 +377,8 @@ def released_skip(it: dict[str, Any], meta: dict[str, Any], mover: str) -> str:
     if _hooks().is_held(it) or _hooks().hold_flag(it) or _hooks().date_parked(it):
         return "parked"
     if _hooks().rmod_needs_kind(it) == "call":
-        return f"its needs name a decision: it waits on {OWNER}"
-    return _hv.skip_reason(meta, mover, lambda a, b: _hooks().same_sess(a, b) or _hooks().session_id(a) == _hooks().session_id(b), _session_label, OWNER)
+        return f"its needs name a decision: it waits on {_members.first_name()}"
+    return _hv.skip_reason(meta, mover, lambda a, b: _hooks().same_sess(a, b) or _hooks().session_id(a) == _hooks().session_id(b), _session_label, _members.first_name())
 
 
 def pr_shown(key: str) -> str:

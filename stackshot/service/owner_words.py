@@ -18,7 +18,6 @@ from fastmcp.exceptions import ToolError
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core import retired_inputs as _retired
-from stackshot.core.instance import OWNER
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates
@@ -55,7 +54,7 @@ def _sender_not_owner(sender: str) -> None:
     if not s:
         return
     norm = lambda x: re.sub(r"[^0-9a-z]+", " ", str(x or "").lower()).strip()
-    who = [OWNER, *(p.name for p in _members.members()[1:])]      # every member a board lists, the first one being the owner (one name on a board of one member)
+    who = [_members.first_name(), *(p.name for p in _members.members()[1:])]      # every member a board lists, the first one being the owner (one name on a board of one member)
     got = {norm(s), norm(_sr._session_label(s))}
     for name in who:
         o = norm(name)
@@ -91,7 +90,7 @@ def _owner_quote_on(item: dict[str, Any], said_l: list[dict[str, Any]], within_d
     for e in said_l:
         try:
             if e.get("checked") and e.get("tag") == "Acked-by" and float(e.get("ts") or 0) >= now - within_days * 86400.0:
-                said_hits.append(("a checked said entry", " ".join(str(e.get("quote") or "").split()), f"{OWNER}'s words, an Acked-by said entry checked against a transcript"))
+                said_hits.append(("a checked said entry", " ".join(str(e.get("quote") or "").split()), f"{_members.first_name()}'s words, an Acked-by said entry checked against a transcript"))
         except (TypeError, ValueError):
             continue
     answers = (item.get("metadata") or {}).get("answers")
@@ -101,7 +100,7 @@ def _owner_quote_on(item: dict[str, Any], said_l: list[dict[str, Any]], within_d
         try:
             if isinstance(a, dict) and a.get("via") != "mail" and _mgates.owners(a) and (a.get("text") or a.get("choice")) and float(a.get("ts") or 0) >= clock - 0.5:      # a "mail" answer is the server settling a send step on a mail he sent: no word of his; nor is another member's record the owner's word
                 via = "the board" if a.get("via") == "board" else "GitHub"
-                ans_hits.append(("a board answer", " ".join(str(a.get("text") or a.get("choice_line") or "").split()), f"{OWNER}'s {'answer' if a.get('kind') == 'decision' else 'note on his step' if a.get('kind') == 'step-reply' else 'comment'} on {via}"))
+                ans_hits.append(("a board answer", " ".join(str(a.get("text") or a.get("choice_line") or "").split()), f"{_members.first_name()}'s {'answer' if a.get('kind') == 'decision' else 'note on his step' if a.get('kind') == 'step-reply' else 'comment'} on {via}"))
         except (TypeError, ValueError):
             continue
     hits = said_hits + ans_hits
@@ -184,16 +183,16 @@ def _cap_words_entry(gid: str, spec: dict[str, Any], item: dict[str, Any]) -> tu
     if hit is None:
         raise ToolError(f"Refused: {_gh.shown(gid)} holds no answer or comment of his with {'ts ' + str(ts) if ts is not None else 'comment_id ' + str(cid)}; only entries in its metadata.answers count")
     if not _mgates.owners(hit):
-        raise ToolError(f"Refused: that entry is {_members.recorded_by(hit)}'s, not {OWNER}'s own words")
+        raise ToolError(f"Refused: that entry is {_members.recorded_by(hit)}'s, not {_members.first_name()}'s own words")
     text = _wt.answer_words(hit)
     if hit.get("kind") not in ("decision", "comment") or hit.get("via") not in ("board", "github") or not text:
-        raise ToolError(f"Refused: that entry is not {OWNER}'s own words with text (kind decision or comment, via board or github)")
+        raise ToolError(f"Refused: that entry is not {_members.first_name()}'s own words with text (kind decision or comment, via board or github)")
     if hit.get("via") == "github" and not (hit.get("comment_id") is not None and str(hit.get("url") or "").strip()):
-        raise ToolError(f"Refused: a GitHub entry counts only with its comment id and url (the reader's mark that {OWNER} wrote it by hand)")
+        raise ToolError(f"Refused: a GitHub entry counts only with its comment id and url (the reader's mark that {_members.first_name()} wrote it by hand)")
     if not _wt.answer_parks(hit):
         if not str(hit.get("text") or "").strip():
-            raise ToolError(f"Refused: that button is not {OWNER}'s own words that park or wait ({_clip_line(text, 80)!r}); a button counts when its option and line park or wait")
-        raise ToolError(f"Refused: {OWNER}'s words on {_gh.shown(gid)} do not park or postpone it ({_clip_line(text, 80)!r}); only words that do can stand behind a long wait")
+            raise ToolError(f"Refused: that button is not {_members.first_name()}'s own words that park or wait ({_clip_line(text, 80)!r}); a button counts when its option and line park or wait")
+        raise ToolError(f"Refused: {_members.first_name()}'s words on {_gh.shown(gid)} do not park or postpone it ({_clip_line(text, 80)!r}); only words that do can stand behind a long wait")
     return wake, hit
 
 
@@ -225,14 +224,14 @@ def _record_cap_words(spec: dict[str, Any], machine: str) -> dict[str, Any]:
             raise ToolError(f"Refused: {_gh.shown(gid)} moved while its history was being read (its wake or state changed); run the job again")
         ok, how = _wt.entry_pairs(item, hit.get("ts"), now_t, None if current else prior)
         if not ok:
-            raise ToolError(f"Refused: that entry of {OWNER}'s does not stand behind {_gh.shown(gid)}'s current wake or park: {how}"
-                            + ("" if how == _wt.UNREADABLE_WHY else f". Ask {OWNER} to answer on the item again"))
+            raise ToolError(f"Refused: that entry of {_members.first_name()}'s does not stand behind {_gh.shown(gid)}'s current wake or park: {how}"
+                            + ("" if how == _wt.UNREADABLE_WHY else f". Ask {_members.first_name()} to answer on the item again"))
         quote = str(spec.get("quote") or "")
         if quote and " ".join(quote.split()) != " ".join(text.split()):
             raise ToolError(f"Refused: the quote is not what the entry says ({_clip_line(text, 80)!r}); the server records the entry's own text")
         when = _hooks().when_words(dt.datetime.fromtimestamp(float(hit.get("ts") or 0), _hooks().zone()))
         kind = "comment" if hit.get("kind") == "comment" else "answer"
-        src = f"{OWNER}'s {kind} on {'the board' if hit.get('via') == 'board' else 'GitHub'}, {when}" + (f" (comment {hit['comment_id']}, {str(hit.get('url') or '').strip()})" if hit.get("comment_id") is not None else "")
+        src = f"{_members.first_name()}'s {kind} on {'the board' if hit.get('via') == 'board' else 'GitHub'}, {when}" + (f" (comment {hit['comment_id']}, {str(hit.get('url') or '').strip()})" if hit.get("comment_id") is not None else "")
         commit = re.sub(r"[^0-9a-f]", "", str(spec.get("commit") or "").lower())[:12]
         if commit:
             src += f"; first in store commit {commit}"
@@ -292,4 +291,4 @@ def _state_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     """POST /client/state: retired, an item stores alive or waiting directly now, so the route has no state to set or clear (retired_inputs.client_refusal). It still answers, with the refusal that names the
     fields to pass through update, and writes nothing; its caller's token is checked first as for any client route. A refusal raises ToolError (the route answers 400)."""
     _script_sender(spec, machine)
-    raise ToolError(_retired.client_refusal(OWNER))
+    raise ToolError(_retired.client_refusal(_members.first_name()))
