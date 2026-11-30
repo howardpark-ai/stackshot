@@ -18,7 +18,7 @@ from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import landed as _ld
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs, runners as _runners, colorcombos as _colorcombos
 from stackshot.web.answers import _answer_same_origin
-from stackshot.web.auth import signin as _signin
+from stackshot.web.auth import admin as _admin, signin as _signin
 from stackshot.web.auth.signin import _ui_guard, _ui_key, _ui_open
 from stackshot.service.projects import _FORM_MACHINES, _cfg_names, _form_call
 from stackshot.web.publish import _publish
@@ -391,7 +391,7 @@ def _runners_token_maker(request: Request):
 async def site_runners(request: Request):
     """The CI runners page: the count cards and each machine's CI runners, idle, running, disabled or offline, with a Disable / Enable button per machine (runners.py).
     Behind the board's sign-in like the other pages; matched before the catch-all below."""
-    g = _ui_guard(request)
+    g = _admin.guard(request)
     if g is not None:
         return g
     from starlette.concurrency import run_in_threadpool
@@ -407,7 +407,7 @@ async def site_runners(request: Request):
 async def site_runners_json(request: Request):
     """The CI runners page's data (runners.data): the counts, the runners with their state, job and reason, and the table as HTML, which the page swaps in every 30 s.
     The snapshot behind it is the last one, at once; a viewer finding it older than [runners] cache_s starts the one background rebuild, so many viewers make one set of GitHub calls."""
-    g = _ui_guard(request)
+    g = _admin.guard(request)
     if g is not None:
         return g
     from starlette.concurrency import run_in_threadpool
@@ -424,6 +424,8 @@ async def site_runners_switch(request: Request):
     email = _signin._ui_email(request)
     if not email:
         return PlainTextResponse("sign in to the board to disable or enable a CI machine", status_code=403)
+    if not _admin.is_admin(request):
+        return PlainTextResponse(_admin.REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
     if not _answer_same_origin(request):
         return PlainTextResponse("refused: this did not come from the board's own page", status_code=403)
     body = await request.body()
@@ -465,7 +467,7 @@ _AUDIT_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 async def audit_now(request: Request):
     """POST: start the audit now (audit.cue("button")): in [audit] mode "script" a detached `audit.py run`, in mode "agent" a cue to the audit agent; the answer is its
     code with its text: 202 started or cued · 409 a run is in progress · 404 the audit is not enabled · 503 the run could not start (agent mode: the agent is not live). Any other method is 405."""
-    g = _ui_guard(request)
+    g = _admin.guard(request)
     if g is not None:
         return g
     if request.method != "POST":
@@ -480,7 +482,7 @@ async def audit_now(request: Request):
 async def audits_page(request: Request):
     """The Audits page: the paces the audits run at, the audit groups with their audits, the latest findings and the recent runs (ui/render.py Board.audits_html, from audit_overview). Behind the board's sign-in,
     drawn on request; its Audit now button posts to /audit/now, like the side panel card's."""
-    g = _ui_guard(request)
+    g = _admin.guard(request)
     if g is not None:
         return g
     from starlette.concurrency import run_in_threadpool
@@ -492,7 +494,7 @@ async def audits_page(request: Request):
 
 async def audit_status(request: Request):
     """The audit at a glance (audit.status): enabled, the agent, a run in progress and since when, the last run, the next."""
-    g = _ui_guard(request)
+    g = _admin.guard(request)
     if g is not None:
         return g
     out = _audit.status()

@@ -1,15 +1,15 @@
-"""Scenario test for the list of boards at `/` and the link to it (stackshot/web/routes/my_boards.py, core/behind_door_members.py boards_of, core/frontdoor_config.py `title`,
+"""Scenario test for the list of boards at `/` and the switcher to it (stackshot/web/routes/my_boards.py, core/behind_door_members.py boards_of, core/frontdoor_config.py `title`,
 web/auth/signin.py _ui_signed_address and _landing, web/ui/render.py page_header) — made-up members and boards, a temp folder, the routes through Starlette's test client, no network.
 
 Covers:
   * signed in at `/`: a member of several boards sees exactly the boards the members file lists for the signing-in address: each a link with its title (the name when there is none), in the file's order, a
-    brain and a name that cannot be an address left out; a member of exactly one board is sent to it (302, no-store, no meta refresh), or gets this board's home where the board is this one at the root address;
+    brain and a name that cannot be an address left out; a member of exactly one board gets the list too, with that one row (never a redirect to the board);
   * a member taken off a board, or off all of them, in the file while a session is open sees that from the next request, with no restart;
   * a signed-in address on no board of the list (a brain only) gets the one sentence and the response holds no board name; an address the file does not list on any board (struck out, or taken off the last board) is signed out: the sign-in redirect, or the 401 for a script;
   * a member of B never gets a text that names A: the `/` body of a member of B is diffed against A's title and address;
   * `/<name>/` (the mark of this board's own address) is the home, `/` the list; `/boards` redirects to `/`;
   * titles are escaped (markup, quotes, ampersands), and a title the config cannot use (empty, long, a control character, not text) is a note and shows the name;
-  * the link "My boards" is on the home, an item page and a project page, once each, and not on /join; a board without the members file, or with the sign-in left to the edge (`[auth] ui_open`), has no
+  * the board switcher (a ▾ beside the name, its first entry "My boards list", this board marked current, the helper sentence a tooltip) is on the home, an item page and a project page, once each, and not on /join; a board without the members file, or with the sign-in left to the edge (`[auth] ui_open`), has no
     list and no link, and its `/` is the home as before;
   * logged out: a browser is sent to the sign-in with `/` as the page to come back to, a script gets the 401, a forged cookie is nobody; sign-in with no page asked for returns to `/`, and a page that was asked for is kept;
   * the answers make no write: the store, the members file and the cookies are as they were, and a POST is no route of them.
@@ -150,7 +150,8 @@ def body_of(t):
 
 
 def mylinks(page):
-    return len(re.findall(r'<a class="myb" href="/">My boards</a>', page))
+    """How many switchers the page has: the ▾ menu whose first entry is the link to the list (the old small link of the header is gone)."""
+    return len(re.findall(r'<details class="bsw">.*?<a class="bmh" role="menuitem" href="/">My boards list</a>', page, flags=re.S))
 
 
 with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
@@ -164,12 +165,12 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("a member's page is 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
     check("the member of three listed names sees main and side only: a brain and a reserved word are no board of the list", rows(r.text) == [("/index.html", TITLE), ("/side/", "side")], rows(r.text))
     check("a title is escaped: the markup the title holds is text", "<b>desk</b>" not in r.text and "&lt;b&gt;desk&lt;/b&gt;" in r.text and "&amp;" in r.text and "&quot;Q&quot;" in r.text, r.text[:600])
-    check("the page is in the shared shell: the header with the site title and the My boards link, the theme head, the side panel and the font and color rules",
-          all(m in r.text for m in ('<header class="top">', 'class="site"', 'class="myb"', 'id="layout"', '<main id="top">', "color-scheme", "--bg")) and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
+    check("the page is in the shared shell: the header with the site title and the board switcher, the theme head, the side panel and the font and color rules",
+          all(m in r.text for m in ('<header class="top">', 'class="site"', 'class="bsw"', '<main id="top">', "color-scheme", "--bg")) and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
     check("the shared shell's page rules (the board's own, the other pages' CSS) are the page's: it has no style of its own", "header.top{" in r.text)
     check("the page's header names the board as the other pages do", re.search(r'<p class="site"><a href="/">', r.text) is not None, r.text[:300])
     home = req("GET", "/index.html", ADA).text
-    check("the shell markers are the home page's", all(m in home for m in ('<header class="top">', 'id="layout"', 'class="myb"')))
+    check("the shell markers are the home page's", all(m in home for m in ('<header class="top">', 'id="layout"', 'class="bsw"')))
     # a link is a path the route table serves: this server's own board is its home page, answered to the member
     for href, _t in rows(r.text):
         if href == "/index.html":
@@ -182,10 +183,10 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         _ui.PREFIX = ""
     check("the link is not the /<name>/ address of this board while no path_prefix names it", req("GET", "/main/", ADA).status_code == 404)
     r = req("GET", "/", BEA)
-    check("a member of one board (another one) is sent straight to it: 302, no-store, no page body", r.status_code == 302 and r.headers["location"] == "/side/" and r.headers["cache-control"] == "no-store" and not r.text, (r.status_code, dict(r.headers)))
-    check("the shortcut is a plain 302: no meta refresh, no script", "http-equiv" not in r.text.lower() and "<script" not in r.text.lower())
+    check("a member of one board (another one) gets the list with that one row: no redirect, no-store", r.status_code == 200 and "location" not in r.headers and rows(r.text) == [("/side/", "side")] and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
+    check("the list of one board is a page, not a shortcut: no meta refresh", "http-equiv" not in r.text.lower())
     r = req("GET", "/", DEE)
-    check("a member of the one board this server serves at the root address gets its home, with no redirect and no list", r.status_code == 200 and "<li>" not in r.text and 'class="hcard' in r.text and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
+    check("a member of the one board this server serves at the root address gets the list too, with this board's row and no redirect", r.status_code == 200 and rows(r.text) == [("/index.html", TITLE)] and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
     r = req("GET", "/", GUS)
     check("a member of a brain only is on no board: the sentence", r.status_code == 200 and _i18n.t("boards.none") in r.text and "<li>" not in r.text and not re.search(r"\b(main|side|brain|shared)\b", visible(r.text)), r.text[-300:])
 
@@ -222,14 +223,14 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{why}: the response holds no board name or title", not re.search(r"\b(main|side|brain|items|desk|shared|extra)\b", visible(r.text)) and 'href="/main' not in low and "/side" not in low, r.text[-300:])
 
     # ================================================================ a member removed while the session is open
-    check("before the removal bea is sent to side", req("GET", "/", BEA).headers.get("location") == "/side/")
+    check("before the removal bea's list is side", rows(req("GET", "/", BEA).text) == [("/side/", "side")])
     write_members({**BASE_MEMBERS, "bea": {"boards": ["main"], "emails": [BEA]}})
     r = req("GET", "/", BEA)
-    check("a board taken off a member is gone from the next request, the session unchanged: the old shortcut is not taken", r.status_code == 200 and "location" not in r.headers and 'class="hcard' in r.text, (r.status_code, dict(r.headers)))
+    check("a board taken off a member is gone from the next request, the session unchanged: the list is the one left", r.status_code == 200 and "location" not in r.headers and rows(r.text) == [("/index.html", TITLE)], (r.status_code, dict(r.headers)))
     write_members({**BASE_MEMBERS, "bea": {"boards": ["side", "extra"], "emails": [BEA]}})
     check("a board added to a member is in the list at the next request", rows(req("GET", "/", BEA).text) == [("/side/", "side"), ("/extra/", "Extra room")])
     write_members({**BASE_MEMBERS, "bea": {"boards": ["extra"], "emails": [BEA]}})
-    check("two boards taken down to one: the shortcut at the next request, to the one left", req("GET", "/", BEA).headers.get("location") == "/extra/")
+    check("two boards taken down to one: the list of the one left at the next request", rows(req("GET", "/", BEA).text) == [("/extra/", "Extra room")])
     write_members({k: v for k, v in BASE_MEMBERS.items() if k != "bea"})
     r = req("GET", "/", BEA)
     r = req("GET", "/", BEA, headers={"sec-fetch-mode": "navigate"})
@@ -248,27 +249,36 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     for label, path in (("home", "/index.html"), ("an item page", "/items/a1"), ("a project page", "/projects/alpha")):
         r = req("GET", path, ADA)
         check(f"{label} answers a member and carries the link once", r.status_code == 200 and mylinks(r.text) == 1, (r.status_code, r.text.count("My boards")))
-        check(f"{label}: the link is in the header, with no explaining text beside it", r.text.find('class="myb"') < r.text.find("</header>") and "boards.title" not in r.text)
+        check(f"{label}: the link is in the header, with no explaining text beside it", r.text.find('class="bsw"') < r.text.find("</header>") and 'class="myb"' not in r.text and "boards.menu" not in r.text)
+    for who, why in ((ADA, "two boards"), (DEE, "one board")):
+        r = req("GET", "/index.html", who)
+        menu = re.search(r'<details class="bsw"><summary class="bsw-b" aria-label="[^"]*">&#9662;</summary><div class="bmenu" role="menu" title="([^"]*)">(.*?)</div></details>', r.text, flags=re.S)
+        check(f"{why}: the board name has the ▾ menu, with one board as with several", menu is not None, r.text[:300])
+        body = menu.group(2) if menu else ""
+        check(f"{why}: the menu's first entry is the list of boards (a link to /), then this board's row marked as the current one",
+              re.match(r'<a class="bmh" role="menuitem" href="/">My boards list</a><a class="bmi cur" role="menuitem" aria-current="true" href="/index.html"><span>', body) is not None and "&#9662;" not in body
+              and _i18n.t("boards.current") in body, body[:400])
+        check(f"{why}: the helper sentence is the menu's tooltip, not a visible row", menu is not None and _i18n.t("boards.tip") == menu.group(1) and _i18n.t("boards.tip") not in visible(r.text), menu.group(1) if menu else None)
     page = _join.page("https://board.example.invalid/mcp")
-    check("the /join page has no link and names no board", 'class="myb"' not in page and "My boards" not in page)
+    check("the /join page has no switcher and names no board", 'class="bsw"' not in page and "My boards" not in page)
     r = req("GET", "/join")
-    check("/join, as the server answers it, has no link either", 'class="myb"' not in r.text and "My boards" not in r.text, r.status_code)
+    check("/join, as the server answers it, has no switcher either", 'class="bsw"' not in r.text and "My boards" not in r.text, r.status_code)
 
     # ================================================================ a board with no such page
     saved = dict(_cfg.CFG["behind_frontdoor"])
     del _cfg.CFG["behind_frontdoor"]["members_file"]
     r = req("GET", "/boards", ADA)
-    check("a board that reads no front door's members file: no alias (404) and no link", r.status_code == 404 and _mb.link() == "" and not _mb.enabled(), (r.status_code, _mb.link()))
+    check("a board that reads no front door's members file: no alias (404) and no link", r.status_code == 404 and _mb.switcher("x") == "" and not _mb.enabled(), (r.status_code, _mb.switcher("x")))
     r = req("GET", "/", ADA)
     check("... and its `/` is the home page, as before", r.status_code == 200 and 'class="hcard' in r.text and "<li>" not in r.text and r.headers["cache-control"] == "no-store", r.status_code)
     check("... and sign-in with no page asked for returns to `/`", _signin._landing() == "/")
     _cfg.CFG["behind_frontdoor"].update(saved)
     _cfg.CFG["auth"]["ui_open"] = True
     r, h = req("GET", "/boards", ADA), req("GET", "/")
-    check("the sign-in left to the edge: no alias (404 at /boards) and no link, since the server does not know the caller", r.status_code == 404 and _mb.link() == "", (r.status_code, _mb.link()))
+    check("the sign-in left to the edge: no alias (404 at /boards) and no link, since the server does not know the caller", r.status_code == 404 and _mb.switcher("x") == "", (r.status_code, _mb.switcher("x")))
     check("... and `/` is the old home, for a person the server does not know", h.status_code == 200 and 'class="hcard' in h.text and "<li>" not in h.text and h.headers["cache-control"] == "no-store", h.status_code)
     _cfg.CFG["auth"]["ui_open"] = False
-    check("the settings back, the list and the link are back", rows(req("GET", "/", ADA).text) == [("/index.html", TITLE), ("/side/", "side")] and _mb.link() == '<a class="myb" href="/">My boards</a>', _mb.link())
+    check("the settings back, the list and the link are back", rows(req("GET", "/", ADA).text) == [("/index.html", TITLE), ("/side/", "side")] and mylinks(_mb.switcher("x")) == 1, _mb.switcher("x"))
 
     # ================================================================ logged out, and the landing
     r = req("GET", "/")
@@ -308,7 +318,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{why}: A's address is no word of the text, no link and no form of the `/` body", not re.search(rf"\b{A_ADDRESS}\b", visible(bodies[who])) and not re.search(rf'(?i)(href|action|src)="[^"]*{A_ADDRESS}', bodies[who]), visible(bodies[who])[:300])
     write_members({**BASE_MEMBERS, "bea": {"boards": ["extra"], "emails": [BEA]}})
     r = req("GET", "/", BEA)
-    check("the 302 of a member of B says nothing of A: its Location is B's, its body is empty", r.headers["location"] == "/extra/" and not r.text and not any(A_ADDRESS in str(v).lower() for k, v in r.headers.items() if k != "location"), dict(r.headers))
+    check("the list of a member of B says nothing of A: its one row is B's, and no word or header of it is A's", rows(r.text) == [("/extra/", "Extra room")] and not re.search(rf"\b{A_ADDRESS}\b", visible(r.text)) and not any(A_ADDRESS in str(v).lower() for v in r.headers.values()), dict(r.headers))
     write_members(BASE_MEMBERS)
     check("a signed-in person on no board gets the same words whoever they are: not told which boards exist", visible(bodies[HAL]) == visible(bodies[GUS]) and "<li>" not in bodies[HAL] and "extra" not in visible(bodies[HAL]), visible(bodies[HAL])[:200])
 
@@ -325,9 +335,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             r = preq("/", ADA)
             check("... and / is still the list, with this board's row at /main/", r.status_code == 200 and rows(r.text) == [("/main/", TITLE), ("/side/", "side")], rows(r.text))
             r = preq("/", DEE)
-            check("... a member of this board only is sent from / to /main/", r.status_code == 302 and r.headers["location"] == "/main/", (r.status_code, dict(r.headers)))
+            check("... a member of this board only gets the list with the one row, /main/", r.status_code == 200 and rows(r.text) == [("/main/", TITLE)], (r.status_code, dict(r.headers)))
             r = preq("/", BEA)
-            check("... a member of side is sent to /side/, the edge's address", r.status_code == 302 and r.headers["location"] == "/side/", (r.status_code, dict(r.headers)))
+            check("... a member of side gets the list with the one row, /side/, the edge's address", r.status_code == 200 and rows(r.text) == [("/side/", "side")], (r.status_code, dict(r.headers)))
             r = preq("/main/", BEA)
             check("... a member of side gets the one 404 at /main/", r.status_code == 404 and r.text == "not found", r.status_code)
     finally:

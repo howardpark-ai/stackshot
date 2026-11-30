@@ -29,6 +29,7 @@ from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
 from stackshot.web import stopping as _stopping
 from stackshot.web.routes import my_boards as _my_boards
+from stackshot.web.auth import admin as _admin
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
@@ -183,6 +184,15 @@ def _page_at(request: Request, name: str):
             return RedirectResponse(under("/" + key), status_code=301)
         return _details_page(request, key)
     return None
+
+
+_ADMIN_FILES = frozenset({"receivers.json", "versions.json", "versions.ssh.json"})      # the files behind the panel's Anchor hub and Machines sections: the admin's alone
+_PUBLIC_FILES = frozenset({"robots.txt", "favicon.ico", "versions.latest.json"})      # the only other files read from the site dir (the package versions in versions.latest.json name no machine); anything else is 404 for everyone
+
+
+def _admin_only_file(name: str) -> bool:
+    """A site file that names machines or receivers: the listed ones and any other versions*, receivers* or machines* file (versions.latest.json aside)."""
+    return name in _ADMIN_FILES or (name not in _PUBLIC_FILES and name.startswith(("versions", "receivers", "machines")))
 
 
 def _receivers_response():
@@ -405,13 +415,19 @@ async def site_file(request: Request):
         r = await run_in_threadpool(_ro_board)
         if not r:
             return PlainTextResponse("board not rendered yet", status_code=503)
-        return PlainTextResponse(r["full"], media_type="text/markdown")
+        return PlainTextResponse(_admin.board_md_for(r["full"], _admin.is_admin(request)), media_type="text/markdown")
+    if _admin_only_file(name) and not _admin.is_admin(request):       # the Anchor hub's and the Machines' data are the admin's (web/auth/admin.py)
+        return PlainTextResponse(_admin.REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
     if name == "receivers.json":          # anchor-hub's live receiver checks, read on each request (no render, no git)
         return _receivers_response()
     if name == "board.md":
         md = _cfg.path("paths", "markdown")
-        return FileResponse(str(md), media_type="text/markdown") if md.exists() else PlainTextResponse("board.md not rendered yet", status_code=503)
-    if "/" in name or name.startswith(".") or not name:
+        if not md.exists():
+            return PlainTextResponse("board.md not rendered yet", status_code=503)
+        if _admin.is_admin(request):
+            return FileResponse(str(md), media_type="text/markdown")
+        return PlainTextResponse(_admin.board_md_for(md.read_text(encoding="utf-8"), False), media_type="text/markdown")     # the Machines and Anchor hub parts are the admin's
+    if name not in _PUBLIC_FILES and not _admin_only_file(name):      # the site dir is served by an allow-list, not a block-list
         return PlainTextResponse("not found", status_code=404)
     p = _SITE_DIR / name
     if p.is_file() and p.suffix in _SITE_TYPES:

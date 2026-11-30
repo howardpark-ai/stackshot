@@ -5,7 +5,7 @@ sign-in addresses. The list is built from, in this order:
 
 1. `[[members]]` in the config: one table per person, `name`, `aliases` (a list), `emails` (a list of the Google addresses that sign in as that person) and `agents` (a list of the sessions
    that act as that person, one that sends as them for example; every other agent is the board's), `github` (the login that person comments from on GitHub) and `slack_command` (the command
-   that posts that person's urgent rows; the shared `[for_you] slack_command` when none);
+   that posts that person's urgent rows; the shared `[for_you] slack_command` when none) and `admin` (true for a person who runs the board: `admins`; none written = the first member alone);
 2. else the old keys, as a list of one person: `[instance] owner`, `[instance] owner_aliases` and `[auth] allowed_emails` (all the addresses are that person's);
 3. else the placeholder, one person called `the owner` with no alias and no address (the board says so at its start).
 
@@ -56,6 +56,7 @@ class Person:
     agents: tuple[str, ...] = ()       # the sessions that act as this person (`[[members]] agents`); the old keys and a front door's list name none
     github: str = ""                   # the GitHub login this person comments from (`[[members]] github`); "" = none written here (the first person then falls back to `[github] owner_login`)
     slack_command: str = ""            # the command that posts an urgent row for this person (`[[members]] slack_command`); "" = the shared `[for_you] slack_command`
+    admin: bool = False                # `[[members]] admin = true`: this person runs the board (see `admins`); a front door's list and the old keys write none
 
     @property
     def placeholder(self) -> bool:
@@ -119,7 +120,7 @@ def _build(raw: tuple[Any, Any, Any, Any, Any]) -> list[Person]:
             t = t if isinstance(t, dict) else {}
             name = _one_line(t.get("name"))
             out.append(Person(name, _alias_list(t.get("aliases"), name), _address_list(t.get("emails")), agents=_agent_list(t.get("agents")),
-                              github=_one_line(t.get("github")), slack_command=_one_line(t.get("slack_command"))))
+                              github=_one_line(t.get("github")), slack_command=_one_line(t.get("slack_command")), admin=t.get("admin") is True))
         return out
     name = _one_line(owner)
     return [Person(name or PLACEHOLDER, _alias_list(aliases, name or PLACEHOLDER), _address_list(emails), declared=bool(name))]
@@ -150,6 +151,28 @@ def first() -> Person:
 def first_name() -> str:
     """The first member's name: what the `OWNER` constant of core/instance.py holds, read from the list when it is called."""
     return first().name
+
+
+def admins() -> list[Person]:
+    """The people who run the board: the members written with `admin = true` in `[[members]]`, else the first member alone (a board that names no admin is run by its first member, the person the
+    board is for; a front door's list and the old keys name none, so the first of them). Not the owner of an item: that is the member whose move or item it is. Never empty."""
+    people = members()
+    return [p for p in people if p.admin] or people[:1]
+
+
+def is_admin_email(address: Any) -> bool:
+    """Whether the sign-in address belongs to an admin (False for an address no member has)."""
+    p = person_of_email(address)
+    return p is not None and p in admins()
+
+
+def is_admin_viewer(name: Any) -> bool:
+    """Whether the page drawn for the viewer `name` (board_home.viewer: "" for the page every member shares) is the admin's. A viewer is named only on a board of several members, so "" is
+    the one member of a one-member board (the admin), or nobody signed in / an address no member has on a board of several (not the admin)."""
+    n = _one_line(name)
+    if not n:
+        return len(members()) < 2
+    return any(p.name == n for p in admins())
 
 
 def naming() -> list[Person]:
@@ -347,6 +370,8 @@ def _not_text(i: int, t: dict[str, Any]) -> list[str]:
     out: list[str] = []
     if "name" in t and not isinstance(t["name"], str):
         out.append(f"[[members]] entry {i}: name is not text ({_kind_word(t['name'])}): write it as a quoted string")
+    if "admin" in t and not isinstance(t["admin"], bool):
+        out.append(f"[[members]] entry {i}: admin is not true or false ({_kind_word(t['admin'])}): write admin = true or leave it out")
     for key in ("github", "slack_command"):
         if key in t and not isinstance(t[key], str):
             out.append(f"[[members]] entry {i}: {key} is not text ({_kind_word(t[key])}): write it as a quoted string")

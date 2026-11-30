@@ -1,7 +1,6 @@
-"""my_boards.py (web/routes): the person's boards at `/`, and the link to it that every board page carries.
+"""my_boards.py (web/routes): the person's boards at `/`, and the switcher beside the board's name that every board page carries.
 
-`GET /`, signed in, on a board that reads its members from the front door's file: one board is a 302 to that board's address (`/<address>/`, no meta refresh, so Back does not loop), several are a list
-with each board's title, none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
+`GET /`, signed in, on a board that reads its members from the front door's file: the list with each board's title, one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
 `GET /boards` is an alias that sends the browser to `/`.
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
@@ -35,13 +34,25 @@ _HEADERS = {
 
 
 def enabled() -> bool:
-    """Whether this server offers the page (and so the link): its members are the front door's file, and its browser sign-in is its own to ask."""
+    """Whether this server offers the page (and so the switcher): its members are the front door's file, and its browser sign-in is its own to ask."""
     return bool(_door.settings().members_file) and not (_signin._ui_open() or _signin._auth_mode() == "off")
 
 
-def link() -> str:
-    """The link every board page carries at its top, '' when there is no page."""
-    return f'<a class="myb" href="{ROOT}">{html.escape(_i18n.t("boards.title"))}</a>' if enabled() else ""
+_SWITCHER_JS = ("<script>(function(){if(window.__bsw)return;window.__bsw=1;function shut(e){document.querySelectorAll('details.bsw[open]').forEach(function(d){if(!e||!d.contains(e.target))d.open=false})}"
+                "document.addEventListener('click',shut);document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})})();</script>")
+
+
+def switcher(title: str) -> str:
+    """The board switcher at the top of every board page, '' when there is no list of boards: a ▾ beside the board's name that opens a menu. Its first entry is the list of the person's boards
+    (a link to `/`, which always draws the list, one board or several); below it is this board's own row marked as the current one. The helper sentence about boards a person is not on yet is the menu's
+    tooltip (a title attribute), never a row. The menu names no board but this one (the header has no request, so it does not read the members file): the other boards are on the list."""
+    if not enabled():
+        return ""
+    e = lambda k: html.escape(_i18n.t(k), quote=True)
+    return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.switch")}">&#9662;</summary>'
+            f'<div class="bmenu" role="menu" title="{e("boards.tip")}"><a class="bmh" role="menuitem" href="{ROOT}">{html.escape(_i18n.t("boards.menu"))}</a>'
+            f'<a class="bmi cur" role="menuitem" aria-current="true" href="{html.escape(_href(_door.settings().board), quote=True)}"><span>{html.escape(title)}</span>'
+            f'<span class="bmc">{html.escape(_i18n.t("boards.current"))}</span></a></div></details>' + _SWITCHER_JS)
 
 
 def _href(name: str) -> str:
@@ -76,7 +87,7 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False) -> str:
 
 
 async def root(request: Request) -> Response:
-    """`GET /`. At this board's own address (`/<name>/`, the mark BoardAddress puts on the request) and on a board with no list: the home page. Else the list, the one board's shortcut, or the sentence."""
+    """`GET /`. At this board's own address (`/<name>/`, the mark BoardAddress puts on the request) and on a board with no list: the home page. Else the list, or the sentence."""
     from stackshot.web.routes import board_pages as _bp
     if request.scope.get("board_own_address") or not enabled():
         return await _bp.board_home(request)
@@ -86,11 +97,6 @@ async def root(request: Request) -> Response:
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
         return RedirectResponse("/ui/login?next=" + ROOT, status_code=302, headers=_HEADERS)
     boards = _door_members.boards_of(who) or ()
-    if len(boards) == 1:
-        name = boards[0][0]
-        if name == _door.settings().board and not _ui.PREFIX:      # the one board is this one at the root address: its home is this answer, a redirect would only come back here
-            return await _bp.board_home(request)
-        return RedirectResponse(_href(name), status_code=302, headers=_HEADERS)
     return HTMLResponse(page(boards, member=bool(_signin._ui_email(request))), headers=_HEADERS)
 
 
