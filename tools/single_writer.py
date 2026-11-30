@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""tools/single_writer.py: a file one step writes is not edited by hand in a pull request.
+
+Some files are generated from a source (tests/tool_text.snapshot.json from the tool texts). Two PRs that change the source both rewrite the generated file and
+conflict on it, and a hand edit of it drifts from the source. `.github/single-writer-files` lists such files, one path per line (blank lines and lines starting
+with `#` are ignored). A file is listed only when GENERATORS below knows the command that tells whether it is what its generator writes.
+
+    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE]
+
+For the change from the fork point of --base and --head to --head, in the checkout of --repo (the checkout is the tree the PR lands as, which is what CI has):
+    - a listed file added or modified passes when its generator's check passes (the file is what the generator writes), and fails otherwise: a hand edit;
+    - a listed file deleted, or renamed away, fails (the generator is its only writer, and a PR does not remove the file);
+    - a listed file the PR does not touch is not looked at, and neither is any unlisted file.
+Exit 0 passes, 1 fails (the output names the file and the command that refreshes it), 2 is a configuration error (a listed path with no generator, or an unreadable
+repository). A repository with no list file, or an empty list, passes."""
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LIST_REL = ".github/single-writer-files"
+SNAPSHOT = "tests/tool_text.snapshot.json"
+# path -> (the command whose exit 0 says the file is what its generator writes, the command that writes it). Run in the repository's root.
+GENERATORS: dict[str, tuple[list[str], str]] = {
+    SNAPSHOT: (["python3", "tools/tool_text.py", "check"], "python3 tools/tool_text.py update"),
+}
+
+
+def read_list(text: str) -> list[str]:
+    return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+
+
+def git(repo: Path, *args: str) -> str:
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise SystemExit(f"single_writer: git {args[0]} failed: {(r.stderr or r.stdout).strip()[:300]}")
+    return r.stdout
+
+
+def changes(repo: Path, base: str, head: str) -> list[tuple[str, str, str]]:
+    """(status letter, old path, new path) for each change from the fork point of base and head to head, renames found."""
+    fork = git(repo, "merge-base", base, head).strip() or base
+    tok = git(repo, "diff", "--name-status", "-M", "-z", fork, head).split("\0")
+    out, i = [], 0
+    while i < len(tok) and tok[i]:
+        st = tok[i][0]
+        if st in "RC":
+            out.append((st, tok[i + 1], tok[i + 2])); i += 3
+        else:
+            out.append((st, tok[i + 1], tok[i + 1])); i += 2
+    return out
+
+
+def judge(entries: list[tuple[str, str, str]], listed: list[str], verify) -> list[str]:
+    """The failures: one line each. verify(path) is True when the file is what its generator writes."""
+    bad, seen = [], set()
+    for st, old, new in entries:
+        if old in listed and (st == "D" or (st == "R" and new != old)):
+            bad.append(f"{old}: {'deleted' if st == 'D' else 'renamed to ' + new}; its generator is its only writer and the file stays")
+        if new in listed and st != "D" and new not in seen:
+            seen.add(new)
+            if not verify(new):
+                bad.append(f"{new}: edited, and it is not what its generator writes (a hand edit, or a source changed without regenerating it)")
+    return bad
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="a file one step writes is not edited by hand (see this file's docstring)")
+    ap.add_argument("--base", required=True)
+    ap.add_argument("--head", required=True)
+    ap.add_argument("--repo", type=Path, default=ROOT)
+    ap.add_argument("--list", type=Path, help=f"the list (default {LIST_REL} in --repo)")
+    a = ap.parse_args(argv)
+    lf = a.list or a.repo / LIST_REL
+    listed = read_list(lf.read_text(encoding="utf-8")) if lf.is_file() else []
+    unknown = [p for p in listed if p not in GENERATORS]
+    if unknown:
+        print(f"single_writer: {LIST_REL} lists a file no generator is known for (GENERATORS in tools/single_writer.py): " + ", ".join(unknown))
+        print("A file without a generator cannot be single-writer: take it off the list, or add the generator first.")
+        return 2
+    if not listed:
+        print("single_writer: no file is listed: nothing to check.")
+        return 0
+
+    def verify(path: str) -> bool:
+        cmd, _ = GENERATORS[path]
+        r = subprocess.run(cmd, cwd=a.repo, capture_output=True, text=True, timeout=900)
+        if r.returncode != 0:
+            print(f"--- {' '.join(cmd)} (exit {r.returncode}) ---\n{(r.stdout + r.stderr).strip()[-1500:]}\n---")
+        return r.returncode == 0
+
+    bad = judge(changes(a.repo, a.base, a.head), listed, verify)
+    if not bad:
+        print(f"single_writer: ok ({len(listed)} file(s) listed; none edited by hand).")
+        return 0
+    print("single_writer: a file written by one step was changed by something else.\n")
+    print("\n".join(f"  {b}" for b in bad))
+    print("\nChange the source and run the generator, then commit what it wrote:")
+    for p in listed:
+        print(f"    {GENERATORS[p][1]}    # writes {p}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
