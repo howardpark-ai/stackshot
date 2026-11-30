@@ -21,6 +21,19 @@ For a local server without sign-in:
 
 **The release version.** A tag `v<major>.<minor>.<patch>` (SemVer 2.0) names a release. `deploy.sh` fetches with `--tags` and, once the checkout has moved, writes `git describe --tags --long --always` to `stackshot/_version.txt` (untracked); the puller does the same after it updates a box's checkout. `/healthz?format=json`, the MCP server info, `stackshot --version`, the server's start line in the log and the puller's report (`stackshot_version`) read that file, and show `null`/nothing when it is missing or names another commit than HEAD. The box-update test stays the commit, never the version.
 
+## Releases and versions
+
+The SemVer tag `v0.1.0` exists on `main`. A scheduled release job runs once a day at 09:00 KST, reads the pull requests merged since the last tag and decides whether to make a release and which version. Each pull request counts by its title (CONTRIBUTING.md, *Commit and PR text*; `python3 tools/title_check.py --title "<title>"` shows what a title means).
+
+- **Breaking** means a `!` before the colon of a Conventional title, or a line starting `BREAKING CHANGE:` in the pull request body. Nothing else counts.
+- **Version 0.x:** a breaking change bumps the minor (`v0.1.4` to `v0.2.0`), and everything else bumps the patch.
+- **From 1.0:** a breaking change bumps the major, `feat` the minor, and everything else the patch. The 1.0 cut itself is a manual tag, not the job's.
+- **No release:** a day whose pull requests are all `docs`, `test`, `chore`, `ci` or `style` makes no tag. A title with no Conventional prefix counts as a release, because it cannot be shown to be docs only.
+- **Who tags:** the tag is made by the release account through the GitHub Release API, which also posts the release notes. Nobody retags or moves a tag.
+- **The changelog:** the same notes go into [CHANGELOG.md](../CHANGELOG.md) through a `docs(changelog): vX.Y.Z` pull request that goes through the merge queue, so the file lags the tag by about a day. That pull request makes no release by itself.
+
+Where the version shows is in *The release version* above: `/healthz?format=json`, the MCP server info and `stackshot --version`.
+
 The code font is D2Coding (Naver, SIL Open Font License 1.1), vendored in `fonts/` and served by the server itself at `/fonts/D2Coding-Regular.woff2`
 (public, versioned by `?v=`, kept a year); `fonts/README.md` has its source, the conversion and how to replace it.
 
