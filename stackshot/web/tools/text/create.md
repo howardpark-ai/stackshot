@@ -53,7 +53,7 @@ A link in the ask goes to a short decision page made for it (an artifact, a docu
 With no options listed the Recommend is a yes or a no. The ask line never says I, you or me.
 
 ## param brief
-The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required when this create puts a decision to him (needs=decision, with or without an ask) or a step for him: without one the create is refused.
+The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required when this create puts a decision to him (needs=decision, with or without an ask): without one the create is refused.
 
 ## param test
 True marks the new item as a test item, one a proof or a live check makes: the home page, its counts, Your move, the brief, board.md, the For you list, the Landed record, Slack posts, the search and the audit and stall passes all leave it out, and nothing nags a mover about it; its timers and waits do not fire. Set only here at create (no update changes it); default false. `get` by its id still reads it and `client.py get test-items` lists it. Never set it on work a person is to see.
