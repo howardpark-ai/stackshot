@@ -769,18 +769,23 @@ def sc_next_folded(pg, say):
 
 def sc_row_redrawn(pg, say):
     """the lists' refresh lands right after a send and draws the row anew, as it does at random in the check above: the row then has no box and no mark, and that is right"""
-    n = fresh(); home(pg); open_(pg, n); pg.click("#brief .acard:has-text('Drop')"); pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent .bnext")
+    n = fresh(); home(pg); open_(pg, n); pg.click("#brief .acard:has-text('Drop')")
+    meta = "() => +((document.querySelector('meta[name=\"stackshot-rendered\"]') || {}).content || 0)"
+    seen = pg.evaluate(meta)    # the stamp the page holds at the send
+    pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent .bnext")
     unmarked = f"() => {{ const l = document.querySelector({json.dumps(row(n))}); return !l || !l.classList.contains('sent') }}"
     # The page swaps the lists only for a render stamp newer than the one it holds (the server publishes it a few seconds after the write) and only while nothing is focused, picked or typed.
     # A focus before that leaves the marked row as it is, so the focus waits for the stamp, and the fields are let go first.
-    newer = """async () => { const m = document.querySelector('meta[name="stackshot-rendered"]'); if (!m) return false;
-        try { const r = await fetch('/render-stamp', {cache: 'no-store', credentials: 'same-origin'}); return (await r.json()).ts > +m.content } catch (e) { return false } }"""
+    # The page's own refresh may land first and draw the row anew, taking the newest stamp: an unmarked row passes as well as a stamp newer than the one seen at the send.
+    newer = f"""async (seen) => {{ if (await ({unmarked})()) return true;
+        try {{ const r = await fetch('/render-stamp', {{cache: 'no-store', credentials: 'same-origin'}}); return (await r.json()).ts > seen }} catch (e) {{ return false }} }}"""
     try:
-        pg.wait_for_function(newer, polling=500, timeout=30000); stamped = True
+        pg.wait_for_function(newer, arg=seen, polling=500, timeout=30000); stamped = True
     except Exception:  # noqa: BLE001  — said below, with the page as it stands
         stamped = False
+    server = pg.evaluate("async () => { try { return (await (await fetch('/render-stamp', {cache: 'no-store', credentials: 'same-origin'})).json()).ts } catch (e) { return String(e) } }")
     pg.evaluate("() => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur() }")
-    say("the server draws a newer board after the send, for the lists to take", stamped, pg.evaluate("() => (document.querySelector('meta[name=\"stackshot-rendered\"]') || {}).content"))
+    say("the server draws a newer board after the send, for the lists to take", stamped, f"stamp seen at the send {seen}, server stamp {server}, page stamp now {pg.evaluate(meta)}, row {rowstate(pg, n)}")
     poll(pg, unmarked)      # the focus brings the refresh now, not at the page's own pace
     redrawn = soon(pg, unmarked)
     say("the lists' refresh after a send draws the row anew, with no mark of the panel's", redrawn, rowstate(pg, n))
