@@ -454,5 +454,59 @@ finally:
     _mem5._seen = None
 check("stage 5: with one member again every item's member is that one", model.item_person({"mover": "SM"}).name == "Oliver" and model.item_person({}).name == "Oliver", None)
 
+# ---- the times of an item (created, completed, last progress) in get and the brief, and the list of what was completed in a window (completed_since) ----
+import subprocess as _sp
+from fastmcp.exceptions import ToolError as _ToolError
+_sgit = lambda *a: _sp.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
+_sgit("init", "-q")
+_D = 86400.0
+_t0 = time.time()
+def _tver(i, at, status="open", steps=None, activity=None, confirmed=None, desc="A fixture item.", outcome=None, la=None):
+    meta = {**({"last_activity": {"at": la[0], "kind": la[1], "what": "a line"}} if la else {}),"owner": OWN, "next": "team-back: step A", "mover": "team-back", "needs": ["team-back"], "project": "projects/alpha", "steps": steps or [{"text": "step A", "status": "open"}]}
+    if outcome: meta.update(outcome=outcome, reason="done as planned")
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] times item {i}", "description": desc, "status": status, "updated": at, "state_updated": at,
+                                                    "confirmed": confirmed or at, "activity": activity if activity is not None else at, "metadata": meta}))
+    _sgit("add", "-A"); _sgit("commit", "-q", "-m", f"v {i} {at}")
+_done_step = [{"text": "step A", "status": "done", "by": "team-back", "at": _t0 - 8 * _D}]
+for _i, _end in ((801, True), (802, False)):
+    _tver(_i, _t0 - 10 * _D)                                                                        # created
+    _tver(_i, _t0 - 8 * _D, steps=_done_step)                                                       # a step marked done: progress
+    _tver(_i, _t0 - 8 * _D, steps=_done_step, activity=_t0 - 8 * _D, confirmed=_t0 - 5 * _D)        # a bare confirm: no progress (the confirmed clock moves, the activity clock does not)
+    _tver(_i, _t0 - 3 * _D, steps=_done_step, activity=_t0 - 8 * _D, confirmed=_t0 - 5 * _D, desc="An edited description.")      # a description edit by the server: no progress
+_tver(801, _t0 - 2 * _D, status="completed", steps=_done_step, activity=_t0 - 2 * _D, outcome="done")      # the close: a state change, the completion
+_tver(803, _t0 - 20 * _D, status="completed", steps=_done_step, activity=_t0 - 20 * _D, outcome="done")   # closed before any window below
+_w = _wt_get._when
+_g801, _g802 = _wt_get.stackshot_get("a801"), _wt_get.stackshot_get("a802")
+check("times: get says when the item was created, completed and last moved, in the board's time zone, under its title",
+      _g801.splitlines()[1] == f"times: created {_w(_t0 - 10 * _D)} · completed {_w(_t0 - 2 * _D)} · last progress {_w(_t0 - 2 * _D)}", _g801.splitlines()[:3])
+check("times: last progress is the last step, state change or merge, not a confirm or a description edit; an open item has no completed time",
+      _g802.splitlines()[1] == f"times: created {_w(_t0 - 10 * _D)} · last progress {_w(_t0 - 8 * _D)}", _g802.splitlines()[:3])
+_b = _wt_brief.stackshot_brief()
+check("times: the brief's row for an open item carries the same line", f"times: created {_w(_t0 - 10 * _D)} · last progress {_w(_t0 - 8 * _D)}" in _b, None)
+_c7 = _wt_brief.stackshot_brief(completed_since="7d")
+check("completed_since: lists the items completed in the window (not the older ones), with created, completed, the next lines and the checklist, and not the board",
+      "Completed since" in _c7.splitlines()[0] and "a801" in _c7 and "a803" not in _c7 and f"created {_w(_t0 - 10 * _D)}" in _c7
+      and f"completed {_w(_t0 - 2 * _D)}" in _c7 and "checklist 1/1 done" in _c7 and "1 next lines" in _c7 and "All open items in full" not in _c7, _c7[:600])
+check("completed_since: a day form and an hours form read, a longer window adds the older item, an unreadable window is refused with the forms",
+      "a803" in _wt_brief.stackshot_brief(completed_since="30d") and "a801" not in _wt_brief.stackshot_brief(completed_since="12h")
+      and "a801" in _wt_brief.stackshot_brief(completed_since=(_dt.datetime.fromtimestamp(_t0 - 4 * _D, _cfg.tz())).strftime("%Y-%m-%d")), None)
+try:
+    _wt_brief.stackshot_brief(completed_since="soon"); _msg = ""
+except _ToolError as e_:
+    _msg = str(e_)
+check("completed_since: …an unreadable window is refused with the forms it takes", "7d, 36h or a day" in _msg, _msg)
+from stackshot.service import item_times as _it
+for _i, _kind in ((811, "audit"), (812, "comment"), (813, "confirm"), (814, "update")):      # a work line at -6d, then a later record of another kind that replaces it in the one stored record
+    _tver(_i, _t0 - 10 * _D)
+    _tver(_i, _t0 - 6 * _D, la=(_t0 - 6 * _D, "update"))
+    _tver(_i, _t0 - 4 * _D, la=(_t0 - 4 * _D, _kind) if _kind not in ("confirm", "update") else ((_t0 - 6 * _D, "update") if _kind == "confirm" else (_t0 - 4 * _D, "update")), confirmed=_t0 - 4 * _D, activity=_t0 - 6 * _D if _kind != "update" else _t0 - 4 * _D)
+    _p = _it.of(f"a{_i}", _t0).progress
+    check(f"times: a work line is last progress though a later {_kind} record replaced it in the newest version", _p is not None and abs(_p - (_t0 - (4 if _kind == "update" else 6) * _D)) < 1, _p)
+for _k in range(900, 900 + _wt_brief.COMPLETED_MAX + 5):
+    (T / f"store/a/{_k}.json").write_text(json.dumps({"id": str(_k), "subject": f"[home] bulk {_k}", "description": "x", "status": "completed", "updated": _t0 - 3600 - _k, "state_updated": _t0 - 3600 - _k, "metadata": {"owner": OWN, "outcome": "done", "reason": "r", "project": "projects/alpha"}}))
+_cap = _wt_brief.stackshot_brief(completed_since="7d")
+check("completed_since: at most 100 rows, and the head line says the rest was cut",
+      len([x for x in _cap.splitlines() if x.startswith("a")]) == _wt_brief.COMPLETED_MAX and _cap.splitlines()[0].startswith(f"Completed since") and f"the newest {_wt_brief.COMPLETED_MAX} shown" in _cap.splitlines()[0], _cap.splitlines()[0])
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model scenario,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

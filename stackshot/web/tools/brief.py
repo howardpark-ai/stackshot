@@ -1,8 +1,14 @@
 """brief.py: the `brief` tool: the board at a glance for a session."""
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
+import time
+from typing import Annotated
+
+from fastmcp.exceptions import ToolError
+from pydantic import Field
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg, instance as _inst
@@ -10,17 +16,66 @@ from stackshot.core import passmemo as _passmemo
 from stackshot.core import members as _members
 from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
-from stackshot.model import item_project as _ip, model as _model
-from stackshot.service import item_read as _item_read, telling as _telling
+from stackshot.model import item_project as _ip, model as _model, progress as _progress, steps as _steps
+from stackshot.service import item_read as _item_read, item_times as _item_times, telling as _telling
 from stackshot.service.store import _legacy_hold, _load
 from stackshot.waits import watchers as _watch
-from stackshot.web import whatschanged as _wc
+from stackshot.web import render as _rmod, whatschanged as _wc
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.page_debts import _nag
-from stackshot.web.tools import get as _get, notes as _notes
+from stackshot.web.tools import get as _get, notes as _notes, text as _wttext
 from stackshot.web.tools.text import _lead, load_text
 
 _T = load_text("brief", {"BOARD_URL": str(_inst.BOARD_URL)})
+
+COMPLETED_MAX = 100      # rows of the completed list: one call never overflows a session's context
+
+
+def _since(spec: str, now: float) -> float:
+    """The start of the window `completed_since` names: `7d` or `36h` back from now, or a day `YYYY-MM-DD` (its start in the board's time zone). Anything else is refused with the forms."""
+    s = (spec or "").strip().lower()
+    m = re.fullmatch(r"(\d{1,4})([dh])", s)
+    if m:
+        return now - int(m.group(1)) * (86400 if m.group(2) == "d" else 3600)
+    try:
+        return dt.datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=_wttext.ZONE).timestamp()
+    except ValueError:
+        raise ToolError(f"completed_since {spec!r} is not a window: write 7d, 36h or a day such as 2026-11-23 (the items completed since then)") from None
+
+
+def _completed_text(spec: str) -> str:
+    """The items completed since `spec` (see `_since`), newest first, one line each: id, title, outcome, created, completed, the pull requests recorded as merged for it, the count of its next lines and
+    its checklist. At most COMPLETED_MAX rows, and the head line says when the list was cut."""
+    now = time.time()
+    start = _since(spec, now)
+    rows: list[tuple[float, str]] = []
+    for gid, p in _item_files():
+        with open(p, encoding="utf-8") as f:
+            it = json.load(f)
+        if it.get("status") != "completed":
+            continue
+        try:
+            if float(it.get("updated") or 0) < start - 3600:      # an item's clock is never earlier than its close: skip it before its History is read
+                continue
+        except (TypeError, ValueError):
+            pass
+        tm = _item_times.of(gid, now)
+        done = tm.completed or float(it.get("state_updated") or it.get("updated") or 0) or None      # a History that cannot be read: the close as the file dates it
+        if not done or done < start:
+            continue
+        m = it.get("metadata") or {}
+        steps = _steps.view(m, closed=True)
+        prs = sorted(x[len(_progress.MERGED):] for x in _progress.merges(it))
+        outcome = _rmod.outcome_word(str(m.get("outcome") or "")) or "closed"
+        rows.append((done, f"{_gh.shown(gid)} {_anc.notice_title(it)} · {outcome}"
+                     + (f" · created {_get._when(tm.created)}" if tm.created else "") + f" · completed {_get._when(done)}"
+                     + (" · PRs " + ", ".join(prs) if prs else "")
+                     + f" · {len([x for x in str(m.get('next') or '').splitlines() if x.strip()])} next lines"
+                     + f" · checklist {sum(1 for x in steps if x['status'] == _steps.DONE)}/{len(steps)} done"))
+    rows.sort(key=lambda r: -r[0])
+    head = f"Completed since {_get._when(start)}: {len(rows)}" + (f" (the newest {COMPLETED_MAX} shown, the rest cut; narrow completed_since to see them)" if len(rows) > COMPLETED_MAX else "")
+    return head + ("\n\n" + "\n".join(r[1] for r in rows[:COMPLETED_MAX]) if rows else "")
+
 
 _handoff_brief = None      # set by register: the server's own, looked up at each call
 _is_parked = None      # set by register: the server's own, looked up at each call
@@ -67,7 +122,10 @@ _BRIEF_DESC = (
 )
 
 
-def stackshot_brief() -> str:
+def stackshot_brief(completed_since: Annotated[str, Field(description=_T.param("completed_since"))] = "") -> str:
+    if completed_since.strip():
+        _oauth._who()
+        return _completed_text(completed_since)
     with _passmemo.scope():          # the page registry (anchors.scope_ctx/group_title) is worked out once for the whole brief, not once per open item its "mine" loop formats below
         return _stackshot_brief_body()
 
@@ -101,7 +159,7 @@ def _stackshot_brief_body() -> str:
             it = json.load(f)
         _legacy_hold(it); _ip.read_through(it)
         if it.get("status") == "open":
-            it["gid"] = gid; (held if _is_parked(it) else mine).append(_get._fmt(it, brief=True))
+            it["gid"] = gid; (held if _is_parked(it) else mine).append(_get.fmt_timed(it, brief=True))
     hold = ("\n\nParked (" + str(len(held)) + "), on the agent side but out of the queue until they wake or are released:\n\n" + "\n\n".join(held)) if held else ""
     return (head + "\n\n---\n" + "All open items in full (" + str(len(mine)) + " active" + (f", {len(held)} parked below" if held else "") + "):\n\n" + ("\n\n".join(mine) if mine else "(none)") + hold
             + "\n\nFull board: " + _inst.BOARD_URL + " · any item by id: the get tool") + _nag()

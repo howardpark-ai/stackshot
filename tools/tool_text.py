@@ -109,10 +109,10 @@ _WRITE_NOTES = [   # the notes a create or an update reply ends with
     ("stackshot/web/tools/notes.py", "_form_notes"), ("stackshot/service/owner_words.py", "_said_note"), ("stackshot/model/decision_gates.py", "_options_note"), ("stackshot/web/tools/notes.py", "_owner_param"),
     ("stackshot/service/mover_steps.py", "_owner_then_default"),
 ]
-_GET_ONLY = [("stackshot/web/tools/get.py", "stackshot_get"), ("stackshot/web/tools/get.py", "_notice_report")]     # lines only get returns: a notice's ruling (get with a notice id)
+_GET_ONLY = [("stackshot/web/tools/get.py", "stackshot_get"), ("stackshot/web/tools/get.py", "_notice_report"), ("stackshot/web/tools/get.py", "times_line")]     # lines only get returns: a notice's ruling (get with a notice id)
 HELPERS: dict[str, list[tuple[str, str]]] = {
     "get": _GET_ONLY + _ITEM_LINES,
-    "brief": [("stackshot/web/tools/brief.py", "stackshot_brief"), ("stackshot/web/tools/notes.py", "_model_report_line"), ("stackshot/web/tools/brief.py", "_world_waits_text"),
+    "brief": [("stackshot/web/tools/brief.py", "stackshot_brief"), ("stackshot/web/tools/brief.py", "_completed_text"), ("stackshot/web/tools/get.py", "times_line"), ("stackshot/web/tools/notes.py", "_model_report_line"), ("stackshot/web/tools/brief.py", "_world_waits_text"),
               ("stackshot/service/handoff.py", "handoff_brief"), ("stackshot/web/whatschanged.py", "lines"), ("stackshot/model/model_guards.py", "brief_line"), ("stackshot/waits/handoff.py", "brief_lines")] + _ITEM_LINES,
     "create": [("stackshot/web/tools/create.py", "stackshot_create"), ("stackshot/web/tools/create.py", "_create"), ("stackshot/service/create.py", "create_item"), ("stackshot/model/similar.py", "_similar_note")] + _WRITE_NOTES + _ITEM_LINES,
     "update": [("stackshot/web/tools/update.py", "stackshot_update"), ("stackshot/service/update.py", "update_item"), ("stackshot/service/update.py", "update_unlocked"), ("stackshot/web/tools/notes.py", "_report_note"),
