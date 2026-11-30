@@ -1160,7 +1160,7 @@ check("answer box, coarse pointer: chosen by the pointer, not the width; no hand
       "@media(pointer:coarse){.rsz{display:none}.abox textarea{max-height:40vh;max-height:40dvh}.abox.js textarea{min-height:0}}" in AC and "max-width" not in AC and "min-width" not in AC
       and r2._ABOX_COARSE_VH == 40 and "matchMedia('(pointer: coarse)')" in AJ and "t.rows=2" in AJ and "innerWidth" not in AJ, AC)
 check("answer box, coarse pointer: the script grows the box to its text (height auto, then scrollHeight plus the borders), never starts a drag or answers a handle key, and puts the rows and the kept height back on a fine pointer",
-      "t.style.height='auto';t.style.height=(t.scrollHeight+b)+'px'" in AJ and "if(coarse()&&t&&t.matches&&t.matches('.abox textarea'))grow(t)" in AJ and "||coarse()||(e.pointerType==='mouse'" in AJ
+      "t.style.height='auto';t.style.height=(t.scrollHeight+b)+'px'" in AJ and "else if(coarse()&&t.matches('.abox textarea'))grow(t)" in AJ and "||coarse()||(e.pointerType==='mouse'" in AJ
       and "if(!h||coarse()||e.altKey" in AJ and "t.rows=+t.getAttribute('data-rows0')" in AJ and "MQ.addEventListener('change',init)" in AJ and "if(!t.getClientRects().length){t.style.height='';return}" in AJ, AJ)
 check("answer box, fine pointer: the height is kept per box (H, keyed by the form's gid or class) and put back after the in-place swap",
       "H[key(h)]=v" in AJ and "if(h&&k in H&&!t.style.height)t.style.height=H[k]+'px'" in AJ and "document.addEventListener('stackshot:swapped',init)" in AJ and "function key(h){var f=h.closest('form');return f&&(f.getAttribute('data-gid')||f.className)||''}" in AJ)
