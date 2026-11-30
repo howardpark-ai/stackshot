@@ -262,8 +262,8 @@ def part_run():
     check("run: the admin made the extension and the setup, then handed the database to the board's login, in that order",
           fake.extras.get((login, "vector")) and fake.extras.get((login, "handed_to")) == login
           and [c for c in fake.calls if c in ("create", "prepare", "admin_address", "hand_over")] == ["create", "prepare", "admin_address", "hand_over"], fake.calls)
-    check("run: the database address with the password is in a 0600 env file only", (sec / "brain.env").read_text() == f"GBRAIN_DATABASE_URL=postgresql://{login}:{pw}@127.0.0.1:5999/{login}\n"
-          and stat.S_IMODE((sec / "brain.env").stat().st_mode) == 0o600 and pw not in (home / "stackshot.toml").read_text())
+    check("run: the database address with the password is in a 0600 env file only", (sec / "brain.env").read_text() == f"GBRAIN_DATABASE_URL=postgresql://{login}:{pw}@127.0.0.1:5999/{login}\n" + bc.VOYAGE_PLACEHOLDER
+          and (sec / "brain.env").read_text().splitlines().count("VOYAGE_API_KEY=") == 1 and stat.S_IMODE((sec / "brain.env").stat().st_mode) == 0o600 and pw not in (home / "stackshot.toml").read_text())
     vk = sec / "frontdoor-verify.key"
     vsecret = vk.read_text().strip() if vk.exists() else ""
     check("run: the verify secret is a random 64 hex digit value in a 0600 file, the board's own, not the machine token or the password",
@@ -416,6 +416,12 @@ def part_repeat():
     bc.apply(plan2, st, bc.Request("lab", ("alice@example.com", "bob@example.com", "carol@example.com"), 8051), fake, lambda p: ("", ""), pathlib.Path(STACK), out.append, MINT)
     check("repeat: the new member is written and the others are left", json.loads(MEMBERS.read_text())["carol@example.com"]["boards"] == ["lab", "lab-brain"] and [m for m in out if "member" in m] == ["  member carol@example.com: written"], out)
     check("repeat: the board's own files stayed as they were", tree(BOARDS) == snap)
+    benv = BOARDS / "lab" / "secrets" / "brain.env"
+    placeholder = benv.read_text()
+    filled = placeholder.replace("VOYAGE_API_KEY=\n", "VOYAGE_API_KEY=filled-in-by-hand\n")
+    benv.write_text(filled)
+    bc.apply(plan, st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), lambda m: None, MINT)
+    check("repeat: a filled VOYAGE_API_KEY stays, and the file stays 0600", benv.read_text() == filled and stat.S_IMODE(benv.stat().st_mode) == 0o600)
     # a second board beside the first
     make(name="lab-two", members=("alice@example.com",), port=8061, fake=fake, ident=lambda: "c" * 32)
     check("repeat: a second board has a login and a database of its own", sorted(fake.roles) == ["brain_" + "a" * 32, "brain_" + "c" * 32], sorted(fake.roles))
@@ -761,10 +767,10 @@ def part_socket():
     home = BOARDS / "lab"; login = "brain_" + "a" * 32
     pw = (home / "secrets/brain-db.password").read_text().strip()
     envtext = (home / "secrets/brain.env").read_text()
-    check("socket: brain.env holds the address and the socket's variables, 0600, with the login's password", envtext == f"GBRAIN_DATABASE_URL=postgresql://{login}:{pw}@127.0.0.1:5999/{login}\nPGHOST={sock}\nPGPORT=5434\nPGUSER={login}\nPGPASSWORD={pw}\n"
+    check("socket: brain.env holds the address and the socket's variables, 0600, with the login's password", envtext == f"GBRAIN_DATABASE_URL=postgresql://{login}:{pw}@127.0.0.1:5999/{login}\nPGHOST={sock}\nPGPORT=5434\nPGUSER={login}\nPGPASSWORD={pw}\n" + bc.VOYAGE_PLACEHOLDER
           and stat.S_IMODE((home / "secrets/brain.env").stat().st_mode) == 0o600, envtext.replace(pw, "<pw>"))
     check("socket: the minter was given the admin's environment", MINT.envs[minted] == {"PGHOST": sock, "PGPORT": "5434", "PGUSER": "admin", "PGPASSWORD": "A" * 20}, MINT.envs[minted:])
-    check("socket: a value with a space or a quote is quoted for systemd", bc._env_file("u", {"PGHOST": '/a b/"c"'}) == 'GBRAIN_DATABASE_URL=u\nPGHOST="/a b/\\"c\\""\n' and bc._env_file("u", {}) == "GBRAIN_DATABASE_URL=u\n")
+    check("socket: a value with a space or a quote is quoted for systemd", bc._env_file("u", {"PGHOST": '/a b/"c"'}) == 'GBRAIN_DATABASE_URL=u\nPGHOST="/a b/\\"c\\""\n' + bc.VOYAGE_PLACEHOLDER and bc._env_file("u", {}) == "GBRAIN_DATABASE_URL=u\n" + bc.VOYAGE_PLACEHOLDER)
 
 
 def part_handover_text():
