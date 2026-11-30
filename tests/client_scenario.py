@@ -822,6 +822,49 @@ def part_client():
         for path, prm in (("item-record", {"key": "a2", "token": tok}), ("open-records", {"key": U, "token": tok}), ("anchors-record", {"token": tok}), ("projects-record", {"token": tok})):
             r = c.get(f"/client/{path}", params=prm); check(f"http: {path} with the token in the query string → 401", r.status_code == 401, r.status_code)
         r = c.get("/client/nothing", headers=H); check("http: the 404 list names the new reads", all(w in r.text for w in ("item-record?key=<item id>", "open-records?key=<session>", "anchors-record", "projects-record")), r.text[:200])
+        # ---- 7d. GET /client/items/{key}: one item for a panel
+        def put_item(n, status="open", meta=None, **extra):
+            (T / f"store/a/{n}.json").write_text(json.dumps({"id": str(n), "subject": f"[home] panel item {n}", "description": "plain [board#5](https://x.example/items/5) text", "status": status,
+                                                           "updated": 400.0, "metadata": {"owner": U, "project": "projects/alpha", "mover": U, **(meta or {})}, **extra}))
+        def put_canvas(n, item, title):
+            d = T / f"state/canvas/{n}"; d.mkdir(parents=True, exist_ok=True)
+            (d / "canvas.json").write_text(json.dumps({"schema": 1, "number": n, "title": title, "item": item, "current": {"sha256": "ab" * 32, "bytes": 5, "modified": 1.0, "session": ""}, "versions": []}))
+        BRIEF = "Question: ship it?\nRecommendation: yes, see [board#7](https://x.example/items/7)"
+        put_item(21, meta={"needs": "decision", "ask": "Decide: ship the panel?", "brief": BRIEF, "answer": "yes", "mover": "howard"}, then=U)
+        put_item(22, meta={"state": "your-step", "step": "run the deploy", "mover": ""})
+        put_item(23, "completed", meta={"ask": "Decide: old question", "needs": "decision"})
+        put_item(24, meta={"test": True})
+        put_canvas(7, "a21", "First canvas"); put_canvas(9, "a21", "Second canvas"); put_canvas(8, "a22", "Other item's canvas")
+        FIELDS = {"key", "title", "state", "mover", "needs", "ask", "howard_step", "brief", "description", "canvases", "updated"}
+        r = c.get("/client/items/a21", headers=H); j = r.json() if r.status_code == 200 else {}
+        check("item read: a found item is 200, JSON, no-store, with exactly the field set", r.status_code == 200 and r.headers["content-type"].startswith("application/json") and r.headers["cache-control"] == "no-store" and set(j) == FIELDS, (r.status_code, sorted(j)))
+        check("item read: key, title, ask, brief and description come back as stored (links and ids intact)", j.get("key") == "a21" and j.get("title") == "panel item 21" and j.get("ask") == "Decide: ship the panel?" and j.get("brief") == BRIEF
+              and j.get("description") == "plain [board#5](https://x.example/items/5) text" and j.get("updated") == 400.0 and j.get("howard_step") == "", j)
+        check("item read: needs and mover are the item's", "decision" in str(j.get("needs")) and j.get("mover"), (j.get("needs"), j.get("mover")))
+        check("item read: canvases are the ones that name the item, highest number first, as {number, title, url}", [(x["number"], x["title"]) for x in j.get("canvases", [])] == [(9, "Second canvas"), (7, "First canvas")]
+              and all(set(x) == {"number", "title", "url"} and x["url"].endswith(f"/canvas/{x['number']}") for x in j["canvases"]), j.get("canvases"))
+        check("item read: no answer field and no answer text anywhere in the body", not any("answer" in k for k in j) and '"yes"' not in r.text, r.text[:300])
+        r2 = c.get("/client/items/A21", headers=H); check("item read: the id in capitals finds the same item", r2.status_code == 200 and r2.json().get("key") == "a21", (r2.status_code, r2.text[:100]))
+        (T / "store/g").mkdir(exist_ok=True); (T / "store/g/30.json").write_text(json.dumps({"id": "30", "subject": "[home] numbered item", "description": "d", "status": "open", "metadata": {"owner": U, "mover": U}}))
+        for form in ("30", "board%2330", "g30"):
+            r2 = c.get(f"/client/items/{form}", headers=H); check(f"item read: the id as {form!r} finds the numbered item", r2.status_code == 200 and r2.json().get("title") == "numbered item", (r2.status_code, r2.text[:100]))
+        (T / "store/g/30.json").unlink()
+        r = c.get("/client/items/a22", headers=H); j = r.json()
+        check("item read: an item in the owner's step carries it as howard_step, and no canvas of another item", j.get("howard_step") == "run the deploy" and j.get("state") == "your-step" and j.get("canvases") == [{"number": 8, "title": "Other item's canvas", "url": j["canvases"][0]["url"]}], j)
+        r = c.get("/client/items/a23", headers=H); j = r.json()
+        check("item read: a closed item reads, with state closed and no ask or mover", r.status_code == 200 and j.get("state") == "closed" and j.get("ask") == "" and j.get("mover") == "" and j.get("canvases") == [], j)
+        r = c.get("/client/items/a999", headers=H); miss = (r.status_code, r.json() if r.headers["content-type"].startswith("application/json") else r.text)
+        check("item read: an id that names no item is 404", miss[0] == 404, miss)
+        r = c.get("/client/items/a24", headers=H)
+        check("item read: a hidden (test) item answers exactly as a missing one does, apart from the id it echoes", r.status_code == 404 and r.json() == {"error": "no item 'a24'"} and miss[1] == {"error": "no item 'a999'"}, (r.status_code, r.text))
+        for bad in ("nonsense", "a1" + "0" * 80, "board%23x"):
+            r = c.get(f"/client/items/{bad}", headers=H); check(f"item read: the key {bad[:12]!r} is a 404, never a crash", r.status_code == 404 and "Traceback" not in r.text, (r.status_code, r.text[:100]))
+        r = c.get("/client/items/a21"); check("item read: no token → 401, nothing of the item", r.status_code == 401 and "ship" not in r.text, r.status_code)
+        r = c.get("/client/items/a21", headers={"Authorization": "Bearer " + "x" * 43}); check("item read: a wrong token → 401", r.status_code == 401, r.status_code)
+        before = sorted(p.name for p in (T / "store/a").iterdir()); c.get("/client/items/a21", headers=H); check("item read: writes nothing", before == sorted(p.name for p in (T / "store/a").iterdir()))
+        r = c.post("/client/items/a21", headers=H); check("item read: a POST to the route is not a read (405 or 404)", r.status_code in (404, 405), r.status_code)
+        for n_ in (21, 22, 23, 24): (T / f"store/a/{n_}.json").unlink()
+        import shutil; shutil.rmtree(T / "state/canvas", ignore_errors=True)
     _usage_text = open(client.__file__, encoding="utf-8").read().split('"""', 2)[1]       # the usage text is the module's opening string, read as text
     _new_lines = _usage_text.split("client.py get item-record")[1].split("client.py get inbox-holds")[0]
     check("client.py knows the four reads and its usage text names them, with no machine and no session manager in the new lines", all(w in client.READS for w in ("item-record", "open-records", "anchors-record", "projects-record"))
@@ -1458,6 +1501,8 @@ def part_caller_keys():
             r = post("/client/anchor-add", {"project": "projects/alpha", "add": ["https://github.com/example-org/example-repo/pull/101"], "sender": "alpha-web"}, AUTH(tok))
             check("a pass opens no anchor-add: 403 naming the form's calls, nothing added", r.status_code == 403 and "project-agent" in r.json()["error"], (r.status_code, r.text))
             r = c.get("/client/whoami", headers=AUTH(tok)); check("a pass opens no read of /client: 401", r.status_code == 401, (r.status_code, r.text))
+            r = c.get("/client/items/a999", headers=AUTH(tok)); check("a pass opens the one item read, GET /client/items/{key}: 404 for an id that names nothing, not 401", r.status_code == 404, (r.status_code, r.text))
+            r = c.get("/client/items/a999", headers=AUTH("x" * 43)); check("a bearer that is no pass and no token is 401 on the item read", r.status_code == 401, (r.status_code, r.text))
             r = post("/client/poll", {"sessions": []}, AUTH(tok)); check("a pass is not a machine: poll is 403", r.status_code == 403)
             r = post("/client/project-agent-rename", {"project": "projects/none-such", "old": "x", "new": "y", "sender": "alpha-rename"}, AUTH(tok))
             check("a pass opens the rename call to the form's checks (past the gate: the project is what is missing, 404)", r.status_code == 404 and "only the web form" not in r.text, (r.status_code, r.text))

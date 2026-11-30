@@ -38,6 +38,7 @@ from stackshot.fleet import inbox_holds as _inbox_holds
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
+from stackshot.model import draft as _draft
 from stackshot.model import item_project as _ip
 from stackshot.model import model as _model
 from stackshot.model import queued as _queued
@@ -51,13 +52,14 @@ from stackshot.projects.project_registry import ROLES, _registry, _roles_sync_sa
 from stackshot.service import agents as _agents
 from stackshot.service import answer_handover as _handover
 from stackshot.service import ask_named as _ask_named
+from stackshot.service import canvas as _canvas
 from stackshot.service import contacts as _contacts
 from stackshot.service import foryou as _fy
 from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.projects import _agent_name, _projects_list
-from stackshot.service.store import _legacy_hold, _legacy_needs, _path
+from stackshot.service.store import _legacy_hold, _legacy_needs, _load, _path
 from stackshot.waits import dated_wait as _dw
 from stackshot.waits import waiting as _wt
 
@@ -670,6 +672,37 @@ def _client_item_facts(key: str, ids: str) -> tuple[int, str, str]:
                 row["outcome"] = str(m["outcome"])
         out[g] = row
     return 200, "application/json", json.dumps({"items": out}, ensure_ascii=False)
+
+
+def client_item(key: str) -> tuple[int, dict[str, Any]]:
+    """`GET /client/items/{key}`: one item for a panel, read only -> (200, {key, title, state, mover, needs, ask, howard_step, brief, description, canvases, updated}) or (404, {"error"}).
+    `key` is an id as shown (a bare number, board#<n>) or the store's id. A test item is on no list the board draws, so it is no item here: it answers the 404 of an id that names nothing.
+    `state` is the stored state word or the one derived from the item's fields, "closed" for a closed item; `ask` is the open ask line, "" when the item asks nothing now; `howard_step` is the
+    owner's stored step while the item stands in his step, "" otherwise; `brief` and `description` are the stored text (links and ids as written); `canvases` is every canvas that names the item,
+    highest number first, as {number, title, url}; `updated` is the item's last write in epoch seconds, null when it stores none. No answer is carried."""
+    k = str(key or "").strip()
+    try:
+        gid = _norm_id("board#" + k if k.isdigit() else k)
+        rec, _why = _raw_record(_path(gid))
+    except ToolError:
+        rec = None
+    if rec is None or _store.is_test(rec):
+        return 404, {"error": f"no item {k[:60]!r}"}
+    it = _load(gid)
+    m = it.get("metadata") or {}
+    closed = it.get("status") == "completed"
+    state = "closed" if closed else _states.of(it, lambda i_: _item_read._after_open(i_.get("metadata") or {}))[0]
+    ask = "" if closed or "decision" not in [str(n).lower() for n in _needs_of(m)] else str(m.get("ask") or "").strip()
+    step = _states.carry_of(it).get("step", "") if _draft.owner_steps(it) else ""
+    try:
+        up = float(it.get("updated") or 0) or None
+    except (TypeError, ValueError):
+        up = None
+    base = _inst.BOARD_URL.rstrip("/")
+    canvases = [{"number": c["number"], "title": str(c.get("title") or ""), "url": f"{base}{_canvas.PATH}/{c['number']}"} for c in _canvas.of_item(gid)]
+    return 200, {"key": _gh.shown(gid), "title": _tl.bare(it.get("subject")), "state": state, "mover": "" if closed else _item_mover_label(it, _anc.names()),
+                 "needs": _hooks().shown_needs(_needs_of(m)), "ask": ask, "howard_step": step, "brief": str(m.get("brief") or ""), "description": str(it.get("description") or ""),
+                 "canvases": canvases, "updated": up}
 
 
 _RECORDS_MAX = 300              # open-records: at most this many records in one answer

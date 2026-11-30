@@ -49,6 +49,7 @@ from stackshot.service import job_gap as _job_gap
 from stackshot.service import machines_list as _machines_svc
 from stackshot.service import messaging as _messaging
 from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
+from stackshot.service.client_reads import client_item as _client_item
 from stackshot.service import migrations as _migrations
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import page_debt as _pdsvc
@@ -633,6 +634,17 @@ async def client_item_watch(request: Request):
     return await _client_foryou_call(request, _client_item_watch, str(request.path_params.get("key", "")))
 
 
+async def client_item_read(request: Request):
+    """`GET /client/items/{key}`: one item for a panel (service/client_reads.py `client_item`). The caller is a machine token or a live pass of an approved key, as the For you writes take; 401 without either."""
+    from starlette.concurrency import run_in_threadpool
+    machine, _refused = _client_caller(request)
+    if not machine:
+        return PlainTextResponse("unauthorized: a machine token or a caller's pass is required (Authorization: Bearer …)", status_code=401)
+    _requestlog.note(request, route="/client/items/{key}")
+    status, out = await run_in_threadpool(_client_item, str(request.path_params.get("key", "")))
+    return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
+
+
 async def client_api(request: Request):
     machine = _client_machine(request.headers.get("authorization", ""), request)
     if not machine:
@@ -726,6 +738,7 @@ def register(mcp, *, client_get, recycle_wanted_tokens) -> None:
     mcp.custom_route("/client/{what}", methods=["POST"])(client_write)
     mcp.custom_route("/client/for-you/seen", methods=["POST"])(client_foryou_seen)
     mcp.custom_route("/client/items/{key}/watch", methods=["POST"])(client_item_watch)
+    mcp.custom_route("/client/items/{key}", methods=["GET"])(client_item_read)
     mcp.custom_route("/client/{what}", methods=["GET"])(client_api)
     mcp.custom_route("/keys/enroll", methods=["POST"])(keys_enroll)
     mcp.custom_route("/keys/pass", methods=["POST"])(keys_pass)

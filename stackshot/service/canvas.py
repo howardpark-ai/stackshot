@@ -120,13 +120,14 @@ def page(number: int, entry: dict[str, Any]) -> bytes | None:
     return _file(root() / str(int(number)) / f"{entry['sha256']}.html", MAX_BYTES)
 
 
-def for_item(gid: str) -> dict[str, Any] | None:
-    """The record of the canvas the item `gid` (a store id) is shown with: the highest-numbered canvas that has a current page and names the item, None when there is none. A record that cannot be
-    read, or whose item is not an id, is skipped. Reads every record's small file: a board holds a few hundred canvases at most."""
+def of_item(gid: str) -> list[dict[str, Any]]:
+    """The records of every canvas that has a current page and names the item `gid` (a store id), highest number first. A record that cannot be read, or whose item is not an id, is skipped.
+    Reads every record's small file: a board holds a few hundred canvases at most."""
     try:
         names = [int(p.name) for p in root().iterdir() if re.fullmatch(NUMBER, p.name) and p.is_dir()]
     except OSError:
-        return None
+        return []
+    out = []
     for n in sorted(names, reverse=True):
         try:
             rec = read(n)
@@ -136,10 +137,16 @@ def for_item(gid: str) -> dict[str, Any] | None:
             continue
         try:
             if _norm_id(rec["item"]) == gid:
-                return rec
+                out.append(rec)
         except ToolError:      # an item that names no id
             continue
-    return None
+    return out
+
+
+def for_item(gid: str) -> dict[str, Any] | None:
+    """The record of the canvas the item `gid` (a store id) is shown with: the highest-numbered canvas that has a current page and names the item, None when there is none."""
+    found = of_item(gid)
+    return found[0] if found else None
 
 
 def counter() -> int:
