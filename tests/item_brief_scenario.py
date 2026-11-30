@@ -157,6 +157,24 @@ check("5 update: with a brief it is accepted", r.startswith("updated") and rd(ke
 # a write that is not a session's (a script, the server) is not judged
 out = create(subject="[home] script write with no brief", needs=["decision"], ask=ASK)
 check("5 not a session's write: a decision with no brief is created", out.startswith("created"), out[:200])
+# clearing the ask of an old decision: the refusal says it is a clear and how to drop the decision
+old2 = made(create(subject="[home] old decision whose ask is cleared", needs=["decision"], ask=ASK))
+refused_nw("5 clear_ask: the refusal reads as a clear and names the way to drop the decision", key(old2), lambda: sess(lambda: upd(old2, clear_ask=True)), *WANT, "only clears the ask", "change needs")
+try:
+    sess(lambda: upd(old2, ask=ASK2)); msg = "not refused"
+except Exception as e:
+    msg = str(e)
+check("5 changed ask: the refusal does not carry the clear wording", "needs a brief" in msg and "only clears the ask" not in msg, msg)
+# a write labeled as a script's, coming through the tool, is not judged
+r = sess(lambda: upd(old2, sender="a script on box-a", ask=ASK2))
+check("5 script sender: a decision's changed ask with no brief is not refused", r.startswith("updated"), r[-300:])
+# the config key: false switches the rule off, the default (key absent) is on
+_cfg.CFG["model"]["brief_required"] = False
+out = sess(lambda: screate(subject="[home] key false, no brief", needs=["decision"], ask=ASK))
+check("5 config: brief_required=false lets a decision with no brief through", out.startswith("created"), out[:200])
+del _cfg.CFG["model"]["brief_required"]
+refused("5 config: with the key absent the rule is on", lambda: sess(lambda: screate(subject="[home] key absent, no brief", needs=["decision"], ask=ASK)), *WANT)
+_cfg.CFG["model"]["brief_required"] = True
 D = {"status": "open", "metadata": {"needs": ["decision"], "ask": "a"}}
 check("5 owed(): a decision set by the write; not one left alone, one with a brief or a closed one",
       BT.owed(D) and not BT.owed(D, D) and BT.owed({"status": "open", "metadata": {"needs": ["decision"], "ask": "b"}}, D)

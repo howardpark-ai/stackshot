@@ -85,6 +85,15 @@ REFUSAL = ("Refused: a decision put to him needs a brief, and this write leaves 
            "(not the `brief` tool); his panel shows it. Nothing was written.")
 
 
+CLEAR_NOTE = (" This write only clears the ask of a decision that is still open, which also leaves it with no brief: to drop the decision, change needs in the same call; "
+              "to keep it, add the brief.")
+
+
+def clears_ask(item: dict[str, Any], was: dict[str, Any] | None) -> bool:
+    """Does this write take the ask off a decision that had one (so a refusal for the brief reads as a clear, not as a new question)?"""
+    return bool(was) and bool(str((was.get("metadata") or {}).get("ask") or "").strip()) and not str((item.get("metadata") or {}).get("ask") or "").strip()
+
+
 def deciding(item: dict[str, Any] | None) -> bool:
     """Is this an open item that holds the owner's decision (needs has decision)?"""
     return bool(item) and item.get("status") == "open" and "decision" in [x.lower() for x in _needs_of(item.get("metadata") or {})]
