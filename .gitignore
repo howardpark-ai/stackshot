@@ -3,3 +3,4 @@ __pycache__/
 .venv/
 .suitemap/
 stackshot/_version.txt
+.reldump/

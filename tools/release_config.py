@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""tools/release_config.py: read a repository's release.toml and print it as `section.key=value` lines, defaults filled in, one line per key in the schema's order.
+
+    python3 -I tools/release_config.py [DIR]       DIR holds release.toml (default: the checkout this file is in)
+
+The shell never parses TOML: it reads these lines. A string prints as it is, a boolean as true or false, an integer as digits, a list as its items joined by one space,
+a path with `~` expanded. A key outside the schema, a value of the wrong type, a missing or unreadable file and a string with a newline are an error: nothing on stdout,
+one line on stderr, exit 2. Standard library only. Nothing in release.sh reads this output for a decision yet (release.sh only writes what it does to RELEASE_TRACE).
+"""
+from __future__ import annotations
+
+import os
+import sys
+import tomllib
+
+STR, INT, BOOL, LIST, PATH = "str", "int", "bool", "list", "path"
+# (section, key, type, default); a default of None is made from [repo] name (see _default). Order is the output's order.
+SCHEMA = (
+    ("repo", "name", STR, None),
+    ("repo", "unit_prefix", STR, None),
+    ("repo", "state_dir", PATH, None),
+    ("repo", "tests_check", LIST, ["suites"]),
+    ("report", "to", STR, ""),
+    ("report", "client", STR, ""),
+    ("wait", "checks_s", INT, 3000),
+    ("wait", "poll_s", INT, 60),
+    ("wait", "queue_s", INT, 10800),
+    ("wait", "orphan_queued_s", INT, 1800),
+    ("wait", "lock_s", INT, 900),
+    ("merge", "mode", STR, "auto"),
+    ("merge", "start_max", INT, 4),
+    ("merge", "host_mq", BOOL, False),
+    ("review", "codex", BOOL, True),
+    ("deploy", "cmd", STR, "./deploy.sh"),
+    ("deploy", "check_cmd", STR, ""),
+    ("deploy", "per_batch", BOOL, True),
+    ("deploy", "ssh", STR, ""),
+    ("deploy", "last_good_copy", BOOL, False),
+    ("deploy", "running_notice", BOOL, False),
+    ("session", "enabled", BOOL, False),
+    ("session", "recycle_cmd", STR, ""),
+    ("session", "notice_cmd", STR, ""),
+    ("snapshot_mend", "enabled", BOOL, False),
+    ("snapshot_mend", "path", STR, "tests/tool_text.snapshot.json"),
+    ("warm", "cmd", STR, ""),
+)
+MODES = ("auto", "direct", "queue")
+
+
+class ConfigError(Exception):
+    pass
+
+
+def _default(section: str, key: str, name: str) -> object:
+    if (section, key) == ("repo", "unit_prefix"):
+        return f"{name}-release-"
+    if (section, key) == ("repo", "state_dir"):
+        return f"~/.local/state/{name}/releases"
+    return next(d for s, k, _t, d in SCHEMA if (s, k) == (section, key))
+
+
+def _check(section: str, key: str, kind: str, v: object) -> object:
+    where = f"[{section}] {key}"
+    if kind in (STR, PATH):
+        if not isinstance(v, str):
+            raise ConfigError(f"{where} must be a string")
+        if "\n" in v or "\r" in v:
+            raise ConfigError(f"{where} must be one line")
+        return v
+    if kind == INT:
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            raise ConfigError(f"{where} must be a whole number, 0 or more")
+        return v
+    if kind == BOOL:
+        if not isinstance(v, bool):
+            raise ConfigError(f"{where} must be true or false")
+        return v
+    if not isinstance(v, list) or not v or not all(isinstance(x, str) and x and not any(c.isspace() for c in x) for x in v):
+        raise ConfigError(f"{where} must be a list of words, at least one")
+    return v
+
+
+def load(directory: str) -> list[tuple[str, str]]:
+    """The (section.key, text) pairs of DIR/release.toml with the defaults in, in schema order."""
+    path = os.path.join(directory, "release.toml")
+    try:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    except OSError as e:
+        raise ConfigError(f"cannot read {path}: {e.strerror or e}") from None
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{path}: {e}") from None
+    known = {(s, k) for s, k, _t, _d in SCHEMA}
+    for section, body in data.items():
+        if not isinstance(body, dict):
+            raise ConfigError(f"{path}: {section} must be a section")
+        for key in body:
+            if (section, key) not in known:
+                raise ConfigError(f"{path}: [{section}] {key} is not a release.toml key")
+    name = _check("repo", "name", STR, data.get("repo", {}).get("name", os.path.basename(os.path.abspath(directory))))
+    out: list[tuple[str, str]] = []
+    for section, key, kind, _d in SCHEMA:
+        raw = name if (section, key) == ("repo", "name") else data.get(section, {}).get(key, _default(section, key, name))
+        v = _check(section, key, kind, raw)
+        if (section, key) == ("merge", "mode") and v not in MODES:
+            raise ConfigError(f"[merge] mode must be one of {', '.join(MODES)}")
+        text = "true" if v is True else "false" if v is False else " ".join(v) if isinstance(v, list) else os.path.expanduser(v) if kind == PATH else str(v)
+        out.append((f"{section}.{key}", text))
+    return out
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) > 1 or argv[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0 if argv[:1] in (["-h"], ["--help"]) else 2
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        pairs = load(argv[0] if argv else here)
+    except ConfigError as e:
+        print(f"release_config: {e}", file=sys.stderr)
+        return 2
+    sys.stdout.write("".join(f"{k}={v}\n" for k, v in pairs))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
