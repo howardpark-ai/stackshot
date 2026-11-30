@@ -137,7 +137,16 @@ def part_record_and_cli():
 
 def part_enforce():
     calls, said = [], []
+    held = [False]      # whether the fake autopilot already holds a pause the cap did not set
+    real = bs.enforce
+    bs.enforce = lambda *a, **k: real(*a, probe=lambda g, e: held[0], **k)
+    try:
+        _enforce_checks(calls, said, held)
+    finally:
+        bs.enforce = real
 
+
+def _enforce_checks(calls, said, held):
     def runner(argv, env):
         calls.append((argv[1:], env.get("GBRAIN_HOME")))
         return 0
@@ -165,6 +174,13 @@ def part_enforce():
     failed = []
     bs.enforce(LOG, cfg, "gbrain", "/h/gb", at(2026, 11, 30, 1), lambda a, e: 1, failed.append)
     check("a failed pause leaves no mark, so the next pass tries again", not state.exists() and failed and "could not pause" in failed[0], failed)
+    # a pause the owner put on by hand before the cap trips is not taken over, so the day's rollover does not lift it
+    state.unlink(missing_ok=True); calls.clear(); said.clear(); held[0] = True
+    write((NOON, "claude", "10"))
+    bs.enforce(LOG, cfg, "gbrain", "/h/gb", NOON, runner, said.append)
+    check("a hand pause is not paused again or marked", calls == [] and not state.exists() and said and "already paused" in said[0], (calls, said))
+    bs.enforce(LOG, cfg, "gbrain", "/h/gb", at(2026, 11, 30, 0, 1), runner, said.append)
+    check("and the rollover leaves it paused", calls == [] and not state.exists(), calls)
 
 
 def part_unit():

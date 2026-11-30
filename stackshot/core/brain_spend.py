@@ -142,6 +142,19 @@ def record(log: str | Path, kind: str, usd: str | float | Decimal, now: float | 
 
 
 Runner = Callable[[list[str], dict[str, str]], int]
+Probe = Callable[[str, dict[str, str]], bool]
+
+
+def _hand_paused(gbrain: str, env: dict[str, str]) -> bool:
+    """True when the brain's autopilot already holds a pause (`gbrain autopilot --status --json` names a paused_reason). A status that cannot be read is False."""
+    try:
+        out = subprocess.run([gbrain, "autopilot", "--status", "--json"], env=env, capture_output=True, text=True, timeout=60).stdout
+        for line in reversed(out.splitlines()):
+            if line.startswith("{"):
+                return bool(json.loads(line).get("paused_reason"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return False
 
 
 def _run(argv: list[str], env: dict[str, str]) -> int:
@@ -149,14 +162,17 @@ def _run(argv: list[str], env: dict[str, str]) -> int:
 
 
 def enforce(log: str | Path, config: str | Path, gbrain: str, gbrain_home: str | Path, now: float | None = None,
-            run: Runner = _run, say: Callable[[str], None] = print) -> Status:
-    """One pass: read the status and put the brain's autopilot where it says. Idempotent; only this module's own pause is ever lifted."""
+            run: Runner = _run, say: Callable[[str], None] = print, probe: Probe = _hand_paused) -> Status:
+    """One pass: read the status and put the brain's autopilot where it says. Idempotent; only this module's own pause is ever lifted,
+    and a pause already on the autopilot (the owner's) is never taken over: it is left unmarked, so the resume never lifts it."""
     st = status(log, read_cap(config), now)
     state = Path(log).with_name(STATE_NAME)
     paused = state.exists()
     env = {**os.environ, "GBRAIN_HOME": str(gbrain_home)}
     if not st.run and not paused:
-        if run([gbrain, "autopilot", "pause", "--reason", "spend cap: " + st.why], env) == 0:
+        if probe(gbrain, env):
+            say("autopilot already paused, left as it is: " + st.line)
+        elif run([gbrain, "autopilot", "pause", "--reason", "spend cap: " + st.why], env) == 0:
             state.write_text('{"paused": true}\n', encoding="utf-8")
             say(st.line)
         else:
