@@ -311,8 +311,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     # ---- 4b. the item's canvas
     r, d20 = brief("a20"); a20 = article(r.text)
     frames = [a for t, a in d20.tags if t == "iframe"]
-    check("an item with a canvas shows it in a frame of the canvas's own raw address, the newest canvas of the item",
-          len(frames) == 1 and frames[0].get("src") == f"/canvas/7/raw?v={SHA7[:12]}" and frames[0].get("sandbox") == "allow-scripts" and frames[0].get("title") == "Canvas", frames)
+    check("an item with a canvas shows it in a frame of the canvas's own raw address, the newest canvas of the item first and unfolded",
+          len(frames) == 2 and frames[0].get("src") == f"/canvas/7/raw?v={SHA7[:12]}" and frames[0].get("sandbox") == "allow-scripts" and frames[0].get("title") == "Canvas", frames)
+    check("the older canvas of the item is folded under it and loads only when opened",
+          frames[1].get("src") == f"/canvas/3/raw?v={SHA3[:12]}" and frames[1].get("loading") == "lazy" and frames[1].get("sandbox") == "allow-scripts"
+          and re.search(r'<details class="bcanvas-older"><summary>1 older canvas</summary><section class="bcanvas"><iframe[^>]*/canvas/3/raw', a20) and a20.find("/canvas/7/raw") < a20.find('<details class="bcanvas-older">'), a20[a20.find("<iframe"):][:900])
     check("the frame is sandboxed with scripts only, and the canvas is not read into the brief", "allow-same-origin" not in a20 and "newcanvasword" not in a20 and "oldcanvasword" not in a20)
     check("the canvas sits after the question and the recommendation and before the choices",
           a20.find('class="bq"') < a20.find('class="breco"') < a20.find("<iframe") < a20.find('class="acards"'), [a20.find(x) for x in ('class="bq"', 'class="breco"', "<iframe", 'class="acards"')])
@@ -331,6 +334,21 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     a20b = article(brief("a20")[0].text)
     check("a newer canvas of the item changes the block's fingerprint and the frame's address", fp_of(a20b) != fp_of(a20) and f"/canvas/12/raw?v={SHA9[:12]}" in a20b)
     check("the frame's address is one the canvas route serves a signed-in viewer", get("/canvas/12/raw").status_code == 200 and "revisedword" in get("/canvas/12/raw").text)
+
+    # ---- 4b2. a canvas stays with its item for the item's whole life: on its brief and its page, open, decided or completed
+    page_of = lambda key: get(f"/items/{key}").text
+    ip20 = page_of("a20")
+    order = [m.group(1) for m in re.finditer(r'<iframe sandbox="allow-scripts" src="/canvas/(\d+)/raw', ip20)]
+    check("the item's page draws every canvas of the item, newest first, the older ones folded",
+          order == ["12", "7", "3"] and '<details class="bcanvas-older"><summary>2 older canvases</summary>' in ip20
+          and ip20.find("/canvas/12/raw") < ip20.find('class="bcanvas-older"') < ip20.find("/canvas/7/raw") < ip20.find("/canvas/3/raw"), order)
+    check("the canvas is not read into the page, and its frame is sandboxed with scripts only", "revisedword" not in ip20 and "allow-same-origin" not in ip20)
+    put_canvas(14, "a4", PAGE("closedcanvasword"))
+    ip4, b4 = page_of("a4"), article(brief("a4")[0].text)
+    check("a completed item keeps its canvas on its page and in its brief", "/canvas/14/raw" in ip4 and "/canvas/14/raw" in b4 and "closedcanvasword" not in ip4, ip4[:200])
+    check("an item with no canvas has no canvas frame on its page", "/canvas/" not in page_of("a15"))
+    put_canvas(15, "a12", PAGE("answeredcanvasword"))
+    check("an open decision shows its canvas on its page and in its brief before it is answered", "/canvas/15/raw" in page_of("a12") and "/canvas/15/raw" in article(brief("a12")[0].text))
 
     # ---- 4c. the item's own brief (the field, not the `brief` tool): its parts, with the canvas on top
     put_canvas(13, "a24", PAGE("briefcanvasword"))
@@ -418,6 +436,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     ra, da = brief("a12", "?sent=decision")
     notes = [a for _, a in da.tags if "bsent" in (a.get("class") or "").split()]
     check("the brief read after it says so, marked as sent, and has changed", notes and notes[0].get("data-ok") == "1" and 'class="isent ok" role="status"' in ra.text and fp(da) != old, (notes, fp(da), old))
+    check("after the decision was answered the item keeps its canvas on its page and in its brief", "/canvas/15/raw" in page_of("a12") and "/canvas/15/raw" in ra.text, ra.text[:300])
+    notice = re.search(r'<div class="bsent" data-ok="1">(.*?)</div>', ra.text, re.S)
+    check("the notice that the answer was recorded says what happens next, once, under it",
+          notice and notice.group(1).count('class="isent ok"') == 1 and '<p class="bnow">Next: nextword step</p>' in notice.group(1), notice and notice.group(1))
     check("no notice without a code, or with one the board does not know", 'class="bsent"' not in brief("a12")[0].text and 'class="bsent"' not in brief("a12", "?sent=made-up")[0].text)
     same = fp(brief("a13")[1])
     check("an item nobody touched keeps its fingerprint", fp(brief("a13")[1]) == same)

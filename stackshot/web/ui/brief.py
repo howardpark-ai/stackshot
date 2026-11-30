@@ -10,13 +10,14 @@ answer: the answer box is the item page's own (Board.item_html hands it over), p
 from __future__ import annotations
 
 import datetime
+import html as _html
 import re
 from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.model import brief_text as _bt
-from stackshot.service import canvas as _canvas
+from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
 from stackshot.web.ui import canvas as _ui_canvas, kit as _ui
@@ -36,19 +37,8 @@ def _facts(board: Any, gid: str, pa: dict[str, str] | None) -> str:
 
 
 def _canvas_block(gid: str) -> tuple[str, bool]:
-    """(the item's canvas drawn in the brief, whether there is one). The page is the canvas's own raw address in the same sandboxed frame the canvas shell uses (`allow-scripts` and nothing
-    else), so it runs as it does on its own page and reads nothing of the board. A link under it opens the canvas on its page (its versions, the way back). The frame's address carries the
-    page's hash, so a canvas that was revised is a different block and the panel says the item changed."""
-    try:
-        rec = _canvas.for_item(gid)
-    except Exception:      # noqa: BLE001  (a store that cannot be read: the brief is drawn without a canvas)
-        rec = None
-    if rec is None:
-        return "", False
-    n, name = rec["number"], _t("brief.canvas")
-    src = f'{_ui_canvas.address(n)}/raw?v={rec["current"]["sha256"][:12]}'
-    return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{esc(src)}" title="{esc(name)}" loading="eager"></iframe>'
-            f'<a class="bcanvas-open" href="{esc(_ui_canvas.address(n))}">{esc(_t("brief.canvas_open"))}</a></section>'), True
+    """(the item's canvases drawn in the brief, whether there is one): ui/canvas.py item_block, the drawing the item page has too, so a canvas stays with its item whatever the item's state."""
+    return _ui_canvas.item_block(gid)
 
 
 _PART_LABEL = {      # the label of each of the seven parts, in the page's language (a literal key each, so the catalog check finds it asked for)
@@ -116,6 +106,27 @@ def _box(form: str, key: str) -> str:
     return f'{head}<div class="bfoot">{mark}{tail[:-len("</form>")]}</div></form>'
 
 
+def _plain(markup: str) -> str:
+    """Drawn item text as plain lines: the words a reader sees, a bullet kept as a bullet, no button's label."""
+    text = re.sub(r"<button\b.*?</button>", "", markup, flags=re.S)
+    text = re.sub(r"<li\b[^>]*>", "\n• ", text)
+    text = re.sub(r"</(?:p|li|h[1-6]|pre|tr|div|ul|ol|blockquote)>|<br\s*/?>", "\n", text)
+    text = _html.unescape(re.sub(r"<[^>]+>", "", text))
+    return "\n".join(line.strip() for line in text.split("\n") if line.strip() not in ("", "•"))
+
+
+def _after(board: Any, r: dict[str, Any], p: dict[str, Any]) -> str:
+    """What happens after an answer was recorded, under the notice that says so: the item's state now (left out where the state line is drawn below anyway) and its first next line. The panel stays
+    open on the item with this under the notice, until it is closed or another item is opened."""
+    lines = []
+    if p["ask"] or p["step"]:      # with neither, the state line under the notice says it
+        lines.append(_t("brief.sent_state", what=_plain(p["state"])))
+    _name, step = _home.first_next((r.get("metadata") or {}).get("next"))
+    if step:
+        lines.append(_t("brief.sent_next", what=_plain(board.md_line(step, r["gid"]))))
+    return "".join(f'<p class="bnow">{esc(x)}</p>' for x in lines)
+
+
 def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = "h2") -> tuple[str, str]:
     """(the brief of one item, its subject as plain text). `answer` is what the item's page takes ({"action", "token", "sent", "member"}; None for a viewer who is not signed in).
     KeyError for an unknown id."""
@@ -151,7 +162,7 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
     codes = board.sent_keys()
     known = codes.get(code)
     recorded = " ".join(c for c, v in codes.items() if v[0] == "ok")
-    sent = f'<div class="bsent" data-ok="{1 if known[0] == "ok" else 0}">{p["sent"]}</div>' if known else ""
+    sent = f'<div class="bsent" data-ok="{1 if known[0] == "ok" else 0}">{p["sent"]}{_after(board, r, p) if known[0] == "ok" else ""}</div>' if known else ""
     attrs = (f' data-key="{esc(key)}" data-fp="{_r._blk_fp(drawn_head("") + top + middle)}"'      # the head without its age: a time passing is no change to the item
              f' data-keep="{" ".join(_frame._QUIET)}"'      # the notices that mean nothing was written, so the box stays as it is
              f' data-recorded="{recorded}"')      # the notices that mean something was written, so the draft ends

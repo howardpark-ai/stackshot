@@ -140,10 +140,10 @@ def _naming(gid: str, newest_first: bool):
             continue
 
 
-def for_item(gid: str) -> dict[str, Any] | None:
-    """The record of the canvas the item `gid` (a store id) is shown with: the highest-numbered canvas that has a current page and names the item, None when there is none.
-    Reads the records' small files from the highest number down to the first hit: a board holds a few hundred canvases at most."""
-    return next(_naming(gid, True), None)
+def for_item(gid: str) -> list[dict[str, Any]]:
+    """The records of the canvases the item `gid` (a store id) is shown with, newest (highest number) first: every canvas that has a current page and names the item, whatever the item's
+    state; empty when there is none. Reads every record's small file: a board holds a few hundred canvases at most."""
+    return list(_naming(gid, True))
 
 
 def all_for_item(gid: str) -> list[dict[str, Any]]:
