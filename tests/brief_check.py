@@ -517,6 +517,18 @@ def soon(pg, js, arg=None):
         return False
 
 
+def until(pg, js, arg=None, limit=30.0):
+    """soon() for a test that awaits (a fetch): Playwright's wait_for_function takes the promise such a test returns as a pass at once, so this asks every half second itself"""
+    end = time.time() + limit
+    while True:
+        try:
+            if pg.evaluate(js, arg): return True
+        except Exception:  # noqa: BLE001  — a page drawn anew in between: asked again
+            pass
+        if time.time() >= end: return False
+        pg.wait_for_timeout(500)
+
+
 def tokened(pg, n):
     """the row's own box is drawn once its token has come"""
     pg.wait_for_function("(s) => { const i = document.querySelector(s + ' form.hanswer input[name=token]'); return !!i && !!i.value }", arg=row(n))
@@ -774,21 +786,19 @@ def sc_row_redrawn(pg, say):
     seen = pg.evaluate(meta)    # the stamp the page holds at the send
     pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent .bnext")
     unmarked = f"() => {{ const l = document.querySelector({json.dumps(row(n))}); return !l || !l.classList.contains('sent') }}"
-    # The page swaps the lists only for a render stamp newer than the one it holds (the server publishes it a few seconds after the write) and only while nothing is focused, picked or typed.
-    # A focus before that leaves the marked row as it is, so the focus waits for the stamp, and the fields are let go first.
-    # The page's own refresh may land first and draw the row anew, taking the newest stamp: an unmarked row passes as well as a stamp newer than the one seen at the send.
+    # The page swaps the lists only for a render stamp later than the one it holds (the server draws the board again right after the write, with a later stamp even within the same second)
+    # and only while nothing is focused, picked or typed. A focus before that leaves the marked row as it is, so the focus waits for the stamp, and the fields are let go first.
+    # The page's own refresh may land first and draw the row anew, taking the newest stamp: an unmarked row passes as well as a stamp later than the one seen at the send.
     newer = f"""async (seen) => {{ if (await ({unmarked})()) return true;
         try {{ const r = await fetch('/render-stamp', {{cache: 'no-store', credentials: 'same-origin'}}); return (await r.json()).ts > seen }} catch (e) {{ return false }} }}"""
-    try:
-        pg.wait_for_function(newer, arg=seen, polling=500, timeout=30000); stamped = True
-    except Exception:  # noqa: BLE001  — said below, with the page as it stands
-        stamped = False
-    server = pg.evaluate("async () => { try { return (await (await fetch('/render-stamp', {cache: 'no-store', credentials: 'same-origin'})).json()).ts } catch (e) { return String(e) } }")
+    stamped = until(pg, newer, seen)
+    stamp_now = "async () => { try { return (await (await fetch('/render-stamp', {cache: 'no-store', credentials: 'same-origin'})).json()).ts } catch (e) { return String(e) } }"
+    server = pg.evaluate(stamp_now)
     pg.evaluate("() => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur() }")
     say("the server draws a newer board after the send, for the lists to take", stamped, f"stamp seen at the send {seen}, server stamp {server}, page stamp now {pg.evaluate(meta)}, row {rowstate(pg, n)}")
     poll(pg, unmarked)      # the focus brings the refresh now, not at the page's own pace
     redrawn = soon(pg, unmarked)
-    say("the lists' refresh after a send draws the row anew, with no mark of the panel's", redrawn, rowstate(pg, n))
+    say("the lists' refresh after a send draws the row anew, with no mark of the panel's", redrawn, {"page stamp": pg.evaluate(meta), "server stamp": pg.evaluate(stamp_now), **rowstate(pg, n)})
     ok, r = row_put_away(pg, n)
     say("…and the row then has no box to send it twice", ok and not r.get("form"), r)
 
