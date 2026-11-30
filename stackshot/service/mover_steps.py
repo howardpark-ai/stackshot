@@ -107,12 +107,12 @@ def _state_apply_core(meta: dict[str, Any], status: str, st: str, given: dict[st
             meta.pop(k, None)
         return ""
     if withdraw:
-        if was != "your-step" and not meta.get("step"):      # nothing to withdraw: the item already reads as the writer wants it, so the rest of the call goes through
+        if was != "your-step" and not meta.get("step"):      # nothing to withdraw: the item already reads as the writer wants it, and the rest of the call goes through, the state check below included
             _calls.fixed("step-none", "step=\"none\" changed nothing: this item stores no step (its state is " + (was or "not stored") + ")")
-            return ""
-        for k in ("step", *(["state"] if was == "your-step" else [])):
-            meta.pop(k, None)
-        return "\n(step withdrawn: the item is no longer in his step" + ("; its state your-step is gone" if was == "your-step" else "") + ")"
+        else:
+            for k in ("step", *(["state"] if was == "your-step" else [])):
+                meta.pop(k, None)
+            return "\n(step withdrawn: the item is no longer in his step" + ("; its state your-step is gone" if was == "your-step" else "") + ")"
     today = _pages.zone_now().date()
     new = st or was
     if not new:

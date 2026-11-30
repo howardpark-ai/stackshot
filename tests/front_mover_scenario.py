@@ -222,6 +222,40 @@ put_his(34)
 r = refusal(lambda: _wt_update.stackshot_update(item_id="a34", sender=REVIEW, mover=OWNER, then=BUILD, next=f"{OWNER}: pick one"))
 check("accepted write on an item that waits on his call: stored, and the writer is not named in needs (the item stays his)", r == "" and rd(34)["metadata"].get("needs") == ["decision"] and rd(34)["metadata"].get("then") == BUILD, (r, shape(34)))
 
+# ---- a front agent that is not the mover withdraws a decision card on his word ("I don't need this card"): the stored item, read at once after the one call, is no longer his move
+from stackshot.model import model as _model
+def _try(fn):
+    try:
+        return fn()
+    except Exception as e:  # noqa: BLE001
+        return str(e)
+def owner_moves(i):
+    return _model.derive(rd(i), time.time(), None).owner_moves
+def put_card(i):
+    put(i, mover=OWNER, needs=["decision"], ask=ASK, state="your-call")
+put_card(40)
+check("withdraw: the card is on his move before the call", owner_moves(40) and rd(40)["metadata"].get("needs") == ["decision"], rd(40)["metadata"])
+r = _try(lambda: _wt_update.stackshot_update(item_id="a40", sender=MAIN, clear_ask=True, clear_needs=True))
+m40 = rd(40)["metadata"]
+check("withdraw: a front agent that is not the mover sends clear_ask and clear_needs: accepted", "Refused" not in r, r)
+check("withdraw: as read from the store right after that one save, the item holds no decision need, no ask and no stored your-call, and is not his move (its default mover has it)",
+      not owner_moves(40) and "decision" not in (m40.get("needs") or []) and not m40.get("ask") and m40.get("state") != "your-call" and telling.holder(rd(40)) == BUILD, (m40, r))
+# step="none" with the withdraw: nothing to withdraw (no step stored), so the rest of the call goes through and the stored your-call goes too
+put_card(43)
+r = _try(lambda: _wt_update.stackshot_update(item_id="a43", sender=MAIN, clear_ask=True, clear_needs=True, step="none"))
+m43 = rd(43)["metadata"]
+check("withdraw with step=none beside it: accepted, and the item leaves his move on that save", "Refused" not in r and not owner_moves(43) and m43.get("state") != "your-call" and telling.holder(rd(43)) == BUILD, (m43, r))
+# clear_ask alone: accepted, the ask goes, the need stays, the item stays his move
+put_card(41)
+r = _try(lambda: _wt_update.stackshot_update(item_id="a41", sender=MAIN, clear_ask=True))
+m41 = rd(41)["metadata"]
+check("withdraw: clear_ask=true alone is accepted, drops the ask, and leaves the decision need, so the item stays his move", "Refused" not in r and not m41.get("ask") and m41.get("needs") == ["decision"] and owner_moves(41), (m41, r))
+# step="none" alone: accepted, changes nothing (no step is stored), the item stays his move
+put_card(42)
+r = _try(lambda: _wt_update.stackshot_update(item_id="a42", sender=MAIN, step="none"))
+m42 = rd(42)["metadata"]
+check("withdraw: step=none alone is accepted and changes nothing: need and ask stay, the item stays his move", "Refused" not in r and m42.get("needs") == ["decision"] and m42.get("ask") == ASK and owner_moves(42), (m42, r))
+
 # ---- the needs gate reads roles through the same helper and still refuses a front agent
 msg = refusal(lambda: _wt_update.stackshot_update(item_id="a1", sender=REVIEW, needs=[MAIN]))
 check("needs: a user-facing agent is still refused there", "is a user-facing agent of" in msg and BUILD in msg, msg)
