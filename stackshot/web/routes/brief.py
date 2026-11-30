@@ -1,6 +1,6 @@
 """brief.py: the route of GET /items/{key}/brief, one item's brief: the short view for deciding (the page itself is ui/brief.py).
 
-The home page's panel reads this same page and takes the brief out of it. It is behind the board's sign-in exactly as the item's page is, and takes the same answer box for the viewer;
+The home page's panel reads this same route with a script's fetch (Sec-Fetch-Dest: empty) and is given the article alone; a page load gets the whole page. It is behind the board's sign-in exactly as the item's page is, and takes the same answer box for the viewer;
 who may answer is not decided here: the form posts to the item's own answer route (routes/answers.py) with its own gates. A GET writes nothing.
 
 `register(mcp, *, contact_label)` adds the route to the server's `mcp`; it goes before the catch-all."""
@@ -24,10 +24,11 @@ from stackshot.web.ui import under
 _contact_label = None      # the server's own, set by register(); no head draws the owner now, kept so the wiring stays as it was
 
 
-def _draw(gid: str, box: dict | None) -> str:
-    """The page. KeyError for an id the store does not hold."""
+def _draw(gid: str, box: dict | None, bare: bool = False) -> str:
+    """The page, or with `bare` its article alone (what the panel reads: the board's header and side panel are drawn for every other reader and thrown away by it). KeyError for an id the store does not hold."""
     from stackshot.web.ui import brief, render
-    return brief.page(render.Board(str(_store.STORE)), gid, box)
+    board = render.Board(str(_store.STORE))
+    return brief.article(board, gid, box)[0] if bare else brief.page(board, gid, box)
 
 
 async def item_brief(request: Request) -> Response:
@@ -44,7 +45,8 @@ async def item_brief(request: Request) -> Response:
         return g
     box = _answer_box(request, _signin._ui_email(request), gid)
     try:
-        page = await run_in_threadpool(_draw, gid, box)
+        bare = request.headers.get("sec-fetch-dest") == "empty"      # a script's fetch (the home panel); a page load, a frame or a client that says nothing gets the whole page
+        page = await run_in_threadpool(_draw, gid, box, bare)
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
