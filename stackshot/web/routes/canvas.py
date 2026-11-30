@@ -2,6 +2,7 @@
 
     /canvas/<n>                       the shell on the current page
     /canvas/<n>/versions/<id>         the shell on one version
+    /canvas/<n>/revision              the id of the current page's revision (the hash of its bytes) as plain text, what an open shell asks to learn that a newer one exists
     …/raw after either                the page itself, what the shell's frame loads: the stored bytes, with a default link color and the shared tooltip added where the page needs them (service/canvas_page.py)
 
 All behind the board's sign-in. The shell sends a browser to sign in, as every page does; the page's own address answers a signed-out request with a plain 401, never a redirect, because it is read inside a
@@ -85,9 +86,20 @@ async def canvas_raw(request: Request):
     return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else ""), headers={"Content-Type": "text/html; charset=utf-8"})
 
 
+async def canvas_revision(request: Request):
+    """The revision of the current page: the hash of its bytes, as plain text. A signed-out request is a plain 401, as at the raw address (the shell asks from a script, which a redirect would not help)."""
+    no = _refused(request)
+    if no is not None:
+        return no
+    if _ui_guard(request) is not None:
+        return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401)
+    got = _found(request)
+    return _not_found() if got is None else PlainTextResponse(got[2]["sha256"])
+
+
 def register(mcp) -> None:
     """Add the routes to the server's `mcp`, before the catch-all of board_pages. Called once."""
     one = _canvas.PATH + "/{n}"
     version = one + "/versions/{id}"
-    for path, handler in ((one, canvas_shell), (version, canvas_shell), (one + "/raw", canvas_raw), (version + "/raw", canvas_raw)):
+    for path, handler in ((one, canvas_shell), (version, canvas_shell), (one + "/raw", canvas_raw), (version + "/raw", canvas_raw), (one + "/revision", canvas_revision)):
         mcp.custom_route(path, methods=_METHODS)(handler)
