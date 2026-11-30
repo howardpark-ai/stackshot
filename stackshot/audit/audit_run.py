@@ -632,16 +632,18 @@ def page_key(project: str) -> str:
     return p if "/" in p else f"projects/{p}"
 
 
-def recipient(who: str, project: str, env: Env, mover: str = "") -> tuple[str, bool]:
+def recipient(who: str, project: str, env: Env, mover: str = "") -> tuple[str, bool | str]:
     """(where a finding for `who` goes, whether the message is marked `[for <owner>]`). A finding reaches a session directly only when that session is a background agent (or a name the role map does not
     know, which the message tool accepts or refuses and `_run` handles). It never goes straight to a front agent, a retired session, an outside party or nobody: those go to the project's page key
     (`projects/<slug>`, unmarked), where the router passes them on. The one marked path kept is the owner's own: a finding on an item that is his move (`who` is the owner and so is the item's `mover`) goes
     to the project's -main agent with `[for <owner>]` first, as before. A finding addressed to the owner on an item another session moves (stuck-elsewhere: the first open step is his, the mover is not)
-    is no decision for him and follows the mover's rule. A finding with no project has no page key: the -main agent, marked, as before."""
+    is no decision for him and follows the mover's rule. A finding with no project has no page key: the -main agent, marked, as before. The mark is the item's member's (the mover's, else `who`'s), as text;
+    True for the first member's (and where no member is known)."""
     w = str(who or "").strip()
     if _members.is_member(w):
         if person_moves(w, mover):
-            return env.owner_main_of(project), True
+            who_is = _members.person_of(_mover_name(mover)) or _members.person_of(w)
+            return env.owner_main_of(project), (_members.for_mark(who_is) if who_is and who_is.name != _members.first().name else True)      # the first member's stays True: it groups with every other first-member mark
         w = _mover_name(mover)
     r = env.role_map().get(w) or {}
     if not _no_session(w) and not r.get("retired") and r.get("role") not in FRONT_ROLES:
@@ -786,15 +788,17 @@ def held_line_of(f: dict[str, Any]) -> str:
     return re.sub(r"needs:\s*decision", "needs decision", line, flags=re.I)
 
 
-def compose(lines: list[str], head: str, front: bool) -> str:
-    out = ([(f"[for {_cfg.owner()}]")] if front else []) + [head] + lines
+def compose(lines: list[str], head: str, front: bool | str) -> str:
+    """The message text: `front` is False for no mark, a mark text (`recipient` gives the item's member's) or True for the first member's."""
+    mark = front if isinstance(front, str) else _members.for_mark()
+    out = ([mark] if front else []) + [head] + lines
     text = "\n".join(out)
     if len(text) <= MSG_MAX:
         return text
     keep = list(lines)
-    while keep and len("\n".join([*([(f"[for {_cfg.owner()}]")] if front else []), head, *keep, f"… and {len(lines) - len(keep)} more"])) > MSG_MAX:
+    while keep and len("\n".join([*([mark] if front else []), head, *keep, f"… and {len(lines) - len(keep)} more"])) > MSG_MAX:
         keep.pop()
-    return "\n".join([*([(f"[for {_cfg.owner()}]")] if front else []), head, *keep, f"… and {len(lines) - len(keep)} more"])
+    return "\n".join([*([mark] if front else []), head, *keep, f"… and {len(lines) - len(keep)} more"])
 
 
 def counts(findings: list[dict[str, Any]], passes: list[dict[str, Any]]) -> tuple[dict[str, int], dict[str, int]]:

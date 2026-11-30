@@ -119,6 +119,15 @@ vias = [json.loads(l)["via"] for l in REC.read_text().splitlines()[n0:]]
 check("no shared command: a member with none is not posted, a member with one is", vias == ["dana"], (vias, errs.getvalue(), made2, [r for r in fy.rows() if r["gid"] in ("a6", "a7")]))
 check("...and the skipped row logs no failure", "NO_PATH" not in errs.getvalue() and "no Slack path" not in errs.getvalue() and not errs.getvalue().strip(), errs.getvalue())
 
+# the audit's finding message: the mark is the item's member's, the first member's text is unchanged, a session in no member's `agents` falls back to the first member
+from stackshot.audit import audit_run as AR
+aenv = AR.Env(fallback=lambda project: "dana-main", roles={})
+check("audit recipient: a finding on the second member's item is marked for her", AR.recipient("Dana", "projects/p", aenv, "Dana") == ("dana-main", "[for Dana]"), AR.recipient("Dana", "projects/p", aenv, "Dana"))
+check("audit recipient: the first member's stays the plain True (one grouping key)", AR.recipient("Oliver", "projects/p", aenv, "Oliver") == ("dana-main", True))
+check("audit compose: the second member's mark leads, the first member's text is as before", AR.compose(["l"], "h", "[for Dana]") == "[for Dana]\nh\nl" and AR.compose(["l"], "h", True) == "[for Oliver]\nh\nl" and AR.compose(["l"], "h", False) == "h\nl")
+check("audit compose: a long list is cut with the same mark", AR.compose(["x" * 300] * 30, "h", "[for Dana]").startswith("[for Dana]\nh\n") and AR.compose(["x" * 300] * 30, "h", "[for Dana]").endswith("more"))
+check("audit recipient: a session in no member's agents (no member named) falls back to the first member's mark", AR.recipient("osprey", "", AR.Env(fallback=lambda project: "dana-main", roles={"osprey": {"role": "front"}}), "osprey") == ("dana-main", True) and M.agent_member("osprey") is None)
+
 check("held reads every member's mark", all(held._owner_mark().search(f"{m} please") for m in ("[for Oliver]", "[for Dana]", "[for Eli]")) and not held._owner_mark().search("please"))
 
 for label, members, want in (("duplicate login", [{"name": "A", "github": "X"}, {"name": "B", "github": "x"}], "already entry 1"),
