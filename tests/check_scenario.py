@@ -331,6 +331,10 @@ item(60, needs=["external"], mover="home-stew", wait_kind="relay", wait_event="t
 _update_svc._update("a60", clear_wake=True, mover="team-back", next="team-back: take it from here", sender="home-owner")
 m_ = rd(60)["metadata"]
 check("2b a60 clear_wake on a relay park keeping its ask-by day, handed on: accepted, the relay keeps its end", m_.get("mover") == "team-back" and m_.get("wait_kind") == "relay" and END in json.dumps(m_), m_)
+item(61, mover="home-stew", wait_kind="time", wait_basis="the vendor's day", until=END, next="home-stew: wait for the day")
+_update_svc._update("a61", mover="team-back", sender="home-owner")
+m_ = rd(61)["metadata"]
+check("2b a61 a time park moved to another mover with mover= alone, one write: the park keeps its kind, basis and date, and the new mover takes it at the date", m_.get("mover") == "team-back" and m_.get("wait_kind") == "time" and m_.get("wait_basis") == "the vendor's day" and END in json.dumps(m_), m_)
 
 # ---- 3. the pass: item_closed; the keeper is told (the one rule), the owner only with his words
 item(20, check="item_closed a21", next="team-back: finish a21", needs=["team-back"], observers=["home-other"])

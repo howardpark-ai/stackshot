@@ -6,6 +6,7 @@ needs=["decision", "my-engineer"] or one comma-separated string. An item has one
 background agent of the item's project counts as a mover, and two of them, or decision beside one, are refused (name
 the one who moves it now, and who takes it after his answer in then=); a background agent of this project never counts
 as a second mover; empty means the item's mover (mover=, else the project's builder, else the front agent) moves it.
+With needs= and no mover=, the first session named becomes the mover (a stored mover that needs still names stays).
 The lane follows the first of decision, external, a session (your call · on others · on agent). A session named is
 told when added, is asked about the item at each turn end and hears its date, recycle and after notices; it passes
 sender=<its name> on its writes, so they reach the mover as another session's. needs= replaces the whole list
@@ -372,7 +373,10 @@ a machine the fleet does not know; an item waiting on a date for an offline mach
 
 ## param MOVER
 Who moves the item now: {{OWNER}}, a session name or id, or the project's background agent (its lead). On an item that waits it
-is who takes the item when the wait ends. The front agent (the one session
+is who takes the item when the wait ends.
+To move a parked item to another mover, send mover=<session> in one write (clear_wait and a new park are not needed): the
+park keeps its kind, basis and date, and the new mover takes the item when the wait ends (for a wait on an event, when the
+event arrives). The front agent (the one session
 {{OWNER}} talks to) only by itself: it gets no hand-off notice, so a create or update from another session that sets
 mover=<front agent> gets the project's builder instead (the reply and History say so; send it again to keep it; an update by the item's
 mover (no front agent) or the project's builder that names a live front agent of the project holding the item's first open named step, as the item stands before the
