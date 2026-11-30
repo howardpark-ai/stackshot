@@ -820,6 +820,20 @@ check("7 message too long: the text is kept up to the message limit and clipped 
 site("question from the person", "question-from-owner", BACK, "is it done?", "Oliver", question=True)
 site("question and fyi", "question-with-fyi", BACK, "is it done?", "home-beta", question=True, fyi=True)
 site("page key that names no page", "unknown-page-key", "projects/nowhere", "hello there", "home-beta")
+# a message whose recipient is its sender (a mistyped sender) is refused at the tool, naming what to check
+row = site("sender is the recipient", "message-to-self", BACK, "a note to myself", BACK, no_self=True)      # `logged` calls the service as the tool does: with no_self
+_e = tool(BACK, "a note to myself", BACK)
+check("7 sender is the recipient: the refusal starts `Refused:`, says the message would go to the sender itself and names `sender` and `to`", _e.startswith("Refused:") and "go to the sender itself" in _e and "`sender`" in _e and "`to`" in _e, _e)
+_ok = tool(BACK, "a note for the builder", FRONT, fyi=True)
+check("7 sender is the recipient: a message from a different session passes the same check", "go to the sender itself" not in _ok, _ok)
+_same = _messaging._sr.same
+_messaging._sr.same = lambda a, b: True if (a, b) == ("work-osprey-old", BACK) else None      # an old name (alias) that the registry reads as the recipient
+try: _e = tool(BACK, "a note to myself", "work-osprey-old")
+finally: _messaging._sr.same = _same
+check("7 sender is the recipient: a sender that resolves to the recipient by alias is refused too", _e.startswith("Refused:") and "go to the sender itself" in _e, _e)
+try: _ie = _messaging._message(BACK, "an internal send", BACK, fyi=True)
+except ToolError as e: _ie = str(e)
+check("7 sender is the recipient: a send that does not come through the tool (a script, the server's own) is not refused by it", "go to the sender itself" not in _ie, _ie)
 site("name no heartbeat has", "no-session", "nobody-here-at-all", "hello there", "home-beta")
 site("transcript id no machine has", "unknown-transcript-id", "12345678-1234-4234-8234-123456789012", "hello there", "home-beta")
 _keeper = telling.stand_in_keeper

@@ -1266,7 +1266,7 @@ def _tell(note: str) -> None:
         pass
 
 
-def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", fyi: bool = False, question: bool = False, name_items: bool = True) -> str:
+def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", fyi: bool = False, question: bool = False, name_items: bool = True, no_self: bool = False) -> str:
     """Relay one message (`_message_body` has the rules) → the sender's reply: what became of it, and, where the relay handled it another way than asked where it once refused it (`_handled`), one plain line at the end saying so
     (each note ends in a full stop, and the reply before it does too). `name_items` false: the handover naming (a background agent named in the needs of the open items the text names) is left out; a message passed on in place of its front agent is no handover.
     The reply to a sender `[front] to_background_senders` lists ends with one line more when the message hands work off and names no open item (`_no_item_line`), once per call however it was sent on."""
@@ -1275,12 +1275,12 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
     token = _NOTES.set(notes)
     try:
         try:
-            out = _message_body(to, text, sender, auth, origin, fyi, question, name_items)
+            out = _message_body(to, text, sender, auth, origin, fyi, question, name_items, no_self)
         except _AsSwitchedOff:          # nothing was delivered or held: the same call once more, as with the reroute switch off
             notes.clear()
             off = _SWITCHES_OFF.set(True)
             try:
-                out = _message_body(to, text, sender, auth, origin, fyi, question, name_items)
+                out = _message_body(to, text, sender, auth, origin, fyi, question, name_items, no_self)
             finally:
                 _SWITCHES_OFF.reset(off)
     finally:
@@ -1292,14 +1292,14 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
     return f"{out}\n{line}" if line else out
 
 
-def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str = "", fyi: bool = False, question: bool = False, name_items: bool = True) -> str:
+def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str = "", fyi: bool = False, question: bool = False, name_items: bool = True, no_self: bool = False) -> str:
     """`origin` = the machine, when the sender is a script there and not a session (POST /client/message): the envelope
     says so, and that it cannot be answered. `fyi`: the sender marks a message that asks nothing. To a background agent it is held and
     handed over with the agent's next turn (hold_notice, kind fyi) instead of starting one; to a project it is recorded with the mark, so the router holds it
     when it passes it to a background agent; to a front agent (no mark on its first line) it goes through the front gate (telling.front_fyi): held for the agent's next turn, or, when its
     hook cannot fetch held lines, not passed on; it starts no turn either way. A script's fyi (`origin` set) takes the same way: the held line names it as a script on that machine (a script's message cannot be
     answered), and where a session gets the reply "not passed on" a script gets a refusal (HTTP 400), since it reads the status and not the sentence. The sender being the person the instance works for, or the text carrying the mark or needs: decision, makes it an ordinary message (to a front agent: delivered or
-    refused exactly as without the flag, a script's included). `question`: a front agent marks a message that asks the session it writes to something; the log row carries the mark, and only a reply to such a row is an answer (asked_by). It is
+    refused exactly as without the flag, a script's included). `no_self`: the message tool's call, refused when the recipient is the sender (a typed sender that is the target's own name). `question`: a front agent marks a message that asks the session it writes to something; the log row carries the mark, and only a reply to such a row is an answer (asked_by). It is
     refused beside `fyi` (a message that asks nothing) and from the person himself (his messages are no question to a session). A front agent listed in `[front] result_turn_agents` is started by a message from a session it handed work to (`result_turn`: it wrote to it within `[front] result_turn_hours`,
     or the message names an open item the session moves that the agent itself handed it, by the item's hand-off record), marked or not, whether or not the person is there, at most `[front] result_turn_cap_per_hour` times an hour per sender; `fyi` never is. The row of such a message carries `"result_turn": true`."""
     # g7 → for what is delivered and logged only: the gates, the length cap and the handover's naming
@@ -1328,6 +1328,8 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         _calls.fixed("page-key", "")
         _tell(f"`{to}` is `{fixed_to}`; sent there")
         to = ref = fixed_to
+    if no_self and (sender == to or _sr.same(sender, to) is True):          # the tool's own entry only: `same` reads an old name or a permanent id as the session it names; a script, a pass-on and the server's own sends keep their path
+        raise Refused("message-to-self", f"Refused: this message would go to the sender itself ({to!r} is {sender!r}): check `sender` (your own session name) and `to` (the session you mean to reach)")
     fyi = bool(fyi) and not _members.is_member(sender)
     result_turn_ = False            # the front gate found the message the result of work the front agent handed over: pushed as a line of kind exempt, logged with the mark
     hold_say = False          # a message that could not be rerouted: the reply says why (_Hold.say_why)

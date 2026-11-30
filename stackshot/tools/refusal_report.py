@@ -459,6 +459,7 @@ HINTS: dict[str, str] = {
     "message: no-sender": "pass sender= with your own session name or id on every message.",
     "message: no-target": "pass to= with the session's name or id, or a project page as projects/<slug>.",
     "message: empty-message": "send the message's text; a call with none is refused.",
+    "message: message-to-self": "check sender (your own session name) and to: the message would go to the sender itself.",
     "message: question-from-owner": "leave question= out of a message sent as the user: only a front agent marks a question.",
     "message: question-with-fyi": "send question=true or fyi=true, never both.",
     "message: no-session": "address a running pane by the name the sessions listing shows, a cloud session by its cse_ id, or a project page as projects/<slug>.",
