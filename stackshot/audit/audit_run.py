@@ -1475,6 +1475,26 @@ def _crashed(t0: float, e: BaseException, env: Env) -> None:
     _audit._log("script run", 500, f"the audit run failed: {err}", now)
 
 
+def unmoved_jobs(env: Env, stuck: list[dict[str, Any]]) -> dict[tuple[str, bool | str], list[tuple[dict[str, Any], str]]]:
+    """The unmoved digest's lines by (recipient, mark): the mark is False, True or a member's `[for <name>]` text (`chase_to`), whether the digest is marked for the owner (a front-only project's -main agent); as `esc`, keyed by both."""
+    jobs: dict[tuple[str, bool | str], list[tuple[dict[str, Any], str]]] = {}
+    for s in stuck:
+        if s["chased"]:
+            continue
+        jobs.setdefault(chase_to(env, s["project"], s["mover"]), []).append((s, f"{s['id']} · unmoved since {s['first_flagged']} · {s['category']} · {s['detail']} · {s['mover'] or 'its mover'} writes it, or says what holds it"))
+    return jobs
+
+
+def send_unmoved_digest(env: Env, jobs: dict[tuple[str, bool | str], list[tuple[dict[str, Any], str]]], label: str, sent: list[dict[str, Any]]) -> None:
+    """One digest per (recipient, mark), in a stable order (`_front_rank`: a bool never meets a mark text in a comparison); a delivered digest marks its items chased."""
+    for (to, front), ls in sorted(jobs.items(), key=lambda kv: (kv[0][0], _front_rank(kv[0][1]))):
+        ok, said = _send(env, to, compose([ln for _s, ln in ls], f"[stackshot] Board audit {label}: {len(ls)} flagged item(s) still unmoved since an earlier run; chase the mover (job).", front))
+        sent.append({"to": to, "lines": len(ls), "delivered": ok, "said": _clip(said, 120), "kind": "unmoved"})
+        if ok:
+            for st, _ln in ls:
+                st["chased"] = True
+
+
 def run(*, dry: bool = False, now: float | None = None, started: float | None = None, items: dict[str, dict[str, Any]] | None = None, anchors: dict[str, Any] | None = None,
         store: Path | None = None, env: Env | None = None, rubric: str | None = None, out: Callable[[str], None] | None = None) -> dict[str, Any]:
     """One audit run. `started`: the epoch the caller already wrote the running record for (the button path); otherwise the run writes it. → the record (or, with `dry`, {"dry": True, …}).
@@ -1631,17 +1651,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     sent, reached_fs, sending_from = deliver_findings(env, fresh, f"Board audit {label}", items)
     sending_from = max(sending_from, t0)
     # the unmoved digest lists an item once: the run that first finds it unmoved chases it to the builder, and only a delivered digest counts as a chase; the record's `stuck` and the summary keep naming it until it is written
-    jobs: dict[tuple[str, bool], list[tuple[dict[str, Any], str]]] = {}     # (recipient, whether its digest is marked for the owner: a front-only project's -main agent); as `esc`, keyed by both
-    for s in stuck:
-        if s["chased"]:
-            continue
-        jobs.setdefault(chase_to(env, s["project"], s["mover"]), []).append((s, f"{s['id']} · unmoved since {s['first_flagged']} · {s['category']} · {s['detail']} · {s['mover'] or 'its mover'} writes it, or says what holds it"))
-    for (to, front), ls in sorted(jobs.items()):
-        ok, said = _send(env, to, compose([ln for _s, ln in ls], f"[stackshot] Board audit {label}: {len(ls)} flagged item(s) still unmoved since an earlier run; chase the mover (job).", front))
-        sent.append({"to": to, "lines": len(ls), "delivered": ok, "said": _clip(said, 120), "kind": "unmoved"})
-        if ok:
-            for st, _ln in ls:
-                st["chased"] = True
+    send_unmoved_digest(env, unmoved_jobs(env, stuck), label, sent)
 
     # the page agent lines: one message per agent, listing its pages' leftovers (a front agent's starts with [for <owner>]); it asks the agent to fix the line or retire the name, so it is no fyi
     for (to, _front), g in sorted(page_agent_groups(pa, env).items()):
