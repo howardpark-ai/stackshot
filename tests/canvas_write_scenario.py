@@ -258,9 +258,44 @@ out = call(action="add", page=page(9, "<p>No colors of its own.</p>"))
 check("notice: a page with no colors of its own is told nothing", "notice" not in out, out)
 check("notice: history and list carry none", "notice" not in call(action="list") and "notice" not in call(action="history", number=1))
 
+# ---------------------------------------------------------------- 9b. read
+call(action="add", page=page(9, "<p>read one</p>"), title="Read me")
+n_r = int(max(int(p.name) for p in STORE.iterdir() if p.is_dir() and p.name.isdigit()))
+call(action="update", number=n_r, page=page(9, "<p>read two</p>"))
+first_id = rec(n_r)["versions"][0]["id"]
+before = files()
+check("read: the current page, as stored", call(action="read", number=n_r) == page(9, "<p>read two</p>"), call(action="read", number=n_r)[:200])
+check("read: a past version, by the id history gives", call(action="read", number=n_r, version=first_id) == page(9, "<p>read one</p>"))
+check("read: an id out of history's own line works", call(action="read", number=n_r, version=call(action="history", number=n_r).split()[0]) == page(9, "<p>read one</p>"))
+refused("read: an unknown number names it", ("no canvas 9999",), action="read", number=9999)
+refused("read: no number says so", ("number",), action="read", number=0)
+refused("read: an unknown version names it and the canvas", (f"no version 20200101T000000.000000Z of canvas {n_r}",), action="read", number=n_r, version="20200101T000000.000000Z")
+refused("read: a version that is no id is refused", ("no version nonsense",), action="read", number=n_r, version="nonsense")
+check("read: nothing written by reading", files() == before, sorted(set(files()) ^ set(before)))
+big = page(9, "<p>" + ("é" * 150_000) + "</p>")      # 2 bytes a character: over the cap, and the cut falls inside a character
+call(action="update", number=n_r, page=big)
+out = call(action="read", number=n_r)
+body, _, note = out.rpartition("\n")
+kept = len(body.encode("utf-8"))
+total = len(big.encode("utf-8"))
+check("read: a page over the cap is cut at the cap, never inside a character", 0 < kept <= _w.READ_CAP and _w.READ_CAP - kept < 4 and big.startswith(body) and "�" not in out, (kept, _w.READ_CAP))
+check("read: the last line says how much was left out and where the page is", note == f"[{total - kept} bytes left out after the first {kept}: the full page is at {BOARD}/canvas/{n_r}]", note)
+call(action="update", number=n_r, page=page(9, "<p>after big</p>"))
+bigv = max(v["id"] for v in rec(n_r)["versions"])
+check("read: a version over the cap points to the version's address", call(action="read", number=n_r, version=bigv).endswith(f"the full page is at {BOARD}/canvas/{n_r}/versions/{bigv}]"))
+exact = page(9, "<p></p>")
+exact = page(9, "<p>" + "x" * (_w.READ_CAP - len(exact.encode())) + "</p>")
+check("read: the fixture page is exactly the cap", len(exact.encode()) == _w.READ_CAP)
+call(action="update", number=n_r, page=exact)
+check("read: a page of exactly the cap comes whole, with no note", call(action="read", number=n_r) == exact)
+before = files()
+call(action="read", number=n_r, version=bigv)
+check("read: nothing written by a cut read either", files() == before)
+
 # ---------------------------------------------------------------- 10. the standby, and two writers
 _ro._RO = True
 try:
+    check("standby: read still answers", "read" in call(action="read", number=n_r, version=first_id))
     before = files()
     for kw in (dict(action="add", page=page()), dict(action="update", number=1, page=page(9, "<p>sb</p>")), dict(action="undo", number=1)):
         try:
