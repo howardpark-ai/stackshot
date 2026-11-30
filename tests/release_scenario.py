@@ -1349,7 +1349,7 @@ def stub_tree(b, template):
     """The files of a throwaway checkout that deploy.sh reads: its own deploy.sh, a config.py stub, the runner's file module (the real one: the heartbeat check reads what the runner writes through it) and a scope.sh and install.sh stub.
     `template`: the minute unit's template is in the tree (a commit from after the unit was added) or not (from before)."""
     shutil.copy(os.path.join(STACK, "deploy.sh"), b / "deploy.sh"); (b / "units").mkdir(exist_ok=True); (b / "stackshot/core").mkdir(parents=True, exist_ok=True); (b / "stackshot/core/config.py").write_text(STUB_CONFIG)
-    for m in ("runner_files", "filecache", "readonly"): shutil.copy(os.path.join(STACK, f"stackshot/core/{m}.py"), b / f"stackshot/core/{m}.py")
+    for m in ("runner_files", "filecache", "readonly", "readonly_backstop", "readonly_standby"): shutil.copy(os.path.join(STACK, f"stackshot/core/{m}.py"), b / f"stackshot/core/{m}.py")
     (b / "units/scope.sh").write_text(STUB_SCOPE)
     (b / "install.sh").write_text('#!/bin/sh\necho "install.sh $*" >> "${RT_LOG:-/dev/null}"\nif [ "$1" = minute-off ]; then [ -n "${RT_OFF_FAILS:-}" ] && exit 1; rm -f "$HOME/.config/systemd/user/stackshot-minute.service"; fi\nexit 0\n'); (b / "install.sh").chmod(0o755)
     if template: (b / "units/stackshot-minute.service.in").write_text("[Unit]\n")
