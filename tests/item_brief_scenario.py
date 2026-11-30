@@ -6,6 +6,8 @@ Fixture data, no live store, no network, no server socket.
   2  the hint: a write of an open decision with no brief returns one hint line; with a brief, on an item that is no decision, and on a closed item it returns none; nothing is refused for lacking one
   3  the parts: the seven labeled lines are cut apart, other text is kept as one unlabeled piece
   4  the tool text: create and update name brief (and update clear_brief) in their parameters
+  5  the refusal: a session's write that puts a decision to the owner with no brief is refused
+  6  the same refusal for a step of his (your-step, he is the mover); an old step, a cleared one and other fields are not judged
 
     tests/run-suite item_brief   -> exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
@@ -179,5 +181,33 @@ D = {"status": "open", "metadata": {"needs": ["decision"], "ask": "a"}}
 check("5 owed(): a decision set by the write; not one left alone, one with a brief or a closed one",
       BT.owed(D) and not BT.owed(D, D) and BT.owed({"status": "open", "metadata": {"needs": ["decision"], "ask": "b"}}, D)
       and not BT.owed({"status": "open", "metadata": {"needs": ["decision"], "brief": "x"}}) and not BT.owed({"status": "completed", "metadata": {"needs": ["decision"]}}))
+
+# ================================================================ 6. the same rule for a step put to the owner
+STEP = "check the export run page and say if the 40 seconds holds"
+WANT6 = ("a step for him needs a brief", "brief=<text>", "Question", "How to check", "2000 characters", "Nothing was written")
+s_plain = made(create(subject="[home] plain item that gets a step of his", mover="team-back", next="team-back: do it"))
+refused_nw("6 update: a step for him with no brief is refused, naming what to add", key(s_plain), lambda: sess(lambda: upd(s_plain, step=STEP)), *WANT6)
+r = sess(lambda: upd(s_plain, step=STEP, brief=BRIEF))
+check("6 update: the step with a brief is accepted and stores it", r.startswith("updated") and rd(key(s_plain))["metadata"].get("brief") == BRIEF and rd(key(s_plain))["metadata"].get("state") == "your-step", (r[-300:], rd(key(s_plain))["metadata"]))
+r = sess(lambda: upd(s_plain, next="team-back: a note"))
+check("6 update: an item that has the brief is not refused on a later write", r.startswith("updated"), r[-300:])
+# an old item of his step with no brief: a write that leaves the step alone is not refused; one that changes the step is
+s_old = made(create(subject="[home] old step of his from before the rule", mover="team-back", next="team-back: do it")); upd(s_old, step=STEP)
+check("6 old step: stored with no brief and in your-step", "brief" not in rd(key(s_old))["metadata"] and rd(key(s_old))["metadata"].get("state") == "your-step", rd(key(s_old))["metadata"])
+r = sess(lambda: upd(s_old, description=SDESC + "\n- also this"))
+check("6 old step: a write to another field is not refused", r.startswith("updated"), r[-300:])
+refused_nw("6 old step: a write that changes the step is refused without a brief", key(s_old), lambda: sess(lambda: upd(s_old, step=STEP + " again")), *WANT6)
+# the step handed back to an agent in the same write, or done, puts nothing to him
+r = sess(lambda: upd(s_old, step="none", next="team-back: take it from here"))
+check("6 cleared in the same write: step=\"none\" withdrawing the step is not refused", r.startswith("updated") and rd(key(s_old))["metadata"].get("state") != "your-step", (r[-300:], rd(key(s_old))["metadata"]))
+# a decision and a step together name both
+both = made(create(subject="[home] decision then step", mover="team-back", next="team-back: do it"))
+refused_nw("6 both: a decision and a step set together are named together", key(both), lambda: sess(lambda: upd(both, needs=["decision"], ask=ASK, step=STEP)), "needs a brief")
+# the model: only an open item that puts a step to him, and only when this write sets it
+S = {"status": "open", "metadata": {"state": "your-step", "step": "a"}}
+check("6 owed(): a step set by the write; not one left alone, one with a brief, a closed or agent's one, or a cleared one",
+      BT.owed(S) and not BT.owed(S, S) and BT.owed({**S, "metadata": {**S["metadata"], "step": "b"}}, S) and not BT.owed({**S, "metadata": {**S["metadata"], "brief": "x"}})
+      and not BT.owed({**S, "status": "completed"}) and not BT.owed({**S, "metadata": {"state": "doing", "step": "a"}}) and not BT.owed({**S, "metadata": {"state": "your-step", "step": ""}}, S)
+      and not BT.owed({"status": "open", "metadata": {"state": "doing"}}, S), BT._put(S))
 
 print(("ok" if not fails else "FAILED") + f": item brief scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
