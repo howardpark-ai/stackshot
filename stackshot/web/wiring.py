@@ -1,7 +1,7 @@
 """wiring.py: the server's wiring, what web/server.py hands every other area at its import: the hook tables of the service areas, the switches of the router and the queue, the GitHub mirror's hooks, the build of the MCP application.
 
 The areas under service/ cannot import the surface, so each holds a `Hooks` table that this module fills once with `install`; the tables look up what they reach on the owner module when a hook runs, so a suite that replaces
-a function on its owner reaches the passes. Three steps, called once each by web/server.py at its import, in this order (the order is part of what the server is, and tests/phase_sweep_scenario.py pins it):
+a function on its owner reaches the passes. Three steps, called once each by web/server.py at its import, in this order (the order is part of what the server is, and tests/stamp_scenario.py, part `phase_sweep`, pins it):
 
   install_early(host)   the write path's steps, the GitHub mirror's two hooks, the default mover, the page gate's local-only switch, the router's and the queue's switches
   build()               the MCP application (web/app.py): FastMCP, the middleware, the tools and the routes, which take their callables from here, late-bound

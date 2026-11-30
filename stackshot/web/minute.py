@@ -10,7 +10,7 @@ What it does, in order:
   3. takes the runner's lock (`<paths.state>/minute/runner.lock`, a flock held for the life of the process): exactly one process runs the runner, so a second `stackshot minute`, or a server that has the runner inline,
      makes this one refuse
   4. imports the server's wiring AS A MODULE (`stackshot.web.server`, never run as `__main__`), so the hook tables of the service areas are installed in the order the server installs them (`install_early`, `build`,
-     `install_late`; tests/phase_sweep_scenario.py pins it). That starts no thread and runs none of the server's start-time passes (the migrations, the refile and wake passes stay in the server)
+     `install_late`; tests/stamp_scenario.py, part `phase_sweep`, pins it). That starts no thread and runs none of the server's start-time passes (the migrations, the refile and wake passes stay in the server)
   5. waits until the server answers `GET /healthz` with `ok`, as the receiver's unit does before it starts: the server answers only after its start-time passes, so the store is migrated before the first tick. It waits for as long
      as it takes and says so on stderr every 30 seconds; a stop signal ends the wait
   6. builds the runner (`service/runner.make`, the same one the server builds) and starts its thread, saying first that this process serves the instance (`publish.serving`: its ticks publish as the server's do), and
