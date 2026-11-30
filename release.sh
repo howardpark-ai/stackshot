@@ -461,6 +461,14 @@ warm_run() {  # `release.sh --warm <sha>` (what suitemap_warm_start's unit runs)
     esac
     return 0
 }
+session_enabled() {   # [session] enabled of release.toml, read once through tools/release_config.py (the shell never parses TOML): 0 when on. A file that cannot be read leaves the steps on, as before the switch existed
+    if [ -z "${SESSION_ON:-}" ]; then
+        local out
+        if out="$(python3 -I "$HERE/tools/release_config.py" "$HERE" 2>&1)"; then SESSION_ON="$(printf '%s\n' "$out" | sed -n 's/^session\.enabled=//p')"; SESSION_ON="${SESSION_ON:-true}"
+        else SESSION_ON=true; say "release.toml could not be read ($(printf '%s' "$out" | tail -1 | cut -c1-160)): the session steps run as before"; fi
+    fi
+    [ "$SESSION_ON" != false ]
+}
 idle_recycle() {  # ask the fleet tool for a recycle once the box is idle: [fleet] recycle_when_idle, the reason appended; 1 when none is set or it failed
     trace "fn idle_recycle"
     local -a cmd
@@ -2356,15 +2364,17 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
     for m in "${merged_prs[@]}"; do plog "$m" "done: $sha, $([ $live_now = 1 ] && echo "already live, ")restarted $restarted"; done   # the line a waiter and the board hooks look for, in each PR's own log
     # THE SESSION PICK for the whole group: the highest need among the files of all its PRs (a forced --recycle does not exist here)
     local pf="" pfa pk_note="" pk_files_ok=1 nt_note="" nrc=0 nsum="nothing to reload" flagged=0 rd
-    for m in "${merged_prs[@]}"; do
-        if pfa="$(pr_files "$m" 2>"$LOGDIR/pick-err-$lead")"; then pf="$pf$pfa"$'\n'; else pk_files_ok=0; pk_note="the files of PR #$m could not be read ($(tail -1 "$LOGDIR/pick-err-$lead" 2>/dev/null | cut -c1-160))"; fi
-    done
-    rm -f "$LOGDIR/pick-err-$lead"
-    if [ $pk_files_ok = 1 ]; then pick_session <<< "$pf"; printf '%s' "$PICK_TABLE"; else PICK=nothing; PICK_NOTICE=0; PICK_FROM="$pk_note; release.sh --pick <pr> shows what it would have been"; fi
-    say "session pick: $(pick_label) (from $PICK_FROM)"
-    pk_note="; sessions: $(pick_label) (from $PICK_FROM)"
-    recycle=""; [ "$PICK" = recycle ] && recycle=--recycle
-    NOTICE_SENT=""
+    recycle=""; NOTICE_SENT=""; PICK=nothing; PICK_NOTICE=0   # [session] enabled = false: no pick, no notice, no recycle, and the report says nothing of sessions
+    if session_enabled; then
+        for m in "${merged_prs[@]}"; do
+            if pfa="$(pr_files "$m" 2>"$LOGDIR/pick-err-$lead")"; then pf="$pf$pfa"$'\n'; else pk_files_ok=0; pk_note="the files of PR #$m could not be read ($(tail -1 "$LOGDIR/pick-err-$lead" 2>/dev/null | cut -c1-160))"; fi
+        done
+        rm -f "$LOGDIR/pick-err-$lead"
+        if [ $pk_files_ok = 1 ]; then pick_session <<< "$pf"; printf '%s' "$PICK_TABLE"; else PICK=nothing; PICK_NOTICE=0; PICK_FROM="$pk_note; release.sh --pick <pr> shows what it would have been"; fi
+        say "session pick: $(pick_label) (from $PICK_FROM)"
+        pk_note="; sessions: $(pick_label) (from $PICK_FROM)"
+        recycle=""; [ "$PICK" = recycle ] && recycle=--recycle
+    fi
     if [ "${PICK_NOTICE:-0}" = 1 ]; then
         [ "$recycle" != --recycle ] || nsum="a recycle does not deliver it"
         notice_send "release: stackshot $live_pr" "stackshot $live_pr $live_is live at $sha; what sessions are told changed in $NOTICE_FROM; $nsum" || nrc=$?
@@ -2651,21 +2661,23 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
     [ $live_now = 1 ] || suitemap_warm_start "$verified"   # what was deployed is main's tip: its picker index is built where picks are made, detached, never waited for
     # THE SESSION PICK: what the running sessions need, from the files the PR changed (or the override). recycle keeps its old meaning below
     # (--recycle: the recycle step runs, and the rollback report says one was flagged)
-    local pk_note="" pk_files_ok=1
-    case "$recycle" in
-        --recycle) PICK=recycle; PICK_NOTICE=0; PICK_FROM="forced by --recycle" ;;
-        --no-recycle) PICK=nothing; PICK_NOTICE=0; PICK_FROM="forced by --no-recycle" ;;
-        *)  local pf
-            local perr="$LOGDIR/pick-err-$pr"
-            if pf="$(pr_files "$pr" 2>"$perr")"; then pick_session <<< "$pf"; printf '%s' "$PICK_TABLE"
-            else pk_files_ok=0; PICK=nothing; PICK_NOTICE=0; PICK_FROM="the PR's changed files could not be read ($(tail -1 "$perr" 2>/dev/null | cut -c1-160)); release.sh --pick $pr shows what it would have been"; fi
-            rm -f "$perr" ;;
-    esac
-    say "session pick: $(pick_label) (from $PICK_FROM)"
-    pk_note="; sessions: $(pick_label) (from $PICK_FROM)"
-    recycle=""; [ "$PICK" = recycle ] && recycle=--recycle
-    local nt_note=""
-    NOTICE_SENT=""
+    local pk_note="" pk_files_ok=1 nt_note=""
+    NOTICE_SENT=""; PICK=nothing; PICK_NOTICE=0   # [session] enabled = false: no pick, no notice, no recycle (a forced --recycle too), and the report says nothing of sessions
+    if session_enabled; then
+        case "$recycle" in
+            --recycle) PICK=recycle; PICK_NOTICE=0; PICK_FROM="forced by --recycle" ;;
+            --no-recycle) PICK=nothing; PICK_NOTICE=0; PICK_FROM="forced by --no-recycle" ;;
+            *)  local pf
+                local perr="$LOGDIR/pick-err-$pr"
+                if pf="$(pr_files "$pr" 2>"$perr")"; then pick_session <<< "$pf"; printf '%s' "$PICK_TABLE"
+                else pk_files_ok=0; PICK=nothing; PICK_NOTICE=0; PICK_FROM="the PR's changed files could not be read ($(tail -1 "$perr" 2>/dev/null | cut -c1-160)); release.sh --pick $pr shows what it would have been"; fi
+                rm -f "$perr" ;;
+        esac
+        say "session pick: $(pick_label) (from $PICK_FROM)"
+        pk_note="; sessions: $(pick_label) (from $PICK_FROM)"
+        recycle=""; [ "$PICK" = recycle ] && recycle=--recycle
+    else recycle=""
+    fi
     if [ "${PICK_NOTICE:-0}" = 1 ]; then   # a rule or wording sessions should know about: told. Alone it needs no reload; with a recycle it is told as well, since a recycle does not deliver it
         local nrc=0 nsum="nothing to reload"; [ "$recycle" != --recycle ] || nsum="a recycle does not deliver it"
         notice_send "release: stackshot PR #$pr: $title" "stackshot PR #$pr is live at $sha; what sessions are told changed in $NOTICE_FROM; $nsum" || nrc=$?

@@ -626,6 +626,8 @@ check("group whose merge is live already (a later release deployed past it): not
       s["rc"] == 0 and not s["deployed"] and all("already live" in prlog(s, n) and "done: " in prlog(s, n) for n in (23, 25)) and "already live" in s["msgs"][0] and s["lastgood"] == M2, (s["rc"], s["deploys"], glog(s)[-600:], s["msgs"], s["lastgood"]))
 s = grp("on-group-pick", pickfiles="docs/a.md,client/hooks/session-start.sh")
 check("group of two: ONE session pick from the files of both PRs (the start-loaded hook asks for a recycle), the recycle flagged per PR", s["rc"] == 0 and "session pick: recycle" in glog(s) and s["msg"].count("recycle-due") == 2, (glog(s)[-600:], s["msg"]))
+s = grp("on-group-pick-off", pickfiles="docs/a.md,stackshot/model/next_rules.py", notice="notify", session_off=True)
+check("group of two with [session] enabled = false: no pick, no notice, no recycle (the group's report says nothing of sessions); both PRs are still deployed once and reported", s["rc"] == 0 and s["deployed"] and "session pick" not in glog(s) and not s["notice"] and s["msg"].count("recycle-due") == 0 and len(s["msgs"]) == 2 and all("--release | green | --pr" in m for m in s["msgs"]), (glog(s)[-500:], s["msg"], s["notice"]))
 
 # -- the queue ejects or fails one PR: the rest still go out
 s = grp("on-group-eject-second", prs=("23", "25"), tip=M1, mq_prs=f"23=merged@{M1[:7]},25=ejected", files=QF(["23", "25"], started=["23"]))
