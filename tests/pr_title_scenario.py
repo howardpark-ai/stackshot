@@ -17,7 +17,7 @@ def check(name, cond, got=None):
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("title_check", TOOL); tc = importlib.util.module_from_spec(spec); spec.loader.exec_module(tc)
 
-# (title, kind, breaking, bump): the table P-release tooling mirrors
+# (title, kind, breaking, bump): the table that the version job mirrors
 TABLE = [
     ("feat: add the card", "releasable", False, "patch"),
     ("feat(ui): add the card", "releasable", False, "patch"),
