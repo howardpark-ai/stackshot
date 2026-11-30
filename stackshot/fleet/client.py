@@ -376,7 +376,7 @@ runs on every box.
                                 messages have no background agent to go to and that could use one (the agent is called
                                 <name prefix>-<role>); nothing when none, when [background_agent] enabled is off or when the
                                 server cannot be asked. Reads only. Exit 0 whatever happened. The timer lists the agent with `post project-agent --back`,
-                                a background call (see there).
+                                a call trusted by the sender's registered key (see there).
   client.py project-activity [--json]
                                 for a script that decides whether a project is quiet: per project, when it last heard from outside and when
                                 its owner last gave input. Plain output is one line per project, "<project key> <anchor> <owner>", each a
