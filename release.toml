@@ -1,6 +1,6 @@
 # release.toml: how release.sh releases this repository. One file per repository, at the checkout root.
 # tools/release_config.py reads it (python3 -I, tomllib) and prints `section.key=value` lines; the shell never parses TOML.
-# Nothing reads this file for a decision yet: release.sh still takes these values from its own defaults, its RELEASE_* variables and the host's
+# Only [session] enabled is read for a decision (release.sh: no pick, notice or recycle when false); the other values are still taken from release.sh's own defaults, its RELEASE_* variables and the host's
 # stackshot.toml. tests/release_config_scenario.py holds the two to the same values, so this file is the record of what release.sh does today.
 # The docs note is in docs/development.md (Releases).
 
@@ -38,7 +38,7 @@ last_good_copy = true                           # record_sync: copy the last-goo
 running_notice = true                           # running_start / running_end: tell the server box a release runs
 
 [session]
-enabled = true                                  # the session pick, recycle and notice
+enabled = true                                  # the session pick, recycle and notice: false = release.sh makes no pick, sends no notice, asks for no recycle (read by release.sh)
 recycle_cmd = "sala recycle --when-idle --from release"   # [fleet] recycle_when_idle
 notice_cmd = "sala notice add --from release"             # [fleet] notice_cmd
 

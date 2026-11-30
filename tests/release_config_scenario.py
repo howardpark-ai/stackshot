@@ -1,15 +1,16 @@
-"""Scenario test for release.toml, tools/release_config.py and release.sh's RELEASE_TRACE (stage 1 of the shared release engine: nothing reads the file for a decision yet).
+"""Scenario test for release.toml, tools/release_config.py and release.sh's RELEASE_TRACE (stages 1 and 2 of the release switch plan; stage 2 is the one decision release.toml makes: [session] enabled).
 
 The loader (`python3 -I tools/release_config.py [DIR]`) prints `section.key=value` lines; the shell never parses TOML. What this suite holds:
   - release.toml's values are what stackshot does today: the defaults release.sh gives its own settings (WAIT_CHECKS, QUEUE_WAIT, TESTS_CHECK ... and the RELEASE_* / DEPLOY_LOCK_WAIT variables that
     override them, found in release.sh's text, so a renamed variable or a changed default fails here), and what core/config.py returns for a host file that holds stackshot's live [release] and [fleet] values;
   - the loader's own rules: defaults filled in from [repo] name, a list printed as words, a key outside the schema, a wrong type, a missing file and a bad mode refused with exit 2 and nothing on stdout;
-  - RELEASE_TRACE: the same scenario twice gives the same trace, a line names each outside call the stand-ins saw (the merge-queue enqueue, the deploy, the report), and with the variable unset no file is written.
+  - RELEASE_TRACE: the same scenario twice gives the same trace, a line names each outside call the stand-ins saw (the merge-queue enqueue, the deploy, the report), and with the variable unset no file is written;
+  - [session] enabled: with it true (stackshot's file) the release picks, tells and recycles as before; with it false the same release makes no pick, sends no notice, flags no recycle, and every other line of its trace is the one the enabled run has.
 
     tests/run-suite release_config        → exit 0 / 1"""
-import json, os, pathlib, re, shlex, subprocess, sys, tempfile
+import difflib, json, os, pathlib, re, shlex, subprocess, sys, tempfile
 import _scratch
-from _release_harness import STACK, check, enqueues, finish, scenario
+from _release_harness import GREEN_ARGS, STACK, check, enqueues, finish, scenario
 
 LOADER = os.path.join(STACK, "tools", "release_config.py")
 RELEASE_SH = pathlib.Path(STACK, "release.sh").read_text()
@@ -125,5 +126,27 @@ check("trace: a say line keeps its words with numbers, commit ids and paths made
 check("trace: every function entered is a line `fn <name>`", "fn run" in t and "fn wait_merged" in t and "fn deploy_gate" in t, t[:5])
 c = scenario("trace-off", merge="ok", gq="queued,queued,merged", extra={"RELEASE_TRACE": ""})
 check("trace: with RELEASE_TRACE empty nothing is written and the release does the same", c["trace"] == [] and c["rc"] == a["rc"] and [l.split()[0] for l in c["gh"].splitlines()] == [l.split()[0] for l in a["gh"].splitlines()] and c["deployed"] == a["deployed"] and len(c["msgs"]) == len(a["msgs"]), (c["trace"][:3], c["rc"], len(c["gh"]), len(a["gh"]), len(c["msgs"]), len(a["msgs"])))
+
+# --- [session] enabled: release.sh reads it through the loader. On: the session pick, the notice and the recycle. Off: none of the three, and nothing else changes.
+# Two pairs of runs, each on and off: a PR whose files need a notice (the pick reads them), and a forced --recycle (no file is read).
+SESSION_LINES = ("fn pr_files", "fn pick_session", "fn session_need", "fn pick_label", "say session pick", "fn notice_send", "call notice", "say notice", "client recycle-due", "say recycle", "fn idle_recycle", "call recycle", "fn list_files")
+PICK_READ = "gh api repos/example-owner/stackshot/pulls"   # the pick reads the PR's files from the pulls endpoint
+def recycled(s): return "recycle-due | --pr" in s["msg"]
+BASE_KW = dict(merge="ok", gq="queued,queued,merged")
+for label, kw, proves in (("notice", dict(pickfiles="stackshot/model/next_rules.py", notice="notify"), ("fn pick_session", "call notice", "say session pick")),
+                          ("forced recycle", dict(args=("--recycle",)), ("client recycle-due", "say recycle"))):
+    tag = "pair" + str(len(label))   # a folder name that holds none of the words the checks look for in the log path
+    on = scenario(f"session-on-{tag}", **BASE_KW, **kw)
+    off = scenario(f"session-off-{tag}", session_off=True, **BASE_KW, **kw)
+    check(f"session on ({label}): the step happens (the scenario has something to prove)", on["rc"] == 0 and on["deployed"] and (len(on["notice"]) == 1 if label == "notice" else recycled(on))
+          and all(any(l.startswith(w) for l in on["trace"]) for w in proves), (on["rc"], on["notice"], on["log"][-400:], on["trace"][-30:]))
+    check(f"session off ({label}): it releases the same way (exit status, deploy, enqueue, one report) and the log and the report do not mention the pick", off["rc"] == on["rc"] == 0 and off["deployed"] and len(enqueues(off)) == 1 and len(off["msgs"]) == len(on["msgs"]) == 1
+          and "session pick" not in off["log"] and "sessions:" not in off["msg"] and "notice" not in off["msg"] and "recycle" not in off["msg"], (off["rc"], off["log"][-400:], off["msg"]))
+    check(f"session off ({label}): no notice is sent, no recycle is flagged or asked for, and the report goes out green", off["notice"] == [] and not recycled(off) and off["sala"] == "" and off["msgs"][0].endswith(GREEN_ARGS), (off["notice"], off["sala"], off["msgs"]))
+    check(f"session off ({label}): the trace has no line of the pick, the notice or the recycle", not [l for l in off["trace"] if l.startswith(SESSION_LINES)], [l for l in off["trace"] if l.startswith(SESSION_LINES)])
+    ops = difflib.SequenceMatcher(None, on["trace"], off["trace"], autojunk=False).get_opcodes()
+    gone = [l for t_, i1, i2, j1, j2 in ops if t_ != "equal" for l in on["trace"][i1:i2]]
+    check(f"session off ({label}): every other line of the trace is the enabled run's (the only differences are lines removed, and each is a pick, notice or recycle line)",
+          all(t_ in ("equal", "delete") for t_, *_ in ops) and gone and all(l.startswith((*SESSION_LINES, PICK_READ)) for l in gone), [(t_, on["trace"][i1:i2], off["trace"][j1:j2]) for t_, i1, i2, j1, j2 in ops if t_ != "equal"][:5])
 
 finish()

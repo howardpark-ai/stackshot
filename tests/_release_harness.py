@@ -667,6 +667,9 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if env.get("pre_lockdir"): (d / "releases/last-good.lock").mkdir(parents=True); env.pop("pre_lockdir")                                 # the record's lock file is unusable
     shutil.copy(os.path.join(STACK, "release.sh"), box / "release.sh")
     (box / "stackshot/core").mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, "stackshot/core/release_running.py"), box / "stackshot/core/release_running.py")   # the real one: what a release with deploy_ssh runs on both sides
+    (box / "tools").mkdir(exist_ok=True); shutil.copy(os.path.join(STACK, "tools/release_config.py"), box / "tools/release_config.py")   # the real loader and stackshot's own release.toml: release.sh reads [session] enabled through them
+    toml = pathlib.Path(STACK, "release.toml").read_text()
+    (box / "release.toml").write_text(toml.replace("[session]\nenabled = true", "[session]\nenabled = false") if env.pop("session_off", False) else toml)   # session_off: the file says enabled = false
     for rel, text in (files or {}).items(): (d / rel).parent.mkdir(parents=True, exist_ok=True); (d / rel).write_text(text)
     if units is not None:
         for p, body in ((d / "bin/systemctl", SYSTEMCTL), (d / "bin/systemd-run", SYSTEMD_RUN)): p.write_text(body); p.chmod(0o755)
