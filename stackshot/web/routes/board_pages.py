@@ -225,7 +225,7 @@ def _board_home_draw_locked() -> dict[str, Any]:
         gen = slot["gen"]
     try:
         from stackshot.web.ui import render as r2
-        page = r2.Board(str(_store.STORE), **({"viewer": who} if who else {})).html()
+        page = _stamp_past(r2.Board(str(_store.STORE), **({"viewer": who} if who else {})).html(), slot["html"])
         slot["drawn"] = int(now)
         slot["sig"] = sig
         slot["html"] = page
@@ -237,6 +237,22 @@ def _board_home_draw_locked() -> dict[str, Any]:
         slot["failed"] = time.time()  # when it failed, not when it started: a slow failing draw still backs off
         print(f"home render failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return slot
+
+
+def _stamp_in(page: str | None) -> int | None:
+    """The stamp a drawn home carries in its head (its stackshot-rendered meta), None for none."""
+    m_ = _STAMP_RE.search(page.encode("utf-8", "replace")[:4096]) if page is not None else None
+    return int(m_.group(1)) if m_ else None
+
+
+def _stamp_past(page: str, held: str | None) -> str:
+    """`page`, a new draw of a home, with a stamp later than that of `held`, the copy it replaces. The stamp counts whole seconds and an open page takes a copy only when its stamp is later
+    than its own, so a draw in the same second as the copy before (a write just after a draw) would carry the same stamp, and the write would not reach an open page until a draw in a later
+    second. Such a draw carries the held stamp plus one instead."""
+    new, old = _stamp_in(page), _stamp_in(held)
+    if new is None or old is None or new > old:
+        return page
+    return page.replace(f'<meta name="stackshot-rendered" content="{new}">', f'<meta name="stackshot-rendered" content="{old + 1}">', 1)
 
 
 def _board_home() -> str | None:
@@ -276,8 +292,8 @@ def _board_home_stamp() -> int | None:
     page = slot["html"]
     if page is None:
         return None
-    m_ = _STAMP_RE.search(page.encode("utf-8", "replace")[:4096])
-    ts = int(m_.group(1)) if m_ else int(slot["drawn"])
+    ts = _stamp_in(page)
+    ts = ts if ts is not None else int(slot["drawn"])
     return ts if ts > 0 else None
 
 
