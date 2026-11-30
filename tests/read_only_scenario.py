@@ -23,13 +23,13 @@ if len(sys.argv) > 2 and sys.argv[1] == "--normal-child":
     os.environ.pop("STACKSHOT_READ_ONLY", None); os.environ.pop("STACKSHOT_URL", None)
     os.environ.update(STACKSHOT_CONFIG=f"{root}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{root}/fleet")
     sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
-    from stackshot.core import readonly; from stackshot.web import server
+    from stackshot.core import readonly, readonly_backstop; from stackshot.web import server
     from starlette.testclient import TestClient
     app = server.mcp.http_app()
     routes = {}
     for r in app.routes:
         if hasattr(getattr(r, "endpoint", None), "__wrapped__"): routes.setdefault(r.path, set()).update(r.methods)
-    out = {"ro": readonly.is_read_only(), "hooked": readonly._HOOKED, "routes": {k: sorted(v) for k, v in routes.items()}}
+    out = {"ro": readonly.is_read_only(), "hooked": readonly_backstop._HOOKED, "routes": {k: sorted(v) for k, v in routes.items()}}
     with TestClient(app, base_url=BOARD) as c:
         h = c.get("/")
         out["home"] = [h.status_code, h.text]
@@ -369,7 +369,7 @@ try: nm = json.loads(cout.strip().splitlines()[-1])
 except Exception: nm = None
 check("a normal start in its own process runs (exit 0, one JSON line)", cp.returncode == 0 and nm is not None, (cp.returncode, (T / "normal.err").read_text()[-600:]))
 if nm:
-    check("a normal start: the switch is off and the file-write backstop was never installed (readonly._HOOKED is False)", nm["ro"] is False and nm["hooked"] is False, (nm["ro"], nm["hooked"]))
+    check("a normal start: the switch is off and the file-write backstop was never installed (readonly_backstop._HOOKED is False)", nm["ro"] is False and nm["hooked"] is False, (nm["ro"], nm["hooked"]))
     check("the sweep reads the declared methods of at least 20 routes from the decorators", len(declared) >= 20, len(declared))
     check("a normal start: every custom route's methods are what its decorator declared (nothing widened)", nm["routes"] == expected,
           {k: (nm["routes"].get(k), expected.get(k)) for k in set(nm["routes"]) | set(expected) if nm["routes"].get(k) != expected.get(k)})
