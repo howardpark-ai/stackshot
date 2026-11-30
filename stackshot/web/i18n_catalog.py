@@ -15,7 +15,7 @@ One flat dict, `CATALOG`, of dotted key -> `str.format` template. The areas:
     link.*     the short labels of a bare address
     js.*       words only a page script says (copy, theme, receiver states, sent notes)
     chrome.*   the fixed buttons every page carries (reload, back to top)
-    canvas.*   the shell a canvas is read in: the way back, its name, the current page and its versions
+    canvas.*   the shell a canvas is read in: the way back, its name, the current page, its versions and the bar that offers a newer one
     search.*   the search page: its filters, summary lines, notes and result rows
     runners.*  the CI runners page: its cards, table, machine lines, switch buttons and as-of lines (js.runners.* are the words its script says)
     wait_ask.* the questions the server puts on a waiting item, and their three buttons (web/wait_words.py)
@@ -292,6 +292,8 @@ CATALOG: dict[str, str] = {
     "canvas.current": "Current page",
     "canvas.versions": "Versions",
     "canvas.until": "Until {when}",
+    "canvas.newer": "A newer version of this page is available.",
+    "canvas.reload": "Reload",
 
     # ------------------------------------------------------------------ side panel: frame
     "panel.title": "Summary",

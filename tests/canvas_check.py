@@ -3,6 +3,8 @@ the headers and the frame's sandbox do keep a stored page apart from the board. 
 network beyond this machine), and a second server on another port, which is another origin. A browser signed in with the board's cookie then checks that:
 
   - the shell's frame shows the imported page, and a version opens from the history control, at 390 px with nothing scrolling sideways;
+  - an open tab of the current page shows the reload bar once a poll finds a newer revision (never before, and never by reloading itself), the bar's button reloads to the newer page, and the bar is
+    readable at 390 px and in the board's chosen theme and the device's;
   - the page, in the frame and opened as a tab of its own, has an opaque origin: no cookie, no storage, no reach into the shell, and no request to the board (fetch, XHR, beacon, socket, image, form,
     popup), so the item it aims at is unchanged;
   - the frame cannot send itself or the shell's window to another origin: the other server gets nothing;
@@ -114,9 +116,14 @@ OLD = '<!doctype html><meta name="viewport" content="width=device-width,initial-
 VID = "20261101T080000.000001Z"
 
 
-def put(content, version=None, number=1, **more):
+SWAPS = [0]
+
+
+def put(content, version=None, number=1, swap=False, **more):
+    """Store a page. A swap replaces the page already there, which the store does only for a strictly newer modified time, so each swap is a minute after the last."""
+    if swap: SWAPS[0] += 1
     data = content.encode()
-    code, out = _canvas.post("testbox", {"number": number, "version": version, "content": base64.b64encode(data).decode(), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "modified": now, **more})
+    code, out = _canvas.post("testbox", {"number": number, "version": version, "content": base64.b64encode(data).decode(), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "modified": now + 60 * SWAPS[0], **more})
     assert code == 200, (code, out)
 
 
@@ -127,6 +134,9 @@ TIPS = """<!doctype html><meta name="viewport" content="width=device-width,initi
 put(TIPS, number=2)
 SCHEME = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>scheme</title><style>:root{color-scheme:light dark}</style><body><p id="p">Only the color scheme is declared here.</p></body>'
 put(SCHEME, number=3)
+BAR1 = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>bar</title><body><p><a href="__BOARD__/items/a1">board#a1</a></p><h1 id="v">first revision</h1></body>'.replace("__BOARD__", BOARD)
+BAR2 = BAR1.replace("first revision", "second revision")
+put(BAR1, number=4)
 
 fails, ran = [], []
 def check(name, cond, got=None):
@@ -294,6 +304,56 @@ def run(br):
     frame_bg = dpg.evaluate("() => getComputedStyle(document.querySelector('iframe')).backgroundColor")
     check("a page with only color-scheme light dark, on a dark screen: its text color differs from the frame's background", text_color != frame_bg, (text_color, frame_bg))
     dark.close()
+
+    # ---- 6d. an open canvas tab learns of a newer revision and offers a reload; it never reloads by itself
+    def bar_page(scheme, theme=None, clock=False):
+        c4 = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True, color_scheme=scheme)
+        c4.add_cookies([cookie()])
+        if theme:
+            c4.add_init_script(f"try{{localStorage.setItem('stackshot-theme','{theme}')}}catch(e){{}}")
+        p4 = c4.new_page()
+        if clock:
+            p4.clock.install()
+        p4.goto(BOARD + "/canvas/4"); p4.wait_for_load_state("load")
+        p4.query_selector("iframe").content_frame().wait_for_selector("#v")
+        return c4, p4
+
+    def bar_colors(p4):
+        return p4.evaluate("() => { const b = document.getElementById('cv-new'), k = b.querySelector('button'); return [getComputedStyle(b).backgroundColor, getComputedStyle(b).color, getComputedStyle(k).backgroundColor, getComputedStyle(k).color] }")
+
+    put(BAR1, number=4, swap=True)
+    c4, p4 = bar_page("light", clock=True)
+    origin = p4.evaluate("() => performance.timeOrigin")
+    check("reload bar: hidden while the page is the newest", not p4.is_visible("#cv-new"))
+    p4.clock.run_for(31000); p4.wait_for_timeout(500)
+    check("reload bar: still hidden after a poll that finds the same revision", not p4.is_visible("#cv-new"))
+    put(BAR2, number=4, swap=True)
+    p4.clock.run_for(31000)
+    p4.wait_for_selector("#cv-new", state="visible", timeout=10000)
+    check("reload bar: shown after a poll that finds a newer revision, with its words", p4.inner_text("#cv-new").replace("\n", " ").strip() == "A newer version of this page is available. Reload", p4.inner_text("#cv-new"))
+    p4.wait_for_timeout(1000)
+    check("reload bar: the page was not reloaded by itself", p4.evaluate("() => performance.timeOrigin") == origin and p4.query_selector("iframe").content_frame().inner_text("#v") == "first revision")
+    box = p4.query_selector("#cv-new button").bounding_box()
+    wide = p4.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+    check("reload bar: on a 390 px screen the button is a finger's size, inside the screen, and nothing scrolls sideways", box["width"] >= 44 and box["height"] >= 44 and box["x"] >= 0 and box["x"] + box["width"] <= 390 and wide[0] <= wide[1], (box, wide))
+    light = bar_colors(p4); shot(p4, "03-reload-bar-light")
+    p4.click("#cv-new button"); p4.wait_for_load_state("load")
+    p4.query_selector("iframe").content_frame().wait_for_selector("#v")
+    check("reload bar: the button reloads the page, which then shows the newer revision and no bar", p4.query_selector("iframe").content_frame().inner_text("#v") == "second revision" and not p4.is_visible("#cv-new"))
+    c4.close()
+    c4, p4 = bar_page("light", theme="dark")
+    put(BAR1, number=4, swap=True)
+    p4.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    p4.wait_for_selector("#cv-new", state="visible", timeout=10000)
+    dark_bar = bar_colors(p4); shot(p4, "04-reload-bar-dark")
+    check("reload bar: it follows the board's theme (dark chosen on a light device), and reads in both", dark_bar != light and p4.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark", (light, dark_bar))
+    c4.close()
+    c4, p4 = bar_page("dark")
+    put(BAR2, number=4, swap=True)
+    p4.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    p4.wait_for_selector("#cv-new", state="visible", timeout=10000)
+    check("reload bar: with no theme chosen it follows the device (dark)", bar_colors(p4) == dark_bar, bar_colors(p4))
+    c4.close()
 
     # ---- 7. signed out
     out = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True)

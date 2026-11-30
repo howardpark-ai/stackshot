@@ -1,7 +1,8 @@
-"""canvas.py (web/ui): the shell a canvas is read in (docs/canvas.md): one bar (the way back to the board, the canvas's number and title, its item, its versions) and the page in a sandboxed frame.
+"""canvas.py (web/ui): the shell a canvas is read in (docs/canvas.md): one bar (the way back to the board, the canvas's number and title, its item, its versions), a second bar that offers a newer revision
+of the current page, and the page in a sandboxed frame.
 
-The shell is the board's own page and runs no script (its policy, web/canvas_guard.py, allows none): the versions are a <details> list of links, so switching version loads a new shell and the frame never
-has to ask for anything itself. Nothing of the canvas is written into the shell but its title, escaped; the page is only ever the frame's address, so the bar is never part of what is stored and a
+The shell is the board's own page. Its one script is fixed text its policy (web/canvas_guard.py) allows by hash (web/canvas_bar.py): it gives the shell the board's theme and, on the current page's shell, shows the
+newer-revision bar. The versions are a <details> list of links, so switching version loads a new shell and the frame never has to ask for anything itself. Nothing of the canvas is written into the shell but its title, escaped; the page is only ever the frame's address, so the bar is never part of what is stored and a
 later reader of the bare page (…/raw) gets none of it. The frame's `sandbox` is `allow-scripts` and nothing else: no same origin, no forms, no popups, no moving the window.
 """
 from __future__ import annotations
@@ -12,11 +13,15 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.service import canvas as _canvas
+from stackshot.web import canvas_bar as _bar
 from stackshot.web import i18n as _i18n
 from stackshot.web.ui import under
 
 _CSS = """
-:root{color-scheme:light dark}
+:root{color-scheme:light dark;--nb:#e8f1ff;--nf:#0a2a5c;--nbtn:#0a4fb4;--nbtnf:#fff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--nb:#1d2b45;--nf:#e6eeff;--nbtn:#8ab4ff;--nbtnf:#0b1b36}}
+:root[data-theme=dark]{color-scheme:dark;--nb:#1d2b45;--nf:#e6eeff;--nbtn:#8ab4ff;--nbtnf:#0b1b36}
+:root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{display:flex;flex-direction:column;height:100dvh;font:15px/1.35 system-ui,sans-serif;background:Canvas;color:CanvasText}
@@ -29,6 +34,9 @@ summary::-webkit-details-marker{display:none}
 ul{position:absolute;right:0;top:100%;z-index:1;margin:0;padding:4px 0;list-style:none;max-height:70vh;overflow:auto;background:Canvas;border:1px solid GrayText;border-radius:8px;white-space:nowrap}
 li a{display:flex;justify-content:flex-start;padding:0 16px}
 li a[aria-current]{font-weight:600}
+.cv-new{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 12px;padding:6px 12px;background:var(--nb);color:var(--nf);border-bottom:1px solid GrayText}
+.cv-new[hidden]{display:none}
+.cv-new button{min-height:44px;min-width:44px;padding:0 16px;border:0;border-radius:8px;font:inherit;font-weight:600;background:var(--nbtn);color:var(--nbtnf);cursor:pointer}
 iframe{flex:1 1 auto;width:100%;min-height:0;border:0;background:Canvas}
 """
 _CLOCK = ('<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
@@ -63,6 +71,8 @@ def shell(rec: dict[str, Any], version: str | None) -> str:
     if rows:
         label = _esc(t("canvas.versions"))
         bar.append(f'<details><summary aria-label="{label}" title="{label}">{_CLOCK}</summary><ul>{"".join(rows)}</ul></details>')
+    fresh = "" if version or not rec.get("current") else (f'<div class="cv-new" id="cv-new" role="status" hidden data-rev="{_esc(rec["current"]["sha256"])}" data-url="{_esc(address(number) + "/revision")}">'
+                                f'<span>{_esc(t("canvas.newer"))}</span><button type="button">{_esc(t("canvas.reload"))}</button></div>')
     return (f'<!doctype html><html lang="{_esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
-            f'<title>{_esc(title)}</title><link rel="icon" href="{_esc(under("/favicon.svg"))}" type="image/svg+xml"><style>{_CSS}</style></head><body><header>{"".join(bar)}</header>'
-            f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" title="{_esc(name)}"></iframe></body></html>')
+            f'<title>{_esc(title)}</title><link rel="icon" href="{_esc(under("/favicon.svg"))}" type="image/svg+xml"><style>{_CSS}</style></head><body><header>{"".join(bar)}</header>{fresh}'
+            f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')

@@ -110,13 +110,25 @@ def body(content=PAGE, number=7, version=None, modified=T0, **more):
 # ---- every answer under /canvas and /mockup
 RAW_CSP = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; "
            "img-src data:; media-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
-SHELL_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+SHELL_CSP = ("default-src 'none'; script-src {hash}; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'self'; "
+             "base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+
+
+def script_hash(text):
+    """The hash the shell's policy must name: that of the one script the shell holds, read from the page itself."""
+    scripts = re.findall(r"<script>(.*?)</script>", text, re.S)
+    if len(scripts) == 1:      # a HEAD answer has no body: it is checked against the hash of the last page read
+        script_hash.last = "'sha256-" + base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode() + "'"
+    return script_hash.last if len(scripts) == 1 or not text else "(not one script)"
+
+
+script_hash.last = ""
 SEEN = []
 
 
 def headers_ok(label, r, shell=False):
     got = {k: r.headers.get_list(k) for k in ("content-security-policy", "x-frame-options", "x-content-type-options", "referrer-policy", "cache-control")}
-    want = {"content-security-policy": [SHELL_CSP if shell else RAW_CSP], "x-frame-options": ["SAMEORIGIN"], "x-content-type-options": ["nosniff"],
+    want = {"content-security-policy": [SHELL_CSP.format(hash=script_hash(r.text)) if shell else RAW_CSP], "x-frame-options": ["SAMEORIGIN"], "x-content-type-options": ["nosniff"],
             "referrer-policy": ["no-referrer"], "cache-control": ["no-store"]}
     check(f"headers: {label} ({r.status_code}) carries the isolation headers, once each", got == want, got)
     if not shell:
@@ -221,6 +233,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("rerun: newer content replaces the current page", r.status_code == 200 and r.json().get("result") == "replaced", (r.status_code, r.text))
     check("rerun: the replaced bytes are still on disk", (CANVAS_STORE / "12" / (sha(OLD1) + ".html")).is_file())
     check("rerun: the new page is served", plain(get("/canvas/12/raw").content) == newer)
+    check("revision: a replaced page has a new revision, and the open shell's would differ from it", get("/canvas/12/revision").text == sha(newer) != sha(OLD1), get("/canvas/12/revision").text)
     r = post(body(content=newer, number=12, modified=T0 + 20, title="Twelve", item="a1"))
     check("rerun: the same content with a newer time updates the record", r.status_code == 200 and r.json().get("result") == "updated" and 'href="/items/a1"' in get("/canvas/12").text, (r.status_code, r.text))
 
@@ -233,7 +246,18 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     hrefs = re.findall(r'href="(/canvas/7/versions/[^"]+)"', r.text)
     check("shell: one history control listing the versions, newest first, with their times", r.text.count("<details") == 1 and hrefs == [f"/canvas/7/versions/{V2}", f"/canvas/7/versions/{V1}"]
           and "Until Sun Nov 1st" in r.text and "12:00" in r.text, (hrefs, r.text[-1500:]))
-    check("shell: no script of its own, fits a phone", "<script" not in r.text and 'name="viewport"' in r.text)
+    check("shell: one script, fixed text, and it fits a phone", r.text.count("<script") == 1 and 'name="viewport"' in r.text)
+    cur = sha(PAGE)
+    bar = re.findall(r'<div class="cv-new"[^>]*>.*?</div>', r.text, re.S)
+    check("reload bar: the current shell holds it, hidden, with the revision it was drawn with and the address to ask", len(bar) == 1 and " hidden " in bar[0] and f'data-rev="{cur}"' in bar[0] and 'data-url="/canvas/7/revision"' in bar[0], bar)
+    check("reload bar: its words come from the catalog", "A newer version of this page is available." in bar[0] and ">Reload</button>" in bar[0], bar)
+    check("reload bar: it follows the board's theme and has a finger-sized button", all(x in r.text for x in ("--nb:", "[data-theme=dark]", "prefers-color-scheme:dark")) and "min-height:44px" in r.text, r.text[:2500])
+    check("reload bar: the script asks every 30 s, only while visible, and never reloads except on the button", "setInterval(ask,30000)" in r.text and "visibilityState!=='visible'" in r.text and r.text.count("location.reload()") == 1 and "addEventListener('click',function(){location.reload()})" in r.text)
+    rv = get("/canvas/7/revision")
+    check("revision: the current page's hash as plain text", rv.status_code == 200 and rv.text == cur and rv.headers["content-type"].startswith("text/plain"), (rv.status_code, rv.text))
+    check("revision: HEAD answers", req("HEAD", "/canvas/7/revision").status_code == 200)
+    check("revision: an unknown canvas is 404", get("/canvas/99/revision").status_code == 404)
+    check("revision: a version has none", get(f"/canvas/7/versions/{V1}/revision").status_code == 404)
     frame_rule = re.findall(r"iframe\{([^}]*)\}", r.text)
     check("shell: the frame takes the shell's own canvas color, no fixed light one", len(frame_rule) == 1 and "background:Canvas" in frame_rule[0] and not re.search(r"#[0-9a-fA-F]{3,8}\b|\bwhite\b|rgb", frame_rule[0]), frame_rule)
     headers_ok("the shell", r, shell=True)
@@ -241,6 +265,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("link: /canvas/<n>/versions/<id> opens the imported version", r.status_code == 200 and f'src="/canvas/7/versions/{V1}/raw"' in r.text and 'href="/canvas/7"' in r.text
           and 'sandbox="allow-scripts"' in r.text, (r.status_code, r.text[-1500:]))
     headers_ok("a version's shell", r, shell=True)
+    check("reload bar: a version's shell has none, and no poll address", 'class="cv-new"' not in r.text and 'data-rev="' not in r.text and r.text.count("<script") == 1, r.text[-900:])
     r = req("HEAD", "/canvas/7")
     check("shell: HEAD answers", r.status_code == 200, r.status_code)
     headers_ok("the shell, HEAD", r, shell=True)
@@ -264,7 +289,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
         r = get(path)
         check(f"routes: {path} serves nothing", r.status_code == 404 and b"data-m" not in r.content, (r.status_code, r.content[:80]))
         headers_ok(path, r)
-    PAGES = ("/canvas/7", f"/canvas/7/versions/{V1}", "/canvas/7/raw", f"/canvas/7/versions/{V1}/raw", "/canvas", "/canvas/99", "/mockup/7", "/canvas/7/nope")
+    PAGES = ("/canvas/7", f"/canvas/7/versions/{V1}", "/canvas/7/raw", f"/canvas/7/versions/{V1}/raw", "/canvas", "/canvas/99", "/mockup/7", "/canvas/7/nope", "/canvas/7/revision")
     for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
         before = tree()
         for path in PAGES[:4]:
@@ -281,7 +306,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
             for cookie in (None, "forged.cookie"):
                 r = get(path, cookie=cookie, headers=h)
                 check(f"signed out: {path} ({label}) shows no page", r.status_code in (302, 401, 404) and b"data-m" not in r.content and b"Release plan" not in r.content, (r.status_code, r.content[:80]))
-                if path.endswith("/raw"):
+                if path.endswith(("/raw", "/revision")):
                     check(f"signed out: {path} ({label}) is a plain 401, never a redirect inside the frame", r.status_code == 401 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
                 headers_ok(f"signed out {path} ({label})", r)
     r = get("/canvas/7", cookie=None, headers={"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"})
