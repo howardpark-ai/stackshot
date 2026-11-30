@@ -11,7 +11,7 @@ moves can never fire. The create and update tools refuse a NEW or reworded open 
   6  front_step.held and month_count: the one test the gate and the monthly count share; the count's numbers (closed in 30 days, closed by someone else, open ones the gate would refuse now)
 
     tests/run-suite front_step_refuse        → exit 0 / 1"""
-import contextlib, io, json, os, re, sys, pathlib, time, logging
+import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="frontrefuse-"); T = pathlib.Path(tmp)
@@ -190,7 +190,7 @@ check("6 month_count: closed in the last 30 days is the front agents' closed ste
 check("6 …by_other counts those a session other than the front agent closed (a server mark and an unsigned close are no session; a front agent's own close is not 'someone else')", c["by_other"] == 3, c)
 check("6 …open counts the open steps the gate would refuse now: the front step on a session-moved item, not the front agent's own item, not the owner's", c["open"] == 1 and c["ids"] == ["c2"], c)
 line = AR.front_step_count([], items, AR.Env(roles=ROLES, fallback=lambda p: MAIN, builder=lambda p: BUILD), now0)
-month = time.strftime("%Y-%m", time.localtime(now0))
+month = datetime.datetime.fromtimestamp(now0, _cfg.tz()).strftime("%Y-%m")
 check("6 front_step_count: the first run of a month returns the count with its month and the summary line", line[0] and line[0]["month"] == month and "3 of 6 closed by someone else" in line[1] and "1 open step(s)" in line[1], line)
 again = AR.front_step_count([{"front_step_count": line[0]}], items, AR.Env(roles=ROLES, fallback=lambda p: MAIN, builder=lambda p: BUILD), now0)
 check("6 …a month a record already holds one for is not counted again", again == (None, ""), again)
