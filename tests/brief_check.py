@@ -655,7 +655,13 @@ def sc_failed_load(pg, say):
     say("a send recorded on an item that then cannot be read says it was sent, in the same page",
         "Sent. The item could not be read again." in text and pg.evaluate("() => window.sameDocument === true") and state(pg)["url"] == f"/?item=a{m}" and len(answers(m)) == 1, (text, answers(m)))
     say("…leaves no box to send it twice, and marks the row", pg.query_selector("#brief textarea") is None and r["sent"], r)
-    pg.unroute(again); pg.click("#brief .bretry"); soon(pg, "() => !document.querySelector('#brief .bretry')")
+    pg.unroute(again)
+    # Once the route is gone, the panel's own live refresh may read the item before this click lands and draw the item over the Try again button (Playwright then waits for a button that
+    # is gone, until the 10 s limit). Either way the item is read, which is what the checks below assert, so a button that went away while clicking is not a failure; one still there is.
+    try: pg.click("#brief .bretry", timeout=3000)
+    except Exception:  # noqa: BLE001
+        if pg.query_selector("#brief .bretry") is not None: raise
+    soon(pg, "() => !document.querySelector('#brief .bretry')")
     soon(pg, "() => document.querySelector('#brief').innerText.includes('Sent')")
     say("…and reads it on asking, still saying it was sent", pg.query_selector("#brief .bretry") is None and pg.query_selector("#brief article.bitem .bsent .isent.ok") is not None, pg.inner_text("#brief"))
 
