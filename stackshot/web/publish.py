@@ -705,6 +705,11 @@ def _publish_now(force_versions: bool = False, host: str = "") -> str:
     except Exception as e:  # never let a publish failure surface as a tool error
         return f"(publish failed: {e})"
     finally:
+        try:
+            from stackshot.web import page_notes as _notes
+            _notes.retry()                  # a brain write whose commit failed left a note; this pass tries it again
+        except Exception as e:  # noqa: BLE001
+            _note("page-notes", f"page notes: retry failed: {e.__class__.__name__}: {e}")
         _preg._roles_sync_safe()            # the publish rebuilt the registry; roles.json follows it
 
 

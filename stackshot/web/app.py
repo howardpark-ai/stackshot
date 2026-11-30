@@ -39,6 +39,7 @@ from stackshot.web.routes import client_api as _routes_client_api
 from stackshot.web.routes import answers as _routes_answers
 from stackshot.web.routes import memo_files as _routes_memo_files
 from stackshot.web.routes import door_verify as _routes_door_verify
+from stackshot.web import page_notes as _page_notes
 from stackshot.web.routes import join as _routes_join
 from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import ui_api as _routes_ui_api
@@ -375,6 +376,7 @@ def build(
     _tool_autonomy.register(mcp)      # the `autonomy` tool: a person's row of the autonomy profile, read only (web/tools/autonomy.py)
     _signin.register(mcp)
     _routes_door_verify.register(mcp)      # `GET /frontdoor/verify` for the sign-in service, only on a board whose [behind_frontdoor] names a verify_secret_file (web/routes/door_verify.py)
+    _page_notes.register(mcp)      # `POST /frontdoor/page-written`: the front door says a brain write happened, the board commits that page (web/page_notes.py); door-internal, no tool
     _routes_client_api.register(mcp, client_get=client_get, recycle_wanted_tokens=recycle_wanted_tokens)
     _routes_answers.register(mcp, answer=answer)
     _routes_memo_files.register(mcp)      # the files of a memo-box note: upload and the two downloads (web/routes/memo_files.py)
