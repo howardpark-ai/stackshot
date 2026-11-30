@@ -719,6 +719,31 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         check("a held request is released when the server is told to stop", "stop" in results and results["stop"][0].json() == {"ts": cur} and time.time() - t_stop < 2, results.get("stop"))
         _stopping._STOP = False
         if _stopping._EVENT is not None: _stopping._EVENT.clear()
+        # a client that goes away mid-hold frees its slot at once, not at the next wake or the limit
+        import asyncio
+        from starlette.requests import Request
+        async def _left_mid_hold():
+            gone = asyncio.Event()
+            async def receive():
+                if not gone.is_set():
+                    await gone.wait()
+                return {"type": "http.disconnect"}
+            scope = {"type": "http", "method": "GET", "path": "/render-stamp", "query_string": f"after={cur}".encode(), "headers": [(b"cookie", f"{_signin._UI_COOKIE}={COOKIE}".encode())]}
+            task = asyncio.ensure_future(_rt_board.board_render_stamp(Request(scope, receive)))
+            dl = time.time() + 5
+            while not _web_board_home._HOLDS and time.time() < dl: await asyncio.sleep(0.01)
+            held = len(_web_board_home._HOLDS) == 1
+            gone.set()
+            done, _ = await asyncio.wait({task}, timeout=2)
+            if not done: task.cancel()
+            return held, bool(done)
+        # the stop event above was armed on the test client's loop; drop it so this loop arms its own
+        real_event = _stopping._EVENT; _stopping._EVENT = None
+        try:
+            held, freed = asyncio.run(_left_mid_hold())
+        finally:
+            _stopping._EVENT = real_event
+        check("a client that disconnects mid-hold: the request ends and its slot is free before any write or the limit", held and freed and not _web_board_home._HOLDS, (held, freed, len(_web_board_home._HOLDS)))
         r = get("/render-stamp?after=abc"); check("an after that is no number: the plain answer", r.status_code == 200 and r.json() == {"ts": cur}, r.text)
     finally:
         gate.set(); settle(); r2.Board = real_board; _wapp._board_home_drop(); _web_board_home._BOARD_HOME.update(html=None, drawn=0, failed=0.0)
