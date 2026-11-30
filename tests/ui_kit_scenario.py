@@ -881,9 +881,9 @@ check("the live script reloads only through reload(), only from the fallback or 
       L13.count("location.reload") == 1 and "function reload(){ss(KY,String(window.scrollY||0));location.reload()}" in L13 and L13.count("addEventListener('click',reload)") == 1
       and "if(k==='fail')fallback(ts)" in L13 and "if(!r.ok||r.redirected)throw 0" in L13 and "try{k=apply(t)}catch(e){k='fail'}" in L13)
 check("the in-place swap: a different shell or block set falls back to the reload; only a changed block is swapped; folds, the live audit card and the scroll position are kept; the stamp moves after the last block",
-      "if(!SH||!sh||sh.content!==SH.content)throw 0" in L13 and "K.join(' ')!==Object.keys(V).join(' ')" in L13 and "if(V[k]===W[k])return;" in L13 and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in L13
+      "if(!SH||!sh||sh.content!==SH.content){if(busy())return 'busy';throw 0}" in L13 and "K.join(' ')!==Object.keys(V).join(' ')" in L13 and "if(V[k]===W[k])return;" in L13 and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in L13
       and "if(oa&&na)na.parentNode.replaceChild(oa,na)" in L13 and "if(window.scrollY!==y)window.scrollTo(0,y)" in L13 and "R=S;M.content=String(S)}" in L13 and "document.dispatchEvent(new Event('stackshot:swapped'))" in L13)
-check("a newer render is not swapped in while a field has focus or text is selected: the banner shows instead", "if(busy()||tried===ts){newer=true;return}return update(ts)" in L13 and "if(busy())return 'busy'" in L13 and "INPUT|TEXTAREA|SELECT" in L13)
+check("a newer render is not swapped in while a field has focus or text is selected: the banner shows instead", "if(tried===ts){newer=true;return}return update(ts)" in L13 and "if(busy(o)){stuck=true;return}" in L13 and "if(busy())return 'busy';throw 0" in L13 and "INPUT|TEXTAREA|SELECT" in L13)
 
 # the pane-recycle line and badge
 h_norec = Bd().html()
@@ -999,7 +999,7 @@ check("History, a shown label equal to another option's stored label: one option
 check("…and the option at the answer's letter when it carries one", h_d2.count("<b>picked</b>") == 1 and "Plan, the second way. · <b>picked</b>" in h_d2, h_d2[:1600])
 LJ = r2._LIVE_JS.split("function apply(t)")[1].split("function update")[0]
 check("the live refresh asks whether an answer form holds a pick or a note before it compares frames, so a refresh under way when he picks never reloads the page under the pick",
-      LJ.index("if(busy())return 'busy'") < LJ.index("sh.content!==SH.content") and "input[name=choice]:checked" in r2._LIVE_JS, LJ[:500])
+      LJ.index("if(busy())return 'busy';throw 0") > LJ.index("sh.content!==SH.content") and LJ.index("if(busy(o)){stuck=true;return}") > 0 and "input[name=choice]:checked" in r2._LIVE_JS, LJ[:500])
 plain_g = [re.sub(r"<[^>]+>", "", x) for x in e_a]
 check("the search text of that answer has the option lines plain, one each", "the options were:" in plain_g and "Ship (recommended): Ship it now." in plain_g and "Wait: Hold it until the review. · picked" in plain_g, plain_g)
 

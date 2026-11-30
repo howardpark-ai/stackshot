@@ -2340,9 +2340,10 @@ check("errors: the poll script is on the page, polls /render-stamp uncached, eve
 check("errors: a redirect (sign-in), a non-OK answer or a body that is not the stamp counts as unreachable; a 401 (signed out) is not a retry (the sign-in suite runs the script)",
       "if(!r.ok||r.redirected)throw 0" in L and "typeof d.ts!=='number')throw 0" in L and ".catch(function(){if(!out)down=true})" in L
       and "if(r.status===401){out=true;throw 0}" in L and "function poll(){if(out)return;" in L)
-check("errors: a newer render updates the page in place unless a field has focus, text is selected or the panel's menu is open — then the banner",
-      "if(busy()||tried===ts){newer=true;return}return update(ts)" in L and "if(busy())return 'busy'" in L and "else if(k==='busy')newer=true" in L
-      and "#panel[data-pbusy],#panel-menu:not([hidden])" in L and "INPUT|TEXTAREA|SELECT" in L)
+check("errors: a newer render updates the page in place; busy (focus, selection, typed text, an open side-panel menu) holds only the block it is in, which then gets the banner when it itself changed",
+      "if(tried===ts){newer=true;return}return update(ts)" in L and "if(busy(o)){stuck=true;return}" in L and "if(!later&&!stuck){if(BM)" in L and "return stuck?'busy':later?'later':'done'" in L
+      and "else if(k==='busy')newer=true" in L and "if(busy())return 'busy';throw 0" in L and "function busy(r){r=r||document;" in L
+      and "#panel[data-pbusy],#panel-menu:not([hidden])" in L and "INPUT|TEXTAREA|SELECT" in L and "r.contains(a)" in L and "r.contains(g.anchorNode)" in L)
 check("errors: no reload loop — a stamp already reloaded for only gets the banner; no stamp on the page never reloads",
       "function fallback(ts){if(window.ssBrief&&ssBrief.draft()){newer=true;return}if(ss(KF)!==String(ts)){ss(KF,String(ts));reload()}else newer=true}" in L and "if(!R||ts<=R)" in L)
 # the in-place update (a board write used to republish the page and reload it)
@@ -2358,7 +2359,7 @@ check("long poll: the script asks /render-stamp?after=<newest stamp seen>, asks 
       "'/render-stamp?after='+a" in L and "function hang(){if(out||held||document.hidden)return;" in L and "var m=d.ts>a||Date.now()-t>=5000" in L and "if(m)hang()" in L
       and "timer=setTimeout(poll,down?15000:60000);hang()" in L and "document.hidden&&held" in L and "seen(d.ts)" in L, L[:300])
 check("in place: a different shell (a deploy's script or style), a different block set or a missing block falls back to the reload",
-      "if(!SH||!sh||sh.content!==SH.content)throw 0" in L and "if(!K.length||K.join(' ')!==Object.keys(V).join(' '))throw 0" in L and "if(!o||!n)throw 0" in L)
+      "if(!SH||!sh||sh.content!==SH.content){if(busy())return 'busy';throw 0}" in L and "Object.keys(V).join(' ')){if(busy())return 'busy';throw 0}" in L and "if(!o||!n){if(busy())return 0;throw 0}" in L)
 check("in place: only a changed block is swapped; a block with a popover open waits; folds, the live audit line and the scroll are kept",
       "if(V[k]===W[k])return;" in L and "if(o.querySelector('details:not(.fold)[open]')){later=true;return}" in L
       and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in L and "if(oa&&na)na.parentNode.replaceChild(oa,na)" in L and "if(window.scrollY!==y)window.scrollTo(0,y)" in L)

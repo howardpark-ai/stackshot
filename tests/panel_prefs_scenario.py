@@ -265,7 +265,7 @@ def part_open():
         live = r2._LIVE_JS
         check("the in-place swap leaves the body and the panel alone: it swaps blocks by id, reads no panel class and no panel state, and never writes the body's class",
               "panel-pin" not in live and "panel-open" not in live and "panel-peek" not in live and "classList" not in live.replace("B.className", "")
-              and "#panel" not in live.replace("#panel[data-pbusy],#panel-menu:not([hidden])", ""), None)
+              and "#panel" not in live.replace("#panel[data-pbusy],#panel-menu:not([hidden])", "").replace("r.closest('#panel')", ""), None)
         post({"open": False}); fresh = get("/").text
         check("the page the swap fetches (the same URL, as the same person) is closed too, so a swapped-in page agrees with the body already there", state(fresh) == "closed", state(fresh))
         post({"open": True})
@@ -694,7 +694,7 @@ def part_order():
         js = mine[0]
         check("the Tab key in the move menu puts the focus back on the grip, as Escape does (closeMenu(true))", re.search(r"k==='Tab'\)closeMenu\(true\)", js) is not None and re.search(r"k==='Escape'\).{0,80}closeMenu\(true\)", js, re.S) is not None)
         check("the order script no longer closes the menu or cancels a drag on the live update's swap (the update waits instead)", "stackshot:swapped" not in js and "data-pbusy" in js and "removeAttribute('data-pbusy')" in js, js.count("swapped"))
-        live_js = r2._LIVE_JS; busy_fn = live_js[live_js.index("function busy()"):live_js.index("function draw()")]
+        live_js = r2._LIVE_JS; busy_fn = live_js[live_js.index("function busy("):live_js.index("function draw()")]
         check("the live update is busy while the move menu is open or a drag is on (it keeps its 'newer board' state and retries), and fires 'swapped' only when a block was replaced",
               "#panel[data-pbusy]" in busy_fn and "#panel-menu:not([hidden])" in busy_fn and "if(did)document.dispatchEvent(new Event('stackshot:swapped'))" in live_js and "did=true" in live_js
               and live_js.count("stackshot:swapped") == 1, busy_fn)

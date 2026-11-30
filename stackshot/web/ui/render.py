@@ -1626,7 +1626,8 @@ _BFCACHE_JS = "<script>window.addEventListener('pageshow',function(e){if(e.persi
 # as the stamp does), parses it, and swaps only the top-level blocks (the stat tiles, Need your call (agents), Machines, Anchor hub,
 # the index, the four item sections, by id) whose fingerprint in the stackshot-blocks meta changed. Kept across a swap: the scroll
 # position, each fold's open state, the live audit line (its own script keeps it current), the focused link; a block with a
-# popover open in it is left for the next tick. The page's own script and style are fingerprinted too (the stackshot-shell
+# popover open in it is left for the next tick. A block that holds the viewer's focus, selection, typed answer or an open side-panel menu
+# (busy(block)) is never swapped under them: the other changed blocks swap anyway, and the banner shows only when a held block itself changed. The page's own script and style are fingerprinted too (the stackshot-shell
 # meta, Board.html): a render whose shell differs (a deploy that changed the page's JS, CSS or frame), a block set that
 # differs, or anything that throws falls back to the full reload (scroll position kept, the folds back to their defaults). A fetch that
 # still lands on the older copy (a cache in the way) does not loop: that stamp then only gets the banner; so does a fallback
@@ -1637,8 +1638,8 @@ _LIVE_JS = r"""(function(){var M=document.querySelector('meta[name="stackshot-re
 var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.querySelector('meta[name="stackshot-blocks"]'),V=bl(document),KY='stackshot.reload.y',KF='stackshot.reload.for',down=false,newer=false,out=false,told=false,timer=null,last=0,tried=0,inflight=null,held=null,lastts=R;
 function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 var y=ss(KY);if(y!==null){ss(KY,null);window.addEventListener('load',function(){window.scrollTo(0,+y)})}
-function typed(){var l=document.querySelectorAll('form.hanswer textarea,form.hanswer input[type=text],form.hanswer input:not([type])');for(var i=0;i<l.length;i++)if(l[i].value)return true;return !!document.querySelector('form.hanswer input[name=choice]:checked')||!!document.querySelector('form.hanswer .attach-chips .chip')}
-function busy(){var a=document.activeElement,s=window.getSelection?String(window.getSelection()):'';return !!((a&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||(a.matches&&a.matches('.rsz'))))||document.querySelector('.rsz.drag')||document.querySelector('#panel[data-pbusy],#panel-menu:not([hidden])')||s||typed())}
+function typed(r){var l=r.querySelectorAll('form.hanswer textarea,form.hanswer input[type=text],form.hanswer input:not([type])');for(var i=0;i<l.length;i++)if(l[i].value)return true;return !!r.querySelector('form.hanswer input[name=choice]:checked')||!!r.querySelector('form.hanswer .attach-chips .chip')}
+function busy(r){r=r||document;var a=document.activeElement,g=window.getSelection?window.getSelection():null,s=g?String(g):'',pn=r===document||(r.closest&&r.closest('#panel'));return !!((a&&r.contains(a)&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||(a.matches&&a.matches('.rsz'))))||r.querySelector('.rsz.drag')||(pn&&document.querySelector('#panel[data-pbusy],#panel-menu:not([hidden])'))||(s&&(r===document||(g.anchorNode&&r.contains(g.anchorNode))||(g.focusNode&&r.contains(g.focusNode))))||typed(r))}
 function draw(){var k=out?'out':down?'down':newer?'new':'';if(out&&!told){told=true;var a=B.querySelector('#conn-signin');if(a)a.setAttribute('href',location.pathname+location.search);document.dispatchEvent(new Event('stackshot:signedout'))}B.className='conn'+(k?' '+k:'');B.hidden=!k}
 function reload(){ss(KY,String(window.scrollY||0));location.reload()}
 function fallback(ts){if(window.ssBrief&&ssBrief.draft()){newer=true;return}if(ss(KF)!==String(ts)){ss(KF,String(ts));reload()}else newer=true}
@@ -1654,17 +1655,18 @@ o.parentNode.replaceChild(x,o);if(oa&&a&&oa.contains(a)&&document.activeElement!
 if(k){var b=[].slice.call(x.querySelectorAll(a.tagName)).filter(function(e){return key(e)===k})[0];if(b)try{F(b)}catch(e){}}}
 function apply(t){var D=new DOMParser().parseFromString(t,'text/html'),m=D.querySelector('meta[name="stackshot-rendered"]'),S=m?+m.content:0,
 sh=D.querySelector('meta[name="stackshot-shell"]');if(!S)throw 0;if(S<=R)return 'old';
-if(busy())return 'busy';
-if(!SH||!sh||sh.content!==SH.content)throw 0;
-var W=bl(D),K=Object.keys(W);if(!K.length||K.join(' ')!==Object.keys(V).join(' '))throw 0;
-var P=K.map(function(k){var o=document.getElementById(k),n=D.getElementById(k);if(!o||!n)throw 0;return[k,o,n]});
-var y=window.scrollY,later=false,did=false;
+if(!SH||!sh||sh.content!==SH.content){if(busy())return 'busy';throw 0}
+var W=bl(D),K=Object.keys(W);if(!K.length||K.join(' ')!==Object.keys(V).join(' ')){if(busy())return 'busy';throw 0}
+var P=K.map(function(k){var o=document.getElementById(k),n=D.getElementById(k);if(!o||!n){if(busy())return 0;throw 0}return[k,o,n]});
+if(P.indexOf(0)>=0)return 'busy';
+var y=window.scrollY,later=false,did=false,stuck=false;
 P.forEach(function(p){var k=p[0],o=p[1];if(V[k]===W[k])return;
+if(busy(o)){stuck=true;return}
 if(o.querySelector('details:not(.fold)[open]')){later=true;return}swap(o,p[2]);V[k]=W[k];did=true});
-if(!later){if(BM)BM.content=D.querySelector('meta[name="stackshot-blocks"]').content;var g=document.getElementById('rendered'),ng=D.getElementById('rendered'),c=B.querySelector('.c-down'),nc=D.querySelector('#conn .c-down');
+if(!later&&!stuck){if(BM)BM.content=D.querySelector('meta[name="stackshot-blocks"]').content;var g=document.getElementById('rendered'),ng=D.getElementById('rendered'),c=B.querySelector('.c-down'),nc=D.querySelector('#conn .c-down');
 if(g&&ng)g.innerHTML=ng.innerHTML;if(c&&nc)c.textContent=nc.textContent;R=S;M.content=String(S)}
 if(window.scrollY!==y)window.scrollTo(0,y);
-if(did)document.dispatchEvent(new Event('stackshot:swapped'));return later?'later':'done'}
+if(did)document.dispatchEvent(new Event('stackshot:swapped'));return stuck?'busy':later?'later':'done'}
 function update(ts){if(inflight)return inflight;
 inflight=fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}})
 .then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.text()})
@@ -1673,7 +1675,7 @@ if(k==='fail')fallback(ts);else if(k==='old'){tried=ts;newer=true}else if(k==='b
 .then(function(){inflight=null},function(e){inflight=null;throw e});return inflight}
 function seen(ts){if(!R||ts<=R){newer=false;ss(KF,null);return}
 document.dispatchEvent(new CustomEvent('stackshot:newer',{detail:ts}));
-if(busy()||tried===ts){newer=true;return}return update(ts)}
+if(tried===ts){newer=true;return}return update(ts)}
 function poll(){if(out)return;var t=Date.now();if(t-last<2000)return;last=t;clearTimeout(timer);document.dispatchEvent(new Event('stackshot:poll'));
 fetch('@ROOT@/render-stamp',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.json()})
 .then(function(d){if(!d||typeof d.ts!=='number')throw 0;down=false;lastts=d.ts;return seen(d.ts)}).catch(function(){if(!out)down=true})
