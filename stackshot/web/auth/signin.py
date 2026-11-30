@@ -266,7 +266,9 @@ def _safe_next(v) -> str:
     for s in (v, unquote(v)):
         if not s.startswith("/") or s.startswith("//") or re.search(r"[\\\x00-\x1f\x7f]", s):
             return "/"
-    return v
+    from stackshot.web import legacy_redirect as _lr      # a stale link: an old root page address (before the prefix) returns to the same page under it
+    from stackshot.web import ui as _ui
+    return _lr.moved(_ui.PREFIX, v) or v
 
 
 def _landing() -> str:

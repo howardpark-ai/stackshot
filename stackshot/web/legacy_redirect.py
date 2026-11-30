@@ -1,0 +1,64 @@
+"""legacy_redirect.py (web): the old root addresses of a board that is served at /<name>/... ([web] path_prefix, or the board's stored address).
+
+With the prefix on, a board's pages answer under it, and the addresses they had at the root (`/items/N`, `/closed`, `/projects/x`, ...) are kept as 302s to the same address under the prefix until
+`[web] legacy_redirects` is turned off (read live), when they are a 404. The decision is pure and sits here; web/app.py BoardAddress asks it for each request it leaves to the root and
+web/auth/signin.py `_safe_next` asks `moved` for a stale sign-in link. Only GET and HEAD move: a POST at the old address is answered as before. With no prefix nothing here runs.
+
+`REDIRECTED` holds the first path segments of the root GET routes that are board pages. `EXEMPT` holds the others, each with why it stays at the root. tests/board_address_scenario.py reads the
+route table of the app and fails on a GET route whose first segment is in neither, so a new root page cannot be added without choosing."""
+from __future__ import annotations
+
+from typing import Any
+
+# The first segment of a root GET address that is a board page: it answers under the prefix too, so it moves there. (`/for-you` and `/mockup` have no GET route: a new one is added here with it.)
+REDIRECTED = frozenset({"items", "closed", "projects", "search", "runners", "audits", "landed", "routing", "canvas", "index.html"})
+
+# The first segment of a root GET address that is not a board page, and why it stays where it is.
+EXEMPT = {
+    "": "the list of the person's boards (web/routes/my_boards.py), the root address on purpose",
+    "boards": "the list's own address",
+    "mcp": "the machines' route", "client": "the machines' routes", "keys": "the machines' routes", "frontdoor": "the front door's check",
+    ".well-known": "the discovery documents", "authorize": "the OAuth routes", "token": "the OAuth routes", "register": "the OAuth routes", "consent": "the OAuth routes",
+    "auth": "the OAuth routes", "join": "the invitation page", "verify": "the front door's check", "login": "the sign-in", "ui": "the sign-in",
+    "healthz": "the health check", "render-stamp": "the render stamp of the root board", "answer-tokens": "a script's data route", "colors": "a script's data route",
+    "probe": "a probe", "audit": "the audit's status route", "runners.json": "a data file", "prefs": "a script's route",
+    "files": "static file", "static": "static file", "fonts": "static file", "favicon.svg": "static file", "manifest.webmanifest": "static file", "apple-touch-icon.png": "static file",
+}
+
+
+def first_segment(path: str) -> str:
+    return path[1:].split("/", 1)[0] if path.startswith("/") else ""
+
+
+def is_page(path: str) -> bool:
+    """True when `path` (a root address, no query) is a board page that has an address under the prefix."""
+    first = first_segment(path)
+    if first in REDIRECTED:
+        return True
+    from stackshot.core import config as _cfg
+    return bool(first) and "/" in path[1:] and first.lower() in {d.split("/", 1)[0].lower() for d in _cfg.page_dirs()}      # /<page dir>/<slug>
+
+
+def enabled() -> bool:
+    from stackshot.core import config as _cfg
+    return _cfg.web_legacy_redirects()
+
+
+def moved(prefix: str, address: str) -> str | None:
+    """The address under `prefix` for an old root address (path, with its query and fragment as written), or None when it is no old page address or the switch is off."""
+    if not prefix or not enabled():
+        return None
+    path = address.split("?", 1)[0].split("#", 1)[0]
+    return prefix + address if is_page(path) else None
+
+
+def target(scope: dict[str, Any], prefix: str) -> str | None:
+    """The Location of a GET or HEAD for an old root page address, or None when the request is none (another method, not a page, an address no browser sends). The path is kept as it was written (`raw_path`), with its query."""
+    if scope.get("method") not in ("GET", "HEAD"):
+        return None
+    path = str(scope.get("path") or "")
+    raw = bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1") or path
+    if path.startswith("//") or not is_page(path) or not raw.startswith("/") or not raw.isascii() or not raw.isprintable() or " " in raw:
+        return None
+    query = bytes(scope.get("query_string") or b"").decode("latin-1")
+    return prefix + raw + ("?" + query if query else "")
