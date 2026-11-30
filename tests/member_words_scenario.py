@@ -316,6 +316,31 @@ def run(c, shared):
     got = " ".join(t for g, t in told if g == "a57")
     two("the escalation names who answered", "member-b answered" in got and "see that the answer is acted on" in got, "member-a answered" in got and "see that his answer is acted on" in got, got)
 
+    # ---- the four name matchers read every member (a second member's name is not a session, a no-action note, a wait or a dated note's name)
+    from stackshot.service import messaging as _msg
+    from stackshot.web.tools import notes as _wt_notes, rules as _wt_rules
+    for who in ("member-a", "Member-A board"):
+        check(f"{n}: the first member is not a session ({who})", not telling._owner_is_session(who))
+    check(f"{n}: a session name is a session", telling._owner_is_session("alpha-build"))
+    _real_names = telling._anc.names
+    telling._anc.names = lambda: {"u1": "member-a", "u2": "member-b", "u3": "MB board"}      # a registry that holds panes named like the members: only a board of one member lets the second name read as a session
+    try:
+        check(f"{n}: the first member is not a session even where a pane has its name", not telling._owner_is_session("member-a"))
+        check(f"{n}: the second member's name is a session only on a board of one", telling._owner_is_session("member-b") is (not shared))
+        check(f"{n}: the second member's alias with ' board' is a session only on a board of one", telling._owner_is_session("MB board") is (not shared))
+    finally:
+        telling._anc.names = _real_names
+    check(f"{n}: nothing needed from the second member is a no-action note only where it is a member", bool(_msg._own_no_actions("nothing needed from member-b")) is shared)
+    check(f"{n}: nothing for the second member's alias is a no-action note only where it is a member", bool(_msg._own_no_actions("nothing for MB")) is shared)
+    check(f"{n}: the first member's no-action phrase reads as before", bool(_msg._own_no_actions("nothing needed from member-a")) and bool(_msg._own_no_actions("no action needed from you")))
+    check(f"{n}: the first member's wait reads as before", _wt_notes._waits_on_owner("blocked on member-a's decision") and _wt_notes._waits_on_owner("waits until member-a decides"))
+    check(f"{n}: the second member's wait draws the note only where it is a member", _wt_notes._waits_on_owner("blocked on member-b's decision") is shared and _wt_notes._waits_on_owner("waits until MB decides") is shared)
+    both = "- keep it (member-a, 2026-11-30)\n- and this (member-b, 2026-11-30)\n- and (MB 2026-11-30)\n- and (Adapted 2026-11-30)"
+    got = _wt_rules._cowork_filter(both)
+    check(f"{n}: the dated note of the first member is stripped", "member-a, 2026" not in got and "keep it" in got, got)
+    check(f"{n}: the dated note of the second member is stripped only where it is a member", ("member-b, 2026" in got) is (not shared) and ("MB 2026" in got) is (not shared), got)
+    check(f"{n}: a note dated with no name is stripped", "Adapted 2026" not in got, got)
+
 
 with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=False) as c:
     run(c, True)

@@ -88,7 +88,12 @@ def _session_id(value: str) -> str:
 # inside a request ("... sending it as an fyi so it waits for your next turn") says nothing about the person's part and is no note.
 _NOT_FOR_OWNER = (f"nothing needed from {OWNER}", f"nothing for {OWNER}", "no action needed", f"no action for {OWNER}", "no decision needed",
                   "nothing to decide", "FYI", "for your information", "for the record", "no reply needed")
-_NOT_FOR_OWNER_RE = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in _NOT_FOR_OWNER) + r")\b", re.IGNORECASE)
+# The same phrases as a regex template: where one names the owner, `{names}` reads every member's name and alias.
+_NOT_FOR_OWNER_TEMPLATE = r"\b(?:" + "|".join("{names}".join(re.escape(part) for part in p.split(OWNER)) for p in _NOT_FOR_OWNER) + r")\b"
+
+
+def _not_for_rx() -> "re.Pattern[str]":
+    return _members.names_rx(_NOT_FOR_OWNER_TEMPLATE, re.IGNORECASE)
 _DASHES = "-" + chr(0x2013) + chr(0x2014)
 _BULLETS = "*+" + chr(0x2022) + chr(0x2023) + chr(0x25E6) + chr(0x00B7) + _DASHES      # a list marker at the start of a line
 _QUOTES = {0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"'}      # curly quotes read as the plain ones ("it's an FYI" with a typographic apostrophe)
@@ -103,7 +108,7 @@ _LEAD_ID = re.compile(r"(?:\A|[\n.!?:])[ \t]*" + _ITEM_ID + r"[ \t]*\Z", re.IGNO
 _LEAD_BULLETS = "".join(c for c in _BULLETS if c not in _EMPHASIS)      # a list marker that is not also an emphasis mark: "*" is read as emphasis wherever it stands, so it takes no second branch of its own (two ways to read one "*" made a line of them match in exponentially many ways before it failed)
 _LEAD_ITEM = r"(?:[a-z][a-z-]*#|[a-z])(?:\d{1,6}(?!\d)[:.,;]?|\d{2,6}\)|\d{7,9}[.)])"      # an item id in a line's lead, as ONE reading of a digit run: "a12", "a12:", "a12." or, as the old pattern also read it, an id with up to six digits whose last digits are a number with its stop ("a12)", "a1234567.")
 _LINE_LEAD = re.compile(r"\A(?:[ \t]*(?:[" + re.escape(_EMPHASIS) + r"]|[" + re.escape(_LEAD_BULLETS) + r"](?=\s|\Z)|\(?\d{1,3}[.)]|\[\d{1,3}\]|" + _LEAD_ITEM + r"))*[ \t]*\Z", re.IGNORECASE)      # all that stands before the phrase on its line is a list marker, a number, an item id or emphasis: "- ", "1) ", "(1) ", "a12: ", "**". Every alternative starts with a character of its own and reads a run in one way only, so the match is linear in the line (no nested quantifier whose parts overlap)
-_FROM_YOU = re.compile(r"(?:(?:from|by|for)\s+(?:you|him|" + re.escape(OWNER) + r")|on\s+your\s+part)\b[ \t]*", re.IGNORECASE)      # "no action needed from you": the phrase's own tail, no condition on it
+_FROM_YOU_TEMPLATE = r"(?:(?:from|by|for)\s+(?:you|him|{names})|on\s+your\s+part)\b[ \t]*"      # `{names}`: every member's name and alias. "no action needed from you": the phrase's own tail, no condition on it
 
 
 def _own_no_actions(text: str) -> "list[re.Match[str]]":
@@ -115,12 +120,12 @@ def _own_no_actions(text: str) -> "list[re.Match[str]]":
     is no statement of the sender's: the text is a request or a description that happens to use the word."""
     text = _EMPH_UNDERSCORE.sub(" ", text.translate(_QUOTES))      # an underscore that is emphasis ("_FYI_") reads as a space; one inside a word ("my_fyi_mode") stays
     found = []
-    for m in _NOT_FOR_OWNER_RE.finditer(text):
+    for m in _not_for_rx().finditer(text):
         before = text[:m.start()].rstrip(" \t")
         bare = before.rstrip(_EMPHASIS).rstrip(" \t")                # the text before the phrase without the emphasis marks that wrap it
         last_line = before.rsplit("\n", 1)[-1]
         after = text[m.end():].lstrip(_EMPHASIS + " \t")
-        tail = _FROM_YOU.match(after)
+        tail = _members.names_rx(_FROM_YOU_TEMPLATE, re.IGNORECASE).match(after)
         rest = after[tail.end():].lstrip(_EMPHASIS + " \t") if tail else after
         ends = not rest or rest[0] in _ENDS_STATEMENT
         if not bare or bare[-1] in _OPENS_STATEMENT or _LINE_LEAD.match(last_line) or _LEAD_ID.search(bare):
@@ -146,7 +151,7 @@ def _without_no_action(text: str) -> str:
         while end < len(text) and text[end] in _EMPHASIS:
             end += 1
         rest = text[end:]
-        tail = _FROM_YOU.match(text, end + len(rest) - len(rest.lstrip(" \t")))      # "no action needed from you": its tail goes with it, or the "you" would read as somebody named to act
+        tail = _members.names_rx(_FROM_YOU_TEMPLATE, re.IGNORECASE).match(text, end + len(rest) - len(rest.lstrip(" \t")))      # "no action needed from you": its tail goes with it, or the "you" would read as somebody named to act
         out += [text[at:start], " "]
         at = tail.end() if tail else end
     return "".join(out) + text[at:]
@@ -972,7 +977,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
                         f"If {OWNER} does have something to do here, name the open item of his it is about by its plain id (a message that names one is delivered), or leave that phrase out.")
     if ignored is not None:
         _handled("marked-no-action-phrase", "judged-on-items", f"Its text also says {ignored.group(0)!r}, which was left out because the message names {', '.join(_gh.shown(g) for g in his)}, an open item of {OWNER}'s, so it was taken as a request.")
-    elif (word := _NOT_FOR_OWNER_RE.search(marked.translate(_QUOTES))) is not None:          # the phrase is used inside a sentence: no note, and the items it names decide
+    elif (word := _not_for_rx().search(marked.translate(_QUOTES))) is not None:          # the phrase is used inside a sentence: no note, and the items it names decide
         _handled("marked-no-action-phrase", "judged-on-items", f"Its text uses {word.group(0)!r} inside a sentence, which is not read as saying nothing is needed from {OWNER}, so it was judged on the items it names.")
     rep = (_builder_report(name, text, sender, idx, roles) if sender.strip() else "")
     if rep:
