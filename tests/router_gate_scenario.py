@@ -17,7 +17,7 @@ tool), not on a trivial one; the rubric no longer says "when unsure, archive it"
     tests/run-suite router_gate        → exit 0 / 1"""
 import json, os, re, sys, time, pathlib, logging, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _notice_ids; _notice_ids.install()
 tmp = _scratch.mkdtemp(prefix="routergate-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), gbrain=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml

@@ -13,7 +13,7 @@ shown as `work by` when the mover is a front agent; the rubric says it.
     tests/run-suite router_items        → exit 0 / 1"""
 import json, os, re, sys, time, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _notice_ids; _notice_ids.install()
 tmp = _scratch.mkdtemp(prefix="routeritems-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
