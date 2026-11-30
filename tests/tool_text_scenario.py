@@ -264,7 +264,7 @@ def _other(a):
         sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items()]
     check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest",
           all(r == "ubuntu-latest" for rs in sw.values() for n, r in rs)
-          and sum(len(rs) for rs in sw.values()) == 10, sw)   # tests.yml: proof (main's read of the queue's run), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
+          and sum(len(rs) for rs in sw.values()) == 11, sw)   # tests.yml: proof (main's read of the queue's run), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
 
     # ================================================================= 5. the generated what-changed line
     S = lambda tools, **kw: {"format": 1, "instructions": kw.get("ins", "i"), "resources": kw.get("res", {}), "tools": tools}
