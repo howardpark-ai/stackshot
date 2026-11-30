@@ -521,7 +521,7 @@ Left for later, and printed as `stub`: the front door's own entry (the plan prin
 
 ## Checked by
 
-`tests/frontdoor_run_scenario.py` is the run with real processes: a front door in front of two boards (`main` and `side`), each its own process with its own config, store, port, bearer token, copy of the signing secret and `[behind_frontdoor]` table, and a third board with no table, all on loopback ports chosen at run time under one scratch folder (nothing of an instance is read or written). The test plays the reverse proxy and checks, in a round it runs four times (at the start, then after the front door, `main` and `side` are each stopped by their PID and started again, one after another):
+`tests/frontdoor_signin_run_scenario.py` (its first part, `frontdoor_run`) is the run with real processes: a front door in front of two boards (`main` and `side`), each its own process with its own config, store, port, bearer token, copy of the signing secret and `[behind_frontdoor]` table, and a third board with no table, all on loopback ports chosen at run time under one scratch folder (nothing of an instance is read or written). The test plays the reverse proxy and checks, in a round it runs four times (at the start, then after the front door, `main` and `side` are each stopped by their PID and started again, one after another):
 
 - Each member signs in through the door and each board records the person the proxy named, in its own store and never in the other's; an identity header the client sends itself is not taken for the caller, and the caller's own `Authorization` stops at the door.
 - The door's refusals: no identity header (401), a caller on no board, two boards and no `board`, a board that is not the caller's (nothing is written).

@@ -3,7 +3,7 @@
 Covers: an item with next lines and no stored steps has the checklist its lines give, all open (the list starts from now); `update(done=[…])` checks a step by position,
 by its exact text and by a JSON string, `dropped=[…]` drops one, and a marked step keeps its place, with who marked it and when; `next` stays the text of the open
 lines exactly (what every reader of next reads: get, the home row, the guards, the hand-off record); a next write that no longer lists an open step the call does not
-mark keeps that step open as written and says so (a step-kept fix; tests/five_fixes_scenario.py has the full set), and a line rewritten with words added is refused; one that only adds or reorders open steps works, the open steps taking the new order in the places open steps
+mark keeps that step open as written and says so (a step-kept fix; tests/fix_and_tell_scenario.py has the full set), and a line rewritten with words added is refused; one that only adds or reorders open steps works, the open steps taking the new order in the places open steps
 held; a mark with a next, a mark alone (next becomes the open steps left), a mark of a step that is not open, of a position that is not there, of text that matches none or
 two, a step in both lists and a step still listed in next are refused; `[metadata.next] require_marks = false` reads an unmarked removal as dropped, nobody and no time;
 a line that left next by a write that knows nothing of steps reads as dropped; a close marks the open steps (done when the outcome is done, dropped otherwise) and keeps the checklist as the record (get and the page show it), marks on

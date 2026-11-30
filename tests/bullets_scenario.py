@@ -6,7 +6,7 @@ nested bullet are fine; a Markdown link counts by its text and a naked URL not a
 (200) is refused, a `<owner>:` command line and the hash/count/past-tense report notes are not; only the text written in the call is
 judged (an update without description and next on an item whose stored description is prose is not refused); a close judges its new
 description (complete, and update with status=completed); the limits come from the config; the script question route keeps its form;
-and the tool texts state the limits; a subject over [subject] max_length (80) that has no word to cut at, and a close reason over [close] reason_max (120), are refused on create, update and the closes (a subject with words is cut: five_fixes), a stored longer one is left alone, and the server's own closes are cut to the limit.
+and the tool texts state the limits; a subject over [subject] max_length (80) that has no word to cut at, and a close reason over [close] reason_max (120), are refused on create, update and the closes (a subject with words is cut: fix_and_tell), a stored longer one is left alone, and the server's own closes are cut to the limit.
 
     tests/run-suite bullets        → exit 0 / 1"""
 import json, os, re, sys, pathlib, tempfile, logging, time

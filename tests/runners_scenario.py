@@ -839,8 +839,8 @@ try:
 finally:
     R.threading = real_threading; R.AUTOSTART = False; fresh()
 starters = sorted(p.name for p in pathlib.Path(SCR).glob("*.py") if re.search(r"Popen\(\[[^\]]*server\.py", p.read_text(encoding="utf-8")))
-check("every suite that starts server.py is known (neutral_install, reload, sala_absent) and sets [runners] panel = false in the config it starts it with",
-      starters == ["neutral_install_scenario.py", "reload_scenario.py", "sala_absent_scenario.py"] and all('(r"(?m)^panel = true", "panel = false")' in pathlib.Path(SCR, n).read_text(encoding="utf-8") for n in starters), starters)
+check("every suite that starts server.py is known (neutral_install, which holds the sala_absent part, and reload) and sets [runners] panel = false in the config it starts it with",
+      starters == ["neutral_install_scenario.py", "reload_scenario.py"] and all('(r"(?m)^panel = true", "panel = false")' in pathlib.Path(SCR, n).read_text(encoding="utf-8") for n in starters), starters)
 check("…and the example config's default is true, so the key is what stops it", re.search(r"(?m)^panel = true", pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")) is not None and R.DEFAULTS["panel"] is True)
 
 # 9i. 'unknown' means the runner LIST read failed (snapshot["failed"]); a failed jobs read keeps the runners and is not unknown
