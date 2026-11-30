@@ -632,16 +632,17 @@ def page_key(project: str) -> str:
     return p if "/" in p else f"projects/{p}"
 
 
-def recipient(who: str, project: str, env: Env, mover: str = "") -> tuple[str, bool]:
+def recipient(who: str, project: str, env: Env, mover: str = "") -> tuple[str, bool | str]:
     """(where a finding for `who` goes, whether the message is marked `[for <owner>]`). A finding reaches a session directly only when that session is a background agent (or a name the role map does not
     know, which the message tool accepts or refuses and `_run` handles). It never goes straight to a front agent, a retired session, an outside party or nobody: those go to the project's page key
     (`projects/<slug>`, unmarked), where the router passes them on. The one marked path kept is the owner's own: a finding on an item that is his move (`who` is the owner and so is the item's `mover`) goes
     to the project's -main agent with `[for <owner>]` first, as before. A finding addressed to the owner on an item another session moves (stuck-elsewhere: the first open step is his, the mover is not)
-    is no decision for him and follows the mover's rule. A finding with no project has no page key: the -main agent, marked, as before."""
+    is no decision for him and follows the mover's rule. A finding with no project has no page key: the -main agent, marked, as before. The mark is the item's member's (the mover's, else `who`'s), as text;
+    True for the first member's (and where no member is known)."""
     w = str(who or "").strip()
     if _members.is_member(w):
         if person_moves(w, mover):
-            return env.owner_main_of(project), True
+            return env.owner_main_of(project), member_mark(w, mover)
         w = _mover_name(mover)
     r = env.role_map().get(w) or {}
     if not _no_session(w) and not r.get("retired") and r.get("role") not in FRONT_ROLES:
@@ -649,6 +650,17 @@ def recipient(who: str, project: str, env: Env, mover: str = "") -> tuple[str, b
     if not str(project or "").strip():
         return env.owner_main_of(project), True
     return page_key(project), False
+
+
+def member_mark(who: Any, mover: Any = "") -> bool | str:
+    """The mark of the member a finding is for (the mover's, else `who`'s): its text, or True for the first member's (and where no member is known), which groups with every other first-member mark."""
+    who_is = _members.person_of(_mover_name(mover)) or _members.person_of(str(who or "").strip())
+    return _members.for_mark(who_is) if who_is and who_is.name != _members.first().name else True
+
+
+def _front_rank(front: bool | str) -> tuple[int, str]:
+    """A sort key for a `front` that is False, True or a mark text: False, then True, then the marks by text (a bool never meets a str in a comparison)."""
+    return (2, front) if isinstance(front, str) else (int(front), "")
 
 
 def _mover_name(mover: Any) -> str:
@@ -713,14 +725,14 @@ def finding_route(f: dict[str, Any], env: Env) -> tuple[str, bool, bool]:
     return to, front, False
 
 
-def chase_to(env: Env, project: str, mover: str, first_to: str = "") -> tuple[str, bool]:
+def chase_to(env: Env, project: str, mover: str, first_to: str = "") -> tuple[str, bool | str]:
     """(who is told to chase `mover`'s unmoved finding or item of `project`, whether that message is marked `[for <owner>]`): `Env.chase_of` (a front-only project's -main agent, else its builder), except that
     the one told is never the one that did not answer: when it is the mover, or the session the finding first went to (`first_to`, else where the mover's finding goes), the project's page key takes it, unmarked,
     where the router rules it. Level 1 of a finding and the unmoved digest both use it, so a -main agent is never told to chase itself."""
     b, bfront = env.chase_of(project)
     if str(project or "").strip() and _norm_name(b) in {_norm_name(mover), _norm_name(recipient(first_to or mover, project, env, mover)[0])}:
         return page_key(project), False
-    return b, bfront
+    return b, (member_mark(first_to or mover, mover) if bfront else False)      # marked for the member the finding is for: True for the first member's
 
 
 def finding_key(f: dict[str, Any]) -> tuple[str, str, str]:
@@ -786,15 +798,17 @@ def held_line_of(f: dict[str, Any]) -> str:
     return re.sub(r"needs:\s*decision", "needs decision", line, flags=re.I)
 
 
-def compose(lines: list[str], head: str, front: bool) -> str:
-    out = ([(f"[for {_cfg.owner()}]")] if front else []) + [head] + lines
+def compose(lines: list[str], head: str, front: bool | str) -> str:
+    """The message text: `front` is False for no mark, a mark text (`recipient` gives the item's member's) or True for the first member's."""
+    mark = front if isinstance(front, str) else _members.for_mark()
+    out = ([mark] if front else []) + [head] + lines
     text = "\n".join(out)
     if len(text) <= MSG_MAX:
         return text
     keep = list(lines)
-    while keep and len("\n".join([*([(f"[for {_cfg.owner()}]")] if front else []), head, *keep, f"… and {len(lines) - len(keep)} more"])) > MSG_MAX:
+    while keep and len("\n".join([*([mark] if front else []), head, *keep, f"… and {len(lines) - len(keep)} more"])) > MSG_MAX:
         keep.pop()
-    return "\n".join([*([(f"[for {_cfg.owner()}]")] if front else []), head, *keep, f"… and {len(lines) - len(keep)} more"])
+    return "\n".join([*([mark] if front else []), head, *keep, f"… and {len(lines) - len(keep)} more"])
 
 
 def counts(findings: list[dict[str, Any]], passes: list[dict[str, Any]]) -> tuple[dict[str, int], dict[str, int]]:
@@ -1036,9 +1050,9 @@ def deliver_findings(env: Env, fresh: list[dict[str, Any]], label: str, items: d
             sent.append({"to": pk, "lines": 1, "delivered": ok, "said": _clip(said, 120), "kind": "project", "for": to})
         return ok
 
-    groups: dict[tuple[str, bool, bool, tuple[str, str, str]], dict[str, Any]] = {}     # (recipient, whether its message is marked for the owner), as `esc` and the digest: one session can be a front agent for one project and the mover of another's item
-    esc: dict[tuple[str, bool], list[tuple[dict[str, Any], str]]] = {}     # (recipient, whether its message is marked for the owner): one session can be a front agent for one project and a builder for another, and gets one message of each kind
-    up: dict[str, list[tuple[dict[str, Any], str]]] = {}
+    groups: dict[tuple[str, bool | str, bool, tuple[str, str, str]], dict[str, Any]] = {}     # (recipient, whether its message is marked for the owner), as `esc` and the digest: one session can be a front agent for one project and the mover of another's item
+    esc: dict[tuple[str, bool | str], list[tuple[dict[str, Any], str]]] = {}     # (recipient, whether its message is marked for the owner): one session can be a front agent for one project and a builder for another, and gets one message of each kind
+    up: dict[tuple[str, bool | str], list[tuple[dict[str, Any], str]]] = {}
     for f in [f for f in fresh if f.get("escalate") == 2]:       # still unanswered after the builder was told: the project's -main agent hears of a finding that went to a builder, once (marked for the owner, as every message to it)
         proj = str(f.get("project") or "")
         to0, front0 = recipient(f.get("to") or f.get("mover") or "", proj, env, f.get("mover") or "")
@@ -1052,9 +1066,9 @@ def deliver_findings(env: Env, fresh: list[dict[str, Any]], label: str, items: d
                 f["lvl"] = 2
                 reached_fs.append(f)
             continue
-        up.setdefault(main, []).append((f, f"{f['id']} · nobody answered after {f.get('tries', 1) - 1} messages · {f['category']} · {_clip(f['detail'], 200)} · {f.get('mover') or 'its mover'} writes it, or says what holds it"))
-    for to, ls in sorted(up.items()):
-        ok, said = _send(env, to, compose([ln for _f, ln in ls], f"[stackshot] {label}: {len(ls)} finding(s) nobody answered, its builder after the reminders included; please look at them or pass them on.", True))
+        up.setdefault((main, member_mark(f.get("to") or f.get("mover"), f.get("mover"))), []).append((f, f"{f['id']} · nobody answered after {f.get('tries', 1) - 1} messages · {f['category']} · {_clip(f['detail'], 200)} · {f.get('mover') or 'its mover'} writes it, or says what holds it"))
+    for (to, mark), ls in sorted(up.items(), key=lambda kv: (kv[0][0], _front_rank(kv[0][1]))):
+        ok, said = _send(env, to, compose([ln for _f, ln in ls], f"[stackshot] {label}: {len(ls)} finding(s) nobody answered, its builder after the reminders included; please look at them or pass them on.", mark))
         sent.append({"to": to, "lines": len(ls), "delivered": ok, "said": _clip(said, 120), "kind": "unanswered"})
         if ok:
             for f, _ln in ls: f["lvl"] = 2
@@ -1071,7 +1085,7 @@ def deliver_findings(env: Env, fresh: list[dict[str, Any]], label: str, items: d
             continue
         esc.setdefault((b, bfront), []).append((f, f"{f['id']} · unmoved after {f.get('tries', 1) - 1} messages · {f['category']} · {_clip(f['detail'], 200)} · {f.get('mover') or 'its mover'} writes it, or says what holds it"))
     fresh = [f for f in fresh if not f.get("escalate")]
-    for (to, front), ls in sorted(esc.items()):
+    for (to, front), ls in sorted(esc.items(), key=lambda kv: (kv[0][0], _front_rank(kv[0][1]))):
         ok, said = _send(env, to, compose([ln for _f, ln in ls], f"[stackshot] {label}: {len(ls)} finding(s) its mover did not answer after repeated messages; chase the mover (job).", front))
         sent.append({"to": to, "lines": len(ls), "delivered": ok, "said": _clip(said, 120), "kind": "unmoved"})
         if ok:
@@ -1086,7 +1100,7 @@ def deliver_findings(env: Env, fresh: list[dict[str, Any]], label: str, items: d
         g["lines"].append(held_line_of(f) if held else line_of(f))
         g["by"].append((f["project"], line_of(f), idle_item or (not _ac.needs_person(f.get("category")) and person_moves(f.get("to") or f.get("mover"), f.get("mover")))))      # the last: its item waits on nothing of the person's, or it needs nothing of him on an item he moves: never marked for him
         g["fs"].append(f)
-    for (to, _front, _held, _unit), g in sorted(groups.items()):
+    for (to, _front, _held, _unit), g in sorted(groups.items(), key=lambda kv: (kv[0][0], _front_rank(kv[0][1]), kv[0][2], kv[0][3])):
         text = compose(g["lines"], f"[stackshot] {label}:" if g["held"] else f"[stackshot] {label}: {len(g['lines'])} item(s) for you (id · check · evidence · what fixes it).", g["front"])
         ok, said = _send(env, to, text, fyi=g["held"])
         sent.append({"to": to, "lines": len(g["lines"]), "delivered": ok, "said": _clip(said, 120), **({"kind": "held"} if g["held"] else {})})
@@ -1095,31 +1109,32 @@ def deliver_findings(env: Env, fresh: list[dict[str, Any]], label: str, items: d
             # A refusal because the recipient is a front agent (a session id the role map did not know as one) is no unreachable mover: the lines go to the project's
             # page key, where the router hands them to the builder or rules them, with no [for <owner>] mark
             refused = FRONT_REFUSAL in said
-            fb: dict[str, list[str]] = {}
+            fb: dict[tuple[str, bool | str], list[str]] = {}
             direct: dict[str, list[str]] = {}
-            where: list[tuple[str, str] | None] = []       # for each finding of the group, the fallback it went with, as (kind, recipient), None when it had none: a finding counts as delivered only when its own fallback was
-            for proj, ln, wf in g["by"]:
+            where: list[tuple[str, ...] | None] = []       # for each finding of the group, the fallback it went with, as (kind, recipient), None when it had none: a finding counts as delivered only when its own fallback was
+            for (proj, ln, wf), ff in zip(g["by"], g["fs"]):
                 if (refused or wf) and proj:       # a finding that needs nothing of the person goes unmarked to the page key too
                     direct.setdefault(page_key(proj), []).append(ln)
                     where.append(("page", page_key(proj)))
                     continue
                 m = env.owner_main_of(proj)      # marked for the owner: a front agent, never a background lead
                 if m and m != to:
-                    fb.setdefault(m, []).append(ln)
-                    where.append(("main", m))
+                    mk = member_mark(ff.get("to") or ff.get("mover"), ff.get("mover"))
+                    fb.setdefault((m, mk), []).append(ln)
+                    where.append(("main", m, str(mk)))
                 else:
                     where.append(None)
-            landed: set[tuple[str, str]] = set()       # the fallbacks that landed, by kind and recipient: a page key and a -main agent that read alike are two sends
+            landed: set[tuple[str, ...]] = set()       # the fallbacks that landed, by kind and recipient: a page key and a -main agent that read alike are two sends
             for pk, ls in sorted(direct.items()):
                 ok2, said2 = _send(env, pk, compose(ls, f"[stackshot] {label}: {len(ls)} item(s) for {to}, {'a front agent of this project that takes no unmarked message' if refused else 'whose session could not be reached (' + _clip(said, 80) + ')'}; please pass them to whoever moves them (id · check · evidence · what fixes it).", False))
                 sent.append({"to": pk, "lines": len(ls), "delivered": ok2, "said": _clip(said2, 120), "kind": "project", "for": to})
                 if ok2:
                     landed.add(("page", pk))
-            for m, ls in sorted(fb.items()):
-                ok2, said2 = _send(env, m, compose(ls, f"[stackshot] {label}: {len(ls)} item(s) for {to}, whose session could not be reached ({_clip(said, 80)}); please pass them on (id · check · evidence · what fixes it).", True))
+            for (m, mark), ls in sorted(fb.items(), key=lambda kv: (kv[0][0], _front_rank(kv[0][1]))):
+                ok2, said2 = _send(env, m, compose(ls, f"[stackshot] {label}: {len(ls)} item(s) for {to}, whose session could not be reached ({_clip(said, 80)}); please pass them on (id · check · evidence · what fixes it).", mark))
                 sent.append({"to": m, "lines": len(ls), "delivered": ok2, "said": _clip(said2, 120), "kind": "fallback", "for": to})
                 if ok2:
-                    landed.add(("main", m))
+                    landed.add(("main", m, str(mark)))
         if ok:
             reached_fs += g["fs"]
         elif landed:
@@ -1460,6 +1475,26 @@ def _crashed(t0: float, e: BaseException, env: Env) -> None:
     _audit._log("script run", 500, f"the audit run failed: {err}", now)
 
 
+def unmoved_jobs(env: Env, stuck: list[dict[str, Any]]) -> dict[tuple[str, bool | str], list[tuple[dict[str, Any], str]]]:
+    """The unmoved digest's lines by (recipient, mark): the mark is False, True or a member's `[for <name>]` text (`chase_to`), whether the digest is marked for the owner (a front-only project's -main agent); as `esc`, keyed by both."""
+    jobs: dict[tuple[str, bool | str], list[tuple[dict[str, Any], str]]] = {}
+    for s in stuck:
+        if s["chased"]:
+            continue
+        jobs.setdefault(chase_to(env, s["project"], s["mover"]), []).append((s, f"{s['id']} · unmoved since {s['first_flagged']} · {s['category']} · {s['detail']} · {s['mover'] or 'its mover'} writes it, or says what holds it"))
+    return jobs
+
+
+def send_unmoved_digest(env: Env, jobs: dict[tuple[str, bool | str], list[tuple[dict[str, Any], str]]], label: str, sent: list[dict[str, Any]]) -> None:
+    """One digest per (recipient, mark), in a stable order (`_front_rank`: a bool never meets a mark text in a comparison); a delivered digest marks its items chased."""
+    for (to, front), ls in sorted(jobs.items(), key=lambda kv: (kv[0][0], _front_rank(kv[0][1]))):
+        ok, said = _send(env, to, compose([ln for _s, ln in ls], f"[stackshot] Board audit {label}: {len(ls)} flagged item(s) still unmoved since an earlier run; chase the mover (job).", front))
+        sent.append({"to": to, "lines": len(ls), "delivered": ok, "said": _clip(said, 120), "kind": "unmoved"})
+        if ok:
+            for st, _ln in ls:
+                st["chased"] = True
+
+
 def run(*, dry: bool = False, now: float | None = None, started: float | None = None, items: dict[str, dict[str, Any]] | None = None, anchors: dict[str, Any] | None = None,
         store: Path | None = None, env: Env | None = None, rubric: str | None = None, out: Callable[[str], None] | None = None) -> dict[str, Any]:
     """One audit run. `started`: the epoch the caller already wrote the running record for (the button path); otherwise the run writes it. → the record (or, with `dry`, {"dry": True, …}).
@@ -1616,17 +1651,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     sent, reached_fs, sending_from = deliver_findings(env, fresh, f"Board audit {label}", items)
     sending_from = max(sending_from, t0)
     # the unmoved digest lists an item once: the run that first finds it unmoved chases it to the builder, and only a delivered digest counts as a chase; the record's `stuck` and the summary keep naming it until it is written
-    jobs: dict[tuple[str, bool], list[tuple[dict[str, Any], str]]] = {}     # (recipient, whether its digest is marked for the owner: a front-only project's -main agent); as `esc`, keyed by both
-    for s in stuck:
-        if s["chased"]:
-            continue
-        jobs.setdefault(chase_to(env, s["project"], s["mover"]), []).append((s, f"{s['id']} · unmoved since {s['first_flagged']} · {s['category']} · {s['detail']} · {s['mover'] or 'its mover'} writes it, or says what holds it"))
-    for (to, front), ls in sorted(jobs.items()):
-        ok, said = _send(env, to, compose([ln for _s, ln in ls], f"[stackshot] Board audit {label}: {len(ls)} flagged item(s) still unmoved since an earlier run; chase the mover (job).", front))
-        sent.append({"to": to, "lines": len(ls), "delivered": ok, "said": _clip(said, 120), "kind": "unmoved"})
-        if ok:
-            for st, _ln in ls:
-                st["chased"] = True
+    send_unmoved_digest(env, unmoved_jobs(env, stuck), label, sent)
 
     # the page agent lines: one message per agent, listing its pages' leftovers (a front agent's starts with [for <owner>]); it asks the agent to fix the line or retire the name, so it is no fyi
     for (to, _front), g in sorted(page_agent_groups(pa, env).items()):

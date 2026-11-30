@@ -119,6 +119,62 @@ vias = [json.loads(l)["via"] for l in REC.read_text().splitlines()[n0:]]
 check("no shared command: a member with none is not posted, a member with one is", vias == ["dana"], (vias, errs.getvalue(), made2, [r for r in fy.rows() if r["gid"] in ("a6", "a7")]))
 check("...and the skipped row logs no failure", "NO_PATH" not in errs.getvalue() and "no Slack path" not in errs.getvalue() and not errs.getvalue().strip(), errs.getvalue())
 
+# the audit's finding message: the mark is the item's member's, the first member's text is unchanged, a session in no member's `agents` falls back to the first member
+from stackshot.audit import audit_run as AR
+aenv = AR.Env(fallback=lambda project: "dana-main", roles={})
+check("audit recipient: a finding on the second member's item is marked for her", AR.recipient("Dana", "projects/p", aenv, "Dana") == ("dana-main", "[for Dana]"), AR.recipient("Dana", "projects/p", aenv, "Dana"))
+check("audit recipient: the first member's stays the plain True (one grouping key)", AR.recipient("Oliver", "projects/p", aenv, "Oliver") == ("dana-main", True))
+check("audit compose: the second member's mark leads, the first member's text is as before", AR.compose(["l"], "h", "[for Dana]") == "[for Dana]\nh\nl" and AR.compose(["l"], "h", True) == "[for Oliver]\nh\nl" and AR.compose(["l"], "h", False) == "h\nl")
+check("audit compose: a long list is cut with the same mark", AR.compose(["x" * 300] * 30, "h", "[for Dana]").startswith("[for Dana]\nh\n") and AR.compose(["x" * 300] * 30, "h", "[for Dana]").endswith("more"))
+check("audit recipient: a session in no member's agents (no member named) falls back to the first member's mark", AR.recipient("osprey", "", AR.Env(fallback=lambda project: "dana-main", roles={"osprey": {"role": "front"}}), "osprey") == ("dana-main", True) and M.agent_member("osprey") is None)
+
+# two members' findings for the same -main agent: two messages, each with its own mark, in a stable order; the chase, the second level and the fallback carry the finding's member's mark too
+def afnd(i, to, mover, **kw): return {"id": f"board#{i}", "project": "projects/p", "to": to, "mover": mover, "category": "stale", "detail": "past its wake", "fix": "move the wake", "tries": 3, **kw}
+def asent(env_args, findings, deliver_fails=()):
+    out: list[tuple[str, str]] = []
+    def d(to, text, fyi=False):
+        out.append((to, text)); return (False, "[500] boom") if to in deliver_fails else (True, "[200] ok")
+    e = AR.Env(fallback=lambda project: "dana-main", roles={"bg-x": {"role": "background"}}, deliver=d, **env_args)
+    try: AR.deliver_findings(e, findings, "Board audit 2099-03-03"); err = ""
+    except Exception as x: err = f"{type(x).__name__}: {x}"
+    return out, err, e
+two = [afnd(1, "Oliver", "Oliver"), afnd(2, "Dana", "Dana")]
+o1, err1, _ = asent({}, two); o2, err2, _ = asent({}, list(reversed(two)))
+check("audit send: findings of two members for the same -main agent go through the send loop", err1 == "" and err2 == "", (err1, err2))
+check("...as two messages, each with its own mark, the first member's first", [(to, t.splitlines()[0] if t else "") for to, t in o1] == [("dana-main", "[for Oliver]"), ("dana-main", "[for Dana]")], o1)
+check("...and in the same order whatever order the findings came in", o1 == o2 and len(o1) == 2, (o1, o2))
+chase_env = AR.Env(fallback=lambda project: "dana-main", roles={})
+chase_env.chase_of = lambda project: ("main-q", True)
+check("chase_to: a front agent's chase is marked for the finding's member, True for the first member's",
+      AR.chase_to(chase_env, "projects/p", "Dana") == ("main-q", "[for Dana]") and AR.chase_to(chase_env, "projects/p", "Oliver") == ("main-q", True), (AR.chase_to(chase_env, "projects/p", "Dana"), AR.chase_to(chase_env, "projects/p", "Oliver")))
+o3b: list[tuple[str, str]] = []
+def d3(to, text, fyi=False): o3b.append((to, text)); return (True, "[200] ok")
+e3 = AR.Env(fallback=lambda project: "dana-main", roles={}, deliver=d3); e3.chase_of = chase_env.chase_of
+try: AR.deliver_findings(e3, [afnd(1, "Oliver", "Oliver", escalate=1), afnd(2, "Dana", "Dana", escalate=1)], "Board audit 2099-03-03"); err3 = ""
+except Exception as x: err3 = f"{type(x).__name__}: {x}"
+check("the chase (level 1) of two members' findings: two messages, each with its member's mark", err3 == "" and [(to, t.splitlines()[0]) for to, t in o3b] == [("main-q", "[for Oliver]"), ("main-q", "[for Dana]")], (err3, o3b))
+o4: list[tuple[str, str]] = []
+def d4(to, text, fyi=False): o4.append((to, text)); return (True, "[200] ok")
+e4 = AR.Env(fallback=lambda project: "dana-main", roles={"bg-x": {"role": "background"}}, deliver=d4); e4.chase_of = lambda project: ("builder-b", False)
+AR.deliver_findings(e4, [afnd(1, "Oliver", "bg-x", escalate=2), afnd(2, "Dana", "bg-x", escalate=2)], "Board audit 2099-03-03")
+check("level 2 of two members' findings: two messages to the -main agent, each with its member's mark", [(to, t.splitlines()[0]) for to, t in o4] == [("dana-main", "[for Oliver]"), ("dana-main", "[for Dana]")], o4)
+o5, err5, _ = asent({}, [afnd(1, "Oliver", "bg-x"), afnd(2, "Dana", "bg-x")], deliver_fails=("bg-x",))
+check("the fallback of a mover that cannot be reached: one message to the -main agent for each member, with that member's mark", err5 == "" and [(to, t.splitlines()[0]) for to, t in o5 if to != "bg-x"] == [("dana-main", "[for Oliver]"), ("dana-main", "[for Dana]")], (err5, o5))
+
+# the unmoved digest: one recipient reached with all three kinds of mark (False, True, a member's text) in one run is sorted without comparing a bool to a str
+chase_env.chase_of = lambda project: {"projects/p": ("main-q", True), "projects/c": ("main-q", False)}.get(project, ("builder-b", False))
+stuck = [{"id": f"board#{i}", "project": pr, "mover": mv, "category": "stale", "first_flagged": "2099-03-01", "detail": "d", "chased": False}
+         for i, (pr, mv) in enumerate((("projects/p", "Dana"), ("projects/c", "Oliver"), ("projects/p", "Oliver"), ("projects/b", "Oliver")), start=1)]
+o6: list[tuple[str, str]] = []
+def d6(to, text, fyi=False): o6.append((to, text)); return (True, "[200] ok")
+e6 = AR.Env(fallback=lambda project: "dana-main", roles={}, deliver=d6); e6.chase_of = chase_env.chase_of
+sent6: list[dict] = []
+try: AR.send_unmoved_digest(e6, AR.unmoved_jobs(e6, stuck), "2099-03-03", sent6); err6 = ""
+except Exception as x: err6 = f"{type(x).__name__}: {x}"
+heads6 = [t.splitlines()[0] for to, t in o6 if to == "main-q"]
+check("the unmoved digest with False, True and a member's text for one recipient: no error, one message per mark, in that order, every item chased",
+      err6 == "" and len(heads6) == 3 and heads6[0].startswith("[stackshot] Board audit") and heads6[1:] == ["[for Oliver]", "[for Dana]"] and len(o6) == 4 and all(s["chased"] for s in stuck) and len(sent6) == 4, (err6, o6))
+
 check("held reads every member's mark", all(held._owner_mark().search(f"{m} please") for m in ("[for Oliver]", "[for Dana]", "[for Eli]")) and not held._owner_mark().search("please"))
 
 for label, members, want in (("duplicate login", [{"name": "A", "github": "X"}, {"name": "B", "github": "x"}], "already entry 1"),
