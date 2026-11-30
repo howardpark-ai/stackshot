@@ -199,6 +199,8 @@ check("theme: a light theme makes the page's own dark query not match", "@media 
 check("theme: with no theme the page's own query is left to the device", "@media (prefers-color-scheme: dark)" in P.served(OWN))
 check("theme: a query in a script or text is not rewritten", "(prefers-color-scheme: dark)" in P.served("<body><script>matchMedia('(prefers-color-scheme: dark)')</script></body>", "dark"))
 check("theme: the generated link color follows the theme too", "prefers-color-scheme" not in P.served("<style>body{background:#fff}@media (prefers-color-scheme: dark){body{background:#111}}</style><a href=x>x</a>", "dark"))
+check("fit: a page served for the board's panel gets the height script, once, and a bare page gets none",
+      P.served(PLAIN, "", True).count("<script data-canvas-fit>") == 1 and "data-canvas-fit" not in P.served(PLAIN))
 
 # ---- the dark-mode check
 LIGHT_ONLY = "<style>body{background:#fff;color:#111}</style><p>x</p>"

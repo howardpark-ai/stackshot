@@ -23,7 +23,6 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import call_log as _calls
-from stackshot.core.instance import OWNER
 from stackshot.model import model_guards as _mg
 from stackshot.model import said as _said
 from stackshot.model import steps as _steps
@@ -128,16 +127,16 @@ def settle(exc: "_gates.HisStepRefusal", kw: dict[str, Any]) -> "tuple[dict[str,
         his_open = sum(1 for s in steps if s["status"] == _steps.OPEN and _steps.is_his(s["text"], unnamed_is_his=False))
         if his_open == 1 and acked(exc.said):
             return ({**kw, "done": [pos + 1]}, SETTLED,
-                    f"{OWNER}'s step {shown} was first in next while this write clears needs and hands the item to an agent, so it is marked done (a checked Acked-by of his is stored with this write, and it is his only open step)")
+                    f"{_members.first_name()}'s step {shown} was first in next while this write clears needs and hands the item to an agent, so it is marked done (a checked Acked-by of his is stored with this write, and it is his only open step)")
         why = (_stored_said(exc.said) if his_open == 1
                else f"he has {his_open} open steps, so no said can tell which one it is about" + (", and his words are stored on the item" if acked(exc.said) else f"; {_stored_said(exc.said)}"))
-        note = (f"{OWNER}'s {what} {'were' if many else 'was'} first in next while this write clears needs and hands the item to an agent, so {'they are' if many else 'it is'} dropped ({why}, so nothing "
+        note = (f"{_members.first_name()}'s {what} {'were' if many else 'was'} first in next while this write clears needs and hands the item to an agent, so {'they are' if many else 'it is'} dropped ({why}, so nothing "
                 f"records that he did {'them' if many else 'it'}); if {'they are' if many else 'it is'} still open, write {'them' if many else 'it'} again as {'lines' if many else 'a line'} of next")
         return {**kw, "dropped": [i + 1 for i in lead]}, SETTLED, note
     stored = meta.get("state") == "your-step" or bool(meta.get("step"))      # step="none" still has a stored step or state to withdraw: it stays on the write; else it would only be told as a no-op
     nkw = dict(kw) if stored else {k: v for k, v in kw.items() if k != "step"}
     return ({**nkw, "dropped": [*_marks(kw.get("dropped")), *[i + 1 for i in lead]]}, NONE_APPLIED,
-            f"step=\"none\" dropped {OWNER}'s {what}, which {'were' if many else 'was'} first in next under an agent's state, so {'they are' if many else 'it is'} no longer {'his steps' if many else 'his step'}")
+            f"step=\"none\" dropped {_members.first_name()}'s {what}, which {'were' if many else 'was'} first in next under an agent's state, so {'they are' if many else 'it is'} no longer {'his steps' if many else 'his step'}")
 
 
 def run(exc: "_gates.HisStepRefusal", args: tuple[Any, ...], kw: dict[str, Any], again: Any) -> str:

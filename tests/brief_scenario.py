@@ -312,9 +312,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     r, d20 = brief("a20"); a20 = article(r.text)
     frames = [a for t, a in d20.tags if t == "iframe"]
     check("an item with a canvas shows it in a frame of the canvas's own raw address, the newest canvas of the item first and unfolded",
-          len(frames) == 2 and frames[0].get("src") == f"/canvas/7/raw?v={SHA7[:12]}" and frames[0].get("sandbox") == "allow-scripts" and frames[0].get("title") == "Canvas", frames)
+          len(frames) == 2 and frames[0].get("src") == f"/canvas/7/raw?v={SHA7[:12]}&fit=1" and frames[0].get("sandbox") == "allow-scripts" and frames[0].get("title") == "Canvas", frames)
     check("the older canvas of the item is folded under it and loads only when opened",
-          frames[1].get("src") == f"/canvas/3/raw?v={SHA3[:12]}" and frames[1].get("loading") == "lazy" and frames[1].get("sandbox") == "allow-scripts"
+          frames[1].get("src") == f"/canvas/3/raw?v={SHA3[:12]}&fit=1" and frames[1].get("loading") == "lazy" and frames[1].get("sandbox") == "allow-scripts"
           and re.search(r'<details class="bcanvas-older"><summary>1 older canvas</summary><section class="bcanvas"><iframe[^>]*/canvas/3/raw', a20) and a20.find("/canvas/7/raw") < a20.find('<details class="bcanvas-older">'), a20[a20.find("<iframe"):][:900])
     check("the frame is sandboxed with scripts only, and the canvas is not read into the brief", "allow-same-origin" not in a20 and "newcanvasword" not in a20 and "oldcanvasword" not in a20)
     check("the canvas sits after the question and the recommendation and before the choices",
@@ -329,10 +329,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         got = article(brief(key)[0].text)
         check(f"an item with {why} draws no frame and no canvas link", "<iframe" not in got and "bcanvas" not in got)
     check("the item with a mockup link and no canvas keeps its chip", 'class="mockup"' in article(brief("a17")[0].text))
-    check("a canvas that names its item as board#N is the issue-numbered item's", f"/canvas/5/raw?v={SHA5[:12]}" in article(brief("5")[0].text))
+    check("a canvas that names its item as board#N is the issue-numbered item's", f"/canvas/5/raw?v={SHA5[:12]}&amp;fit=1" in article(brief("5")[0].text))
     SHA9 = put_canvas(12, "a20", PAGE("revisedword"))
     a20b = article(brief("a20")[0].text)
-    check("a newer canvas of the item changes the block's fingerprint and the frame's address", fp_of(a20b) != fp_of(a20) and f"/canvas/12/raw?v={SHA9[:12]}" in a20b)
+    check("a newer canvas of the item changes the block's fingerprint and the frame's address", fp_of(a20b) != fp_of(a20) and f"/canvas/12/raw?v={SHA9[:12]}&amp;fit=1" in a20b)
     check("the frame's address is one the canvas route serves a signed-in viewer", get("/canvas/12/raw").status_code == 200 and "revisedword" in get("/canvas/12/raw").text)
 
     # ---- 4b2. a canvas stays with its item for the item's whole life: on its brief and its page, open, decided or completed

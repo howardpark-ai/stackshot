@@ -238,6 +238,17 @@ retired = "question or an activity"
 use = "the subject names the work that closes the item, as a task (an English imperative; in Korean, ending in -hagi or a noun task), and the `Goal:` bullet the finished outcome that work reaches"
 allow = []
 
+# ---- a title is never cut: the server used to cut a subject over [subject] max_length at a word with " …" after it (the `subject-cut` fix, `fix_long_subject`).
+[[term]]
+retired = "subject-cut"
+use = "nothing: a subject over the limit, or one ending in `...` or an ellipsis, is refused and the writer words it short; a script's own subject is said short (`fit_subject`), never cut with a mark"
+allow = []
+
+[[term]]
+retired = "fix_long_subject"
+use = "`subject_faults` refuses a long or cut subject; `fit_subject` says a server-built subject short"
+allow = []
+
 [[scan]]
 files = ["*.py", "anchorhub/*.py", "tests/tool_text.snapshot.json"]
 skip_keys = ["name", "type"]

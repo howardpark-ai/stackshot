@@ -20,7 +20,6 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import members as _members
-from stackshot.core.instance import OWNER
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
@@ -163,11 +162,11 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
         if not v:
             return {}, (400, {"error": f"{k} is required to open"})
     if not _members.is_member(mover):
-        return {}, (400, {"error": f"mover is {OWNER}: this route opens items that wait on him, so his step is the one step; got {mover!r}"})
+        return {}, (400, {"error": f"mover is {_members.first_name()}: this route opens items that wait on him, so his step is the one step; got {mover!r}"})
     step = _steps.without_owner(_svcstore._shown_ids(step))      # item ids written as the create writes them into next, so the line, the step and the route's record of it are one text
     if not step:
         return {}, (400, {"error": "step is empty once his name is taken off it: say what he does"})
-    if too_long := next_faults(f"{OWNER}: {step}"):      # one limit for a first and a repeat open: the line of next the create makes of the step, judged by the create tool's own gate, before anything is written
+    if too_long := next_faults(f"{_members.first_name()}: {step}"):      # one limit for a first and a repeat open: the line of next the create makes of the step, judged by the create tool's own gate, before anything is written
         return {}, (400, {"error": too_long[0]})
     if len(step) > _states.LINE_MAX:      # …and the step field's own limit, which a line with a long link can pass the gate above and still break
         return {}, (400, {"error": f"step is one line of at most {_states.LINE_MAX} characters — got {len(step)}; say what he does in one line"})
@@ -299,7 +298,7 @@ def _itemsync_open(found: list[tuple[str, str]], projects: list[str], marker: st
     if projects.count(key) >= _ITEMSYNC_OPEN_MAX:
         return 400, {"error": f"{key} already has {projects.count(key)} open items filed by this route and the cap is {_ITEMSYNC_OPEN_MAX}: an open item must close before another is filed "
                               "(a repeat of an open marker is always answered; a marker that changes on every run is the usual cause)"}
-    gid, _reply = _create_svc.create_item(subject=plan["subject"], description=desc, project=key, owner=plan["owner"], next=f"{OWNER}: {step}", mover=OWNER, then=plan["then"], by=by,
+    gid, _reply = _create_svc.create_item(subject=plan["subject"], description=desc, project=key, owner=plan["owner"], next=f"{_members.first_name()}: {step}", mover=_members.first_name(), then=plan["then"], by=by,
                                           extra={"item_sync": marker, _hs.ROUTE_KEY: step})      # the line the create writes is the route's own, from the first write
     try:       # a create sets no step: the state is a second write, and an item the state fails for is closed again, never left half made (as the terminal prompt's row)
         _update_svc._update(gid, step=step, sender=by, route_record={"own": step, "sent": step})

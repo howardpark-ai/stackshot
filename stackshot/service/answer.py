@@ -21,7 +21,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
-from stackshot.core.instance import NAME, OWNER
+from stackshot.core.instance import NAME
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
@@ -307,7 +307,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
     leaves his queue for its mover as after a decision, his step is not ticked and no option is taken; the mover answers on the item and puts the decision back (service/gates.py `gate_decision_again`).
     """
     choice, text, act = str(choice or "").strip(), str(text or "").replace("\r\n", "\n").replace("\r", "\n").strip(), str(act or "").strip()
-    who = " ".join(str(by or "").split()) or OWNER      # the person the answer is recorded under: the route passes the signed-in person's name (`by`); a server tick on a mail, and a caller that names none, stand for the first person
+    who = " ".join(str(by or "").split()) or _members.first_name()      # the person the answer is recorded under: the route passes the signed-in person's name (`by`); a server tick on a mail, and a caller that names none, stand for the first person
     if len(text) > _answers()._ANSWER_TEXT_MAX:
         return "toolong"
     drop: list[bool] = []       # set once the drop is saved: the release below then runs on every way out of the locks, a delivery or a bookkeeping step that raised included
@@ -371,7 +371,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             kind = "decision" if act == "answer" and text and "decision" in _needs_kinds(meta) else "comment"      # a stale tab's Send as an answer, after the decision is gone, is a comment: nothing he wrote is lost
         else:
             return "empty"
-        sender = _model.norm_who(OWNER if via == "mail" else who) if _mgates.many() else ""      # several members: only the one asked answers (a mail is the first person's)
+        sender = _model.norm_who(_members.first_name() if via == "mail" else who) if _mgates.many() else ""      # several members: only the one asked answers (a mail is the first person's)
         member = sender if stepped else ""      # and a step is answered member by member
         asked_of = _mgates.held_for(meta) if member else ""      # whose question stands beside the step
         if member and (asked_of not in ("", member) or (asked_of and _steps.several_hold(meta)) or (via == "mail" and member != _steps.member_for(meta.get("step"), meta)) or not _steps.takes_part(meta, member)):

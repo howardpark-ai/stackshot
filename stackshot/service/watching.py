@@ -19,7 +19,6 @@ from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
-from stackshot.core.instance import OWNER
 from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
@@ -68,7 +67,7 @@ def auto_line(n: dict[str, Any]) -> bool:
 # (the wake pass too) until it is false again.
 
 def watch_label(who: str) -> str:
-    return OWNER if _members.is_member(who) else (_session_label(who) or who)
+    return _members.first_name() if _members.is_member(who) else (_session_label(who) or who)
 
 
 def passed_note(front: str) -> str:
@@ -192,11 +191,11 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
             opts = _watch.options()      # the same three buttons on either question
             _watch.remember(meta, asked, now)
             _watch.turn_to_owner(meta, mod.then if _members.is_member(post) else post, ask, opts, what, now, picker=post)
-            mover = OWNER
+            mover = _members.first_name()
         elif _members.is_member(post):
             ask, opts = watch_ask(gid, meta, what)
             _watch.turn_to_owner(meta, mod.then, ask, opts, what, now, picker=post)      # he picks it up: the `then` that stands beside him survives the wake
-            mover = OWNER
+            mover = _members.first_name()
         elif cause == "time" and _ends_on_the_date(meta, mod):
             back = _front_to_background(post, meta)      # (an item that waits on his decision with no stored front mover has him as `post`: it never gets here)
             if back:                                     # the builder is the mover now, and the one session in needs as on every other path; an item that goes back to others (`external`) stays so: only its mover changes
@@ -218,10 +217,10 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         it["metadata"] = meta
         it["updated"] = it["state_updated"] = now
         by_front = passed_note(passed)
-        told = meta.get("mover") if mover == OWNER else ""      # of several members, the one it asks (turn_to_owner stores it; with one member it stores none)
-        _writes.save(gid, it, note=(f"woke: {what} → {watch_label(mover)}{by_front}" if mover != OWNER else f"the wait ended: {what}; asks {told or OWNER}: {meta.get('ask')}"))
+        told = meta.get("mover") if mover == _members.first_name() else ""      # of several members, the one it asks (turn_to_owner stores it; with one member it stores none)
+        _writes.save(gid, it, note=(f"woke: {what} → {watch_label(mover)}{by_front}" if mover != _members.first_name() else f"the wait ended: {what}; asks {told or _members.first_name()}: {meta.get('ask')}"))
         print(f"watch: {gid} {kind} wait over ({cause}) → {told or mover}{' (passed over ' + passed + ')' if passed else ''} — {it.get('subject')}", file=sys.stderr, flush=True)
-        if mover != OWNER:
+        if mover != _members.first_name():
             out.setdefault(_hooks().session_id(mover), []).append((gid, it, what + (f"; it was {watch_label(passed)}'s, a front agent's, and passes to you" if passed else "")))
         return True
 

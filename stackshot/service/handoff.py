@@ -29,7 +29,6 @@ from typing import Any, Callable
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
-from stackshot.core.instance import OWNER
 from stackshot.core.store import _item_files
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import liveness as _lv
@@ -346,7 +345,7 @@ def handoff_his_over(gid: str, item: dict[str, Any], author: tuple[str, str] | N
     try:
         if not handoff_on() or _ho.pending_his(item) is None or (quiet and not author):      # a write that only files or only confirms ends nothing
             return False
-        to = _model.norm_who(_ho.pending_his(item).get("to")) if _mgates.many() else OWNER      # whom it went to
+        to = _model.norm_who(_ho.pending_his(item).get("to")) if _mgates.many() else _members.first_name()      # whom it went to
         if author and author[1] == "board" and (not _mgates.many() or _model.names_member(to, author[0])):
             why = f"{to} answered on the board"
         else:
@@ -490,7 +489,7 @@ def handoff_text(gid: str, item: dict[str, Any], r: dict[str, Any], again: bool 
                 + (f"; next: {nxt}" if nxt else "")
                 + f". Start its subagent alongside the current work (or hand it back, sender={by!r}); starting work on it (a step marked done, a step status in progress) counts as taking it; a note does not. → {_telling.notice_link(gid)}")
     words = _clip_line(str(r.get("words") or ""), 240)      # a front agent's hand-off to a sibling carries the owner's words that allowed it
-    return (f"[stackshot] {_gh.shown(gid)} is handed to you by {by}" + (f", on {OWNER}'s words: \"{words}\"" if words else "") + (" (sent again: your pane restarted before the item was written to)" if again else "")
+    return (f"[stackshot] {_gh.shown(gid)} is handed to you by {by}" + (f", on {_members.first_name()}'s words: \"{words}\"" if words else "") + (" (sent again: your pane restarted before the item was written to)" if again else "")
             + f": {_anc.notice_title(item)} ({meta.get('project') or ''})" + (f"; next: {nxt}" if nxt else "")
             + f". Do your part and close it or hand it back (sender={by!r}); starting work on it (a step marked done, a step status in progress) counts as taking it; a note does not. → {_telling.notice_link(gid)}")
 

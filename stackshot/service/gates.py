@@ -31,7 +31,6 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import store as _store
-from stackshot.core.instance import OWNER
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label
@@ -179,7 +178,7 @@ def sibling_quote(said_l: list[dict[str, Any]]) -> str:
 
 def _sibling_pointer(key: str, verb: str = "update") -> str:
     """The one clause a front agent that names a sibling front agent without the owner's words is given: what to send to hand it over on his order (`verb`: the call it is, update or create)."""
-    return f"to hand it to {key} on {OWNER}'s order, send the {verb} again with said=[Acked-by …] quoting his words with the time"
+    return f"to hand it to {key} on {_members.first_name()}'s order, send the {verb} again with said=[Acked-by …] quoting his words with the time"
 
 
 def _lead_hands_to_front(value: str, sender: str, project: str, nm: Any, same: "Callable[[str, str], bool]") -> bool:
@@ -355,7 +354,7 @@ def fix_front_mover(field: str, value: str, sender: str, project: str, current: 
         return value, (f"\n(note: {field}={key} is kept as you sent it: {key} holds the item's open step, so the item goes back to it" + (", and it is told it is handed back)" if field == "mover" else "; the owner's answer or the wake hands it the item and tells it)")), []
     sib = _front_sibling(sender, key, project)
     if sib and sibling_quote(said_l() if said_l else []):
-        return value, (f"\n(note: {field}={key} is kept as you sent it, on {OWNER}'s words in said; {key} is a front agent of {proj}, and "
+        return value, (f"\n(note: {field}={key} is kept as you sent it, on {_members.first_name()}'s words in said; {key} is a front agent of {proj}, and "
                        + (f"is told it is handed the item)" if told_now else "if the item keeps it, the owner's answer or the wake hands it the item and tells it)")), []
     token = f"{field}={key}"
     by, now = h.session_id(sender) or sender, time.time()
@@ -511,7 +510,7 @@ def gate_tell_him(names: Any, said_l: list[dict[str, Any]]) -> list[str]:
     """tell_him: the front agents he asked to tell him about an item → the names stored, when this very write carries his own words (a checked Acked-by said entry, never a kind acted one); refused otherwise.
     Only his request starts a front agent's turn while he is away (service/front_turn.py), so a session cannot record it for him."""
     if not any(e.get("checked") and e.get("tag") == "Acked-by" and e.get("kind") != _said.ACTED for e in said_l or []):
-        raise ToolError(f"Refused: tell_him records that {OWNER} asked a front agent to tell him about this item, so the write carries his own words: said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}], "
+        raise ToolError(f"Refused: tell_him records that {_members.first_name()} asked a front agent to tell him about this item, so the write carries his own words: said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}], "
                         "checked against the transcript (an unchecked one is not enough). Without it nothing is recorded; tell_him=\"none\" takes an ask back without it.")
     return gate_observers(names)
 
@@ -536,7 +535,7 @@ def gate_draft_args(draft: Any, clear: bool) -> tuple[str, bool]:
     only its line breaks are made \\n and its blank lines before and after dropped); at most draft.MAX characters. draft="none" (or clear, or -) clears like clear_draft=true; "" is the default,
     not passed. A clear does not go with a new text."""
     if draft is not None and not isinstance(draft, str):
-        raise ToolError(f"Refused: draft is a string, the text exactly as {OWNER} is to paste it")
+        raise ToolError(f"Refused: draft is a string, the text exactly as {_members.first_name()} is to paste it")
     raw = draft or ""
     if _draft.is_clear(raw):
         clear, raw = True, ""
@@ -824,10 +823,10 @@ def gate_ask_on_wait(gid: str, item: dict[str, Any], meta: dict[str, Any], was_n
     asks = _waits_decision(meta) and not _waits_decision({"needs": was_needs})
     if not asks:
         return
-    on = {"anchor": "an anchor event", "item": "another item's close", "relay": f"news only {OWNER} relays", "time": "a time", "event": "a fleet event", "list": "several things"}[kind]
+    on = {"anchor": "an anchor event", "item": "another item's close", "relay": f"news only {_members.first_name()} relays", "time": "a time", "event": "a fleet event", "list": "several things"}[kind]
     detail = str(meta.get("wait_event") or meta.get("wait_anchor") or "").strip()
-    raise ToolError(f"Refused: {_gh.shown(gid)} still waits on {on}" + (f" ({detail})" if detail else "") + f"; pass clear_wait=true with this update to drop the wait and ask {OWNER}, "
-                    f"or keep the wait and do not ask {OWNER}.")
+    raise ToolError(f"Refused: {_gh.shown(gid)} still waits on {on}" + (f" ({detail})" if detail else "") + f"; pass clear_wait=true with this update to drop the wait and ask {_members.first_name()}, "
+                    f"or keep the wait and do not ask {_members.first_name()}.")
 
 
 def _description_guard_mode() -> str:
@@ -1050,7 +1049,7 @@ def gate_owner_step(item: dict[str, Any], gid: str = "", create: bool = False, s
     if item.get("status") != "open":
         return
     m = item.get("metadata") or {}
-    who = _states.next_names_owner(m.get("next"), OWNER)
+    who = _states.next_names_owner(m.get("next"), _members.first_name())
     if not who:
         return
     s = h.eff_state(item)
@@ -1082,7 +1081,7 @@ def gate_decision_again(item: dict[str, Any], meta: dict[str, Any], was_needs: l
     back = not was_on_call and "decision" in _needs_kinds(meta)
     if not back:
         return
-    asked = _mgates.asked_member(meta) if _mgates.many() else OWNER      # whom this write asks: only their answer is one to the decision
+    asked = _mgates.asked_member(meta) if _mgates.many() else _members.first_name()      # whom this write asks: only their answer is one to the decision
     written = item.get("description") if description is None else description
     last, prev = 0.0, str(ask_was or "")
     asked_at, asked_prev = 0.0, ""      # his newest question that the item has not answered
@@ -1148,10 +1147,10 @@ def gate_repark(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, 
         what = "end date" if now_s == "verifying" else "wake"
         old = m0.get("end") if now_s == "verifying" else m0.get("wake")
         raise ToolError(f"Refused: {_gh.shown(gid)} was re-parked {n - 1} times in a row with nothing else changed, and this is the third move of its {what} ({old} → "
-                        f"{meta.get('end') if now_s == 'verifying' else meta.get('wake')}). A wait that keeps moving is not a wait: bring it to {OWNER} instead with needs=decision and an ask "
+                        f"{meta.get('end') if now_s == 'verifying' else meta.get('wake')}). A wait that keeps moving is not a wait: bring it to {_members.first_name()} instead with needs=decision and an ask "
                         "(keep it parked, drop it, or change the plan), or change something real on the item first ("
                         + ("only a change to hold, wake, needs, after or the wait resets the count: an edit of next, the description or the basis text does not). " if h.model_guards_on() else "next, state, what it waits on). ")
-                        + f"When {OWNER} has just said to park it again, his words lift this: pass said=[…] with them, or ask him to answer on the item")
+                        + f"When {_members.first_name()} has just said to park it again, his words lift this: pass said=[…] with them, or ask him to answer on the item")
     meta["repark"] = n
 
 
@@ -1266,14 +1265,14 @@ def gate_clock_renewal(item_was: dict[str, Any], meta: dict[str, Any], gid: str,
         if struct_n + 1 >= _STRUCT_PASSES:
             raise ToolError(f"Refused: {_gh.shown(gid)} has had its clock pushed out {struct_n} times in a row on a change of what its wait stands on alone ({'; '.join(moved)}), and this would be the "
                             f"{_STRUCT_PASSES}rd: a wait that keeps taking a new shape is a wait that keeps moving, not progress. Change something real in the same write: {real}. "
-                            f"Only a step, the reason, {OWNER}'s own new words or a hand-off to another session resets the count. The item model: {h.model_page}")
+                            f"Only a step, the reason, {_members.first_name()}'s own new words or a hand-off to another session resets the count. The item model: {h.model_page}")
         meta["clock_struct_n"] = struct_n + 1
         return
     if list_end_words:
         raise ToolError(f"{list_end_words}, or change something real in the same write: {real}.")
     event = ("the event-wait form (wait_kind=\"event\", wait_event=<the event>, until=<the backstop day>, mover=<who takes it when it happens>)")
     if _waits_decision(meta):
-        ways = f"Change something real in the same write: {real}. An item on {OWNER}'s decision cannot be held, so the date stays as it is until a step or the reason changes."
+        ways = f"Change something real in the same write: {real}. An item on {_members.first_name()}'s decision cannot be held, so the date stays as it is until a step or the reason changes."
     elif str(m0.get("wait_kind") or "").lower() == "event":
         ways = (f"Change something real in the same write: {real}, or change what the wait stands on (a different wait_event or wait_anchor, or after=[…] naming another item). "
                 "The event-wait form is already in use, so a later until alone is only a later date.")
@@ -1661,7 +1660,7 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
         return
     raise ToolError(f"Refused: {_gh.shown(gid) if gid else 'this item'} cannot be handed to {_session_label(to)}: {why}, so the hand-off would never be read. "
                     + (f"The project's background agent {live[0]} has a pane: hand it to {live[0]} (needs=[\"{live[0]}\"]) and it takes it from there." if live
-                       else f"The project has no background agent with a pane either: hand it to a session that has one, or put the call to {OWNER} (needs=decision with its ask)."))
+                       else f"The project has no background agent with a pane either: hand it to a session that has one, or put the call to {_members.first_name()} (needs=decision with its ask)."))
 
 
 _RX_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -1811,7 +1810,7 @@ def _box_refusal(who: str, sess: str, e: Exception) -> ToolError:
     """The refusal of a `said` entry whose transcript is on the box the agents run on ([agents_box] ssh) and that box did not answer. A session with no transcript there is stored unchecked, as before; a box that
     could not be asked is not "no transcript": the write is refused, with the reason, rather than stored unchecked without a word. The reason is logged by core/agentbox.py as well."""
     return ToolError(f"Refused: {who}: the transcript of {_session_label(sess) or sess or 'the sender'} could not be read from the box the sessions run on ({e}); the entry is not stored unchecked in its place. "
-                     f"Send the same call again in a minute; if it keeps failing, {OWNER} needs to know that box is not reachable.")
+                     f"Send the same call again in a minute; if it keeps failing, {_members.first_name()} needs to know that box is not reachable.")
 
 
 def _said_verify(sess: str, spec: dict[str, str], root: Any, prefixes: Any, phrases: Any, marker: str = "") -> tuple[str, dict[str, Any]]:
@@ -1864,7 +1863,7 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
                 msg = ""
                 break               # a transcript that cannot be read: unchecked, like any other
             if not msg:
-                raise ToolError(f"Refused: said: no message of {OWNER}'s own in the transcript of {_session_label(c) or sess or 'the sender'} holds that text (whitespace aside); "
+                raise ToolError(f"Refused: said: no message of {_members.first_name()}'s own in the transcript of {_session_label(c) or sess or 'the sender'} holds that text (whitespace aside); "
                                 f"cut his sentences verbatim, or pass said as a list of objects, {_said.FORM}")
             break
     if not seen:
@@ -1873,7 +1872,7 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
         except _ab.BoxError as e:
             raise _box_refusal("said", sess, e) from e
     if not dry:
-        _calls.fixed("said-text", f"said was sent as text, so it is recorded as {OWNER}'s Acked-by with that quote"
+        _calls.fixed("said-text", f"said was sent as text, so it is recorded as {_members.first_name()}'s Acked-by with that quote"
                      + (f", found in his message {msg[:8]} of the sender's session" if msg else " (no transcript of the sender's session can be read here, so it is stored unchecked)")
                      + "; to record another tag or a message that is not the latest holding those words, pass said as a list of objects")
     return [{"tag": "Acked-by", "quote": quote, "msg": msg, "session": "", "kind": _said.WORDS}]
@@ -1912,16 +1911,16 @@ def gate_said(said: Any, default_session: str, by: str, dry: bool = False) -> li
                           f"and session is the session he said it in (the front session when his words reached you relayed)")
             continue
         if s.get("kind") == _said.ACTED and r["code"] in ("not_queued", "not_human"):
-            faults.append(f"Refused: {who}: attachment entry {s['msg']} in the transcript of {label} is not a message {OWNER} sent: {r['detail']}")
+            faults.append(f"Refused: {who}: attachment entry {s['msg']} in the transcript of {label} is not a message {_members.first_name()} sent: {r['detail']}")
             continue
         if r["code"] in ("not_user", "tool_result", "not_human", "meta"):
-            faults.append(f"Refused: {who}: message {s['msg']} in the transcript of {label} is not {OWNER}'s own: {r['detail']}")
+            faults.append(f"Refused: {who}: message {s['msg']} in the transcript of {label} is not {_members.first_name()}'s own: {r['detail']}")
             continue
         if r["code"] == "injected":
-            faults.append(f"Refused: {who}: message {s['msg']} in the transcript of {label} is text a tool typed into the pane, not {OWNER}'s own: {r['detail']}")
+            faults.append(f"Refused: {who}: message {s['msg']} in the transcript of {label} is text a tool typed into the pane, not {_members.first_name()}'s own: {r['detail']}")
             continue
         if r["code"] == "not_attachment":
-            faults.append(f"Refused: {who}: entry {s['msg']} in the transcript of {label} cannot prove {OWNER} did a step: {r['detail']}")
+            faults.append(f"Refused: {who}: entry {s['msg']} in the transcript of {label} cannot prove {_members.first_name()} did a step: {r['detail']}")
             continue
         if r["code"] == "quote":
             faults.append(f"Refused: {who}: {r['detail']} ({'entry' if s.get('kind') == _said.ACTED else 'message'} {s['msg']} in the transcript of {label})")
@@ -1957,7 +1956,7 @@ def gate_cap(item: dict[str, Any], said_l: list[dict[str, Any]], what: str, show
     if basis:                                         # a real-world date the wait stands on (wait_basis, checked by the caller): it lifts the cap for this wake
         return h.basis_words
     raise ToolError(f"Refused: a wait runs at most {cap:g} days from the item's last move ([waiting] cap_days), and this {what} ({shown}) is {days:.0f} days out. "
-                    f"A longer one needs {OWNER}'s words behind it: ask {OWNER} to answer on the item (his answer there counts until the item moves again); "
+                    f"A longer one needs {_members.first_name()}'s words behind it: ask {_members.first_name()} to answer on the item (his answer there counts until the item moves again); "
                     f"or, when his words are in your own transcript on this box, pass said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}] "
                     f"(checked against the transcript, a message from the last {cap:g} days); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), "
                     f"pass wait_basis=\"<what happens> YYYY-MM-DD\" with it; or set a {what} within {cap:g} days and set it again then.")
@@ -1988,7 +1987,7 @@ def gate_wait_basis(item: dict[str, Any], text: str, wake: str, held: bool = Fal
         raise ToolError("Refused: a completed item waits for nothing; wait_basis goes with an open item's wake")
     if not wake:
         raise ToolError("Refused: wait_basis explains the wake of a time wait (a park's or a verifying item's), or a wake past the cap, by the real-world date it waits for, and this item has no wake date. A park with no date is refused too: "
-                        f"give the date (until=YYYY-MM-DD with wait_kind=\"time\", the date the outside event or {OWNER}'s words give) and the basis with it")
+                        f"give the date (until=YYYY-MM-DD with wait_kind=\"time\", the date the outside event or {_members.first_name()}'s words give) and the basis with it")
     cap = _wt.cap_days()
     days = (h.wake_at(wake).timestamp() - time.time()) / 86400.0
     if not held and (not _wt.cap_needs_owner() or days <= cap):

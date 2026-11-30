@@ -810,6 +810,13 @@ def path_prefix(cfg: dict[str, Any] | None = None) -> str:
     return "" if _bn.valid(name) else "/" + name
 
 
+def web_legacy_redirects() -> bool:
+    """[web] legacy_redirects (default true): with a path prefix on, an old root page address (`/items/N`, `/closed` ...) answers a 302 to the same address under the prefix (web/legacy_redirect.py); false = the old
+    address is a 404. Without a prefix it is not read. Read live, so turning the old addresses off is one value and a reload, not a release."""
+    v = get("web", "legacy_redirects")
+    return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
+
+
 def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """notes()'s line for [web] path_prefix: a value that is refused, so the board stays at its root address."""
     v = get("web", "path_prefix", default=None, cfg=cfg)

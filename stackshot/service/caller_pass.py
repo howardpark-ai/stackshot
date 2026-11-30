@@ -46,13 +46,13 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.core.store import _item_files
 from stackshot.fleet import caller_keys as _keys
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
 from stackshot.model import member_gates as _mgates
-from stackshot.model.field_gates import _description_limits, _fit, _subject_max
+from stackshot.model.field_gates import _description_limits, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import answer_handover as _ah
@@ -277,7 +277,7 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
                            {"label": REJECT, "line": "Drop the key; nothing changes", "recommended": True}]
                 _writes.QUESTION.on = True
                 try:
-                    gid, _reply = _create_svc.create_item(subject=_fit(_svcstore._shown_ids(subject), _subject_max()), description=desc, project=rec["key"], owner=front[0], then=front[0],
+                    gid, _reply = _create_svc.create_item(subject=fit_subject(_svcstore._shown_ids(subject)), description=desc, project=rec["key"], owner=front[0], then=front[0],
                                                           needs=["decision"], ask=ask, options=options, by=BY, extra={"caller_key": fp})
                 finally:
                     _writes.QUESTION.on = False
@@ -361,12 +361,12 @@ def _settle_one(fp: str, have: list[tuple[str, dict[str, Any]]]) -> None:
                 if not _keys.approve(fp)[0]:
                     print(f"caller keys: {_keys.short(fp)} was not approved: it is no longer waiting; the item stays open", file=sys.stderr, flush=True)
                     continue
-                done, reason = "done", f"{OWNER} approved the key"
+                done, reason = "done", f"{_members.first_name()} approved the key"
             elif choice == REJECT.lower():
                 if not _keys.revoke(fp)[0]:
                     print(f"caller keys: {_keys.short(fp)} was not dropped: it is no longer waiting; the item stays open", file=sys.stderr, flush=True)
                     continue
-                done, reason = "dropped", f"{OWNER} rejected the key"
+                done, reason = "dropped", f"{_members.first_name()} rejected the key"
         else:
             done, reason = "dropped", "the key is gone (revoked or expired)"
         if done:

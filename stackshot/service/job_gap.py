@@ -19,7 +19,7 @@ from stackshot.core import config as _cfg
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
-from stackshot.model.field_gates import _close_reason_max, _fit, _next_line_max, _subject_max
+from stackshot.model.field_gates import _close_reason_max, _fit, _next_line_max, _subject_max, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import agents as _agents
@@ -185,10 +185,9 @@ def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, c
     lines.append(f"Opened by {sender} (a script on {machine}); it closes when the watcher finds the gap fixed")
     desc = _terminal._terminal_bullets(*lines)
     timer_ = _svcstore._shown_ids(timer)
-    room_ = (_subject_max() - len(task.format(unit=""))) if _subject_max() else 0      # a long unit name is cut so the server's own subject is never refused (as the terminal prompt's)
-    subject = task.format(unit=_fit(timer_, room_) if 8 <= room_ < len(timer_) else timer_)
+    subject = task.format(unit=timer_)
     if _subject_max():
-        subject = _fit(subject, _subject_max())
+        subject = fit_subject(subject)
     nxt = _fit(f"{mover}: {fix}", _next_line_max())
     extra: dict[str, Any] = {"job_gap": mark}
     if not builder:

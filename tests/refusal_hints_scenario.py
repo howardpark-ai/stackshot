@@ -99,7 +99,7 @@ def num(g): return re.sub(r"\D", "", g)
 def noise(i):
     """the History lines (metadata.stall.log) of the item that speak of one of the five fixes: none may"""
     log = [x.get("text") or "" for x in ((rd(i).get("metadata") or {}).get("stall") or {}).get("log") or []]
-    return [t for t in log if re.search(r"step-kept|subject-cut|work-cut|ask-by-day|description-url|kept open|cut at|time of day|link to itself|dropped the time|carried", t)]
+    return [t for t in log if re.search(r"step-kept|work-cut|ask-by-day|description-url|kept open|cut at|time of day|link to itself|dropped the time|carried", t)]
 def steps_of(i): return [(x["status"], S.first_line(x["text"])) for x in S.view(mt(i))]
 
 def reply(text): return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text=text)], structured_content={"result": text})

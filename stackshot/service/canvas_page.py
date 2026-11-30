@@ -438,9 +438,30 @@ def _put(page: str, extra: str, facts: _Facts) -> str:
     return extra + page
 
 
-def served(page: str, theme: str = "") -> str:
+# What a page drawn inside the board (the home panel and the brief) is also given: it tells its frame's owner how tall it is, so the frame can be as tall as the page and the board's own panel is the one
+# thing that scrolls. It sends a number and nothing else, to the window that holds the frame; the page can already run script and lay itself out, so this lets it ask for nothing it could not do, and the
+# board clamps the number. At most 60 reports in any 2 s, so a page whose height follows the frame's (a vh unit) cannot keep the two moving forever.
+_SCRIPT_FIT = """<script data-canvas-fit>
+(function(){
+var d=document.documentElement,last=-1,t0=0,n=0;
+function send(){
+var b=document.body,h=Math.ceil(Math.max(d.getBoundingClientRect().height,b?b.scrollHeight:0)),now=Date.now();
+if(h===last)return;
+if(now-t0>2000){t0=now;n=0}
+if(++n>60)return;
+last=h;parent.postMessage({canvasHeight:h},'*');
+}
+if(window.ResizeObserver)new ResizeObserver(send).observe(d);
+window.addEventListener('load',send);
+document.addEventListener('DOMContentLoaded',send);
+send();
+})();
+</script>"""
+
+
+def served(page: str, theme: str = "", fit: bool = False) -> str:
     """The page as the raw address serves it: itself, with the base theme stylesheet, a default link color and the shared tooltip added where the page needs them. `theme` is the board's (dark or light;
-    anything else: the device's), which the page's `prefers-color-scheme` queries then follow. With no theme given, a page that names its own color-scheme in a meta tag keeps it."""
+    anything else: the device's), which the page's `prefers-color-scheme` queries then follow. With no theme given, a page that names its own color-scheme in a meta tag keeps it. `fit` (a page drawn inside the board's panel) adds the script that reports the page's height to the window that frames it."""
     facts = _Facts()
     facts.feed(page)
     facts.close()
@@ -451,5 +472,7 @@ def served(page: str, theme: str = "") -> str:
         extra += link_style(page, facts.body_style, not _light_only(page))
     if facts.tip and not facts.own_tip_script:
         extra += _STYLE_TIP + _SCRIPT_TIP
+    if fit:
+        extra += _SCRIPT_FIT
     out = _put(page, extra, facts) if extra else page
     return _follow(out, theme) if theme in THEMES else out

@@ -268,8 +268,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("a project's .html address is a 301 to the page under the prefix", seen["/projects/alpha.html"][:2] == [301, "/bd/projects/alpha"], seen["/projects/alpha.html"])
     check("the old address of Landed is a 301 to Closed under the prefix", seen["/landed"][:2] == [301, "/bd/closed"], seen["/landed"])
     check("the item page, the home and a project page answer a member", seen["/items/a1"][0] == 200 and seen["/"][0] == 200 and seen["/projects/alpha"][0] == 200 and seen["/search?q=item"][0] == 200, {k: seen[k][0] for k in seen})
-    check("the old root address of the same board still answers a member, and its links go to the new address", req("GET", "/items/a1", ADA).status_code == 200 and any(a.startswith("/bd/") for a in inventory(req("GET", "/items/a1", ADA).text)))
-    check("the old root address asks a signed-out browser to sign in with the old address as it was", (lambda r: r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Fitems%2Fa1")(req("GET", "/items/a1")))
+    check("the old root address of the same board redirects a member to the page under the prefix (302, the page is there)", (lambda r: r.status_code == 302 and r.headers["location"] == "/bd/items/a1" and req("GET", "/bd/items/a1", ADA).status_code == 200)(req("GET", "/items/a1", ADA)))
+    check("the old root address sends a signed-out browser to the sign-in with the new address as the way back", (lambda r: r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Fbd%2Fitems%2Fa1")(req("GET", "/items/a1")))
     from stackshot.model.ids import _item_url
     check("instance.board_url with the prefix gives the item addresses of the tool texts, mail and GitHub sync", _item_url("a1") == f"{BOARD}/bd/items/a1", _item_url("a1"))
     from stackshot.web.ui import canvas as _ui_canvas
@@ -318,9 +318,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     for path in ("/", "/items/a1", "/items/a2", "/closed", "/search?q=item"):
         r = req("GET", path, BEA)
         check(f"a person on another board gets nothing of this board's at the root {path}", r.status_code in (302, 401, 403, 404) and "ZEBRAWORD" not in r.text and "item a" not in r.text and "alpha-build" not in r.text, (r.status_code, r.headers.get("location"), r.text[:200]))
-        check(f"the same person's root {path} is not the member's page", r.content != req("GET", path, ADA).content)
+        check(f"the same person's root {path} carries no address of this board", "/bd" not in r.headers.get("location", ""), (r.status_code, r.headers.get("location")))
     check("a person on another board gets the same answer for an item that is there and one that is not, at the root (no item is told by its address)", all((lambda x, y: (x.status_code, x.content) == (y.status_code, y.content))(req("GET", f"/items/{i}{t}", BEA), req("GET", f"/items/a99{t}", BEA)) for i in ("a1", "a2") for t in ("", "/")))
-    check("the member's own root pages do show this board's items (the check above can fail)", "item a1" in req("GET", "/", ADA).text and "ZEBRAWORD" in req("GET", "/items/a1", ADA).text)
+    check("the member's own root pages do show this board's items (the check above can fail)", "item a1" in req("GET", "/", ADA).text and "ZEBRAWORD" in req("GET", "/bd/items/a1", ADA).text)
     check("a file-like name at the root (board.md) is no board's address: it answers as it did", req("GET", "/board.md", ADA).status_code in (200, 503, 404) and req("GET", "/board.md").status_code == 302)
 
     # ================================================================ path tricks, called on the app itself so nothing normalizes them first
@@ -336,6 +336,68 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         asyncio.run(app(scope, receive, send))
         start = next(m for m in sent if m["type"] == "http.response.start")
         return start["status"], sorted((k.decode(), v.decode()) for k, v in start["headers"]), b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+
+    # ================================================================ the old root addresses move under the prefix (web/legacy_redirect.py)
+    from stackshot.web import legacy_redirect as _lr
+    OLD_PAGES = ["/items/a1", "/items/a2", "/items/a1/brief", "/items/a1/answer-frame", "/items/a1.html", "/items/a1/files/x/y", "/closed", "/projects", "/projects/alpha", "/search?q=item&n=2", "/runners", "/audits",
+                 "/landed", "/routing/alpha.html", "/canvas/9", "/index.html"]
+    for p in OLD_PAGES:
+        r = req("GET", p, ADA)
+        check(f"old address {p}: a member gets a 302 to the same address under the prefix, query kept", r.status_code == 302 and r.headers.get("location") == "/bd" + p and r.headers.get("cache-control") == "no-store", (r.status_code, r.headers.get("location")))
+        lo = req("GET", p)
+        check(f"old address {p}: signed out, the sign-in redirect asks for the new address", lo.status_code == 302 and lo.headers.get("location") == "/ui/login?next=" + quote("/bd" + p, safe=""), (lo.status_code, lo.headers.get("location")))
+        if p in ("/items/a1.html", "/landed", "/items/a1/answer-frame"): continue      # the app's own answers there are not a member check (a 301 to the page under the prefix, the frame's public page): unchanged by this step, so no claim here
+        nm = req("GET", p, BEA)
+        check(f"old address {p}: signed in and on no list of this board's, no redirect to the board's address (today's answer: the sign-in's)", "/bd" not in nm.headers.get("location", "") and nm.status_code in (302, 401, 403, 404) and "ZEBRAWORD" not in nm.text, (nm.status_code, nm.headers.get("location")))
+        check(f"old address {p}: the same answer for a non-member as with the switch's own code absent (the sign-in for the old address)", nm.headers.get("location", "") in ("", "/ui/login?next=" + quote(p, safe="")), nm.headers.get("location"))
+    check("HEAD of an old address is the same 302 as GET", all((lambda h, g: (h.status_code, h.headers.get("location")) == (g.status_code, g.headers.get("location")) == (302, "/bd" + p))(req("HEAD", p, ADA), req("GET", p, ADA)) for p in ("/items/a1", "/closed", "/search?q=x")))
+    check("HEAD of an old address, signed out, is the sign-in redirect", (lambda r: r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Fbd%2Fitems%2Fa1")(req("HEAD", "/items/a1")))
+    r = req("POST", "/for-you/seen", ADA, data={"id": "all"}, headers={"Origin": BOARD})
+    check("a POST at an old address is not redirected: the write is done as before", r.status_code == wr["for-you"][0] and r.headers.get("location") == "/bd/#for-you", (r.status_code, r.headers.get("location")))
+    r = req("POST", "/items/a1/answer", ADA, data={"token": "bad", "choice": "Hold it"}, headers={"Origin": BOARD})
+    check("a POST of an answer form at the old address is answered by the form, not moved", r.status_code != 302 or "/bd/items/a1" != r.headers.get("location"), (r.status_code, r.headers.get("location")))
+    check("an address already under the prefix is never moved again (no loop)", all((lambda r: r.status_code == 200 and "location" not in r.headers)(req("GET", "/bd" + p, ADA)) for p in ("/items/a1", "/closed", "/projects/alpha")))
+    check("a doubled prefix is no old address: the one 404, no redirect", (lambda r: (r.status_code, r.content) == CANON)(req("GET", "/bd/bd/items/a1", ADA)))
+    check("the way back of a sign-in loops once: the new address, asked again, is served", req("GET", (lambda r: r.headers["location"])(req("GET", "/items/a1", ADA)), ADA).status_code == 200)
+    for label, path, rp in (("an encoded dot", "/items/x", "/items/%2e%2e/a1"), ("an encoded slash", "/items/a1", "/items%2Fa1"), ("a doubled slash", "//items/a1", None), ("a doubled slash inside", "/items//a1", None),
+                            ("a dot segment", "/items/./a1", None), ("another case", "/ITEMS/a1", None)):
+        got = raw("GET", path, ADA, rp)
+        check(f"{label} in an old address is no page address: no redirect to a made-up path", dict(got[1]).get("location", "").startswith("/bd") is False, got[:2])
+    for p in ("/", "/boards", "/healthz", "/favicon.svg", "/board.md", "/ui/login", "/client/state", "/mcp", "/render-stamp", "/manifest.webmanifest", "/answer-tokens", "/runners.json"):
+        r = req("GET", p, ADA)
+        check(f"{p} is no board page: it is not moved under the prefix", not r.headers.get("location", "").startswith("/bd"), (r.status_code, r.headers.get("location")))
+    _web = _cfg.CFG.setdefault("web", {}); _had_lr = _web.get("legacy_redirects", "<absent>")
+    try:
+        _web["legacy_redirects"] = False
+        check("legacy_redirects off: an old page address is the one 404 (member, non-member and signed out alike)", all((r.status_code, r.content) == CANON and "location" not in r.headers for r in (req("GET", "/items/a1", w) for w in (ADA, BEA, None))), (req("GET", "/items/a1", ADA).status_code,))
+        check("legacy_redirects off: HEAD is 404 too", req("HEAD", "/closed", ADA).status_code == 404)
+        check("legacy_redirects off: the pages under the prefix, the list, the sign-in and a POST at the old address are as before", req("GET", "/bd/items/a1", ADA).status_code == 200 and req("GET", "/ui/login", ADA).status_code != 404
+              and req("POST", "/for-you/seen", ADA, data={"id": "all"}, headers={"Origin": BOARD}).status_code == wr["for-you"][0])
+        check("legacy_redirects off: a stale sign-in link is left as it is", _signin._safe_next("/items/a1") == "/items/a1")
+        _web["legacy_redirects"] = "off"
+        check("legacy_redirects accepts the words of the other switches (off, no, 0, false)", all((_web.__setitem__("legacy_redirects", v), _cfg.web_legacy_redirects())[1] is False for v in ("off", "no", "0", "false", 0)))
+        _web.pop("legacy_redirects")
+        check("legacy_redirects absent is on (the default)", _cfg.web_legacy_redirects() is True and req("GET", "/items/a1", ADA).status_code == 302)
+        _web["legacy_redirects"] = True
+        check("legacy_redirects true is on, read live (no restart between the two)", req("GET", "/items/a1", ADA).status_code == 302)
+    finally:
+        if _had_lr == "<absent>": _web.pop("legacy_redirects", None)
+        else: _web["legacy_redirects"] = _had_lr
+    sn = _signin._safe_next
+    check("sign-in's way back: an old page address becomes the new one, query and fragment kept", sn("/items/a1?x=1#f") == "/bd/items/a1?x=1#f" and sn("/closed") == "/bd/closed" and sn("/projects/alpha") == "/bd/projects/alpha")
+    check("sign-in's way back: a new address, the root, a machine route and a trick are left as they were", sn("/bd/items/a1") == "/bd/items/a1" and sn("/") == "/" and sn("/ui/login") == "/ui/login" and sn("//evil.example/items/1") == "/" and sn("/\\items/1") == "/")
+    check("sign-in's way back: a stale link lands on the page after sign-in (the redirect target is served)", req("GET", sn("/items/a1"), ADA).status_code == 200)
+    # ---- the route table: every GET route at the root is a board page that moves, or is listed as one that stays, with its reason
+    first_of = lambda route: route.path.lstrip("/").split("/", 1)[0]
+    gets = sorted({first_of(r) for r in app.routes if "GET" in (getattr(r, "methods", None) or ())})
+    gets = [g for g in gets if "{" not in g]      # the catch-all of the board's static files and page keys (/{name:path}) is no route of one page
+    loose = [g for g in gets if g not in _lr.REDIRECTED and g not in _lr.EXEMPT]
+    check("route table: every root GET route is either redirected from its old address or listed as staying at the root (a new page route fails here until it is one or the other)", loose == [], loose)
+    check("route table: no segment is in both lists", set(_lr.REDIRECTED) & set(_lr.EXEMPT) == set(), set(_lr.REDIRECTED) & set(_lr.EXEMPT))
+    check("route table: each redirected segment has a GET route (the list does not outlive the pages)", [g for g in _lr.REDIRECTED if g not in gets and g != "index.html"] == [], [g for g in _lr.REDIRECTED if g not in gets])
+    check("route table: each redirected segment moves for a member", all(req("GET", f"/{g}/z", ADA).headers.get("location") == f"/bd/{g}/z" for g in _lr.REDIRECTED if g != "index.html"))
+    fr = lambda who, dest: (lambda r: (r.status_code, r.headers.get("location")))(req("GET", "/items/a1/answer-frame", who, headers={"Sec-Fetch-Dest": dest, "Sec-Fetch-Mode": "navigate"}))
+    check("a signed-out frame at the old answer-frame address is the app's own page (no sign-in redirect in a frame); a member's frame moves", fr(None, "iframe")[0] == 200 and fr(ADA, "iframe") == (302, "/bd/items/a1/answer-frame"), (fr(None, "iframe"), fr(ADA, "iframe")))
 
     TRICKS = [("other case", "/BD/items/a1", None), ("a doubled slash first", "//bd/items/a1", None), ("a doubled slash inside", "/bd//items/a1", None), ("a dot segment", "/bd/./items/a1", None),
               ("a dot-dot segment", "/bd/../items/a1", None), ("a dot-dot after the item", "/bd/items/a1/..", None), ("a dot-dot first", "/../bd/items/a1", None),
@@ -416,7 +478,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     old_dirs = _cfg.CFG.get("pages", {}).get("dirs")
     try:
         _cfg.CFG.setdefault("pages", {})["dirs"] = ["ZZDocs/sub"]
-        check("a configured page directory (whatever its case) is the root's, not a board's name", reached(drive("/zzdocs/x", ADA)) and reached(drive("/zzdocs/x")), drive("/zzdocs/x", ADA)[:1])
+        check("a configured page directory (whatever its case) is the root's, not a board's name: a member's old address moves under the prefix, a signed-out browser signs in for the new one",
+              dict(drive("/zzdocs/x", ADA)[1]).get("location") == "/bd/zzdocs/x" and dict(drive("/zzdocs/x")[1]).get("location") == "/ui/login?next=%2Fbd%2Fzzdocs%2Fx" and reached(drive("/zzdocs", ADA)), drive("/zzdocs/x", ADA)[:2])
     finally:
         if old_dirs is None: _cfg.CFG["pages"].pop("dirs", None)
         else: _cfg.CFG["pages"]["dirs"] = old_dirs

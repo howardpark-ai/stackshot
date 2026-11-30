@@ -236,12 +236,43 @@ class BoardAddress:
     async def _not_found(scope: dict[str, Any], receive: Any, send: Any) -> None:
         await PlainTextResponse("not found", status_code=404)(scope, receive, send)
 
+    async def _legacy(self, scope: dict[str, Any], receive: Any, send: Any) -> bool:
+        """The old root address of a board page (web/legacy_redirect.py): True when this answered it. A member of the board (or anyone, where the edge decides who comes in) gets a 302 to the same address under
+        the prefix, query kept; a browser not signed in gets the sign-in redirect for the new address; a person signed in and on no list of this board's, a script's request and every other method get what the app says
+        today, so no Location tells a non-member the board's address. With [web] legacy_redirects off a GET or HEAD of such an address is the one 404."""
+        from stackshot.web import legacy_redirect as _lr
+        if scope.get("method") not in ("GET", "HEAD") or not _lr.is_page(str(scope.get("path") or "")):
+            return False
+        if not _lr.enabled():
+            await self._not_found(scope, receive, send)
+            return True
+        path = str(scope.get("path") or "")
+        raw = bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
+        where = None if self._tricked(path, raw) else _lr.target(scope, self.prefix)
+        if where is None:
+            return False
+        from starlette.requests import Request
+        from starlette.responses import RedirectResponse
+        request = Request(scope)
+        if _signin._ui_open() or _signin._auth_mode() == "off" or _signin._ui_email(request):
+            resp = RedirectResponse(where, status_code=302)
+        elif not _signin._ui_signed_in(request) and _signin._ui_is_navigation(request) and _signin._ui_opened_as_page(request):      # a frame (the answer frame's signed-out page, a canvas) is no page to sign in on: the app answers it as before
+            from urllib.parse import quote
+            resp = RedirectResponse("/ui/login?next=" + quote(where, safe=""), status_code=302)
+        else:
+            return False
+        resp.headers["Cache-Control"] = "no-store"
+        await resp(scope, receive, send)
+        return True
+
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
         where, rest = self._address(scope)
         if where == "root":
+            if await self._legacy(scope, receive, send):
+                return
             await self.app(scope, receive, send)
             return
         from starlette.requests import Request
