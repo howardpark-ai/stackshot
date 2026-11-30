@@ -313,7 +313,7 @@ async def landed_page(request: Request):
     kw = {"page": request.query_params.get("page")}        # the Closed page pages its Completed section (?page=N)
 
     def page() -> str:
-        return rmod.Board(str(_store.STORE), contact_of=_contact_label).landed_html(**kw)
+        return rmod.Board(str(_store.STORE)).landed_html(**kw)
     return HTMLResponse(await run_in_threadpool(page), headers={"Cache-Control": "no-store"})
 
 

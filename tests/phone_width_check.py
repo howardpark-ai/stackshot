@@ -14,7 +14,7 @@ machines, five receivers, long paths, code and links; no live store, no network)
   - the home lists: at 360, 412 and 1440 px, light and dark, Your move and Queued for release open and On agent and Waiting closed as the page
     loads; with every fold open and every ask form shown each row inside the screen, its top line (number, whole title, age at the right edge) above its mover line, detail block and form, its buttons inside it; the age
     colours apart; the five count cards in the header (title, rendered line, cards, search), 60 px tall on one row, with no sideways scroll;
-  - the line above a row's title (home, Closed and a project page): at 360, 412 and 1440 px, light and dark, `project · owner` (the owner alone on a project page) inside its row, above the title line, in the small quiet type,
+  - the line above a row's title (home and Closed): at 360, 412 and 1440 px, light and dark, the project alone (no owner, and no line on a project page) inside its row, above the title line, in the small quiet type,
     wrapping when a long project name and a long owner name meet, never running past the card;
   - the Closed page: at 360 and 412 px, light and dark, each New row the one row: outcome tag, title and relative close time on the top line, the close reason under it and never cut, Clear under the reason (32 px or taller);
     a Clear leaves the row in place, dimmed, with an Undo (a stub answers the page's fetch), Clear all leaves every row with its own Undo;
@@ -628,26 +628,23 @@ with sync_playwright() as p:
             if HSHOTS and nm == "board" and scheme == "light":
                 pg.evaluate("window.scrollTo(0, 0)"); pg.wait_for_timeout(100); pg.screenshot(path=os.path.join(HSHOTS, "home-375-light.png"), full_page=True)
             ctx.close()
-    # ---- the line above a row's title names the project and the owner (home, Closed), the owner alone on a project page: at 360, 412 and 1440 px, light and dark, with every fold open, it stays inside its row and above the
+    # ---- the line above a row's title names the project alone (home, Closed; no line, and no owner, on a project page): at 360, 412 and 1440 px, light and dark, with every fold open, it stays inside its row and above the
     # title line, wraps instead of running past the card (a long project name and a long owner name together), keeps the small quiet type, and an owner is drawn in the line's own muted colour ----
-    PROJLINE = """() => { const out = []; let n = 0, owners = 0, both = 0;
+    PROJLINE = """() => { const out = []; let n = 0, owners = 0;
       for (const li of document.querySelectorAll('li.irow')) { const pj = li.querySelector('.ir-proj'); if (!pj) continue; n++;
         const r = li.getBoundingClientRect(), b = pj.getBoundingClientRect(), top = li.querySelector('.ir-top').getBoundingClientRect(), cs = getComputedStyle(pj), id = (li.querySelector('.ir-id') || {}).textContent;
         if (b.left < r.left - 0.5 || b.right > r.right + 0.5 || pj.scrollWidth > pj.clientWidth + 1 || li.scrollWidth > li.clientWidth + 1) out.push(id + ' the project line leaves its row ' + Math.round(b.left) + '..' + Math.round(b.right) + ' of ' + Math.round(r.left) + '..' + Math.round(r.right));
         if (b.bottom > top.top + 1) out.push(id + ' the project line is not above the title line: ' + Math.round(b.bottom) + ' > ' + Math.round(top.top));
         if (cs.fontSize !== '12px') out.push(id + ' the project line is ' + cs.fontSize);
-        const o = pj.querySelector('.pjo'), p = pj.querySelector('a.pjl');
-        if (o) { owners++; if (getComputedStyle(o).color !== cs.color || getComputedStyle(o).fontSize !== '12px') out.push(id + ' the owner is not in the quiet type of its line:' + getComputedStyle(o).color + ' vs ' + cs.color); }
-        if (o && p) { both++; if (!pj.textContent.includes(' · ')) out.push(id + ' the project and the owner have no separator'); }
-        if (o && !p && pj.textContent.trim() !== o.textContent.trim()) out.push(id + ' the owner is not alone on the line: ' + pj.textContent); }
-      return {n: n, owners: owners, both: both, bad: out.slice(0, 6)}; }"""
+        if (pj.querySelector('.pjo') || pj.textContent.includes(' · ')) { owners++; out.push(id + ' the project line names an owner: ' + pj.textContent); } }
+      return {n: n, owners: owners, bad: out.slice(0, 6)}; }"""
     for nm, key_ in (("board", "board"), ("project page", "project page"), ("Closed page", "landed page")):
         for w in (360, 412, 1440):
             for scheme in ("light", "dark"):
                 ctx = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme); pg = ctx.new_page(); pg.goto(PAGES[key_].as_uri()); pg.wait_for_timeout(100); pg.evaluate(OPEN); pg.wait_for_timeout(50)
                 pl = pg.evaluate(PROJLINE)
-                check(f"{nm} {w} {scheme}: the project line (project · owner; the owner alone on a project page) is inside its row, above the title, small and quiet, and wraps rather than runs on",
-                      pl["bad"] == [] and pl["owners"] >= (8 if nm == "board" else 2) and (pl["both"] > 0 if nm != "project page" else pl["both"] == 0), pl)
+                check(f"{nm} {w} {scheme}: the project line (the project alone; no line on a project page) is inside its row, above the title, small and quiet, and wraps rather than runs on",
+                      pl["bad"] == [] and pl["owners"] == 0 and pl["n"] >= (8 if nm == "board" else 2 if nm == "Closed page" else 0) and (pl["n"] == 0 if nm == "project page" else True), pl)
                 ctx.close()
     # ---- the Closed page: Clear all at the top above the list; each row of the New section is the one row: the outcome tag and the title (a link) with its relative close time (the exact time in the instance timezone on hover) on the top line, the close reason under it
     # (wrapped, never cut), Clear under the reason (32 px or taller, inside the screen); a row fits at 360 px.
