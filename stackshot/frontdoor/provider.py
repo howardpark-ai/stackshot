@@ -33,7 +33,7 @@ from mcp.shared.exceptions import MCPError
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core.frontdoor_config import Settings
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
-from stackshot.frontdoor import config as _config
+from stackshot.frontdoor import config as _config, page_notice as _notice
 from stackshot.frontdoor.backend import Backends, log
 
 LIST_CACHE_SECONDS = 60.0        # how long a caller's tool objects are reused by the calls that follow a listing
@@ -105,6 +105,18 @@ class Door:
         self.caller_var: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_caller")
         self.instructions: Any = None      # set by app.build: the Instructions of this door
         self.board_tools: set[str] = set()      # the names of the board tools the last successful board listing had
+        self.notices: set[asyncio.Task] = set()      # the page-written calls to a board still running (page_notice.py); held so a task is not collected before it ends
+
+    def page_written(self, brain: str, caller: str | None, tool: str, args: dict[str, Any]) -> None:
+        """After a brain write that changed a page's file succeeded: tell the board in the background, so the reply to the client never waits on it or fails by it."""
+        try:
+            bodies = _notice.written(tool, args)
+            if bodies and caller:
+                t = asyncio.get_running_loop().create_task(_notice.notify(self.backends, brain, caller, bodies))
+                self.notices.add(t)
+                t.add_done_callback(self.notices.discard)
+        except Exception as e:      # noqa: BLE001  (a note that cannot even start is a log line, never a failed call)
+            log.warning("page-written %s: %s: %s", tool, type(e).__name__, str(e)[:120])
 
     def caller(self) -> str | None:
         """The caller of the request in hand: the value of the identity header the reverse proxy set; None with no request, or no such header."""
@@ -194,7 +206,10 @@ class DoorTool(ProxyTool):
                 raise ToolError(not_a_member(user) if not door.backends_of(user) else not_offered(self.name))
         t_b, t_c = door.backend.set(name), door.caller_var.set(user or "")
         try:
-            return await super().run(args, context)
+            res = await super().run(args, context)
+            if self._brain is not None and not getattr(res, "is_error", False):      # a brain's error result passes through as it is: nothing was written
+                door.page_written(name, user, self.name, args)
+            return res
         except ToolError:
             raise
         except NotFoundError:
