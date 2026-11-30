@@ -202,6 +202,7 @@ with TestClient(app) as c:
     for good in ("/", "/pages/12", "/ui/home?x=1", "/projects"):
         check(f"the return address {good!r} is kept", _signin._safe_next(good) == good and flow_next(good) == good, (_signin._safe_next(good), flow_next(good)))
     check("a missing return address is the board root", _signin._safe_next(None) == "/" and _signin._safe_next("") == "/")
+    check("the landing after sign-in is `/` (the list of boards, the one board, or the home page is `/`'s to choose: tests/my_boards_scenario.py)", _signin._landing() == "/")
     r = c.get("/ui/login", headers=NAV, follow_redirects=False)
     check("…and so is no next at all", json.loads(_signin._ui_unsign(set_cookies(r, "stackshot_ui_flow")[0].split(";")[0].split("=", 1)[1].strip('"')))["next"] == "/")
     r = c.get("/render-stamp", cookies={"stackshot_ui": cookie()}, headers=FETCH, follow_redirects=False)

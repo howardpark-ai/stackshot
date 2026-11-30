@@ -69,7 +69,7 @@ CATALOG: dict[str, str] = {
     "join.guide.5": "Your first brain experience. If this connection has a brain tool, save one thing and find it again. If it has none, your agent says this board's brain is not set up yet, and the walk ends there.",
     "join.guide.optional": "Optional: a hook that reads and writes the brain by itself. Ask your agent about it only if you want it.",
     "join.busy": "Too many requests: try again in a minute.",
-    # ------------------------------------------------------------------ the my-boards page (/boards) and the link to it at the top of every board page
+    # ------------------------------------------------------------------ the list of boards at `/` and the link to it at the top of every board page
     "boards.title": "My boards",
     "boards.none": "You are not on any board yet.",
     "invite.mail.subject": "You are invited to the {board} board",
