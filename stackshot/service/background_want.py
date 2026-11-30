@@ -167,7 +167,7 @@ def _open(wants: dict[str, Any], looks: dict[str, Any] | None = None) -> list[tu
 def open_state(project: str) -> str:
     """Is there an open want for `project` right now, the way `wanted()` serves it? "open" when the switch is on, the project is eligible, has no background agent and its want is recorded and not served; else
     why not: "off" (the switch), "not_eligible" (see `_look`), "has_agent" (a background agent is listed), "none" (no want recorded) or "served" (its want was served). "error" when the file cannot be
-    read as a whole. Reads only, never raises: the check `post project-agent` makes for a background call."""
+    read as a whole. Reads only, never raises. `post project-agent` does not ask it: that call is trusted by the sender's registered key, not by the want."""
     try:
         if not enabled():
             return "off"
