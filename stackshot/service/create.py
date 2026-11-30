@@ -49,6 +49,7 @@ from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_sessions
 from stackshot.projects import pages as _pages
 from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import checks as _checks
+from stackshot.service import ask_page_note as _ask_page_note
 from stackshot.service import gates as _gates
 from stackshot.service import proofs as _proofs
 from stackshot.service import telling as _telling
@@ -445,5 +446,5 @@ def create_item(
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
     return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + offer_note + title_note
-                 + _brief_text.hint(item) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner))
+                 + _brief_text.hint(item) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner) + _ask_page_note.note(gid, item))
 

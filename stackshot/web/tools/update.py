@@ -10,7 +10,7 @@ from stackshot.core import call_log as _calls, config as _cfg
 from stackshot.core.instance import OWNER
 from stackshot.model import ask_leaves as _askl, model as _model, states as _states, step_split as _step_split, work as _work
 from stackshot.model.ids import _norm_id
-from stackshot.service import gates as _gates, telling as _telling, wait_fixes as _wait_fixes, writes as _writes
+from stackshot.service import ask_page_note as _ask_page_note, gates as _gates, telling as _telling, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.service.store import _load
 from stackshot.waits import until_write as _uw, wait_list_write as _wlw, waiting as _wt
 from stackshot.web import glossary_line as _glossary
@@ -237,7 +237,7 @@ def stackshot_update(
                            **({"busy_note": busy_note} if busy_note is not None else {})) + fix_note + gloss_note
             if alias_used:
                 out += _uw.alias_note(alias_used, _model.clean(alias_date), alias_ends, _backstop_field(item_id, status))
-            return out + note + _off_map_note_item(sender, item_id, project) + _ask_after_write(ask_pre, sender, ask, clear_ask or ask.strip().lower() in _ASK_NONE, _ask_write_texts(locals()), work=work)
+            return out + note + _off_map_note_item(sender, item_id, project) + _ask_after_write(ask_pre, sender, ask, clear_ask or ask.strip().lower() in _ASK_NONE, _ask_write_texts(locals()), work=work) + _ask_page_note.note(gid_)
     finally:
         _telling.HO_STATE.handback = set()      # the flag is this write's: a later write on this thread starts without it
 
