@@ -101,6 +101,8 @@ by mover= or a step behind an open step. owner is not a parameter any more: it i
 reply and then refused. owner_name: the sender's session title as claude.ai shows it, nothing appended. priority: p1 |
 p2 | p3, shown but not sorted. test: true for an item a proof or a live check makes (never for work a person is to see): it is on no home list, count, brief, For you row, Landed record, Slack post or audit pass, it is set here and never by an update, `get` by its id still reads it, and `client.py get test-items` lists it. {{ITEM_FORM}} {{NEEDS_FORM}}
 {{SAID_FORM}}{{CHECK_FORM}}{{STEP_PROOF_FORM}}{{CAP_FORM}}{{AGENT_DUE_FORM}}{{MODEL_FORM}}{{DRAFT_FORM}}{{BRIEF_FORM}}{{SELF_WAIT_FORM}}{{CONTACT_FORM}}{{GLOSSARY_FORM}}The
-reply may end with a line listing up to 3 similar open or recently completed items: the create always goes through, so
-check them for a duplicate before working the new item. request_id: any random string of yours; a retry with the same
+reply may end with a line listing up to 3 similar open or recently completed items, found by the words of the titles or
+of the `Goal:` sentences (a parked item of another project too): the create always goes through, so check them for a
+duplicate before working the new item. A daily check also reports a parked item and an open one that state the same goal
+in other words. request_id: any random string of yours; a retry with the same
 one returns the item already created.

@@ -44,6 +44,7 @@ from stackshot.service import ladder as _laddersvc
 from stackshot.service import released_live as _rlive
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
+from stackshot.service import twin_pass as _twin_pass
 from stackshot.service import wait_fixes as _wait_fixes
 from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import writes as _writes
@@ -158,8 +159,14 @@ def _anchor_daily_tick(now: float | None = None) -> "dict[str, Any] | None":
     return out
 
 
+def _twin_daily_tick(now: float | None = None) -> "dict[str, Any] | None":
+    """The daily twin check (service/twin_pass.py): parked items compared by their Goal words with every open item, once a day of the instance's timezone; the pairs not told before go to the board's owner (`[audit] summary_to`)
+    as one message that asks nothing, sent the way the audit's summary is. Reads the store and writes nothing on the board. → the pass's result, None when it did nothing."""
+    return _twin_pass.run(lambda to, text: _wait_gates._filing_deliver(to, text, True), now)
+
+
 def _silence_tick() -> "dict[str, Any] | None":
-    """The ten-minute audit tick (the name is the runner's key and stays): the hourly audit line (`_hourly_tick`), then the hand-over of the items it found idle (`_hand_idle_tick`), then the tell of an idle item's mover (`_mover_tell_tick`, `[audit] mover_tell`, whether or not the hand-over is on), then the hand-on of an idle front agent's item with an open step of its own to a free background agent (`_front_handon_tick`; `[audit] hand_idle` and it rides `[audit] hourly_line`), then, for the items that went to none, the turn started for the idle front agent (`_front_pickup_tick`, its fallback, which rides `[audit] hourly_line`), then the one message about an item whose lines have only said "busy" for hours (`_busy_tell_tick`), then the anchors' daily pass (`_anchor_daily_tick`, once a day). Each is switched by
+    """The ten-minute audit tick (the name is the runner's key and stays): the hourly audit line (`_hourly_tick`), then the hand-over of the items it found idle (`_hand_idle_tick`), then the tell of an idle item's mover (`_mover_tell_tick`, `[audit] mover_tell`, whether or not the hand-over is on), then the hand-on of an idle front agent's item with an open step of its own to a free background agent (`_front_handon_tick`; `[audit] hand_idle` and it rides `[audit] hourly_line`), then, for the items that went to none, the turn started for the idle front agent (`_front_pickup_tick`, its fallback, which rides `[audit] hourly_line`), then the one message about an item whose lines have only said "busy" for hours (`_busy_tell_tick`), then the anchors' daily pass (`_anchor_daily_tick`, once a day), then the daily twin check (`_twin_daily_tick`, once a day). Each is switched by
     its own `[audit]` key and stands still when off (the daily pass has no key of its own: it follows the audit's own switch and mode). Stands still when the audit is off or runs in agent mode. One that raises never stops the other; the first error is printed."""
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
@@ -192,6 +199,10 @@ def _silence_tick() -> "dict[str, Any] | None":
         _anchor_daily_tick()
     except Exception as e:  # noqa: BLE001  — the lines above have run
         print(f"audit: the daily anchor pass not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        _twin_daily_tick()
+    except Exception as e:  # noqa: BLE001  — the lines above have run
+        print(f"audit: the daily twin check not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return None
 
 

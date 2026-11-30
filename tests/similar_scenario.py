@@ -6,6 +6,11 @@ nothing; a completed item older than 14 days is not listed, one completed lately
 listed, the closest first; the new item is never listed against itself; the line's form; and in every case the item is
 still created (a note, never a block).
 
+Goal words (a reworded twin of a parked item, on another project, was filed with nothing flagged): a new item whose Goal sentence shares most of its words with a parked item's goal on another
+project is flagged although the titles share one word, and still created; a lone shared word, or three shared words in long unrelated goals, flags nothing; the daily pass (service/twin_pass.py, run by the
+audit tick) tells each such pair once, to `[audit] summary_to`, names the newer item, changes nothing on the board, keeps a record so the pair is not told again, retries after a failed delivery, and the
+audit tick runs it only with the audit on.
+
     tests/run-suite similar        → exit 0 / 1"""
 import json, os, re, sys, pathlib, tempfile, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -50,8 +55,8 @@ _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fle
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 MAIN, OTHER = "falcon-main", "home-other"
 STK, ATT, OTH = "projects/example", "projects/example/queue-notes", "projects/other"
-def create(subject, project=STK, owner=MAIN):
-    r = _wt_create.stackshot_create(subject=subject, description="- Goal: A thing\n- It lives here\n- Done when done", project=project, owner=owner, next=f"{owner}: carry on")
+def create(subject, project=STK, owner=MAIN, goal="A thing"):
+    r = _wt_create.stackshot_create(subject=subject, description=f"- Goal: {goal}\n- It lives here\n- Done when done", project=project, owner=owner, next=f"{owner}: carry on")
     gid = r.split()[1]
     return r, _model_ids._norm_id(gid)
 def note(r):
@@ -125,5 +130,100 @@ check("at most 3 items are listed", len(re.findall(r'\[open\]', note(r))) == 3, 
 listed = re.findall(r'(?:: |, )(\S+) "', note(r))
 check("the closest first: equal scores go to the newer item", len(listed) == 3 and [int(_model_ids._norm_id(g)[1:]) for g in listed] == sorted((int(_model_ids._norm_id(g)[1:]) for g in listed), reverse=True), note(r))
 check("(d) created", created(r, last), r)
+
+# ---- Goal words: a reworded twin of a parked item on another project
+HELD = "Hands-free talk with the assistant while driving, hearing a short listening brief"      # the older, parked item's goal (the 156-like one)
+NEWER = "Talk hands-free with the assistant while driving, in Korean and English, at no cost"   # the newer item's goal (the 1646-like one): other words, six of its nine shared
+GW = getattr(_sim, "_goal_words", lambda s: frozenset())
+GS = getattr(_sim, "_goal_score", lambda *a: 0.0)
+GMIN = getattr(_sim, "_GOAL_MIN", 9)
+def desc(g): return f"- Goal: {g}\n- Done when done"
+check("goal: the words of the Goal sentence, the label off, the same folding as a title's",
+      GW(desc(HELD)) == frozenset({"hand", "free", "talk", "assistant", "while", "driving", "hearing", "short", "listening", "brief"}), GW(desc(HELD)))
+check("goal: the staged pair scores at or above the bar; a lone shared word scores 0; three shared words in two long goals score under the bar",
+      GS(GW(desc(HELD)), GW(desc(NEWER))) >= GMIN
+      and GS(GW(desc(HELD)), GW(desc("Renew the driving licence insurance paperwork before March"))) == 0.0
+      and 0 < GS(GW(desc(HELD)), GW(desc("Rebuild the hands page: a free layout, a talk schedule, a longer footer, the contact row, an archive and a search box"))) < GMIN, "")
+r, held = create("[home] Build the driving conductor: listening brief and since-last-time read", project=OTH, owner=OTHER, goal=HELD)
+check("goal: the first of the pair is a plain create", created(r, held) and not note(r), r)
+it = _service_store._load(held); it["metadata"]["hold"] = True; writes.save(held, it)
+r, lic = create("[home] Renew driving licence paperwork", project=STK, goal="Renew the driving licence insurance paperwork before March")
+check("goal: a lone shared word flags nothing, the item is created", not note(r) and created(r, lic), r)
+r, newer = create("[home] Talk with the assistant hands-free while driving", project=STK, goal=NEWER)
+check("goal: the staged pair: the titles share one word, the goals most of theirs, and the parked item of another project is named", f'{_gh.shown(held)} "' in note(r), r)
+check("goal: …the line is the one a subject match gives, one line, and the item is still created", note(r).startswith("\n(similar items, check before working this one: ") and note(r).count("\n") == 1 and created(r, newer), note(r))
+r, far = create("[home] Plan the team offsite agenda", project=STK, goal="Agree the offsite agenda, venue and travel with the team")
+check("goal: an unrelated goal on another subject flags nothing", not note(r) and created(r, far), r)
+r, noted = create("[home] Quarterly tax filing review", project=STK, goal="A thing")
+check("goal: the one-word goal of the older cases never matches (the same single word is no twin)", not note(r), r)
+
+# ---- the daily pass over parked items
+from stackshot.service import twin_pass as _tp
+from stackshot.service import audit_ticks as _at
+T0 = 1_800_000_000.0; DAY = 86400.0
+told_msgs = []
+def deliver_ok(to, text): told_msgs.append((to, text)); return True, "ok"
+def before(*gids): return {g: json.dumps(_service_store._load(g), sort_keys=True) for g in gids}
+pairs_of = lambda o: [(a, b) for a, b, _s in o["told"]]
+snap = before(held, newer, lic, far)
+out = _tp.run(deliver_ok, T0)
+check("daily: the pass finds the pair and tells it once, to the audit's summary page, as one message",
+      out is not None and pairs_of(out) == [(held, newer)] and len(told_msgs) == 1 and told_msgs[0][0] == _cfg.audit_summary_to(), (out, told_msgs))
+m = told_msgs[0][1] if told_msgs else ""
+check("daily: …it names both items and says which is the newer, and no other item", _gh.shown(held) in m and _gh.shown(newer) in m and f"{_gh.shown(newer)} is the newer" in m
+      and _gh.shown(lic) not in m and _gh.shown(far) not in m and "reworded twin" in m and "No reply is owed" in m and m.startswith("[stackshot] "), m)
+check("daily: …nothing is closed, moved or changed on the board", before(held, newer, lic, far) == snap, "")
+check("daily: a second tick the same day does nothing", _tp.run(deliver_ok, T0 + 3600) is None and len(told_msgs) == 1, told_msgs)
+o = _tp.run(deliver_ok, T0 + DAY)
+check("daily: the next day finds the pair in the record and tells nobody", o is not None and o["found"] == [] and len(told_msgs) == 1, (o, told_msgs))
+r, third = create("[home] Hands-free voice chat while driving", project=OTH, owner=OTHER, goal="Hands-free talk with the assistant while driving, hearing a short brief of what moved")
+out = _tp.run(deliver_ok, T0 + 2 * DAY)
+check("daily: a later twin is told on its own, with its pair only (two unparked items are no pair)", out is not None and pairs_of(out) == [(held, third)]
+      and len(told_msgs) == 2 and f"{_gh.shown(third)} is the newer" in told_msgs[1][1] and _gh.shown(newer) not in told_msgs[1][1], (out, told_msgs[-1:]))
+r, fourth = create("[home] Driving voice talk for the car", project=OTH, owner=OTHER, goal="Hands-free talk with the assistant while driving, hearing a short listening brief of news")
+told_msgs.clear()
+out = _tp.run(lambda to, text: (False, "relay down"), T0 + 3 * DAY)
+check("daily: a delivery that fails records nothing and marks no day", out is not None and out["delivered"] is False and out["told"] == [] and _tp.marker() != _tp._day(T0 + 3 * DAY), out)
+out = _tp.run(deliver_ok, T0 + 3 * DAY + 600)
+check("daily: …so the next tick the same day tells it", out is not None and out["delivered"] and (held, fourth) in pairs_of(out) and len(told_msgs) == 1, (out, told_msgs))
+def synth(desc_, status="open", hold=False, test=False): return {"status": status, "description": desc_, "metadata": {"hold": hold, **({"test": True} if test else {})}}
+park = lambda it_: bool((it_.get("metadata") or {}).get("hold"))
+G1, G2 = desc(HELD), desc(NEWER)
+tp = lambda *rows: _sim.twin_pairs(list(rows), park)
+check("rule: two items neither parked make no pair", tp(("g1", synth(G1)), ("g2", synth(G2))) == [], "")
+check("rule: one parked makes the pair once, the lower number first, whichever is parked", [(a, b) for a, b, _s in tp(("g9", synth(G1, hold=True)), ("g3", synth(G2)))] == [("g3", "g9")]
+      and [(a, b) for a, b, _s in tp(("g3", synth(G1)), ("g9", synth(G2, hold=True)))] == [("g3", "g9")], "")
+check("rule: both parked is still one pair", len(tp(("g1", synth(G1, hold=True)), ("g2", synth(G2, hold=True)))) == 1, "")
+check("rule: a closed item and a test item are no part of a pair", tp(("g1", synth(G1, hold=True)), ("g2", synth(G2, status="completed"))) == [] and tp(("g1", synth(G1, hold=True)), ("g2", synth(G2, test=True))) == [], "")
+check("rule: a goal of fewer than three words and a lone shared word make no pair", tp(("g1", synth(desc("Talk driving"), hold=True)), ("g2", synth(desc("Talk driving")))) == []
+      and tp(("g1", synth(G1, hold=True)), ("g2", synth(desc("Renew the driving licence insurance paperwork before March")))) == [], "")
+
+# ---- the audit tick runs the pass only with the audit on, and a failure in it stops nothing
+import io, contextlib
+ticks = ("_hourly_tick", "_hand_idle_tick", "_mover_tell_tick", "_front_handon_tick", "_front_pickup_tick", "_busy_tell_tick", "_anchor_daily_tick")
+real_t = {n: getattr(_at, n) for n in ticks}; real_run = _tp.run; real_cfg = dict(_cfg.CFG.get("audit") or {}); calls = []
+for n in ticks: setattr(_at, n, lambda *a, **k: None)
+try:
+    _tp.run = lambda deliver, now=None: calls.append(deliver) or {"day": "x"}
+    _cfg.CFG.setdefault("audit", {}).update(enabled=False, mode="script"); _at._silence_tick()
+    check("tick: with the audit off the twin check stands still", calls == [], calls)
+    _cfg.CFG["audit"].update(enabled=True, mode="agent"); _at._silence_tick()
+    check("tick: …and in agent mode (the rollback)", calls == [], calls)
+    _cfg.CFG["audit"].update(enabled=True, mode="script"); _at._silence_tick()
+    check("tick: with the audit on in script mode the audit tick runs it, once", len(calls) == 1, calls)
+    _tp.run = lambda deliver, now=None: (_ for _ in ()).throw(RuntimeError("twin bug"))
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err): res = _at._silence_tick()
+    check("tick: a failure in it is one stderr line and never escapes the tick", res is None and "the daily twin check not run: RuntimeError: twin bug" in err.getvalue(), err.getvalue())
+    _tp.run = real_run
+    sent_to = []; real_fd = _at._wait_gates._filing_deliver
+    _at._wait_gates._filing_deliver = lambda to, text, fyi=False: sent_to.append((to, fyi)) or (True, "ok")
+    r, fifth = create("[home] Car voice talk for driving", project=OTH, owner=OTHER, goal="Hands-free talk with the assistant while driving, hearing a short listening brief of roads")
+    try: out = _at._twin_daily_tick(T0 + 4 * DAY)
+    finally: _at._wait_gates._filing_deliver = real_fd
+    check("tick: the pass sends through the audit's own delivery, to the summary page, as a message that asks nothing", out is not None and sent_to == [(_cfg.audit_summary_to(), True)], (out, sent_to))
+finally:
+    for n, f in real_t.items(): setattr(_at, n, f)
+    _tp.run = real_run; _cfg.CFG["audit"].clear(); _cfg.CFG["audit"].update(real_cfg)
 
 print(("ok" if not fails else "FAILED") + f": similar scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

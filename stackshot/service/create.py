@@ -88,10 +88,10 @@ def _remember_request(rid: str, gid: str) -> None:
             raise
 
 
-def similar_note(gid: str, subject: str, project: str) -> str:
-    """The create reply's similar-items note (`model/similar.py` makes it): the stored items, the anchors registry's parent of a project and the clock are read here. A note only: any failure gives "" and the create stands."""
+def similar_note(gid: str, subject: str, project: str, description: str = "") -> str:
+    """The create reply's similar-items note (`model/similar.py` makes it, from the subject's words and the Goal sentence's of `description`): the stored items, the anchors registry's parent of a project and the clock are read here. A note only: any failure gives "" and the create stands."""
     try:
-        if not _sim._subject_words(subject):
+        if not _sim._subject_words(subject) and not _sim._goal_words(description):
             return ""
 
         def stored():
@@ -112,7 +112,7 @@ def similar_note(gid: str, subject: str, project: str) -> str:
         except Exception:
             parent_of = lambda p: p
             grp = None
-        return _sim._similar_note(gid, subject, project, stored(), parent_of, time.time(), grp=grp)
+        return _sim._similar_note(gid, subject, project, stored(), parent_of, time.time(), grp=grp, goal=description)
     except Exception:
         return ""
 
@@ -446,5 +446,5 @@ def create_item(
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
     return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + offer_note + title_note
-                 + _brief_text.hint(item) + then_note + similar_note(gid, subject, str(meta.get("project") or "")) + told + owing + h.nag("" if by else owner))
+                 + _brief_text.hint(item) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner))
 
