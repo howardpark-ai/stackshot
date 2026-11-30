@@ -64,9 +64,9 @@ def reading(item: dict[str, Any], mover: str, after_open: Any, now: float, behin
         return "" if _ac._no_session(mover) else "unreadable"
 
 
-def queued(items: dict[str, dict[str, Any]], now: float, env: Any = None) -> dict[str, str]:
+def queued(items: dict[str, dict[str, Any]], now: float, env: Any = None, window: float | None = None) -> dict[str, str]:
     """{item: the item it is queued behind} over the open items (model/queued.py), {} when `[model] queued_behind` is off. The candidates are the items the board shows on an agent (`reading`); `env.is_front` says who
-    is a front agent. The passes read it once per round and hand each item's answer to `reading`; reads only."""
+    is a front agent. The passes read it once per round and hand each item's answer to `reading`; reads only. `window` is the span of "no activity" the rule reads (None: the board's hour, `queued.WINDOW_S`); the hourly line reads it over its own 45 minutes (audit/hourly.py), so an item it is owed a line for is already queued when its mover is busy on another."""
     if not _queued.enabled():
         return {}
     e = env if hasattr(env, "is_front") else _ar.Env()
@@ -78,7 +78,7 @@ def queued(items: dict[str, dict[str, Any]], now: float, env: Any = None) -> dic
         it, _meta, after_open, mover = _ac._item_view(items, gid)
         if reading(it, mover, after_open, now) == "agent":
             cands.append(_queued.candidate(gid, it, mover, now))
-    return _queued.queue(cands, now, front)
+    return _queued.queue(cands, now, front) if window is None else _queued.queue(cands, now, front, window)
 
 
 def subagent_running(item: dict[str, Any], now: float, mover: str = "", same: Any = None) -> bool:

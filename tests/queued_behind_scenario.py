@@ -399,6 +399,17 @@ check("7 the tick writes the line on the item in hand and none on the queued one
 off(); wrote_off = audit_ticks_svc._hourly_tick(now=now0 + 70 * MIN, items=None, env=env(), pane=lambda who: "")
 check("7 the gate off again: the line is owed on a2", "a2" in wrote_off and len(lines(2)) == 1, wrote_off)
 check("7 nothing was sent to anyone", sent == [], sent)
+# a line is owed after 45 minutes of quiet, the board queues after an hour: an item idle 50 minutes beside its mover's active one is queued for the line too, so it gets none (it used to read idle, "carries N other items on agents")
+wipe(); put(1, act=10, last=10); put(2, act=50, last=50); put(3, act=50, last=50)
+on(); base_q = SL.queued(items(), now0, env()); line_q = SL.queued(items(), now0, env(), HR.EVERY)
+check("7 the board's own reading queues neither idle-for-50-minutes item yet; the span the line waits for queues both behind the active one", base_q == {} and line_q == {"a2": "a1", "a3": "a1"}, (base_q, line_q))
+got_q = [g for g, _l in HR.pass_(items(), now0, env(), None, None)]
+check("7 the gate on: an item idle 50 minutes beside its mover's active item is owed no line (it is queued, not idle on agent)", got_q == [] and HR.due(items(), "a2", now0, env()) is None, got_q)
+off(); got_q0 = [g for g, _l in HR.pass_(items(), now0, env(), None, None)]
+check("7 the gate off: both are owed their line as before", got_q0 == ["a2", "a3"], got_q0)
+wipe(); put(1, act=50, last=50); put(2, act=50, last=50); on()
+got_h = [g for g, _l in HR.pass_(items(), now0, env(), None, None)]
+check("7 two items both idle 50 minutes: the one in hand (the lower number) keeps its line, the other is queued", got_h == ["a1"], got_h)
 
 # ================================================================ 8. the stall pass
 def stall_rows():
@@ -467,20 +478,20 @@ EXPECT = {"q": {"a2": "a1", "a4": "a1"}, "one": {}, "front": {}, "idle_hand": {"
           "reading": [bid(i) for i in (1, 3, 4, 5, 6)], "hourly": ["a1", "a3", "a4", "a5", "a6"], "gate_off": [bid(i) for i in (1, 2, 3, 4, 5, 6)]}
 check("10 the unmutated rule gives every promised observation", GOOD == EXPECT, GOOD)
 real_queue = Q.queue
-def wrong_newest(cands, now, is_front=None):                       # the OLDEST item is chosen as the one in hand
+def wrong_newest(cands, now, is_front=None, window=3600.0):                       # the OLDEST item is chosen as the one in hand
     rows = [(g, m, a) for g, m, _p, a in cands]
     if len(rows) < 2: return {}
     hand = min(rows, key=lambda r: r[2]); return {g: hand[0] for g, _m, _a in rows if g != hand[0]}
-def ignore_hour(cands, now, is_front=None):                        # every other item is queued, activity in the hour or not
-    out = real_queue(cands, now, is_front); cs = list(cands)
+def ignore_hour(cands, now, is_front=None, window=3600.0):                        # every other item is queued, activity in the hour or not
+    out = real_queue(cands, now, is_front, window); cs = list(cands)
     if out:
         hand = next(iter(out.values())); out.update({g: hand for g, m, _p, a in cs if g != hand and m == next(x[1] for x in cs if x[0] == hand)})
     return out
-def queue_front(cands, now, is_front=None): return real_queue(cands, now, None)       # the front test is dropped
-def no_idle_hand(cands, now, is_front=None):                       # an item in hand that is idle itself frees the others (the old rule)
+def queue_front(cands, now, is_front=None, window=3600.0): return real_queue(cands, now, None, window)       # the front test is dropped
+def no_idle_hand(cands, now, is_front=None, window=3600.0):                       # an item in hand that is idle itself frees the others (the old rule)
     cs = list(cands)
-    return {} if cs and now - max(a for _g, _m, _p, a in cs) > 3600 else real_queue(cs, now, is_front)
-def never(cands, now, is_front=None): return {}
+    return {} if cs and now - max(a for _g, _m, _p, a in cs) > 3600 else real_queue(cs, now, is_front, window)
+def never(cands, now, is_front=None, window=3600.0): return {}
 for name, fn, key in (("the oldest item chosen as the item in hand", wrong_newest, "q"), ("the hour ignored", ignore_hour, "q"), ("front agents queued", queue_front, "front"),
                       ("an idle item in hand frees the others", no_idle_hand, "idle_hand"), ("nothing ever queued", never, "q")):
     with mutate(Q, "queue", fn): bad = observe()

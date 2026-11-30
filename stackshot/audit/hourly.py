@@ -208,7 +208,7 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
         return None
     it, meta, after_open, mover = _ac._item_view(items, gid)
     if queue is None:
-        queue = _silence.queued(items, now, env)      # the mover's other items it is busy on (model/queued.py): `pass_` reads it once for every item
+        queue = _silence.queued(items, now, env, EVERY)      # the mover's other items it is busy on (model/queued.py), over the span a line waits for: `pass_` reads it once for every item
     if not _silence.reading(it, mover, after_open, now, queue.get(gid, "")) or _wt.is_parked(it):
         return None      # not on an agent as the board shows it (a hold, a park, a stored wait, an item queued behind another of its mover's, the owner's or an outsider's move), or on hold
     raw_front = getattr(env, "is_front_or_unread", None) or getattr(env, "is_front", None)      # an env that cannot tell who is front because its registry cannot be read says front (Env.is_front_or_unread), not builder
@@ -281,7 +281,7 @@ def pass_(items: dict[str, dict[str, Any]], now: float, env: Any = None, pane: C
           subagents: Callable[[str], list[dict[str, Any]]] | None = None, anchored: dict[str, Any] | None = None) -> list[tuple[str, dict[str, Any]]]:
     """[(gid, line)] of every open item that is owed a line now, in id order; reads only. An item that cannot be read is left out (the server logs nothing for it: the board's other passes report it)."""
     out: list[tuple[str, dict[str, Any]]] = []
-    queue = _silence.queued(items, now, env)
+    queue = _silence.queued(items, now, env, EVERY)      # over the span a line waits for, not the board's hour: an item idle 45 minutes beside its mover's active one is queued here, as the board shows it a quarter hour on
     for gid in sorted(items, key=_ac._num):
         if items[gid].get("status") != "open":
             continue
