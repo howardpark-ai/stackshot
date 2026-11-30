@@ -23,7 +23,7 @@ Waiting row shows, as stored in the instance's time zone, and null for an item t
 `{"items": []}`; a blank, over-long or multi-line key is 400; the read writes nothing and changes no other read's answer; over HTTP: no token, a wrong token, the token in the query string, a Basic credential and a live caller's pass are 401, the
 machine's token is the read's own answer, no-store, answered in a worker thread, a missing key is 400, a read-only standby serves it and a write to it is refused; the 404 list, `client.py` and the contract name the read.
 
-    tests/run-suite client_involved         → exit 0 / 1
+    tests/run-suite client_items            → exit 0 / 1
 
 Every check runs inside a guard: a call that raises is a FAILed check, never an abort of the suite.
 
