@@ -43,13 +43,14 @@ def _found(request: Request) -> tuple[dict[str, Any], str | None, dict[str, Any]
     return None if entry is None else (rec, version, entry)
 
 
-def _with_defaults(data: bytes, theme: str = "") -> bytes:
-    """The page as it is served: the stored bytes, the base theme stylesheet (the board's theme when `theme` names it) and where the page needs them a default link color and the shared tooltip (service/canvas_page.py)."""
+def _with_defaults(data: bytes, theme: str = "", fit: bool = False) -> bytes:
+    """The page as it is served: the stored bytes, the base theme stylesheet (the board's theme when `theme` names it) and where the page needs them a default link color and the shared tooltip (service/canvas_page.py).
+    `fit` (the page is drawn in the board's panel, `?fit=1`) adds the script that reports its height."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return data
-    out = _canvas_page.served(text, theme)
+    out = _canvas_page.served(text, theme, fit)
     return data if out == text else out.encode("utf-8")
 
 
@@ -83,7 +84,8 @@ async def canvas_raw(request: Request):
     if data is None:
         return _not_found()
     theme = str(request.query_params.get("theme") or "")      # the board's theme, dark or light, when the page is drawn inside the board; anything else is the device's
-    return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else ""), headers={"Content-Type": "text/html; charset=utf-8"})
+    fit = request.query_params.get("fit") == "1"      # the board's panel asks for it; the shell's frame and the bare page do not
+    return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else "", fit), headers={"Content-Type": "text/html; charset=utf-8"})
 
 
 async def canvas_revision(request: Request):

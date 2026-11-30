@@ -78,10 +78,10 @@ def shell(rec: dict[str, Any], version: str | None) -> str:
             f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
 
 
-def item_block(gid: str) -> tuple[str, bool]:
+def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
     """(the canvases of the item `gid` drawn for the brief and the item page, whether it has any). Every canvas that names the item is drawn, whatever the item's state (service/canvas.py for_item):
     the newest in a frame of its own raw address, in the same sandboxed frame the shell uses (`allow-scripts` and nothing else), with a link under it to its page (its versions, the way back); the
-    older ones in one fold under it, each the same way (the frames in the fold load only when it is opened). The frame's address carries the page's hash, so a revised canvas is a different block."""
+    older ones in one fold under it, each the same way (the frames in the fold load only when it is opened). The frame's address carries the page's hash, so a revised canvas is a different block. `fit` (the board's panel) adds `&fit=1` to each address, so the page reports its height and the panel sizes the frame to it (service/canvas_page.py)."""
     try:
         recs = _canvas.for_item(gid)
     except Exception:      # noqa: BLE001  (a store that cannot be read: the item is drawn without a canvas)
@@ -92,7 +92,7 @@ def item_block(gid: str) -> tuple[str, bool]:
 
     def one(rec: dict[str, Any], older: bool) -> str:
         n = rec["number"]
-        src = f'{address(n)}/raw?v={rec["current"]["sha256"][:12]}'
+        src = f'{address(n)}/raw?v={rec["current"]["sha256"][:12]}' + ("&fit=1" if fit else "")
         title = _t("brief.canvas") + (f" {n}" if older else "")
         return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{_esc(src)}" title="{_esc(title)}" loading="{"lazy" if older else "eager"}"></iframe>'
                 f'<a class="bcanvas-open" href="{_esc(address(n))}">{_esc(_t("brief.canvas_open"))}</a></section>')

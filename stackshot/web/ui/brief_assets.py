@@ -104,9 +104,9 @@ main.briefpage{overflow-wrap:anywhere}
 #brief-page .bbody{flex:none;overflow:visible}
 #brief-page .bfoot,#brief-page .bbody>form.ianswer:not([data-cards]){border-radius:0 0 12px 12px}
 body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
-.bbody>.bcanvas{flex:1 0 360px;display:flex;flex-direction:column;margin:0 0 14px}
-.bcanvas>iframe{flex:1 1 auto;width:100%;min-height:360px;border:1px solid var(--line);border-radius:8px;background:transparent}      /* the frame takes the board's color-scheme (inherited), so its backdrop matches the theme the page is served in */
-.bbody>.bcanvas-older{margin:0 0 14px;font-size:13px}.bcanvas-older>summary{cursor:pointer;color:var(--mut);min-height:28px}.bcanvas-older>.bcanvas{display:flex;flex-direction:column;margin:8px 0 0}.bcanvas-older>.bcanvas>iframe{min-height:360px}
+.bbody>.bcanvas{flex:none;display:flex;flex-direction:column;margin:0 0 14px}
+.bcanvas>iframe{flex:none;width:100%;height:360px;border:0;border-radius:8px;box-shadow:0 0 0 1px var(--line);background:transparent}      /* no scroll box of its own: the page reports its height and the script sets it (360 px until then); */      /* the frame takes the board's color-scheme (inherited), so its backdrop matches the theme the page is served in */
+.bbody>.bcanvas-older{margin:0 0 14px;font-size:13px}.bcanvas-older>summary{cursor:pointer;color:var(--mut);min-height:28px}.bcanvas-older>.bcanvas{display:flex;flex-direction:column;margin:8px 0 0}
 .bsent .bnow{margin:4px 0 0;font-size:13px;color:var(--mut)}
 .bcanvas-open{align-self:flex-end;margin-top:4px;font-size:13px;color:var(--mut)}
 @media(pointer:coarse){.bcanvas-open{display:inline-flex;align-items:center;min-height:44px}}
@@ -139,6 +139,15 @@ function page(k){return '@ROOT@/items/'+k}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
 function btn(cls,text,fn){var b=el('button',cls,text);b.type='button';if(fn)b.addEventListener('click',fn);return b}
 function link(k,cls,text){var a=el('a',cls,text);a.setAttribute('href',page(k));return a}
+// a canvas frame is as tall as its page, so the panel is the one thing that scrolls: the page (served with ?fit=1) posts its height to this window, and only the frame it came from is sized, within 120 to 20000 px.
+// A frame drawn again (the panel redrawn) starts at the height its page last gave, and with the board's theme in its address before it is inserted, so it is asked for once.
+var FIT={};
+function fitKey(f){return (f.getAttribute('src')||'').replace(/&theme=[a-z]*/,'')}
+function fitIn(r){var t=document.documentElement.getAttribute('data-theme');t=t==='dark'||t==='light'?t:'';
+all('.bcanvas>iframe',r).forEach(function(f){var s=f.getAttribute('src')||'',u=fitKey(f)+(t?'&theme='+t:'');if(u!==s)f.setAttribute('src',u);var h=FIT[fitKey(f)];if(h)f.style.height=h+'px'})}
+window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='object'?d.canvasHeight:0;if(typeof h!=='number'||!isFinite(h))return;
+var f=all('.bcanvas>iframe').filter(function(x){return x.contentWindow===e.source})[0];if(!f)return;
+h=Math.max(120,Math.min(20000,Math.ceil(h)));FIT[fitKey(f)]=h;f.style.height=h+'px'});
 function load(url){var c=window.AbortController?new AbortController():null,t=c?setTimeout(function(){c.abort()},15000):0;
 return fetch(url,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'},signal:c?c.signal:undefined})
 .then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(x){clearTimeout(t);var a=new DOMParser().parseFromString(x,'text/html').querySelector('article.bitem');if(!a)throw 0;return a},function(e){clearTimeout(t);throw e})}
@@ -251,7 +260,7 @@ if(!$('.bsentline',li)){var p=el('p','isent ok bsentline',said);li.appendChild(p
 // ---- the brief itself
 function show(){if(P)P.focus({preventScroll:true});else window.scrollTo(0,0)}
 function nextButton(s){if(P&&!$('.bnext',s))s.appendChild(btn('b bnext',SST('js.brief.next')))}
-function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);
+function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);fitIn(n);
 V.innerHTML='';V.appendChild(n);cur.fp=n.getAttribute('data-fp')||'';
 var f=form(n);if(cur.sent&&cur.fp!==cur.sentFp&&drawn(f))cur.sent=null;      // the item asks again: the last answer's notice goes
 put(k,f,true);if(f)sync(f);
@@ -375,8 +384,7 @@ window.ssBrief={draft:function(){if(Object.keys(SENDING).length)return true;retu
 var li=rowFor(k);return !!(cur&&cur.k===k&&boxForm())||!!(li&&rowForm(li)&&!li.classList.contains('sent'))})},
 takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest('li.irow.hrow'))}};
 // the canvas frame is told the board's theme (dark or light, when the person chose one; none: the device's), on load, when a panel is drawn and when the theme switch is used
-function theme(){var t=document.documentElement.getAttribute('data-theme');return t==='dark'||t==='light'?t:''}
-function tint(){var t=theme();all('.bcanvas>iframe').forEach(function(f){var s=f.getAttribute('src')||'',u=s.replace(/&theme=[a-z]*/,'')+(t?'&theme='+t:'');if(u!==s)f.setAttribute('src',u)})}
+function tint(){fitIn(document)}
 if(window.MutationObserver){new MutationObserver(tint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});new MutationObserver(tint).observe(document.body,{childList:true,subtree:true})}
 tint();
 restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@ROOT@", PREFIX)

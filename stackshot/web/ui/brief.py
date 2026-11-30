@@ -37,8 +37,8 @@ def _facts(board: Any, gid: str, pa: dict[str, str] | None) -> str:
 
 
 def _canvas_block(gid: str) -> tuple[str, bool]:
-    """(the item's canvases drawn in the brief, whether there is one): ui/canvas.py item_block, the drawing the item page has too, so a canvas stays with its item whatever the item's state."""
-    return _ui_canvas.item_block(gid)
+    """(the item's canvases drawn in the brief, whether there is one): ui/canvas.py item_block, the drawing the item page has too (the panel's frames also ask for the page's height, `fit`), so a canvas stays with its item whatever the item's state."""
+    return _ui_canvas.item_block(gid, fit=True)
 
 
 _PART_LABEL = {      # the label of each of the seven parts, in the page's language (a literal key each, so the catalog check finds it asked for)
