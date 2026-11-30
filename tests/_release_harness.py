@@ -695,7 +695,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
         if no_agentbox: (box / "stackshot/core/agentbox.py").unlink()
         (d / "stackshot.toml").write_text(f'[paths]\nstate = "{d}"\n[release]\ndeploy_ssh = "{env.get("deploy_ssh", "")}"\n[hosts]\nlookup = "{d}/bin/where-is {{role}}"\n')
         (d / "bin/where-is").write_text(f'#!/bin/sh\ncase "$1" in box) echo {socket.gethostname()} ;; far) echo deploy-host ;; *) exit 1 ;; esac\n'); (d / "bin/where-is").chmod(0o755)
-    e = {**ENV0, **({"STACKSHOT_CONFIG": str(d / "stackshot.toml")} if real else {}), "PATH": f"{d}/bin:" + (CLEAN_PATH if nosal else os.environ.get("PATH", "")), "RT_DIR": str(d), "XDG_CONFIG_HOME": str(d / "xdg"), "RELEASE_POLL_MAIN": "20", "RELEASE_POLL_PR": "20", "RELEASE_GH_TTL": "0", **{f"RT_{k.upper()}": v for k, v in env.items()}, **(extra or {})}   # the suite's waits are the 20 s ones it was written for, and no read is reused unless a scenario asks
+    e = {**ENV0, **({"STACKSHOT_CONFIG": str(d / "stackshot.toml")} if real else {}), "PATH": f"{d}/bin:" + (CLEAN_PATH if nosal else os.environ.get("PATH", "")), "RT_DIR": str(d), "XDG_CONFIG_HOME": str(d / "xdg"), "RELEASE_POLL_MAIN": "20", "RELEASE_POLL_PR": "20", "RELEASE_GH_TTL": "0", "RELEASE_TRACE": str(d / "trace.log"), **{f"RT_{k.upper()}": v for k, v in env.items()}, **(extra or {})}   # the suite's waits are the 20 s ones it was written for, and no read is reused unless a scenario asks
     held = None; timer = None; rheld = None
     if remote_hold:
         (d / "remote/releases").mkdir(parents=True, exist_ok=True); rheld = open(d / "remote/releases/deploy.lock", "w"); fcntl.flock(rheld, fcntl.LOCK_EX)
@@ -788,14 +788,40 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
             "warm_log": "".join(l.read_text() for l in sorted((d / "releases").glob("suitemap-warm-*.log"))) if (d / "releases").is_dir() else "",
             "warm_unit_logs": [l.name for l in sorted((d / "releases").glob("suitemap-warm-*.log"))] if (d / "releases").is_dir() else [],
             "warm_dirs": sorted(x.name for x in (d / "releases").glob("suitemap-warm.*") if x.is_dir()) if (d / "releases").is_dir() else [],
-            "warm_alive": (lambda pid: bool(pid) and os.path.exists(f"/proc/{pid}"))(rd("warm.pid").strip())}
+            "warm_alive": (lambda pid: bool(pid) and os.path.exists(f"/proc/{pid}"))(rd("warm.pid").strip()),
+            "trace": rd("trace.log").splitlines(), "trace_warm": rd("trace.log.warm").splitlines()}   # RELEASE_TRACE: the decision trace of release.sh (see its header), one line a branch or outside call
 
 _ra = []   # [the run-ahead of this process, or None]: made when the first scenario is asked for (tests/_runahead.py; RELEASE_SUITE_PAR=1 turns it off)
 def scenario(name, *pos, **kw):
     """one run of release.sh in a folder of its own (see _scenario for the arguments). The suites' scenarios that are coming are started on a few threads while the suite
     reads this one's result (tests/_runahead.py): the same call, the same result, in the order the suite asks for them."""
     if not _ra: _ra.append(_runahead.make(_scenario))
-    return _ra[0].call(name, pos, kw) if _ra[0] else _scenario(name, *pos, **kw)
+    s = _ra[0].call(name, pos, kw) if _ra[0] else _scenario(name, *pos, **kw)
+    if DUMP: _dump(name, s)
+    return s
+
+# RELEASE_DUMP=1 writes what every scenario of the suite did to <checkout>/.reldump/<suite>/<scenario>.<n>.txt (the stand-ins' logs, the release's own log, the exit status, every value this module reads back,
+# with the scratch folder, the clock and the process ids made words), and the decision trace beside it as .trace. The same suites run on two trees (a change of release.sh and the tree it came from) give two
+# folders, and `diff -r` of the .txt files is the proof that the change did not alter what release.sh did; `diff -r` of the .trace files is the proof for the decision trace once both trees write one.
+DUMP = os.path.join(STACK, ".reldump", re.sub(r"_scenario$", "", os.path.splitext(os.path.basename(sys.argv[0]))[0])) if os.environ.get("RELEASE_DUMP") else ""
+_dumped = {}
+_VOLATILE = ("dir", "lockfile", "secs", "bgpids", "notice_pid", "codex_sid", "warm_alive", "trace", "trace_warm")
+def _norm(text, d):
+    text = text.replace(str(d), "@D@")
+    text = re.sub(r"/[^:\s\"']*/tr/[0-9a-f]{8}", "@RUN@", text)   # a test machine's run folder, and the scratch folders of this suite and of the other scenarios (their names end in 8 random characters)
+    text = re.sub(r"rs\.[A-Za-z0-9]{6}", "rs.@X@", text)
+    text = re.sub(r"releasetest-[A-Za-z0-9_.-]+?-[a-z0-9_]{8}(?![A-Za-z0-9_])", "@SCN@", text)
+    text = re.sub(r"suitemap-warm\.[A-Za-z0-9]{6}", "suitemap-warm.@X@", text)
+    text = re.sub(r"\(poller file \d+s old\)", "(poller file @N@s old)", text)
+    text = re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "@T@", text)
+    return re.sub(r"(?<![0-9])1[5-9][0-9]{8}(?![0-9])", "@E@", text)
+def _dump(name, s):
+    n = _dumped[name] = _dumped.get(name, 0) + 1
+    os.makedirs(DUMP, exist_ok=True)
+    body = "".join(f"{k}: {_norm(json.dumps(v, sort_keys=True, default=str), s['dir'])}\n" for k, v in sorted(s.items()) if k not in _VOLATILE)
+    stem = os.path.join(DUMP, re.sub(r"[^A-Za-z0-9_.-]", "_", name) + f".{n}")
+    with open(stem + ".txt", "w") as f: f.write(body)
+    with open(stem + ".trace", "w") as f: f.write("".join(_norm(l, s["dir"]) + "\n" for l in [*s["trace"], *(["warm unit:"] + s["trace_warm"] if s["trace_warm"] else [])]))
 
 def _warm_gone(d):
     """the index build's unit logs how the command ended and only then removes its checkout (an EXIT trap): the checkout is gone and the command's process has ended, so what a scenario reads is the end state, never a moment before it"""

@@ -1,0 +1,50 @@
+# release.toml: how release.sh releases this repository. One file per repository, at the checkout root.
+# tools/release_config.py reads it (python3 -I, tomllib) and prints `section.key=value` lines; the shell never parses TOML.
+# Nothing reads this file for a decision yet: release.sh still takes these values from its own defaults, its RELEASE_* variables and the host's
+# stackshot.toml. tests/release_config_scenario.py holds the two to the same values, so this file is the record of what release.sh does today.
+# The docs note is in docs/development.md (Releases).
+
+[repo]
+name = "stackshot"
+unit_prefix = "stackshot-release-"              # the systemd unit of one release is <unit_prefix><pr>
+state_dir = "~/.local/state/stackshot/releases" # [paths] state of the host file, plus /releases
+tests_check = ["suites"]                        # the PR checks that must all be reported before a verdict of the checks counts (RELEASE_TESTS_CHECK)
+
+[report]
+to = "projects/example"                         # [release] report_to
+client = ""                                     # "" = the stackshot client of this checkout
+
+[wait]
+checks_s = 3000                                 # RELEASE_WAIT_CHECKS
+poll_s = 60                                     # RELEASE_POLL_PR, RELEASE_POLL_MAIN, RELEASE_POLL_QUEUE
+queue_s = 10800                                 # RELEASE_QUEUE_WAIT
+orphan_queued_s = 1800                          # RELEASE_ORPHAN_QUEUED
+lock_s = 900                                    # DEPLOY_LOCK_WAIT
+
+[merge]
+mode = "auto"
+start_max = 4                                   # a number in release.sh, not a setting
+host_mq = true                                  # the host file's salamander merge queue is read
+
+[review]
+codex = false                                   # [release] codex_review
+
+[deploy]
+cmd = "./deploy.sh"
+check_cmd = ""                                  # none: release.sh has its own gate (deploy_gate)
+per_batch = true
+ssh = "host:stackshot-host"                     # [release] deploy_ssh; "" = deploy here
+last_good_copy = true                           # record_sync: copy the last-good record to the server box
+running_notice = true                           # running_start / running_end: tell the server box a release runs
+
+[session]
+enabled = true                                  # the session pick, recycle and notice
+recycle_cmd = "sala recycle --when-idle --from release"   # [fleet] recycle_when_idle
+notice_cmd = "sala notice add --from release"             # [fleet] notice_cmd
+
+[snapshot_mend]
+enabled = true                                  # regen_snapshot
+path = "tests/tool_text.snapshot.json"
+
+[warm]
+cmd = "dio-run --git history --timeout 900 -- python3 tests/suitemap.py warm"   # [release] suitemap_warm_cmd
