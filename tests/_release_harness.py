@@ -571,7 +571,7 @@ SSH = ('#!/bin/sh\nprintf "%s\\n" "$*" >> "$RT_DIR/ssh.log"\n[ -z "${RT_SSH_FAIL
        '  [ $n -gt "${RT_RECORD_FAILS:-0}" ] || { echo "ssh: connect to host failed: Connection timed out" >&2; exit 255; } ;;\n'
        'esac\n'
        'exec env -u DEPLOY_LOCK_FILE HOME="$RT_DIR/login" RT_REMOTE=1 sh -c "$cmd"\n')
-REAL_CONFIG_FILES = ("stackshot/paths.py", "stackshot/core/config.py", "stackshot/core/config_notes.py", "stackshot/core/config_audit.py", "stackshot/core/agentbox.py", "stackshot/core/passmemo.py", "stackshot/core/xlock.py", "stackshot/core/readonly.py", "stackshot/core/readonly_backstop.py", "stackshot/core/readonly_standby.py", "stackshot/core/lines.py", "stackshot/core/members.py")   # real_config=True: copied into the scenario's checkout (a scenario's stand-ins replaced)
+REAL_CONFIG_FILES = ("stackshot/paths.py", "stackshot/core/config.py", "stackshot/core/config_notes.py", "stackshot/core/config_audit.py", "stackshot/core/agentbox.py", "stackshot/core/passmemo.py", "stackshot/core/xlock.py", "stackshot/core/readonly.py", "stackshot/core/readonly_backstop.py", "stackshot/core/readonly_standby.py", "stackshot/core/lines.py", "stackshot/core/members.py", "stackshot/core/members_problems.py")   # real_config=True: copied into the scenario's checkout (a scenario's stand-ins replaced)
 POLLS = []   # (scenario, sleeps): checked at the end, see MAX_POLLS
 MAX_POLLS = 200   # a scenario that waits main's run out to the default RELEASE_CAP_MAIN (3 h) polls 540 times: 40 s plainly, past
                   # its 100 s under coverage (a slow run on a busy box). lock-outside-checks' 150 are its point

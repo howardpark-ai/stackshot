@@ -55,7 +55,7 @@ item(8, owner="Oliver", mover="oliver-front")
 item(9, owner="Dana", mover="dana-main")
 
 from stackshot.web import server    # noqa: F401  (its import installs the For you hooks)
-from stackshot.core import members as M
+from stackshot.core import members as M, members_problems as MP
 from stackshot.service import foryou as fy, foryou_events as fyev, foryou_slack as fyslack, telling
 from stackshot.waits import held, waiting
 from stackshot.service.store import _load
@@ -179,9 +179,9 @@ check("held reads every member's mark", all(held._owner_mark().search(f"{m} plea
 
 for label, members, want in (("duplicate login", [{"name": "A", "github": "X"}, {"name": "B", "github": "x"}], "already entry 1"),
                              ("login not text", [{"name": "A", "github": 5}], "github is not text")):
-    got = M.problems({"members": members}); check(f"problems: {label}", any(want in p for p in got), got)
-got = M.problems({"members": [{"name": "A"}, {"name": "B", "github": "Owner-Login"}], "github": {"owner_login": "owner-login"}})
+    got = MP.problems({"members": members}); check(f"problems: {label}", any(want in p for p in got), got)
+got = MP.problems({"members": [{"name": "A"}, {"name": "B", "github": "Owner-Login"}], "github": {"owner_login": "owner-login"}})
 check("a second member cannot write the first member's [github] owner_login", len(got) == 1 and "owner_login" in got[0], got)
-check("one member: a login is no problem", M.problems({"members": [{"name": "A", "github": "x"}]}) == [])
+check("one member: a login is no problem", MP.problems({"members": [{"name": "A", "github": "x"}]}) == [])
 
 print(("FAIL " + ", ".join(fails)) if fails else "ok notices_members"); sys.exit(1 if fails else 0)

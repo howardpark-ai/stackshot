@@ -138,7 +138,7 @@ if WRITE:
     print(f"wrote {SNAPSHOT}")
     sys.exit(0)
 
-from stackshot.core import members
+from stackshot.core import members, members_problems
 from stackshot.model import model
 from stackshot.web import board_home, home, server
 from stackshot.web import publish as _web_publish
@@ -461,7 +461,7 @@ with group("a design question of another member's"):
 
 # ---- 5. the config
 with group("the config"):
-    bad = lambda rows: members.problems({"members": rows})
+    bad = lambda rows: members_problems.problems({"members": rows})
     check("agents as listed is fine", bad(TWO) == [], bad(TWO))
     check("agents that is no list is told", any("agents is not a list" in x for x in bad([{"name": "member-a", "agents": "scribe-agent"}])), bad([{"name": "member-a", "agents": "scribe-agent"}]))
     check("a session in agents that is no text is told", any("agents item 1 is not text" in x for x in bad([{"name": "member-a", "agents": [3]}])))

@@ -776,7 +776,7 @@ SYSTEM_UNIT = Path(os.environ.get("STACKSHOT_SYSTEM_UNIT_DIR") or "/etc/systemd/
 WHOAMI_PY = "from stackshot.fleet import client; import json; st, b = client.get('whoami'); print(json.dumps([st, b, client.server_url()]))"
 
 
-# What config.py's refusals open with (the import that stops with them prints one per line and nothing else): a line of the [[members]] check (core/members.py `problems`, every line opens `[[members]]`) or the line
+# What config.py's refusals open with (the import that stops with them prints one per line and nothing else): a line of the [[members]] check (core/members_problems.py `problems`, every line opens `[[members]]`) or the line
 # that tells a config still holding the old table's first name (`[[people]] is now [[members]]: ...`). A line that only mentions `[[members]]` somewhere in it is not one of them.
 REFUSAL_OPENERS = ("[[members]]", "[[people]] is now [[members]]")
 

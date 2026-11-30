@@ -100,7 +100,7 @@ allow = [
     "[instance] has no owner, so the board names its person by a placeholder: set owner = ",
     # the start, reload and doctor note for a config that sets [[members]] and still carries the old person keys (config.notes); it names those keys.
     "[[members]] is set, so [instance] owner, owner_aliases and [auth] allowed_emails are not read for a person",
-    # the start, reload and doctor note for a config on the old person keys alone (members.old_key_notes); it names those keys and the [[members]] that replaces them.
+    # the start, reload and doctor note for a config on the old person keys alone (members_problems.old_key_notes); it names those keys and the [[members]] that replaces them.
     "[instance] owner, owner_aliases and [auth] allowed_emails are old keys, read as one member",
     # the runners page names the [runners] owner key (the GitHub login of the repos) when a repo has neither it nor an ID; the key keeps its name.
     ": no GitHub owner set; add owner = ",
@@ -501,7 +501,7 @@ allow = []
 retired = "[[people]]"
 use = "[[members]] (the board's list of its users; `people` is the word for who a brain's pages are about)"
 allow = [
-    # core/members.py problems(): the refusal a config with the old table gets; it has to name the old table to say it is now [[members]].
+    # core/members_problems.py problems(): the refusal a config with the old table gets; it has to name the old table to say it is now [[members]].
     "[[people]] is now [[members]]",
 ]
 

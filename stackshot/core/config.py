@@ -707,6 +707,12 @@ def _members():
     return members
 
 
+def _members_problems():
+    """The checks of the members a config writes (members_problems.py), imported at call time like `_members`."""
+    from stackshot.core import members_problems
+    return members_problems
+
+
 def owner() -> str:
     """How the prose names the person this board is for: [instance] owner, or the first of [[members]] ("the owner" when the config names nobody; notes() says so at the start)."""
     return _members().first().name
@@ -1198,7 +1204,7 @@ REMOVED = {
 
 
 def refused(cfg: dict[str, Any] | None = None) -> list[str]:
-    """One line per key of REMOVED whose value in the file (or in `cfg`) is not the one left, and per fault of the [[members]] table (members.problems); [] when the file is fine."""
+    """One line per key of REMOVED whose value in the file (or in `cfg`) is not the one left, and per fault of the [[members]] table (members_problems.problems); [] when the file is fine."""
     out = []
     for (sec, key), (keep, what) in REMOVED.items():
         v = get(sec, key, cfg=cfg)
@@ -1206,7 +1212,7 @@ def refused(cfg: dict[str, Any] | None = None) -> list[str]:
             continue
         out.append(f'[{sec}] {key} = "{v}" in {PATH}: removed; "{keep}" is the one value left ({what}) '
                    f'— set {key} = "{keep}" or drop the line')
-    return out + _members().problems(cfg)
+    return out + _members_problems().problems(cfg)
 
 
 def obsolete() -> list[str]:

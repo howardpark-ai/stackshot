@@ -30,7 +30,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     elif not _c._members().build(cfg)[0].declared:
         out.append('[instance] has no owner, so the board names its person by a placeholder: set owner = "<first name>" (the example config has it)')
     else:
-        out += _c._members().old_key_notes(cfg)
+        out += _c._members_problems().old_key_notes(cfg)
         listed = _c.get("members", cfg=cfg)
         if isinstance(listed, list) and len(listed) > 1 and not any(isinstance(t, dict) and "agents" in t for t in listed):
             out.append('[[members]] names several members and none lists agents, so no row of Home says an agent acts for a person: add agents = ["<session name>"] to the member a session acts as '

@@ -112,11 +112,11 @@ if one and two:
 # ---- the review lows of the members table
 LOWS = r"""
 import json
-from stackshot.core import members
+from stackshot.core import members, members_problems
 from stackshot import cli
 def probe(listed):
     cfg = {"members": listed}
-    return {"problems": members.problems(cfg), "built": [[p.name, list(p.aliases)] for p in members.build(cfg)]}
+    return {"problems": members_problems.problems(cfg), "built": [[p.name, list(p.aliases)] for p in members.build(cfg)]}
 spaced = [{"name": "Pat   Lee", "aliases": ["P  J"]}]
 members._seen = (members._inputs(None), members.build({"members": spaced}))
 out = {

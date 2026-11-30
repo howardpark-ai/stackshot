@@ -209,11 +209,11 @@ refused("dup-github", [{"name": "Pat", "github": "Pat-GH"}, {"name": "Lee", "git
 refused("github-number", [{"name": "Pat", "github": 5}], ["entry 1: github is not text (a number)"])
 PROBE_PROBLEMS = r"""
 import json, sys
-from stackshot.core import members
+from stackshot.core import members, members_problems
 cases = json.loads(sys.argv[1]); out = {}
 for k, listed in cases.items():
     cfg = {"members": listed}
-    out[k] = {"problems": members.problems(cfg), "built": [[p.name, list(p.aliases), list(p.emails)] for p in members.build(cfg)]}
+    out[k] = {"problems": members_problems.problems(cfg), "built": [[p.name, list(p.aliases), list(p.emails)] for p in members.build(cfg)]}
 print(json.dumps(out))
 """
 r = run(config("probe-ok", members=[PAT]), PROBE_PROBLEMS, json.dumps({label: members for label, members, _ in NOT_TEXT}))
@@ -221,7 +221,7 @@ try:
     probed = json.loads(r.stdout.strip().splitlines()[-1])
 except Exception:
     probed = None
-check("members.problems and members.build answer for every value that is no text without raising: one line per fault, and the list still builds", probed is not None and all(probed[l]["problems"] and probed[l]["built"] for l, _, _ in NOT_TEXT), (probed, r.stderr[-400:]))
+check("members_problems.problems and members.build answer for every value that is no text without raising: one line per fault, and the list still builds", probed is not None and all(probed[l]["problems"] and probed[l]["built"] for l, _, _ in NOT_TEXT), (probed, r.stderr[-400:]))
 check("a value that is no text has its own line and is not reported as a duplicate or a missing name", probed is not None and all(len(probed[l]["problems"]) == 1 and "is not" in probed[l]["problems"][0] for l, _, _ in NOT_TEXT), probed)
 # an address written twice inside one entry
 _, r, last = refused("dup-address-one-entry", [{"name": "Pat", "emails": ["x@example.com", "y@example.com", "x@example.com"]}], ['entry 1: the address "x@example.com" is written twice in its emails (keep it once)'])
@@ -296,7 +296,7 @@ check("doctor's match: a refusal line opens `[[members]]` or `[[people]] is now 
 leaks = []
 for p in sorted(pathlib.Path(STACK, "stackshot").rglob("*.py")):
     rel = p.relative_to(STACK).as_posix()
-    if rel in ("stackshot/core/members.py", "stackshot/core/config.py", "stackshot/cli.py"):         # the reader, the config's own key tables and notes, and the setup command that writes the keys
+    if rel in ("stackshot/core/members.py", "stackshot/core/members_problems.py", "stackshot/core/config.py", "stackshot/cli.py"):         # the reader, the config's own key tables and notes, and the setup command that writes the keys
         continue
     for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
         if re.search(r"""\(\s*["']instance["']\s*,\s*["']owner(_aliases)?["']|\(\s*["']auth["']\s*,\s*["']allowed_emails["']|\[["']allowed_emails["']\]|\[["']owner_aliases["']\]""", line):
