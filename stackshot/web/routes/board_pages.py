@@ -97,7 +97,7 @@ def _details_key(path: str) -> str:
 
 def _answer_box(request: Request, email: str | None, gid: str) -> dict[str, Any] | None:
     """What a page needs to draw one item's answer box for this viewer: the form's address and token, the notice code and the member. None for a viewer who is not signed in."""
-    return {"action": under(f"/items/{_gh.href_id(gid)}/answer"), "token": _answer_token(email, gid),
+    return {"action": under(_gh.item_path(gid, "/answer")), "token": _answer_token(email, gid),
             "sent": str(request.query_params.get("sent") or ""), "member": _viewer()} if email else None
 
 
@@ -175,7 +175,7 @@ def _page_at(request: Request, name: str):
         at = _gh.href_id(gid)             # where the page lives: the id, an issue-numbered one at its number (/items/g<n> redirects to /items/<n>),
                                           # a temporary one at board-tmp-<machine>-<n> (/items/l<n> redirects there)
         if m.group(2) or at != raw:
-            return RedirectResponse(under("/items/" + at), status_code=301)
+            return RedirectResponse(under(_gh.item_page(at)), status_code=301)
         return _item_page(request, gid)
     key = _details_key(name)
     if key:                               # /<page key>: the project's details page; /<key>.html and /<key>/ → 301 to /<key>

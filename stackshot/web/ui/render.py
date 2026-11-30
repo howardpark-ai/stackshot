@@ -546,7 +546,7 @@ def _vtime(v):
         try: out = max(out, float(v.get(k) or 0))
         except (TypeError, ValueError): pass
     return out
-def id_href(g): return under(f"/items/{_gh.href_id(g)}")                 # an item's own page: /items/s5,
+def id_href(g): return under(_gh.item_path(g))                 # an item's own page: /items/s5,
 def item_href(r): return id_href(r["gid"])                         # an issue-numbered item's at /items/<n>, a temporary one's at /items/board-tmp-<machine>-3
 def shown_full(g): return _gh.shown(g)                             # an id as a session reads it: board#N, board-tmp-<machine>#3, an older letter-and-number id as it is
 def shown(g):                                                      # an id on the board itself: #7 ("board" crowds the UI), the rest as shown_full
@@ -4419,7 +4419,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         groups_html = "".join(group(g) for g in ov["groups"])
         def finding(r):
             n = _ov.item_path(r["id"])
-            ref = f'<a href="{under("/items/" + n)}">{e(r["id"])}</a>' if n else e(r["id"])
+            ref = f'<a href="{under(_gh.item_page(n))}">{e(r["id"])}</a>' if n else e(r["id"])
             return (f'<div class="af">{ref} {e(r["detail"])}<div class="am">{e(stamp(r["at"]))} · {e(_t("audit.source." + r["source"]) if r["source"] in _ov.SOURCES else (r["source"] or _t("audit.source_default")))} · {e(r["agent"])}</div></div>')
         if not ov["log"]:
             feed, fsub = f'<p class="aempty">{_t("audit.feed_off")}</p>', _t("audit.log_off")

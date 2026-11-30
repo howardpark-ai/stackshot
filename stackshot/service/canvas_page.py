@@ -17,6 +17,9 @@ from __future__ import annotations
 import re
 from html.parser import HTMLParser
 
+from stackshot.github import ghsync as _gh
+from stackshot.model.ids import _link_starts
+
 FIRST_PART = 2000          # characters of the page, comments, styles and scripts out, in which the item link must be
 SCREEN_CHARS = 1200        # about one phone screen of text
 LINK_COLOR = "#2f72de"     # contrast 4.58 on white and 4.58 on black: readable on a light page and on black
@@ -30,7 +33,7 @@ _SKIP = frozenset(("head", "script", "style", "title", "noscript", "template"))
 
 def _item_of(href: str, board: str) -> int | None:
     """The item number when `href` is a link to an item of `board` (the board's address, /items/N, a trailing slash, query or fragment allowed), else None."""
-    m = re.fullmatch(re.escape(board.rstrip("/")) + r"/items/(\d+)/?(?:[?#].*)?", href.strip(), re.I | re.S)
+    m = re.fullmatch(_link_starts(board.rstrip("/")) + _gh.item_page(r"(\d+)") + r"/?(?:[?#].*)?", href.strip(), re.I | re.S)
     return int(m.group(1)) if m else None
 
 

@@ -848,7 +848,7 @@ def notice_link(gid: str) -> str:
     is shown (board#N → <board_url>/items/<n>, a temporary id → /items/board-tmp-<machine>-<n>, ghsync.href_id through
     _item_url), never the board card's anchor (#task-g-7), which spells the store id. The id the notice names is
     ghsync.shown(gid)."""
-    return _item_url(gid) or f"/items/{_gh.href_id(gid)}"
+    return _item_url(gid) or _gh.item_path(gid)
 
 
 def tell_close_owner(gid: str, item: dict[str, Any], owner: str, project: str, writer: str, by: str = "") -> str:

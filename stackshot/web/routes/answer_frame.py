@@ -16,6 +16,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 
 from stackshot.core import config as _cfg, store as _store
+from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_KEY, _item_gid
 from stackshot.web import i18n as _i18n
 from stackshot.web.answers import _answer_token
@@ -47,7 +48,7 @@ def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: 
     common = {"key": raw, "origins": origins, "lang": lang, "theme": theme, "drawn": time.time()}      # the time is taken before the store is read: an answer recorded after it is newer than this drawing
     with _i18n.use(lang):
         if not email:
-            href = under("/items/" + raw)
+            href = under(_gh.item_page(raw))
             return frame.page(frame.signed_out_body(href), state="signed_out", href=href, **common), 200
         gid = _item_gid(raw)
         board = render.Board(str(_store.STORE)) if gid else None

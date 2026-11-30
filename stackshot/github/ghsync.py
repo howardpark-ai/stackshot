@@ -462,6 +462,17 @@ def href_id(gid: str) -> str:
     return g[1:] if len(g) > 1 and g[0] == letter() and g[1:].isdigit() else g
 
 
+def item_page(href: str, tail: str = "") -> str:
+    """The path of an item's page, "/items/<href>" (an id already written as href_id does, or a key taken from an address) with `tail` ("/brief", "/answer", ...) after it. The one place the
+    literal is written: every link to a board page is this path after the board's address (the [instance] board_url, or ui.under() inside a page), so no caller spells "/items/"."""
+    return f"/items/{href}{tail}"
+
+
+def item_path(gid: str, tail: str = "") -> str:
+    """item_page of a store id: "/items/<href_id(gid)>" with `tail` after it."""
+    return item_page(href_id(gid), tail)
+
+
 # ----------------------------------------------------------------------------- the GitHub client
 class GitHubError(Exception):
     """A refusal (4xx that is not a rate limit): the job is wrong, trying again will not help."""
@@ -900,7 +911,7 @@ def body_of(gid: str, item: dict[str, Any], names: dict[str, str] | None = None,
     and one footer line linking the item's page. Nothing else: not the next line, the ask, the options, the draft or a property line. `names` is kept for the callers that pass it."""
     desc = body_text(item)
     bu = board_url()
-    link = f"[{shown(gid)}]({bu}/items/{href_id(gid)})" if bu else shown(gid)
+    link = f"[{shown(gid)}]({bu}{item_path(gid)})" if bu else shown(gid)
     return "\n\n".join([marker(gid, was), desc or "_none_",
                         f"<sub>Mirrored from {link} by {str(_cfg.get('instance', 'name') or 'stackshot')}; the item is written through it, not here.</sub>"])
 

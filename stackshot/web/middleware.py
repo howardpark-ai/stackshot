@@ -23,7 +23,7 @@ from stackshot.core import readonly as _ro
 from stackshot.core import retired_inputs as _retired
 from stackshot.core.instance import OWNER
 from stackshot.github import ghsync as _gh
-from stackshot.model.ids import _item_url, _norm_id
+from stackshot.model.ids import _item_url, _link_starts, _norm_id
 from stackshot.service.store import _path
 from stackshot.web.auth import oauth as _oauth
 
@@ -363,13 +363,15 @@ def _link_ids(text: str) -> str:
 
 def _unlink_ids(text: str) -> str:
     """The reverse, for what a write stores: [s1](<board_url>/items/s1) → s1, so a reply copied back into a subject,
-    description, next or reason keeps the store plain (the board links ids itself)."""
+    description, next or reason keeps the store plain (the board links ids itself). The link may start at the board's
+    address ([instance] board_url, with its name in the path when it has one) or at the bare origin (the old form)."""
     base = _inst.BOARD_URL.rstrip("/")
     if not base or "](" not in text:
         return text
-    text = re.sub(r"\[([a-z][1-9]\d*)\]\(" + re.escape(base) + r"/items/\1\)", r"\1", text)
-    text = re.sub(r"\[(board-tmp-([a-z0-9-]*[a-z0-9])#([1-9]\d*))\]\(" + re.escape(base) + r"/items/board-tmp-\2-\3\)", r"\1", text)
-    return re.sub(r"\[(" + _gh.id_word() + r"#([1-9]\d*))\]\(" + re.escape(base) + r"/items/[a-z]?\2\)", r"\1", text)   # /items/<n>, and the older /items/g<n>
+    at = _link_starts(base)
+    text = re.sub(r"\[([a-z][1-9]\d*)\]\(" + at + _gh.item_page(r"\1") + r"\)", r"\1", text)
+    text = re.sub(r"\[(board-tmp-([a-z0-9-]*[a-z0-9])#([1-9]\d*))\]\(" + at + _gh.item_page(r"board-tmp-\2-\3") + r"\)", r"\1", text)
+    return re.sub(r"\[(" + _gh.id_word() + r"#([1-9]\d*))\]\(" + at + _gh.item_page(r"[a-z]?\2") + r"\)", r"\1", text)   # /items/<n>, and the older /items/g<n>
 
 
 _STORE_WRITES = ("create", "update", "complete")

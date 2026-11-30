@@ -100,7 +100,7 @@ async def item_answer(request: Request):
         return JSONResponse({"sent": code, **({"to": to} if to else {})}, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
     if to:
         return RedirectResponse(to, status_code=303, headers={"Cache-Control": "no-store"})
-    return RedirectResponse(under(f"/items/{_gh.href_id(gid)}") + "?" + urlencode({"sent": code}), status_code=303, headers={"Cache-Control": "no-store"})
+    return RedirectResponse(under(_gh.item_path(gid)) + "?" + urlencode({"sent": code}), status_code=303, headers={"Cache-Control": "no-store"})
 
 
 _ANSWER_TOKENS_MAX = 200
@@ -146,7 +146,7 @@ def _watch_box(email: str, gid: str, item: dict[str, Any]) -> dict[str, Any] | N
     if not email:
         return None
     watched, why = _foryou_watched(gid, item)
-    return {"action": under(f"/items/{_gh.href_id(gid)}/watch"), "token": _watch_token(email, gid), "flag": _fy.flag(gid), "watched": watched, "why": why}
+    return {"action": under(_gh.item_path(gid, "/watch")), "token": _watch_token(email, gid), "flag": _fy.flag(gid), "watched": watched, "why": why}
 
 
 async def item_watch(request: Request):
@@ -178,7 +178,7 @@ async def item_watch(request: Request):
     except ValueError as e:
         return PlainTextResponse(str(e), status_code=400)
     _board_home_drop()                       # the flag is on the home's For you list at its next read
-    return RedirectResponse(under(f"/items/{_gh.href_id(gid)}"), status_code=303, headers={"Cache-Control": "no-store"})
+    return RedirectResponse(under(_gh.item_path(gid)), status_code=303, headers={"Cache-Control": "no-store"})
 
 
 async def for_you_seen(request: Request):

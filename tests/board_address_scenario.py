@@ -576,7 +576,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             if not ok and (rel, fn) not in WHY and (rel, "") not in WHY: found.append((rel, node.lineno, node.value[:60]))
     for f in sorted(web.rglob("*.py")): scan(f)
     check("no file under stackshot/web/ writes a bare /items/ outside under() (a place that is right has its reason in WHY here)", found == [], found)
-    check("the grep finds what it should: an under() and a reason in this tree", sum(1 for f in web.rglob("*.py") for _ in re.finditer(r'under\(f?"/items/', f.read_text(encoding="utf-8"))) >= 5)
+    check("the grep finds what it should: an under() and a reason in this tree", sum(1 for f in web.rglob("*.py") for _ in re.finditer(r'under\(_gh\.item_(?:path|page)\(', f.read_text(encoding="utf-8"))) >= 5)   # the pages' addresses come from the one builder (ghsync.item_page), under the prefix
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
