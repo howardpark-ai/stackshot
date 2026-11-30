@@ -12,7 +12,7 @@ from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse
 
 from stackshot import version as _version
 from stackshot.core import config as _cfg, instance as _inst, members as _members, readonly as _ro, store as _store
-from stackshot.core.instance import NAME, OWNER
+from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs
 from stackshot.web.auth import oauth as _oauth, signin as _signin
@@ -363,15 +363,15 @@ def build(
         version=_version.read() or "unknown",      # serverInfo.version of the MCP initialize answer
         icons=[_Icon(src=_ICON, mime_type="image/svg+xml")],
         instructions=(
-            f"{NAME} — {OWNER}'s task board (web UI: {_inst.BOARD_URL}). Items are HUMAN-LEVEL: a deliverable a session owns, a decision or "
-            f"input {OWNER} must give, a blocker on someone outside, a handoff — never a working step. Subject = the finished outcome, with no tag (the group comes from the item's project). "
+            f"{NAME} — {_members.first_name()}'s task board (web UI: {_inst.BOARD_URL}). Items are HUMAN-LEVEL: a deliverable a session owns, a decision or "
+            f"input {_members.first_name()} must give, a blocker on someone outside, a handoff — never a working step. Subject = the finished outcome, with no tag (the group comes from the item's project). "
             f"Description = the item's background: what the item is + where it lives + what done means, as short `- ` bullets (one fact each, at most "
-            f"{_DESC_MAX_LINES} lines of {_DESC_LINE_MAX} characters; parallel bullets under one parent, indented two spaces; the server refuses prose), live state only, never steps or commands for {OWNER} (those go in step). metadata.project = the item's gbrain page, projects/<slug> or infra/<slug> for a machine/service item (required; a bare slug is accepted and stored as the full key). sender = your "
-            f"own session (cse_… id or name) on a create, an update, a confirm and a complete: the server records it as the item's creator ('created by' in History). mover = who moves it now (with none, the project's builder, else its -main agent) (the item model, docs/design). metadata.needs = decision | external. A decision item on {OWNER}'s move (an ask written) comes off it, the server doing it in that same call, when the call changes its draft, options or ask, or a session the item names takes it over and marks it in progress, unless the call writes a fresh ask with its options. due = YYYY-MM-DD {_cfg.get('instance', 'timezone')}, only from a real deadline. next = {_NEXT_WORDS} "
+            f"{_DESC_MAX_LINES} lines of {_DESC_LINE_MAX} characters; parallel bullets under one parent, indented two spaces; the server refuses prose), live state only, never steps or commands for {_members.first_name()} (those go in step). metadata.project = the item's gbrain page, projects/<slug> or infra/<slug> for a machine/service item (required; a bare slug is accepted and stored as the full key). sender = your "
+            f"own session (cse_… id or name) on a create, an update, a confirm and a complete: the server records it as the item's creator ('created by' in History). mover = who moves it now (with none, the project's builder, else its -main agent) (the item model, docs/design). metadata.needs = decision | external. A decision item on {_members.first_name()}'s move (an ask written) comes off it, the server doing it in that same call, when the call changes its draft, options or ask, or a session the item names takes it over and marks it in progress, unless the call writes a fresh ask with its options. due = YYYY-MM-DD {_cfg.get('instance', 'timezone')}, only from a real deadline. next = {_NEXT_WORDS} "
             f"An update replaces only your own lines of next, and a line of yours it leaves out stays open unless marked done or dropped (clear_next=true wipes all). Ids read board#<n> for a new item (its GitHub issue number), {_gh.local_prefix()}#<n> for one created while "
             f"GitHub was down or the hour's writes were spent (temporary, until it takes its issue number), and <letter><n> for older items; write an id in "
             f"that shown form, never a store id such as {_gh.letter()}7. A board change that reflects a state change is matched by a project-page "
-            f"update in the same turn, the page first (a page write up to five minutes before the change counts). If your session did not load {OWNER}'s standing rulebook at start (a cloud or Cowork session), call the rules tool first and follow it: it overrides any default behaviour. A Claude Code session on the owner's machines has it already through CLAUDE.md and does not call it."
+            f"update in the same turn, the page first (a page write up to five minutes before the change counts). If your session did not load {_members.first_name()}'s standing rulebook at start (a cloud or Cowork session), call the rules tool first and follow it: it overrides any default behaviour. A Claude Code session on the owner's machines has it already through CLAUDE.md and does not call it."
         ) + _tool_invite.first_use(),
         auth=_oauth._auth(),
     )

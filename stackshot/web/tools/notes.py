@@ -101,10 +101,10 @@ def _owner_param(tool: str, owner: str) -> str:
     if dt.datetime.now(_cfg.tz()).date() > until:
         raise ToolError(f"Refused: owner is not a parameter of {tool} any more (it was accepted until {until:%Y-%m-%d}). "
                         + ("Pass sender=<your own session>: the server records it as the item's creator. " if tool == "create" else "")
-                        + f"Say who moves the item with mover=<a session, {OWNER} or the project's background agent> (and then=<who takes it after {OWNER}'s answer or step>). To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {_MODEL_PAGE}.")
+                        + f"Say who moves the item with mover=<a session, {_members.first_name()} or the project's background agent> (and then=<who takes it after {_members.first_name()}'s answer or step>). To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {_MODEL_PAGE}.")
     return (f"\n(note: owner is going away: it is accepted until {until:%Y-%m-%d} and refused after. "
             + ("Pass sender=<your own session> instead: the server records it as the item's creator. " if tool == "create" else "To hand the item to a session, set mover=<session>. ")
-            + f"Say who moves the item with mover=, and who takes it after {OWNER}'s answer or step with then=. To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {_MODEL_PAGE}.)")
+            + f"Say who moves the item with mover=, and who takes it after {_members.first_name()}'s answer or step with then=. To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {_MODEL_PAGE}.)")
 
 
 _SENDER_MIRROR = _T.piece("SENDER_MIRROR")      # the sender rule's wording, read by the complete tool's text and a test
@@ -144,7 +144,7 @@ def _command_note(meta: dict[str, Any]) -> str:
     nxt = str(meta.get("next") or "")
     if not _cmd_rx().search(str(meta.get("ask") or "") + "\n" + nxt) or "`" in nxt or "](" in nxt or re.search(r"https?://", nxt):
         return ""
-    return (f"this item waits on {OWNER} running a command or a paste, but next carries neither the command (a `code span`) nor a link to it: "
+    return (f"this item waits on {_members.first_name()} running a command or a paste, but next carries neither the command (a `code span`) nor a link to it: "
             "the item carries it, in next when it is short, otherwise on the project page with next linking to it; a chat reply alone scrolls past")
 
 
@@ -164,7 +164,7 @@ def _report_note(next_: str) -> str:
     lines: list[str] = []
     for raw in str(next_ or "").splitlines():
         ln = re.sub(r"^\s*(?:[-*\u2022]\s+)?", "", raw)
-        if not ln.strip() or ln.lower().startswith(f"{OWNER.lower()}:"):
+        if not ln.strip() or ln.lower().startswith(f"{_members.first_name().lower()}:"):
             continue
         ln = _NAKED_URL.sub("", _RX_LINK_URL.sub(r"\1", ln))
         hit = False
@@ -198,10 +198,10 @@ def _linkless_open_note(step: str = "", next_: str = "") -> str:
     ("the link above", "an earlier message") and the step itself holds no link ([words](url) or a bare https URL); "" otherwise."""
     verb = _cfg.kw_rx("server.open", lambda a: _OPEN_EN + _cfg.kw_pipe(a), (("server", "open_cues"),), re.I)
     back = _cfg.kw_rx("server.back", lambda a: _BACK_EN + _cfg.kw_pipe(a), (("server", "back_refs"),), re.I)
-    texts = [str(step or "")] + [ln for ln in str(next_ or "").splitlines() if re.sub(r"^\s*(?:[-*\u2022]\s+)?", "", ln).lower().startswith(f"{OWNER.lower()}:")]
+    texts = [str(step or "")] + [ln for ln in str(next_ or "").splitlines() if re.sub(r"^\s*(?:[-*\u2022]\s+)?", "", ln).lower().startswith(f"{_members.first_name().lower()}:")]
     if not any(t.strip() and not _HAS_LINK.search(t) and verb.search(t) and back.search(t) for t in texts):
         return ""
-    return (f"this step asks {OWNER} to open or check something but holds no link, and it points back at a link elsewhere (above, an earlier message): a step is read alone, "
+    return (f"this step asks {_members.first_name()} to open or check something but holds no link, and it points back at a link elsewhere (above, an earlier message): a step is read alone, "
             "so put the link in the step itself, as [words](url)")
 
 
@@ -223,8 +223,8 @@ def _form_notes(description: str = "", next_: str = "", parked: bool = False, me
         out.append("this item now waits on someone outside, and no thread is anchored to it: anchor the thread it waits on in this same turn "
                    f"(anchors(project, add=[url], items=[{gid or 'its id'}])), so its reply wakes you and the item links it")
     if parked and meta is not None and _waits_on_owner(str(meta.get("next") or "")) and not _item_read.parked_for_owner({"status": "open", "metadata": meta}):
-        out.append(f"this park's next says it waits on {OWNER}: park his call with needs=[<session>] and mover={OWNER} (his ask returns at the date), or give it needs=decision with its ask, "
-                   f"or after=[<the item that carries the ask>], which releases it when that item closes (a wake on an item {OWNER} has already answered is fine)")
+        out.append(f"this park's next says it waits on {_members.first_name()}: park his call with needs=[<session>] and mover={_members.first_name()} (his ask returns at the date), or give it needs=decision with its ask, "
+                   f"or after=[<the item that carries the ask>], which releases it when that item closes (a wake on an item {_members.first_name()} has already answered is fine)")
     if cmd and meta is not None and (why := _command_note(meta)):
         out.append(why)
     if why := _report_note(next_):

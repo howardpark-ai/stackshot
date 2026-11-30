@@ -7,7 +7,7 @@ import re
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg, instance as _inst
 from stackshot.core import passmemo as _passmemo
-from stackshot.core.instance import OWNER
+from stackshot.core import members as _members
 from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip, model as _model
@@ -55,7 +55,7 @@ def _world_waits_text() -> str:
             continue
     out = []
     if rows:
-        out.append(f"Waiting on the world ({len(rows)}; news only {OWNER} relays, each comes to him as a question on its ask-by day):\n" + "\n".join(r for _d, r in sorted(rows)))
+        out.append(f"Waiting on the world ({len(rows)}; news only {_members.first_name()} relays, each comes to him as a question on its ask-by day):\n" + "\n".join(r for _d, r in sorted(rows)))
     if stuck:
         out.append(f"Waits no watcher can end ({len(stuck)}: {', '.join(stuck)}): the wait has no date or anchor a watcher reads; give it one (until, after or wait_anchor)."
                    + (f" Nothing at all wakes: {', '.join(unwoken)}." if unwoken else "") + (" The others keep today's mechanisms." if len(stuck) > len(unwoken) else ""))
