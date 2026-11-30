@@ -1564,7 +1564,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
         if not rg.get("silent"):
             say("  [registry · " + ("sending on" if _cfg.registry_audit_send() else "sending off: [registry_audit] send = false") + "] " + (f"{len(rg['findings'])} problem(s) on {len({f['page'] for f in rg['findings']})} page(s)" + (f" · {rg['note']}" if rg["note"] else "") if rg["checked"] else f"not checked ({rg['note']})"))
         for f in rg["findings"]:
-            say(f"  [registry] {par_line(f)}  (to {par_target(f, env)[0]})")
+            say(f"  [registry] {par_line(f)}  (to {par_target(f, env, False)[0]})")
         pw_found, pw = proof_stage(items, anchors, now, env)
         say(f"  [proof-waits] {pw['read']} held for a real event read · {pw['found']} finding(s) · {pw['left_n']} left alone with their basis" + (f" · {pw['note']}" if pw["note"] else ""))
         for f in pw_found:
@@ -1667,12 +1667,12 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
         ok, said = _send(env, to, text)
         sent.append({"to": to, "lines": len(g["lines"]), "delivered": ok, "said": _clip(said, 120), "kind": "page-agents"})
 
-    # the project registry: with [registry_audit] send = true, one message per agent a day, listing the record's problems with the fix of each (page · problem · name · what fixes it); no fyi, and it comes again the next
+    # the project registry (never marked for the owner and never to a front agent, like the page agent lines: admin work for the board's keeper): with [registry_audit] send = true, one message per agent a day, listing the record's problems with the fix of each (page · problem · name · what fixes it); no fyi, and it comes again the next
     # day until the problem is fixed. A second run on a date sends an agent nothing that a delivered message of that date already told it; nothing is sent when sala's list could not be read (nobody is known to be live)
     registry_told: list[str] = []
     if _cfg.registry_audit_send() and not rg.get("unrouted"):
         told_today = {m.get("to") for h in hist if h.get("date") == date for m in (h.get("messages") or []) if m.get("kind") == "registry" and m.get("delivered")}
-        for (to, _front), g in sorted(page_agent_groups(rg, env).items()):
+        for (to, _front), g in sorted(page_agent_groups(rg, env, False).items()):
             if to in told_today:
                 registry_told.append(to)
                 continue
