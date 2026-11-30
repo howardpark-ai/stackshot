@@ -186,6 +186,27 @@ it leaves out an item that names no session. This read has no key and takes no q
   needs more of one item reads it by its id (`item-record`).
 - `stackshot/fleet/client.py get your-move` prints the JSON and exits 0, or exits 1 with `[<status>] <reason>` when there is no token or the server is not reached. It is answered off the event loop, as `items` is, since it renders the board.
 
+## One item, read by a signed-in caller
+
+`GET /client/items/{key}` returns one item for a caller that shows it (a chat strip): what it asks, who moves it, its brief and description as stored, and the canvases shown with it. It is read only and carries no answer field.
+`{key}` is the item as the other client routes read it: `board%23N` in the path, `N`, or the store id.
+
+- **Auth.** `Authorization: Bearer <machine token>` or `Authorization: Bearer <pass>`, a live pass of an approved key (*A caller's own key*). This is the one read of `/client` a pass opens; every other read, `your-move` included, takes
+  the machine token alone and answers a pass 401. No token, an unknown or revoked token or pass, a Basic credential or a token in the query string is 401, and says nothing of whether the item exists. A read-only standby copy serves it.
+- **Who sees which item.** There is no per-item rule: the board's item page and `your-move` hide an item from no signed-in reader (`your-move` lists the owner's open items because that is its question). A caller that may read at all reads any item.
+- **Shape.** 200, `Cache-Control: no-store`, `{"key", "title", "state", "mover", "needs", "ask", "step", "brief", "description", "canvases", "updated"}`. `key` is the id as a person reads it (`board#N`); `title` the subject without its filing prefix;
+  `state` is `closed`, or the home page's list the item is in: `your-move`, `agents` or `waiting`; `mover` is who moves it now by name (`""` when closed); `needs` is the list `get` shows (`decision`, `external`, a session by its name; `[]` when closed);
+  `ask` is the open ask line as in `your-move` (`""` unless the item waits on a decision); `step` is the owner's step line as stored (`""` when none or closed); `brief` and `description` are the stored text, markdown links and ids left in it, never
+  rendered (`""` for none); `canvases` is `[{"number", "title", "url"}]`, every canvas shown with the item, lowest number first, `url` under the instance's board address (the path alone when it has none); `updated` is the last write in epoch seconds.
+- **Refusals.** 401 as above; 404 `{"error": ...}` for a key that names no item or is no id.
+
+```json
+{"key": "board#N", "title": "Pick the plan", "state": "your-move", "mover": "Oliver", "needs": ["decision"],
+ "ask": "Decide: take the cheaper plan? · Recommend: yes · Stakes: low · By: Mon", "step": "Oliver: pick one",
+ "brief": "Why: see [the page](https://example.test/p) and board#N.", "description": "- A thing, see [it](https://example.test/x)",
+ "canvases": [{"number": 7, "title": "first view", "url": "https://board.example.test/canvas/7"}], "updated": 1789900000.0}
+```
+
 ## The open items a session is the contact of or an observer on
 
 `GET /client/involved?key=<session>` returns the open items a session has been named on as the item's contact or as one of its observers, whoever moves them, for a page that lists what a session has taken on and
@@ -487,7 +508,7 @@ and the answer is 200 `{"result": "<the tool's text>"}`; 400 `{"error": "<reason
 A caller (the fleet tool) may be trusted by a key of its own instead of by the machine it runs on. Machine tokens stay as they are for the machine routes; what changes is how the New session form's calls
 (`post project-agent`, `post project-agent-rename`, `post project-agent-retire`, the For you list's two writes and the color tool's `/client/colors/combos` routes) prove who sends them. The gate
 (`_form_call` in `stackshot/service/projects.py`) takes either a live pass of an approved key (below) or, as before, a `sender` label in `[project_agent] form_senders` from a machine in
-`form_machines`; the host lists go once every caller holds a key. Nothing else of `/client` opens to a pass: any other verb answers 403 `{"error": "a pass opens only the New session form's calls: ..."}`.
+`form_machines`; the host lists go once every caller holds a key. Nothing else of `/client` opens to a pass but the one-item read `GET /client/items/{key}` (*One item, read by a signed-in caller*): any other verb answers 403 `{"error": "a pass opens only the New session form's calls: ..."}`.
 
 **The key.** An Ed25519 key pair the caller makes and keeps. The server keeps the public half, as `public_key` (its 32 raw bytes in base64url without padding, 43 characters) and knows it by its
 fingerprint: the SHA-256 of those 32 bytes in hex, 64 characters stored, the first 16 shown. A key is `pending` until the owner approves it, `approved` after, and gone when revoked; a pending key is

@@ -120,14 +120,13 @@ def page(number: int, entry: dict[str, Any]) -> bytes | None:
     return _file(root() / str(int(number)) / f"{entry['sha256']}.html", MAX_BYTES)
 
 
-def for_item(gid: str) -> dict[str, Any] | None:
-    """The record of the canvas the item `gid` (a store id) is shown with: the highest-numbered canvas that has a current page and names the item, None when there is none. A record that cannot be
-    read, or whose item is not an id, is skipped. Reads every record's small file: a board holds a few hundred canvases at most."""
+def _naming(gid: str, newest_first: bool):
+    """The records that have a current page and name the item `gid` (a store id), by number, one at a time (a caller that wants the first stops reading at it). A record that cannot be read, or whose item is not an id, is skipped."""
     try:
         names = [int(p.name) for p in root().iterdir() if re.fullmatch(NUMBER, p.name) and p.is_dir()]
     except OSError:
-        return None
-    for n in sorted(names, reverse=True):
+        return
+    for n in sorted(names, reverse=newest_first):
         try:
             rec = read(n)
         except (Unreadable, OSError):
@@ -136,10 +135,20 @@ def for_item(gid: str) -> dict[str, Any] | None:
             continue
         try:
             if _norm_id(rec["item"]) == gid:
-                return rec
+                yield rec
         except ToolError:      # an item that names no id
             continue
-    return None
+
+
+def for_item(gid: str) -> dict[str, Any] | None:
+    """The record of the canvas the item `gid` (a store id) is shown with: the highest-numbered canvas that has a current page and names the item, None when there is none.
+    Reads the records' small files from the highest number down to the first hit: a board holds a few hundred canvases at most."""
+    return next(_naming(gid, True), None)
+
+
+def all_for_item(gid: str) -> list[dict[str, Any]]:
+    """The records of every canvas the item `gid` is shown with (each has a current page and names the item), lowest number first."""
+    return list(_naming(gid, False))
 
 
 def counter() -> int:

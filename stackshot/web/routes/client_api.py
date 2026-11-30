@@ -64,6 +64,7 @@ from stackshot.service.projects import _form_call, _new_project, _project_agent,
 from stackshot.service.store import _load
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
+from stackshot.web import client_item as _client_item
 from stackshot.web import requestlog as _requestlog
 from stackshot.web.publish import _publish
 from stackshot.web.tools import anchors as _anchors_tool
@@ -633,6 +634,16 @@ async def client_item_watch(request: Request):
     return await _client_foryou_call(request, _client_item_watch, str(request.path_params.get("key", "")))
 
 
+async def client_item(request: Request):
+    """`GET /client/items/{key}`: one item, read only (web/client_item.py). A machine's token or a live pass of an approved key opens it (`_client_caller`); the other `/client` reads take the token alone."""
+    from starlette.concurrency import run_in_threadpool
+    machine, _refused = _client_caller(request)
+    if not machine:
+        return PlainTextResponse("unauthorized: a machine token or a pass is required (Authorization: Bearer …)", status_code=401)
+    status, out = await run_in_threadpool(_client_item.payload, str(request.path_params.get("key", "")))
+    return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
+
+
 async def client_api(request: Request):
     machine = _client_machine(request.headers.get("authorization", ""), request)
     if not machine:
@@ -726,6 +737,7 @@ def register(mcp, *, client_get, recycle_wanted_tokens) -> None:
     mcp.custom_route("/client/{what}", methods=["POST"])(client_write)
     mcp.custom_route("/client/for-you/seen", methods=["POST"])(client_foryou_seen)
     mcp.custom_route("/client/items/{key}/watch", methods=["POST"])(client_item_watch)
+    mcp.custom_route("/client/items/{key}", methods=["GET"])(client_item)
     mcp.custom_route("/client/{what}", methods=["GET"])(client_api)
     mcp.custom_route("/keys/enroll", methods=["POST"])(keys_enroll)
     mcp.custom_route("/keys/pass", methods=["POST"])(keys_pass)
