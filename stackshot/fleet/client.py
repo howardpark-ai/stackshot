@@ -257,7 +257,8 @@ runs on every box.
                                 its need for his decision end. The reason is at most [close] reason_max characters (refused otherwise).
                                 Prints "<item> closed" and exits 0; when the item is already closed or gone it prints "<item> already
                                 closed", and for a token that filed nothing "no question for that token; nothing closed", both exit 0.
-                                Exit 1 and the reason on stderr: no --request-id, a reason too long, or a server that does not answer.
+                                Exit 1 and the reason on stderr: no --request-id, a reason too long, a server that does not answer, or
+                                another session that still owes a step on the item (the item stays open; retry once that step is done).
   client.py post terminal-prompt open --session <name|id> --question "<one line>" --sender <label>
   client.py post terminal-prompt clear --session <name|id> --sender <label>
                                 for sala: a pane waits in its terminal for an answer (a question to {OWNER}, a guarded file, plan mode) that no hook can give.

@@ -476,6 +476,25 @@ with TestClient(app) as c:
     rc, o, e = qclose("--request-id", "qc-long", "--sender", "qc-script", "--reason", "finished")
     check("…and the same call closes it when the server answers", rc == 0 and o == f"{gl} closed\n" and snap(gl)[0] == "completed", (rc, o, e))
 
+    # a question handed to a session that has its own open step: the close is refused while that step is open, and goes through once it is done
+    gs = file_q("qc-script", "qc-owed-step")
+    check("question-close, a handed-over question: he answers it first", _answer_svc._answer(_model_ids._norm_id(gs), "Cut", "Yes, cut it.", "answer") in ("decision", "done"), snap(gs))
+    def set_step(shown, status):      # the step is a line of the item's next written by the other session (open), or that line ticked (done)
+        from stackshot.model import nextlines as _nl
+        p_ = _service_store._path(_model_ids._norm_id(shown)); it_ = json.loads(p_.read_text(encoding="utf-8")); meta_ = it_["metadata"]; line_ = "home-sparrow-engineer: apply the cut"
+        if status == "open": _nl.set_rows(meta_, [(line_, "home-sparrow-engineer")]); meta_["steps"] = [{"text": line_, "status": "open", "by": "", "at": 0}]
+        else: _nl.set_rows(meta_, []); meta_["steps"] = [{"text": line_, "status": "done", "by": "home-sparrow-engineer", "at": 1}]
+        p_.write_text(json.dumps(it_), encoding="utf-8")
+    set_step(gs, "open")
+    before_refused = snap(gs)
+    rc, o, e = qclose("--request-id", "qc-owed-step", "--sender", "qc-script", "--reason", "answered and applied")
+    check("question-close while another session owes a step: exit 1, nothing on stdout, the refusal on stderr names that step and its session", rc == 1 and o == "" and "[400]" in e and "Refused" in e
+          and "apply the cut" in e and "owed by home-sparrow-engineer" in e and "already closed" not in e, (rc, o, e))
+    check("…and the item is still open, untouched", snap(gs) == before_refused and snap(gs)[0] == "open", (snap(gs), before_refused))
+    set_step(gs, "done")
+    rc, o, e = qclose("--request-id", "qc-owed-step", "--sender", "qc-script", "--reason", "answered and applied")
+    check("…and once that step is done, the same call closes it: \"<item> closed\", exit 0", rc == 0 and o == f"{gs} closed\n" and e == "" and snap(gs)[0] == "completed", (rc, o, e, snap(gs)))
+
 # ---- 5b. provenance: Oliver sees who filed it, on the item page and in the issue body (the mirror on)
 from stackshot.web.ui import render as ui_render
 from stackshot.github import ghsync as G

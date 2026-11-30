@@ -133,8 +133,9 @@ Underneath it is one authenticated write:
   `done` and the reason recorded, or outcome `dropped` when the reason starts with `moot`; the close ends the item's ask and its need for the owner's
   decision. It prints `<item> closed` and exits 0. A repeat, an item already closed by anyone, and an item that has been removed print
   `<item> already closed`; a triple that filed nothing (another sender, machine or token) prints `no question for that token; nothing closed`; all exit 0
-  and change nothing. Exit 1 with the reason on stderr: no `--request-id` (400), a reason over `[close] reason_max` characters (400, not cut), or a
-  server not reached.
+  and change nothing. Exit 1 with the reason on stderr: no `--request-id` (400), a reason over `[close] reason_max` characters (400, not cut), a
+  server not reached, or a close refused because another session still owes a step on the item (400, the refusal text on stderr, the item stays open; the
+  caller may retry after that step is done, or leave it).
 - `GET /client/items?key=<session>` returns `{"items": [{gid, shown, subject, needs, state and state_fields (only for an item that stores a state), next, state_updated, confirmed, updated, held, list, mover, expected_by, wait, overdue (these three are kept so that a reader written against them does not break and are always empty: `expected_by` null, `wait` "", `overdue` null; they go in a later release), scope, step, roles, …}]}`:
   the open items the session moves, takes after the owner's answer or is named in (the board check's read). `list` is the home page's list the item is in, one of
   `"your-move"` (alive, the owner moves it), `"agents"` (alive, a session moves it) or `"waiting"` (waiting on a time, an anchor, another item or a relay), from `home.list_of` on the item
