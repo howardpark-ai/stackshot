@@ -18,7 +18,8 @@ What it measures, per run:
                  (31,622,400 seconds) is ignored with a note naming the suite. Where the map comes from, first that applies:
                    --fetch         the `suitemap` artifact of the newest successful run of suitemap-refresh.yml (the scheduled map refresh) on main, downloaded with
                                    `gh` into a temporary folder that is removed again (two GitHub calls; --github names the
-                                   repository, default: the origin remote). CI keeps that artifact for 14 days, so two weeks of
+                                   repository, default: the origin remote; with no GH_TOKEN or GITHUB_TOKEN set, the token in the
+                                   file STACKSHOT_GH_TOKEN_FILE names, default ~/.cache/stackshot/gh-token, is passed to gh as GH_TOKEN). CI keeps that artifact for 14 days, so two weeks of
                                    failed refreshes leave nothing to fetch. It wins over --map;
                    --map FILE      this file;
                    otherwise       <root>/.suitemap/map.json.
@@ -162,11 +163,26 @@ def github_slug(root: str) -> str | None:
     return m.group(1) if m else None
 
 
+def gh_env() -> dict[str, str] | None:
+    """the environment for a gh call: with no GH_TOKEN or GITHUB_TOKEN set, the token in the file the bot's token refresher keeps
+    (STACKSHOT_GH_TOKEN_FILE, default ~/.cache/stackshot/gh-token) is passed as GH_TOKEN, for a machine with no gh login; None (the
+    caller's environment, untouched) when a token is set, or the file is missing or empty. The value is never printed or put on a command line."""
+    if os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"):
+        return None
+    path = os.environ.get("STACKSHOT_GH_TOKEN_FILE") or "~/.cache/stackshot/gh-token"
+    try:
+        with open(os.path.expanduser(path), encoding="utf-8") as f:
+            token = f.read().strip()
+    except (OSError, ValueError):
+        return None
+    return dict(os.environ, GH_TOKEN=token) if token else None
+
+
 def fetch_map(slug: str, folder: str) -> str:
     """download main's newest suite map artifact into folder; returns the file's path, ValueError says why not"""
     def gh(*args: str) -> str:
         try:
-            r = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=120)
+            r = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=120, env=gh_env())
         except FileNotFoundError:
             raise ValueError("the gh command is not installed")
         except subprocess.SubprocessError as e:
