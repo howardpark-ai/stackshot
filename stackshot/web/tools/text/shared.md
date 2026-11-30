@@ -412,7 +412,7 @@ the word and its terms, so use the exact term next time. A word inside a longer 
 a term that would push the subject or a description line over its limit are left as written (the line still names the term).
 
 ## text ASK_RULE trail
-The server takes an ask off {{OWNER}}'s move in one case only: its author's own plain sentence. A write by the ask's
+The server takes an ask off {{OWNER}}'s move on an author's word in one case only: its author's own plain sentence. A write by the ask's
 author whose whole new text, in every text parameter of the call (description, next, subject, goal and the others; a
 line sent again whole from before is not new), is exactly one sentence, "The ask is wrong.", "My question is moot." or
 "This ask is no longer needed." (also stale, void, obsolete, no longer valid; at most one "- " bullet before it, and
@@ -423,7 +423,14 @@ write with no sender counts for nothing. A dropped dependency removes nothing: a
 gate often makes the ask more live. When an ask whose text names an item after/once/when/until/waiting for/depends on
 has that item closed as dropped after the ask was written, the ask's author is reminded on each of his writes to the
 item while that item stays dropped and the ask stands (withdraw the ask with clear_ask=true if it is moot, otherwise
-it stands). The server never writes an ask, closes an item or answers for {{OWNER}}.
+it stands). Apart from a word, the server holds one rule on its own: an update that changes the draft, the options or the
+ask of an item standing on {{OWNER}}'s move (needs decision, an ask written), or that a session the item names takes over
+and marks in progress (a work status "in progress"), takes the item off his move in that same call, by the path the
+author's word uses (the ask and options go, needs go back to the mover by name, History and the reply say what came down
+and why), unless the same call writes a fresh ask (a new ask text, with options where the question needs them), which
+keeps it on his move and says so in one line. A change of description, next, work or steps takes nothing down. To change
+a question he has not answered, write the new ask with its options in the same call. The server never writes an ask,
+closes an item or answers for {{OWNER}}.
 
 ## text CLOSE_REFUSAL
 A close (complete, or update with status=completed) carries outcome: done | dropped (won't do, no longer needed, or

@@ -116,6 +116,34 @@ def stamp(meta: dict[str, Any], before_meta: dict[str, Any] | None, who: str, no
     if changed(meta, before_meta) and not rec_of(meta):      # an ask stored before this record stays without one: its author is not guessed from a later save
         meta[REC] = {"by": who, "at": now, "text": ask}
         meta.pop(LEFT, None)      # a new ask is a new question: a late pick on the one taken off reads stale from now on
+    elif before_meta is not None and rec_of(meta) and not (isinstance(meta.get("watch"), dict) and meta["watch"].get("asked")) and fields_changed(meta, before_meta):
+        meta[REC]["fields_at"] = now      # the options or the draft changed under the same ask: the time the audit compares with the ask's own (`stale_fields`)
+
+
+def _draft_text(meta: dict[str, Any] | None) -> str:
+    v = (meta or {}).get("draft")
+    return " ".join(v.split()) if isinstance(v, str) else ""
+
+
+def fields_changed(meta: dict[str, Any] | None, before_meta: dict[str, Any] | None) -> list[str]:
+    """What of the question's own fields (the draft, the options) this save changed against the one before it, in words: [] when neither did."""
+    out = []
+    if _draft_text(meta) != _draft_text(before_meta):
+        out.append("draft")
+    if ((meta or {}).get("options") or None) != ((before_meta or {}).get("options") or None):
+        out.append("options")
+    return out
+
+
+def stale_fields(meta: dict[str, Any]) -> tuple[float, float] | None:
+    """(when the ask was written, when its draft or options were changed after that) of a record that keeps a later time for the fields (`fields_at`, stamped by `stamp`); None when the ask has no record or the
+    fields were not changed since."""
+    r = rec_of(meta)
+    try:
+        at, fa = float(r.get("at") or 0), float(r.get("fields_at") or 0)
+    except (TypeError, ValueError):
+        return None
+    return (at, fa) if at and fa > at else None
 
 
 def depends_on(ask: str) -> list[str]:

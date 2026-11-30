@@ -76,6 +76,7 @@ allow = [
     "waiting on the owner",
     "to the owner as",
     "the owner is quoted",
+    "on the owner's move",      # the update tool's, the ask rule's and the connector's text on an item that stands on his move (the server takes it down); here "the owner" is Oliver
     "takes an ask off the owner's move",      # the update tool's text on an ask that leaves his move (the server takes it off); here "the owner" is Oliver
     "answers for the owner",
     "with the owner's notes",
