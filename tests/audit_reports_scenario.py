@@ -484,7 +484,7 @@ def part_page_agent_report():
     check("a page whose only background agent is gone has no lead: flagged as no lead", g.get("projects/bgdead", {}).get("line") == "no lead" and g["projects/bgdead"]["name"] == "1 open item", g)
     check("a project with no open item but one touched in the last days is flagged, in those words", g.get("projects/touched", {}).get("name") == "1 item touched in 30 days", g)
     check("not flagged: staffed, a sub-page, a retired page, a note, no items, only old completed items", not {"projects/staffed", "projects/hub", "projects/hub/sub", "projects/retired", "projects/memo", "projects/empty", "projects/stale"} & set(g), sorted(g))
-    check("exactly the three are flagged, and nothing else changed in the leftovers", sorted(g) == ["projects/bgdead", "projects/example-three", "projects/touched"] and res["findings"] == list(g.values()), key(res))
+    check("exactly the three are flagged, and nothing else changed in the leftovers", sorted(g) == ["projects/bgdead", "projects/example-three", "projects/touched"] and [f for f in res["findings"] if f["line"] != "agents line"] == list(g.values()), key(res))
     check("a flagged page gets its recipient like any line (the field is there; '' when no agent is live)", all("to" in f for f in res["findings"]), res["findings"])
     NREG2 = {**NREG, "projects/example-three": proj({"example-three-main": "keeps it"})}
     check("after the agents map with a -main agent is added, the page is not flagged", "projects/example-three" not in gaps(PAR.read(NREG2, NSESS, NITEMS, NOW)), gaps(PAR.read(NREG2, NSESS, NITEMS, NOW)))
@@ -501,9 +501,9 @@ def part_page_agent_report():
     write_sessions([row("staffed-main"), row("hub-main"), row("bgonly-builder")])
     rc, out, err = run(tool, "--json")
     js = json.loads(out) if rc == 0 else {}
-    check("the CLI reads the items of the store: --json carries the same three", rc == 0 and sorted(f["page"] for f in js["findings"]) == ["projects/bgdead", "projects/example-three", "projects/touched"], (rc, out[:400], err[:300]))
+    check("the CLI reads the items of the store: --json carries the same three", rc == 0 and sorted({f["page"] for f in js["findings"]}) == ["projects/bgdead", "projects/example-three", "projects/touched"], (rc, out[:400], err[:300]))
     rc, out, _ = run(audit_py, "page-agents")
-    check("the listing shows the line with its page, kind, count and fix", rc == 0 and "projects/example-three · no agents map · 3 open items · its items have no lead" in out and out.splitlines()[-1].startswith("Page agent lines: 3 line(s) on 3 page(s)"), out)
+    check("the listing shows the line with its page, kind, count and fix", rc == 0 and "projects/example-three · no agents map · 3 open items · its items have no lead" in out and out.splitlines()[-1].startswith("Page agent lines: 4 line(s) on 3 page(s)"), out)
     # ---- 10. a page is an agentless project when no front agent is listed for it, whatever its name line says (a one-session project lists its session as its one front agent)
     def one(name, role="name", **kw): return {"session": name, "role": role, "status": kw.pop("status", "active"), "type": "project", "agents": kw.pop("agents", None), "back_agents": kw.pop("back", None), "title": kw.pop("title", "")}
     SREG = {

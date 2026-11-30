@@ -1137,7 +1137,7 @@ check("page agent lines: one message to each page's -main agent, not fyi, kind p
       and sorted((m["to"], m["lines"]) for m in rec["messages"] if m.get("kind") == "page-agents") == [("bravo-main", 2), ("falcon-engineer", 1)], (sorted(pa_msgs), rec["messages"]))
 check("...a front agent is never the recipient and no message carries the owner's mark (the page's front agent's lines go to the audit's builder); the lines are '<page> · <line> · <name> · <fix>'", not any("[for" in t for t, _ in pa_msgs.values())
       and "projects/alpha · agents line · alpha-gone · " in pa_msgs["falcon-engineer"][0] and all(len(l.split(" · ")) == 4 for t, _ in pa_msgs.values() for l in t.splitlines() if l.startswith("projects/")), pa_msgs)
-check("...a retired page is skipped, an alias counts as live", "charlie" not in pa_msgs["alpha-main"][0] + pa_msgs["bravo-main"][0] and "alpha-lead" not in pa_msgs["alpha-main"][0], pa_msgs)
+check("...a retired page is skipped, an alias counts as live", "charlie" not in pa_msgs["falcon-engineer"][0] + pa_msgs["bravo-main"][0] and "alpha-lead" not in pa_msgs["falcon-engineer"][0], pa_msgs)
 check("the record carries them apart from the item findings: page_agents, no finding and no category count", rec["page_agents"]["checked"] is True and len(rec["page_agents"]["findings"]) == 3
       and rec["findings"] == [] and "page agent lines" not in rec["by_category"] and rec["page_agents"]["findings"][0].keys() >= {"page", "line", "name", "to"}, rec["page_agents"])
 check("the summary says how many", any("page agent lines 3" in t for to, t, fy in sent if to == "projects/example"), [t for to, t, fy in sent if to == "projects/example"])
