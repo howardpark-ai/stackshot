@@ -116,9 +116,14 @@ OLD = '<!doctype html><meta name="viewport" content="width=device-width,initial-
 VID = "20261101T080000.000001Z"
 
 
-def put(content, version=None, number=1, **more):
+SWAPS = [0]
+
+
+def put(content, version=None, number=1, swap=False, **more):
+    """Store a page. A swap replaces the page already there, which the store does only for a strictly newer modified time, so each swap is a minute after the last."""
+    if swap: SWAPS[0] += 1
     data = content.encode()
-    code, out = _canvas.post("testbox", {"number": number, "version": version, "content": base64.b64encode(data).decode(), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "modified": now, **more})
+    code, out = _canvas.post("testbox", {"number": number, "version": version, "content": base64.b64encode(data).decode(), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "modified": now + 60 * SWAPS[0], **more})
     assert code == 200, (code, out)
 
 
@@ -316,13 +321,13 @@ def run(br):
     def bar_colors(p4):
         return p4.evaluate("() => { const b = document.getElementById('cv-new'), k = b.querySelector('button'); return [getComputedStyle(b).backgroundColor, getComputedStyle(b).color, getComputedStyle(k).backgroundColor, getComputedStyle(k).color] }")
 
-    put(BAR1, number=4)
+    put(BAR1, number=4, swap=True)
     c4, p4 = bar_page("light", clock=True)
     origin = p4.evaluate("() => performance.timeOrigin")
     check("reload bar: hidden while the page is the newest", not p4.is_visible("#cv-new"))
     p4.clock.run_for(31000); p4.wait_for_timeout(500)
     check("reload bar: still hidden after a poll that finds the same revision", not p4.is_visible("#cv-new"))
-    put(BAR2, number=4)
+    put(BAR2, number=4, swap=True)
     p4.clock.run_for(31000)
     p4.wait_for_selector("#cv-new", state="visible", timeout=10000)
     check("reload bar: shown after a poll that finds a newer revision, with its words", p4.inner_text("#cv-new").replace("\n", " ").strip() == "A newer version of this page is available. Reload", p4.inner_text("#cv-new"))
@@ -337,14 +342,14 @@ def run(br):
     check("reload bar: the button reloads the page, which then shows the newer revision and no bar", p4.query_selector("iframe").content_frame().inner_text("#v") == "second revision" and not p4.is_visible("#cv-new"))
     c4.close()
     c4, p4 = bar_page("light", theme="dark")
-    put(BAR1, number=4)
+    put(BAR1, number=4, swap=True)
     p4.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     p4.wait_for_selector("#cv-new", state="visible", timeout=10000)
     dark_bar = bar_colors(p4); shot(p4, "04-reload-bar-dark")
     check("reload bar: it follows the board's theme (dark chosen on a light device), and reads in both", dark_bar != light and p4.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark", (light, dark_bar))
     c4.close()
     c4, p4 = bar_page("dark")
-    put(BAR2, number=4)
+    put(BAR2, number=4, swap=True)
     p4.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     p4.wait_for_selector("#cv-new", state="visible", timeout=10000)
     check("reload bar: with no theme chosen it follows the device (dark)", bar_colors(p4) == dark_bar, bar_colors(p4))

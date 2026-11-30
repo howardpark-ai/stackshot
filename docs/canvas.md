@@ -15,7 +15,7 @@ The board reads canvases, takes them from another store and, once `[canvas] writ
 | `/canvas/<n>/raw`, `/canvas/<n>/versions/<id>/raw` | the page itself, as saved, with [what it is given](#what-a-page-is-given) when it needs it |
 | `/canvas/<n>/revision` | the current page's revision (the hash of its bytes) as plain text, which an open shell asks to learn that a newer page exists |
 
-The address is written in one place, `PATH` in `service/canvas.py`. All of them are behind the board's [sign-in](asks-and-answers.md). A browser opening a shell signed out is sent to sign in and back. The raw and revision addresses answer a signed-out request with a plain 401, since it is read inside a frame. Only GET and HEAD are answered; anything else is refused with 405 (503 on a [standby copy](read-only-standby.md), which serves the reads).
+The address is written in one place, `PATH` in `service/canvas.py`. All of them are behind the board's [sign-in](asks-and-answers.md). A browser opening a shell signed out is sent to sign in and back. The raw and revision addresses answer a signed-out request with a plain 401, not a redirect to sign in, since a script or a frame reads it (the reload bar's script stops asking after a 401 or 404). Only GET and HEAD are answered; anything else is refused with 405 (503 on a [standby copy](read-only-standby.md), which serves the reads).
 
 ## What a reader sees
 
