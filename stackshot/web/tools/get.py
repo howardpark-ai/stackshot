@@ -58,7 +58,7 @@ _T = load_text("get")
 _NEXT_NAMES_MAX = 8      # how many items next names get a line in get (the first ones, in the order next names them)
 
 
-_BOARD_REF_RX = re.compile(r"(?<![\w#/&-])board#([1-9]\d*)(?!\d)", re.I)
+_BOARD_REF_RX = _gh.NamedRx(r"(?<![\w#/&-])<B>#([1-9]\d*)(?!\d)", re.I)      # board#N or <this board's name>#N
 
 
 def _next_names_lines(item: dict[str, Any]) -> list[str]:

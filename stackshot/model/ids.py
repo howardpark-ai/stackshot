@@ -103,9 +103,9 @@ def _item_gid(raw: str) -> str:
 # [board#N](…/items/<n>). A bare mention in prose still names (the same day, a sala handover's "Context: board#N carried …"):
 # the text's shape cannot tell a passing mention from a handover, so a message that cites an item only for context writes the
 # id in backticks.
-_ID_FORM = r"(board#\d+|board-tmp-[a-z0-9-]+[#-]\d+|[a-z]\d+)"
+_ID_FORM = r"(<B>#\d+|board-tmp-[a-z0-9-]+[#-]\d+|[a-z]\d+)"
 _ID_END = r"(?=$|[\s.,;:!?)\]}*…·—–]|['’]s(?!\w))"
-_ITEM_REF = re.compile(r"(?<![^\s(\[{<*,;·—–])" + _ID_FORM + _ID_END + r"|/items/(board-tmp-[a-z0-9-]+-\d+|[a-z]?\d+)" + _ID_END, re.I | re.M)
+_ITEM_REF = _gh.NamedRx(r"(?<![^\s(\[{<*,;·—–])" + _ID_FORM + _ID_END + r"|/items/(board-tmp-[a-z0-9-]+-\d+|[a-z]?\d+)" + _ID_END, re.I | re.M)      # <B>: board or this board's own name (ghsync.id_word)
 _QUOTED = re.compile(r"\"[^\"\n]*\"|“[^”\n]*”|‘[^’\n]*’|(?<![\w'’])'(?=\S)(?:[^'\n]|'(?=\w))*?(?<=\S)'(?!\w)")
 
 

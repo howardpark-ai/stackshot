@@ -58,6 +58,9 @@ def refs(body: Any) -> list[str]:
         found = []
         for m in ids._ITEM_REF.finditer(ids._without_mq_groups(ids._plain_text(str(body or "")))):
             ref = (m.group(1) or m.group(2) or "").lower()
+            head, sep, num = ref.partition("#")
+            if sep and num.isdigit() and not head.startswith("board-tmp-"):
+                ref = f"board#{num}"      # <this board's name>#N is stored as board#N: a later rename must not strand the ref
             found.append(f"board#{ref}" if m.group(2) and ref.isdigit() else ref)
     for ref in found:
         if ref not in out:

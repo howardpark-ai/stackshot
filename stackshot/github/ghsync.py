@@ -362,14 +362,66 @@ def allocate_local(store: Path | None = None) -> str:
         return f"{L}{last + 1}"
 
 
-_BOARD_ID = re.compile(r"^(?:board)?#([1-9]\d*)$")
+def id_names() -> tuple[str, ...]:
+    """The words an item id of this board may start with before the #: "board" always, and this board's own name when it has one
+    (core/config.py path_prefix, the stored address). Read at each call, so a rename or a test's config is seen at once; another
+    board's name is not in it, so `other#7` is no item id here."""
+    try:
+        name = _cfg.path_prefix().strip("/").lower()
+    except Exception:
+        name = ""
+    return ("board", name) if name and name != "board" else ("board",)
+
+
+def id_word() -> str:
+    """id_names() as a regex group, (?:board|<name>)."""
+    return "(?:" + "|".join(re.escape(n) for n in id_names()) + ")"
+
+
+class NamedRx:
+    """A regex whose template holds <B> where an id's board word goes: compiled for the current id_names() (cached), so it reads
+    board#N and <own name>#N. Offers the compiled pattern's finditer, search, match, fullmatch and sub."""
+    def __init__(self, template: str, flags: int = 0):
+        self.template, self.flags, self._seen = template, flags, {}
+
+    def _rx(self) -> "re.Pattern[str]":
+        w = id_word()
+        rx = self._seen.get(w)
+        if rx is None:
+            rx = self._seen[w] = re.compile(self.template.replace("<B>", w), self.flags)
+        return rx
+
+    def finditer(self, *a: Any, **k: Any):
+        return self._rx().finditer(*a, **k)
+
+    def search(self, *a: Any, **k: Any):
+        return self._rx().search(*a, **k)
+
+    def match(self, *a: Any, **k: Any):
+        return self._rx().match(*a, **k)
+
+    def findall(self, *a: Any, **k: Any):
+        return self._rx().findall(*a, **k)
+
+    def fullmatch(self, *a: Any, **k: Any):
+        return self._rx().fullmatch(*a, **k)
+
+    def sub(self, *a: Any, **k: Any):
+        return self._rx().sub(*a, **k)
+
+    @property
+    def pattern(self) -> str:
+        return self._rx().pattern
+
+
+_BOARD_ID = NamedRx(r"^(?:<B>)?#([1-9]\d*)$")
 
 
 _NUM = re.compile(r"[1-9]\d*")
 
 
 def norm(text: str) -> str:
-    """#7 (and board#N is not a form) → g7; board-tmp-<machine>#3 and board-tmp-<machine>-3 → l3, for this
+    """#7, board#N and <this board's name>#N → g7; board-tmp-<machine>#3 and board-tmp-<machine>-3 → l3, for this
     server's own [instance] machine only (another machine's prefix is not a form); anything else → ''."""
     t = str(text or "").strip().lower()
     m = _BOARD_ID.match(t)

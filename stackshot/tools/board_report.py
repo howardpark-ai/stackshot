@@ -33,6 +33,7 @@ from typing import Any, Callable
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.anchors import anchor_scope as _ascope  # noqa: E402  — which anchors count for an item, from every project's page
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.github import ghsync as _gh  # noqa: E402
 from stackshot.model import model as _model  # noqa: E402
 from stackshot.tools import next_report as _nr  # noqa: E402  — the store reader and the id words, shared
 from stackshot.web import render as _render  # noqa: E402  — hold_whys: what holds an item on hold (the brief's "nothing holds it now")
@@ -48,7 +49,7 @@ KINDS = ("arbitrary-hold", "mislabeled-state")
 SCRIPT_WRITERS = ("migration", "stackshot")      # a stamp of server code or a one-off script is no session's write (a stamp reading "… via a script on …" is one too)
 
 # What a hold's words may name as the event it waits for. Dates are cut out first (a date alone is no event) and so are the vague words below.
-_REF_RX = re.compile(r"(?:\bboard#\d+|\b[a-z]\d{1,4}\b(?=[\s,.;:)]|$)|\bPR\s*#?\d+|(?<!\w)#\d+|https?://\S+|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b)", re.I)      # an item, a PR, a link, a commit
+_REF_RX = _gh.NamedRx(r"(?:(?<![\w/-])<B>#\d+|\b[a-z]\d{1,4}\b(?=[\s,.;:)]|$)|\bPR\s*#?\d+|(?<!\w)#\d+|https?://\S+|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b)", re.I)      # an item, a PR, a link, a commit
 _EVENT_RX = re.compile(r"\b(?:once|when|after|until|till|waiting\s+(?:for|on)|waits?\s+(?:for|on)|blocked\s+(?:on|by)|depends?\s+on|pending|needs?\s+\S+\s+to|before)\s+(?P<what>[^.;\n]*)", re.I)
 _HAPPENS_RX = re.compile(r"(?P<what>[^.;\n]*?)\b(?:ends?|expires?|resets?|arrives?|lands?|finishes|completes?|returns?|is\s+live|goes\s+live|comes\s+back|has\s+(?:run|passed))\b", re.I)      # "<something> ends/resets/expires …": a dated event is still an event
 _VAGUE_WORDS = frozenset(("later", "then", "now", "soon", "it", "this", "that", "parked", "park", "hold", "held", "nothing", "holds", "nothing holds it now", "a", "an", "the", "wake", "woken", "tbd", "some", "time", "point", "further", "notice", "again", "to", "is", "be", "and", "or", "of", "for", "on", "in", "at", "by", "so", "up", "date", "day", "days", "week", "weeks", "hours", "weekend", "ready", "done", "needed", "possible"))

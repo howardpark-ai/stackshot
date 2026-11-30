@@ -25,6 +25,7 @@ import re
 import time
 from typing import Any, Callable
 
+from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates
 
 REC = "ask_rec"
@@ -32,16 +33,16 @@ LEFT = "ask_left"
 NOTE_DAYS = 3.0        # an ask written on an item with no earlier ask looks back this many days for the owner's notes
 _CORE_RX = re.compile(      # the whole sentence, nothing else: "the ask is wrong", "my question is moot", "this ask is no longer needed" (a bare "the question" is nobody's in particular)
     r"^(?:(?:the|this|my)\s+ask|(?:this|my)\s+question)\s+is\s+(?:wrong|moot|stale|void|obsolete|no\s+longer\s+(?:needed|valid))(?:\s+(?:now|anymore|any\s+more))?\.?$", re.I)
-_CITE_RX = re.compile(r"(?<![\w#/&-])board#(\d+)(?!\d)", re.I)
-_REF = r"board#\d+(?!\d)"
+_CITE_RX = _gh.NamedRx(r"(?<![\w#/&-])<B>#(\d+)(?!\d)", re.I)      # <B>: board or this board's own name (ghsync.id_word)
+_REF = r"<B>#\d+(?!\d)"
 _REFS = rf"{_REF}(?:\s*(?:,|and|or|&)\s*(?:the\s+)?(?:items?\s+)?{_REF})*"      # "board#N", "board#N and board#M", "board#N, board#M"
 _DONE = (r"(?:(?:is|are|has|have|gets?|get)\s+(?:been\s+)?)?(?:lands?|landed|merged|released|live|done|completes?|completed|ships?|shipped|ready|finish(?:es|ed)?|deployed)"      # a completion
         r"|go(?:es)?\s+live")
-_GATE_RX = re.compile(      # the ask's own action is gated on the dependency finishing: "after|once|when|until|following board#N lands|is merged|is live|is done|completes|ships|is ready"
+_GATE_RX = _gh.NamedRx(      # the ask's own action is gated on the dependency finishing: "after|once|when|until|following board#N lands|is merged|is live|is done|completes|ships|is ready"
     rf"(?<![\w#/&-])(?:after|once|when|until|following)\s+(?:the\s+)?(?:items?\s+)?(?P<a>{_REFS})\s+(?:{_DONE})\b", re.I)
-_WAIT_RX = re.compile(      # "waiting for|on board#N to land|merge|finish|complete"
+_WAIT_RX = _gh.NamedRx(      # "waiting for|on board#N to land|merge|finish|complete"
     rf"(?<![\w#/&-])(?:waits?|waiting)\s+(?:on|for)\s+(?:the\s+)?(?:items?\s+)?(?P<a>{_REFS})\s+to\s+(?:land|merge|finish|complete|ship|release|go\s+live)\b", re.I)
-_DEPLAND_RX = re.compile(      # "depends on board#N landing|merging|finishing|completing|shipping|being merged"
+_DEPLAND_RX = _gh.NamedRx(      # "depends on board#N landing|merging|finishing|completing|shipping|being merged"
     rf"(?<![\w#/&-])depends?\s+on\s+(?:the\s+)?(?:items?\s+)?(?P<a>{_REFS})\s+(?:landing|merging|finishing|completing|shipping|releasing|being\s+(?:merged|done|released|shipped|completed))\b", re.I)
 _DROPPED = "dropped"      # a superseded item continues in its replacement: the lookup follows it, and only a chain that ends in a dropped item reads as dropped
 

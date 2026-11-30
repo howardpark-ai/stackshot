@@ -43,7 +43,7 @@ def _refusal_line(tool: str, args: Any, err: BaseException) -> str:
 
 
 ZERO_ID = "board" + "#" + "0"          # what the log keeps in place of an item id a refusal quotes
-_ID_LIKE = re.compile(r"(?:board(?:-tmp-[\w-]+)?)?#?\d+|[a-z]\d+", re.I)
+_ID_LIKE = _gh.NamedRx(r"(?:board(?:-tmp-[\w-]+)?|<B>)?#?\d+|[a-z]\d+", re.I)
 
 
 def _strings(v: Any) -> Iterator[str]:
@@ -331,13 +331,13 @@ _LINK_SKIP = (r"\[[^\]\n]*\]\([^)\s]*\)|https?://[^\s)>\]]+|`[^`\n]*`"
               r"|(?<![A-Za-z0-9._%+'\-])[A-Za-z0-9._%+'\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")      # tried at the start of a name only: one pass over a long word
 
 
-_LINK_RX = re.compile(_LINK_SKIP + r"|(?<![\w\-/#.:@])(?P<tid>board-tmp-[a-z0-9-]*[a-z0-9]#[1-9]\d*)(?![\w\-/]|\.\d)"
-                      r"|(?<![\w\-/#.:@])(?P<bid>board#[1-9]\d*)(?![\w\-/]|\.\d)|(?<![\w\-/#.:@])(?P<id>[a-z][1-9]\d*)(?![\w\-/]|\.\d)")
+_LINK_RX = _gh.NamedRx(_LINK_SKIP + r"|(?<![\w\-/#.:@])(?P<tid>board-tmp-[a-z0-9-]*[a-z0-9]#[1-9]\d*)(?![\w\-/]|\.\d)"
+                      r"|(?<![\w\-/#.:@])(?P<bid><B>#[1-9]\d*)(?![\w\-/]|\.\d)|(?<![\w\-/#.:@])(?P<id>[a-z][1-9]\d*)(?![\w\-/]|\.\d)")
 
 
 def _link_ids(text: str) -> str:
     """Tool text → the same, each item id that names an item in the store written as it is shown, linked to its page:
-    [board#N](<board_url>/items/<n>) for g7 or board#N, [board-tmp-<machine>#3](<board_url>/items/board-tmp-<machine>-3) for a
+    [board#N](<board_url>/items/<n>) for g7 or board#N (or <this board's name>#N, read the same), [board-tmp-<machine>#3](<board_url>/items/board-tmp-<machine>-3) for a
     temporary id (l3), [s5](<board_url>/items/s5) for a letter id (a session copied the store id g7 to the owner)."""
     if not text or not _inst.BOARD_URL:
         return text
@@ -369,7 +369,7 @@ def _unlink_ids(text: str) -> str:
         return text
     text = re.sub(r"\[([a-z][1-9]\d*)\]\(" + re.escape(base) + r"/items/\1\)", r"\1", text)
     text = re.sub(r"\[(board-tmp-([a-z0-9-]*[a-z0-9])#([1-9]\d*))\]\(" + re.escape(base) + r"/items/board-tmp-\2-\3\)", r"\1", text)
-    return re.sub(r"\[(board#([1-9]\d*))\]\(" + re.escape(base) + r"/items/[a-z]?\2\)", r"\1", text)   # /items/<n>, and the older /items/g<n>
+    return re.sub(r"\[(" + _gh.id_word() + r"#([1-9]\d*))\]\(" + re.escape(base) + r"/items/[a-z]?\2\)", r"\1", text)   # /items/<n>, and the older /items/g<n>
 
 
 _STORE_WRITES = ("create", "update", "complete")
