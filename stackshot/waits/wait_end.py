@@ -383,9 +383,12 @@ def stored_gap(meta: dict[str, Any], facts: Facts, gid: str, now: float) -> Gap 
     if kind == "item":
         return Gap(STORED, 0, "after", kind, "the item waits on other items but names none in `after` and has no backstop day, so nothing ends the wait", {}, token(STORED, "item", "after"))
     if kind == "anchor":
-        urls = [u for u in (facts.item_anchors(gid) or ()) if facts.anchor_url(u)]
+        scoped = list(facts.item_anchors(gid) or ())
+        urls = [u for u in scoped if facts.anchor_url(u)]
         if len(urls) == 1:
-            return Gap(STORED, 0, "anchor", kind, f"the item waits on an anchor and names none in wait_anchor; it has one anchor scoped to it ({_clip(urls[0], 60)})", {"op": "anchor_pick", "url": urls[0]}, token(STORED, "anchor", urls[0]))
+            other = len(scoped) - 1      # scoped links the anchors tool does not take: named, so the pick is not read as the item's only anchor
+            more = "" if not other else f"; {other} other scoped link{'s' if other > 1 else ''} the anchors tool does not take {'are' if other > 1 else 'is'} left out"
+            return Gap(STORED, 0, "anchor", kind, f"the item waits on an anchor and names none in wait_anchor; it has one usable anchor scoped to it ({_clip(urls[0], 60)}){more}", {"op": "anchor_pick", "url": urls[0]}, token(STORED, "anchor", urls[0]))
         return Gap(STORED, 0, "anchor", kind, "the item waits on an anchor and names none in wait_anchor" + ("" if not urls else f" (it has {len(urls)} anchors scoped to it: say which)"), {}, token(STORED, "anchor", "none"))
     if kind == "relay":
         return Gap(STORED, 0, "relay", kind, "the item waits on news only the owner relays and has no until date, so nobody is asked", {}, token(STORED, "relay", "ask_by"))
@@ -547,7 +550,7 @@ def history(plan: dict[str, Any], gap_line: str, pos: int, back: str, mover: str
         return f"step {plan.get('pos')} now ticks when {plan.get('proof')} happens ({quote}). step_proof=none sends it back and the server leaves that step alone"
     if op == "backstop":
         return f"backstop set: the wait had no day to come back on; until={back}. clear_wait=true sends it back and the server leaves that wait alone"
-    return f"wait completed: the anchor wait named none; wait_anchor={_clip(plan.get('url'), 50)} (the item's one scoped anchor). clear_wait=true sends it back and the server leaves that wait alone"
+    return f"wait completed: the anchor wait named none; wait_anchor={_clip(plan.get('url'), 50)} (the item's one usable scoped anchor; a scoped link the anchors tool does not take is left out). clear_wait=true sends it back and the server leaves that wait alone"
 
 
 def mover_message(rows: list[str]) -> str:

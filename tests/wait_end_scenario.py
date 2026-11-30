@@ -837,5 +837,22 @@ check("11 …an issue link scoped to the item is still picked for the stored anc
 fix_issue = WE._unwoken_fix({"state": "waiting", "wait_anchor": ISSUE, "needs": ["external"]}, SHAPE, "g8205")
 check("11 …a stored issue link is still proposed as the wait_anchor", f'wait_anchor="{ISSUE}"' in fix_issue, fix_issue)
 
+# 12 the leftovers of the review of 11: a refused link beside an accepted one, the external gate, the several-links placeholder, the stored-link pick's words, an unreadable facts read
+ISSUE2 = "https://github.com/example/repo/issues/8"
+EXT = {"state": "waiting", "needs": ["external"]}
+fix_mixed = WE._unwoken_fix({**EXT, "wait_anchor": DISC}, SHAPE._replace(item_anchors=lambda gid: (DISC, ISSUE)), "g8211")
+check("12 a refused stored link and a scoped refused plus accepted link: the fix proposes the accepted scoped link", f'wait_anchor="{ISSUE}"' in fix_mixed and DISC not in fix_mixed, fix_mixed)
+fix_two = WE._unwoken_fix(EXT, SHAPE._replace(item_anchors=lambda gid: (ISSUE, ISSUE2)), "g8212")
+check("12 …two accepted scoped links propose the <link> placeholder, not the first", 'wait_anchor="<link>"' in fix_two and ISSUE not in fix_two, fix_two)
+fix_noext = WE._unwoken_fix({"state": "waiting", "needs": ["team-back"]}, SHAPE._replace(item_anchors=lambda gid: (ISSUE,)), "g8213")
+check("12 …a wait that is not external proposes no anchor from the scoped links", 'wait_kind="anchor"' not in fix_noext and ISSUE not in fix_noext, fix_noext)
+gap_mixed = WE.stored_gap({"wait_kind": "anchor"}, SHAPE._replace(item_anchors=lambda gid: (DISC, ISSUE)), "g8214", now)
+check("12 a stored anchor wait with one accepted and one refused scoped link still picks the accepted one, and says a link was left out",
+      gap_mixed is not None and gap_mixed.plan.get("url") == ISSUE and "one usable anchor" in gap_mixed.evidence and "1 other scoped link" in gap_mixed.evidence, gap_mixed)
+check("12 …the History line does not call it the item's only scoped anchor", "one usable scoped anchor" in WE.history(gap_mixed.plan, "", 0, "2099-01-01", "team-back") and "only" not in WE.history(gap_mixed.plan, "", 0, "2099-01-01", "team-back"), None)
+waiting(8215, needs=["external"], ask_by=day(-22), wait_anchor=ISSUE)
+got_unread = found(8215, failing_facts)
+check("12 facts that cannot be read still propose a stored issue link as the wait_anchor", len(got_unread) == 1 and f'wait_anchor="{ISSUE}"' in got_unread[0]["fix"], got_unread)
+
 print(f"{'FAILED' if fails else 'ok'}: wait end scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
 sys.exit(1 if fails else 0)

@@ -192,14 +192,9 @@ def _wait_end_facts() -> "_we.Facts":
                 out.append(f"{_cfg.canon_repo(m.group(1))}#{int(m.group(2))}")
         return out
 
-    def takes(url: str) -> bool:
-        try:
-            return bool(_anc.anchor_id(_anc.split_fragment(url)[0])) and not _anc.gmail_query_problem(url)
-        except Exception:  # noqa: BLE001
-            return False
     return _we.Facts(machines={k: f for k, (f, _r) in boxes.items()}, online=frozenset(f.lower() for f, r in boxes.values() if r and _lv.puller_online(r)),
                      own_repo=_cfg.canon_repo(_relsvc._own_repo()), released=frozenset(a.lower() for r in _cfg.released_repos() for a in _cfg.repo_aliases(r)),
-                     item_prs=prs, item_anchors=scoped, anchor_url=takes, old_off=_item_read._old_wait_off(), paused=_watch.paused())
+                     item_prs=prs, item_anchors=scoped, anchor_url=_anc.takes_link, old_off=_item_read._old_wait_off(), paused=_watch.paused())
 
 
 def _wait_end_sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
