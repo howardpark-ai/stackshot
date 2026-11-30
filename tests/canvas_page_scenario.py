@@ -212,5 +212,24 @@ check("darkcheck: a dark background of its own passes", P.dark_notices("<style>b
 check("darkcheck: a query only for print is no dark style", len(P.dark_notices("<style>p{color:#111}@media print{p{color:#000}}</style>")) == 1)
 check("darkcheck: a color in a comment or a script is not the page's", P.dark_notices("<!-- p{color:#111} --><script>var s='style=\"color:red\"'</script><p>x</p>") == [])
 
+# ---- a page that assumes a light surface is drawn on one, in either theme
+DARK_INK = "<style>body{color:#1a1a1a}code{background:#eee}</style><a href=x>x</a><p>dark text, no dark rules</p>"
+LIGHT_SHEET = "<style data-canvas-theme>:where(html){color-scheme:light;background-color:#fff}</style>"
+check("light: a page with dark text and no dark rules is served light, on white, whatever the theme",
+      all(LIGHT_SHEET in P.served(DARK_INK, t) for t in ("dark", "light", "")) and "color-scheme:dark" not in P.served(DARK_INK, "dark"))
+check("light: its generated link color is the one for white, with no dark variant", "prefers-color-scheme" not in P.served(DARK_INK, "dark") and "#2f72de" in P.served(DARK_INK, "dark"))
+check("light: a page with a style attribute color and no dark rules is too", LIGHT_SHEET in P.served('<p style="color:#111">x</p>', "dark"))
+check("light: a page with its own dark query keeps the board's theme", ":where(html){color-scheme:dark}" in P.served(OWN, "dark") and "background-color:#fff" not in P.served(OWN, "dark"))
+check("light: a page with its own color-scheme keeps the board's theme", ":where(html){color-scheme:dark}" in P.served("<style>:root{color-scheme:light dark;color:#111}</style><p>x</p>", "dark"))
+check("light: a page with a dark background of its own keeps the board's theme", ":where(html){color-scheme:dark}" in P.served("<style>body{background:#111;color:#eee}</style><p>x</p>", "dark"))
+check("light: a page with no colors follows the board's theme, as before", ":where(html){color-scheme:dark}" in P.served(PLAIN, "dark") and "background-color" not in P.served(PLAIN, "dark"))
+check("light: serving the light page twice adds nothing", P.served(P.served(DARK_INK, "dark"), "dark") == P.served(DARK_INK, "dark"))
+NOCOLOR_LINK = "<h1>Plan</h1><a href=x>x</a>"
+check("adaptive: a page with no colors gets the light link color on a dark scheme and the default on a light one",
+      "color:#2f72de}@media (prefers-color-scheme:dark){:where(a:link,a:visited){color:#8ab4f8}}" in P.served(NOCOLOR_LINK), P.served(NOCOLOR_LINK))
+check("adaptive: with the board's theme dark the dark variant is answered by it",
+      "#8ab4f8" in P.served(NOCOLOR_LINK, "dark") and "prefers-color-scheme" not in P.served(NOCOLOR_LINK, "dark") and "(min-width:0px)" in P.served(NOCOLOR_LINK, "dark"))
+check("adaptive: with the board's theme light the dark variant never matches", "(min-width:99999px)" in P.served(NOCOLOR_LINK, "light"))
+
 print(f"\n{len(FAILS)} failed")
 sys.exit(1 if FAILS else 0)

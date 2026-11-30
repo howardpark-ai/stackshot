@@ -903,10 +903,84 @@ def canvasview(br, errors):
             ctx.close()
 
 
+CONTRAST_JS = """() => {
+  const rgba = s => { const m = s.match(/[\\d.]+/g).map(Number); return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1] };
+  const over = (f, b) => [0, 1, 2].map(i => f[i] * f[3] + b[i] * (1 - f[3]));
+  const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) };
+  const lum = c => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const probe = document.createElement('div'); probe.style.background = 'Canvas'; document.documentElement.appendChild(probe);
+  const base = rgba(getComputedStyle(probe).backgroundColor).slice(0, 3); probe.remove();      // the surface behind the page: Canvas in the scheme the page ended up with
+  const back = el => { const chain = []; for (let e = el; e; e = e.parentElement) chain.unshift(rgba(getComputedStyle(e).backgroundColor)); return chain.reduce((acc, c) => over(c, acc), base) };
+  let worst = null, n = 0;
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let t = w.nextNode(); t; t = w.nextNode()) {
+    if (!t.textContent.trim()) continue;
+    const el = t.parentElement, cs = getComputedStyle(el);
+    if (!el.getClientRects().length || cs.visibility === 'hidden' || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TITLE'].includes(el.tagName)) continue;
+    const bg = back(el), fg = over(rgba(cs.color), bg), l1 = lum(fg), l2 = lum(bg);
+    const r = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); n++;
+    if (!worst || r < worst.ratio) worst = {ratio: Math.round(r * 100) / 100, text: t.textContent.trim().slice(0, 30), color: cs.color, bg: 'rgb(' + bg.map(Math.round).join(',') + ')'};
+  }
+  return {n, worst};
+}"""
+DARK_TEXT = ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>a</title><style>body{font:16px system-ui;color:#1a1a1a;margin:12px}code{background:#eee;padding:2px 4px}'
+             '.ok{background:#e8f5e9;padding:8px}</style><body><h1>Dark text, no dark rules</h1><p>Plain words in the body color, with <code>inline code</code> and <a href="__BOARD__/items/__ITEM__">a link</a>.</p>'
+             '<div class="ok">A light-green box with its words.</div><ul><li>a list entry</li></ul></body>')
+OWN_RULES = ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>b</title><style>body{background:#fff;color:#111;font:16px system-ui;margin:12px}.box{background:#eef;padding:8px}'
+             '@media (prefers-color-scheme: dark){body{background:#111;color:#eee}.box{background:#223}}</style><body><h1>Its own dark rules</h1><p>Words that follow the board.</p>'
+             '<div class="box">A box with a dark variant.</div><a href="__BOARD__/items/__ITEM__">a link</a></body>')
+NO_COLORS = ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>c</title><body><h1>No colors at all</h1><p>Words in the browser default.</p>'
+             '<ul><li>a list entry</li></ul><a href="__BOARD__/items/__ITEM__">a link</a></body>')
+
+
+def canvascontrast(br, errors):
+    """a canvas that sets text colors of its own and no dark ones (like canvas 199), one with its own prefers-color-scheme rules and one with no colors: every text node reads at 4.5:1 or more,
+    on the canvas's own page and in the item panel's frame, at 390 px and on a wide screen, in light and dark"""
+    pages = (("dark text only", DARK_TEXT), ("own dark rules", OWN_RULES), ("no colors", NO_COLORS))
+    numbers = {}
+    for k, (label, html) in enumerate(pages):
+        n, i = 5 + k, 31 + k; item(i); numbers[label] = (n, i)
+        page = html.replace("__BOARD__", BOARD).replace("__ITEM__", f"a{i}").encode()
+        sha = hashlib.sha256(page).hexdigest(); cdir = T / f"state/canvas/{n}"; cdir.mkdir(parents=True); (cdir / f"{sha}.html").write_bytes(page)
+        (cdir / "canvas.json").write_text(json.dumps({"schema": 1, "number": n, "title": label, "item": f"a{i}", "current": {"sha256": sha, "bytes": len(page), "modified": now - 60, "session": "x"}, "versions": []}))
+    git("add", "-A"); git("commit", "-q", "-m", "three canvases for the contrast check"); board_home._board_home_drop()
+
+    def frame_of(pg, theme):
+        """the canvas's frame once it has loaded with the theme the panel asked for (the panel re-points it when it learns the board's theme)"""
+        end = time.time() + 15
+        while time.time() < end:
+            for f in pg.frames:
+                if "/raw" in f.url and (not theme or f"theme={theme}" in f.url):
+                    f.wait_for_load_state("load"); return f
+            pg.wait_for_timeout(100)
+        raise AssertionError(f"no frame with theme {theme!r}: {[f.url for f in pg.frames]}")
+
+    for name, size in (("phone", {"width": 390, "height": 844}), ("desktop", {"width": 1280, "height": 800})):
+        for scheme in ("light", "dark"):
+            for label, (n, i) in numbers.items():
+                for where in ("page", "panel"):
+                    # the page: the frame follows the device; the panel: the board's own choice (the opposite of the device, the harder case) is passed to the frame
+                    chosen = ("dark" if scheme == "light" else "light") if where == "panel" else ""
+                    ctx = br.new_context(ignore_https_errors=True, viewport=size, color_scheme=scheme); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+                    if chosen: ctx.add_init_script(f"try{{localStorage.setItem('stackshot-theme','{chosen}')}}catch(e){{}}")
+                    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+                    try:
+                        if where == "page": pg.goto(f"{BOARD}/canvas/{n}")
+                        else: pg.goto(f"{BOARD}/?item=a{i}"); loaded(pg, i)
+                        fr = frame_of(pg, chosen)
+                        fr.wait_for_selector("h1"); got = fr.evaluate(CONTRAST_JS)
+                    except Exception as e:  # noqa: BLE001  (the check below says it)
+                        got = str(e)
+                    ok = isinstance(got, dict) and got["n"] >= 3 and got["worst"]["ratio"] >= 4.5
+                    check(f"{name}, {scheme} device, canvas with {label}, in the {where}{' (board theme ' + chosen + ')' if chosen else ''}: every text node has a contrast of at least 4.5:1", ok, got)
+                    shot(pg, f"{name}-contrast-{label.replace(' ', '-')}-{scheme}-{where}")
+                    ctx.close()
+
+
 def run(br):
     errors = []
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
-    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors)
+    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors)
     check("no script error on any page", errors == [], errors)
 
 
