@@ -11,8 +11,14 @@ The window is the last 7 days (`--days`), a rolling one: a pull request counts w
 minutes, each with its count (n), median, p90 and worst (a stage a log or GitHub cannot give for a pull request leaves that pull request out of
 that stage only; the worst pull request is named):
 
-  open -> checks green     the PR's creation time to the moment its last required check run turned green on the final head: GitHub's runs
-                           (the latest run of each workflow on the head, all green: the latest finish time), else the log's `checks pass`
+  open -> final push       the PR's creation to the final head's push: that commit's committer time, else the first check run start on the
+                           head (a PR opened early and pushed to for hours shows here, not as slow CI)
+  final push -> checks green  the final head's push to the moment its last required check run turned green: GitHub's runs (one run of each
+                           workflow on the head, all green: the latest finish time), else the log's `checks pass`. This is the stage that
+                           says how fast CI is. A workflow that GitHub starts again on the same head (the body check runs again on every PR
+                           title or body edit) does not move it later: when a workflow's first run on the head was green, its later runs on
+                           that head are not read; when it was not, the latest run decides
+  open -> checks green     the two above in one: the PR's creation to the moment its last required check run turned green on the final head
   checks green -> queued   to the log's `enqueued` line of the release that went live: the hand-off to the release and any failed earlier
                            attempt of it are in this stage
   queued -> merged         `enqueued` to `merged` (the merge queue's own tests)
@@ -82,7 +88,7 @@ SHORT = {"max_open_to_live_median_minutes": "median", "max_same_commit_flakes": 
 ITEM_KEYS = TR.ITEM_KEYS
 OPEN_KIND = "release_speed"
 OPEN_SENDER = "release-speed-report"
-STAGES = [("open_to_green", "PR open -> checks green"), ("green_to_queued", "checks green -> queued"), ("queued_to_merged", "queued -> merged"),
+STAGES = [("open_to_push", "PR open -> final push"), ("push_to_green", "final push -> checks green"), ("open_to_green", "PR open -> checks green"),("green_to_queued", "checks green -> queued"), ("queued_to_merged", "queued -> merged"),
           ("merged_to_live", "merged -> live"), ("live_to_main", "live -> main's check"), ("open_to_live", "PR open -> live")]
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (.*)$")
 START = re.compile(r"release of PRs? (#\d+(?: #\d+)*) starts in \S+(?: \(([^)]*)\))?")     # release.sh: one PR's start, or a group's "PRs #N #M" (every member's log has it)
@@ -220,13 +226,16 @@ def iso(t: dt.datetime) -> str:
 def fetch_prs(slug: str, since: dt.datetime) -> dict[int, dict]:
     """{number: {"created", "merged", "head"}} of the pull requests merged since `since` (one call; a day of slack, the window is cut in code)"""
     rows = gh_json("pr", "list", "--repo", slug, "--state", "merged", "--search", f"merged:>={(since - dt.timedelta(days=1)).strftime('%Y-%m-%d')}",
-                   "--limit", "1000", "--json", "number,createdAt,mergedAt,headRefOid")
+                   "--limit", "1000", "--json", "number,createdAt,mergedAt,headRefOid,commits")
     if not isinstance(rows, list):
         raise ValueError("gh pr list did not print a list")
     out = {}
     for r in rows:
         try:
-            out[int(r["number"])] = {"created": dt.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")), "head": str(r.get("headRefOid") or ""),
+            head = str(r.get("headRefOid") or "")
+            commits = [c for c in (r.get("commits") or []) if isinstance(c, dict)]
+            tip = next((c for c in reversed(commits) if c.get("oid") == head), commits[-1] if commits else {})      # the final head's own commit
+            out[int(r["number"])] = {"created": dt.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")), "head": head, "pushed": when(tip.get("committedDate")),
                                      "merged": dt.datetime.fromisoformat(r["mergedAt"].replace("Z", "+00:00")) if r.get("mergedAt") else None}
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
@@ -280,22 +289,41 @@ def when(s) -> dt.datetime | None:
         return None
 
 
+def is_green(run: dict) -> bool:
+    return run.get("status") == "completed" and run.get("conclusion") in ("success", "skipped", "neutral")
+
+
 def green_times(runs: list[dict]) -> dict[str, dt.datetime]:
-    """{head sha: when its last required workflow turned green}: the latest run of each workflow on the head, all of them done and not failed; the latest finish time"""
-    by_head: dict[str, dict[str, dict]] = {}
+    """{head sha: when its last required workflow turned green}: one run of each workflow on the head, all of them done and not failed; the latest finish time.
+    A second run of a workflow on the same head is not a push (GitHub starts the body check again on every PR title or body edit): when the workflow's first
+    run on the head is green, the later runs are left out, so an edit hours later does not move the green time. When the first run is not green (failed,
+    or cancelled by the next one) the latest run decides."""
+    by_head: dict[str, dict[str, list[dict]]] = {}
     for r in runs:
         head, name, created = r.get("head_sha"), r.get("name"), when(r.get("created_at"))
         if not (isinstance(head, str) and isinstance(name, str) and created):
             continue
-        cur = by_head.setdefault(head, {}).get(name)
-        if cur is None or created > cur["_c"]:
-            by_head[head][name] = dict(r, _c=created)
+        by_head.setdefault(head, {}).setdefault(name, []).append(dict(r, _c=created))
     out = {}
     for head, flows in by_head.items():
-        if all(f.get("status") == "completed" and f.get("conclusion") in ("success", "skipped", "neutral") for f in flows.values()):
-            ends = [when(f.get("updated_at")) for f in flows.values()]
+        picked = []
+        for lst in flows.values():
+            lst.sort(key=lambda r: r["_c"])
+            picked.append(lst[0] if is_green(lst[0]) else lst[-1])
+        if all(is_green(f) for f in picked):
+            ends = [when(f.get("updated_at")) for f in picked]
             if ends and all(ends):
                 out[head] = max(ends)
+    return out
+
+
+def first_starts(runs: list[dict]) -> dict[str, dt.datetime]:
+    """{head sha: the earliest start of a check run on it}: the stand-in for the push time of a head whose commit time GitHub did not give"""
+    out: dict[str, dt.datetime] = {}
+    for r in runs:
+        t = when(r.get("run_started_at")) or when(r.get("created_at"))
+        if isinstance(r.get("head_sha"), str) and t and (r["head_sha"] not in out or t < out[r["head_sha"]]):
+            out[r["head_sha"]] = t
     return out
 
 
@@ -327,20 +355,23 @@ def minutes(a: dt.datetime | None, b: dt.datetime | None) -> float | None:
     return (b - a).total_seconds() / 60 if a and b else None
 
 
-def stage_values(pr: int, m: dict, gh: dict | None, greens: dict[str, dt.datetime]) -> dict[str, float | None]:
+def stage_values(pr: int, m: dict, gh: dict | None, greens: dict[str, dt.datetime], starts: dict[str, dt.datetime] | None = None) -> dict[str, float | None]:
     created = gh["created"] if gh else None
     green = greens.get(gh["head"]) if gh and gh.get("head") else None
     green = green or m["checks_pass"]
+    pushed = (gh.get("pushed") or (starts or {}).get(gh.get("head"))) if gh else None
+    if pushed and created and pushed < created:
+        pushed = created                       # a commit made before the PR was opened was pushed with it
     merged = m["merged"] or (gh["merged"] if gh else None)
-    return {"open_to_green": minutes(created, green), "green_to_queued": minutes(green, m["enqueued"]), "queued_to_merged": minutes(m["enqueued"], merged),
+    return {"open_to_push": minutes(created, pushed), "push_to_green": minutes(pushed, green), "open_to_green": minutes(created, green), "green_to_queued": minutes(green, m["enqueued"]), "queued_to_merged": minutes(m["enqueued"], merged),
             "merged_to_live": minutes(merged, m["done"]), "live_to_main": minutes(m["done"], m["main_pass"]), "open_to_live": minutes(created, m["done"])}
 
 
-def summarize(live: dict[int, dict], prs: dict[int, dict], greens: dict[str, dt.datetime], notes: list[str]) -> dict:
+def summarize(live: dict[int, dict], prs: dict[int, dict], greens: dict[str, dt.datetime], notes: list[str], starts: dict[str, dt.datetime] | None = None) -> dict:
     per: dict[str, list[tuple[float, int]]] = {k: [] for k, _ in STAGES}
     negative = 0
     for pr, m in sorted(live.items()):
-        for k, v in stage_values(pr, m, prs.get(pr), greens).items():
+        for k, v in stage_values(pr, m, prs.get(pr), greens, starts).items():
             if v is None:
                 continue
             if v < 0 or not math.isfinite(v):
@@ -529,6 +560,7 @@ def build(args, now: dt.datetime) -> tuple[str, dict, str]:
     logs = collect(logdir, slug, lo, hi, notes)
     prs: dict[int, dict] = {}
     greens: dict[str, dt.datetime] = {}
+    starts: dict[str, dt.datetime] = {}
     pr_run_flakes = None
     args.no_data = None
     kept = None                    # the last measured open -> live median, only for a run that could not read the pull request list
@@ -543,6 +575,7 @@ def build(args, now: dt.datetime) -> tuple[str, dict, str]:
             listed = True
             runs = fetch_runs(slug, lo - dt.timedelta(days=1), hi, [RUNS_PAGES_MAX])
             greens = green_times(runs)
+            starts = first_starts(runs)
             pr_run_flakes = run_flakes([r for r in runs if (when(r.get("created_at")) or lo) >= lo])
         except ValueError as e:
             args.no_data = f"no GitHub data: {e}"
@@ -551,7 +584,7 @@ def build(args, now: dt.datetime) -> tuple[str, dict, str]:
             else:
                 notes.append(f"{args.no_data}: the stages that start at the PR's creation or need a check run are from the logs alone, and the PR-run flakes are not counted")
                 kept = last_measured(prev)
-    stages = summarize(logs["live"], prs, greens, notes)
+    stages = summarize(logs["live"], prs, greens, notes, starts)
     if kept:
         notes.append(f"open -> live is not measured in this run (the pull request list could not be read): the last measured median, {num(kept['median'])} min, measured "
                      f"{kept['generated']}, is kept for a later comparison only and raises no flag")
@@ -604,7 +637,7 @@ def item_request(repo: str, flags: list[dict], rec: dict, state_file: str, dest:
     marker = f"{OPEN_KIND}:{name[: max(1, 80 - len(tail))]}{tail}"
     lines = [TR.fit(f"Repository {repo}: the weekly release-speed report passed {len(flags)} threshold{'s' if len(flags) != 1 else ''}")]
     lines += [TR.fit(t["line"][len("FLAG: "):]) for t in flags]
-    timed = [(s["median"], k) for k, s in rec["stages"].items() if k != "open_to_live" and s["median"] is not None]
+    timed = [(s["median"], k) for k, s in rec["stages"].items() if k not in ("open_to_live", "open_to_green") and s["median"] is not None]     # the two totals add up the other stages
     if timed:
         top = max(timed)
         lines.append(TR.fit(f"Slowest stage by median: {dict(STAGES)[top[1]]}, {num(top[0])} min"))

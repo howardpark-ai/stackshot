@@ -29,6 +29,9 @@ creation, check, queue, merge, deploy and main-run times), with HOME pointed int
   14 GitHub unreadable: the stages are only what the run measured; with the pull request list unread the last measured open -> live median is kept apart
      (open_to_live_kept, its time kept over weeks), used by the comparison line alone and never flagged; with only the runs unread nothing is kept; a
      damaged previous record never stops a run
+  15 the checks stage starts at the final push: a PR opened 3 h before its last push shows 180 min open -> final push and 15 min final push -> checks
+     green (the commit time, else the first check start on the head); a body-check run GitHub starts again on a PR edit, hours later, does not
+     move the green time
 
     tests/run-suite release_speed_report      -> exit 0 / 1"""
 import datetime as dt, hashlib, json, os, pathlib, subprocess, sys
@@ -127,8 +130,12 @@ class World:
             for t, text in events:
                 f.write(text + "\n" if text.startswith(" ") else f"{z(t)} {text}\n")
 
-    def listed(self, pr, created, head, merged=None):
-        self.prs.append({"number": pr, "createdAt": z(created), "mergedAt": z(merged) if merged else None, "headRefOid": head})
+    def listed(self, pr, created, head, merged=None, pushed=None):
+        """pushed: the committer time of the final head's commit (the pull request list carries the PR's commits); None leaves the list with none"""
+        row = {"number": pr, "createdAt": z(created), "mergedAt": z(merged) if merged else None, "headRefOid": head}
+        if pushed:
+            row["commits"] = [{"oid": "0" * 40, "committedDate": z(created - mins(5))}, {"oid": head, "committedDate": z(pushed)}]
+        self.prs.append(row)
 
     def run(self, head, name, created, conclusion, finished=None, event="pull_request"):
         self.rid += 1
@@ -413,7 +420,7 @@ check("a flag opens ONE item: one client call `post item-open release_speed:widg
       and calls[0][:3] == ["post", "item-open", "release_speed:widgets/median"] and "widgets-page" in calls[0] and "widgets-builder" in calls[0] and "release-speed-report" in calls[0], (r.returncode, calls, r.stderr))
 check("the item's lines name the repository, each flag with its value and limit, the slowest stage and the state file; each fits the route's line", calls and
       any(a.startswith("Repository widgets: the weekly release-speed report passed 1 threshold") for a in calls[0]) and "open_to_live_median: 30 min > 10" in calls[0]
-      and any(a.startswith("Slowest stage by median: PR open -> checks green, 12 min") for a in calls[0]) and any("state file" in a for a in calls[0])
+      and any(a.startswith("Slowest stage by median: final push -> checks green, 11 min") for a in calls[0]) and any("state file" in a for a in calls[0])
       and all(len(a) <= 118 for i, a in enumerate(calls[0]) if i and calls[0][i - 1] == "--line"), calls)
 check("the item is printed after the report and the state records no debt", "item: item-4242" in r.stdout and "open_pending" not in rec(w9), r.stdout[-300:])
 client_reset()
@@ -686,6 +693,72 @@ for label, fields, kept, before in (
     r = run(wd, "--dry-run")
     check(f"a damaged previous record ({label}), GitHub readable: the report is made and compares {before} with 30",
           r.returncode == 0 and "Traceback" not in r.stderr and f"open -> live median {before} -> 30 min" in r.stdout, (r.returncode, r.stderr[-600:], r.stdout[-400:]))
+
+# ------------------------------------------------------------------ 15 the checks stage starts at the final push; a body-edit re-run is no later green
+# A PR opened 3 h before its last push, CI 15 min: open -> final push 180, final push -> checks green 15, open -> checks green 195.
+w15 = World("late-push")
+h15 = "1" * 40
+w15.release(801, BASE, h15, 195, 2, 5, 1, 1, runs=False, listed=False)
+w15.listed(801, BASE, h15, BASE + mins(200), pushed=BASE + mins(180))
+w15.run(h15, "tests", BASE + mins(181), "success", BASE + mins(195))
+w15.run(h15, "lint", BASE + mins(181), "success", BASE + mins(190))
+w15.save()
+r, j = jrun(w15)
+S = j["stages"]
+check("a PR opened 3 h before its last push: open -> final push is 180, final push -> checks green is 15, open -> checks green 195",
+      (S["open_to_push"]["median"], S["push_to_green"]["median"], S["open_to_green"]["median"]) == (180.0, 15.0, 195.0), S)
+# No commit time from GitHub: the first check run on the final head stands in for the push.
+w15b = World("late-push-nocommit")
+h15b = "2" * 40
+w15b.release(802, BASE, h15b, 195, 2, 5, 1, 1, runs=False, listed=False)
+w15b.listed(802, BASE, h15b, BASE + mins(200))
+w15b.run(h15b, "tests", BASE + mins(180), "success", BASE + mins(195))
+w15b.save()
+r, j = jrun(w15b)
+S = j["stages"]
+check("with no commit time the first check start on the final head is the push (180 and 15)", (S["open_to_push"]["median"], S["push_to_green"]["median"]) == (180.0, 15.0), S)
+# A commit made before the PR was opened is pushed with it: open -> final push is 0, never negative.
+w15c = World("early-commit")
+h15c = "3" * 40
+w15c.release(803, BASE, h15c, 15, 2, 5, 1, 1, runs=False, listed=False)
+w15c.listed(803, BASE, h15c, BASE + mins(20), pushed=BASE - mins(30))
+w15c.run(h15c, "tests", BASE + mins(1), "success", BASE + mins(15))
+w15c.save()
+r, j = jrun(w15c)
+S = j["stages"]
+check("a final commit older than the PR counts as pushed at the PR's opening (open -> final push 0, final push -> checks green 15)",
+      (S["open_to_push"]["median"], S["push_to_green"]["median"]) == (0.0, 15.0) and not any("below zero" in n for n in j["notes"]), (S, j["notes"]))
+
+# The body check runs again on every PR body edit; a late re-run on the same head must not move the green time.
+w15d = World("edit-rerun")
+h15d = "4" * 40
+w15d.release(804, BASE, h15d, 30, 2, 5, 1, 1, runs=False, listed=False)
+w15d.listed(804, BASE, h15d, BASE + mins(40), pushed=BASE)
+w15d.run(h15d, "tests", BASE + mins(1), "success", BASE + mins(30))
+w15d.run(h15d, "clean-text", BASE + mins(1), "success", BASE + mins(2))
+w15d.run(h15d, "clean-text", BASE + mins(200), "success", BASE + mins(201))           # the edit, 3 h later
+w15d.save()
+r, j = jrun(w15d)
+S = j["stages"]
+check("a clean-text re-run after a body edit, hours later, leaves the green time and both new stages as they were (30 min, 30 from the push)",
+      (S["open_to_green"]["median"], S["push_to_green"]["median"], S["green_to_queued"]["median"]) == (30.0, 30.0, 2.0), S)
+T15 = dt.datetime(2026, 11, 20, 10, 0, 0, tzinfo=UTC)
+
+
+def gr(name, created, conclusion, end, head="h"):
+    return {"head_sha": head, "name": name, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion, "created_at": z(created), "updated_at": z(end)}
+
+
+g = RS.green_times([gr("tests", T15, "success", T15 + mins(15)), gr("clean-text", T15, "success", T15 + mins(1)), gr("clean-text", T15 + mins(200), "success", T15 + mins(201))])
+check("green_times: the first green run of a workflow on a head decides, a later run of it is not read", g == {"h": T15 + mins(15)}, g)
+g = RS.green_times([gr("tests", T15, "success", T15 + mins(15)), gr("clean-text", T15, "success", T15 + mins(1)), gr("clean-text", T15 + mins(200), "failure", T15 + mins(201))])
+check("green_times: a failed re-run after a green first run is no failure of the head", g == {"h": T15 + mins(15)}, g)
+g = RS.green_times([gr("tests", T15, "success", T15 + mins(15)), gr("clean-text", T15, "cancelled", T15 + mins(1)), gr("clean-text", T15 + mins(5), "success", T15 + mins(6))])
+check("green_times: a first run that did not go green (cancelled by the next) leaves the latest run to decide", g == {"h": T15 + mins(15)}, g)
+g = RS.green_times([gr("tests", T15, "failure", T15 + mins(15)), gr("tests", T15 + mins(30), "success", T15 + mins(45))])
+check("green_times: a failed first run and a green re-run on the same head is green at the re-run's finish", g == {"h": T15 + mins(45)}, g)
+g = RS.green_times([gr("tests", T15, "success", T15 + mins(15)), gr("clean-text", T15, None, T15 + mins(1))])
+check("green_times: a workflow still running keeps the head not green", g == {}, g)
 
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
