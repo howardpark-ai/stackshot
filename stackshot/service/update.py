@@ -1590,6 +1590,11 @@ def update_unlocked(
             meta["hold"] = True                                 # a wait on a time stands as a hold with its wake
         until_wait = True
         wait_note += fb_note
+    elif (h.model_guards_on() and item.get("status") == "open" and wake and "wait_kind" in model_set and _uw.kind_of(meta) == "time" and not basis_ok
+            and not _wt.basis_of(meta) and _wt.wake_value(meta) and not str(_wt.words_of(meta).get("quote") or "").strip()):
+        q_why, q_text, q_src = h.owner_quote_on(item, said_l, _wt.cap_days())      # a park stated by wait_kind=time with a date this write gives (a date within the cap is not gated, so nothing recorded his words above): his checked words are its reason, as a hold's wake takes them
+        if q_why and q_text:
+            h.cap_ok_put(meta, "wake", str(_wt.wake_value(meta)), q_why, quote=q_text, source=q_src)
     if park_by_kind:      # the kind took no date of its own here: the park is refused as before
         fc.add(park_by_kind)
     if relay_hold:
