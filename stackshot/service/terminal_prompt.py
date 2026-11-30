@@ -124,7 +124,7 @@ def _terminal_prompt(machine: str, body: dict[str, Any]) -> tuple[int, dict[str,
     stops being one when the pane stops waiting. body: action (open | clear), session, sender, and for open the question (one line, at most 200 characters).
     open: one open item per session. It is filed through create_item (service/create.py), the create tool's own code, so the subject length, the description and next gates, the project page, the
     owner as mover and the GitHub mirror all apply and a refusal is the tool's text (400): the subject "Answer <session> in its terminal", under the session's
-    project from the registry (else projects/example-two), p1, mover the owner, then the project's front agent (its -main agent first, as _question), next "<owner>:
+    project from the registry (else projects/example-two), p1, mover the member whose `agents` list holds the session (else the first member), then the project's front agent (its -main agent first, as _question), next "<member>:
     open <the pane's address> and answer: <question>", marked metadata.terminal_prompt = the session's name; then its state is set to your-step with the step "Answer <session>'s
     question in its terminal" (a create sets no step). A second open for a session that has an open item changes that item's next line and creates nothing; the same question
     again writes nothing. clear: closes the session's open item (outcome done, reason "the pane stopped waiting"); with none open it does nothing and answers 200. The session is
