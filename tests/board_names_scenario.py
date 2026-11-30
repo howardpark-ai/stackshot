@@ -33,7 +33,7 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
-from stackshot.core import board_names as bn, behind_door
+from stackshot.core import board_names as bn, behind_door_settings
 from stackshot.core import frontdoor_config as fc
 from stackshot.frontdoor import config as fdconf
 
@@ -122,7 +122,7 @@ for bad in ("items", "Canvas", "LOGIN", "1abc", "a", "Main", "a" * 33, "team.one
 # ---- 6. a board's board_name: the config note names the reason, and the board has no members until it is fixed
 def door_settings(name):
     cfg = {"behind_frontdoor": {"identity_secret_file": str(T / "ident.key"), "members_file": str(T / "members.json"), "board_name": name}}
-    return behind_door.parse(cfg)
+    return behind_door_settings.parse(cfg)
 for bad in ("items", "Canvas", "LOGIN"):
     s, notes = door_settings(bad)
     check(f"board_name {bad!r}: a note carries the reason and the board name is unset", any(bn.valid(bad)[:40] in n for n in notes) and s.board == "", (s.board, notes))

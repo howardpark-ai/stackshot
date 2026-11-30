@@ -7,7 +7,7 @@ from typing import Annotated
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
-from stackshot.core import behind_door as _door
+from stackshot.core import behind_door_settings as _door
 from stackshot.core import invites as _invites
 from stackshot.core import members as _members
 from stackshot.web import i18n as _i18n

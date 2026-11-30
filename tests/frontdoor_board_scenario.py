@@ -154,7 +154,7 @@ def part_on():
     T, secret, paths = setup("on")
     F = Fixture(); check = F.check
     import logging; logging.disable(logging.INFO)
-    from stackshot.core import behind_door as door, behind_door_members as dmem, config as cfgmod, frontdoor_files as ffiles, frontdoor_identity as ident, members as mem
+    from stackshot.core import behind_door as door, behind_door_members as dmem, behind_door_settings as dset, config as cfgmod, frontdoor_files as ffiles, frontdoor_identity as ident, members as mem
     from stackshot.web import door_guard as guard
     from stackshot.web import server
     from stackshot.web.auth import oauth
@@ -171,36 +171,36 @@ def part_on():
         except ValueError: return True
 
     # ---- 1. the settings
-    off, notes_off = door.parse(cfgd("[auth]\nmode = 'off'\n"))
-    check("settings: no [behind_frontdoor] table is all off, with nothing to tell", off == door.Settings() and not off.identity and not off.members and notes_off == [], (off, notes_off))
-    full, n_full = door.parse(cfgd('[behind_frontdoor]\nidentity_secret_file = "/k"\nidentity_max_age_seconds = 90\nmembers_file = "/m"\nboard_name = "main"\n'))
-    check("settings: every key is read", full == door.Settings(True, "/k", 90.0, True, "/m", "main") and n_full == [], (full, n_full))
-    only_id, n_id = door.parse(cfgd('[behind_frontdoor]\nidentity_secret_file = "/k"\n'))
+    off, notes_off = dset.parse(cfgd("[auth]\nmode = 'off'\n"))
+    check("settings: no [behind_frontdoor] table is all off, with nothing to tell", off == dset.Settings() and not off.identity and not off.members and notes_off == [], (off, notes_off))
+    full, n_full = dset.parse(cfgd('[behind_frontdoor]\nidentity_secret_file = "/k"\nidentity_max_age_seconds = 90\nmembers_file = "/m"\nboard_name = "main"\n'))
+    check("settings: every key is read", full == dset.Settings(True, "/k", 90.0, True, "/m", "main") and n_full == [], (full, n_full))
+    only_id, n_id = dset.parse(cfgd('[behind_frontdoor]\nidentity_secret_file = "/k"\n'))
     check("settings: the identity check alone leaves the members to the board's own list, and the replay window is five minutes", only_id.identity and not only_id.members and only_id.max_age == 300.0 and n_id == [], (only_id, n_id))
-    only_mem, n_mem = door.parse(cfgd('[behind_frontdoor]\nmembers_file = "/m"\nboard_name = "main"\n'))
+    only_mem, n_mem = dset.parse(cfgd('[behind_frontdoor]\nmembers_file = "/m"\nboard_name = "main"\n'))
     check("settings: the members alone check no identity", not only_mem.identity and only_mem.members, only_mem)
-    bad_id, n_bad_id = door.parse(cfgd("[behind_frontdoor]\nidentity_secret_file = 5\n"))
+    bad_id, n_bad_id = dset.parse(cfgd("[behind_frontdoor]\nidentity_secret_file = 5\n"))
     check("settings: an identity_secret_file that is no path still means check (never off), and the notes say the board accepts no call", bad_id.identity and bad_id.secret_file == "" and any("accepts no call" in n for n in n_bad_id), (bad_id, n_bad_id))
-    bad_all, n_bad_all = door.parse(cfgd("behind_frontdoor = 3\n"))
+    bad_all, n_bad_all = dset.parse(cfgd("behind_frontdoor = 3\n"))
     check("settings: a table that is no table checks and has no members, and the notes say so", bad_all.identity and bad_all.members and any("is not a table" in n for n in n_bad_all), (bad_all, n_bad_all))
     for v in ("0", "-5", "7200", "true", "'x'"):
-        s_, n_ = door.parse(cfgd(f"[behind_frontdoor]\nidentity_secret_file = '/k'\nidentity_max_age_seconds = {v}\n"))
+        s_, n_ = dset.parse(cfgd(f"[behind_frontdoor]\nidentity_secret_file = '/k'\nidentity_max_age_seconds = {v}\n"))
         check(f"settings: a replay window of {v} reads as five minutes and is told", s_.max_age == 300.0 and any("identity_max_age_seconds" in n for n in n_), (s_, n_))
-    s_, n_ = door.parse(cfgd('[behind_frontdoor]\nmembers_file = "/m"\n'))
+    s_, n_ = dset.parse(cfgd('[behind_frontdoor]\nmembers_file = "/m"\n'))
     check("settings: members_file with no board_name has nobody and says so", s_.members and any("board_name is missing" in n for n in n_), n_)
-    s_, n_ = door.parse(cfgd('[behind_frontdoor]\nmembers_file = "/m"\nboard_name = "no good"\n'))
+    s_, n_ = dset.parse(cfgd('[behind_frontdoor]\nmembers_file = "/m"\nboard_name = "no good"\n'))
     check("settings: a board_name that is no backend name has nobody and says so", any("board_name" in n and "no good" in n for n in n_), n_)
-    s_, n_ = door.parse(cfgd('[behind_frontdoor]\nmembers_file = ""\nboard_name = "main"\n'))
+    s_, n_ = dset.parse(cfgd('[behind_frontdoor]\nmembers_file = ""\nboard_name = "main"\n'))
     check("settings: a members_file that is no path has nobody and says so", s_.members and any("members_file is not a path" in n for n in n_), n_)
-    s_, n_ = door.parse(cfgd('[behind_frontdoor]\nboard_name = "main"\n'))
+    s_, n_ = dset.parse(cfgd('[behind_frontdoor]\nboard_name = "main"\n'))
     check("settings: a board_name with no members_file is told", any("used only with members_file" in n for n in n_), n_)
-    s_, n_ = door.parse(cfgd('[behind_frontdoor]\nmembers_file = "/m"\nboard_name = "main"\n[[members]]\nname = "Pat"\nemails = ["pat@example.test"]\n'))
+    s_, n_ = dset.parse(cfgd('[behind_frontdoor]\nmembers_file = "/m"\nboard_name = "main"\n[[members]]\nname = "Pat"\nemails = ["pat@example.test"]\n'))
     check("settings: [[members]] beside the front door's list is told as not read", any("[[members]] is not read" in n for n in n_), n_)
     pub = T / "pub.key"; pub.write_text("a-group-readable-secret-0123456789\n"); os.chmod(pub, 0o644)
-    n_pub = door.notes(cfgd(f'[behind_frontdoor]\nidentity_secret_file = "{pub}"\n'))
+    n_pub = dset.notes(cfgd(f'[behind_frontdoor]\nidentity_secret_file = "{pub}"\n'))
     check("notes: a secret file group or others can read is told, without its content", any("readable by group or others" in n for n in n_pub) and not any("group-readable-secret" in n for n in n_pub), n_pub)
     check("the config notes carry the [behind_frontdoor] lines, and drop the owner placeholder lines for a board whose members are the front door's",
-          cfgmod.behind_door_notes(cfgd("behind_frontdoor = 3\n")) == door.notes(cfgd("behind_frontdoor = 3\n")) and
+          cfgmod.behind_door_notes(cfgd("behind_frontdoor = 3\n")) == dset.notes(cfgd("behind_frontdoor = 3\n")) and
           not [n for n in cfgmod.notes(cfgd('[behind_frontdoor]\nmembers_file = "/m"\nboard_name = "main"\n')) if "has no owner" in n],
           [n for n in cfgmod.notes(cfgd('[behind_frontdoor]\nmembers_file = "/m"\nboard_name = "main"\n')) if "owner" in n])
     check("the running config: no note about this board's front door when it is set right", not [n for n in cfgmod.notes() if "behind_frontdoor" in n], [n for n in cfgmod.notes() if "behind_frontdoor" in n])
@@ -512,12 +512,12 @@ def part_off():
     T, secret, paths = setup("off")
     F = Fixture(); check = F.check
     import logging; logging.disable(logging.INFO)
-    from stackshot.core import behind_door as door, behind_door_members as dmem, config as cfgmod, frontdoor_identity as ident, members as mem
+    from stackshot.core import behind_door as door, behind_door_members as dmem, behind_door_settings as dset, config as cfgmod, frontdoor_identity as ident, members as mem
     from stackshot.web import door_guard as guard, server
     from stackshot.web.auth import oauth
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
-    check("off: the settings are all off", door.settings() == door.Settings() and dmem.members() is None)
+    check("off: the settings are all off", dset.settings() == dset.Settings() and dmem.members() is None)
     check("off: the config notes say nothing about a front door", not [n for n in cfgmod.notes() if "front door" in n or "behind_frontdoor" in n], [n for n in cfgmod.notes() if "front door" in n])
     app = server.mcp.http_app()
     check("off: the board's HTTP app is not wrapped by the guard", not any(isinstance(a, guard.DoorGuard) for a in _chain(app)), [type(a).__name__ for a in _chain(app)])

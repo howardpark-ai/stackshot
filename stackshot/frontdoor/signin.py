@@ -124,9 +124,9 @@ def secret_clash(s: _sc.Settings) -> str:
 def board_secret(s: _sc.Settings) -> tuple[bool, str]:
     """(whether `--check` passes, what it says) about the verify secret and the board's. Only a config that holds both settings can tell: its `[behind_frontdoor]`
     verify_secret_file, with a board_verify_url that is this config's own board (the loopback address, `[server] port`). Never a value of either."""
-    from stackshot.core import behind_door
+    from stackshot.core import behind_door_settings
     from stackshot.frontdoor import config as _door
-    board = behind_door.settings()
+    board = behind_door_settings.settings()
     if not board.verify:
         return True, "not compared with a board's: this config has no [behind_frontdoor] verify_secret_file"
     if not _door.is_own_board(s.board_verify_url):

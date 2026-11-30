@@ -13,7 +13,7 @@ import html
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
-from stackshot.core import behind_door as _door
+from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
 from stackshot.web import i18n as _i18n
 from stackshot.web import ui as _ui

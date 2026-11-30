@@ -34,7 +34,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator
 
-from stackshot.core import behind_door as _door
+from stackshot.core import behind_door_log as _log
+from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import readonly as _ro
@@ -295,7 +296,7 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
     try:
         held = _held(_document(path), address)
     except _files.FileError as e:
-        _door._tell(str(e))
+        _log._tell(str(e))
         return UNREADABLE
     if not held:
         return ""
@@ -326,7 +327,7 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
     try:
         return _change(path, pin)
     except InviteError as e:
-        _door._tell(f"a first sign-in was not recorded: {e}")
+        _log._tell(f"a first sign-in was not recorded: {e}")
         return UNRECORDED
 
 
@@ -352,7 +353,7 @@ def session_holds(email: str, sub: str) -> bool:
     try:
         held = _held(_document(path), email.strip().lower())
     except _files.FileError as e:
-        _door._tell(str(e))
+        _log._tell(str(e))
         return False
     return not held or (bool(sub) and all(_pin_of(v) == sub and sub not in _former(v) for v in held))
 

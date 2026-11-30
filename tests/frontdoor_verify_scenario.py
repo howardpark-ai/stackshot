@@ -31,7 +31,7 @@ from starlette.applications import Starlette
 from starlette.requests import HTTPConnection
 from starlette.routing import Route
 
-from stackshot.core import behind_door as door, frontdoor_identity as ident
+from stackshot.core import behind_door as door, behind_door_log as dlog, behind_door_settings as dset, frontdoor_identity as ident
 from stackshot.web.routes import door_verify as route
 
 fails, ran = [], []
@@ -64,19 +64,19 @@ TABLE = f'[behind_frontdoor]\nverify_secret_file = "{VFILE}"\nidentity_max_age_s
 CFG = cfgd(TABLE)
 
 # ---- 1. the settings
-s, n = door.parse(cfgd('[behind_frontdoor]\nverify_secret_file = "/v"\n'))
+s, n = dset.parse(cfgd('[behind_frontdoor]\nverify_secret_file = "/v"\n'))
 check("settings: the key alone offers the check and checks no identity and reads no members", s.verify and s.verify_file == "/v" and not s.identity and not s.members and n == [], (s, n))
-s, n = door.parse(cfgd('[behind_frontdoor]\nidentity_secret_file = "/k"\nmembers_file = "/m"\nboard_name = "main"\n'))
+s, n = dset.parse(cfgd('[behind_frontdoor]\nidentity_secret_file = "/k"\nmembers_file = "/m"\nboard_name = "main"\n'))
 check("settings: a table without the key offers no check", not s.verify and s.verify_file == "" and n == [], (s, n))
-check("settings: no table at all offers none", door.parse(cfgd("[auth]\nmode = 'off'\n"))[0] == door.Settings() and not door.Settings().verify)
-s, n = door.parse(cfgd("[behind_frontdoor]\nverify_secret_file = 5\n"))
+check("settings: no table at all offers none", dset.parse(cfgd("[auth]\nmode = 'off'\n"))[0] == dset.Settings() and not dset.Settings().verify)
+s, n = dset.parse(cfgd("[behind_frontdoor]\nverify_secret_file = 5\n"))
 check("settings: a verify_secret_file that is no path still offers the check (never off) and the notes say it answers none", s.verify and s.verify_file == "" and any("answers no token check" in x for x in n), (s, n))
-s, n = door.parse(cfgd("behind_frontdoor = 3\n"))
+s, n = dset.parse(cfgd("behind_frontdoor = 3\n"))
 check("settings: a table that is no table offers the check, and the notes say so", s.verify and any("answers no token check" in x for x in n), (s, n))
 pub = secret_file("pub.key", "a-group-readable-secret-0123456789", 0o644)
-n = door.notes(cfgd(f'[behind_frontdoor]\nverify_secret_file = "{pub}"\n'))
+n = dset.notes(cfgd(f'[behind_frontdoor]\nverify_secret_file = "{pub}"\n'))
 check("settings: a verify secret group or others can read is told", any("verify_secret_file" in x and pub in x for x in n), n)
-check("settings: a good file has nothing to tell", door.notes(CFG) == [], door.notes(CFG))
+check("settings: a good file has nothing to tell", dset.notes(CFG) == [], dset.notes(CFG))
 
 # ---- 2. the check of one signed header
 ok = door.check_verify(sign(), CFG)
@@ -114,7 +114,7 @@ def both(identity_file, verify_file=VFILE):
 
 def checked(value, table):
     """(the check, the lines it logged), with nothing told before."""
-    door._told.clear()
+    dlog._told.clear()
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
         r = door.check_verify(value, table)
@@ -184,12 +184,12 @@ def call(mcp, headers, path="/frontdoor/verify", app=None):
 
 def offered(table_cfg, auth):
     """A board's route table under the config `table_cfg` (the running config is replaced for the call)."""
-    saved = door.settings
-    door.settings = lambda cfg=None: saved(table_cfg)
+    saved = dset.settings
+    dset.settings = lambda cfg=None: saved(table_cfg)
     try:
         m = Mcp(auth); route.register(m); return m
     finally:
-        door.settings = saved
+        dset.settings = saved
 
 
 m_none = offered(cfgd("[auth]\nmode = 'off'\n"), Auth({}))
@@ -200,9 +200,9 @@ auth = Auth(TABLE_OF_TOKENS)
 m = offered(CFG, auth)
 check("route: a board with the key registers GET /frontdoor/verify, and only that", list(m.routes) == [("/frontdoor/verify", ("GET",))], list(m.routes))
 
-# `door.settings`/`check_verify` read the running config: point them at the made-up table for the calls
-saved_settings, saved_check = door.settings, door.check_verify
-door.settings = lambda cfg=None: saved_settings(CFG)
+# `dset.settings`/`check_verify` read the running config: point them at the made-up table for the calls
+saved_settings, saved_check = dset.settings, door.check_verify
+dset.settings = lambda cfg=None: saved_settings(CFG)
 door.check_verify = lambda value, cfg=None, now=None: saved_check(value, CFG, now)
 try:
     H = lambda tok="good-google", signed=True, extra=None: {**({HEADER: sign()} if signed else {}), **({"Authorization": f"Bearer {tok}"} if tok is not None else {}), **(extra or {})}
@@ -271,13 +271,13 @@ try:
     check("challenge: an app with no guarded route answers 401 without the header, and says so", st == 401 and "www-authenticate" not in hd and "no WWW-Authenticate for a 401" in err.getvalue(), (st, hd, err.getvalue()))
 
     secret_file("identity-same.key", SECRET)
-    door.settings = lambda cfg=None: saved_settings(both(SAME))
-    door._told.clear(); n0 = len(auth.calls)
+    dset.settings = lambda cfg=None: saved_settings(both(SAME))
+    dlog._told.clear(); n0 = len(auth.calls)
     with contextlib.redirect_stderr(io.StringIO()):
         st, body, hd = call(m, H())
     check("route: a verify secret that is the identity secret is 403 with the sentence, no-store, and the route does not ask the library",
           st == 403 and body == door.SAME_SECRET and hd.get("cache-control") == "no-store" and len(auth.calls) == n0, (st, body, auth.calls[n0:]))
-    door.settings = lambda cfg=None: saved_settings(CFG)
+    dset.settings = lambda cfg=None: saved_settings(CFG)
     m_noauth = offered(CFG, None)
     m_noauth.auth = None
     st, body, _ = call(m_noauth, H())
@@ -285,7 +285,7 @@ try:
     st, body, _ = call(m_noauth, H(signed=False))
     check("route: ...and an unsigned one 403 first", st == 403, (st, body))
 finally:
-    door.settings, door.check_verify = saved_settings, saved_check
+    dset.settings, door.check_verify = saved_settings, saved_check
 
 if fails:
     print(f"\n{len(fails)} failures in {len(ran)} checks"); sys.exit(1)

@@ -31,7 +31,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
 import _scratch
 
-from stackshot.core import behind_door as door, behind_door_members as dmem, frontdoor_files as files, members as mem
+from stackshot.core import behind_door as door, behind_door_log as dlog, behind_door_members as dmem, behind_door_settings as dset, frontdoor_files as files, members as mem
 
 fails, ran = [], []
 
@@ -162,7 +162,7 @@ check("ascii: every printable ASCII key is fine, and an alias or a spelling outs
 r, said = read({"Ren" + E: [], "REN" + chr(0xC9): ["main"]})
 check("ascii: a key that is not read (a second spelling of one name) is told once, as that", len(said) == 2 and sum(NOT_ASCII in n for n in said) == 1 and sum("only the first is a member" in n for n in said) == 1, said)
 p_ascii = write({"Ren" + E: ["main"]})
-door._told.clear()
+dlog._told.clear()
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
     on_main = dmem.people(cfgd_of(p_ascii))
@@ -193,7 +193,7 @@ check("people: two keys that differ only in case are one member, the first", [n 
 
 # ---- the board's log says what was dropped
 p_log = write({"ann": {"boards": ["main"], "aliases": ["Cat", ""], "emails": ["a@x.test", "nope"]}, "cat": ["main"], "CAT": ["side"]})
-door._told.clear()
+dlog._told.clear()
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
     dmem.people(table(p_log)); dmem._cache.clear(); dmem.people(table(p_log))
@@ -223,8 +223,9 @@ try:
     import fastmcp.server.dependencies as deps
     from fastmcp.exceptions import ToolError
     from stackshot.web.auth import oauth
-    saved_dep, saved_settings = deps.get_http_request, oauth._door.settings
-    oauth._door.settings = lambda cfg=None: saved_settings(cfg) if cfg else door.Settings(identity=True)      # the running board checks identities; a made-up table is read as written
+    import types
+    saved_dep, saved_mod = deps.get_http_request, oauth._door_settings
+    oauth._door_settings = types.SimpleNamespace(settings=lambda cfg=None: saved_mod.settings(cfg) if cfg else dset.Settings(identity=True))      # the running board checks identities; a made-up table is read as written
     class Req:
         def __init__(self, who): self.scope = {door.SCOPE_KEY: who} if who is not None else {}
     def who_of(identity):
@@ -261,7 +262,7 @@ try:
         check("who: the placeholder of an unreadable file is nobody, even for its own name", who_of(mem.PLACEHOLDER).startswith("ERR Refused: "), who_of(mem.PLACEHOLDER))
         mem.members = lambda: built
     finally:
-        deps.get_http_request, oauth._door.settings = saved_dep, saved_settings
+        deps.get_http_request, oauth._door_settings = saved_dep, saved_mod
 finally:
     mem.members = saved_members
 
@@ -384,16 +385,16 @@ finally:
 
 # ---- what a missing members file says: a tool that only reads the config is quiet, the board server is not; a file that is there and fails says so in both
 def said_for(path, server):
-    saved = cfgmod.CFG, door._SERVING
-    cfgmod.CFG, door._SERVING = running(path), server
-    door._told.clear(); dmem._cache.clear()
+    saved = cfgmod.CFG, dlog._SERVING
+    cfgmod.CFG, dlog._SERVING = running(path), server
+    dlog._told.clear(); dmem._cache.clear()
     err = io.StringIO()
     try:
         with contextlib.redirect_stderr(err):
             dmem.people()
     finally:
-        cfgmod.CFG, door._SERVING = saved
-        door._told.clear()
+        cfgmod.CFG, dlog._SERVING = saved
+        dlog._told.clear()
     return err.getvalue()
 
 
@@ -406,9 +407,9 @@ for label, path in (("a folder", os.path.join(T, "a-folder.json")), ("a file tha
     for server in (False, True):
         got = said_for(path, server)
         check(f"quiet: {label} is said{' by the board server' if server else ' by a process that only reads the config'}", got.startswith("board behind a front door: members_file ") and got.count(chr(10)) == 1, got)
-door.serving()
-check("quiet: serving() marks the process as the server", door._SERVING is True)
-door._SERVING = False
+dlog.serving()
+check("quiet: serving() marks the process as the server", dlog._SERVING is True)
+dlog._SERVING = False
 
 # ---- a Windows client: os has no O_NONBLOCK (nor O_NOCTTY, O_NOFOLLOW, O_DIRECTORY), so a file is still read
 _WIN_ATTRS = ("O_NONBLOCK", "O_NOCTTY", "O_NOFOLLOW", "O_DIRECTORY")

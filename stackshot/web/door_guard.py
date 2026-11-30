@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from stackshot.core import behind_door as _door
+from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 
@@ -57,7 +58,7 @@ class DoorGuard:
 
 def install(mcp: Any) -> None:
     """Make `mcp.http_app(...)` return the app inside the guard, when this board checks a front door's identity; otherwise nothing is touched."""
-    if not _door.settings().identity:
+    if not _door_settings.settings().identity:
         return
     plain = mcp.http_app
 
