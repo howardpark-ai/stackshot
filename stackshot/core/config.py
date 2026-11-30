@@ -404,22 +404,11 @@ def board_check_mode() -> str:
     return v if v in ("off", "block", "note") else "off"
 
 
-
 # The temporary-directory prefix of the router's own `claude -p` call (router.run_call; the page-debt call shares it). The
 # puller (puller.sessions) skips a registry record that lives in such a directory, so the call is never a client session.
 ROUTER_CWD_PREFIX = "stackshot-router-"
 
-AUDIT_AGENT = "my-audit"
-AUDIT_SENDER = "stackshot audit"      # the label the audit's cue, findings and held notes are sent as (audit_run.SENDER)
-AUDIT_PROJECT = "demo/board"
-AUDIT_AT = "05:00"
-
-
-def audit_enabled() -> bool:
-    """[audit] enabled: the daily board audit (audit.py). true = install.sh installs its timer and
-    the server answers POST /audit/now with a cue to [audit] agent; false (the default) = no timer, and a cue is refused (404)."""
-    v = get("audit", "enabled")
-    return v is True or str(v).strip().lower() in ("true", "1", "yes")
+from stackshot.core.config_audit import AUDIT_BUILDER, AUDIT_SENDER, audit_agent, audit_at, audit_balance, audit_balance_minutes, audit_builder, audit_busy_tell, audit_busy_tell_hours, audit_enabled, audit_front_step_move_hours, audit_hand_idle, audit_hourly_line, audit_lane, audit_main, audit_max_calls, audit_max_minutes, audit_mode, audit_model, audit_mover_tell, audit_orphan_handover, audit_pattern_review, audit_project, audit_remind_hours, audit_summary_to, audit_threshold, audit_wait_end, audit_wait_end_settle_minutes, is_audit_sender  # noqa: E402,F401
 
 
 def background_agent_enabled() -> bool:
@@ -429,134 +418,7 @@ def background_agent_enabled() -> bool:
     return v is True or str(v).strip().lower() in ("true", "1", "yes", "on")
 
 
-def is_audit_sender(who: Any) -> bool:
-    """Is this sender label the audit's own: AUDIT_SENDER, or the [audit] agent's name? A label may carry a uuid suffix or a script's "(a script on <machine>)" (`name (…)`) or a bracketed tag (`name [abc]`):
-    only the name before it counts, and it must equal one of the two exactly (a label that merely contains them is not the audit's). A session id is no label: the caller resolves it to the session's name first
-    and asks again. The router's want for a background agent and the message tool's both ask this, on the raw label (a script's label is blanked for other tests), so the two cannot drift."""
-    name = re.split(r"\s*[(\[]", str(who or "").strip(), maxsplit=1)[0].strip().casefold()
-    return bool(name) and name in {AUDIT_SENDER.casefold(), audit_agent().casefold()}
-
-
-def audit_agent() -> str:
-    """[audit] agent: the Claude Code session that runs the audit and writes its run record; a cue is pushed to it.
-    Default "my-audit"."""
-    return str(get("audit", "agent") or "").strip() or AUDIT_AGENT
-
-
-def audit_project() -> str:
-    """[audit] project: the project sala's Agents tab files the audit timer under (<scope>/<project>; install.sh puts it in the unit's X-Project line). Default "demo/board"."""
-    return str(get("audit", "project") or "").strip() or AUDIT_PROJECT
-
-
-def audit_at() -> list[str]:
-    """[audit] at: the times of day of the scheduled audit, each "HH:MM" in the [instance] timezone, sorted and without repeats (the timer's
-    OnCalendar lines and audit.next_run). The key takes one "HH:MM" string (a run a day, as it always did) or a list of them (a run at each
-    time). An entry that is not a time of day is left out; with none left, the default ["05:00"]."""
-    v = get("audit", "at")
-    out = set()
-    for x in (v if isinstance(v, (list, tuple)) else [v]):
-        m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(x or "").strip())
-        if m:
-            out.add(f"{int(m.group(1)):02d}:{m.group(2)}")
-    return sorted(out) or [AUDIT_AT]
-
-
-AUDIT_MODES = ("script", "agent")
-AUDIT_ORPHAN_MODES = ("apply", "report", "off")
-AUDIT_WAIT_END_MODES = ("fix", "ask", "off")
-AUDIT_WAIT_END_SETTLE_MINUTES = 60.0      # an item last written less than this long ago is left to its mover before the wait-end rule fixes anything (wait_end.py)
-AUDIT_MAX_CALLS = 40
-AUDIT_MAX_MINUTES = 100
-AUDIT_MAX_MINUTES_CEIL = 110      # the unit's TimeoutStartSec is 2 h; a longer setting reads as this
-AUDIT_THRESHOLD = 5
-AUDIT_REMIND_HOURS = 6.0               # a ten-minute finding nobody answered is sent again this long after its last send (audit_run.split_sent)
-AUDIT_FRONT_STEP_MOVE_HOURS = 3.0      # a front agent's step that stays stuck-elsewhere this long moves to the item's mover (front_step.py)
-AUDIT_BUILDER = "my-engineer"
-AUDIT_MAIN = "my-main"
 REPORT_TO = "projects/example"        # the stand-in page the audit's summary and a release's report go to until an instance names its own
-
-
-def audit_mode() -> str:
-    """[audit] mode: who runs the audit. "script" (the default) = audit_run.py reads the board in code and makes one `claude -p` call per suspect item; "agent" = the old way,
-    one cue line pushed to the audit agent ([audit] agent). Switching back to "agent" is the rollback; a value that is neither reads as the default."""
-    v = str(get("audit", "mode") or "").strip().lower()
-    return v if v in AUDIT_MODES else "script"
-
-
-def _audit_int(key: str, default: int, low: int = 0) -> int:
-    v = get("audit", key)
-    try:
-        n = int(v)
-    except (TypeError, ValueError):
-        return default
-    return n if isinstance(v, (int, str)) and not isinstance(v, bool) and n >= low else default
-
-
-def audit_max_calls() -> int:
-    """[audit] max_calls: the most model calls one script run makes (one per suspect item, one at a time); the suspects past it wait for the next run. Default 40; 0 = no call."""
-    return _audit_int("max_calls", AUDIT_MAX_CALLS)
-
-
-def audit_max_minutes() -> int:
-    """[audit] max_minutes: the wall-clock a script run may spend on model calls; once this many minutes have passed since the run started, no new call is begun (the suspects left wait for the
-    next run) and the record says so. Default 100, kept under the audit unit's 2 h TimeoutStartSec: a value above 110 reads as 110, one below 1 as the default."""
-    return min(_audit_int("max_minutes", AUDIT_MAX_MINUTES, 1), AUDIT_MAX_MINUTES_CEIL)
-
-
-def audit_threshold() -> int:
-    """[audit] threshold: a run that finds at least this many findings of one check sends the builder one message naming the check and the items. Default 5; a value below 1 reads as the default."""
-    return _audit_int("threshold", AUDIT_THRESHOLD, 1)
-
-
-def audit_front_step_move_hours() -> float:
-    """[audit] front_step_move_hours: how many hours a step held by a front agent (or a retired session) may stay the first open step of an item another session moves, with the stuck-elsewhere finding up, before the
-    ten-minute filing pass rewords it to the item's mover (front_step.py). Default 3; 0 = never moves one (the clocks are not kept either). A number (an integer or a decimal); anything else, a negative number or a boolean reads as the default."""
-    v = get("audit", "front_step_move_hours")
-    if isinstance(v, bool) or v is None or v == "":
-        return AUDIT_FRONT_STEP_MOVE_HOURS
-    try:
-        n = float(v)
-    except (TypeError, ValueError):
-        return AUDIT_FRONT_STEP_MOVE_HOURS
-    return n if n >= 0 and n == n and n != float("inf") else AUDIT_FRONT_STEP_MOVE_HOURS
-
-
-def audit_remind_hours() -> float:
-    """[audit] remind_hours: how many hours a finding of the ten-minute passes that its item has not answered (no write since) waits before it is sent again, in words that mark it as a later try, up to
-    audit_run.REMIND_TRIES sends and then once to the project's builder as unmoved. Default 6; 0 = once only, as before. A number; anything else, a negative number or a boolean reads as the default."""
-    v = get("audit", "remind_hours")
-    if isinstance(v, bool) or v is None or v == "":
-        return AUDIT_REMIND_HOURS
-    try:
-        n = float(v)
-    except (TypeError, ValueError):
-        return AUDIT_REMIND_HOURS
-    return n if n >= 0 and n == n and n != float("inf") else AUDIT_REMIND_HOURS
-
-
-def audit_wait_end() -> str:
-    """[audit] wait_end: what the ten-minute filing pass does with an open item whose next line waits for something nothing tells the item has happened (wait_end.py): "fix" (the default) sets the wait the
-    line names where the server can (after, an event wait, an anchor wait, a step proof) and asks the mover about the rest, "ask" only asks the mover, "off" makes no such check. Anything else reads as the default."""
-    v = str(get("audit", "wait_end") or "").strip().lower()
-    return v if v in AUDIT_WAIT_END_MODES else "fix"
-
-
-def audit_wait_end_settle_minutes() -> float:
-    """[audit] wait_end_settle_minutes: minutes since an item's last write before the wait-end rule fixes anything on it (a mover still at work on its next is left alone). Default 60; 0 = no wait. A number;
-    anything else, a negative number or a boolean reads as the default."""
-    v = get("audit", "wait_end_settle_minutes")
-    if isinstance(v, bool) or v is None or v == "":
-        return AUDIT_WAIT_END_SETTLE_MINUTES
-    try:
-        n = float(v)
-    except (TypeError, ValueError):
-        return AUDIT_WAIT_END_SETTLE_MINUTES
-    return n if n >= 0 and n == n and n != float("inf") else AUDIT_WAIT_END_SETTLE_MINUTES
-
-
-def audit_hourly_line() -> bool:
-    """[audit] hourly_line: the hourly audit line (audit/hourly.py): an item on an agent with no activity for 45 minutes gets one line saying what the audit verified. Default true (it replaces the 45-minute news ask); a TOML false, or any value that is not a TOML true, switches it off, read at use."""
-    return get("audit", "hourly_line", default=True) is True
 
 
 def model_busy_hold_guard() -> bool:
@@ -576,58 +438,6 @@ def model_queued_behind() -> bool:
     return get("model", "queued_behind", default=False) is True
 
 
-def audit_hand_idle() -> bool:
-    """[audit] hand_idle: an item the hourly audit marked idle (nothing verified) goes to a free builder and the project's -main agent is told (audit/hand_idle.py). Default true (it is the net under the hourly line); a TOML false, or any value that is not a TOML true, switches it off, read at use."""
-    return get("audit", "hand_idle", default=True) is True
-
-
-def audit_mover_tell() -> bool:
-    """[audit] mover_tell: the mover of an item on an agent whose newest audit line says idle, nothing verified, is told once an hour until it works on the item or hands it back (audit/hand_idle.py `tell_all`). It does not hand the item to anyone and
-    runs whether or not `hand_idle` is on. Default true; a TOML false, or any value that is not a TOML true, switches it off, read at use."""
-    return get("audit", "mover_tell", default=True) is True
-
-
-AUDIT_BUSY_TELL_HOURS = 4.0
-
-
-def audit_busy_tell() -> bool:
-    """[audit] busy_tell: an item on an agent whose hourly audit lines have said only "the mover's pane is in a turn" for `busy_tell_hours` with no other sign of progress tells the project's -main agent once (audit/busy_tell.py); an item a front agent holds
-    that has had only hourly lines for that long tells that front agent itself once. Never the owner. Default true; a TOML false, or any value that is not a TOML true, switches it off, read at use."""
-    return get("audit", "busy_tell", default=True) is True
-
-
-def audit_busy_tell_hours() -> float:
-    """[audit] busy_tell_hours: how long a busy stretch lasts before it is told. Default 4, never under 1; a number is taken, anything else (a boolean, text, a non-finite number) reads as the default. Read at use."""
-    v = get("audit", "busy_tell_hours")
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
-        return AUDIT_BUSY_TELL_HOURS
-    return max(1.0, float(v))
-
-
-AUDIT_BALANCE_MINUTES = 10.0
-
-
-def audit_balance() -> bool:
-    """[audit] balance: an item not started, or queued behind its mover's other item, that has waited `balance_minutes` goes to the builder of its own project with the fewest open items (never another project's), and the mover it left is told to disregard it
-    (audit/hand_idle.py, audit_ticks._balance_tick). Default true; a TOML false, or any value that is not a TOML true, switches it off, read at use."""
-    return get("audit", "balance", default=True) is True
-
-
-def audit_balance_minutes() -> float:
-    """[audit] balance_minutes: how long an item waits, not started or queued, before the balancer moves it. Default 10, never under 1; a number is taken, anything else (a boolean, text, a non-finite number) reads as the default. Read at use."""
-    v = get("audit", "balance_minutes")
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
-        return AUDIT_BALANCE_MINUTES
-    return max(1.0, float(v))
-
-
-def audit_orphan_handover() -> str:
-    """[audit] orphan_handover: what the audit does with an open item whose mover is gone (successor.py): "report" (the default for the first week of use) only lists it, "apply" hands it to the closest live agent, "off" makes no check.
-    A value that is none of these reads as the default."""
-    v = str(get("audit", "orphan_handover") or "").strip().lower()
-    return v if v in AUDIT_ORPHAN_MODES else "report"
-
-
 def registry_audit_send() -> bool:
     """[registry_audit] send: whether the daily run sends the project registry check's findings (tools/registry_report.py) to the agents they are for, one message per agent a day. False (the default, and the
     reading of any value that is not the boolean true): the findings are on the run record and `audit.py registry` prints them, nobody is messaged."""
@@ -641,16 +451,6 @@ def registry_keeper_debts() -> bool:
     return get("registry_audit", "keeper_debts") is True
 
 
-def audit_builder() -> str:
-    """[audit] builder: the session a tripped threshold, and an unmoved finding or the unmoved digest of a project with no builder of its own, is sent to. A front-only project (anchors.front_only) is the exception: its -main agent takes those (audit_run.Env.chase_of), and this session only when that agent cannot be named. Default "my-engineer"."""
-    return str(get("audit", "builder") or "").strip() or AUDIT_BUILDER
-
-
-def audit_main() -> str:
-    """[audit] main: the -main agent that receives the findings addressed to the owner (marked `[for <owner>]`) and the run's summary. Default "my-main"."""
-    return str(get("audit", "main") or "").strip() or AUDIT_MAIN
-
-
 _REPORT_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 
 
@@ -659,12 +459,6 @@ def _report_slug(section: str, key: str) -> str:
     v = get(section, key)
     v = v.strip() if isinstance(v, str) else ""
     return v if _REPORT_SLUG.fullmatch(v) else REPORT_TO
-
-
-def audit_summary_to() -> str:
-    """[audit] summary_to: the page key (or session name) the summary of each audit run is sent to (audit_run). Default "projects/example", the stand-in; a value that is not
-    a page key or session name reads as the default (notes() says so)."""
-    return _report_slug("audit", "summary_to")
 
 
 def publish_host_refusal(argv: list[str], address: Callable[[], str] | None = None, cfg: dict[str, Any] | None = None) -> str:
@@ -818,30 +612,6 @@ def report_notes(cfg: dict[str, Any] | None = None) -> list[str]:
         if not isinstance(v, str) or not _REPORT_SLUG.fullmatch(v.strip()):
             out.append(f"[{section}] {key} = {v!r} is not a page key or session name (letters, digits, \".\", \"-\" and \"_\", with \"/\" between the parts), so {REPORT_TO} is used: set a page key such as \"projects/example-reports\"")
     return out
-
-
-def audit_model() -> str:
-    """[audit] model: the model of the script's per-suspect calls; "" (the default) = the [router] model."""
-    return str(get("audit", "model") or "").strip()
-
-
-def audit_lane() -> str:
-    """[audit] lane: the sala lane the script's per-suspect `claude -p` calls run on (`salamander lane exec <lane> -- claude …`, for example "bedrock"); "" (the default) = the [router]
-    command as it is, the lane every other router call uses. Only the audit's calls take it. A value that is not a lane name (lowercase letters, digits and hyphens) reads as the default."""
-    import re
-    v = str(get("audit", "lane") or "").strip()
-    return v if re.fullmatch(r"[a-z][a-z0-9-]*", v) else ""
-
-
-AUDIT_PATTERN_REVIEWS = ("off", "shadow")
-
-
-def audit_pattern_review() -> str:
-    """[audit] pattern_review: the pattern review, the last stage of a model run (audit_run.pattern_stage): it reads the findings the audits made since the review before it, groups the repeats by kind, agent and
-    project, and makes ONE model call (on the audit's lane and model, inside max_minutes and max_calls) that drafts one guardrail per pattern. "off" (the default) = no review, no call, and no findings log is kept;
-    "shadow" = the drafts are logged on the run record and named in the summary line, and nothing is sent or opened. A value that is neither reads as the default."""
-    v = str(get("audit", "pattern_review") or "").strip().lower()
-    return v if v in AUDIT_PATTERN_REVIEWS else "off"
 
 
 RUNNER_PROCESSES = ("inline", "unit")
@@ -1583,7 +1353,6 @@ def frontdoor_splitter_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """The lines for the `[frontdoor_splitter]` table (core/frontdoor_splitter_config.py judges it): [] when the config has no such table. Imported at call time: that module reads this one."""
     from stackshot.core import frontdoor_splitter_config
     return frontdoor_splitter_config.notes(cfg)
-
 
 
 _bad = refused()
