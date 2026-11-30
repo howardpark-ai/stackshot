@@ -405,3 +405,26 @@ jobs:
             printf '%s' "$PR_BODY" > "$body"
           fi
           uv run --no-project python tools/tool_text.py touched --base "$BASE_SHA" --head "$HEAD_SHA" --body-file "$body"
+  # A file one step writes is not edited by hand: `.github/single-writer-files` lists the generated files (tests/tool_text.snapshot.json), and a pull request that edits one passes only when
+  # the file is what its generator writes (tools/single_writer.py, tests/single_writer_scenario.py), and fails when it deletes or renames one. The checkout is the merge of the PR into its base, the tree
+  # that lands; a listed file the PR does not touch is not looked at. A listed file with no generator is a configuration error, so only generated files go on the list.
+  single-writer:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read        # the checkout
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: scratch goes to the runner's temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # the fork point of the PR and its base is the start of the comparison
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+      - name: a file one step writes is not edited by hand
+        run: uv run --no-project python tools/single_writer.py --base "$BASE_SHA" --head "$HEAD_SHA"
