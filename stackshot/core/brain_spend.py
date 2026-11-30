@@ -12,10 +12,14 @@ writes of pages are never stopped: only the brain's autopilot (its model and emb
 
 The cap is `[brain_db] spend_cap_usd_per_day` of the board's config. A value that is not a number above zero, or no value, or a config that cannot be read, is
 OFF, and off is not unlimited: the model steps are refused. A log that is missing, cannot be read or holds a line this module cannot parse STOPS the brain too,
-because the spend is then unknown. Dormant by itself: nothing here runs until a board's `stackshot-spend-<name>.service` (board-create writes its text, never
+because the spend is then unknown. What feeds the Voyage meter is the brain's own call ledger: the brain's unit sets `GBRAIN_AI_CALL_LOG=<board folder>/brain-ai-calls.jsonl`, gbrain appends one line per
+model call (tokens the provider reported, the outcome, no text), and `feed` turns each new, successful embedding call into dollars (tokens times `VOYAGE_USD_PER_MTOK`)
+and records it once (the read position is kept in `brain-ai-calls.offset`). A call that failed, or reported no token count, records nothing. The Claude meter is not fed.
+Dormant by itself: nothing here runs until a board's `stackshot-spend-<name>.service` (board-create writes its text, never
 installs it) is started.
 
     python -m stackshot.core.brain_spend record --log L claude 0.0123     add one event (a short flock'd append; no database connection)
+    python -m stackshot.core.brain_spend feed   --log L [--ai-calls A]    read the brain's new embedding calls and record their Voyage cost (the watch loop does this each pass)
     python -m stackshot.core.brain_spend status --log L --config C        print "claude $x, voyage $y of $10 today"; exit 0 = run, 3 = stop
     python -m stackshot.core.brain_spend watch  --log L --config C --gbrain G --gbrain-home H [--interval 60]   the unit's loop
 """
@@ -40,6 +44,11 @@ KST = timezone(timedelta(hours=9), "KST")
 KINDS = ("claude", "voyage")
 STOP_EXIT = 3
 LOG_NAME = "brain-spend.log"
+AI_CALLS_NAME = "brain-ai-calls.jsonl"   # gbrain's call ledger (GBRAIN_AI_CALL_LOG), beside the log
+OFFSET_NAME = "brain-ai-calls.offset"    # how far of the ledger `feed` has recorded: {"offset": bytes}
+# USD per 1M embedding tokens, keyed as the ledger names the model. Source: gbrain's src/core/embedding-pricing.ts (Voyage's pricing page, read there 2026-08-21).
+# A model not listed here is charged at the dearest rate listed, so the cap errs on the side of stopping.
+VOYAGE_USD_PER_MTOK = {"voyage:voyage-4": Decimal("0.06"), "voyage:voyage-4-large": Decimal("0.12")}
 STATE_NAME = "brain-spend.state"      # beside the log: {"paused": true} while this module holds the brain's autopilot paused
 
 
@@ -141,6 +150,52 @@ def record(log: str | Path, kind: str, usd: str | float | Decimal, now: float | 
         os.close(fd)
 
 
+def feed(log: str | Path, ai_calls: str | Path | None = None) -> Decimal:
+    """Record the Voyage cost of the embedding calls gbrain's ledger gained since the last pass, once; returns the dollars recorded.
+    Only a call whose outcome is `ok` and whose token count is a number is charged; a half-written last line waits for the next pass; a ledger shorter than
+    the saved position (rotated) is read from its start. Each KST day's share is recorded at the time of that day's last call, so a day's spend lands on that day.
+    (gbrain's ledger is append-only and never rotated; a file replaced by a larger one is not noticed.)
+    The position is saved after the record: a crash between the two counts the batch twice (the cap stops early), never not at all."""
+    ledger = Path(ai_calls) if ai_calls else Path(log).with_name(AI_CALLS_NAME)
+    pos_file = Path(log).with_name(OFFSET_NAME)
+    try:
+        offset = int(json.loads(pos_file.read_text(encoding="utf-8"))["offset"])
+    except (OSError, ValueError, KeyError, TypeError):
+        offset = 0
+    try:
+        with open(ledger, "rb") as f:
+            if offset > os.fstat(f.fileno()).st_size:
+                offset = 0
+            f.seek(offset)
+            data = f.read()
+    except OSError:
+        return Decimal(0)
+    end = data.rfind(b"\n") + 1
+    if end == 0:
+        return Decimal(0)
+    top = max(VOYAGE_USD_PER_MTOK.values())
+    per_day: dict[str, tuple[Decimal, float]] = {}
+    for raw in data[:end].splitlines():
+        try:
+            ev = json.loads(raw)
+            if ev["kind"] != "embedding" or ev["outcome"] != "ok" or isinstance(ev["input_tokens"], bool) or not isinstance(ev["input_tokens"], int) or ev["input_tokens"] < 0:
+                continue
+            t = datetime.fromisoformat(ev["ts"].replace("Z", "+00:00")).timestamp()
+            usd = Decimal(ev["input_tokens"]) * VOYAGE_USD_PER_MTOK.get(ev.get("model"), top) / 1_000_000
+            d = day_of(t)       # a ts out of the clock's range (year 9999) raises here: that line is skipped
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError, InvalidOperation):
+            continue
+        spent, last = per_day.get(d, (Decimal(0), 0.0))
+        per_day[d] = (spent + usd, max(last, t))
+    total = Decimal(0)
+    for spent, last in per_day.values():
+        if spent > 0:
+            record(log, "voyage", spent, now=last)
+            total += spent
+    pos_file.write_text(json.dumps({"offset": offset + end}) + "\n", encoding="utf-8")
+    return total
+
+
 Runner = Callable[[list[str], dict[str, str]], int]
 Probe = Callable[[str, dict[str, str]], bool]
 
@@ -186,6 +241,18 @@ def enforce(log: str | Path, config: str | Path, gbrain: str, gbrain_home: str |
     return st
 
 
+def watch_pass(log: str | Path, ai_calls: str | Path | None, config: str | Path, gbrain: str, gbrain_home: str | Path) -> None:
+    """One pass of the watcher's loop. The feed can fail in any way and `enforce` still runs, so a ledger that cannot be read never keeps the cap from stopping the autopilot."""
+    try:
+        feed(log, ai_calls)
+    except Exception as e:      # noqa: BLE001
+        print(f"brain_spend: feed failed, the pass goes on: {e!r}", file=sys.stderr)
+    try:
+        enforce(log, config, gbrain, gbrain_home)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"brain_spend: {e}", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="brain_spend")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -193,6 +260,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--log", required=True)
     r.add_argument("kind", choices=KINDS)
     r.add_argument("usd")
+    fd = sub.add_parser("feed")
+    fd.add_argument("--log", required=True)
+    fd.add_argument("--ai-calls")
     s = sub.add_parser("status")
     s.add_argument("--log", required=True)
     s.add_argument("--config", required=True)
@@ -201,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--config", required=True)
     w.add_argument("--gbrain", required=True)
     w.add_argument("--gbrain-home", required=True)
+    w.add_argument("--ai-calls")
     w.add_argument("--interval", type=float, default=60.0)
     a = ap.parse_args(argv)
     if a.cmd == "record":
@@ -210,15 +281,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"brain_spend: {e}", file=sys.stderr)
             return 2
         return 0
+    if a.cmd == "feed":
+        try:
+            print("recorded voyage $" + _usd(feed(a.log, a.ai_calls)))
+        except Exception as e:      # noqa: BLE001
+            print(f"brain_spend: {e}", file=sys.stderr)
+            return 2
+        return 0
     if a.cmd == "status":
         st = status(a.log, read_cap(a.config))
         print(st.line)
         return 0 if st.run else STOP_EXIT
     while True:
-        try:
-            enforce(a.log, a.config, a.gbrain, a.gbrain_home)
-        except (OSError, subprocess.SubprocessError) as e:
-            print(f"brain_spend: {e}", file=sys.stderr)
+        watch_pass(a.log, a.ai_calls, a.config, a.gbrain, a.gbrain_home)
         sys.stdout.flush()
         time.sleep(max(a.interval, 1.0))
 

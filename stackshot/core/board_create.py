@@ -15,6 +15,7 @@ A board lives in one folder, `<boards_dir>/<name>`:
     stackshot-brain-<name>.service    the unit text of the board's own `gbrain serve --http` on loopback, pointed at its brain database: the same
     stackshot-spend-<name>.service    the unit text of the spend watcher (core/brain_spend.py): pauses the brain's autopilot at the daily cap, resumes it next day (KST); never installed
     brain-spend.log                   the board's spend log, empty (core/brain_spend.py appends one line per spend event; a missing log stops the brain's model steps)
+    brain-ai-calls.jsonl              not made here: the brain's unit points GBRAIN_AI_CALL_LOG at it, gbrain appends its model calls, and the spend watcher turns the embedding ones into Voyage spend
     secrets/brain.env                 the one line `GBRAIN_DATABASE_URL=...` (with the login's password) that unit reads (0600)
     secrets/brain.token               a bearer token of read and write scope only (no admin), made by `gbrain auth create`, for the front door's `token_file` (0600)
     gbrain/                           the brain's GBRAIN_HOME (0700); `gbrain init` writes the admin's database address into its config, and this command removes that key again
@@ -633,12 +634,13 @@ def spend_unit_text(name: str, gbrain: str, config: Path, log: Path, gbrain_home
             f"Environment={_unit_word('PATH=' + ':'.join(_path_dirs(gbrain)))}\nExecStart={exec_line}\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n")
 
 
-def brain_unit_text(name: str, gbrain: str, env_file: Path, gbrain_home: Path, brain_port: int) -> str:
+def brain_unit_text(name: str, gbrain: str, env_file: Path, gbrain_home: Path, brain_port: int, ai_calls: Path | None = None) -> str:
     dirs = _path_dirs(gbrain)
+    ledger = f"Environment={_unit_word('GBRAIN_AI_CALL_LOG=' + str(ai_calls))}\n" if ai_calls else ""   # the call ledger the spend watcher turns into the Voyage meter
     exec_line = " ".join(_unit_word(w, True) for w in (gbrain, "serve", "--http", "--bind", "127.0.0.1", "--port", str(brain_port), "--suppress-bootstrap-token"))
     return (f"# stackshot-brain-{name}.service: the brain of the board {name!r}. Written by `stackshot board-create`; install it with `systemctl --user link` (or copy it to the user unit folder), then enable and start it.\n"
             f"[Unit]\nDescription=gbrain for the stackshot board {name}\nAfter=network-online.target\n\n[Service]\n"
-            f"Environment={_unit_word('GBRAIN_HOME=' + str(gbrain_home))}\nEnvironment={_unit_word('PATH=' + ':'.join(dirs))}\nEnvironmentFile={str(env_file).replace('%', '%%')}\n"
+            f"Environment={_unit_word('GBRAIN_HOME=' + str(gbrain_home))}\nEnvironment={_unit_word('PATH=' + ':'.join(dirs))}\n{ledger}EnvironmentFile={str(env_file).replace('%', '%%')}\n"
             f"ExecStart={exec_line}\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n")
 
 
@@ -702,7 +704,7 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         _git_init(p["data"], rules)
         _write_new(p["unit"], unit_text(plan.name, p["config"], checkout), 0o644)
         _write_new(p["brain_env"], f"GBRAIN_DATABASE_URL={plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1)}\n", 0o600)
-        _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain), 0o644)
+        _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain, p["spend_log"].with_name("brain-ai-calls.jsonl")), 0o644)
         _write_new(p["spend_log"], "", 0o600)
         _write_new(p["spend_unit"], spend_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["config"], p["spend_log"], p["gbrain_home"], checkout), 0o644)
         if not p["token"].exists():
