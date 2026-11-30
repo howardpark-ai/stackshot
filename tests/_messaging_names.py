@@ -62,9 +62,9 @@ def collect(front: str) -> dict[str, str]:
         if isinstance(r, msg._Pass): return f"PASS {r.refusal}"
         return str(r)
 
-    def gate(name, text, held, back=True):
+    def gate(name, text, held, back=True, sender=""):
         patch(msg._held, "enabled", lambda: held); patch(msg, "background_of", lambda project: "alpha-back" if back else "")
-        try: out[name] = show(msg._gate_front(front, text, {}, "", ""))
+        try: out[name] = show(msg._gate_front(front, text, {}, sender, ""))
         except msg.Refused as e: out[name] = f"REFUSED {e}"
 
     def said(name, fn):
@@ -83,6 +83,8 @@ def collect(front: str) -> dict[str, str]:
             gate(f"mark not on the first line, {h}", f"hello\n{mark} please", held)
             gate(f"marked no-action phrase, {h}", f"{mark}\nthe page is fine, no action needed", held)
             gate(f"marked, no item, {h}", f"{mark}\nplease look at the page", held)
+        if len(M.members()) > 1:          # a mark of another member than the one the front agent acts as: the refusal still names the agent's member (several members only: on a board of one that mark is no mark)
+            gate("marked for another member, off", f"{M.for_mark(next(p for p in M.members() if p.name != (M.agent_member(front) or M.first()).name))}\nplease look at the page", False)
         patch(msg, "_names_his_item", lambda n, t: True); patch(msg, "_turn_warranted", lambda n, t: False); patch(msg, "_written_unwoken", lambda *a, **k: "")
         for held in (True, False):
             gate(f"marked, no turn, {'hold' if held else 'off'}", f"{mark} a1\nplease look", held)
@@ -107,6 +109,38 @@ def collect(front: str) -> dict[str, str]:
         patch(msg._telling, "front_fyi", lambda *a, **k: ("no", "the hook cannot fetch"))
         said("fyi passed on", lambda: msg._message(front, "the build is live", "plain-one", fyi=True))
         said("script fyi not held", lambda: msg._message(front, "the build is live", "plain-one", fyi=True, origin="testbox"))
+        # sentences the cases above do not reach: the pass-through reply (and its retired-agent variant), a sibling front agent's held words, the hint of a hand-off, the two notes `_handled` adds
+        roles["sibling-front"] = {"role": "front", "project": "projects/alpha"}
+        patch(msg._held, "enabled", lambda: True); patch(msg, "background_of", lambda project: "alpha-back")
+        patch(msg._sibling_words, "held_words", lambda *a, **k: True)
+        patch(msg, "asked_by", lambda *a, **k: False)          # the answer rule (answer_route) says nothing: the sender was asked nothing by the front agent
+        gate("sibling quotes his words, hold", f"{mark} a1\nplease look", True, sender="sibling-front")
+        patch(msg, "_names_his_item", lambda n, t: False)
+        gate("hand-off names no item, hold", f"{mark}\nplease look", True, sender="sibling-front")
+        patch(msg, "_names_his_item", lambda n, t: True)
+
+        def notes(name, text, held_items=()):
+            got: list[str] = []; token = msg._NOTES.set(got)
+            patch(msg, "_his_items_named", lambda t: list(held_items))
+            try: msg._gate_front(front, text, {}, "", "")
+            except msg.Refused: pass
+            finally: msg._NOTES.reset(token)
+            out[name] = " || ".join(got) or "(no note)"
+        notes("handled, phrase left out", f"{mark} a1\nthe page is fine, no action needed", ("a1",))
+        notes("handled, phrase inside a sentence", f"{mark}\nthere is no action needed on the page, but look at a1")
+
+        real_message = msg._message
+
+        def message_to(retired):
+            def inner(to, *a, **k):
+                if to == "alpha-back" and retired:
+                    msg._REDIRECTED.get().append("alpha-back"); return "held for the router"
+                return real_message(to, *a, **k)
+            return inner
+        for key, retired in (("not for the member, went to the background agent", False), ("not for the member, background agent retired", True)):
+            patch(msg, "_message", message_to(retired))
+            said(key, lambda: real_message(front, "please look at the page", "plain-one"))
+        patch(msg, "_message", real_message)
         sent.clear()
         msg._message("plain-two", "hello there", "plain-one")
         out["envelope"] = _when(sent[-1][-1]) if sent else "(nothing sent)"

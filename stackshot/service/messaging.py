@@ -64,7 +64,7 @@ from stackshot.waits import held as _held
 from stackshot.waits import quiet as _quiet
 from stackshot.waits import reports as _reports
 
-_FOR_OWNER = _members.for_mark()      # the first member's mark; a refusal aimed at one front agent carries `_front_mark(name)`, the mark of the member that agent acts as
+_FOR_OWNER = _members.for_mark()      # the first member's mark; a refusal aimed at one front agent names the member that agent acts as (`_front_member(name)`) and carries that member's mark (`_members.for_mark(...)`)
 def _marks_said() -> str:
     """The mark a refusal tells a sender to put on the first line: the first member's, and with several members each member's (`[for A] or [for B]`)."""
     return " or ".join(_members.for_mark(p) for p in _members.members())
