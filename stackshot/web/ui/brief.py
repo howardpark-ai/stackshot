@@ -4,7 +4,7 @@ article() is the one drawing, from the item's own fields, and it is lean: the he
 says what the panel is and that a canvas appears above it when the decision needs a picture; what the item asks in one line, with the recommendation under it, or the step; the item's canvas (the page an agent shared for it, service/canvas.py for_item) in a sandboxed frame, when it has one;
 a draft to paste; and the answer box with its choices. No section has a heading. The ask's stakes and the date it is wanted by are one plain line. No "?" holds item text: they explain, and the description is on the detail view. An item that asks this viewer nothing shows its state line instead.
 Everything else (outcome, wait, past answers, the whole description) is on the detail view alone. page() is that article as a page of its own
-(GET /items/<key>/brief); the home page's panel reads the same page and takes the article out (ui/brief_assets.py). Nothing here writes, and nothing here decides who may
+(GET /items/<key>/brief); the home page's panel reads the same route and is given the article alone (routes/brief.py; ui/brief_assets.py). Nothing here writes, and nothing here decides who may
 answer: the answer box is the item page's own (Board.item_html hands it over), posting to the one answer route.
 """
 from __future__ import annotations

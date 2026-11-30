@@ -233,6 +233,20 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         check(f"no brief for {key!r}", res.status_code == 404 and "titleword" not in res.text, (res.status_code, res.text[:200]))
     res = get("/items/g5/brief?sent=decision")
     check("an old form of an id goes to the item's one address, the query kept", res.status_code == 301 and res.headers["location"] == "/items/5/brief?sent=decision", (res.status_code, res.headers.get("location")))
+    # the panel's own fetch (a script's request) is given the article alone: no board header, no side panel, so the drawing builds neither (counted, not timed)
+    built = {"header": 0}; real_header = ui_render.Board.page_header
+    def counted(self, *a, **k): built["header"] += 1; return real_header(self, *a, **k)
+    ui_render.Board.page_header = counted
+    try:
+        asked = {"Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty", "Accept": "text/html"}
+        pr = get("/items/a1/brief", headers=asked); n_panel = built["header"]
+        built["header"] = 0; pg = get("/items/a1/brief", headers=NAV); n_page = built["header"]
+    finally:
+        ui_render.Board.page_header = real_header
+    check("the panel's fetch is the article alone, built without the page header or the side panel", pr.status_code == 200 and n_panel == 0 and pr.text.startswith('<article class="bitem"') and pr.text.count("<article") == 1
+          and "<script" not in pr.text and 'class="top"' not in pr.text and pr.headers.get("cache-control") == "no-store", (pr.status_code, n_panel, pr.text[:120]))
+    check("a page load still gets the whole page, and the article in the fetch is the page's own", n_page == 1 and pg.status_code == 200 and '<article class="bitem" data-key="a1"' in pg.text and 'data-key="a1"' in pr.text and len(pr.text) * 10 < len(pg.text), (n_page, len(pr.text), len(pg.text)))
+    check("the panel's fetch of an unknown item is a 404 too", get("/items/a999/brief", headers=asked).status_code == 404)
     r5, d5 = brief("5")
     check("the numbered address draws the item and posts to its own answer route", r5.status_code == 200 and d5.forms and d5.forms[0]["action"] == "/items/5/answer" and ("article", "5") in [(t, a.get("data-key")) for t, a in d5.tags], (r5.status_code, d5 and d5.posts()))
     check("a POST to the brief is refused", post("/items/a1/brief", {"token": tok("a1"), "choice": "Ship"}).status_code == 405)
