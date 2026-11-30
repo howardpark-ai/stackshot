@@ -6,7 +6,7 @@ Covers: minting a machine token (the server keeps its hash, the token lands in a
 takes a token for; the reads (registry, rules, brief, page-ts, and items for the board check of), whoami and config; refusals; the same over HTTP in-process; a held poll that the server's shutdown cancels answers 200 with no deliveries (the item follow-up); the puller's CLI version probe starts no window on Windows; owner_name follows an owner change.
 
 Part `caller_keys` - a caller trusted by a key of its own (fleet/caller_keys.py, service/caller_pass.py, the /keys routes and the pass gate of the form's calls in web/routes/client_api.py,
-service/projects.py `_form_call`) — fixture data, the HTTP routes through Starlette's test client, a clock the suite sets, no live store, no network. Keys are generated here; every name is made up.
+service/caller_pass.py `form_pass_ok`) — fixture data, the HTTP routes through Starlette's test client, a clock the suite sets, no live store, no network. Keys are generated here; every name is made up.
 
 Covers:
   * the key files: the key's form (43 base64url characters, canonical), the fingerprint (sha256 of the 32 bytes, 64 hex, 16 shown), label and sender text (no markup, no mention), `sender_covers`;
@@ -1483,15 +1483,25 @@ def part_caller_keys():
             r = post("/client/colors/combos/delete", {"id": "00000000", "sender": "alpha-web"}, AUTH(tok)); check("…and a write of it needs the web form's own label (alpha-web is not it): 403", r.status_code == 403, (r.status_code, r.text))
             fam = WL.split("-")[0]; kc = Caller(); enroll(kc, sender=fam); K.approve(kc.fp[:16]); tc = trade(kc.claim()).json()["pass"]
             r = post("/client/colors/combos/delete", {"id": "00000000", "sender": WL}, AUTH(tc)); check("a key whose label covers the web form's label may write the color tool's list: 200", r.status_code == 200 and "combos" in r.json(), (r.status_code, r.text))
-            r = post("/client/colors/combos/delete", {"id": "00000000", "sender": WL}, AUTH(TOKEN)); check("the same write by a machine token in no list is 403", r.status_code == 403, (r.status_code, r.text))
+            from stackshot.web import requestlog as _RL
+            noted, real_note = [], _RL.note
+            _RL.note = lambda req, **f: (noted.append(f), real_note(req, **f))[1]
+            try:
+                c.get("/client/colors/combos", headers=AUTH(tc))
+            finally:
+                _RL.note = real_note
+            check("the color tool's pass call puts the key on the request log's line (as the other /client routes do), not anon", {"caller": "key " + kc.fp[:16]} in noted, noted)
+            r = post("/client/colors/combos/delete", {"id": "00000000", "sender": WL}, AUTH(TOKEN)); check("the same write by a machine token that is not a key is 403", r.status_code == 403, (r.status_code, r.text))
             r = post("/client/for-you/seen", seen_body, AUTH("ssp_" + "x" * 43)); check("a pass that was never given is 401", r.status_code == 401)
             r = post("/client/for-you/seen", seen_body); check("no token and no pass is 401", r.status_code == 401)
-            r = post("/client/for-you/seen", seen_body, AUTH(TOKEN)); check("a machine token that is in no list is 403 (the old behavior with no pass)", r.status_code == 403 and "form_machines" in r.text, (r.status_code, r.text))
-            _cfg.CFG["project_agent"] = {"form_senders": ["lists-web"], "form_machines": [HOST]}
-            r = post("/client/for-you/seen", {"id": "all", "sender": "lists-web"}, AUTH(TOKEN)); check("during the overlap the host lists still let the form in: 200", r.status_code == 200, (r.status_code, r.text))
-            r = post("/client/for-you/seen", {"id": "all", "sender": "lists-web"}, AUTH(tok)); check("…a pass does not carry the lists' label: 403", r.status_code == 403)
-            check("_form_call: a pass, the lists, neither", _projects_svc._form_call("pass:" + k.fp, "alpha-web") and _projects_svc._form_call(HOST, "lists-web") and not _projects_svc._form_call(HOST, "alpha-web")
-                  and not _projects_svc._form_call("pass:" + "0" * 64, "alpha-web") and not _projects_svc._form_call("", "alpha-web"))
+            r = post("/client/for-you/seen", seen_body, AUTH(TOKEN)); check("a machine token that is not a key is 403 on the form's route, with the pass wording", r.status_code == 403 and "pass of an approved key" in r.text, (r.status_code, r.text))
+            _cfg.CFG["project_agent"] = {"form_senders": ["lists-web"], "form_machines": [HOST]}          # a config that still names the old lists: nothing reads it
+            r = post("/client/for-you/seen", {"id": "all", "sender": "lists-web"}, AUTH(TOKEN)); check("a config that still names the host lists does not let a machine token in: 403", r.status_code == 403 and "pass of an approved key" in r.text, (r.status_code, r.text))
+            r = post("/client/for-you/seen", {"id": "all", "sender": "lists-web"}, AUTH(tok)); check("…and a pass does not carry the old list's label: 403", r.status_code == 403)
+            r = post("/client/for-you/seen", seen_body, AUTH(tok)); check("…while the key's own label still passes: 200", r.status_code == 200, (r.status_code, r.text))
+            check("form_pass_ok: a pass of an approved key with its label, nothing else",
+                  CP.form_pass_ok("pass:" + k.fp, "alpha-web") and not CP.form_pass_ok(HOST, "lists-web") and not CP.form_pass_ok(HOST, "alpha-web")
+                  and not CP.form_pass_ok("pass:" + k.fp, "lists-web") and not CP.form_pass_ok("pass:" + "0" * 64, "alpha-web") and not CP.form_pass_ok("", "alpha-web"))
             _cfg.CFG["project_agent"] = {}
 
             CLOCK[0] += 599

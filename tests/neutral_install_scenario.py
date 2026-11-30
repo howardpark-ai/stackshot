@@ -21,7 +21,7 @@ Scenario test: stackshot runs with no fleet tool (an earlier release took sala's
 server process on a free port the test picks (never 8010), a temp config made from stackshot.example.toml, a temp state dir and a
 temp HOME, and a PATH from which every directory holding a `sala` is taken out. Nothing of the host is read or written.
 
-Covers: the example config names no fleet tool (every [fleet], [client], [said] and [project_agent] key that release added is empty,
+Covers: the example config names no fleet tool (every [fleet], [client], and [said] key that release added is empty,
 and no value in the file says sala); the server comes up and answers /healthz 200; through the client, a board read (brief), an item
 filed (post question), post state refusing as retired, and a recycle marked due, all work; a recycle-due call prints no fleet-tool hint
 (its usage line and its refusal for a pull request no item covers); the item page and the project page give session names as plain
@@ -65,7 +65,6 @@ def edit(text, *subs):
         text, n = re.subn(pat, rep, text); assert n == 1, pat
     return text
 
-
 # ================================================================ part neutral_install
 def part_neutral_install():
     tmp = _scratch.mkdtemp(prefix="neutral-"); T = pathlib.Path(tmp); _made.append(tmp)
@@ -88,9 +87,10 @@ def part_neutral_install():
           [v for v in values(ex) if isinstance(v, str) and (PERSONAL.search(v) or FLEET.search(v))])
     check("the name check has teeth: it flags a planted box name and a planted made-up owner, machine and domain",
           bool(leaks("a box-a here", fleet=False)) and all(leaks(x, fleet=False) for x in MADE_UP_OWNER), [leaks(x, fleet=False) for x in MADE_UP_OWNER])
+    check("the example config: no [project_agent] section (the key is the one gate of the form routes, no host list)", "project_agent" not in ex, ex.get("project_agent"))
     check("the example config: every machine and person setting is empty or generic",
           all(ex[s].get(k) in ("", [], {}) for s, k in (("runners", "owner"), ("runners", "boxes"), ("runners", "local_box"), ("steps", "owner_shell"), ("steps", "bash_host"), ("steps", "shell_name"), ("terminal", "fallback_project"),
-                                                           ("project_agent", "form_machines"), ("project_agent", "bg_senders"), ("project_agent", "bg_machines"), ("model", "rebullet_machines"), ("model", "migration_machines"), ("model", "migration_senders"),
+                                                           ("model", "rebullet_machines"), ("model", "migration_machines"), ("model", "migration_senders"),
                                                            ("said", "injected_prefixes"), ("said", "injected_phrases"), ("pages", "template_page"), ("pages", "rules_line")))
           and ex["members"][0].get("aliases", []) == [] and ex["project_scopes"]["order"] == ["general"] and ex["project_scopes"]["default"] == "general", ex.get("project_scopes"))
 
@@ -282,7 +282,7 @@ def part_sala_absent():
     # ---- 0. the example config names no fleet tool
     ex = tomllib.loads(EXAMPLE)
     KEYS = (("fleet", "tool_name"), ("fleet", "recycle_when_idle"), ("fleet", "operator_session"), ("client", "session_view"), ("client", "session_links"),
-            ("client", "lanes_file"), ("client", "limit_file"), ("client", "recycle_env_prefix"), ("said", "injected_marker"), ("project_agent", "form_senders"))
+            ("client", "lanes_file"), ("client", "limit_file"), ("client", "recycle_env_prefix"), ("said", "injected_marker"))
     check("the example config: every fleet-tool key is empty", all(ex[s][k] in ("", []) for s, k in KEYS), {f"{s}.{k}": ex[s][k] for s, k in KEYS if ex[s][k] not in ("", [])})
     check("the example config: no value in it says sala", not [v for v in values(ex) if "sala" in str(v).lower()], [v for v in values(ex) if "sala" in str(v).lower()])
 

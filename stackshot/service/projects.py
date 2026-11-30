@@ -1,6 +1,6 @@
 """service/projects.py: the calls of the fleet tool's New session form that make and list projects and register their agents: `get projects` (`_projects_list`), `get agent-name` (`_agent_name`, the register's name checks as a read), `post project` (`_new_project`),
 `post project-list` (`_project_list`), `post project-agent` (`_project_agent`, `_project_agent_locked`), `post project-agent-mandate` (`_project_agent_mandate`), and the reads and the writes of
-`post project-agent-rename` and `post project-agent-retire`, with what reads the config to decide whether a caller is the form (`_form_call`, `_bg_call`, `_cfg_names`, `[project_agent]` form_senders, form_machines, bg_senders and bg_machines),
+`post project-agent-rename` and `post project-agent-retire`, with the key check that decides whether a caller is the form (`caller_pass.form_pass_ok`),
 the one lock the writes share (`_PROJECT_LOCK`, with `_RENAMING`, the page keys a rename or retire has in flight) and the page store they write through (`_page_io`, `PAGE_IO`).
 
 The rules are not here: the shape of each body, who may ask, the name rules and the words of every refusal and answer are in projects/project_verbs.py (the section "the New session form's checks"), which reads
@@ -26,44 +26,12 @@ from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _projects_sync_safe, _registry
 from stackshot.router import page_debt as _page_debt
 from stackshot.service import anchor_offers as _anchor_offers
-from stackshot.service import background_want as _bgw
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import contacts as _contacts
 
 
-_FORM_SENDERS: list[str] = []     # the defaults of [project_agent] (stackshot.example.toml): no sender label, so no form call, until the instance names the New session form's label
-_FORM_MACHINES: list[str] = []     # ... and of form_machines (none until the instance names the machine whose token the form is allowed from)
-_BG_SENDERS: list[str] = []     # the defaults of bg_senders and bg_machines: no label, so no background call, until the instance names the fleet tool's label
-_BG_MACHINES: list[str] = []     # ... and no machine of its own: an empty bg_machines falls back to form_machines
-
-
-def _cfg_names(key: str, default: list[str]) -> list[str]:
-    """[project_agent] <key> as a list of strings (see project_verbs.section_names), each `host:<role>` word resolved to the host it names now (core/config.py `host`: the section is read whole,
-    so get() does not see the leaf; an unresolved word stays as written and matches no machine). Read where it is used, so a reload applies."""
-    return [_cfg.host(n) for n in _verbs.section_names(_cfg.get("project_agent"), key, default)]
-
-
 PASS_NOT_FORM = ("refused: a pass opens only the New session form's calls: `sender` must be the key's label, or start with it and a `-`; "
                  "a caller that is not the form has no use for a pass")
-
-
-def _form_call(machine: str, sender: str) -> bool:
-    """Is this `post project-agent` the New session form's? Either of two ways, and the old one stays until the callers all hold a key:
-    (1) a pass: `machine` is "pass:<fingerprint>" (what a call that carries a live pass of an approved key is given, web/routes/client_api.py), and `sender` is that key's label or starts with it and a `-`
-    (service/caller_pass.py form_pass_ok); the key is the trust, whatever box the call comes from;
-    (2) the host lists: the `sender` label is in [project_agent] form_senders AND the machine its token proves (`machine`, never the body) is in form_machines: a label alone is not enough, since
-    any token holder can type it."""
-    if _caller_pass.is_pass(machine):
-        return _caller_pass.form_pass_ok(machine, sender)
-    return _verbs.form_call(machine, sender, _cfg_names("form_senders", _FORM_SENDERS), _cfg_names("form_machines", _FORM_MACHINES))
-
-
-def _bg_call(machine: str, sender: str, front: bool, surface: str) -> tuple[bool, tuple[int, dict[str, Any]] | None]:
-    """Is this `post project-agent` a background call: the fleet tool's timer listing a background agent for a project whose want is open? -> (True, None), (False, None) when the `sender` label is not in
-    [project_agent] bg_senders (the other rules decide), or (False, the 403) for a bg label that fails a condition: the machine its token proves (`machine`, never the body) must be in bg_machines
-    (form_machines when bg_machines is absent or empty; a bg_machines of the wrong type allows no machine) and the agent a background agent (`front` false, `surface` "" for the default). The open want is checked after (_bgw.open_state). Read where used, so a reload applies."""
-    machines = [_cfg.host(n) for n in _verbs.bg_machine_names(_cfg.get("project_agent"), _BG_MACHINES, _FORM_MACHINES)]      # bg_machines, or form_machines when it is empty: each host word resolved here (the section is read whole)
-    return _verbs.bg_gate(machine, sender, _cfg_names("bg_senders", _BG_SENDERS), machines, front, surface)
 
 
 def _name_clash(name: str, key: str, pid: str, prefixes: list[str], reg: dict[str, Any]) -> str:
@@ -112,26 +80,21 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     keeper is no present session (the fleet's present-only lookup, not the retired names), the mark was made or renewed within the last hour
     and its `by` is the sender; (2) further agents while every agent of the project is one a leftover pending entry holds and all were
     registered by that same label. Once the page carries an agents map only the keeper and a front agent may, with one more exception:
-    (3) a form call (_form_call: `sender` in [project_agent] form_senders AND the token's machine in form_machines; defaults: no sender label, no machine)
+    (3) a form call (a live pass of an approved key whose label covers `sender`, service/caller_pass.py form_pass_ok)
     may register a new pending agent on any LISTED project, whether or not it has agents (a hidden project, or a note page, is a 403 telling the
     caller to list it again first with `post project-list`). Every other check still applies: validation, the project-name prefix, a name already
     on the page ("already listed"), a name already pending by another sender (409). A form call never edits or removes an agent that is on the page
-    and never changes another sender's pending agent. The same label from another machine, or another label from the form's machine, gets the rules above.
-    (4) a background call (_bg_call: `sender` in [project_agent] bg_senders AND the token's machine in bg_machines, form_machines when bg_machines is empty; defaults: no sender label, no machine)
-    may list a BACKGROUND agent (front false, the default surface; a front or a slack agent is a 403) on a listed project whose want for a background agent is open right now (service/background_want.py: the
-    switch [background_agent] enabled is on, a message recorded the want, it is not served and the project lists no background agent yet; otherwise a 403 that says which). It is the fleet tool's timer, which
-    lists the agent the want asks for. Every other check still applies as for the form, a retired or hidden project included; it never edits or removes an agent and never changes another sender's pending agent,
-    and it opens nothing else: the rename, the retire, the mandate and the color routes read form_senders only.
+    and never changes another sender's pending agent. The same label without the key's pass, or a machine token that is not a key, gets the rules above.
+    The fleet tool's timer, which lists a background agent for a project whose want is open (service/background_want.py), is a form call with its own key.
     A name belongs to one project, on every path: a name that is already an agent of another project (its page map or its pending list), or that starts
     with the longer name prefix of another project (team-alpha-docs-main under projects/alpha, when projects/alpha-docs is named team-alpha-docs), is a
-    409. Names compare case-folded here and for "already listed" and the pending 409. A non-table `[project_agent]` section switches form and background calls off.
-    The reply carries `page_yaml` (empty: the
+    409. Names compare case-folded here and for "already listed" and the pending 409.     The reply carries `page_yaml` (empty: the
     page is written from the record, so there is nothing for the form to show), `page_owed` false, the `mirror` and a `note` that says the record has the agent.
     """
     fields, bad = _verbs.agent_fields(body)
     if bad: return bad
     project, name, role, mandate, sender, front = fields
-    if _caller_pass.is_pass(machine) and not _form_call(machine, sender):       # a pass is the New session form's and nothing else: the other branches take a session id as the proof of who asks
+    if _caller_pass.is_pass(machine) and not _caller_pass.form_pass_ok(machine, sender):       # a pass is the New session form's and nothing else: the other branches take a session id as the proof of who asks
         return 403, {"error": PASS_NOT_FORM}
     surface, bad = _verbs.agent_surface(body, role, front)         # "" for sala, the default; a slack agent is a front agent that answers his Slack app messages
     if bad: return bad
@@ -151,16 +114,9 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     keeper_live = bool(rec["keeper"]) and rec["keeper"] in getattr(nm, "by_name", {})
     listed_by = (_pr.entries().get(rec["id"]) or {}).get("agents") or {}          # the agents the record lists, with who listed each (a migrated agent names nobody)
     first, more = _verbs.label_paths(rec, mark, owed, listed_by, keeper_live, sender, age)
-    form = _form_call(machine, sender)         # the New session form: the label AND the machine its token proves (never the body's)
-    bg = False
-    if not (form or first or more):             # a label that is neither the form's nor on the first-agent or further-agents path: is it the fleet tool's background call?
-        bg, bad = _bg_call(machine, sender, front, surface)
-        if bad: return bad
-    bad = _verbs.agent_caller_refusal(rec, key, form, first, more, sender, _anc.is_id(sender), nm.get, bg=bg)
+    form = _caller_pass.form_pass_ok(machine, sender)         # the New session form: a live pass of an approved key whose label covers `sender`
+    bad = _verbs.agent_caller_refusal(rec, key, form, first, more, sender, _anc.is_id(sender), nm.get)
     if bad: return bad
-    if bg:
-        bad = _verbs.bg_want_refusal(_bgw.open_state(rec["id"]), where)         # the project's want is open right now (switch on, recorded, not served, no background agent yet)
-        if bad: return bad
     prefixes = _verbs.project_prefixes(rec, entry, reg)      # the name, else the page's slug: an agent is always <project>-<role>
     bad = _verbs.prefix_refusal(name, prefixes, where)
     if bad: return bad
@@ -224,7 +180,7 @@ _RENAMING: set[str] = set()     # page keys a `post project-agent-rename` is wor
 def _project_agent_rename_checks(machine: str, body: dict[str, Any]) -> Any:   # -> (status, JSON) to answer, or (rec, old, new, prefixes, reg) to go on with
     """`client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>]`: rename an agent's entry in the `agents:` map of the project's
     record, in place (project_verbs.agent_rename), and the page's block follows from it. A session's own rename is the fleet tool's; this keeps the project in step with it.
-    Who: the New session form's caller only (_form_call: `sender` in [project_agent] form_senders AND the token's machine in form_machines), else 403.
+    Who: the New session form's caller only (a live pass of an approved key whose label covers `sender`), else 403.
     The record is changed first, atomically (the entry's place in the map, front or `background:` and the mandate stay as they are; a pending entry of the old name is
     dropped), then the page's mirror lines are written from it: the page is read from the page store with its revision and put back with that revision (a
     stale one is refused and read again), then read back. A mirror that cannot be written is told in the answer; the record is right already and the next
@@ -236,7 +192,7 @@ def _project_agent_rename_checks(machine: str, body: dict[str, Any]) -> Any:   #
     project · 422 the page's agents block is in a shape that cannot be edited in place · 502 gbrain did not give the page, refused the write or
     the read back does not show it · 409 "a rename of <page> is in progress; try again" while another rename of the same page is inside gbrain. Every refusal
     changes nothing. Pending agents and other agents are never touched; no session is renamed."""
-    fields, bad = _verbs.rename_fields(machine, body, _form_call)
+    fields, bad = _verbs.rename_fields(machine, body, _caller_pass.form_pass_ok)
     if bad: return bad
     project, old, new, sender = fields
     reg = _prj.with_made(_registry("projects"))
@@ -273,7 +229,7 @@ def _project_agent_rename_write(rec: dict[str, Any], old: str, new: str, prefixe
 
 def _project_agent_retire_checks(machine: str, body: dict[str, Any]) -> Any:   # -> (status, JSON) to answer, or (rec, name, sender) to go on with
     """The gate, the names and the project of `post project-agent-retire` (see _project_agent_retire)."""
-    fields, bad = _verbs.retire_fields(machine, body, _form_call)
+    fields, bad = _verbs.retire_fields(machine, body, _caller_pass.form_pass_ok)
     if bad: return bad
     project, name, sender = fields
     reg = _prj.with_made(_registry("projects"))
@@ -473,8 +429,7 @@ def _project_agent_rename(machine: str, body: dict[str, Any]) -> tuple[int, dict
 def _project_agent_retire(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`client.py post project-agent-retire <project> <name> [--sender <label>]`: sala retired a session, so stackshot takes the agent off its project:
     its line is removed from the project's agents map in the record (a pending entry of the name goes with it), and the page's `agents:` block follows from the record, with a timeline line on the page.
-    Who: the New session form's caller only, as `post project-agent-rename` (_form_call: `sender` in [project_agent] form_senders AND the token's
-    machine in form_machines), else 403. Like the rename, the record is changed first and the page's block is written from it (put at the revision it was read at, never forced, read
+    Who: the New session form's caller only, as `post project-agent-rename` (a live pass of an approved key whose label covers `sender`), else 403. Like the rename, the record is changed first and the page's block is written from it (put at the revision it was read at, never forced, read
     back); then the timeline line is added (page_debt's page store: gbrain's `add_timeline_entry`, dated today in the instance timezone, source "stackshot").
     A refused put (a revision that moved on) is read again and tried again; a page that still cannot be written is told in the answer, the record being right. The quick checks and the key in _RENAMING are under _PROJECT_LOCK; the gbrain calls run
     outside it, so a slow gbrain stalls nobody else, and a second retire or rename of the same page meanwhile is a 409 "in progress".

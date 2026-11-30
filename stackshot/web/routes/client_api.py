@@ -60,7 +60,7 @@ from stackshot.service import released as _relsvc
 from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
-from stackshot.service.projects import _form_call, _new_project, _project_agent, _project_agent_mandate, _project_agent_rename, _project_agent_retire, _project_list
+from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_rename, _project_agent_retire, _project_list
 from stackshot.service.store import _load
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
@@ -557,20 +557,20 @@ async def client_write(request: Request):
 
 
 # The For you list's two writes for the fleet tool's web server, which holds the machine token and has no board cookie or page token. Sub-paths of
-# /client, so their own routes (the generic one takes a single segment). Only the New session form's caller may (_form_call: `sender` in
-# [project_agent] form_senders AND the token's machine in form_machines; defaults: no sender label, no machine): a session that holds the machine
-# token must not be able to mute his items or clear his list. Any other caller: 403 with the reason.
-_FORYOU_NOT_FORM = ("refused: only the web form may change the For you list: `sender` must be a label in [project_agent] form_senders "
-                    "and the token must be a machine in form_machines")
+# /client, so their own routes (the generic one takes a single segment). Only the New session form's caller may (a live pass of an approved key whose
+# label covers `sender`, service/caller_pass.py form_pass_ok): a session that holds the machine token must not be able to mute his items or clear his list.
+# Any other caller: 403 with the reason.
+_FORYOU_NOT_FORM = ("refused: only the web form may change the For you list: the call must carry a pass of an approved key, "
+                    "and `sender` must be that key's label or start with it and a `-`")
 
 
 def _foryou_form_gate(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]] | str:
-    """The checks both routes share -> the sender label to log, or (status, JSON) to answer: 400 for a sender that is no label, 403 unless _form_call."""
+    """The checks both routes share -> the sender label to log, or (status, JSON) to answer: 400 for a sender that is no label, 403 unless the call carries a pass of an approved key that covers `sender`."""
     sender = body.get("sender")
     if not isinstance(sender, str) or not sender.strip() or len(sender.strip()) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in sender.strip()):
         return 400, {"error": "sender = the caller's own label: one line of at most 80 characters"}
     sender = sender.strip()
-    if not _form_call(machine, sender):
+    if not _caller_pass.form_pass_ok(machine, sender):
         return 403, {"error": _FORYOU_NOT_FORM}
     return sender
 

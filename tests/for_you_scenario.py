@@ -20,7 +20,7 @@ BID_A = 9160
 BID_B = 9161
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _form_pass
 tmp = _scratch.mkdtemp(prefix="foryoutest-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 EMAIL = "oliver@example.org"
@@ -490,10 +490,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("client.py get for-you prints that JSON and exits 0", rc == 0 and out_js.get("flags") == fy.flags() and [r["id"] for r in out_js.get("rows", [])] == [r["id"] for r in js["rows"]] and se.getvalue() == "", (rc, so.getvalue()[:300], se.getvalue()))
     # ---- the web server's two machine-token routes (sala's home-term: the token, no cookie, no page token): seen and watch
     host = socket.gethostname()
-    _cfg.CFG["project_agent"] = {"form_senders": ["fleet-web"], "form_machines": [host]}          # the form's caller: this label from this machine only
-    H_other = {"Authorization": "Bearer " + open(client.mint("other-box")).read().strip()}         # a second machine's token, not the form's
+    PASS_TOK, _pass_machine = _form_pass.issue("fleet-web")                                         # the form's caller: a pass of a key labelled fleet-web, and nothing else
+    HP = {"Authorization": "Bearer " + PASS_TOK}
+    H_other = {"Authorization": "Bearer " + open(client.mint("other-box")).read().strip()}         # a second machine's token, not a key
     ROW_KEYS = {"id", "kind", "item", "project", "what", "url", "urgent", "ts", "when", "slacked"}
-    def rpost(path, body, hd=H): return c.post(path, json=body, headers=hd)
+    def rpost(path, body, hd=HP): return c.post(path, json=body, headers=hd)
     def state(): return (json.dumps(fy.rows(), sort_keys=True), json.dumps(fy.flags(), sort_keys=True))
     def get_fy(): return c.get("/client/for-you", headers=H).json()
     def quiet(fn, *a, **k):
@@ -507,19 +508,20 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     anon = [c.post(p, json=b) for p, b in (("/client/for-you/seen", {"id": ids[0], "sender": "fleet-web"}), ("/client/items/a51/watch", {"state": "mute", "sender": "fleet-web"}))]
     bad_tok = [c.post(p, json=b, headers={"Authorization": "Bearer " + "x" * 40}) for p, b in (("/client/for-you/seen", {"id": ids[0], "sender": "fleet-web"}), ("/client/items/a51/watch", {"state": "mute", "sender": "fleet-web"}))]
     check("web routes: no token or an unknown token is 401 on both; nothing changes", [r.status_code for r in anon + bad_tok] == [401] * 4 and state() == s0, [r.status_code for r in anon + bad_tok])
-    # who may call: a wrong sender from the right machine, the right sender from the wrong machine, either one on an unknown item/row (the refusal comes first)
-    calls = [("/client/for-you/seen", {"id": ids[0], "sender": "osprey-x"}, H), ("/client/for-you/seen", {"id": "all", "sender": "fleet-web"}, H_other),
-             ("/client/for-you/seen", {"id": 99999, "sender": "home-web"}, H),
-             ("/client/items/a51/watch", {"state": "mute", "sender": "osprey-x"}, H), ("/client/items/a51/watch", {"state": "mute", "sender": "fleet-web"}, H_other),
-             ("/client/items/a49/watch", {"state": "mute", "sender": "FLEET-WEB"}, H)]
+    # who may call: a wrong sender with the key's pass, the right sender with a machine token that is not a key, either one on an unknown item/row (the refusal comes first)
+    calls = [("/client/for-you/seen", {"id": ids[0], "sender": "osprey-x"}, HP), ("/client/for-you/seen", {"id": "all", "sender": "fleet-web"}, H_other),
+             ("/client/for-you/seen", {"id": 99999, "sender": "home-web"}, HP),
+             ("/client/items/a51/watch", {"state": "mute", "sender": "osprey-x"}, HP), ("/client/items/a51/watch", {"state": "mute", "sender": "fleet-web"}, H_other),
+             ("/client/items/a49/watch", {"state": "mute", "sender": "FLEET-WEB"}, HP),
+             ("/client/for-you/seen", {"id": "all", "sender": "fleet-web"}, H), ("/client/items/a51/watch", {"state": "mute", "sender": "fleet-web"}, H)]
     res = [rpost(*a) for a in calls]
-    check("web routes: a wrong sender (right machine) and the right sender from another machine are 403 with a reason, on both routes, before any 404; nothing changes",
-          [r.status_code for r in res] == [403] * 6 and all("web form" in r.json().get("error", "") and "form_machines" in r.json()["error"] for r in res) and state() == s0 and pub[0] == p0,
+    check("web routes: a wrong sender (with the key's pass) and the right sender with a machine token that is not a key are 403 with a reason, on both routes, before any 404; nothing changes",
+          [r.status_code for r in res] == [403] * 8 and all("web form" in r.json().get("error", "") and "pass of an approved key" in r.json()["error"] for r in res) and state() == s0 and pub[0] == p0,
           [(r.status_code, r.text[:120]) for r in res])
     check("web routes: a sender that is missing, not a string or not one line is 400; a body that is not a JSON object is 400",
           [rpost("/client/for-you/seen", b).status_code for b in ({"id": ids[0]}, {"id": ids[0], "sender": 5}, {"id": ids[0], "sender": ""}, {"id": ids[0], "sender": "a\nb"})] == [400] * 4
           and rpost("/client/items/a51/watch", {"state": "mute"}).status_code == 400
-          and c.post("/client/for-you/seen", content=b"[1]", headers=H).status_code == 400 and c.post("/client/items/a51/watch", content=b"not json", headers=H).status_code == 400
+          and c.post("/client/for-you/seen", content=b"[1]", headers=HP).status_code == 400 and c.post("/client/items/a51/watch", content=b"not json", headers=HP).status_code == 400
           and state() == s0)
     # seen: a bad body is 400, an unknown row 404
     bad_ids = [{"sender": "fleet-web"}] + [{"id": v, "sender": "fleet-web"} for v in ("x1", "", 0, -3, True, 1.5, None, [1], "ALL", "3")]
@@ -570,7 +572,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("watch: a missing or bad state (loud, empty, upper case, a number, null, a list) is 400; nothing changes",
           [rpost("/client/items/a51/watch", b).status_code for b in bad_states] == [400] * len(bad_states) and state() == s1 and pub[0] == p4)
     check("watch: a bad state on an unknown item is 400 (the body is read first), not 404", rpost("/client/items/a49/watch", {"state": "loud", "sender": "fleet-web"}).status_code == 400)
-    # the client.py verbs, through the same app
+    # the client.py verbs, through the same app: the writes carry the key's pass, as the fleet tool's web server sends it
+    os.environ["STACKSHOT_CLIENT_PASS"] = PASS_TOK
     so, se = io.StringIO(), io.StringIO()
     rows_cli = [fy.add(key=f"web:cli{n}", kind="closed", gid="a50", item="a50", project="projects/alpha", what=f"cli {n}", url="")["id"] for n in (1, 2)]
     with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se): rc = client.main(["client.py", "post", "for-you-seen", "--id", str(rows_cli[0]), "--sender", "fleet-web"])
@@ -588,11 +591,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se): rc = client.main(["client.py", *argv])
         outs.append((rc, so.getvalue(), se.getvalue()))
     check("client.py: a 403, a 404, a bad id and a missing option each exit 1 with the reason on stderr and nothing on stdout; the flag was not changed by the refused call",
-          all(o[0] == 1 and o[1] == "" and o[2] for o in outs) and "form_senders" in outs[0][2] and "form_senders" in outs[1][2] and "404" in outs[2][2] and "404" in outs[3][2] and fy.flag("g9160") == "watch", outs)
+          all(o[0] == 1 and o[1] == "" and o[2] for o in outs) and "pass of an approved key" in outs[0][2] and "pass of an approved key" in outs[1][2] and "404" in outs[2][2] and "404" in outs[3][2] and fy.flag("g9160") == "watch", outs)
     # put everything back for the sections that follow
     (T / "store/g/9160.json").unlink(); fy.set_flag("g9160", "default"); fy.set_flag("a51", "mute"); fy.seen("all")
     for r in keep_rows: fy.add(key=r["key"] + ":restored", kind=r["kind"], gid=r["gid"], item=r["item"], project=r["project"], what=r["what"], url=r["url"], urgent=r["urgent"], ts=r["ts"])
-    _cfg.CFG.pop("project_agent", None)
+    os.environ.pop("STACKSHOT_CLIENT_PASS", None)
 check("the server's own read gives the same", client_reads_svc._client_get("for-you", {})[0] == 200 and json.loads(client_reads_svc._client_get("for-you", {})[2])["flags"] == fy.flags())
 
 # ---- 9. a Slack post that failed is tried again on the next pass, then marked; at most three tries; only young rows; only with a Slack path

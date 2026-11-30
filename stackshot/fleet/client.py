@@ -94,20 +94,13 @@ runs on every box.
                                 or to a front agent its page lists: the id is $CLAUDE_CODE_SESSION_ID (Claude Code sets it in every Bash
                                 command) or --sender <transcript id | cse_ id>; a bare name is refused. That id is the session's own
                                 word, as every client call's sender is: the machine token proves the machine, nothing proves the session.
-                                One more caller: the fleet tool's New session form, which has no session. A call whose --sender is a label in the
-                                server's [project_agent] form_senders (default: none) AND whose token is a machine in form_machines
-                                (default: none) may list a new agent on any LISTED project, with or without agents (a hidden
+                                One more caller: the fleet tool's New session form, which has no session. A call that carries a pass of an
+                                approved caller key (service/caller_pass.py) whose label covers --sender (the key's label, or a label that starts with it and a `-`)
+                                may list a new agent on any LISTED project, with or without agents (a hidden
                                 project: 403, list it again first with post project-list). The name must still start with the project's name;
-                                it never changes an agent already listed. The same label from another machine, or another label from that
-                                machine, gets the rules above.
-                                A third caller: the fleet tool's timer, for a project with an open want for a background agent (a message reached it and it lists
-                                none: `client.py background-wanted`). A BACKGROUND CALL has a --sender label in the server's [project_agent] bg_senders (default: none) AND
-                                a token from a machine in bg_machines (default: none; when empty, form_machines), and lists a background agent only (--back, no slack surface) on a project whose want is
-                                open right now: [background_agent] enabled on, the want recorded and not served, and no background agent listed yet. Anything else is 403,
-                                and the reason names the condition that failed (the machine is not allowed, not a background agent, no open want: off, none recorded, served, a
-                                background agent already, or a project that is hidden, retired or not a top-level project with a front agent). The name check, the clashes and the
-                                listed and pending rules are the form's. It never changes an agent already listed, and opens nothing else: bg_senders gives no access to
-                                project-agent-rename, -retire or -mandate, nor to the For you writes and the saved colors.
+                                it never changes an agent already listed. A label without the key's pass, or a machine token that is not a key, gets the rules above.
+                                The fleet tool's timer, which lists a background agent (--back) for a project with an open want (`client.py background-wanted`), is such a
+                                call too, with its own key.
                                 The agent is written to the project's agents map in the project record, with its mandate line, and then the page's
                                 `agents:` block is written from the record (a project with no page of this instance's page store gets no page write):
                                 there is no line the page still owes, so the reply carries "page_owed": false and "page_yaml": "", and a "mirror"
@@ -176,9 +169,8 @@ runs on every box.
                                 slug), in place: the entry keeps its mandate text, its place in the map and its front or background side. The page's
                                 `agents:` block is then written from the record (project_verbs.agent_rename), and the registry, projects.json and
                                 roles.json follow.
-                                It renames no session (the fleet tool's). Same gate as the New session form's calls: --sender must be a label in
-                                the server's [project_agent] form_senders AND the token a machine in form_machines, else 403 (no default label:
-                                pass it; a background call's label in bg_senders does not count). NEW must start with the project's name and belong to no other project. Prints the server's JSON, exit 0:
+                                It renames no session (the fleet tool's). Same gate as the New session form's calls: --sender must be the label of the key
+                                whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name and belong to no other project. Prints the server's JSON, exit 0:
                                 {"project", "key", "result": "renamed" | "already renamed", "old", "new", "front", "role", "mandate", "note"}. "already
                                 renamed" (200) = OLD is no longer listed and NEW is; the reply carries NEW's front, role and mandate so the caller
                                 can check it is the entry it expects. Treat it as done only for a rename you started (a retry after a lost reply):
@@ -198,8 +190,8 @@ runs on every box.
                                 "archive_note"; the Projects page then lists the project under Archived). With open items left the project stays as it is and is archived by stackshot's own ten-minute
                                 sweep once none is left, however they left (completed or handed to another project); a failed page write is told in
                                 the note and does not fail the retire. Nothing more is asked of the caller.
-                                Same gate as post project-agent-rename: --sender must be a label in the server's [project_agent] form_senders
-                                (sala's: sala-retire) AND the token a machine in form_machines, else 403 (no default label: pass it; a background call's label in bg_senders does not count).
+                                Same gate as post project-agent-rename: --sender must be the label of the key whose pass the call carries
+                                (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused).
                                 Prints the server's JSON, exit 0: {"project", "key", "result", "agent", "note", ...} with
                                 200 "line removed" = the agent was on the project's agents map and is off it, the page written from the record (or the agent is the
                                 project's own session, named by its page's display-name, on a one-session project with no agents map: its agents map is now empty) ·
@@ -212,8 +204,8 @@ runs on every box.
   client.py post for-you-seen --id <row id | all> --sender <label>
   client.py post watch --item <board#N> --state <watch|mute|default> --sender <label>
                                 the web server's two writes on the For you list (the fleet tool's web server): mark a row (or every row) seen, and set an
-                                item's Watch / Mute / Default. Both are refused (403) unless `--sender` is a label in the server's
-                                [project_agent] form_senders (default: none) AND the token is a machine in form_machines (default: none),
+                                item's Watch / Mute / Default. Both are refused (403) unless the call carries a pass of an approved caller key
+                                and `--sender` is that key's label or starts with it and a `-`,
                                 the same check as the New session form's: a session holding the machine token may not clear his list or mute
                                 his items. There is no default sender: pass the label. Prints the server's JSON, exit 0: for-you-seen
                                 {"ok", "seen": [ids marked], "rows": [the unseen rows, as get for-you]} (404 a row not on the list); watch
@@ -871,14 +863,13 @@ def sweep_step_proof(argv: list[str], timeout: float = 180.0) -> int:
 
 
 PROJECT_AGENT_USAGE = ('usage: client.py post project-agent <project> <name> --role <role> (--front | --back) [--surface sala|slack] --mandate "<one line>" [--sender <session id | label>]'
-                       '\n  --sender: the asking session\'s id (the keeper or a front agent); the New session form\'s label (form_senders) from its machine; or, with --back, the timer\'s label (bg_senders) for a project whose want is open')
+                       '\n  --sender: the asking session\'s id (the keeper or a front agent); the New session form\'s key label (the call carries that key\'s pass)')
 
 
 def project_agent(argv: list[str], timeout: float = 30.0) -> int:
     """List a new agent of a project → exit 0 recorded, 1 refused, not reached or misused. The server allows the
     the agent marked as the project's keeper and its front agents, told by the asking session's id: --sender, else $CLAUDE_CODE_SESSION_ID. Also allowed: the fleet tool's New
-    session form (a --sender label in the server's [project_agent] form_senders, sent from a machine in form_machines), on any listed project; and a background call, the fleet tool's timer
-    listing a background agent (--back) for a project whose want is open (a --sender label in bg_senders, from a machine in bg_machines, else form_machines)."""
+    session form (a call that carries a pass of an approved key whose label covers --sender), on any listed project, the fleet tool's timer included."""
     a, opt = list(argv), {}
     for k in ("role", "mandate", "sender", "surface"):
         if "--" + k in a:
