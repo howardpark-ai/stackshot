@@ -1765,13 +1765,16 @@ try:
     check("registry, config.registry_audit_send() reads the boolean true only", _cfg.registry_audit_send() is True and tomllib.loads(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))["registry_audit"]["send"] is False)
     rec_clear(); fake(); rec = go(f33, env_=rg_env(RG))
     rg_msgs = {to: (text, fyi) for to, text, fyi in sent if "Project registry" in text and to != "projects/example"}
-    check("registry: one message to each agent the problems go to (a finding with nobody live goes to the audit's -main agent), not fyi, kind registry on the record",
-          sorted(rg_msgs) == ["alpha-builder", "alpha-main", "falcon-main"] and all(fyi is False for _, fyi in rg_msgs.values())
-          and sorted((m["to"], m["lines"]) for m in rec["messages"] if m.get("kind") == "registry") == [("alpha-builder", 1), ("alpha-main", 2), ("falcon-main", 1)], (sorted(rg_msgs), rec["messages"]))
-    check("...a front agent's message starts with [for Oliver], a background agent's does not; each line is '<page> · <problem> · <name> · <fix>' and the head says each line names its fix",
-          rg_msgs["alpha-main"][0].startswith("[for Oliver]") and rg_msgs["falcon-main"][0].startswith("[for Oliver]") and not rg_msgs["alpha-builder"][0].startswith("[for Oliver]")
-          and "projects/alpha · page lines differ · display-name · run `tools/project.py mirror prj_0000b001`" in rg_msgs["alpha-main"][0] and "each line says the fix" in rg_msgs["alpha-main"][0]
+    check("registry: one message to each agent the problems go to, never a front agent (a line whose agent is a front agent, or that has nobody live, goes to the audit's builder), not fyi, kind registry on the record",
+          sorted(rg_msgs) == ["alpha-builder", "falcon-engineer"] and all(fyi is False for _, fyi in rg_msgs.values())
+          and sorted((m["to"], m["lines"]) for m in rec["messages"] if m.get("kind") == "registry") == [("alpha-builder", 1), ("falcon-engineer", 3)], (sorted(rg_msgs), rec["messages"]))
+    check("...no registry message is marked [for Oliver] (admin work for the board's keeper); each line is '<page> · <problem> · <name> · <fix>' and the head says each line names its fix",
+          not any(t.startswith("[for") for t, _ in rg_msgs.values())
+          and "projects/alpha · page lines differ · display-name · run `tools/project.py mirror prj_0000b001`" in rg_msgs["falcon-engineer"][0] and "each line says the fix" in rg_msgs["falcon-engineer"][0]
           and all(len(l.split(" · ")) == 4 for t, _ in rg_msgs.values() for l in t.splitlines() if l.startswith("projects/")), rg_msgs)
+    check("...the other reports keep their marks: par_target marks a front agent's line by default and names a gone agent's -main fallback marked; only the registry and page agent lines ask for unmarked",
+          AR.par_target(rgf("projects/alpha", "x", "n", "alpha-main"), env()) == ("alpha-main", True) and AR.par_target(rgf("projects/alpha", "x", "n", "alpha-main"), env(), False) == ("falcon-engineer", False)
+          and AR.par_target(rgf("projects/alpha", "x", "n", ""), env()) == ("falcon-main", True) and AR.par_target(rgf("projects/alpha", "x", "n", "alpha-builder"), env(), False) == ("alpha-builder", False), None)
     check("...the record carries them apart from the item findings: registry, no finding and no category count; the summary says how many",
           rec["registry"]["checked"] is True and len(rec["registry"]["findings"]) == 4 and rec["registry"]["findings"][0].keys() >= {"page", "line", "name", "project", "to"} and rec["findings"] == []
           and "registry" not in " ".join(rec["by_category"]) and any("registry problems 4" in t for to, t, fy in sent if to == "projects/example"), (rec["registry"], rec["by_category"]))
@@ -1793,23 +1796,23 @@ try:
     check("registry: the check is given the run's items and its time", seen33 and seen33[0][0] == sorted(f33) and seen33[0][1] == now, seen33)
     rec_clear(); sent.clear(); out = []
     res = AR.run(dry=True, now=now, items=f33, anchors={}, env=rg_env(RG), rubric=RUBRIC_TEXT, out=out.append)
-    check("registry, a dry run lists the problems with their recipients, sends nothing and writes no record", any("[registry · sending on] 4 problem(s) on 4 page(s)" in l for l in out) and any("[registry] projects/alpha" in l and "(to alpha-main)" in l for l in out)
-          and any("[registry] projects/delta" in l and "(to falcon-main)" in l for l in out) and res["registry"]["checked"] is True and sent == [] and list((T / "state/audit").glob("run-*.json")) == [], (out, sent))
+    check("registry, a dry run lists the problems with their recipients, sends nothing and writes no record", any("[registry · sending on] 4 problem(s) on 4 page(s)" in l for l in out) and any("[registry] projects/alpha" in l and "(to falcon-engineer)" in l for l in out)
+          and any("[registry] projects/delta" in l and "(to falcon-engineer)" in l for l in out) and res["registry"]["checked"] is True and sent == [] and list((T / "state/audit").glob("run-*.json")) == [], (out, sent))
     out = []
     AR.run(dry=True, now=now, items=f33, anchors={}, env=rg_env({"checked": False, "note": "x", "silent": True, "projects": 0, "pages": 0, "findings": []}), rubric=RUBRIC_TEXT, out=out.append)
     check("registry, a dry run on an empty record says nothing about it", not any("[registry]" in l for l in out), out)
     # once a day: a second run of the date sends an agent nothing a delivered message of the date already told it; a message that was not delivered is tried again; the next date sends again
     rec_clear(); rec1 = go(f33, env_=rg_env(RG)); first = sorted(to for to, t, fy in sent if "Project registry" in t and to != "projects/example")
     rec2 = go(f33, env_=rg_env(RG), now=now + 600); second = [to for to, t, fy in sent if "Project registry" in t and to != "projects/example"]
-    check("registry, once a day: the first run of a date tells three agents, a second run of the same date tells none and the record names who was told earlier", first == ["alpha-builder", "alpha-main", "falcon-main"] and second == []
+    check("registry, once a day: the first run of a date tells two agents, a second run of the same date tells none and the record names who was told earlier", first == ["alpha-builder", "falcon-engineer"] and second == []
           and sorted(rec2["registry"]["told_earlier_today"]) == first and not [m for m in rec2["messages"] if m.get("kind") == "registry"] and len(rec2["registry"]["findings"]) == 4, (first, second, rec2["registry"]))
     rec3 = go(f33, env_=rg_env(RG), now=now + 86400 + 600); third = sorted(to for to, t, fy in sent if "Project registry" in t and to != "projects/example")
     check("registry, …the next date tells them again (until the problem is fixed)", third == first and rec3["registry"]["told_earlier_today"] == [], third)
     rec_clear()
     def flaky(to, text, fyi=False):
-        sent.append((to, text, fyi)); return (to != "alpha-main"), "[500] no"
+        sent.append((to, text, fyi)); return (to != "falcon-engineer"), "[500] no"
     rec_a = go(f33, env_=rg_env(RG, deliver=flaky)); rec_b = go(f33, env_=rg_env(RG), now=now + 600); retried = [to for to, t, fy in sent if "Project registry" in t and to != "projects/example"]
-    check("registry, …a message that was not delivered does not count as told: the second run of the date sends it again, and only it", retried == ["alpha-main"] and sorted(rec_b["registry"]["told_earlier_today"]) == ["alpha-builder", "falcon-main"], (retried, rec_b["registry"]))
+    check("registry, …a message that was not delivered does not count as told: the second run of the date sends it again, and only it", retried == ["falcon-engineer"] and sorted(rec_b["registry"]["told_earlier_today"]) == ["alpha-builder"], (retried, rec_b["registry"]))
     rec_clear(); rec = go(f33, env_=rg_env({**RG, "unrouted": True}))
     check("registry, sala's list unreadable (the result is unrouted): nothing is sent even with send on, the findings stay on the record", not [1 for to, t, fy in sent if "Project registry" in t and to != "projects/example"]
           and len(rec["registry"]["findings"]) == 4, rec["registry"])
