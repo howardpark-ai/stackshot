@@ -1079,5 +1079,37 @@ check("dry run: read only: no file of the store changed", snap2 == {pth.name: pt
 cn = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/model_guard_report.py"), "--owner-mover", "--store", str(T / "no-such-folder")], capture_output=True, text=True, env=env_)
 check("dry run: --store with a missing folder is an error, not an empty report", cn.returncode == 2 and "not a folder" in cn.stderr, (cn.returncode, cn.stderr))
 
+# ================================================================ 3b. a park stated by wait_kind=time on his checked words: they are its reason, read with the instance's own date words
+def _ko(*points): return "".join(chr(p) for p in points)      # Korean text built from code points: the public repo keeps no Hangul run in its files
+KO_QUOTE = _ko(50724, 45720, 51008, 32, 51068, 51060, 32, 47566, 50520, 45348, 46, 32, 45236, 51068, 32, 50724, 51204, 50640, 32, 48337, 50896, 50640, 32, 44032, 32, 48400, 50556, 44192, 45796, 46)      # "It was a busy day today. I should go to the hospital tomorrow morning."
+KO_SHORT = _ko(45236, 51068, 32, 50724, 51204, 50640, 32, 48337, 50896, 50640, 32, 44032, 32, 48400, 50556, 44192, 45796, 46)      # "I should go to the hospital tomorrow morning."
+KO_MSG = "bbbbbbbb-bbbb-4bbb-8bbb-000000000001"
+EN_MSG = "bbbbbbbb-bbbb-4bbb-8bbb-000000000002"
+_now_z = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+(T / f"transcripts/-home-x/{U['home-front']}.jsonl").write_text("\n".join(json.dumps({"type": "user", "uuid": u, "timestamp": _now_z, "origin": {"kind": "human"}, "message": {"role": "user", "content": c}})
+    for u, c in ((KO_MSG, KO_QUOTE), (EN_MSG, "park it until tomorrow"))) + "\n", encoding="utf-8")
+from stackshot.web.tools import update as _wt_update_
+def said_park(i, quote, msg):
+    item(i, needs=[BACK])
+    try:
+        _wt_update_.stackshot_update(f"a{i}", sender="home-front", wait_kind="time", until=day(1) + "T09:00", said=[{"tag": "Acked-by", "quote": quote, "msg": msg, "session": U["home-front"]}]); return ""
+    except Exception as e_:
+        return str(e_)
+_was_kw = _cfg.CFG.get("keywords")
+try:
+    _cfg.CFG["keywords"] = {}
+    check("3b snooze: a park by wait_kind=time and until, on his checked English words that park, is accepted and records them (it was refused as having no reason)", said_park(901, "park it until tomorrow", EN_MSG) == ""
+          and mt(901)["cap_ok"]["quote"] == "park it until tomorrow" and _WT.words_of(mt(901))["quote"] == "park it until tomorrow", mt(901))
+    ko_none = said_park(902, KO_QUOTE, KO_MSG)
+    check("3b snooze: …his Korean words read as no date while the instance lists no Korean date word (the keywords add them, as for every other language)", "no reason" in ko_none, ko_none[:200])
+    _cfg.CFG["keywords"] = {"dates": {"tomorrow": [_ko(45236, 51068)]}}      # the Korean word for tomorrow
+    check("3b snooze: ...with the instance's date words listing the word for tomorrow, his Korean sentence containing it is the park's reason", said_park(903, KO_QUOTE, KO_MSG) == "" and mt(903)["cap_ok"]["quote"] == KO_QUOTE, mt(903))
+    check("3b snooze: …and the shorter quote of the same sentence too", said_park(904, KO_SHORT, KO_MSG) == "" and mt(904)["cap_ok"]["quote"] == KO_SHORT, mt(904))
+    item(906, needs=[BACK])
+    refused_nw("3b snooze: …a park by wait_kind=time and until with no words of his is still refused", 906, lambda: _wt_update_.stackshot_update("a906", sender="home-front", wait_kind="time", until=day(1) + "T09:00"), "no reason")
+finally:
+    if _was_kw is None: _cfg.CFG.pop("keywords", None)
+    else: _cfg.CFG["keywords"] = _was_kw
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model guards scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
