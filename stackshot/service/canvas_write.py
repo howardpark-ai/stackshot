@@ -132,7 +132,7 @@ def _also_of(data: bytes | str, item: str | None) -> list[str]:
     text = data if isinstance(data, str) else data.decode("utf-8", "replace")
     if not board():
         return []
-    ids = [_norm_id(f"board#{n}") for n in _page.item_links(text, board())]
+    ids = [_norm_id(f"{_gh.id_prefix()}#{n}") for n in _page.item_links(text, board())]
     return [i for i in ids if i != item]
 
 
