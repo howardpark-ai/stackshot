@@ -348,7 +348,7 @@ issues_repo = ""                                    # owner/name of the board re
 issues_repo_id = ""                                 # GitHub's numeric id of that repo (a positive integer; empty = not set). Set, every call for the repo
                                                     # goes to /repositories/<id>/..., which survives a transfer to another owner (GitHub follows a 301 on a
                                                     # read but not on a write); issues_repo still names it on the board and in the issue links
-issue_ids = false                                   # true: a new item's id is its issue number, kept as <letter><n> in the store and written board#<n>; the
+issue_ids = false                                   # true: a new item's id is its issue number, kept as <letter><n> in the store and written <board name>#<n>; the
                                                     # create then waits for GitHub (the one write that does). false (the default): the [ids] letter sequence
 issues_letter = "g"                                 # the store letter of issue-numbered items (g/<n>.json). Restart-only, like [ids] letter
 local_letter = "l"                                  # the store letter of an item created while GitHub was down (l/<n>.json, id l<n>): temporary, the
@@ -703,7 +703,7 @@ enabled = true                                      # false: the pass does nothi
 max_pause_hours = 4                                 # the longest a pause (enabled = false, or a paused_until) holds the pass, counted from when the server first saw it (the reload or start that
                                                     # read it; kept in <state>/stall_pause.json so a restart does not reset the clock). After it the pass runs although the file still says false.
                                                     # A value above 24 is read as 24: no pause is longer. Live
-# pause_item = "board#N"                          # an agent never switches the pass off. A pause (enabled = false, or a paused_until still ahead) is honored only when this names a
+# pause_item = "<board name>#N"                          # an agent never switches the pass off. A pause (enabled = false, or a paused_until still ahead) is honored only when this names a
                                                     # board item that carries the owner's own answer approving a pause (a board answer or comment, or his GitHub comment, whose option or text says "pause") dated within the 4 hours before the server first
                                                     # saw the setting. Otherwise the server keeps the pass running, logs ONE line (`stall: pause refused, the pass keeps running: <why>`, once per
                                                     # config load) and doctor shows it. Unset (the default) = every pause is refused. Live
@@ -842,7 +842,7 @@ dated_wait_min_hours = 1                            # a doing item whose wake is
                                                     # an item wrong is refused with what is wrong and the fix: an alive item with no valid mover (the owner, a live session or the
                                                     # project's background agent), a wait without its input, post-wake mover, reason (his words or a real date) or end, a decision with a
                                                     # hold, a second mover in needs, a placeholder (TBD), a next line with no `<name>:` or one that reads as a wait, a next line that defers on an open item in words (once, after,
-                                                    # when, until or before, then a board#N) while `after` does not name it, an alarming word
+                                                    # when, until or before, then a <board name>#N) while `after` does not name it, an alarming word
                                                     # (the words in `model_guards.ALARM`). A guard on a field runs when the write sets that field, the state checks when it
                                                     # sets a field that defines the state or the wait; a close is never refused. The brief carries one line with what the guards would
                                                     # refuse on the items already there (stackshot/tools/model_guard_report.py has it in full); those items are only reported, never changed

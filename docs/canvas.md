@@ -60,7 +60,7 @@ One MCP tool, `canvas`, with `action` = `add | update | history | undo | list | 
 
 `add`, `update` and `undo` are refused while `[canvas] write` is not true, and on a [standby copy](read-only-standby.md); `history`, `list` and `read` always answer. A revision is always `update`: a new `add` gives a new number and a new address, so a link to the old one would keep showing the old page.
 
-A page is refused, with nothing saved, when it is empty, over 5 MiB, not UTF-8 or holds a NUL byte, when a title is over 200 characters, or when its first part holds no link to an item: a clickable `<a href="<board>/items/N">` (the board's own address, [instance] board_url), within the first 2000 characters once the head, comments, styles and scripts are left out. A `data-href`, a `<link>`, an anchor that is hidden or inside a title, textarea, noscript or template does not count; the first link found names the canvas's item. The bare text `board#N` is not a link. The canvas's item is the one the link names.
+A page is refused, with nothing saved, when it is empty, over 5 MiB, not UTF-8 or holds a NUL byte, when a title is over 200 characters, or when its first part holds no link to an item: a clickable `<a href="<board>/items/N">` (the board's own address, [instance] board_url), within the first 2000 characters once the head, comments, styles and scripts are left out. A `data-href`, a `<link>`, an anchor that is hidden or inside a title, textarea, noscript or template does not count; the first link found names the canvas's item. The bare text `<board name>#N` is not a link. The canvas's item is the one the link names.
 
 A **notice** is not a refusal: the page is saved and the reply says what to fix. It is given for a decision page, a page whose item needs the owner's decision, when its visible text is longer than one screen (about 1200 characters) or its first line has no question (a `?`) or no recommendation (the word `recommend`). The link to the item is not counted as text.
 
@@ -94,7 +94,7 @@ It sets numbers and replaces pages, so turn it on for the move and off after. Th
 | `modified` | the page's time, epoch seconds |
 | `session` | optional: who wrote the page |
 | `counter` | optional: the highest number the sending store ever gave; the board's counter never goes below it |
-| `title`, `item` | optional, with the current page only: the title and the item's id (`board#<n>` or a store id) |
+| `title`, `item` | optional, with the current page only: the title and the item's id (`<board name>#<n>` or a store id) |
 
 The answer is `{"ok": true, "number", "version", "result", "sha256"}`. A rerun is safe:
 

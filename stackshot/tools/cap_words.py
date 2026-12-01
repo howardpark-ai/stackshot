@@ -42,6 +42,7 @@ from typing import Any
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
+from stackshot.github import ghsync as _gh  # noqa: E402
 from stackshot.model import member_gates as _mgates  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.model import title_label as _tl  # noqa: E402
@@ -50,6 +51,11 @@ A_ITEMS: tuple[int, ...] = ()      # the items --a-item names (the owner's own p
 B_ITEMS: tuple[int, ...] = ()      # the items --b-item names (an agent's park to a real-world date)
 B_BASIS: dict[int, str] = {}       # a basis proposed for a B item before --basis: none; every basis comes from --basis
 _ISO = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
+
+
+def _bid(n: Any) -> str:
+    """Item n as a person reads it: <board name>#n, board#n while the board has no name."""
+    return f"{_gh.id_prefix()}#{n}"
 
 
 def store() -> Path:
@@ -114,11 +120,11 @@ def plan_a(n: int, use: str, now: float) -> dict[str, Any]:
     gid = f"g{n}"
     item = load(n)
     if item is None:
-        return {"n": n, "kind": "A", "found": False, "lines": [f"board#{n}: not in the store"]}
+        return {"n": n, "kind": "A", "found": False, "lines": [f"{_bid(n)}: not in the store"]}
     m = item.get("metadata") or {}
     out = {"n": n, "kind": "A", "found": False, "body": None, "lines": []}
     L = out["lines"]
-    L.append(f"board#{n} · {_tl.bare(item.get('subject'))}")
+    L.append(f"{_bid(n)} · {_tl.bare(item.get('subject'))}")
     L.append(f"  state: {item.get('status')}; wake {m.get('wake') or 'none'}; hold {bool(m.get('hold'))}; needs {m.get('needs') or 'none'}")
     if item.get("status") == "open":
         L.append("  now: " + status_line(gid, item, now))
@@ -155,7 +161,7 @@ def plan_a(n: int, use: str, now: float) -> dict[str, Any]:
         L.append("  NOTHING TO RECORD: the item is not open")
     else:
         sha = first_commit(n, pick)
-        body = {"item": f"board#{n}", "quote": str(pick.get("text") or "").strip(), "commit": sha}
+        body = {"item": _bid(n), "quote": str(pick.get("text") or "").strip(), "commit": sha}
         if pick.get("comment_id") is not None:
             body["comment_id"] = pick["comment_id"]
         else:
@@ -173,11 +179,11 @@ def plan_b(n: int, basis_override: str, now: float) -> dict[str, Any]:
     gid = f"g{n}"
     item = load(n)
     if item is None:
-        return {"n": n, "kind": "B", "found": False, "lines": [f"board#{n}: not in the store"]}
+        return {"n": n, "kind": "B", "found": False, "lines": [f"{_bid(n)}: not in the store"]}
     m = item.get("metadata") or {}
     out = {"n": n, "kind": "B", "found": False, "body": None, "lines": []}
     L = out["lines"]
-    L.append(f"board#{n} · {_tl.bare(item.get('subject'))}")
+    L.append(f"{_bid(n)} · {_tl.bare(item.get('subject'))}")
     L.append(f"  state: {item.get('status')}; wake {m.get('wake') or 'none'}; due {m.get('due') or 'none'}; hold {bool(m.get('hold'))}")
     if item.get("status") == "open":
         L.append("  now: " + status_line(gid, item, now))
@@ -205,9 +211,9 @@ def plan_b(n: int, basis_override: str, now: float) -> dict[str, Any]:
     elif why:
         L.append(f"  NOTHING TO RECORD: {why}")
     else:
-        out.update(found=True, body={"item": f"board#{n}", "basis": basis})
+        out.update(found=True, body={"item": _bid(n), "basis": basis})
         L.append(f"  WOULD RECORD wait_basis for wake {m.get('wake')}: “{basis}”")
-        L.append("    proposed from the item's own text; replace with --basis board#%d=\"…\"" % n)
+        L.append(f"    proposed from the item's own text; replace with --basis {_gh.id_prefix()}#{n}=\"…\"")
     return out
 
 
@@ -226,7 +232,7 @@ def main(argv: list[str]) -> int:
         out = {}
         for x in items:
             k, sep, v = x.partition("=")
-            m = re.fullmatch(r"(?:board)?#?(\d+)", k.strip())
+            m = re.fullmatch(_gh.id_word() + r"?#?(\d+)", k.strip())
             if not (m and sep and v.strip()):
                 ap.error(f"{what} takes board#N=<value>, got {x!r}")
             out[int(m[1])] = v.strip()
@@ -236,7 +242,7 @@ def main(argv: list[str]) -> int:
     for opt, what in ((a.a_item, "--a-item"), (a.b_item, "--b-item")):
         got = []
         for x in opt:
-            m = re.fullmatch(r"(?:board)?#?(\d+)", x.strip())
+            m = re.fullmatch(_gh.id_word() + r"?#?(\d+)", x.strip())
             if not m:
                 ap.error(f"{what} takes board#N, got {x!r}")
             got.append(int(m[1]))
@@ -246,7 +252,7 @@ def main(argv: list[str]) -> int:
             b_items += tuple(got)
     only = set()
     for x in a.item:
-        m = re.fullmatch(r"(?:board)?#?(\d+)", x.strip())
+        m = re.fullmatch(_gh.id_word() + r"?#?(\d+)", x.strip())
         if not m:
             ap.error(f"--item takes board#N, got {x!r}")
         only.add(int(m[1]))
@@ -267,10 +273,10 @@ def main(argv: list[str]) -> int:
     for p in todo:
         status, d = _client.post("cap-words", {**p["body"], "sender": a.sender.strip()}, 60.0)
         if status == 200 and isinstance(d, dict):
-            print(f"recorded board#{p['n']}: {d.get('action')}" + (f" · {d.get('source')}" if d.get("source") else ""))
+            print(f"recorded {_bid(p['n'])}: {d.get('action')}" + (f" · {d.get('source')}" if d.get("source") else ""))
         else:
             bad += 1
-            print(f"NOT recorded board#{p['n']}: [{status}] {d.get('error') if isinstance(d, dict) else d}")
+            print(f"NOT recorded {_bid(p['n'])}: [{status}] {d.get('error') if isinstance(d, dict) else d}")
     return 1 if bad else 0
 
 

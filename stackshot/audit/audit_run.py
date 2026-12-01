@@ -443,7 +443,7 @@ def suspects(items: dict[str, dict[str, Any]], now: float, env: Env, judged: dic
             for n in _BOARD_RX.findall(_steps.first_line(s["text"])):
                 gs = by_num.get(n) or []
                 if len(gs) == 1 and gs[0] != gid and items[gs[0]].get("status") == "completed":
-                    ev.setdefault("next-done", f"open step cites board#{n}, which is closed: {_clip(_steps.first_line(s['text']), 120)}")
+                    ev.setdefault("next-done", f"open step cites {_gh.id_prefix()}#{n}, which is closed: {_clip(_steps.first_line(s['text']), 120)}")
         kinds = [k.lower() for k in _states.kinds_of(meta)]
         ask = " ".join(str(meta.get("ask") or "").split())
         if not parked:
@@ -593,13 +593,18 @@ def judge(items: dict[str, dict[str, Any]], picked: list[dict[str, Any]], now: f
     return found, entries, {"made": n_calls, "failed": n_fail, "timed_out": timed_out, "notes": notes[:10]}
 
 
+def _now_keys(d: Any) -> dict[str, Any]:
+    """A stored {id as shown: …} map (a record's judged, goal_judged, page_judged) keyed by the id as shown now (ghsync.as_shown): a record written before the board had its name reads on. {} for no map."""
+    return {_gh.as_shown(k): v for k, v in d.items()} if isinstance(d, dict) else {}
+
+
 def carried(prev_judged: dict[str, Any], items: dict[str, dict[str, Any]], picked_ids: set[str], by_shown: dict[str, str]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """The previous record's `judged` entries that still hold: the item is open and was not judged again this run. → (entries to keep, the findings of its unchanged "yes" verdicts). A "yes" verdict of a kind that has no model call
-    any more (not in CHECKS_MODEL) is dropped, so its finding is not sent again."""
+    any more (not in CHECKS_MODEL) is dropped, so its finding is not sent again. An entry stored before the board had its name is kept under the id as shown now (_now_keys)."""
     from stackshot.tools import board_report as _br  # noqa: PLC0415
     keep: dict[str, Any] = {}
     again: list[dict[str, Any]] = []
-    for sid, e in (prev_judged or {}).items():
+    for sid, e in _now_keys(prev_judged).items():
         gid = by_shown.get(sid)
         if not gid or items[gid].get("status") != "open" or sid in picked_ids or not isinstance(e, dict):
             continue
@@ -740,7 +745,7 @@ def finding_key(f: dict[str, Any]) -> tuple[str, str, str]:
     """What makes two findings the same finding: the item, the check and, for the reports whose category holds several checks (`next rules`: the rule, `board checks`: the kind, `wait-loop`: the ring), which one."""
     cat = str(f.get("category") or "")
     sub = str(f.get("detail") or "").split(":", 1)[0].strip() if cat in ("next rules", "board checks", "wait-loop") else ""      # a wait loop's detail opens `loop <fingerprint>:`, so a changed ring is another finding
-    return str(f.get("id") or ""), cat, sub
+    return _gh.as_shown(f.get("id")), cat, sub      # the item as shown now: a finding stored before the board had its name is the same finding
 
 
 def written_since_run(last: float, started: float | None, sending_from: float | None, end: float | None) -> bool:
@@ -1038,7 +1043,7 @@ def deliver_findings(env: Env, fresh: list[dict[str, Any]], label: str, items: d
     by_shown: dict[str, str] = {}
     if items:
         from stackshot.tools import next_report as _nr  # noqa: PLC0415
-        by_shown = {_nr.shown(g): g for g in items}
+        by_shown = _gh.index_by_forms(items, _nr.shown)
     now = env.clock()
 
     def quiet(f: dict[str, Any]) -> bool:
@@ -1540,12 +1545,12 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     prev, hist = previous(t0)
     label = run_label(t0, hist)
     latest = hist[0] if hist else None             # the verdicts carry on from the newest finished run, whatever its age: they hold until the item is written
-    prev_judged = (latest or {}).get("judged") if isinstance((latest or {}).get("judged"), dict) else {}
-    by_shown = {_nr.shown(g): g for g in items}
-    goal_prev = next((h["goal_judged"] for h in hist if isinstance(h.get("goal_judged"), dict)), {})    # {shown id: stamp of the (subject, Goal) pair judged}, from the newest record that has it
+    prev_judged = _now_keys((latest or {}).get("judged"))
+    by_shown = _gh.index_by_forms(items, _nr.shown)
+    goal_prev = _now_keys(next((h["goal_judged"] for h in hist if isinstance(h.get("goal_judged"), dict)), {}))    # {shown id: stamp of the (subject, Goal) pair judged}, from the newest record that has it
 
     findings, passes, n_open = field_findings(items, anchors, now, env)
-    page_prev = next((h["page_judged"] for h in hist if isinstance(h.get("page_judged"), dict)), {})    # {shown id: stamp of the page lines judged}, from the newest record that has it
+    page_prev = _now_keys(next((h["page_judged"] for h in hist if isinstance(h.get("page_judged"), dict)), {}))    # {shown id: stamp of the page lines judged}, from the newest record that has it
     sus, skipped = suspects(items, now, env, prev_judged, goal_prev, page_prev)
     cap = _cfg.audit_max_calls()
     reserve = 1 if cap >= 2 and _cfg.audit_pattern_review() != "off" else 0     # the pattern review's one call keeps one of the calls of the cap
@@ -1633,17 +1638,17 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     prev_start = _audit._epoch((prev or {}).get("started")) if prev else None
     prev_end = (_audit._epoch((prev or {}).get("finished")) or prev_start) if prev else None      # a write after the previous run's last send is a write; one the server makes while that run delivers is not
     prev_from = _audit._epoch((prev or {}).get("sending_from")) if prev else None                 # …and a write the run's own judging time let by, before it began to send, is one too
-    prev_stuck = {str(s.get("id")): s for s in ((prev or {}).get("stuck") or []) if isinstance(s, dict)}
+    prev_stuck = {_gh.as_shown(s.get("id")): s for s in ((prev or {}).get("stuck") or []) if isinstance(s, dict)}
     chased_before = {sid for sid, st in prev_stuck.items() if st.get("chased")}
     for h in hist:                                  # a run too recent to be `prev` (under 6 hours before this one, across a midnight too) may have chased the item already
         hs = _audit._epoch(h.get("started"))
         if hs is not None and 0 <= t0 - hs < UNMOVED_MIN_HOURS * 3600:
-            chased_before |= {str(st.get("id")) for st in (h.get("stuck") or []) if isinstance(st, dict) and st.get("chased")}
+            chased_before |= {_gh.as_shown(st.get("id")) for st in (h.get("stuck") or []) if isinstance(st, dict) and st.get("chased")}
     seen: set[str] = set()
     for pf in [*((prev or {}).get("findings") or []), *((prev or {}).get("idle_pass") or [])]:
         if not isinstance(pf, dict) or prev_start is None:
             continue
-        sid = str(pf.get("id") or "")
+        sid = _gh.as_shown(pf.get("id"))
         gid = by_shown.get(sid)
         if not gid or sid in seen or items[gid].get("status") != "open" or written_since_run(_br._last_write(items[gid]), prev_start, prev_from, prev_end):
             continue
@@ -2036,7 +2041,7 @@ def filing_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | 
     anchors = anchors if anchors is not None else _br.load_anchors(store)
     findings, flags = _ac.filing_findings(items, anchors, now, env)
     n_open = sum(1 for it in items.values() if it.get("status") == "open")
-    by_shown = {_nr.shown(g): g for g in items}
+    by_shown = _gh.index_by_forms(items, _nr.shown)
     front = None
     parked: dict[str, Any] = {}
     waited: dict[str, Any] = {}
@@ -2101,7 +2106,7 @@ def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | N
     anchors = anchors if anchors is not None else _br.load_anchors(store)
     findings, passes = _ac.dates_findings(items, anchors, now, env)
     n_open = sum(1 for it in items.values() if it.get("status") == "open")
-    by_shown = {_nr.shown(g): g for g in items}
+    by_shown = _gh.index_by_forms(items, _nr.shown)
     recs = _audit.runs(limit=5)
     latest = next((r for r in recs if r.get("finished") is not None and not r.get("error")), None)
     prior = read_dates()

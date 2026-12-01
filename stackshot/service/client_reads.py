@@ -133,7 +133,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         return _client_open_records(str(params.get("key") or ""))
     if what == "anchors-record":        # the anchors map as its file holds it (client.py get anchors-record)
         return _client_anchors_record()
-    if what == "answer":                # a script reads the owner's latest board answer on an item (client.py get answer board#N)
+    if what == "answer":                # a script reads the owner's latest board answer on an item (client.py get answer <board name>#N)
         return _handover._client_answer(str(params.get("key") or ""))
     if what == "notice":                # a script reads what the router did with a notice (client.py get notice <id>): the text get(item_id=<id>) shows
         nid = _hooks().notice_asked("notice " + str(params.get("key") or "").strip())
@@ -712,11 +712,11 @@ def _row(gid: str, rec: dict[str, Any], anchors: dict[str, Any]) -> dict[str, An
 
 def _client_item_record(key: str) -> tuple[int, str, str]:
     """`item-record?key=<item id>`: one item's stored record exactly as its file holds it (subject, status, metadata with its steps, phase, mover and wait fields), open or closed, nothing derived, with the anchors that
-    name it. -> {id, shown, record, anchors}: `id` the store's id now (an old id of a migrated item is read through the alias map), `shown` how it is written for a person (board#N), `anchors` the
+    name it. -> {id, shown, record, anchors}: `id` the store's id now (an old id of a migrated item is read through the alias map), `shown` how it is written for a person (<board name>#N), `anchors` the
     entries of the anchors file scoped to the item (`[]` for none). 400 for a bad id, 404 for an id that names no item, 503 when the item's file or the anchors file is there and does not read."""
     k = str(key or "").strip()
     if not k or len(k) > 200 or any(c in k for c in "\r\n\t"):
-        return 400, "text/plain", "key = an item id as shown: board#<n>, or <letter><n> for an older item"
+        return 400, "text/plain", "key = an item id as shown: <board name>#<n>, or <letter><n> for an older item"
     try:
         gid = _norm_id(k)
     except ToolError as e:

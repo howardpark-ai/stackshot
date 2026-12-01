@@ -268,7 +268,7 @@ PIN_GOLD = json.loads(rf'''{{
 "code",
 "home-agent",
 "",
-"mislabeled-state: stored state blocked lacks after=[\"board#N\"] (the item it waits on)",
+"mislabeled-state: stored state blocked lacks after=[\"<board name>#N\"] (the item it waits on)",
 "move the item, or write what holds it and the state that fits"
 ],
 [

@@ -77,7 +77,7 @@ def _norm_id(item_id: str | int, bare: bool = False) -> str:
     if not g:
         m = _GID.match(s)
         if not m:
-            raise ToolError(f"bad item id {item_id!r} — ids read board#<n> (a temporary one {_gh.local_prefix()}#<n>), or <letter><n> for an older item")
+            raise ToolError(f"bad item id {item_id!r} — ids read <board name>#<n> (board#<n> still reads; a temporary one {_gh.local_prefix()}#<n>), or <letter><n> for an older item")
         g = f"{m.group(1)}{m.group(2)}"
     return _gh.resolve(g)
 

@@ -357,7 +357,7 @@ check("5 cleared: an id that moves from after to wait_event in one write is stil
 
 # ================================================================ 6. the text agents learn it from
 desc_ = {t.name: t.description for t in __import__("asyncio").run(server.mcp.list_tools())}
-check("text: update, create, get and complete teach the new rule", all(w in desc_["update"] for w in ("defers on another item in words", 'after=["board#N"]', "Only the lines the call sets are checked"))
+check("text: update, create, get and complete teach the new rule", all(w in desc_["update"] for w in ("defers on another item in words", 'after=["<board name>#N"]', "Only the lines the call sets are checked"))
       and "defers on another item in words" in desc_["create"] and "named in next:" in desc_["get"] and "names the closed item" in desc_["complete"], None)
 
 

@@ -3,7 +3,7 @@
 `payload(key)` -> (status, JSON body): 200 `{key, title, state, mover, needs, ask, step, brief, description, canvases, updated}`, 404 for a key that names no item (a key that is no id too, as the watch route
 answers it). There are no answer fields: what was answered on the item, and who, stay on the item's page.
 
-  key          the id as a person reads it (`board#N`)
+  key          the id as a person reads it (`<board name>#N`)
   title        the subject, without its filing prefix (what `your-move` calls `subject`)
   state        `closed` for a finished item, else the home page's list the item is in: `your-move`, `agents` or `waiting` (the `list` of `items?key=`)
   mover        who moves it now as a person reads it (the owner's name, a session's name), "" for a closed item
@@ -63,7 +63,7 @@ def payload(key: str) -> tuple[int, dict[str, Any]]:
         gid = _norm_id("board#" + k if k.isdigit() else k)
         item = _load(gid)
     except ToolError:
-        return 404, {"error": f"no item {k[:80]!r}: an id as shown, board#<n>, or its store id"}
+        return 404, {"error": f"no item {k[:80]!r}: an id as shown, <board name>#<n>, or its store id"}
     item = dict(item, gid=gid)
     m = item.get("metadata") or {}
     closed = item.get("status") == "completed"

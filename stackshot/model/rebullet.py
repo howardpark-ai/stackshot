@@ -24,6 +24,7 @@ from typing import Any, Callable
 
 from stackshot.model import bullet_text as _bt
 from stackshot.model import title_label as _tl
+from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.model import model_guards as _mg
 
@@ -40,7 +41,7 @@ RUBRIC = (
     "A link written as [words](url) stays a link on its words in the same form, never a bare address. "
     "Keep the owner's own words exactly. Do not add a fact, an opinion or a heading, and do not drop information: shorten only filler words and join nothing into a paragraph. "
     f"Keep who said what: a line the owner is quoted or named on (\"{_cfg.owner()}: ...\", \"{_cfg.owner()}, Fri Mar 27th: ...\") keeps his name in front of his words, and every mention of his name stays. "
-    "Keep an item id exactly as written (board#N stays board#N, never Board#N or #N) and never start a line with one. "
+    "Keep an item id exactly as written (<board name>#N stays <board name>#N, never Board#N or #N) and never start a line with one. "
     "Do not restate the item's title or id in a bullet: the reader sees them above the description; start with the substance. "
     "But when the description's own first sentence opens with the title's words, keep that sentence whole: a whole sentence is better than a fragment cut to dodge the title. "
     "Every bullet is a complete statement with its own subject and verb, or a label with its value (\"Design: ...\"); never a fragment cut out of a sentence. "
@@ -67,7 +68,7 @@ _MDATE_RX = re.compile(rf"\b{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b", re.I)
 def _owner_words() -> list[str]:
     """Whose words are whose: every mention of the owner (his name and aliases, the first member's name and aliases) in the old text stays in the new (a count, per name)."""
     return _cfg.owner_names()
-_ID_RX = re.compile(r"(?<![\w/.#-])(?:[A-Za-z]+#\d+|#\d+|[a-z]\d{1,5})(?![\w-])")    # #7, g7: an id stays as written, in case and form, and none is added
+_ID_RX = re.compile(r"(?<![\w/.#-])(?:(?i:[a-z]|" + _bn.NAME + r")#\d+|#\d+|[a-z]\d{1,5})(?![\w-])")    # #7, g7, <board name>#7 (core/board_names.py NAME: a name with a digit segment, or g9, before the #7 is one id): an id stays as written, in case and form, and none is added
 _STEP_RX = re.compile(r"\((\d{1,2})\)|(?<![\w.])(\d{1,2})\)(?=\s)|^(?:[ \t]*[-*+•][ \t]+)?(\d{1,2})\.(?=\s)", re.M)
 _DONE_RX = re.compile(r"\b(?:done|finished)\s*(?:when\b|=)", re.I)
 _WORD_RX = re.compile(r"\w{3,}")

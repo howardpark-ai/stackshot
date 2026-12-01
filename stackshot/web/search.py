@@ -36,11 +36,12 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from stackshot.core import board_names as _bn      # the id words of this board: an item's stamp holds them, so a name given or changed re-indexes its ids
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro      # on a read-only standby copy the index lives in memory only (no file, no directory in the state dir)
 from stackshot.model import title_label as _tl      # the leading tag an older title carries is not indexed or shown (title_label.py)
 
-SCHEMA = 2                   # a change to the tables or to what is indexed bumps it (2: an item's title is indexed without the leading tag an older title carries): the next start drops the index and builds it again
+SCHEMA = 3                   # a change to the tables or to what is indexed bumps it (2: an item's title is indexed without the leading tag an older title carries; 3: an item's title holds every form of its id, board#N and <board name>#N): the next start drops the index and builds it again
 MIN_CHARS = 2                # a query shorter than this finds nothing
 MAX_Q = 200                  # characters of a query read
 MAX_TERMS = 8                # words of a query read
@@ -196,11 +197,13 @@ def _drop(con: sqlite3.Connection, kinds: tuple[str, ...], key: str) -> None:
 
 
 def _item_sig(r: dict[str, Any]) -> str:
+    """The item's stamp: its file's mtime and size, and the board's own name once it has one (core/board_names.py id_names), so naming or renaming the
+    board re-indexes every item under the ids it is shown with now, though no item file moved. The stamp of a board with no name is the file's alone."""
     try:
         st = Path(r["_path"]).stat()
-        return f"{st.st_mtime_ns}:{st.st_size}"
     except (OSError, KeyError):
         return "?"
+    return f"{st.st_mtime_ns}:{st.st_size}" + "".join(":" + n for n in _bn.id_names()[1:])
 
 
 def _prepare_item(board: Any, r: dict[str, Any], history: bool) -> dict[str, Any]:
@@ -218,8 +221,7 @@ def _prepare_item(board: Any, r: dict[str, Any], history: bool) -> dict[str, Any
         pass
     m = r.get("metadata") or {}
     body = "\n".join(_clean(x, CAP["item"]) for x in (m.get("goal"), r.get("description"), m.get("outcome_text"), m.get("next"), m.get("ask")) if x and str(x).strip())
-    shown = _gh.shown(gid)
-    ids = shown if shown == gid else f"{shown} {gid}"                # found by its id: board#N and g7 (an older item is both)
+    ids = " ".join(dict.fromkeys((*_gh.id_forms(_gh.shown(gid)), gid)))     # found by its id in every form: <board name>#N, board#N and g7 (an older item is all of them)
     events: list[tuple[float, str, str]] = []
     if history:
         try:

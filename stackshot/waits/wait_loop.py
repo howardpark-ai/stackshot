@@ -124,7 +124,7 @@ def reads(item: dict[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 def links(raw: dict[str, tuple[Any, ...]], by_shown: dict[str, str]) -> dict[tuple[str, str], str]:
     """The links between open items: {(src, dst): form}. `raw` is {id: (status, after ids, words ids, ...)} for every item of the store (`reads` of each, with its status; closed ones may be left out), `by_shown` maps the
-    shown id (`board#N`) to the item id. A link whose target is closed or not in `raw` is dropped; a words link to the item itself is dropped (a step may name its own item), an `after` on itself is kept (a ring of
+    shown id, in every form the board reads (wait_loops.by_shown_of: `board#N` and `<board name>#N`), to the item id. A link whose target is closed or not in `raw` is dropped; a words link to the item itself is dropped (a step may name its own item), an `after` on itself is kept (a ring of
     one). Where an item reaches the same target both ways the `after` form is kept."""
     out: dict[tuple[str, str], str] = {}
     for src, row in raw.items():

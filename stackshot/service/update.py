@@ -81,7 +81,7 @@ from stackshot.waits import watchers as _watch
 
 
 RETIRED_NOTE = ("\n(note: expected_by and expected_reason are no longer kept: a doing item carries no expected time and shows how long it has run. "
-                "If it waits on a date or a person, park it: update(until=\"YYYY-MM-DD\", wait_kind=\"time\", wait_basis=\"<what the date is, with its date YYYY-MM-DD>\"), or after=[\"board#N\"], "
+                "If it waits on a date or a person, park it: update(until=\"YYYY-MM-DD\", wait_kind=\"time\", wait_basis=\"<what the date is, with its date YYYY-MM-DD>\"), or after=[\"<board name>#N\"], "
                 "or wait_kind=\"relay\" with wait_event=<who> and until=<the day to chase>. A park of the wait cap's days or less needs his recorded words: there set a bare until with wait_reason.)")
 
 _STALE_WAIT_NOTE_MAX = 5
@@ -1428,7 +1428,7 @@ def update_unlocked(
                             f"days out unless {_members.first_name()}'s words are on the item (until=YYYY-MM-DD): the notice may never come")
         else:
             park_refusal = ("Refused: a park names what it waits for; an unconditional or indefinite park is refused. Give it a date (until=YYYY-MM-DD or "
-                            f"YYYY-MM-DDTHH:MM with wait_kind=\"time\": the date {_model.item_name(meta)} gave, the date the outside party or event it waits on is due, or the end of a window the work itself needs, with wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; a park of {_wt.cap_days():g} days or less needs {_members.first_name()}'s recorded words), the items that must close first (`after=[\"board#N\"]`), "
+                            f"YYYY-MM-DDTHH:MM with wait_kind=\"time\": the date {_model.item_name(meta)} gave, the date the outside party or event it waits on is due, or the end of a window the work itself needs, with wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; a park of {_wt.cap_days():g} days or less needs {_members.first_name()}'s recorded words), the items that must close first (`after=[\"<board name>#N\"]`), "
                             f"a notice from an anchor scoped to it (`anchors(project, add=[url], items=[\"{_gh.shown(gid)}\"])`, with a backstop date at most {_wt.cap_days():g} "
                             f"days out), or a pane recycle (recycle=true). An item waiting on {_model.item_name(meta)}'s call is parked with needs=[<session>] and mover={_model.item_name(meta)} (his ask returns at the date); "
                             "to put it on his move instead, needs=decision with its ask, or after=[<the item that carries the ask>], which releases it when that item closes. To check back on work you keep moving while the "
@@ -2066,7 +2066,7 @@ def complete_item(item_id: str, outcome: str = "", reason: str = "", description
 
 
 def confirm_item(item_id: str, sender: str = "") -> str:
-    """Mark an item still true: sets its `confirmed` clock only (the confirm tool without its identity and sender checks). item_id: board#N (a bare number N or #N is read as board#N)."""
+    """Mark an item still true: sets its `confirmed` clock only (the confirm tool without its identity and sender checks). item_id: <board name>#N (a bare number N or #N is read as board#N)."""
     h = _hooks()
     gid = _norm_id(item_id, bare=True)
     with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands between (an update, a pass in another process) is kept

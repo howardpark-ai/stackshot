@@ -112,13 +112,13 @@ def _legacy_hold(item: dict[str, Any]) -> bool:
 
 
 # The store keys an issue-numbered item as g<n>, but a person
-# reads it as board#N, and once a session has seen g<n> nothing kept it out of what it wrote. So every write that takes text in
+# reads it as <board name>#N (board#N while the board has no name), and once a session has seen g<n> nothing kept it out of what it wrote. So every write that takes text in
 # (create, update and complete: subject, description, next, ask, the options' label and line, the close's reason and a work
 # line's text; the message tool's text) passes through _shown_ids, which writes a bare g<n> that names an item as it is shown.
 # Bare means a whole word: not glued to a word, and not after # / \ - . : @ (board#g7, x/g7, x-g7, a path or a handle);
 # not before a word character, - / \ or a dot-word (g7abc, g7-x, g7/, g7.json). Never inside code (a fenced block, an inline
 # span), a markdown link (its [text] and its (url)) or a URL. An id that names no item stays as written; the other stored forms
-# (s<n>, l<n>) are left as they are. The text a write stores and the reply that echoes it then show board#N; a gbrain page's
+# (s<n>, l<n>) are left as they are. The text a write stores and the reply that echoes it then show <board name>#N; a gbrain page's
 # timeline is not stackshot's to rewrite.
 _SHOWN_SKIP = re.compile(r"!?\[[^\]\n]*\]\([^)\n]*\)|!?\[[^\]\n]*\]\[[^\]\n]*\]|<?https?://[^\s)>\]]+>?")
 

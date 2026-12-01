@@ -14,11 +14,11 @@ or off. A change to a field the issue does not carry makes no job and so no GitH
 versions wrote to GitHub (comments, labels, field values) stays as it is, nothing is cleaned up. With the mirror on, an `update`, `confirm` or `complete` that names no
 `sender` is refused instead of being credited to the item's mover (`stackshot/fleet/client.py recycle-due` names its script). `stackshot/github/ghmigrate.py` moves a store's open items onto issues #1 onward (old ids
 stay as aliases: `/items/<old id>` redirects); `[github] issue_ids` makes a new item's id its issue number, written
-`board#<n>`. A create while GitHub is down, or when the hour's write budget leaves no room within a few seconds (`ghsync.CREATE_WAIT`, so a create never hangs behind a backlog of updates), is not refused: the item gets a temporary id under `[github] local_letter`
+`<board name>#<n>`. A create while GitHub is down, or when the hour's write budget leaves no room within a few seconds (`ghsync.CREATE_WAIT`, so a create never hangs behind a backlog of updates), is not refused: the item gets a temporary id under `[github] local_letter`
 (`l1`, `l2`, …, never reused), its create waits in the queue, ahead of every other job, and when GitHub answers or the budget has room the worker creates the issue,
 re-keys the item to its number (the old id an alias, `after` lists and anchor scopes following, as in the migration) and
 tells the mover the new id. A temporary id is written `board-tmp-<machine>#<n>` (`<machine>` is `[instance] machine`,
-e.g. `board#N`) and its page is `/items/board-tmp-<machine>-<n>`, which redirects to the issue-numbered item once
+e.g. `<board name>#N`) and its page is `/items/board-tmp-<machine>-<n>`, which redirects to the issue-numbered item once
 it is re-keyed; the tools read either form, and `l<n>`, as the item. Both switches are off by default.
 The merge window: the updates of an issue that already exists wait `[github] merge_seconds` (300) in the queue, counted from the
 oldest one, and go out together as one PATCH of the issue (title, body and state). A create, and a close or reopening (with whatever waits beside it), go at

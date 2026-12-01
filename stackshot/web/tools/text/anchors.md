@@ -9,7 +9,7 @@ the tool description); or a machine of the fleet as machine:<name>, add=["machin
 to online) tell the mover of each item in scope. Omit to list the anchors.
 
 ## param items
-Open items of this project the added URLs are about, items=["board#N"] (strings, such as "123"; a bare number N as a string is read as board#N, a JSON number is refused); omit for a project-wide anchor. Every URL in
+Open items of this project the added URLs are about, items=["<board name>#N"] (strings, such as "123"; a bare number N as a string is read as <board name>#N, a JSON number is refused); omit for a project-wide anchor. Every URL in
 add is scoped to every id in items (several URLs with several ids give each URL all the items).
 
 ## param remove
@@ -29,7 +29,7 @@ skipped the inbox included, so mail that came before the anchor was added is not
 comments, state and CI results), a repo's …/releases, or a repo root (what {{OWNER}}'s GitHub account is notified of
 there) (optionally #mention=<text>). Right calls: list: anchors(project="projects/widgets"); add one for the project:
 anchors(project="projects/widgets", add=["https://github.com/acme/widgets/pull/12"]); scope it to an open item:
-anchors(project="projects/widgets", add=["https://github.com/acme/widgets/pull/12"], items=["board#N"]); remove:
+anchors(project="projects/widgets", add=["https://github.com/acme/widgets/pull/12"], items=["<board name>#N"]); remove:
 anchors(project="projects/widgets", remove=["https://github.com/acme/widgets/pull/12"]). Anchor anything you create on
 GitHub (an issue, a PR, a fork branch you keep re-fitting) in the same turn, project-wide when it is the project's
 thread (a repo's issues or releases). Anchors belong to the PROJECT, never to an item: a change notice for a pilot
@@ -40,7 +40,7 @@ the session its page names on its `display-name:` line and to the movers of the 
 URLs to add; items: the item ids the added anchors are about (omit = project-wide); every URL in add is scoped to
 every id in items; remove: URLs to remove. With neither add nor remove, lists the project's anchors. A machine of the
 fleet is an anchor too, for an item that needs it: add=["machine:<name>"] (a fleet name or hostname the fleet knows,
-any case; an unknown name is refused with the known ones) with items=["board#N"], and the mover of each item in scope
+any case; an unknown name is refused with the known ones) with items=["<board name>#N"], and the mover of each item in scope
 is told, in one message that names the machine, every time that machine checks in again (offline to online); an item
 may have several machines, and each message says which one came back. Nothing is told for a machine that is already
 online when the anchor is added, no item turns and nothing is saved on it (a machine anchor is a notice, not a wait;

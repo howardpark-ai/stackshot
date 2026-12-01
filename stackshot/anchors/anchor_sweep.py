@@ -643,7 +643,7 @@ def reopen_note(gid: str, project: str) -> str:
     themselves, and each line has the call that puts one back, scoped to the item again. "" when there is none. Never raises."""
     try:
         shown = _gh.shown(gid)
-        mine = re.compile(r"(?<![\w#-])" + re.escape(shown) + r"(?!\d)")
+        mine = re.compile(r"(?<![\w#-])" + _gh.forms_rx(shown) + r"(?!\d)")      # board#N or <board name>#N: a line logged before the board had its name names the item too
         urls = [u for n in _removed_lines(project, "anchor removed (items)", time.time() - REOPEN_DAYS * 86400) if mine.search(str(n.get("reason") or "")) and (u := _url_of(n))]
         urls = list(dict.fromkeys(urls))
         if not urls:

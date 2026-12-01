@@ -18,11 +18,11 @@ silent and then every 6 hours; it is the server's own record of what it saw, not
 write by the mover.
 
 ## param item_id
-An item id (board#N; a bare number N or #N is read as board#N; <letter><n> for an older item), or a notice id: the six hex
+An item id (<board name>#N, and board#N still reads; a bare number N or #N is read as <board name>#N; <letter><n> for an older item), or a notice id: the six hex
 characters a message to a project returns ("notice a1b2c3"), which shows the router's ruling of that notice.
 
 ## description get
-Read one item by id as shown (board#N, or the older letter-and-number form for an older item). It shows `needs:`
+Read one item by id as shown (<board name>#N, or the older letter-and-number form for an older item). It shows `needs:`
 (whose move it is: decision, external and the sessions named), `after:` (the items that must close first, each with
 its state), `observers:` and `contact:` (the front agent the person talks to about the item: the one configured front, or a front agent the project lists). `project:` is the item's
 top-level project; `(filed on <page>)` is the page it is filed on, the one update(project=) takes. It leads with
@@ -45,9 +45,9 @@ wait_basis: it is listed as waiting until the wake with the basis text as the re
 until its wake` as the reason, a basis or not; a wake with no wait_basis there is a backstop and the item stays
 active). An item shows only its real dates (until, due) and no expected time: nothing is sent when a date
 passes, so whoever reads it closes the item or moves it through update. `next:` holds the open steps (the first open
-step first), followed by a `named in next:` block with one line for each board#N the next names (up to 8, the item
-itself left out) and that item's live state, so nobody relays a stale status: `board#N: closed Tue Feb 3rd 2099 14:10
-(done)`, `board#N: open, mover my-engineer`, `board#N: open, waiting after board#N`, `board#N: not found`; and once a
+step first), followed by a `named in next:` block with one line for each <board name>#N the next names (up to 8, the item
+itself left out) and that item's live state, so nobody relays a stale status: `<board name>#N: closed Tue Feb 3rd 2099 14:10
+(done)`, `<board name>#N: open, mover my-engineer`, `<board name>#N: open, waiting after <board name>#N`, `<board name>#N: not found`; and once a
 step is done or dropped a `checklist:` block lists every step in order with its position, status, who marked it and
 when: the positions `update` takes in done=[…] and dropped=[…]. What a write recorded with `said` shows as one line
 each: `Acked-by:`, `Suggested-by:`, `Reported-by:` or `Done-by:` (a pasted result that proves a step, not his words)

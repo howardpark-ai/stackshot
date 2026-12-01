@@ -1,5 +1,5 @@
 """Scenario test for the forms an item id is READ in: the board word + #N always, and <this board's own name>#N once the board has a name
-(ghsync.id_names / id_word / NamedRx). Nothing is written in the new form (shown() is unchanged); this is the reading half.
+(ghsync.id_names / id_word / NamedRx). shown() writes the board's own name (zebra#N), the board word while the board has no name.
 
 Made-up board name `zebra`, no network, no live store. The board's name is set the way the server reads it (core/config.py path_prefix,
 the [web] path_prefix key), by replacing the loaded config, and set back after each block. For each reader: both forms read; the
@@ -65,8 +65,12 @@ with named("zebra"):
     check("norm: zero, a leading zero and no digits are no id", G.norm("zebra#0") == "" and G.norm("zebra#07") == "" and G.norm("zebra#") == "")
     check("norm: a name inside a longer word is no id", G.norm("azebra#7") == "" and G.norm("zebra-x#7") == "")
     check("norm: the temporary form is untouched", G.norm(f"{G.local_prefix()}#3") == "l3" and G.norm(f"{G.local_prefix()}-3") == "l3")
-    check(f"shown() still writes {BW}#N (nothing written changes)", G.shown("g7") == f"{BW}#7", G.shown("g7"))
+    check("shown() writes the board's name: zebra#7", G.shown("g7") == "zebra#7" and G.id_prefix() == "zebra", G.shown("g7"))
+    check("shown(): the temporary form and a letter id keep their shape", G.shown("l3") == f"{G.local_prefix()}#3" and G.shown("s5") == "s5", (G.shown("l3"), G.shown("s5")))
+    check("writers: the report helpers write the name too", __import__("stackshot.tools.next_report", fromlist=["x"]).shown("g7") == "zebra#7")
+    check("web: the card keeps the name, the nameless short form is cut only for the board word", R1.shown("g7") == "zebra#7" and R2.shown("g7") == "zebra#7" and R2.rid_full({"gid": "g7"}) == "zebra#7")
 with named(""):
+    check(f"no name: shown() keeps writing {BW}#N and the card keeps its short #N", G.shown("g7") == f"{BW}#7" and R2.shown("g7") == "#7", (G.shown("g7"), R2.shown("g7")))
     check("no name: only board", G.id_names() == ("board",), G.id_names())
     check(f"no name: {BW}#7 reads, zebra#7 does not", G.norm(f"{BW}#7") == "g7" and G.norm("zebra#7") == "")
 with named("board"):
@@ -186,6 +190,23 @@ for nm in ("zebra", "my-board", "ab", "pr", "board2"):
         check(f"model_guards name={nm}: a bare {nm}#6 is an item", [m.group(1) for m in MG._BOARD_REF_RX.finditer(f"see {nm}#6 and {BW}#7")] == ["6", "7"])
         check(f"board_report name={nm}: a bare {nm}#6 is an item ref", bool(BR._REF_RX.search(f"see {nm}#6")))
         check(f"reports name={nm}: octo/{nm}#6 keeps its word", WR._IDS.sub(" ", f"octo/{nm}#6") == f"octo/{nm} ", WR._IDS.sub(" ", f"octo/{nm}#6"))
+
+# ---------------------------------------------------------------- the wait-loop walk and the wait-end audit find an item by the id as the board shows it
+from stackshot.audit import wait_loops as WL
+from stackshot.waits import wait_loop as WLP
+from stackshot.tools import next_report as NR
+for nm in ("", "zebra"):
+    with named(nm):
+        pre = nm or BW
+        items = {"a1": {"status": "open"}, "a2": {"status": "open"}}
+        bs = WL.by_shown_of({g: it["status"] for g, it in items.items()})
+        raw = {"a1": ("open", (), (f"{BW}#2",)), "a2": ("open", (), ())}
+        check(f"wait_loop name={nm!r}: a words link to {BW}#2 finds the item", WLP.links(raw, bs) == {("a1", "a2"): WLP.WORDS}, (bs, WLP.links(raw, bs)))
+        step = "wait for " + f"{pre}#2" + " to land"
+        check(f"wait_loop name={nm!r}: reads of a step that waits on {pre}#2 gives {BW}#2", WLP.waits_on(step) == [f"{BW}#2"], WLP.waits_on(step))
+        idx = G.index_by_forms(items, NR.shown)      # the audit passes' index (audit_checks.filing_findings, audit_run)
+        check(f"wait_end name={nm!r}: the audit's index finds {BW}#2 and {pre}#2", idx.get(f"{BW}#2") == "a2" and idx.get(f"{pre}#2") == "a2", idx)
+        check(f"wait_end name={nm!r}: …and no other board's name, no unknown number", idx.get("other#2") is None and idx.get(f"{BW}#9") is None, idx)
 
 if fails: print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
 print(f"ok: id_forms, {len(ran)} checks"); sys.exit(0)

@@ -5,7 +5,7 @@ A caller writes a list with `waits` (2 to 8 lines, each an object `{"kind": ...,
 and the 300-character limit as a refusal). It also decides what an update that edits a list leaves: a list (2 to 8 lines), ONE line (stored as the single wait it is, so no list of one is ever stored) or none
 (the wait ends, as `clear_wait` ends it).
 
-    waits=[{"kind": "anchor", "anchor": "<url>", "event": "<what is expected there>"}, {"kind": "item", "after": "board#N"}, {"kind": "time", "until": "YYYY-MM-DD"},
+    waits=[{"kind": "anchor", "anchor": "<url>", "event": "<what is expected there>"}, {"kind": "item", "after": "<board name>#N"}, {"kind": "time", "until": "YYYY-MM-DD"},
            {"kind": "relay", "event": "<what the owner relays>"}, {"kind": "event", "event": "<a fleet event>"}], wait_mode="all", until="YYYY-MM-DD"
 
 `waits` may also be a JSON string of that list (a client that sends a list as text), as `said` may. `waits=[]`, its text `[]` and `waits="none"` clear a stored list. A value of a line is text, a line holds the fields of
@@ -19,7 +19,7 @@ from typing import Any
 
 from stackshot.waits import wait_list as _wl, waiting as _wt
 
-FORM = ('waits=[{"kind": "anchor", "anchor": "<url>", "event": "<what is expected there>"}, {"kind": "item", "after": "board#N"}], wait_mode="all", until="YYYY-MM-DD" '
+FORM = ('waits=[{"kind": "anchor", "anchor": "<url>", "event": "<what is expected there>"}, {"kind": "item", "after": "<board name>#N"}], wait_mode="all", until="YYYY-MM-DD" '
         f"(kinds {' | '.join(_wl.KINDS)}; {_wl.MIN_LINES} to {_wl.MAX_LINES} lines; until is the backstop day)")
 CLEAR_WORDS = ("none", "clear", "-")
 KEYS = ("kind", "until", "anchor", "event", "after")      # what a caller may put in a line; `arrived` is the server's alone

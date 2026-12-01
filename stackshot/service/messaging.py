@@ -32,6 +32,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import agentbox as _ab
+from stackshot.core import board_names as _bn
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import interp as _interp
@@ -128,10 +129,11 @@ _ENDS_STATEMENT = ".,;:!?)\n" + _DASHES
 _EMPHASIS = "*_~`"                      # markdown emphasis and code marks around a phrase ("**FYI**", "`FYI`") are no words of the sentence
 _IS_NOTE = re.compile(r"\b(?:is|are|was|it's)\s+(?:(?:only|just|purely|merely|simply)\s+)?(?:an?\s+)?\Z", re.IGNORECASE)      # "this is only an FYI": the phrase is what the sentence says it is, an own statement when it ends there
 _EMPH_UNDERSCORE = re.compile(r"(?<![A-Za-z0-9])_(?=[A-Za-z0-9])|(?<=[A-Za-z0-9])_(?![A-Za-z0-9_])")
-_ITEM_ID = r"(?:[a-z][a-z-]*#|[a-z])\d{1,6}"
+_ID_WORD = r"(?:[a-z]|" + _bn.NAME + r")#"      # the word before an id's #: a store letter (s#5) or the board word and any board's name the grammar allows (core/board_names.py NAME: team-2#7, g9#7)
+_ITEM_ID = r"(?:" + _ID_WORD + r"|[a-z])\d{1,6}"
 _LEAD_ID = re.compile(r"(?:\A|[\n.!?:])[ \t]*" + _ITEM_ID + r"[ \t]*\Z", re.IGNORECASE)     # a plain item id before the phrase is no words of the sentence
 _LEAD_BULLETS = "".join(c for c in _BULLETS if c not in _EMPHASIS)      # a list marker that is not also an emphasis mark: "*" is read as emphasis wherever it stands, so it takes no second branch of its own (two ways to read one "*" made a line of them match in exponentially many ways before it failed)
-_LEAD_ITEM = r"(?:[a-z][a-z-]*#|[a-z])(?:\d{1,6}(?!\d)[:.,;]?|\d{2,6}\)|\d{7,9}[.)])"      # an item id in a line's lead, as ONE reading of a digit run: "a12", "a12:", "a12." or, as the old pattern also read it, an id with up to six digits whose last digits are a number with its stop ("a12)", "a1234567.")
+_LEAD_ITEM = r"(?:(?<![a-z0-9-])" + _ID_WORD + r"|[a-z])(?:\d{1,6}(?!\d)[:.,;]?|\d{2,6}\)|\d{7,9}[.)])"      # an item id in a line's lead, as ONE reading of a digit run: "a12", "a12:", "a12." or, as the old pattern also read it, an id with up to six digits whose last digits are a number with its stop ("a12)", "a1234567."). A name before a # is read only where no name character stands before it (a name holds digits: "a1a1#2" is one id, never "a1" then "a1#2", so a run of them stays one reading)
 _LINE_LEAD = re.compile(r"\A(?:[ \t]*(?:[" + re.escape(_EMPHASIS) + r"]|[" + re.escape(_LEAD_BULLETS) + r"](?=\s|\Z)|\(?\d{1,3}[.)]|\[\d{1,3}\]|" + _LEAD_ITEM + r"))*[ \t]*\Z", re.IGNORECASE)      # all that stands before the phrase on its line is a list marker, a number, an item id or emphasis: "- ", "1) ", "(1) ", "a12: ", "**". Every alternative starts with a character of its own and reads a run in one way only, so the match is linear in the line (no nested quantifier whose parts overlap)
 _FROM_YOU_TEMPLATE = r"(?:(?:from|by|for)\s+(?:you|him|{names})|on\s+your\s+part)\b[ \t]*"      # `{names}`: every member's name and alias. "no action needed from you": the phrase's own tail, no condition on it
 

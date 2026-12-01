@@ -1591,9 +1591,8 @@ PUSH = [sys.executable, _paths.program("fleet", "push")]   # the delivery script
 
 
 def _mentions_ref(gid: str) -> "re.Pattern[str]":
-    """`board#N` of a store id as a whole id in a text: not board#N0 (a longer number), not glued to a word or a `#` before it."""
-    n = _gh.shown(gid)
-    return re.compile(r"(?<![\w#/&-])" + re.escape(n) + r"(?!\d)", re.I)
+    """The id of a store id as a whole id in a text, in every form the board reads (board#N and <board name>#N, ghsync.forms_rx): not board#N0 (a longer number), not glued to a word or a `#` before it."""
+    return re.compile(r"(?<![\w#/&-])" + _gh.forms_rx(_gh.shown(gid)) + r"(?!\d)", re.I)
 
 
 _MENTION_LINES_MAX = 8          # the items a close notice lists (the rest as a count): a very long list once overran MSG_MAX

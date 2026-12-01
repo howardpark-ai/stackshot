@@ -5,12 +5,12 @@ Right calls (to = the target's session id (cse_… for a cloud/Cowork
 session, the transcript UUID for a pane), its pane name, or projects/<slug>): ask the front agent (the one session {{OWNER}}
 talks to; the sessions tool shows its role; a project's own session is its lead, a background agent) for input {{OWNER}} must give:
 message(to="widgets-main", sender="my-x",
-text="{{FOR_OWNER}}\nboard#N: decide whether the export ships on Friday; I would ship it."); a plain result (a build is done,
+text="{{FOR_OWNER}}\n<board name>#N: decide whether the export ships on Friday; I would ship it."); a plain result (a build is done,
 it is live, an FYI): message(to="projects/widgets", sender="my-x", text="PR 12 is live", fyi=true), or put it on the
 item (update, complete); a question to a background agent, the id cited only for context:
-message(to="widgets-builder", sender="my-x", text="Does `board#N` need the export in the nightly run?"); a hand-off of
+message(to="widgets-builder", sender="my-x", text="Does `<board name>#N` need the export in the nightly run?"); a hand-off of
 an item's done step, which names the item id, written as a plain word, not in backticks or quotes:
-message(to="widgets-builder", sender="my-x", text="board#N: the design is done, build the export"), and the server
+message(to="widgets-builder", sender="my-x", text="<board name>#N: the design is done, build the export"), and the server
 then names that agent in the item's needs, unless that would leave the item with a second mover (another session
 already moves it, or it waits on a decision): the reply says so in one line: hand the item over with
 update(mover=<agent>), which tells the new mover itself. An item id cited only for context, not handed over, goes in backticks, since a plain-word id names the receiver on that item. A front agent is given a turn only by what {{OWNER}} has to do: its
@@ -49,7 +49,7 @@ relaunch hold or a pause, is not reported
 Who gets it: a session name or id, or projects/<slug>, which the router rules.
 
 ## param text
-The message, at most {{MSG_MAX}} characters. To a front agent its first line is {{FOR_OWNER}}, then the item's plain id and what is needed; a
+The message, at most {{MSG_MAX}} characters. To a front agent its first line is {{FOR_OWNER}}, then the item's plain id (<board name>#N; board#N still reads) and what is needed; a
 plain result goes to projects/<slug> or onto the item.
 
 ## param sender

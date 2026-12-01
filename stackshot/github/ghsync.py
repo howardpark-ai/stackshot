@@ -77,6 +77,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import board_names as _bn  # noqa: E402  — the name grammar and the id words (id_names, id_word), which core/ reads too
 from stackshot.core import store as _cstore  # noqa: E402  — is_test
 from stackshot.model import title_label as _tl  # noqa: E402  — an issue title is the title as screens show it (no tag)
 from stackshot.core import members as _members  # noqa: E402  — whose login a comment is written from
@@ -362,20 +363,13 @@ def allocate_local(store: Path | None = None) -> str:
         return f"{L}{last + 1}"
 
 
-def id_names() -> tuple[str, ...]:
-    """The words an item id of this board may start with before the #: "board" always, and this board's own name when it has one
-    (core/config.py path_prefix, the stored address). Read at each call, so a rename or a test's config is seen at once; another
-    board's name is not in it, so `other#7` is no item id here."""
-    try:
-        name = _cfg.path_prefix().strip("/").lower()
-    except Exception:
-        name = ""
-    return ("board", name) if name and name != "board" else ("board",)
+id_names = _bn.id_names      # the words an item id may start with before the #: board, and this board's own name (core/board_names.py, so core/ reads them too)
+id_word = _bn.id_word        # id_names() as a regex group, (?:board|<name>)
 
 
-def id_word() -> str:
-    """id_names() as a regex group, (?:board|<name>)."""
-    return "(?:" + "|".join(re.escape(n) for n in id_names()) + ")"
+def id_prefix() -> str:
+    """The word an item id is written with: this board's name when it has one, else "board". Read at each call, like id_names()."""
+    return id_names()[-1]
 
 
 class NamedRx:
@@ -434,12 +428,47 @@ def norm(text: str) -> str:
 
 
 def shown(gid: str) -> str:
-    """How an id is written for a person: board#N for an issue-numbered item, board-tmp-<machine>#3 for a temporary one
+    """How an id is written for a person: <board name>#N for an issue-numbered item (board#N while the board has no name), board-tmp-<machine>#3 for a temporary one
     (created while GitHub was down), the id itself for the others."""
     g = str(gid or "")
     if is_local(g):
         return f"{local_prefix()}#{g[1:]}"
-    return f"board#{g[1:]}" if len(g) > 1 and g[0] == letter() and g[1:].isdigit() else g
+    return f"{id_prefix()}#{g[1:]}" if len(g) > 1 and g[0] == letter() and g[1:].isdigit() else g
+
+
+def id_forms(shown_id: str) -> tuple[str, ...]:
+    """Every way this board writes the id `shown_id` (a shown() result, now or stored before the board had its name): the text itself first, then <w>#N for each
+    word w of id_names(); any other text (a temporary id, a letter id, another board's name) alone. An index keyed by the id as shown registers all of them and a
+    matcher reads all of them, so board#N and <name>#N find the same item."""
+    t = str(shown_id or "")
+    w, sep, n = t.partition("#")
+    names = id_names()
+    if not (sep and _NUM.fullmatch(n) and w.lower() in names):
+        return (t,)
+    return (t, *(f"{x}#{n}" for x in names if x != w.lower()))
+
+
+def index_by_forms(gids: Any, shown_of: Callable[[str], str] | None = None) -> dict[str, str]:
+    """{each id_forms() of shown_of(gid): gid} for the ids given (shown_of defaults to shown): the lookup an index of the id as shown needs on a board with a name."""
+    f = shown_of or shown
+    return {k: g for g in gids for k in id_forms(f(g))}
+
+
+def forms_rx(shown_id: str) -> str:
+    """id_forms(shown_id) as one regex group (escaped), for a matcher that finds the id in a text."""
+    return "(?:" + "|".join(re.escape(x) for x in id_forms(shown_id)) + ")"
+
+
+def as_shown(text: Any) -> str:
+    """An id this board stored as shown at another time (a key of its own audit or pass record), as shown() writes it now: <w>#N with w the board word or any word
+    the board-name grammar allows (core/board_names.py NAME: the name the board had when the record was written) → <id_prefix()>#N; a temporary id
+    (board-tmp-<machine>#N) and any other text unchanged. A record written before the board had its name, or under its former name, reads on after."""
+    t = str(text or "")
+    w, sep, n = t.partition("#")
+    w = w.lower()
+    if sep and _NUM.fullmatch(n) and (w in id_names() or (_bn.SLUG.fullmatch(w) and not w.startswith("board-tmp-"))):
+        return f"{id_prefix()}#{n}"
+    return t
 
 
 def ref(gid: str, store: Path | None = None) -> str:

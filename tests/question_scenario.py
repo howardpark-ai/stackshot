@@ -523,7 +523,7 @@ help_text = client.__doc__
 check("the client help and the contract document post question-close", "client.py post question-close --request-id <token>" in help_text and "nothing closed" in help_text
       and "post question-close" in (pathlib.Path(STACK) / "docs" / "client-contract.md").read_text(encoding="utf-8") and "question-close" in _rt_client._client_post(me, "nope", {})[1]["error"])
 check("the client help documents both verbs, the stable answer line and the fresh-item-per-question rule", "client.py post question" in help_text and "client.py get answer" in help_text
-      and "TAB" in help_text and "a fresh item for each question" in help_text and "answer <board#N>" in help_text
+      and "TAB" in help_text and "a fresh item for each question" in help_text and "answer <<board name>#N>" in help_text
       and "A caller resumes only on a line\n                                whose kind is decision" in help_text and "his newest decision on the item" in help_text and "<when>" in help_text and "503" in help_text and "--request-id is required" in help_text and "Filed by <label>" in help_text and "clipped as it reads" in help_text)
 import _docs
 readme = _docs.page("client-contract")

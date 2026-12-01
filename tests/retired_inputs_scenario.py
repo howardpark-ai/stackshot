@@ -129,7 +129,7 @@ def part_retired_inputs():
     check("module: an empty, false or null value is not passed", RI.passed({"state": "", "clear_state": False, "chase": None, "party": "  ", "proof": [], "end": {}}) == [], RI.passed({"state": ""}))
     check("module: a value is passed, in the refusal's order", RI.passed({"proof": "x", "state": "doing", "clear_state": True, "end": "2030-01-01"}) == ["state", "clear_state", "end", "proof"], RI.passed({"proof": "x", "state": "doing"}))
     check("module: not a dict is nothing to refuse", RI.passed(None) == [] and RI.refusal("x") == "" and RI.refusal({"next": "a"}) == "", None)
-    WORD = {"doing": "mover=", "your-call": "needs=[\"decision\"]", "your-step": "step=", "outside": "wait_kind=\"relay\"", "blocked": "after=[", "parked": "wait_kind=\"time\"", "verifying": "wait_basis=", "queued": "mover=<the builder>", "none": "clear_wait=true", "waiting": "after=[\"board#N\"], until=\"YYYY-MM-DD\""}
+    WORD = {"doing": "mover=", "your-call": "needs=[\"decision\"]", "your-step": "step=", "outside": "wait_kind=\"relay\"", "blocked": "after=[", "parked": "wait_kind=\"time\"", "verifying": "wait_basis=", "queued": "mover=<the builder>", "none": "clear_wait=true", "waiting": "after=[\"<board name>#N\"], until=\"YYYY-MM-DD\""}
     for w, want in WORD.items():
         msg = RI.refusal({"state": w}, OWN)
         check(f"module: state={w} names its replacement ({want})", msg.startswith("Refused: state is a retired input") and want in msg and "Nothing was written" in msg, msg)
