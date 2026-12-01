@@ -507,16 +507,16 @@ def mirror_dir(path: "str | os.PathLike[str]", patterns: Iterable[str] = ("*",),
         return Path(path)
     s = _spec(remote_of(path), tuple(patterns), pid_key)
     s.keep = s.keep or keep
-    _copy_in_pass(s)
+    _copy_in_pass(s, background=keep)
     return s.local
 
 
-def _copy_in_pass(s: _Spec) -> None:
+def _copy_in_pass(s: _Spec, background: bool = False) -> None:
     """`_refresh` under the pass's and the round's limits (core/passmemo.py). Inside a round of the minute set a folder is copied at most once for all of its ticks, and once the round has spent
     `round_seconds` on copies a folder that has a good copy is served as held. Inside a pass of its own (a read of every open item) a folder is copied at most once. Elsewhere: `_refresh`."""
     notes = _pm.round_notes()
     if notes is None:
-        _pm.once(("agentbox.copy", s.root, s.patterns, s.pid_key), lambda: _refresh(s) or True)      # a slow ssh must not be paid again for each item
+        _pm.once(("agentbox.copy", s.root, s.patterns, s.pid_key), lambda: _refresh(s, background) or True)      # a slow ssh must not be paid again for each item
         return
     done = notes.setdefault("agentbox.done", set())
     key = (s.root, s.patterns, s.pid_key)
@@ -528,7 +528,7 @@ def _copy_in_pass(s: _Spec) -> None:
     done.add(key)
     t0 = time.monotonic()
     try:
-        _refresh(s)
+        _refresh(s, background)
     finally:
         notes["agentbox.spent"] = notes.get("agentbox.spent", 0.0) + time.monotonic() - t0
 
@@ -578,7 +578,9 @@ def _age_text(seconds: float) -> str:
     return f"{seconds / 3600:.0f} h" if seconds >= 7200 else f"{seconds / 60:.0f} min" if seconds >= 120 else f"{seconds:.0f} s"
 
 
-def _refresh(s: _Spec) -> None:
+def _refresh(s: _Spec, background: bool = False) -> None:
+    """Copy the box's files when the copy is older than `cache_seconds`. `background` (a `keep` reader: the panel, the lane names): a copy already held is served at once and the refresh runs on one
+    thread of its own, at most one per copy (it holds `s.lock` until it ends); only the first copy is waited for. `require_copy` and the other callers wait for the copy as before."""
     now = time.monotonic()
     ttl = _num("cache_seconds", CACHE_SECONDS)
     if s.ok is not None and now - s.at < ttl and not s.err:
@@ -590,9 +592,21 @@ def _refresh(s: _Spec) -> None:
     first = s.ok is None and not s.err
     if not s.lock.acquire(blocking=first, timeout=_num("timeout", TIMEOUT) + 6 if first else -1):
         return                                       # a copy is under way and readers have a last copy: they read that
+    if background and not first and s.ok is not None:
+        try:
+            threading.Thread(target=_copy_locked, args=(s,), name="agentbox-refresh", daemon=True).start()
+        except BaseException:
+            s.lock.release()
+            raise
+        return                                       # the held copy is served now; the thread releases the lock
+    _copy_locked(s)
+
+
+def _copy_locked(s: _Spec) -> None:
+    """The copy itself; the caller holds `s.lock` and this releases it."""
     try:
         now = time.monotonic()
-        if s.ok is not None and now - s.at < ttl and not s.err:
+        if s.ok is not None and now - s.at < _num("cache_seconds", CACHE_SECONDS) and not s.err:
             return
         if down():                                   # the copy ahead of this one found the box down
             _drop(s, now)

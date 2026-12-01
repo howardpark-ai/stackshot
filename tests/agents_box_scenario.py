@@ -307,6 +307,32 @@ fresh(); put(".claude/sessions/1.json", json.dumps(alive), 1700000100); d2 = ab.
 check("a copy that is not kept: made once", (d2 / "1.json").exists())
 ab._SPECS.clear(); mode("down"); d2 = ab.mirror_dir(reg, ("*.json",), pid_key="pid")
 check("a new process while the box does not answer: a copy that is not kept (pane liveness) is not read from a copy of unknown age", not (d2 / "1.json").exists(), list(d2.glob("*")))
+
+# ---- a kept copy older than cache_seconds is served at once while one refresh runs on a thread of its own (the item panel did not wait for an ssh round trip)
+def _idle(timeout=6.0):
+    """Wait until no refresh holds a copy's lock."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end and any(sp.lock.locked() for sp in list(ab._SPECS.values())): time.sleep(0.05)
+    return not any(sp.lock.locked() for sp in list(ab._SPECS.values()))
+setbox(**FAST); fresh(); put(".local/state/regtest/a/sessions.json", '{"one": 1}', 1700000100)
+mode("slow"); t0 = time.monotonic(); d = ab.mirror_dir(regd, PATS, keep=True); took = time.monotonic() - t0; f = d / "a/sessions.json"
+check("swr: the first copy is still waited for", took >= 0.9 and f.exists() and json.loads(f.read_text()) == {"one": 1}, (took, list(d.rglob("*"))))
+mode("ok"); put(".local/state/regtest/a/sessions.json", '{"one": 2}', 1700000200); settle(); mode("slow"); n = ncalls()
+t0 = time.monotonic(); d = ab.mirror_dir(regd, PATS, keep=True); took = time.monotonic() - t0
+check("swr: a copy past cache_seconds is returned at once, as it was", took < 0.5 and json.loads(f.read_text()) == {"one": 1}, (took, f.read_text()))
+d = ab.mirror_dir(regd, PATS, keep=True); d = ab.mirror_dir(regd, PATS, keep=True)
+check("swr: calls while a refresh runs start no second one", _idle() and ncalls() == n + 1, (n, ncalls()))
+check("swr: after the refresh the next call has the new files", json.loads((ab.mirror_dir(regd, PATS, keep=True) / "a/sessions.json").read_text()) == {"one": 2})
+mode("ok"); put(".local/state/regtest/a/sessions.json", '{"one": 3}', 1700000300); settle(); mode("down")
+t0 = time.monotonic(); d = ab.mirror_dir(regd, PATS, keep=True); took = time.monotonic() - t0
+check("swr: a refresh that fails keeps the held copy", _idle() and took < 0.5 and json.loads(f.read_text()) == {"one": 2} and any("agents box:" in l for l in logs), (took, f.read_text(), logs))
+mode("ok"); settle(); d = ab.mirror_dir(regd, PATS, keep=True)
+check("swr: the box answering again refreshes it", _idle() and json.loads(f.read_text()) == {"one": 3}, f.read_text())
+mode("slow"); settle(); t0 = time.monotonic()
+try: ab.require_copy(regd, PATS, what="the fixture registry")
+except ab.BoxError: pass
+check("swr: require_copy still waits for the copy", time.monotonic() - t0 >= 0.9, time.monotonic() - t0)
+mode("ok"); _idle()
 fresh()
 
 # ================================================================ 5. the stores the fleet tool keeps
