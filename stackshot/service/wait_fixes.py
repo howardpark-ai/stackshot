@@ -27,6 +27,7 @@ from stackshot.core.instance import NAME
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import holders as _holders
+from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import states as _states
@@ -147,7 +148,13 @@ def _wake_park(gid: str, now: float) -> "dict[str, Any]":
             return {"parked": False, "why": "not an open item with a wake and no park"}
         mod = _item_read._model_of(item)
         if not mod.mover or _members.is_member(mod.mover) or _waits_decision(meta):
-            return {"parked": False, "why": f"{_model.item_name({**meta, 'mover': mod.mover})} moves it"}
+            if _waits_decision(meta):      # a decision names the member it asks
+                who = _mgates.asked_member(meta)
+            elif mod.mover and (mod.mover_explicit or _model.named_people(meta)):      # a mover the item names (stored, or a line of next); the one the model only defaults to is no one's
+                who = _model.item_name({**meta, "mover": mod.mover})
+            else:
+                who = _model.member_word()
+            return {"parked": False, "why": f"{who} moves it"}
         wake = str(_wt.wake_value(meta))
         if _sf.declined(meta, _sf.WAKE_PARK, wake):
             return {"parked": False, "why": "the mover sent this wake back"}

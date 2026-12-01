@@ -191,8 +191,10 @@ class Env:
     def label(self, who: str) -> str:
         """A session reference as people write it in a next line: the owner, the registry's name, else the fleet's, else the reference as it stands."""
         w = clean(who)
-        if not w or _members.is_member(w):
+        if not w:
             return _members.first().name
+        if _members.is_member(w):
+            return _model.norm_who(w)      # the member as the config names them (the first member's name for a board of one, whichever alias was written)
         if self._label:
             return self._label(w)
         try:
@@ -532,6 +534,12 @@ def _hidden_record(plan: Plan, gid: str, read: dict[str, Any]) -> dict[str, Any]
     return rec
 
 
+def _relay_owner(m: dict[str, Any], set_: dict[str, Any], picker: str = "") -> str:
+    """Whom a relay wait's news comes to in the History line of a migrated item: the member the item's mover (as set, else the picker the wait names, else as stored) names, else what model.member_word says."""
+    p = _members.person_of(clean(set_.get("mover") or picker or m.get("mover")))
+    return p.name if p is not None else _model.member_word()
+
+
 def _commit(env: Env, plan: Plan, gid: str, it: dict[str, Any], kind: str, set_: dict[str, Any], drop: list[str], notes: list[str], mover_label: str) -> None:
     """Name the nameless lines of next, judge the item as the write would leave it, and record the write: a state the guards would still refuse is not written (it is listed), the text
     edit alone is."""
@@ -602,7 +610,7 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
                 drop += [k for k in ("then", "state", *_states.CARRY_FIELDS) if k in m]      # the mover is set above (a set replaces a stored mover)
                 rec["applied"] = True
                 notes.append("a wait read from its next")
-                _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[kind].format(owner=_members.first().name)} (read from its next)", set_, drop, notes, env.label(post))
+                _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[kind].format(owner=_relay_owner(m, set_))} (read from its next)", set_, drop, notes, env.label(post))
                 if plan.outcome.get(gid) == "left":
                     rec["applied"] = False
                     rec["why"] = "the guards would refuse it as read: listed"
@@ -622,7 +630,7 @@ def _plan_alive(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_model
     if _members.is_member(mover):
         if mod.then and clean(m.get("then")) != clean(mod.then):
             set_["then"] = mod.then
-        who = f"{_members.first().name} moves it"
+        who = f"{_model.norm_who(mover)} moves it"
     else:
         who = "an agent moves it"
     _commit(env, plan, gid, it, f"{today_state} → alive, {who}" + (" (mover gone)" if swapped else ""), set_, drop, notes, env.label(mover))
@@ -695,7 +703,7 @@ def _plan_waiting(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_mod
                     plan.note(gid, "snooze_alive", f"a time wait (wake {m.get('wake')}) with none of his words in its answers and no real date: the park goes, the wake stays as a backstop, "
                                                   f"the item is alive with {env.label(mover)}", hand=False)
                     notes.append("a snooze: the park goes, the wake stays as a backstop")
-                    who = f"{_members.first().name} moves it" if _members.is_member(mover) else "an agent moves it"
+                    who = f"{_model.norm_who(mover)} moves it" if _members.is_member(mover) else "an agent moves it"
                     _commit(env, plan, gid, it, f"{today_state} → alive, {who} (snooze: none of his words found)", set_, drop, notes, env.label(mover))
                     return
     fill, extra = _fill_wait(env, plan, gid, it, mod)
@@ -741,7 +749,7 @@ def _plan_waiting(env: Env, plan: Plan, gid: str, it: dict[str, Any], mod: "_mod
     for k in list(set_):
         if k in MODEL_KEYS and clean(m.get(k)) == clean(set_[k]):
             set_.pop(k)
-    _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[w.kind].format(owner=_members.first().name)}", set_, drop, notes, _wait_label(env, it, today_state, set_.get("mover") or w.mover))
+    _commit(env, plan, gid, it, f"{today_state} → waiting on {_model.KIND_WORDS[w.kind].format(owner=_relay_owner(m, set_, w.mover))}", set_, drop, notes, _wait_label(env, it, today_state, set_.get("mover") or w.mover))
     _anchor_seen(env, plan, gid, it, set_)
     if dflt:
         if plan.outcome.get(gid) == "left":     # the state was not written, so no default is stored: the owner is told what it would have been

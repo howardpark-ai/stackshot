@@ -118,6 +118,12 @@ def member_word(meta: dict[str, Any] | None = None) -> str:
     return item_name(meta)
 
 
+def wait_owner(mod: "Model") -> str:
+    """Who a relay wait (KIND_WORDS["relay"]) is relayed to: the member who picks the wait up (`mod.wait.mover`), else, for a wait an agent picks up, what member_word says (the first member's name on a board of one, "the item's member" on a board of several)."""
+    p = _members.person_of(clean(mod.wait.mover)) if mod.wait is not None else None
+    return p.name if p is not None else member_word()
+
+
 def names_member(who: Any, member: str) -> bool:
     """Does `who` name the member called `member`, by the name or an alias, in any case?"""
     p = _members.person_of(clean(who))
@@ -623,7 +629,7 @@ def words(mod: Model, label: Callable[[str], str] = str, shown: Callable[[str], 
         what = f"several things ({mod.wait_mode} of {len(mod.waits)}, {sum(1 for ln in mod.waits if ln.arrived)} arrived: " + "; ".join(parts) + (f"; {back(f'backstop {w.backstop}')}" if w.backstop else "") + ")"
     else:
         bits = [x for x in (w.event, (f"until {w.until}" if w.by_until else f"ask by {w.until}") if w.until else "no ask-by date") if x]
-        what = f"news only {_members.first().name} relays ({'; '.join(bits)})"
+        what = f"news only {wait_owner(mod)} relays ({'; '.join(bits)})"
     return f"model: waiting on {what} · mover {who(w.mover)}" + (f" (then {who(mod.then)})" if mod.then else "") + tail
 
 

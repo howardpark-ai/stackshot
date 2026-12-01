@@ -21,7 +21,6 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
-from stackshot.model import model as _model
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
@@ -36,6 +35,7 @@ from stackshot.service import telling as _telling
 from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
 from stackshot.service import agents as _agents
+from stackshot.service import audit_notice as _notice
 from stackshot.waits import stall as _stall
 
 
@@ -175,7 +175,7 @@ def _recovery_tell(gid: str, item: dict[str, Any], quiet: str, why: str, tried: 
             else:
                 text = (f"[stackshot] fleet recovery: {_gh.shown(gid)} \"{_anc.notice_title(item)}\" ({meta.get('project') or ''}) has gone quiet: {quiet} is its mover and is not working it. "
                         f"Why: {_clip_line(why, 300)}. What the ladder tried: {tried}. Please take the fix through your usual path: bring the session back, or hand the item to a session that runs. "
-                        f"The item stays with {quiet} meanwhile; nothing here is for {_model.member_word()}, and no reply is owed (put the result on the item). → {_telling.notice_link(gid)}")
+                        f"{_notice.stays_with(quiet)} → {_telling.notice_link(gid)}")
             th = _telling.tell_own_move(gid, to_id, text, tag=tag, items={gid: item})      # to a -main agent, with nothing for him on the item, a progress notice: filed for its next turn
             filed = th is None and _telling.gate_result()[0] == "fyi"
             outcome = "asked" if th is not None else "fyi" if filed else "held"
