@@ -12,6 +12,18 @@ from stackshot.web.ui import PREFIX
 from stackshot.web.ui.canvas import FIT_JS
 
 _NARROW = "(max-width:799.98px)"      # the complement of min-width:800px, the width the summary panel docks from
+DEFAULT_W = 560      # the panel's width in px on a wide screen until a person drags it (a narrower window still gives it 48vw)
+WIDTH_KEY = "ss-brief-width"      # where the dragged width is kept (localStorage, this browser only)
+MIN_W, TOP_W, KEEP_BOARD = 320, 900, 360      # the narrowest it goes; the widest (also at most 70% of the window); the board column's least width beside it
+
+# The width the person dragged the panel to, read before the first paint (a script in the home page's head): the panel is drawn from --bw, which this sets on <html> when a stored width is valid.
+# The one place the bounds are (window.ssBW); the panel's script uses it. A stored value that is not a whole number of px between MIN_W and TOP_W is ignored, and one the window cannot hold is cut to the window.
+HEAD = ("<script>(function(){var W=window.ssBW={key:'@KEY@',min:@MIN@,top:@TOP@,def:@DEF@,"
+        "max:function(){var v=window.innerWidth;return Math.max(W.min,Math.min(W.top,Math.round(v*.7),v-@KEEP@))},"
+        "clamp:function(n){return Math.min(W.max(),Math.max(W.min,n))},"
+        "read:function(){try{var s=localStorage.getItem(W.key);if(!/^[0-9]{1,4}$/.test(s||''))return null;var n=+s;return n>=W.min&&n<=W.top?n:null}catch(e){return null}},"
+        "apply:function(n){var r=document.documentElement.style;if(n==null)r.removeProperty('--bw');else r.setProperty('--bw',W.clamp(n)+'px')}};"
+        "W.apply(W.read())})();</script>").replace("@KEY@", WIDTH_KEY).replace("@MIN@", str(MIN_W)).replace("@TOP@", str(TOP_W)).replace("@DEF@", str(DEFAULT_W)).replace("@KEEP@", str(KEEP_BOARD))
 
 
 def panel_html() -> str:
@@ -19,7 +31,9 @@ def panel_html() -> str:
     def btn(act: str, key: str, glyph: str, hint: str = "") -> str:
         word = _html.escape(_t(key))
         return f'<button type="button" class="b" data-bact="{act}" aria-label="{word}" title="{word}{hint}">{glyph}</button>'
-    return ('<div id="brief-scrim" hidden></div><aside id="brief" role="dialog" aria-labelledby="brief-title" tabindex="-1" hidden>'
+    grip = (f'<div id="brief-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="{_html.escape(_t("brief.resize"))}" '
+            f'aria-valuemin="{MIN_W}" aria-valuemax="{TOP_W}" aria-valuenow="{DEFAULT_W}"></div>')      # on a wide screen only (the CSS hides it below 800 px)
+    return ('<div id="brief-scrim" hidden></div><aside id="brief" role="dialog" aria-labelledby="brief-title" tabindex="-1" hidden>' + grip +
             '<div class="brief-top"><span class="bgrab" aria-hidden="true"></span><div class="brief-bar">'
             + btn("prev", "brief.prev", "&#8249;", " (k)") + btn("next", "brief.next", "&#8250;", " (j)")
             + f'<a class="b" data-bact="full">{_html.escape(_t("brief.full"))}</a>'
@@ -28,12 +42,17 @@ def panel_html() -> str:
 
 
 CSS = """
-:root{--bw:min(560px,48vw)}
+:root{--bw:min(__DEF__px,48vw)}
 li.irow.hrow.is-open{background:var(--selbg);box-shadow:0 0 0 2px var(--acc)}
 li.irow.hrow.sent>.ir-top,li.irow.hrow.sent>.ir-det{opacity:.45}
 li.irow.hrow>.bnote{clear:both}
 .bdismiss,.bnote .bdismiss,.aerr .bdismiss{margin-left:6px;font-size:13px}
 #brief{position:fixed;z-index:30;top:0;right:0;bottom:0;width:var(--bw);display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);box-shadow:-10px 0 24px -18px rgba(0,0,0,.45);outline:0}
+#brief-resize{position:absolute;z-index:4;top:0;bottom:0;left:-4px;width:8px;cursor:col-resize;touch-action:none;background:transparent;outline:0}
+#brief-resize::after{content:'';position:absolute;top:0;bottom:0;left:3px;width:2px;background:var(--acc);opacity:0}
+#brief-resize:hover::after,#brief-resize:focus-visible::after,body.brief-resizing #brief-resize::after{opacity:1}
+body.brief-resizing{user-select:none;-webkit-user-select:none;cursor:col-resize}
+body.brief-resizing iframe{pointer-events:none}
 #brief[hidden],#brief-scrim[hidden],#brief-toast[hidden]{display:none}
 .brief-top{flex:none;background:var(--card)}
 .bgrab{display:none}
@@ -86,7 +105,8 @@ body.brief-open::after{display:none}
 @media(min-width:800px){body.brief-open #layout,body.panel-pin.brief-open #layout{padding-right:var(--bw)}
 body.brief-open #panel,body.brief-open #panel-edge,body.brief-open #panel-scrim,body.brief-open #panel-open,body.brief-open header.top .theme,body.brief-open .fab,body.brief-open #totop{visibility:hidden}
 #brief-scrim{display:none}}
-@media__NARROW__{body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
+@media__NARROW__{#brief-resize{display:none}
+body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
 #brief{top:auto;left:0;width:auto;height:92vh;height:92dvh;border-left:0;border-radius:16px 16px 0 0;overflow:hidden}
 .brief-top,#brief .bhead{touch-action:none;user-select:none;-webkit-user-select:none}
 .bgrab{display:block;width:44px;height:5px;margin:0 auto;border-radius:3px;background:var(--ibd);position:relative;top:6px}
@@ -118,7 +138,7 @@ body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
 .bbrief .bpt{overflow-wrap:anywhere}
 .bbrief>.xp{margin-top:4px}
 .bbody .iask,.bbody .draft{margin-bottom:14px}.bbody .isent{margin-bottom:12px}
-""".replace("__NARROW__", _NARROW)
+""".replace("__NARROW__", _NARROW).replace("__DEF__", str(DEFAULT_W))
 
 # One script for both places. On the home page it opens the brief of the row whose title was clicked in the panel (the address becomes ?item=<key>: Back, Escape and the close button
 # close it) and says when the open item changed under it. In both places an answer is the page's own form, posted to the one answer route with `Accept: application/json`;
@@ -308,6 +328,23 @@ if(/[?&]sent=/.test(location.search)&&history.replaceState)history.replaceState(
 return}
 // ---- the panel
 var scrim=$('#brief-scrim'),root=document.documentElement,body=document.body,MQ=matchMedia('__NARROW__'),homeY=0,last=null,inerted=[],drag=null;
+// the panel's width, on a wide screen: dragged by its left edge or with the arrow keys, and kept in this browser (ssBW, the head script, holds the bounds and reads the stored width)
+var H=$('#brief-resize'),W=window.ssBW,rs=null;
+function wide(){return P.getBoundingClientRect().width}
+function grip(){if(!H||!W)return;H.setAttribute('aria-valuemin',W.min);H.setAttribute('aria-valuemax',W.max());H.setAttribute('aria-valuenow',Math.round(wide()))}
+function widen(n,keep){n=Math.round(W.clamp(n));W.apply(n);if(keep)try{localStorage.setItem(W.key,String(n))}catch(e){}grip()}
+function fresh(){try{localStorage.removeItem(W.key)}catch(e){}W.apply(null);grip()}
+function ungrab(){if(rs===null)return;var id=rs;rs=null;body.classList.remove('brief-resizing');try{H.releasePointerCapture(id)}catch(x){}}
+if(H&&W){
+H.addEventListener('pointerdown',function(e){if(MQ.matches||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();rs=e.pointerId;try{H.setPointerCapture(e.pointerId)}catch(x){}body.classList.add('brief-resizing')});
+H.addEventListener('pointermove',function(e){if(rs===e.pointerId)widen(window.innerWidth-e.clientX,false)});
+function release(e){if(rs!==e.pointerId)return;var save=e.type==='pointerup';ungrab();if(save)widen(wide(),true);else grip()}
+H.addEventListener('pointerup',release);H.addEventListener('pointercancel',release);
+H.addEventListener('dblclick',fresh);
+H.addEventListener('keydown',function(e){if(e.ctrlKey||e.metaKey||e.altKey)return;var d=e.key==='ArrowLeft'?1:e.key==='ArrowRight'?-1:0;
+if(e.key==='Enter'){e.preventDefault();e.stopPropagation();fresh();return}
+if(!d)return;e.preventDefault();e.stopPropagation();widen(wide()+d*(e.shiftKey?64:16),true)});
+window.addEventListener('resize',function(){W.apply(W.read());grip()})}
 function mark(){all('li.irow.is-open').forEach(function(li){li.classList.remove('is-open')});var li=cur&&rowFor(cur.k);if(li)li.classList.add('is-open')}
 // the sheet is modal: the rest of the page is inert under it. The panel on a wide screen is not, the lists stay in use beside it
 function lay(){var on=!!cur,n=on&&MQ.matches;root.classList.toggle('sheet',n);scrim.hidden=!n;if(n)P.setAttribute('aria-modal','true');else P.removeAttribute('aria-modal');
@@ -328,7 +365,7 @@ function failed(me){V.innerHTML='';var w=el('div','bfail'),h=el('p','',SST('js.b
 w.appendChild(btn('b main bretry',SST('js.brief.retry'),function(){if(cur===me)fill(me)}));w.appendChild(link(me.k,'b',SST('js.brief.open_page')));V.appendChild(w)}
 function open(k,how){var me=cur={k:k,fp:'',sent:null,sentFp:'',seen:0,n:0};
 if(P.hidden){homeY=window.scrollY;last=document.activeElement;P.hidden=false;body.classList.add('brief-open')}
-lay();mark();$('[data-bact=full]',P).setAttribute('href',page(k)+'/brief');
+lay();mark();grip();$('[data-bact=full]',P).setAttribute('href',page(k)+'/brief');
 if(toast.getAttribute('data-k')===k)toast.hidden=true;
 if(how==='click'||how==='step')address(k);
 if(how==='click'&&!MQ.matches){var li=rowFor(k);if(li)li.scrollIntoView({block:'nearest'})}

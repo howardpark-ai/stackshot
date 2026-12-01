@@ -824,9 +824,82 @@ def sc_redrawn_tip(pg, say):
     say("…and one left open when the panel was left is not open when the item is opened again", visible(pg, tid) == "hidden", state(pg))
 
 
-SCENARIOS = (sc_double, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
+def pwidth(pg): return pg.evaluate("() => document.getElementById('brief').getBoundingClientRect().width")
+
+
+def bwidth(pg):
+    """the board column beside the open panel: the layout's width less its padding"""
+    return pg.evaluate("() => { const l = document.getElementById('layout'), c = getComputedStyle(l); return l.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) }")
+
+
+def drag(pg, dx, hold=None):
+    """the handle taken by its middle and moved by dx px (a negative dx widens the panel); `hold` runs while the button is still down"""
+    b = pg.locator("#brief-resize").bounding_box(); x, y = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + dx, y, steps=10)
+    if hold: hold()
+    pg.mouse.up()
+
+
+def sc_resize(pg, say):
+    """the panel's width on a wide screen: dragged by the handle (the board column gives way), kept across a reload and another item, moved by the arrow keys, set back by a double click, cut to the window and
+    to the range; a kept value that is no good is ignored"""
+    n, m = fresh(), fresh(); home(pg, clean=True); open_(pg, n)
+    w0, c0 = pwidth(pg), bwidth(pg); h = pg.get_attribute("#brief-resize", "role")
+    say("the panel is 560 px wide until it is dragged, and the handle is a separator", abs(w0 - 560) < 1.5 and h == "separator", (w0, h))
+    say("the handle shows on hover, as a col-resize edge", (pg.hover("#brief-resize"), pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).cursor"),
+        pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize'), '::after').opacity"))[1:] == ("col-resize", "1"))
+    seen = {}
+    def mid(): seen.update(cls=pg.evaluate("() => document.body.classList.contains('brief-resizing')"), sel=pg.evaluate("() => getComputedStyle(document.body).userSelect"),
+                           frame=pg.evaluate("() => { const f = document.querySelector('#brief iframe'); return f ? getComputedStyle(f).pointerEvents : 'none' }"))
+    drag(pg, -120, mid)
+    w1, c1 = pwidth(pg), bwidth(pg)
+    say("dragging the handle 120 px to the left widens the panel by 120 px", abs(w1 - w0 - 120) < 1.5, (w0, w1))
+    say("…and the board column narrows by as much", abs((c0 - c1) - 120) < 1.5, (c0, c1))
+    say("…the page cannot be selected while it is dragged, and is again after", seen.get("cls") and seen.get("sel") == "none" and seen.get("frame") == "none"
+        and pg.evaluate("() => !document.body.classList.contains('brief-resizing') && getComputedStyle(document.body).userSelect !== 'none'"), seen)
+    say("…and the handle's numbers follow", abs(float(pg.get_attribute("#brief-resize", "aria-valuenow")) - w1) < 1.5 and pg.get_attribute("#brief-resize", "aria-valuemin") == "320", pg.get_attribute("#brief-resize", "aria-valuenow"))
+    pg.reload(); loaded(pg, n)
+    say("a reload keeps the width", abs(pwidth(pg) - w1) < 1.5, (pwidth(pg), w1))
+    pg.click("#brief [data-bact=close]"); closed(pg); open_(pg, m)
+    say("another item opens at the same width", abs(pwidth(pg) - w1) < 1.5, (pwidth(pg), w1))
+    pg.focus("#brief-resize"); pg.keyboard.press("ArrowLeft")
+    say("an arrow key widens by 16 px", abs(pwidth(pg) - w1 - 16) < 1.5, (pwidth(pg), w1))
+    pg.keyboard.press("Shift+ArrowRight")
+    say("Shift with an arrow moves it by 64 px", abs(pwidth(pg) - w1 - 16 + 64) < 1.5, (pwidth(pg), w1))
+    pg.reload(); loaded(pg, m)
+    say("…and a key's width is kept as well", abs(pwidth(pg) - (w1 - 48)) < 1.5, (pwidth(pg), w1))
+    pg.focus("#brief-resize"); pg.keyboard.press("Enter")
+    say("Enter on the handle sets the default width back", abs(pwidth(pg) - 560) < 1.5 and pg.evaluate("() => localStorage.getItem('ss-brief-width')") is None, pwidth(pg))
+    drag(pg, -120); pg.dblclick("#brief-resize")
+    say("a double click sets the default width back and forgets the kept one", abs(pwidth(pg) - 560) < 1.5 and pg.evaluate("() => localStorage.getItem('ss-brief-width')") is None, pwidth(pg))
+    drag(pg, -2000)
+    say("a drag to the far left stops at the widest: the smaller of 900 px and 70% of the window", abs(pwidth(pg) - 896) < 1.5, pwidth(pg))
+    drag(pg, 3000)
+    say("a drag to the far right stops at 320 px", abs(pwidth(pg) - 320) < 1.5, pwidth(pg))
+    drag(pg, -2000)
+    pg.set_viewport_size({"width": 1000, "height": 800}); pg.wait_for_timeout(300)
+    say("a smaller window cuts the kept width again, leaving the board 360 px", abs(pwidth(pg) - 640) < 1.5 and pwidth(pg) <= 700, pwidth(pg))
+    pg.set_viewport_size({"width": 1280, "height": 800}); pg.wait_for_timeout(300)
+    for bad in ("abc", "5000", "100", "500.5"):
+        pg.evaluate("(v) => localStorage.setItem('ss-brief-width', v)", bad); pg.reload(); loaded(pg, m)
+        say(f"a kept width of {bad!r} is ignored", abs(pwidth(pg) - 560) < 1.5, pwidth(pg))
+
+
+def sc_resize_phone(pg, say):
+    """at 390 px the panel is the bottom sheet it was and has no handle; the handle is there from 800 px"""
+    n = fresh(); pg.set_viewport_size({"width": 390, "height": 844}); home(pg, clean=True); open_(pg, n)
+    say("at 390 px the handle is hidden, not just inert", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") == "none" and pg.locator("#brief-resize").bounding_box() is None)
+    say("…and the panel is still the sheet", pg.evaluate("() => document.documentElement.classList.contains('sheet')"))
+    pg.set_viewport_size({"width": 799, "height": 800}); say("at 799 px it is hidden", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") == "none")
+    pg.set_viewport_size({"width": 800, "height": 800}); say("at 800 px it is there", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") != "none")
+
+
+SCENARIOS = (sc_resize, sc_resize_phone, sc_double, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
+    ("the panel's width is not cut to the range", "clamp:function(n){return Math.min(W.max(),Math.max(W.min,n))}", "clamp:function(n){return n}", sc_resize, "a drag to the far left stops at the widest: the smaller of 900 px and 70% of the window"),
+    ("the panel's width is not kept", "localStorage.setItem(W.key,String(n))", "0", sc_resize, "a reload keeps the width"),
+    ("the handle shows on a phone", "@media(max-width:799.98px){#brief-resize{display:none}", "@media(max-width:799.98px){", sc_resize_phone, "at 390 px the handle is hidden, not just inert"),
     ("no form is locked during a send", "function lock(f,v){", "function lock(f,v){return;", sc_double, "…the item opened again has its Send shut and says it is sending"),
     ("the rows are not locked during a send", "all('li.irow.hrow').forEach(function(li){var r=rowForm(li),k=keyOf(li);if(r&&k)l.push([k,r])});", "", sc_double, "a send under way from the panel shuts the row's Send"),
     ("the installed app takes a title link itself", "if(window.ssBrief&&ssBrief.takes(a))return;", "", sc_standalone, "in the installed app a title opens the panel, in the same page"),
