@@ -27,12 +27,12 @@ from stackshot.core import config as _cfg
 from stackshot.core import ghbudget as _gb
 from stackshot.core import lanes as _lanes
 from stackshot.core.instance import NAME
-from stackshot.core import members as _members
 from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.github import pr_state as _prs
 from stackshot.model import activity as _activity
 from stackshot.model import field_gates as _fg
+from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
@@ -323,7 +323,7 @@ def check_words(gid: str, item: dict[str, Any] | None = None) -> str:
     rec = checks_load()["items"].get(gid) or {}
     err = str(rec.get("err") or "")
     cur = " ".join(str(((item or {}).get("metadata") or {}).get("check") or "").split())      # the note is true only of the check now on the item, while his decision is still open
-    met = f"; met, and waiting for {_members.first_name()}'s decision before it closes the item" if item and rec.get("met") and rec.get("met") == cur and _hooks().rmod_needs_kind(item) == "call" else ""
+    met = f"; met, and waiting for {_mgates.asked_word((item.get('metadata') or {}) if item else None)}'s decision before it closes the item" if item and rec.get("met") and rec.get("met") == cur and _hooks().rmod_needs_kind(item) == "call" else ""
     return " (the server closes the item when it passes" + met + (f"; not readable at the last pass: {err}" if err else "") + ")"
 
 
@@ -396,7 +396,7 @@ def check_wait(gid: str, it: dict[str, Any], check: str) -> None:
     items[gid]["met"], keeps the check text); the first pass after the decision is cleared closes the item as any passed check does."""
     label = check_label(check)
     with _writes.ITEM_LOCK:
-        _writes.save(gid, it, note=f"done check met: {label}; the item needs {_members.first_name()}'s decision, so it stays open and the server closes it once the decision is cleared", activity=_activity.EVENT)
+        _writes.save(gid, it, note=f"done check met: {label}; the item needs {_mgates.asked_word(it.get('metadata') or {})}'s decision, so it stays open and the server closes it once the decision is cleared", activity=_activity.EVENT)
     print(f"check: {gid} met, {label}: waits for the decision before it closes — {it.get('subject')}", file=sys.stderr, flush=True)
 
 

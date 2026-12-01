@@ -406,11 +406,12 @@ def _watch_answer(item: dict[str, Any], meta: dict[str, Any], eff: dict[str, str
     asked = str(w.get("asked") or "")
     what = _watch.waited_for(_watch.event_of({**(w.get("was") or {}), **{k: v for k, v in meta.items() if k in ("party", "wait_event")}}))      # after the sentence, in brackets: the event's text can be any shape
     do = eff["do"]
+    who = _model.item_name(meta)      # the member whose ask this was, read before the wake writes the next mover
     if do == "arrived":
         was_post = _watch.was_picker(w.get("was"))
         post = str(meta.get("then") or ("" if _members.is_member(was_post) else was_post) or _telling.auto_mover(_telling.fallback_mover(str(meta.get("project") or "")), str(meta.get("project") or "")))      # a fallback is never a front agent when the project has a builder; he is the one answering: a post-wake mover that is he falls back to the project's builder, else its -main agent
         front, post = post, _watching._front_to_background(post, meta) or post      # a front agent as `then` hands the item to the project's builder, as a wake does (its own step keeps it)
-        _watch.turn_alive(meta, post, f"{_members.first_name()} says it happened{what}", now)
+        _watch.turn_alive(meta, post, f"{who} says it happened{what}", now)
         meta.pop("chases", None)
         return f"arrived → {_watching.watch_label(post)}" + _watching.passed_note(front if front != post else "")
     if do == "words":     # his words with no button: never an arrival or a drop; the post-wake mover has the item, the wait's record (watch.was) and his words, and judges
@@ -419,7 +420,7 @@ def _watch_answer(item: dict[str, Any], meta: dict[str, Any], eff: dict[str, str
         keep = w.get("was")
         front, post = post, _watching._front_to_background(post, meta) or post
         did = "asked a question" if eff.get("question") else "answered in words"      # a question typed in the box is no answer (model/note_read.py)
-        _watch.turn_alive(meta, post, f'{_members.first_name()} {did}: "{_clip_line(eff.get("text") or "", 300)}"', now)
+        _watch.turn_alive(meta, post, f'{who} {did}: "{_clip_line(eff.get("text") or "", 300)}"', now)
         meta.pop("options", None); meta.pop("ask", None)
         if keep:
             meta["watch"] = {**(meta.get("watch") if isinstance(meta.get("watch"), dict) else {}), "was": keep}
@@ -430,7 +431,7 @@ def _watch_answer(item: dict[str, Any], meta: dict[str, Any], eff: dict[str, str
         return f"waits again until {eff['date']}"
     if do == "drop":
         item["metadata"] = meta
-        _watch_close(item, f"dropped on {_members.first_name()}'s answer on the board: no longer waited for{what}", now)
+        _watch_close(item, f"dropped on {who}'s answer on the board: no longer waited for{what}", now)
         meta.clear(); meta.update(item["metadata"])
         return "dropped"
     return ""
