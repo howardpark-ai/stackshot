@@ -47,7 +47,7 @@ def check(name, ok, detail=""):
 
 
 def has(out):
-    return out.startswith("\nnotice: ") and "canvas whose first link is this item" in out
+    return out.startswith("\nnotice: ") and "links this item in its opening part" in out
 
 
 _cfg.CFG.setdefault("canvas", {})["write"] = True

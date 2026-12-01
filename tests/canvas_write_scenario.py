@@ -292,6 +292,43 @@ before = files()
 call(action="read", number=n_r, version=bigv)
 check("read: nothing written by a cut read either", files() == before)
 
+# ---------------------------------------------------------------- 9c. one canvas shared by the items its opening part links
+def shared(*ns, body="<p>Shared</p>"):
+    return "<!doctype html><html><head><meta charset=utf-8><title>t</title></head><body>" + "".join(link(n) for n in ns) + body + "</body></html>"
+
+
+def numbers(gid):
+    return [r["number"] for r in _canvas.for_item(gid)]
+
+
+from stackshot.web.ui import canvas as _ui_canvas
+check("shared: item_links gives every distinct link in order, item_link the first", __import__("stackshot.service.canvas_page", fromlist=["x"]).item_links(shared(21, 22, 21, 23), BOARD) == [21, 22, 23], None)
+n_s = int(call(action="add", page=shared(21, 22, 23), title="Shared", sender="my-x").split("\n")[0].rsplit("/", 1)[1])
+check("shared: the record's item is the first link, also the others in order", rec(n_s)["item"] == "g21" and rec(n_s)["also"] == ["g22", "g23"], rec(n_s))
+check("shared: for_item finds the canvas for all three items", all(numbers(g) == [n_s] for g in ("g21", "g22", "g23")), [numbers(g) for g in ("g21", "g22", "g23")])
+check("shared: all_for_item finds it too, and an unlinked item does not", [r["number"] for r in _canvas.all_for_item("g23")] == [n_s] and numbers("g99") == [], None)
+blk, has = _ui_canvas.item_block("g22")
+check("shared: the item block of the second item draws the shared canvas", has and f"/canvas/{n_s}/raw" in blk, blk)
+call(action="update", number=n_s, page=shared(21, 22, body="<p>Shared again</p>"), sender="my-x")
+check("shared: an update that drops C removes it", rec(n_s)["also"] == ["g22"] and numbers("g23") == [] and numbers("g22") == [n_s] and numbers("g21") == [n_s], rec(n_s))
+call(action="update", number=n_s, page=shared(21, body="<p>alone</p>"), sender="my-x")
+check("shared: a page that links one item has an empty also and is found for it only", rec(n_s)["also"] == [] and numbers("g21") == [n_s] and numbers("g22") == [], rec(n_s))
+call(action="undo", number=n_s)
+check("shared: undo gives the restored page's links back", rec(n_s)["also"] == ["g22"] and numbers("g22") == [n_s], rec(n_s))
+n_one = int(call(action="add", page=shared(31), sender="my-x").split("\n")[0].rsplit("/", 1)[1])
+check("shared: a new page linking one item stores an empty also and behaves as before", rec(n_one)["also"] == [] and numbers("g31") == [n_one], rec(n_one))
+# an old record: written as the store wrote it before `also` existed (no key at all)
+n_old = n_one + 100
+(STORE / str(n_old)).mkdir()
+page_old = shared(41).encode()
+sha = hashlib.sha256(page_old).hexdigest()
+(STORE / str(n_old) / f"{sha}.html").write_bytes(page_old)
+old = {"schema": 1, "number": n_old, "title": "Old", "item": "g41", "current": {"sha256": sha, "bytes": len(page_old), "modified": time.time(), "session": "s"}, "versions": []}
+(STORE / str(n_old) / "canvas.json").write_text(json.dumps(old, indent=1) + "\n")
+check("shared: an old record without also reads and is found for its item only", "also" not in _canvas.read(n_old) and numbers("g41") == [n_old] and numbers("g42") == [], numbers("g41"))
+call(action="update", number=n_old, page=shared(41, 42), sender="my-x")
+check("shared: an old record updated with a second link gains it", rec(n_old)["also"] == ["g42"] and numbers("g42") == [n_old], rec(n_old))
+
 # ---------------------------------------------------------------- 10. the standby, and two writers
 _ro._RO = True
 try:

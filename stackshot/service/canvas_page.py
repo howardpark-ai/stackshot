@@ -83,14 +83,20 @@ class _Anchors(HTMLParser):
                 self._shut.pop()
 
 
-def item_link(page: str, board: str) -> int | None:
-    """The item number of the first clickable link to an item of `board` in the page's first part, None when there is none."""
+def item_links(page: str, board: str) -> list[int]:
+    """The item numbers of every distinct clickable link to an item of `board` in the page's first part, in the order they stand; empty when there is none."""
     if not board.strip():
-        return None
+        return []
     p = _Anchors(board)
     p.feed(_HIDDEN.sub("", page)[:FIRST_PART])
     p.close()
-    return p.found[0] if p.found else None
+    return list(dict.fromkeys(p.found))
+
+
+def item_link(page: str, board: str) -> int | None:
+    """The item number of the first clickable link to an item of `board` in the page's first part, None when there is none."""
+    found = item_links(page, board)
+    return found[0] if found else None
 
 
 # ---- a link color the page sets
