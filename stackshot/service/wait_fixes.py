@@ -351,7 +351,7 @@ def _anchored_wait(gid: str, meta: dict[str, Any]) -> str:
     except Exception:
         scoped = []
     if not any(e["url"] in str(meta.get("next") or "") for e in scoped):
-        return (f"parking an item that waits on someone outside: such an item is not parked but stays with needs=external, unless {_members.first_name()} "
+        return (f"parking an item that waits on someone outside: such an item is not parked but stays with needs=external, unless {_model.item_name(meta)} "
                 f"parked it or the thread it waits on is anchored to it (anchors(project, add=[url], items=[{gid or 'its id'}])) and named in next")
     cap = _wt.cap_days()
     try:
@@ -359,7 +359,7 @@ def _anchored_wait(gid: str, meta: dict[str, Any]) -> str:
     except ValueError:
         far = False
     return (f"parked on an anchored thread with a wake more than {cap:g} days out: the wake is only a backstop, "
-            f"at most {cap:g} days away (a longer one needs {_members.first_name()}'s words), since the anchor's notice wakes you sooner") if far else ""
+            f"at most {cap:g} days away (a longer one needs {_model.item_name(meta)}'s words), since the anchor's notice wakes you sooner") if far else ""
 
 
 # The hold investigation (many holds on many items, he asked for few): who set a hold is recorded

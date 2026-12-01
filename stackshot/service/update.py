@@ -452,7 +452,7 @@ def _server_step_reworded(item_was: dict[str, Any], reword: Any, step: str) -> t
         if cl[i]["status"] == _steps.OPEN and _hs.same_line(cl[i]["text"], rec) and isinstance(text, str) and text.strip() and (not _steps.opener(text) or _hs.is_named(text)):
             rest = {k: v for k, v in spec.items() if k != ref}
             body = _steps.without_owner(text)
-            _calls.fixed("step-reworded", f"the reword of {_members.first_name()}'s own step {i + 1} was done as a new step text (the line comes from step=): the step now reads \"{_clip_line(body, 90)}\", and the old line shows as dropped",
+            _calls.fixed("step-reworded", f"the reword of {_model.item_name(item_was.get('metadata'))}'s own step {i + 1} was done as a new step text (the line comes from step=): the step now reads \"{_clip_line(body, 90)}\", and the old line shows as dropped",
                          fields=["reword", "step"])
             return (rest or None), body
     return reword, step
@@ -626,7 +626,7 @@ def _wait_tells(sender: str, reasons: "list[str]", nexts: "list[str]", sets_wait
         fronts = [n for n, r in roles.items() if r.get("role") == "front" and not r.get("retired")]
         who = _wtell.front_named([*reasons, *nexts], fronts) if front else ""
         if who:
-            out += _wtell.FRONT_ANSWER_NOTE.format(who=_session_label(who), him=_members.first_name())
+            out += _wtell.FRONT_ANSWER_NOTE.format(who=_session_label(who), him=_model.member_word())
     except Exception as e:  # noqa: BLE001  — the tell is an extra: a failure leaves the write as it was
         print(f"update: wait tells not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return out
@@ -880,7 +880,7 @@ def update_unlocked(
     ask_note = ""        # what the server did with a question written alone: the decision need it added, or why it did not
     if _asks_alone(item, meta, was_needs, ask, opts, given):      # a question for the owner, written with no state of its own: the same write as needs=decision beside it, so the mover, the owner's step and the page follow the one path
         if _parked(meta):
-            ask_note = (f"\n(the ask and its options are stored, but {_members.first_name()} does not have the question: {_gh.shown(gid)} is parked, so no decision need was added and it does not reach his move while it is parked;"
+            ask_note = (f"\n(the ask and its options are stored, but {_mgates.asked_member(meta)} does not have the question: {_gh.shown(gid)} is parked, so no decision need was added and it does not reach his move while it is parked;"
                         f" unpark it with clear_wait=true (and clear_hold=true if it holds) and needs=decision in one write)")
         else:
             needs, needs_set = [*was_needs, "decision"], True
@@ -1142,12 +1142,12 @@ def update_unlocked(
         settled = {_steps.key(x["text"]) for x in _steps.view(item_was.get("metadata"), keeper=keeper_was) if x["status"] != _steps.OPEN} & group if {_steps.key(x) for x in step_lines} == group else set()      # the same long step sent again: an action of it that was ticked done or dropped stays so, it is not made open again (another step that holds the same words opens every one of its actions)
         have = (set() if clear_next else open_keys) | settled | {_steps.key(x) for x in _steps.split(next)}      # clear_next wipes every open line, so none counts as there already
         added = _with_lines(next, own_text, step_lines, have, next_drop or clear_next)
-        _fg.say_long_step(step_long, step_lines, sum(1 for ln in step_lines if _steps.key(ln) not in have), sum(1 for ln in step_lines if _steps.key(ln) in settled))
+        _fg.say_long_step(step_long, step_lines, sum(1 for ln in step_lines if _steps.key(ln) not in have), sum(1 for ln in step_lines if _steps.key(ln) in settled), _model.item_name(meta))
         if added != next:
             next, next_drop, next_touch = added, False, True
             _stall.note(meta, time.time(), f"step: split by the server into a summary and {len(step_lines)} lines of next")
     if next.strip() and _writes.session_next() and not closing:      # a line of his that runs long with several actions: one line per action (the reply says so)
-        next = _fg.fix_long_owner_lines(next, open_keys)
+        next = _fg.fix_long_owner_lines(next, open_keys, _model.item_name(meta))
     if next:
         for f_ in _fg.next_faults(next, has_ask=bool(ask.strip()) and ask.strip().lower() not in h.ask_none, session=_writes.session_next()):
             fc.add(f_, text=True)
@@ -1195,7 +1195,7 @@ def update_unlocked(
             if s_["status"] == _steps.OPEN and _steps.key(s_["text"]) == long_k and not (rec_was and _hs.same_line(s_["text"], rec_was)) and i not in drop_ix and i not in done_ix:      # the server's own line for the old step is made again from the new step on every save
                 drop_ix.append(i)
                 marks = state_change = True
-                _calls.fixed("step-split-dropped", f"step {i + 1} ({_members.first_name()}'s line with the whole long step) was dropped: its {len(step_lines)} actions are lines of next now", fields=["step"])
+                _calls.fixed("step-split-dropped", f"step {i + 1} ({_model.item_name(meta)}'s line with the whole long step) was dropped: its {len(step_lines)} actions are lines of next now", fields=["step"])
     reword_note = ""
     bad_rw: set[int] = set()       # the steps whose new words are refused: they are not applied below
     his_rw: dict[int, str] = {}    # the steps of his this call rewords: done as drop plus add below, never in place
@@ -1204,7 +1204,7 @@ def update_unlocked(
             w = str(steps_old[i].get("writer") or "")
             if _steps.is_his(steps_old[i]["text"], unnamed_is_his=False):
                 if _hs.recorded(meta) and _hs.same_line(steps_old[i]["text"], _hs.recorded(meta)):      # the line the server keeps from the ask or the step: it is made again from them on every save, so new words go there
-                    fc.add(f"Refused: reword: step {i + 1} is {_members.first_name()}'s own step, which the server keeps from the item's ask or step and ticks by his answer; give it other words by changing that field "
+                    fc.add(f"Refused: reword: step {i + 1} is {_model.item_name(meta)}'s own step, which the server keeps from the item's ask or step and ticks by his answer; give it other words by changing that field "
                            "(step=<the new words> for a step of his, ask=<the new ask> for a decision) and the step follows")
                     bad_rw.add(i)
                 else:                      # any other line of his, whoever wrote it: dropped, and the new words added as a new step (what done=/dropped= and a line of next do, as one reword)
@@ -1230,14 +1230,14 @@ def update_unlocked(
         his_added: list[str] = []
         for i, text in his_rw.items():      # the old step is dropped by this write (its History line says so) and the new words are a step at the end of the sender's lines; the front-agent check reads them as any new step
             reword_ix.pop(i, None)
-            new_lines = _fg.fix_long_owner_lines(text, open_keys) if _writes.session_next() else text
+            new_lines = _fg.fix_long_owner_lines(text, open_keys, _model.item_name(meta)) if _writes.session_next() else text
             if got_ := _fg.next_faults(new_lines, has_ask=True, session=_writes.session_next()):
                 for f_ in got_:
                     fc.add(f_)
                 continue
             drop_ix.append(i)
             his_added.extend(_steps.split(new_lines))
-            _calls.fixed("step-reworded", f"the reword of {_members.first_name()}'s step {i + 1} was done as drop plus add: the old step is dropped and shows as dropped, and the new words are a new step at the end "
+            _calls.fixed("step-reworded", f"the reword of {_model.item_name(meta)}'s step {i + 1} was done as drop plus add: the old step is dropped and shows as dropped, and the new words are a new step at the end "
                          f"(\"{_clip_line(_steps.first_line(steps_old[i]['text']), 70)}\" → \"{_clip_line(_steps.first_line(new_lines), 70)}\")", fields=["reword"])
         if his_added:
             gone_k = {_steps.key(steps_old[i]["text"]) for i in drop_ix}
@@ -1427,9 +1427,9 @@ def update_unlocked(
                             f"days out unless {_members.first_name()}'s words are on the item (until=YYYY-MM-DD): the notice may never come")
         else:
             park_refusal = ("Refused: a park names what it waits for; an unconditional or indefinite park is refused. Give it a date (until=YYYY-MM-DD or "
-                            f"YYYY-MM-DDTHH:MM with wait_kind=\"time\": the date {_members.first_name()} gave, the date the outside party or event it waits on is due, or the end of a window the work itself needs, with wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; a park of {_wt.cap_days():g} days or less needs {_members.first_name()}'s recorded words), the items that must close first (`after=[\"board#N\"]`), "
+                            f"YYYY-MM-DDTHH:MM with wait_kind=\"time\": the date {_model.item_name(meta)} gave, the date the outside party or event it waits on is due, or the end of a window the work itself needs, with wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; a park of {_wt.cap_days():g} days or less needs {_members.first_name()}'s recorded words), the items that must close first (`after=[\"board#N\"]`), "
                             f"a notice from an anchor scoped to it (`anchors(project, add=[url], items=[\"{_gh.shown(gid)}\"])`, with a backstop date at most {_wt.cap_days():g} "
-                            f"days out), or a pane recycle (recycle=true). An item waiting on {_members.first_name()}'s call is parked with needs=[<session>] and mover={_members.first_name()} (his ask returns at the date); "
+                            f"days out), or a pane recycle (recycle=true). An item waiting on {_model.item_name(meta)}'s call is parked with needs=[<session>] and mover={_model.item_name(meta)} (his ask returns at the date); "
                             "to put it on his move instead, needs=decision with its ask, or after=[<the item that carries the ask>], which releases it when that item closes. To check back on work you keep moving while the "
                             "item stays active, set no date: a date with no park is a wait until it (outside a hand-off)")
         kind_in_call = wait_kind.strip().lower()
@@ -1604,7 +1604,7 @@ def update_unlocked(
     fc.call(_gates.gate_metadata, meta, creating=False)
     lifted = "" if (ask or clear_ask or item.get("status") == "completed") else h.lift_ask(meta, refresh=bool(next), writer=next_writer, keeper=keeper_was)   # a client without the ask parameter
     if lifted and own_links and meta.get("ask") != ask_was:                  # the ask this call sets by the first line of next is judged as an ask given as a parameter is
-        fc.call(_dg._gate_ask_links, meta.get("ask"))
+        fc.call(_dg._gate_ask_links, meta.get("ask"), meta)
     steps_note = merged_note + reword_note
     steps_new = None                                            # the checklist this write leaves (set below when the write touches it): reads it
     if steps_on and not closing and (next_touch or marks):      # the checklist follows next, and next follows a mark: a marked line leaves next with its writer
@@ -1886,7 +1886,7 @@ def update_unlocked(
         told += _telling.tell_observers(gid, item, what_, debtor)                      # observers hear a reopen
         told += _asweep.reopen_note(gid, str(meta.get("project") or ""))      # the anchors its close ended do not come back: the reply names the restore call on the routing log lines (anchor_sweep.reopen_note)
     elif "decision" in _needs_kinds(meta) and "decision" not in was_needs and item.get("status") == "open":
-        t_ = _telling.tell_owner(gid, item, f"now needs {_members.first_name()}'s call" + (f" (ask: {meta['ask']})" if meta.get("ask") else "")
+        t_ = _telling.tell_owner(gid, item, f"now needs {_mgates.asked_member(meta)}'s call" + (f" (ask: {meta['ask']})" if meta.get("ask") else "")
                          + "".join(f"; {ln}" for ln in h.render_option_lines(item)) + ", set", debtor, decision=True, heard=heard)
         told += t_; owner_told = owner_told or bool(t_)    # a move to decision is never pushed to a front agent mover (the board shows it), so its quiet line counts
     if item.get("status") == "open":   # a session newly named in needs gets one notice
@@ -1964,7 +1964,7 @@ def update_unlocked(
     machine_note = h.machine_note(gid, item, keeper_was)      # an open step names an offline machine and no machine anchor tells the mover when it is back: a note, never a refusal
     offer_note = _anchor_offers.item_line(gid, item, item_was)      # a relay wait this write set, or a source link it put in the description, that no anchor watches: one line with the ready anchors call, never a refusal
     if dropped_hold:
-        hint += (f"\n(note: {_gh.shown(gid)} waits on {_members.first_name()}'s call (needs decision), so it is never parked: the park is dropped"
+        hint += (f"\n(note: {_gh.shown(gid)} waits on {_mgates.asked_member(meta)}'s call (needs decision), so it is never parked: the park is dropped"
                  + (f"; its date {_wt.wake_value(meta)} stays" if _wt.wake_value(meta) else "") + ")")
     return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + _brief_text.hint(item) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
                                                                  cmd=item.get("status") == "open" and bool(ask or next_judged or needs_set),

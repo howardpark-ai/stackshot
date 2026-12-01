@@ -885,18 +885,28 @@ def pane_commands(text: Any) -> list[str]:
     return out
 
 
-def pane_problem(text: Any, where: str = "step") -> str:
+def _who(who: str = "") -> str:
+    """The member a refusal of a step or a command names: `who` (the item's member, from the caller), else model.member_word (the first member's name on a board of one)."""
+    return who or _model.member_word()
+
+
+def _opener(who: str = "") -> str:
+    """The name a `<name>:` line of next opens with in a refusal's advice: `who`, else `<member>` on a board of several, the first member's name on a board of one."""
+    return who or ("<member>" if len(_members.members()) > 1 else _members.first_name())
+
+
+def pane_problem(text: Any, where: str = "step", who: str = "") -> str:
     """Why a text is refused for a pane-form command ("" = it holds none). One line that names the field and the fix: the ssh form from his PowerShell."""
     cmds = pane_commands(text)
     if not cmds:
         return ""
     if sala_shell():
-        return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_members.first().name} is written in backticks "
+        return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_who(who)} is written in backticks "
                 f"(or a fenced block) as typed in {shell_place()} (`{other_host_form()}` for another machine), never as a `! ` line")
     if not shell_rule():
-        return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_members.first().name} is written in backticks "
+        return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_who(who)} is written in backticks "
                 "(or a fenced block), never as a `! ` line")
-    return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_members.first().name} is written \"In PowerShell:\" "
+    return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_who(who)} is written \"In PowerShell:\" "
             f"`{bash_fix()}` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line")
 
 
@@ -972,24 +982,24 @@ def step_commands(step: Any, bodies: bool = True) -> list[str]:
     return out
 
 
-def step_carries_command(step: Any) -> str:
+def step_carries_command(step: Any, who: str = "") -> str:
     """Why a step is refused for holding a command ("" = it holds none). The step is a one-line summary of what he does; every command he runs goes in a line of next that opens with his
     name, which his Your step block shows in full with a Copy button. One line that names the field, the command and the fix. A backticked label (a button, a menu) is not a command: bold or quotes."""
-    pane = pane_problem(step, "step")
+    pane = pane_problem(step, "step", who)
     if pane:
         return pane
     cmds = step_commands(step) or ([bare_command(step)] if bare_command(step) else [])      # a command in backticks or a fence, or one written bare after a run cue or a place phrase
     if not cmds:
         return ""
-    return (f"step: it carries a command (`{_clip(cmds[0])}`); the step is a one-line summary of what {_members.first().name} does and holds no command: put the command, with the place it runs, in a "
-            f"\"{_members.first().name}:\" line of next (in backticks or a ``` block; his Your step block shows that line in full, with a Copy button) and let the step say what he does; "
+    return (f"step: it carries a command (`{_clip(cmds[0])}`); the step is a one-line summary of what {_who(who)} does and holds no command: put the command, with the place it runs, in a "
+            f"\"{_opener(who)}:\" line of next (in backticks or a ``` block; his Your step block shows that line in full, with a Copy button) and let the step say what he does; "
             "a button or menu label is not a command: use bold or quotes, not backticks")
 
 
-def command_problem(step: Any, where: str = "step", roster: "set[str] | None" = None) -> str:
+def command_problem(step: Any, where: str = "step", roster: "set[str] | None" = None, who: str = "") -> str:
     """Why the step's commands are refused ("" = fine): bash for the host, or no word that says where they run. One line. `where` is the field the text names in the refusal: "step", or
     "next line" for a next line that starts with the owner's name (model_guards): the same judgement, the same text. `roster`: the session names (casefolded) a run cue may follow without being his."""
-    pane = pane_problem(step, where)
+    pane = pane_problem(step, where, who)
     if pane:
         return pane
     bare = bare_command(step, roster)
@@ -1002,18 +1012,18 @@ def command_problem(step: Any, where: str = "step", roster: "set[str] | None" = 
     if sala_shell():
         for c in step_commands(step, bodies=False):      # the lines inside a quote or heredoc an ssh line opened are the other machine's
             if windows_only(c):
-                return (f"{where}: `{_clip(c)}` is PowerShell or Windows, and {_members.first().name}'s steps run in {shell_place()}, which is bash on {host}; write it as a bash command, "
+                return (f"{where}: `{_clip(c)}` is PowerShell or Windows, and {_who(who)}'s steps run in {shell_place()}, which is bash on {host}; write it as a bash command, "
                         f"or for another machine as `{other_host_form()}` (the command in quotes is that machine's); a button or menu label is not a command: use bold or quotes, not backticks")
         return ""
     if not shell_rule():
         return ""
     for c in cmds:
         if bash_for_host(c):
-            return (f"{where}: `{_clip(c)}` is bash for {host}, and {_members.first().name}'s steps run in PowerShell on the owner's Windows machine; write it \"In PowerShell:\" `{bash_fix()}` (or, if this is a Windows path, say so); a button or menu label is not a command: use bold or quotes, not backticks")
+            return (f"{where}: `{_clip(c)}` is bash for {host}, and {_who(who)}'s steps run in PowerShell on the owner's Windows machine; write it \"In PowerShell:\" `{bash_fix()}` (or, if this is a Windows path, say so); a button or menu label is not a command: use bold or quotes, not backticks")
     prose = prose_of(step)
     shell = [c for c in cmds if not is_pane_line(c)]
     if shell and not _win_rx().search(prose):
-        start = "start with \"In PowerShell:\"" if where == "step" else f"write `{_members.first().name}: In PowerShell: …`"
+        start = "start with \"In PowerShell:\"" if where == "step" else f"write `{_opener(who)}: In PowerShell: …`"
         return (f"{where}: it has a command but does not say where it runs; {start} (the owner's Windows machine, the default for every shell command of the owner's; "
                 f"for {host} write the command as `{bash_fix()}`), a terminal on {host} is not a place; a button or menu label is not a command: use bold or quotes, not backticks")
     return ""
@@ -1086,25 +1096,26 @@ def problem(item: dict[str, Any], prior_description: Any = None, step_set: bool 
     before that rule keeps the old judgement (a command needs a place, and bash for the host the ssh form) on the writes that leave it alone, until it is rewritten as a summary."""
     if not owner_facing(item):
         return ""
+    who = _model.item_name(item.get("metadata"))
     numbered, bangs = description_steps(item.get("description"), prior_description)
     owner = _draft.owner_steps(item)
     cmds = []
     if owner:
         cmds = description_commands(item.get("description")) if prior_description is None else added_commands(item.get("description"), prior_description)
     if cmds:
-        return (f"description: it holds a shell command (`{_clip(cmds[0])}`); a command {_members.first().name} runs goes in a \"{_members.first().name}:\" line of next, in backticks or a fenced block "
+        return (f"description: it holds a shell command (`{_clip(cmds[0])}`); a command {_who(who)} runs goes in a \"{_opener(who)}:\" line of next, in backticks or a fenced block "
                 "(his Your step block draws it there with a Copy button), never in the description; if it is not a command he runs, drop the backticks or the fence")
     if numbered:
-        return (f"description: it holds numbered steps (\"{_clip(numbered[0], 40)}\"); the description is the item's Background and never holds steps: what {_members.first().name} does goes in \"{_members.first().name}:\" lines of next (his page draws them first, in Your step, under the state line) and step= is a one-line summary of them; "
+        return (f"description: it holds numbered steps (\"{_clip(numbered[0], 40)}\"); the description is the item's Background and never holds steps: what {_who(who)} does goes in \"{_opener(who)}:\" lines of next (his page draws them first, in Your step, under the state line) and step= is a one-line summary of them; "
                 "if these are not steps for him, write them as `- ` bullets without numbers")
     if bangs:
-        return (f"description: it holds a `! ` line (\"{_clip(bangs[0], 40)}\"), a command typed into a session's pane, and the board takes none; a command for {_members.first().name} goes in a \"{_members.first().name}:\" line of next" + (f", written \"In PowerShell:\" `{bash_fix()}`" if shell_rule() else f", written as typed in {shell_place()} (`{other_host_form()}` for another machine)" if sala_shell() else "") + ", "
+        return (f"description: it holds a `! ` line (\"{_clip(bangs[0], 40)}\"), a command typed into a session's pane, and the board takes none; a command for {_who(who)} goes in a \"{_opener(who)}:\" line of next" + (f", written \"In PowerShell:\" `{bash_fix()}`" if shell_rule() else f", written as typed in {shell_place()} (`{other_host_form()}` for another machine)" if sala_shell() else "") + ", "
                 "never in the description")
     if not owner:
         return ""
     step = (item.get("metadata") or {}).get("step")
     hit = points_elsewhere(step)
     if hit:
-        return (f"step: it points elsewhere (\"{hit}\"); the step is a one-line summary of what {_members.first().name} does and may name his Next line, but never the description or \"below\": "
-                f"say what he does in the step, and put what he runs in a \"{_members.first().name}:\" line of next")
-    return step_carries_command(step) if step_set else command_problem(step)
+        return (f"step: it points elsewhere (\"{hit}\"); the step is a one-line summary of what {_who(who)} does and may name his Next line, but never the description or \"below\": "
+                f"say what he does in the step, and put what he runs in a \"{_opener(who)}:\" line of next")
+    return step_carries_command(step, who) if step_set else command_problem(step, who=who)

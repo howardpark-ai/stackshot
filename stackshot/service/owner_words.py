@@ -21,6 +21,7 @@ from stackshot.core import retired_inputs as _retired
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates
+from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import rebullet as _rebullet
 from stackshot.model import said as _said
@@ -90,7 +91,7 @@ def _owner_quote_on(item: dict[str, Any], said_l: list[dict[str, Any]], within_d
     for e in said_l:
         try:
             if e.get("checked") and e.get("tag") == "Acked-by" and float(e.get("ts") or 0) >= now - within_days * 86400.0:
-                said_hits.append(("a checked said entry", " ".join(str(e.get("quote") or "").split()), f"{_members.first_name()}'s words, an Acked-by said entry checked against a transcript"))
+                said_hits.append(("a checked said entry", " ".join(str(e.get("quote") or "").split()), f"{_model.item_name(item.get('metadata'))}'s words, an Acked-by said entry checked against a transcript"))
         except (TypeError, ValueError):
             continue
     answers = (item.get("metadata") or {}).get("answers")
