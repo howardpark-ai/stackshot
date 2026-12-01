@@ -1881,7 +1881,10 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
 
 def _said_vouched(quote: str, sess: str, by: str, dry: bool = False) -> list[dict[str, Any]]:
     """A `said` sent as plain text by a front agent whose quote a live vouch of sala's covers (service/said_vouch.py) → its one entry, stored checked with relay=<the agent>; [] when no vouch covers it (the transcript path then decides)."""
-    e = _said_vouch.entry(quote, sess, by)
+    try:
+        e = _said_vouch.entry(quote, sess, by)
+    except ValueError as exc:      # a live vouch holds the quote but it is too short to count: refused here (a transcript is not asked in its place)
+        raise ToolError(str(exc)) from None
     if e and not dry:
         _calls.fixed("said-text", f"said was sent as text, so it is recorded as {_model.member_word()}'s Acked-by with that quote, vouched for by sala as a human-typed message of {e['relay']}'s own transcript (relay={e['relay']})")
     return [e] if e else []

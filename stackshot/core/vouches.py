@@ -21,21 +21,31 @@ _LOCK = threading.Lock()
 _ROWS: list[dict[str, Any]] = []
 
 
+MIN_QUOTE = 8           # non-space characters of a quote a vouch may cover (a shorter piece of a message proves nothing)
+
+
 def squeeze(text: Any) -> str:
     """The text on one line, whitespace runs as one space (the way a quote is compared with a message)."""
     return " ".join(str(text or "").split())
 
 
-def put(agent: str, text: str, ts: float, now: float | None = None) -> dict[str, Any]:
-    """Keep a vouch of `agent` (the key the project page lists it under) for the message `text` of clock `ts` → the row (its `id` is what a stored entry names as its message)."""
+def put(agent: str, text: str, ts: float | None, now: float | None = None) -> dict[str, Any]:
+    """Keep a vouch of `agent` (the key the project page lists it under) for the message `text` of clock `ts` (None: the message has no clock of its own) → the row.
+    Its `id` names the MESSAGE, not the vouch: a hash of the agent, the message's clock (when it has one) and the squeezed text, never the time of the vouch. So a second vouch of the same message is the same id: the row is
+    kept once, its life renewed (`at` = now) and its first clock kept; what a stored entry names as its message (`vouch:<id>`) is then the same string every time, and the one-use check on the item sees a message it already holds."""
     now = time.time() if now is None else now
     t = squeeze(text)
-    row = {"id": hashlib.sha256(f"{agent}\0{t}\0{ts}\0{now}".encode()).hexdigest()[:12], "agent": agent, "text": t, "ts": float(ts), "at": float(now)}
+    ident = f"{agent}\0{t}" if ts is None else f"{agent}\0{float(ts)!r}\0{t}"
+    vid = hashlib.sha256(ident.encode()).hexdigest()[:12]
     with _LOCK:
         _prune(now)
+        old = next((r for r in _ROWS if r["id"] == vid), None)
+        row = {"id": vid, "agent": agent, "text": t, "ts": old["ts"] if old else float(now if ts is None else ts), "at": float(now)}
+        if old:
+            _ROWS.remove(old)
         _ROWS.append(row)
         del _ROWS[:-MAX]
-    return row
+    return dict(row)
 
 
 def _prune(now: float) -> None:

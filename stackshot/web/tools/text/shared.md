@@ -151,7 +151,7 @@ session: the session that heard him (default: you)}; it is checked against that 
 when it does not match. Post his conclusions, never his questions. A front agent that relays his typed words may
 instead pass said as plain text (his sentence verbatim): it counts as checked when the fleet tool has vouched, within
 the last 15 minutes, that the sentence is in a human-typed message of your own transcript (the fleet tool makes that
-call itself over its own key; a plain connector vouches for nothing). Without a vouch, or from a session that is no front agent, it is checked
+call itself over its own key; a plain connector vouches for nothing); the quote must be at least 8 characters that are not spaces, and a vouched message is spent once an item stores it. Without a vouch, or from a session that is no front agent, it is checked
 against your transcript as before. (2) Proof he did a step {kind: "acted", quote, msg,
 session} with no tag: a message he sends while your session is working is an attachment entry (type queued_command,
 origin human): msg is that entry's uuid, quote a piece of its attachment.prompt verbatim; any other entry is refused.

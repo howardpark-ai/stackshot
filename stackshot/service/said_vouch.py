@@ -11,7 +11,7 @@ sala says so over its own key's pass (service/caller_pass.py), with no signature
   → 200 {ok, agent, id, life_seconds}; 403 for a machine token, a pass whose key is not sala's, or a sender the key does not cover; 400 for a body that is not well formed or an agent no page lists as front.
 
 The check a vouch feeds is `entry` below, called by gates.gate_said for a `said` sent as plain text: the writer is the vouched agent itself, the quote lies in the text of a live vouch of that agent (core/vouches.py), and the
-entry is stored checked with `relay` = the agent and `msg` = the vouch's id (a vouch's words are spent once stored, as a message is). A plain connector or machine token vouches for nothing; so does a pass of any other key.
+entry is stored checked with `relay` = the agent and `msg` = the vouch's id (a vouch's id names the message, so the same message vouched again is the same id, and its words are spent once stored, as a message is). A plain connector or machine token vouches for nothing; so does a pass of any other key.
 
 A service module: it reads the key store, the project pages' roles and the clock; it writes nothing but the in-memory vouches."""
 from __future__ import annotations
@@ -58,22 +58,28 @@ def vouch(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     if not isinstance(text, str) or not _vouches.squeeze(text) or len(text) > _vouches.TEXT_MAX:
         return 400, {"error": f"text = the human-typed message, not empty, at most {_vouches.TEXT_MAX} characters"}
     now = time.time()
-    ts = body.get("ts", now)
-    if isinstance(ts, bool) or not isinstance(ts, (int, float)) or ts != ts or ts > now + 60 or ts <= 0:
+    ts = body.get("ts", None)
+    if ts is not None and (isinstance(ts, bool) or not isinstance(ts, (int, float)) or ts != ts or ts > now + 60 or ts <= 0):
         return 400, {"error": "ts = the message's clock in epoch seconds, not in the future (or left out for now)"}
     key = front_key(agent.strip())
     if not key:
         return 400, {"error": f"{agent.strip()!r} is not a front agent any project page lists; only a listed front agent's relay can be vouched for"}
-    row = _vouches.put(key, text, min(float(ts), now), now)
+    row = _vouches.put(key, text, None if ts is None else min(float(ts), now), now)      # the id names the message: the same message vouched again is the same id, its life renewed
     return 200, {"ok": True, "agent": key, "id": row["id"], "life_seconds": int(_vouches.LIFE)}
 
 
+SHORT = (f"Refused: that quote is too short for a vouch to cover: a vouched message covers a quote of at least {_vouches.MIN_QUOTE} characters that are not spaces; "
+         "pass a longer piece of his sentence verbatim")
+
+
 def entry(quote: str, writer: str, by: str) -> dict[str, Any] | None:
-    """The `said` entry for a quote the writer relays, when a live vouch of the writer covers it, else None. The writer must be a front agent itself: no other session's write is covered by its vouch."""
+    """The `said` entry for a quote the writer relays, when a live vouch of the writer covers it, else None. A quote under `core.vouches.MIN_QUOTE` non-space characters that a vouch holds raises ValueError(SHORT) (gates turns it into the write's refusal). The writer must be a front agent itself: no other session's write is covered by its vouch."""
     key = front_key(writer)
     if not key:
         return None
     v = _vouches.covering(key, quote)
     if not v:
         return None
+    if len("".join(str(quote).split())) < _vouches.MIN_QUOTE:      # a live vouch holds it, but a piece this short proves nothing: refused, not sent on to a transcript (the vouch path only)
+        raise ValueError(SHORT)
     return {"tag": "Acked-by", "quote": _vouches.squeeze(quote), "session": "", "msg": "vouch:" + v["id"], "ts": v["ts"], "checked": True, "prompt_source": "", "by": by, "relay": key}
