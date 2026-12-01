@@ -127,6 +127,15 @@ def _item_of(data: bytes, fallback: str | None) -> str | None:
     return _norm_id(f"board#{found}") if found is not None else fallback
 
 
+def _also_of(data: bytes | str, item: str | None) -> list[str]:
+    """The other items the page's opening part links besides `item` (the first link), as ids in the order they stand; empty for a page that links one."""
+    text = data if isinstance(data, str) else data.decode("utf-8", "replace")
+    if not board():
+        return []
+    ids = [_norm_id(f"board#{n}") for n in _page.item_links(text, board())]
+    return [i for i in ids if i != item]
+
+
 def _highest_folder() -> int:
     return max((int(p.name) for p in _c.root().iterdir() if p.is_dir() and re.fullmatch(_c.NUMBER, p.name)), default=0) if _c.root().is_dir() else 0
 
@@ -166,7 +175,7 @@ def add(text: str, title: str = "", session: str = "") -> tuple[int, str, list[s
         with _c._LOCK:
             number = max(_c.counter(), _highest_folder()) + 1
             when = time.time()
-            rec = {**_EMPTY, "number": number, "title": name, "item": item, "current": _entry(data, when, who), "versions": []}
+            rec = {**_EMPTY, "number": number, "title": name, "item": item, "also": _also_of(text, item), "current": _entry(data, when, who), "versions": []}
             _save(rec, data, high=number)
     except _c.Unreadable as e:
         raise _refuse(f"{e}: nothing written over it") from None
@@ -190,14 +199,15 @@ def update(number: Any, text: str, title: str = "", session: str = "") -> tuple[
         entry = _entry(data, when, who)
         if entry["sha256"] == old["sha256"]:
             result = "unchanged"
-            changed = (name and name != rec["title"]) or item != rec["item"]
-            rec.update({"title": name or rec["title"], "item": item})
+            also = _also_of(text, item)
+            changed = (name and name != rec["title"]) or item != rec["item"] or also != rec.get("also", [])
+            rec.update({"title": name or rec["title"], "item": item, "also": also})
             if changed:
                 _save(rec, None)
         else:
             result = "replaced"
             rec["versions"] = [*rec["versions"], {"id": vid, **old, "title": rec["title"], "item": rec["item"]}]
-            rec.update({"title": name or rec["title"], "item": item, "current": entry})
+            rec.update({"title": name or rec["title"], "item": item, "also": _also_of(text, item), "current": entry})
             _save(rec, data)
     print(f"canvas {number}: {result} by {who or 'a session'}", flush=True)
     return number, result, notices
@@ -227,6 +237,7 @@ def undo(number: Any, session: str = "") -> tuple[int, str, list[str]]:
         # the record's title and item go back with the page: the ones saved with the version, else the item the page's own link names
         rec["title"] = back["title"] if isinstance(back.get("title"), str) else rec["title"]
         rec["item"] = back["item"] if "item" in back and (back["item"] is None or isinstance(back["item"], str)) else _item_of(data, rec["item"])
+        rec["also"] = _also_of(data, rec["item"])
         rec["current"] = _entry(data, when, who or str(back.get("session") or ""))
         _save(rec, data)
     print(f"canvas {number}: restored {back['id']} by {who or 'a session'}", flush=True)

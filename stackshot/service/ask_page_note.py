@@ -1,6 +1,6 @@
 """ask_page_note.py: the reply line for a decision item that has no page of its own.
 
-A canvas names exactly one item, so the item panel of a decision made from a parent that has a canvas stays empty until a copy of the page opens with a link to the new item. A decision may rest on a
+A canvas names every item its opening part links, so the item panel of a decision made from a parent that has a canvas stays empty until the shared page's opening part links the new item. A decision may rest on a
 document, an artifact or need no page, so this is a `notice:` line and never a refusal. A write is never failed by it: any trouble reading the item or the canvas store gives no line."""
 from __future__ import annotations
 
@@ -31,5 +31,5 @@ def note(gid: str, item: "dict[str, Any] | None" = None) -> str:
     except Exception as e:  # noqa: BLE001  — the write is saved; a line that fails is a stderr line, never a failed call
         print(f"ask page note: {gid} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
-    return ("\nnotice: this decision has no page in its panel and its ask links none. If it rests on a page, add a canvas whose first link is this item "
-            "(a copy of the parent's page when the parent has one; a canvas names one item).")
+    return ("\nnotice: this decision has no page in its panel and its ask links none. If it rests on a page, add a canvas that links this item in its opening part "
+            "(or add the link to the parent's page when the parent has one; a canvas names every item it links).")

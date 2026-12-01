@@ -6,7 +6,7 @@ creates and edits canvases itself, they come from the import, which keeps anothe
 The store, `<paths.state>/canvas/` (the board's state folder, outside git; the standby copy takes it whole, under the lock `canvas`):
 
     counter                 the highest number ever given here, as text; a new number comes after it and after the highest folder
-    <number>/canvas.json    the record: {"schema": 1, "number", "title", "item" (the store's id, or null), "current": {"sha256", "bytes", "modified", "session"} or null,
+    <number>/canvas.json    the record: {"schema": 1, "number", "title", "item" (the store's id, or null), "also" (optional: the ids of the other items the page's opening part links; absent reads as none), "current": {"sha256", "bytes", "modified", "session"} or null,
                             "versions": [{"id", "sha256", "bytes", "modified", "session", and for a version a revision or an undo made: "title", "item" (the record's, as the page had them)}, ...] oldest first}
     <number>/<sha256>.html  one page's bytes, written once under their own hash
 
@@ -121,7 +121,7 @@ def page(number: int, entry: dict[str, Any]) -> bytes | None:
 
 
 def _naming(gid: str, newest_first: bool):
-    """The records that have a current page and name the item `gid` (a store id), by number, one at a time (a caller that wants the first stops reading at it). A record that cannot be read, or whose item is not an id, is skipped."""
+    """The records that have a current page and name the item `gid` (a store id) as `item` or among `also` (the other items its opening part links; absent reads as none), by number, one at a time (a caller that wants the first stops reading at it). A record that cannot be read, or whose item is not an id, is skipped."""
     try:
         names = [int(p.name) for p in root().iterdir() if re.fullmatch(NUMBER, p.name) and p.is_dir()]
     except OSError:
@@ -133,11 +133,14 @@ def _naming(gid: str, newest_first: bool):
             continue
         if rec is None or rec["current"] is None or not rec["item"]:
             continue
-        try:
-            if _norm_id(rec["item"]) == gid:
-                yield rec
-        except ToolError:      # an item that names no id
-            continue
+        names = [rec["item"], *(rec.get("also") if isinstance(rec.get("also"), list) else [])]
+        for name in names:
+            try:
+                if isinstance(name, str) and _norm_id(name) == gid:
+                    yield rec
+                    break
+            except ToolError:      # an item that names no id
+                continue
 
 
 def for_item(gid: str) -> list[dict[str, Any]]:
