@@ -275,6 +275,14 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         menu = re.search(r'<div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
         mrows = re.findall(r'<a class="(bmi(?: cur)?)" role="menuitem"[^>]*href="([^"]*)"><span class="bmn">(.*?)</span>', menu.group(1) if menu else "")
         check(f"{path}: the menu lists main (current, with its title) and side, in the file's order", [(c, h) for c, h, _n in mrows] == [("bmi cur", "/index.html"), ("bmi", "/side/")], mrows)
+    import html as _h
+    for path in ("/index.html", "/items/a1"):
+        r = req("GET", path, ADA)
+        cur = re.search(r'<a class="bmi cur"[^>]*aria-label="([^"]*)"[^>]*><span class="bmn">(.*?)</span>', r.text)
+        check(f"{path}: the current row reads the board's name (its title), never the page title ({_h.unescape(cur.group(2)) if cur else None!r})",
+              cur is not None and _h.unescape(cur.group(2)) == TITLE and _h.unescape(cur.group(1)) == TITLE + ", current board", cur.groups() if cur else r.text[:300])
+    others = re.findall(r'<a class="bmi" role="menuitem"[^>]*><span class="bmn">(.*?)</span>', req("GET", "/index.html", ADA).text)
+    check("the other rows read their board's name, no page title in any row", others == ["side"], others)
     r = req("GET", "/index.html", IAN)
     check("a board with an address and no title is a menu row and a list row under its address, never its id",
           rows(req("GET", "/", IAN).text)[1:] == [("/north-aux/", "north-aux")] and 'href="/north-aux/"><span class="bmn">north-aux</span>' in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
