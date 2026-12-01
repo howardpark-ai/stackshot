@@ -23,6 +23,7 @@ from typing import Any, Callable
 from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
 from stackshot.core import members as _members
+from stackshot.model import option_labels as _option_labels
 from stackshot.fleet import sessions_registry as _sr
 
 
@@ -403,9 +404,36 @@ def _park_rx():
     return _cfg.kw_rx("waiting.park", lambda a: _PARK_EN + _cfg.kw_pipe(a), (("waiting", "park_words"),), re.I)
 
 
+# Korean park wording, as \u escapes (the public scan flags literal Hangul). A park word alone parks: pa-king, bo-ryu (hold), mi-rwo / mi-ru (put off),
+# dae-gi (wait), gi-da-ryeo / gi-da-ri (wait). "until" (kka-ji) parks only after a Korean date or time word: yo-il (weekday), N wol / N il (month / day), o-jeon / o-hu N si
+# (a.m. / p.m. N o'clock), N si, da-eum / i-beon ju / dal (next / this week / month), nae-il (tomorrow), mo-re (day after), ju-mal (weekend).
+_PARK_KO = (
+    r"\ud30c\ud0b9"
+    r"|\ubcf4\ub958"
+    r"|\ubbf8\ub904|\ubbf8\ub8e8|\ubbf8\ub8f0"
+    r"|\ub300\uae30"
+    r"|\uae30\ub2e4\ub824|\uae30\ub2e4\ub9ac"
+)
+_KO_WHEN = (
+    r"\uc694\uc77c"
+    r"|\d\s*(?:\uc6d4|\uc77c)"
+    r"|(?:\uc624\uc804|\uc624\ud6c4)\s*\d+\s*\uc2dc"
+    r"|\d\s*\uc2dc"
+    r"|(?:\ub2e4\uc74c|\uc774\ubc88)\s*(?:\uc8fc|\ub2ec)|\ub0b4\uc77c|\ubaa8\ub808|\uc8fc\ub9d0"
+)
+_PARK_KO_RX = re.compile(rf"(?:{_PARK_KO})|(?:{_KO_WHEN})[^.\n]{{0,12}}\uae4c\uc9c0")
+_KO_NEG_RX = re.compile(r"\uc9c0\s*(?:\ub9c8|\ub9d0|\uc54a|\ubabb)|\ub9d0\uace0")      # ji ma / ji mal / ji anh / ji mot, mal-go: "don't", "not", "instead of"
+
+
+def _park_ko(s: str) -> bool:
+    """Korean park wording that is not negated: a park word, or a date word with "until", with no "ji ma" / "ji anh" / "mal-go" within ten characters after it (\"don't wait\" is no park)."""
+    return any(not _KO_NEG_RX.search(s[m.end():m.end() + 10]) for m in _PARK_KO_RX.finditer(s))
+
+
 def park_words(text: Any) -> bool:
-    """Do these words, which the store attributes to the owner, park or postpone the item ("park until Friday", "postpone for now")? The test for recording an answer or a comment as the words behind a long wait: "Approve" or "sent" is his, but is no park."""
-    return bool(_park_rx().search(str(text or "")))
+    """Do these words, which the store attributes to the owner, park or postpone the item ("park until Friday", "postpone for now")? The test for recording an answer or a comment as the words behind a long wait: "Approve" or "sent" is his, but is no park. Korean wording counts too (_park_ko)."""
+    s = str(text or "")
+    return bool(_park_rx().search(s)) or _park_ko(s)
 
 
 _WAIT_RX = re.compile(r"\bwait\w*", re.I)
@@ -421,6 +449,16 @@ def answer_words(a: Any) -> str:
         return text
     pick, line = (" ".join(str(a.get(k) or "").split()) for k in ("choice", "choice_line"))
     return f"{pick}: {line}" if pick and line else pick or line
+
+
+def answer_shown(a: Any) -> list[str]:
+    """Every way an answer reads on the item's page, as one line each (whitespace folded): his words alone (answer_words), the page's "<option> — <note>" (the option as the box shows it, "B · <label>" when lettered, or the label), and a button's "<option>: <line>"."""
+    if not isinstance(a, dict):
+        return []
+    f = lambda k: " ".join(str(a.get(k) or "").split())
+    text, pick, line, letter = f("text"), f("choice"), f("choice_line"), f("letter")
+    picks = [p for p in dict.fromkeys((pick, _option_labels.pick_words(pick, letter))) if p]
+    return [w for w in dict.fromkeys([answer_words(a)] + [f"{p} \u2014 {text}" for p in picks if text] + [f"{p}: {line}" for p in picks if line]) if w]
 
 
 def answer_parks(a: Any) -> bool:

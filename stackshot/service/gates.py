@@ -1845,7 +1845,7 @@ def board_said(item: "dict[str, Any] | None", quote: str) -> "dict[str, Any] | N
     """His own board answer or comment on THIS item that holds `quote` (whitespace aside) → the said entry it stands for (Acked-by, checked, the answer's own time), else None. The server records an answer
     in metadata.answers with the sign-in that made it, so it is his only when the record is his (_mgates.owners: another member's is not), came from the board, or from GitHub with its comment id and url
     (the reader's mark that he wrote it by hand); an agent's or a script's entry (via mcp and the like) and the server settling a send step (via mail) are none of those. The quote must be a run of his own
-    words: what he typed, or the option and line of a button he pressed. The latest entry that holds it wins. Recency is the transcript path's: the entry carries the answer's time, which owner_words reads against cap_days."""
+    words: what he typed, the option and line of a button he pressed, or the line the item's page shows ("<button> — <note>", waiting.answer_shown). The latest entry that holds it wins. Recency is the transcript path's: the entry carries the answer's time, which owner_words reads against cap_days."""
     q = _said.norm_ws(quote)
     if not q or not isinstance(item, dict):
         return None
@@ -1856,7 +1856,7 @@ def board_said(item: "dict[str, Any] | None", quote: str) -> "dict[str, Any] | N
         via = a.get("via")
         if not (via == "board" or (via == "github" and a.get("comment_id") is not None and str(a.get("url") or "").strip())):
             continue
-        if q not in _said.norm_ws(_wt.answer_words(a)):
+        if not any(q in _said.norm_ws(w) for w in _wt.answer_shown(a)):
             continue
         try:
             ts = float(a.get("ts") or 0)
@@ -1905,7 +1905,8 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
                 if board:
                     return [board]
                 raise ToolError(f"Refused: said: no message of {_model.member_word()}'s own in the transcript of {_session_label(c) or sess or 'the sender'} holds that text (whitespace aside), "
-                                f"and no answer or comment of his own on this item holds it; cut his sentences verbatim from his message or from his answer on the item, "
+                                f"and no answer or comment of his own on this item holds it; cut his sentences verbatim from his message or from his answer on the item "
+                                f"(the item shows an answer as '<button> — <note>': quote the note alone or that whole line; an answer already stored as the words of an earlier wait is not counted twice), "
                                 f"or pass said as a list of objects, {_said.FORM}")
             break
     if board and not msg:               # no transcript to read, or one that cannot be read: his answer on the item is the checked basis, not an unchecked entry

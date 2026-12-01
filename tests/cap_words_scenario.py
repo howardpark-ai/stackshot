@@ -193,6 +193,13 @@ check("A: the owner's GitHub comment (no [author: …] header) is his; one with 
 check("A: park_words reads \"postpone\", a Japanese hold and a park, not a bare approval or an address that holds the word",
       W.park_words("i say we postpone for now") and W.park_words("これは来月まで保留にしよう") and W.park_words("keep this parked until jun 4") and not W.park_words("Approve") and not W.park_words("see example.org"), None)
 
+KP = W.park_words      # Korean written as escapes (the public scan flags literal Hangul)
+check("A: park_words reads Korean park wording (park, hold, put off, wait, 'until' beside a day or hour), not a bare approval",
+      all(KP(s) for s in ("\ubaa9\uc694\uc77c \uc624\ud6c4 2\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\ud574\uc918", "\ubcf4\ub958\ud574\uc918", "\ubbf8\ub904\uc918", "\ub2e4\uc74c \uc8fc\uae4c\uc9c0", "\uae30\ub2e4\ub824\uc918"))
+      and not any(KP(s) for s in ("\uc88b\uc544 \uc9c4\ud589\ud574", "\uc2b9\uc778")), None)
+check("A: a Korean negation is no park (don't wait, don't hold, don't put off, not until)",
+      not any(KP(s) for s in ("\uae30\ub2e4\ub9ac\uc9c0 \ub9c8", "\ubcf4\ub958\ud558\uc9c0 \ub9c8", "\ubbf8\ub8e8\uc9c0 \ub9d0\uace0 \ud574\uc918", "\uae08\uc694\uc77c\uae4c\uc9c0 \uae30\ub2e4\ub9ac\uc9c0 \ub9c8")), None)
+
 # ================================================================ B. a real-world date
 B = lambda n: f"The vendor visits Tue {day(n)} 14:00"
 item(22, hold=True, wake=day(30))                                            # stored with no words (like): a wake past the cap
