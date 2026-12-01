@@ -145,6 +145,25 @@ def part_next_report():
     check("N4 (b): his words before the mark leave no flag", n4(marked(answers=[{**late_answer[0], "ts": DONE_AT - 60}])) == [])
     check("N4 (c): no words of his before or after the mark still flags", n4(marked(answers=[])) == ["N4"] and n4(marked(said=[])) == ["N4"])
     check("N4 (d): an answer on a different item is not counted (item 5 flags while items 17 and 18 carry answers)", rule(5) == ["N4"] and rule(17) == [] and rule(18) == [], by)
+    # a board of two members: an answer counts for the step of the member who gave it, never for the other member's step, before or after the mark
+    from stackshot.core import config as _cfg  # noqa: PLC0415
+    saved_members = list(_cfg.CFG["members"])
+    try:
+        _cfg.CFG["members"] = [*saved_members, {"name": "Pat", "emails": ["pat@example.invalid"]}]
+        pat_step = {"text": "Pat: pick C", "status": "done", "by": "home-agent", "at": DONE_AT}
+        two = lambda steps, **m: {"id": "31", "status": "open", "subject": "[home] pick", "metadata": {"owner": OWNER, "needs": ["home-agent"], "next": "home-agent: build it",
+                                                                                                    "steps": [*steps, {"text": "home-agent: build it", "status": "open"}], **m}}
+        oliver_step = his_step()["steps"][0]
+        pats_answer = [{"ts": DONE_AT + 60, "kind": "decision", "choice": "A", "via": "board", "by": "Pat"}]
+        olivers_answer = [{"ts": DONE_AT + 60, "kind": "decision", "choice": "A", "via": "board", "by": "Oliver"}]
+        flagged = lambda it: sorted(d.removeprefix("his step was marked done by home-agent: ") for r, d in NR.check_item(it) if r == "N4")
+        check("N4 (e): a later answer from another member does not count for his step; his own later answer does",
+              n4(two([oliver_step], answers=pats_answer)) == ["N4"] and n4(two([oliver_step], answers=olivers_answer)) == [])
+        check("N4 (f): a later answer on another step of the item (the other member's) does not count for this step",
+              flagged(two([oliver_step, pat_step], answers=olivers_answer)) == ["Pat: pick C"] and flagged(two([oliver_step, pat_step], answers=pats_answer)) == ["Oliver: pick A or B"]
+              and flagged(two([oliver_step, pat_step], answers=olivers_answer + pats_answer)) == [])
+    finally:
+        _cfg.CFG["members"] = saved_members
 
     check("N2 reads the real after links: an item whose `after` item is closed stands on him", rule(14) == ["N2"], by)
     check("N5: an open step of his on an item that does not wait on him", rule(6) == ["N5"], by)

@@ -48,7 +48,10 @@ from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
 
 CATEGORY = "next rules"
-PART1_LIVE = 1700000000.0       # (epoch): part 1 of the next rules went live; N4 reports only his steps a session ticked from then on
+# (epoch): part 1 of the next rules (the server makes his steps) was live; N4 reports only his steps a session ticked from then on. 2026-11-06 01:36:25 UTC, the time of the oldest commit
+# in this repository's history (the first snapshot): the snapshot already carries part 1 (next_backfill says "before the server made his steps (part 1)"), and the history holds no
+# earlier or exact go-live time, so a tick before this moment is read as history and one after it is judged
+PART1_LIVE = 1793928985.0
 RULES = ("N1", "N2", "N3", "N4", "N5", "N6", "N7")
 
 
@@ -98,9 +101,9 @@ ACTED_WINDOW = 24 * 3600.0      # seconds an acted entry clears his ticked steps
 OWNER_SAID_TAGS = ("Acked-by", "Suggested-by")      # the said tags that record his answer or his request; Reported-by records a fault he saw, not an answer
 
 
-def owner_words_by(meta: dict[str, Any], at: float, member: str) -> str:
+def owner_words_by(meta: dict[str, Any], member: str) -> str:
     """What shows the owner's own recorded words on the item, "" when none does: "an Acked-by said entry" (or Suggested-by) checked against a transcript, else "a board answer"
-    (metadata.answers, a decision or a comment with a choice or text). Dated before or after `at` (the mark's time, epoch seconds), it counts alike: his later answer ends the flag on the
+    (metadata.answers, a decision or a comment with a choice or text). Dated before or after the step's mark, it counts alike: his later answer ends the flag on the
     day he gives it, and the answer is not checked to point at that step. A record with no time, or an unchecked said entry (a transcript the box could not read), is none. Uses said.entries_of and render.answers_of, the readers the server and the pages use."""
     for e in _said.entries_of(meta):
         if e["kind"] == _said.WORDS and e["tag"] in OWNER_SAID_TAGS and e["checked"] and e["ts"] > 0:
@@ -155,7 +158,7 @@ def check_item(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any]
             out.append(("N3", f"an open step is a step left out of next unmarked, with words added: {_clip(d['text'], 40)} → {_clip(g['text'], 40)}"))
     for s in cl:                                                                          # N4
         if s["status"] == _steps.DONE and _hs.is_named(s["text"]) and s.get("by") and not _members.is_member(s["by"]) and _float(s.get("at")) >= PART1_LIVE \
-                and not owner_words_by(meta, _float(s.get("at")), _steps.member_for(s["text"], meta)) and not owner_acted_by(meta, _float(s.get("at"))):   # his own recorded words at or before the mark are his answer, however the step came to be ticked; a checked acted entry dated at or before the mark, within ACTED_WINDOW of it, proves his steps ticked in that window
+                and not owner_words_by(meta, _steps.member_for(s["text"], meta)) and not owner_acted_by(meta, _float(s.get("at"))):   # his own recorded words, dated before or after the mark, are his answer, however the step came to be ticked; a checked acted entry dated at or before the mark, within ACTED_WINDOW of it, proves his steps ticked in that window
             out.append(("N4", f"his step was marked done by {s['by']}: {_clip(s['text'])}"))
     if his_open and not on_him:                                                           # N5
         try:
