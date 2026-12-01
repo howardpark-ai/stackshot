@@ -1150,8 +1150,9 @@ check("a section the sent notice follows: the home notice is inserted after the 
 
 # the answer boxes' resize handle: a corner grip on a fine pointer, the bottom edge still the whole handle, the height kept per box; on a coarse pointer no handle and a box that grows with its text
 AJ = r2._ABOX_JS; AC = r2._ABOX_CSS
-check("answer box: the markup is the textarea, then the full-width separator that is the handle (home rows and the item page alike), and the page carries the style and the script",
-      all(re.search(r'<div class="abox"><textarea id="[^"]+" name="text".*?</textarea><div class="rsz" role="separator" aria-orientation="horizontal" tabindex="0" aria-controls="[^"]+" aria-label="Resize the answer box"></div></div>', pg_, re.S) for pg_ in (home, ip13))
+check("answer box: the item page's markup is the textarea, then the full-width separator that is the handle (a home row's box grows by itself instead, with no handle), and the pages carry the style and the script",
+      re.search(r'<div class="abox"><textarea id="[^"]+" name="text".*?</textarea><div class="rsz" role="separator" aria-orientation="horizontal" tabindex="0" aria-controls="[^"]+" aria-label="Resize the answer box"></div></div>', ip13, re.S) is not None
+      and '<div class="abox agrow"><textarea' in home
       and AJ in ip13 and AJ in home and ".rsz::after{" in css and "(pointer:coarse){.rsz{display:none}" in css, ip13[ip13.find('class="abox"'):][:400])
 check("answer box, fine pointer: the browser's own grip stays off, the whole bottom edge is the handle (row-resize, 12 px, full width) and the corner grip is drawn at its right end, nothing at the middle",
       ".abox textarea{resize:none}" in AC and ".rsz{position:absolute;left:0;right:0;bottom:0;height:12px;cursor:row-resize;" in AC and ".rsz::after{content:'';position:absolute;right:3px;bottom:2px;width:9px;height:9px;" in AC
