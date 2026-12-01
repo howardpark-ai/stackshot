@@ -160,6 +160,8 @@ A board has two names. The **id** (`[[frontdoor.backends]] name`, `[behind_front
 
 Every address, the personal board's included, is unique and passes the rule of a board's name (`core/board_names.py`: 2 to 32 lower-case letters, digits and hyphens, a letter first, not a reserved word). It is compared lower-case against every other board's address and every backend id, so `Alice` is refused when `alice` is taken. A board's own id is free to it. A refusal says which board or backend holds the name when the owner asks and only that it is taken when a member asks.
 
+**The owner's names.** `howard` and `howardpark` (`OWNER_NAMES` in `core/board_names.py`, the one list) are kept for the first board, whose id is `main` (`OWNER_BOARD`). `board-create`, `board-rename`, the default address a new board gets and the config notes refuse either name for any other board with "the name ... is reserved for the first board, so no other board can have it"; the first board keeps its own entry. When the first board's address is one of the two, the board answers the other too: `/howardpark/...` opens it exactly as `/howard/...` does (`board_names.aliases`, read by `BoardAddress` in `web/app.py`: the same member check, the same pages, the same 404 for everyone else; the pages keep linking to the address the board is set to). The alias is the board's own, so no other board opens at it. Where the proxy sends the whole site to the board, the alias reaches the board with no change. Where the edge has its own `handle` block per board address ([A board at an address of its own](#a-board-at-an-address-of-its-own)), add the same block for the alias: `handle /howardpark/* { reverse_proxy 127.0.0.1:<the first board's port> }`; that is a change on the host, which the board does not make.
+
 The default of a person's board is their name as a slug (`Pat Lee` gives `pat-lee`, a name that starts with a digit gets a `u` first), then `-2`, `-3` when taken. A board with one member gets that member's name; any other board keeps its id when the id is usable as an address.
 
 ```
@@ -168,6 +170,18 @@ stackshot board-addresses [--yes]           # list each board's address; --yes w
 ```
 
 `board-addresses` prints what each board would get and writes nothing without `--yes`; with `--yes` it writes every proposal in one rename. A board whose id cannot be an address (a `.` or `_` in it) and that has several members is reported, never guessed: give it an address with `board-rename`. `stackshot doctor` prints each board with its address and where it came from. A member renames only a board they are on (`board_addresses.rename` with the member's sign-in address; the page for it comes with the list at `/`). A board with an address set is served at `/<address>/...` ([A board at an address of its own](#a-board-at-an-address-of-its-own)), read at the board's start; the old root addresses redirect to it ([A board at an address of its own](#a-board-at-an-address-of-its-own)), and the links in tool texts still use the root address until they move with a later change.
+
+### Board display names
+
+The header at the top left of every board page, and the browser tab, read `stackshot: <name>`. The name is the board's **display name**: free text a person reads (`Acme Team`, one line of at most 80 characters), kept in `board-titles.json` (`{"<id>": "<display name>"}`) beside the members file, next to `board-addresses.json`, and read at each page draw (by stamp), so a change shows with no restart (the home page's kept draw is redrawn at once). A board shows, in this order: its display name, the `title` of its `[[frontdoor.backends]]` table, its address, its id. A board that reads no members file (no front door) has no record to read and keeps `[instance] title` of its own config. The installed app's name (the web manifest) stays `stackshot`.
+
+```
+stackshot board-title BOARD              # print the board's display name
+stackshot board-title BOARD "Acme Team"  # set it (shown as "stackshot: Acme Team")
+stackshot board-title BOARD ""           # clear it: the board shows its address
+```
+
+The command runs where the front door's config is, as `board-rename` does. The list at `/` shows the same name for each board (its display name, else its `title`, else its id). A file that cannot be read gives no display names (the boards show their addresses) and is never guessed from.
 
 ### What it answers
 

@@ -211,9 +211,10 @@ class BoardAddress:
     path the board lacks all get the one 404 (the same status, headers and body, made by `_not_found`). Root routes (the first segment is a route of the server, a page directory or a file name), the
     machines' routes and the sign-in are served as before, at the root address only."""
 
-    def __init__(self, app: Any, prefix: str):
+    def __init__(self, app: Any, prefix: str, aliases: tuple[str, ...] = ()):
         self.app = app
         self.prefix = prefix
+        self.aliases = aliases      # other first segments that open this same board (core/board_names.py aliases): served exactly as the prefix, the same member check
 
     def __getattr__(self, name: str) -> Any:      # what the wrapper does not have itself (`state`, `router`, `routes` ...) is the app's
         return getattr(self.__dict__["app"], name)
@@ -244,11 +245,12 @@ class BoardAddress:
         if path.startswith("//"):
             return "none", ""
         first = path[1:].split("/", 1)[0]
-        if first != self.prefix[1:] and self._root_segment(first) and not first.lower().startswith(self.prefix[1:] + "."):      # "<name>." is this board's name with a trick in it, no file's
+        own = first == self.prefix[1:] or first in self.aliases
+        if not own and self._root_segment(first) and not first.lower().startswith(self.prefix[1:] + "."):      # "<name>." is this board's name with a trick in it, no file's
             return "root", ""
-        if first != self.prefix[1:] or self._tricked(path, raw):
+        if not own or self._tricked(path, raw):
             return "none", ""
-        rest = path[len(self.prefix):] or "/"
+        rest = path[len(first) + 1:] or "/"
         return ("none", "") if rest.split("/")[1] in _MACHINE_PATHS else ("own", rest)
 
     @staticmethod
@@ -351,8 +353,14 @@ def install_board_address(mcp: Any) -> None:
         return
     plain = mcp.http_app
 
+    from stackshot.core import board_names as _bn, behind_door_settings as _door
+    try:
+        board = _door.settings().board
+    except Exception:
+        board = ""
+
     def http_app(*a: Any, **kw: Any) -> Any:
-        return BoardAddress(plain(*a, **kw), prefix)
+        return BoardAddress(plain(*a, **kw), prefix, _bn.aliases(prefix[1:], board))
     mcp.http_app = http_app
 
 

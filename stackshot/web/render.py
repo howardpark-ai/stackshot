@@ -16,6 +16,7 @@ from stackshot.core import store as _cstore   # is_test: a test item is read by 
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import members as _members
+from stackshot.core import behind_door_members as _bdm   # the name this board is shown under: the header's and the tab's title
 from stackshot.core import legacy_owner as _lo   # an old version of an item (from the store's history) read as the current code reads it: History only, never written back
 from stackshot.web import item_history as _ihist   # the commits of an item's file in the store's git, kept per item (item_history.py)
 from stackshot.fleet import fleet as _fleet   # the session and machine view, and the one rule for a session's presence (running / present)
@@ -803,7 +804,7 @@ class Board:
         ZONE = _cfg.tz(); now = now or datetime.datetime.now(ZONE)
         PUB = _fleet.publisher()                                                 # the box that runs the server: first column, always live
         FLEET = fleet_names()                                                    # letter → fleet name
-        TITLE = str(_cfg.get("instance", "title") or _cfg.get("instance", "name") or "stackshot")
+        TITLE = _bdm.site_title() or str(_cfg.get("instance", "title") or _cfg.get("instance", "name") or "stackshot")      # the board's record first (core/behind_door_members.py), the config for a board with none
         _PKGS = list(_cfg.get("machines_panel", "packages") or [])
         PKG_ORDER = [x["name"] for x in _PKGS]                                   # rows of the Machines panel, top to bottom
         OWNER = {x["name"]: x["owner"] for x in _PKGS if x.get("owner")}         # the session with jurisdiction over a package; its card links to it
