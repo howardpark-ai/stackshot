@@ -1,4 +1,4 @@
-"""quiet.py: subprocess kwargs for a child started with no window. Stdlib only, so the puller, the version file and the server's own
+"""nowindow.py: subprocess kwargs for a child started with no window. Stdlib only, so the puller, the version file and the server's own
 git calls share one copy (the puller imports version.py, so version.py cannot import the puller)."""
 from __future__ import annotations
 

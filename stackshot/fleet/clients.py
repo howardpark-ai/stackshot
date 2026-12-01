@@ -61,7 +61,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot import paths as _paths
-from stackshot.quiet import quiet as _quiet
+from stackshot.core.nowindow import quiet as _quiet
 from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.fleet import fleet as _flt

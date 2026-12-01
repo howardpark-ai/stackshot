@@ -935,7 +935,7 @@ follow_local() {
     if [ -n "$rb" ]; then git reset --keep --quiet "$sha" || rc=$?; else git merge --ff-only --quiet "$sha" || rc=$?; fi
     if [ $rc -ne 0 ]; then echo "  this checkout ($HERE) could not be moved to ${sha:0:7} (exit status $rc); the server is live there: git -C $HERE merge --ff-only ${sha:0:7} (reset --keep for a rollback)"; return $FOLLOW_SKIPPED_RC; fi
     echo "  local: this checkout is at ${sha:0:7}"
-    if grep -qE '^(stackshot/fleet/(puller|client)\.py|stackshot/core/(config|retired_inputs)\.py|stackshot/(__init__|__main__|paths)\.py|units/stackshot-puller\.service\.in)$' <<< "$files"; then
+    if grep -qE '^(stackshot/fleet/(puller|client)\.py|stackshot/core/(config|retired_inputs|nowindow)\.py|stackshot/(__init__|__main__|paths)\.py|units/stackshot-puller\.service\.in)$' <<< "$files"; then
         trace "call systemctl restart"
         if systemctl --user restart stackshot-puller.service >/dev/null 2>&1; then echo "  local: restarted stackshot-puller.service"
         else echo "  WARNING: stackshot-puller.service could not be restarted here: systemctl --user restart stackshot-puller.service"; fi

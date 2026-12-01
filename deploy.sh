@@ -181,7 +181,7 @@ while IFS= read -r f; do
         stackshot/fleet/puller.py|stackshot/fleet/client.py) puller=1 ;;
         stackshot/core/config.py|stackshot/core/config_notes.py|stackshot/core/config_audit.py) server=1; minute=1; hub=1; puller=1 ;;
         stackshot/core/retired_inputs.py) server=1; minute=1; puller=1 ;;      # client.py imports it: the puller's source
-        stackshot/quiet.py) server=1; minute=1; puller=1 ;;      # the no-window flags: version.py, clients.py, versions.py and the puller import it
+        stackshot/core/nowindow.py) server=1; minute=1; puller=1 ;;      # the no-window flags: version.py, clients.py, versions.py and the puller import it
         stackshot/__init__.py|stackshot/__main__.py|stackshot/paths.py) server=1; minute=1; hub=1; puller=1 ;;      # every program finds the checkout's files through it
         stackshot/anchors/anchors.py|stackshot/projects/project_registry.py|stackshot/projects/projects.py|stackshot/fleet/fleet.py|stackshot/fleet/liveness.py|stackshot/router/routing.py|stackshot/fleet/inbox.py|stackshot/fleet/sessions_registry.py|stackshot/core/interp.py) server=1; minute=1; hub=1 ;;
         *.py) case "$f" in tests/*|stackshot/projects/rename_page.py|stackshot/projects/page_keeper.py|stackshot/anchors/anchor_hub_google_auth.py) ;; *) server=1; minute=1 ;; esac ;;

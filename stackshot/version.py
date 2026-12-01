@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 from stackshot import paths as _paths
-from stackshot.quiet import quiet as _quiet
+from stackshot.core.nowindow import quiet as _quiet
 
 FILE = "_version.txt"
 _LONG = re.compile(r"^(?P<tag>v[0-9].*)-(?P<n>[0-9]+)-g(?P<sha>[0-9a-f]{4,40})$")

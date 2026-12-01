@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 
 from stackshot.core import config as _cfg
-from stackshot.quiet import quiet as _quiet
+from stackshot.core.nowindow import quiet as _quiet
 from stackshot.fleet import fleet as _fleet
 
 OUT: Path = _cfg.state("site", "versions.json")

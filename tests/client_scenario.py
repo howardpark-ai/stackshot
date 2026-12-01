@@ -637,8 +637,9 @@ def part_client():
 
     # ---- 6a. the other child processes the puller's poll reaches start no window on Windows either: the version file's `git describe`
     # (puller.py runs version.write after an update) and the server's git calls in fleet/clients.py and fleet/versions.py. One copy of the
-    # flags, stackshot/quiet.py; each call passes CREATE_NO_WINDOW and no stdin on Windows, and elsewhere no creationflags (a Linux box unchanged)
-    from stackshot import quiet as _qm, version as _vmod
+    # flags, stackshot/core/nowindow.py; each call passes CREATE_NO_WINDOW and no stdin on Windows, and elsewhere no creationflags (a Linux box unchanged)
+    from stackshot.core import nowindow as _qm
+    from stackshot import version as _vmod
     from stackshot.fleet import clients as _clients, versions as _versions
     _seen2 = []
     class _Bad: stdout = ""; returncode = 1
@@ -662,7 +663,7 @@ def part_client():
     import ast as _ast
     _bare = []
     for _f in ("stackshot/fleet/puller.py", "stackshot/version.py", "stackshot/fleet/clients.py", "stackshot/fleet/versions.py"):
-        _tree = _ast.parse((pathlib.Path(_qm.__file__).parent.parent / _f).read_text(encoding="utf-8"))
+        _tree = _ast.parse((pathlib.Path(_qm.__file__).parent.parent.parent / _f).read_text(encoding="utf-8"))
         for _n in _ast.walk(_tree):
             if isinstance(_n, _ast.Call) and isinstance(_n.func, _ast.Attribute) and isinstance(_n.func.value, _ast.Name) and _n.func.value.id == "subprocess" \
                     and _n.func.attr in ("run", "Popen", "check_output", "check_call", "call"):
