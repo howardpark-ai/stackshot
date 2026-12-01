@@ -35,7 +35,7 @@ KINDS: tuple[tuple[str, "re.Pattern[str]"], ...] = (
     ("wake", re.compile(r"\bis yours now: |\bitems are yours now, their waits ended|\bwoke \(wake |\b(?:reminder|backstop) \(wake |\bitems? (?:woke|came due) for you|\bbackstops came due for you")),
 )
 MOVE_KINDS = ("stall", "wake", "handoff")           # the notice says the item is the recipient's to move now: a parked or reassigned item makes it false
-_ITEM = re.compile(r"(?<![\w#/-])(board(?:-tmp-[a-z0-9][a-z0-9-]*)?)#([1-9][0-9]*)\b")
+_ITEM = r"(?<![\w#/-])(board-tmp-[a-z0-9][a-z0-9-]*|<B>)#([1-9][0-9]*)\b"      # <B>: board, and the board's own name once it has one (_item_rx)
 _STILL_AFTER = re.compile(r"still after .*?out of the queue until it closes", re.S)      # a wake's own wording for the items an item is queued behind: those are not what it is about
 
 
@@ -56,8 +56,18 @@ def classify(text: Any) -> tuple[str, list[str]]:
     for kind, pat in KINDS:
         if pat.search(t):
             body = _STILL_AFTER.sub("", t.lower())
-            return kind, list(dict.fromkeys(f"{m.group(1)}#{m.group(2)}" for m in _ITEM.finditer(body)))
+            return kind, list(dict.fromkeys(f"{m.group(1)}#{m.group(2)}" for m in _item_rx().finditer(body)))
     return "", []
+
+
+def _item_rx() -> "re.Pattern[str]":
+    """_ITEM for this board's id words (ghsync.id_word, read at each call); the board word alone when ghsync cannot be read."""
+    try:
+        from stackshot.github import ghsync as _gh
+        w = _gh.id_word()
+    except Exception:  # noqa: BLE001
+        w = "board"
+    return re.compile(_ITEM.replace("<B>", w))
 
 
 def _item(shown: str) -> dict[str, Any] | None:

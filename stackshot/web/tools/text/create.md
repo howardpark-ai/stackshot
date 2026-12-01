@@ -13,7 +13,7 @@ words. A due date is a deadline and is accepted as it is.
 ## text AGENT_DUE_FORM lead trail
 Agent work carries no expected time: a create sets none, and the item shows how long its work has run. Doing is work
 in hand (a session building, running tests, reviewing, a release running); a wait on a date, a timer, someone else's
-step or release is not doing: park it with update (until, adding wait_basis past the cap; or after=["board#N"]; or
+step or release is not doing: park it with update (until, adding wait_basis past the cap; or after=["<board name>#N"]; or
 wait_kind="relay" with wait_event, until and needs=["external"]). A bare date (until) is a wait
 until then and the board lists the item as waiting; a hand-off makes the date only a backstop, no
 wait, unless the item is parked or wait_kind, wait_basis or an after link is set. A stored doing
@@ -81,7 +81,7 @@ takes 9 minutes", next="my-x: profile the nightly run") (description: short `- `
 needs="decision", then="my-x" (who takes it after his answer), ask="Decide: whether to approve the sample schema ·
 Recommend: Approve · Stakes: waiting a week delays the demo · By: Mon Jun 8th 2099", options=[{"label": "Approve",
 "line": "Approve the schema", "recommended": true}, {"label": "Decline", "line": "Wait a week", "recommended":
-false}]; a step that waits on another item: next="my-x: ship the export once board#N closes", after=["board#N"],
+false}]; a step that waits on another item: next="my-x: ship the export once <board name>#N closes", after=["<board name>#N"],
 until="<day, within {{CAP_DAYS}} days>"; work for the project's builder: leave mover out. subject: the work that closes the
 item, as a task, never a symptom, a statement, a should sentence or a question; the reply names one that reads so; no tag is asked for (the item's group comes from its project; a tag typed at the
 start of a subject anyway is stored as written and hidden wherever the title is shown). project must exist (create the page first; a page in a second brain is looked up in that brain's own

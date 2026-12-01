@@ -245,7 +245,7 @@ def problems(meta: dict[str, Any], state: str, today: dt.date, *, check_dates: b
         date("chase")
     elif state == "blocked":
         if not _wt.after_of(meta):
-            out.append("after=[\"board#N\"] (the item it waits on)")
+            out.append("after=[\"<board name>#N\"] (the item it waits on)")
         text("supplies", "one line: what that item's output gives this one")
     elif state == "parked":
         if not _wt.wake_value(meta):

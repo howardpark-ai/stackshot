@@ -141,7 +141,7 @@ check("5: a notice a rule in code put onto an item names it", field(t_item, "rul
 
 # ---- 6. an unknown id, an item id, a bare item-shaped notice id
 e6 = err("deadbe")
-check("6: an unknown notice id answers `no notice <id>` and says what an id looks like", e6.startswith("no notice deadbe in the routing log") and "board#<n>" in e6, e6)
+check("6: an unknown notice id answers `no notice <id>` and says what an id looks like", e6.startswith("no notice deadbe in the routing log") and "<board name>#<n>" in e6, e6)
 check("6: …the same with the word notice before it, and for an id with capitals", err("notice deadbe").startswith("no notice deadbe") and err("DEADBE").startswith("no notice deadbe"))
 e6b = err("a12345")
 check("6: an id that could be an item's and is no item's says so for both", e6b.startswith("no notice a12345 in the routing log") and "no item a12345" in e6b, e6b)

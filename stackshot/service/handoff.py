@@ -562,7 +562,7 @@ def handoff_acked(lines: list[dict[str, Any]]) -> None:
             if it.get("status") != "open" or not r or r.get("delivered_at") or not r.get("queued") or not ho_same(r.get("to"), to):
                 _HO_QUEUED.pop(gid, None)
                 continue
-            pat = re.compile(rf"(?<![\w#]){re.escape(_gh.shown(gid))}(?!\d)")
+            pat = re.compile(rf"(?<![\w#]){_gh.forms_rx(_gh.shown(gid))}(?!\d)")      # board#N or <board name>#N: a line queued before the board had its name names it too
             if any((ho_same(r.get("to"), n) or (u and ho_same(r.get("to_id"), u))) and pat.search(t) for n, u, t in hits):
                 _HO_QUEUED.pop(gid, None)
                 handoff_pushed(gid, str(r.get("to")), "delivered (acked by its machine)")

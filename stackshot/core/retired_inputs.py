@@ -24,11 +24,11 @@ _STATE_WORDS = {
     "your-call": "needs=[\"decision\"] with ask=<the ask line> asks {owner}",
     "your-step": "step=<one line, no command> with mover={owner} (what he runs goes in a next line that starts `{owner}:`)",
     "outside": "wait_kind=\"relay\" with wait_event=<who or what is waited on>, until=<the day to chase, YYYY-MM-DD> and mover=<who takes it then> (and needs=[\"external\"])",
-    "blocked": "after=[\"board#N\"] names the item it waits on, with until=<the day to look again, YYYY-MM-DD> (supplies=<one line: what that item gives this one> says what it takes from it)",
+    "blocked": "after=[\"<board name>#N\"] names the item it waits on, with until=<the day to look again, YYYY-MM-DD> (supplies=<one line: what that item gives this one> says what it takes from it)",
     "parked": "until=<YYYY-MM-DD or YYYY-MM-DDTHH:MM> with wait_kind=\"time\" and wait_basis=<what the date is, with its date YYYY-MM-DD> (a park within the wait cap needs {owner}'s recorded words: within it, send a bare until with wait_reason)",
     "verifying": "until=<the day the check ends> with wait_basis=<what it waits for, with its date YYYY-MM-DD>, and mover=<the session that checks>",
     "queued": "a builder starts every item handed to it at its next turn: mover=<the builder>",
-    "waiting": "waiting is stored from what the item waits on, so pass that: a date with `until=\"YYYY-MM-DD\", wait_kind=\"time\", wait_basis=\"<what the date is> YYYY-MM-DD\"`; another item with `after=[\"board#N\"], until=\"YYYY-MM-DD\"` (only within 7 days of the item's last move; later it needs wait_basis or {owner}'s words); "
+    "waiting": "waiting is stored from what the item waits on, so pass that: a date with `until=\"YYYY-MM-DD\", wait_kind=\"time\", wait_basis=\"<what the date is> YYYY-MM-DD\"`; another item with `after=[\"<board name>#N\"], until=\"YYYY-MM-DD\"` (only within 7 days of the item's last move; later it needs wait_basis or {owner}'s words); "
                "something outside with `wait_kind=\"relay\", wait_event=\"<who or what>\", until=\"YYYY-MM-DD\", mover=\"<who takes it then>\"`",
     "none": "no state is stored, so there is none to clear: drop a stored wait with clear_wait=true",
 }
@@ -70,7 +70,7 @@ def refusal(arguments: Any, owner: str = "the owner") -> str:
     for k in names:
         if k == "state":
             word = str(args.get("state") or "").strip().lower()
-            how = _STATE_WORDS.get(word) or ("alive or waiting is stored directly: whose move it is with mover=<who>; a park with until, wait_kind=\"time\" and wait_basis (within the wait cap, a bare until with wait_reason: a park that short needs {owner}'s recorded words); a wait on another item with after=[\"board#N\"]; "
+            how = _STATE_WORDS.get(word) or ("alive or waiting is stored directly: whose move it is with mover=<who>; a park with until, wait_kind=\"time\" and wait_basis (within the wait cap, a bare until with wait_reason: a park that short needs {owner}'s recorded words); a wait on another item with after=[\"<board name>#N\"]; "
                                              "a wait on something outside with wait_kind, wait_event, until and mover (who takes it then); {owner}'s call with needs=[\"decision\"] and ask")
             lines.append(f"state={word or '…'}: {how}")
         else:
@@ -83,5 +83,5 @@ def refusal(arguments: Any, owner: str = "the owner") -> str:
 def client_refusal(owner: str = "the owner") -> str:
     """The answer of POST /client/state, a route that only set or cleared a state."""
     return ("Refused: POST /client/state is retired: an item stores alive or waiting directly now, so a script has no state to set or clear (the item model: docs/design). "
-            f"Pass the fields that say it through update: mover=<who moves it>, until with wait_kind=\"time\" and wait_basis for a park (a park within the wait cap needs {owner}'s recorded words: there a bare until with wait_reason), after=[\"board#N\"] for another item, "
+            f"Pass the fields that say it through update: mover=<who moves it>, until with wait_kind=\"time\" and wait_basis for a park (a park within the wait cap needs {owner}'s recorded words: there a bare until with wait_reason), after=[\"<board name>#N\"] for another item, "
             f"wait_kind with wait_event, until and mover (who takes it then) for a wait on something outside, needs=[\"decision\"] with ask for {owner}'s call.")

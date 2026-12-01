@@ -62,7 +62,8 @@ def load_all(store: Path) -> dict[str, dict[str, Any]]:
 
 
 def shown(gid: str) -> str:
-    return f"board#{gid[1:]}" if re.fullmatch(r"[a-z]\d+", gid) else gid
+    from stackshot.github import ghsync as _gh  # noqa: PLC0415   (the board's name, else "board")
+    return f"{_gh.id_prefix()}#{gid[1:]}" if re.fullmatch(r"[a-z]\d+", gid) else gid
 
 
 def prose_len(text: str) -> int:
@@ -70,12 +71,13 @@ def prose_len(text: str) -> int:
 
 
 def parse_ids(text: str) -> list[str]:
-    """The ids of a `--only` / `--except` list: board#N, #7, g7 or 7, separated by commas or spaces. A token that is none of these raises ValueError."""
+    """The ids of a `--only` / `--except` list: board#N, <board name>#N, #7, g7 or 7, separated by commas or spaces. A token that is none of these raises ValueError."""
+    from stackshot.github import ghsync as _gh  # noqa: PLC0415   (the board's name, else "board")
     out = []
     for tok in re.split(r"[\s,]+", str(text or "").strip()):
         if not tok:
             continue
-        m = re.fullmatch(r"(?:board)?#?(\d+)|g(\d+)", tok, re.I)
+        m = re.fullmatch(_gh.id_word() + r"?#?(\d+)|g(\d+)", tok, re.I)
         if not m:
             raise ValueError(tok)
         out.append("g" + (m.group(1) or m.group(2)))

@@ -62,22 +62,23 @@ def _log_path() -> Path:
 
 
 def shown(gid: str) -> str:
-    return f"board#{gid[1:]}" if _ID.fullmatch(gid or "") else str(gid)
+    from stackshot.github import ghsync as _gh  # noqa: PLC0415   (the board's name, else "board")
+    return f"{_gh.id_prefix()}#{gid[1:]}" if _ID.fullmatch(gid or "") else str(gid)
 
 
 def by_shown_of(status: dict[str, str]) -> dict[str, str]:
     """{shown id (board#N): item id} of items whose status is given ({id: status}). Items of two letters can share a number (an item of the issue letter and one of another letter): `board#N` is the one the board itself names by
     it, the issue letter's (ghsync.norm), whatever its status (a closed one is a wait that has ended, never a different item); with none of that letter, an open item wins, then the lowest letter. Both the walk and
-    the delivery look an id up through this, so the item a finding names is the one the walk found."""
+    the delivery look an id up through this, so the item a finding names is the one the walk found. Each id is keyed in every form the board reads (ghsync.id_forms: board#N and <board name>#N)."""
     from stackshot.github import ghsync as _gh  # noqa: PLC0415
     issue = _gh.letter()
     best: dict[str, tuple[bool, bool, str]] = {}
     out: dict[str, str] = {}
     for g, st in status.items():
-        k = shown(g)
         rank = (g[:1] != issue, st != "open", g)
-        if k not in best or rank < best[k]:
-            best[k], out[k] = rank, g
+        for k in _gh.id_forms(shown(g)):
+            if k not in best or rank < best[k]:
+                best[k], out[k] = rank, g
     return out
 
 

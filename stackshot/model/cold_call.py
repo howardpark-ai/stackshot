@@ -205,7 +205,7 @@ WAIT_MAX_DAYS = 400
 BACKFILL_RUBRIC = (
     f"You are stackshot's cold call, reading one CLOSED item of {_cfg.owner()}'s board that was closed before the board recorded how an item ended. You judge from the item's own record and from "
     "GitHub's close facts (when there are any) alone, and answer with exactly one JSON object, nothing else:\n"
-    '{"outcome": "completed" | "not_planned" | "duplicate" | "unrecorded", "duplicate_of": "<board#N, only for a duplicate>", "reason": "<one line, at most 240 characters: the words of the record that show it>", '
+    '{"outcome": "completed" | "not_planned" | "duplicate" | "unrecorded", "duplicate_of": "<<board name>#N, only for a duplicate>", "reason": "<one line, at most 240 characters: the words of the record that show it>", '
     '"confidence": "high" | "medium" | "low"}\n\n'
     "completed: the record itself shows the goal was reached (it says done, shipped, live, answered, decided, delivered or recorded). "
     "not_planned: the record has drop words: dropped, declined, abandoned, outdated, not planned, no longer needed, won't do. "
@@ -227,7 +227,7 @@ HIDDEN_RUBRIC = (
     'kind time: it waits for a date. input {"wake": "YYYY-MM-DD"} (add THH:MM only when the text gives a time of day), and basis names the real-world event of that date (a delivery, a certificate renewal). '
     'kind anchor: it waits for something to happen at a link (a pull request merging, a thread replying, a page changing). input {"anchor": "<a URL that appears in the text or in the anchors given>", "event": "<what you expect there>"}, '
     'and end is the day it comes back to someone if nothing has arrived. '
-    'kind item: it waits for other board items to close. input {"after": ["board#N", ...]} (items named in the text only), and end is the backstop day. '
+    'kind item: it waits for other board items to close. input {"after": ["<board name>#N", ...]} (items named in the text only), and end is the backstop day. '
     f'kind relay: it waits for news only {_cfg.owner()} relays (an outside party\'s answer, a person who will tell him). input {{"event": "<who or what, one line>"}}, and end is the day to ask him whether it arrived. '
     "end must be a real date from the text, or, when the text gives none, the earliest day the text says someone will look again; if the text states no date at all, answer confidence low. "
     "confidence high only when the text itself states the wait, its input and its end; medium when one of them is your inference; low when you are guessing. A wait you guess is listed for a person and never set. "

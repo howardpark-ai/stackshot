@@ -55,6 +55,7 @@ from stackshot.core import members as _members  # noqa: E402
 from stackshot.waits import wait_end as _we  # noqa: E402
 from stackshot.anchors import anchors as _anc  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
+from stackshot.github import ghsync as _gh  # noqa: E402
 
 
 CHECKS_CODE = ("stale", "ask-missing", "next rules", "board checks")      # the categories of the checks that read item fields (stuck-elsewhere, and the filing kinds of board checks, are the filing pass's, stale the dates pass's)
@@ -588,7 +589,7 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
     names = session_names()      # once for the pass; None (no registry) leaves the mover-no-session check quiet
     _br.install_fallback()
     wait_mode = _cfg.audit_wait_end()
-    by_shown = {_nr.shown(g): g for g in items}
+    by_shown = _gh.index_by_forms(items, _nr.shown)      # every form the board reads: the wait-end rule looks up the board#N its lines are read into
     wfacts: Any = _we.Facts(anchor_url=_anc.takes_link)      # the default when the facts cannot be read: the accept test needs no read, so a stored link is still proposed
     if wait_mode != "off" and callable(getattr(env, "wait_facts", None)):
         try:

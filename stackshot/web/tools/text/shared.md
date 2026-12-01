@@ -15,7 +15,7 @@ sender=<its name> on its writes, so they reach the mover as another session's. n
 create has no step), and the board ticks it when he says it is done, so an ask that only asks whether he has done it
 is refused. agent=<session> is the older form: it makes that session the one named in needs (the decision and external
 entries stay); agent="none" takes the sessions out. observers: sessions that hear only a close or a reopen;
-observers="none" clears. tell_him: front agents he asked to tell him of it, a turn even while he is away; the write needs his words in said; "none" clears. after: items of any project that must close first (after=["board#N"]); while one is open the
+observers="none" clears. tell_him: front agents he asked to tell him of it, a turn even while he is away; the write needs his words in said; "none" clears. after: items of any project that must close first (after=["<board name>#N"]); while one is open the
 item counts as waiting without a park, and when the last one closes it wakes and the sessions in its needs (else its
 mover) are told; a dropped one releases it too, a superseded one is followed to its replacement; a loop is refused;
 after="none" clears. after is for a real dependency (this item needs that one's output), never for the order a builder
@@ -88,13 +88,13 @@ and lines for other sessions, are not checked. A `! ` line (a command typed into
 him to run it: {{P_BANG}}; "done!" is not a `! ` line. A first line of next that starts `{{OWNER}}:` (or
 {{OPENERS_TXT}}, "{{OWNER}} to …") on an item that is doing, blocked or verifying is refused when the call sets next,
 needs or the step: set step=<his step in one line>, or needs=decision with an ask (a create has no step). A next line
-that defers on another item in words (once, after, when, until or before, then a board#N; the words of
-[keywords.model_guards] defer_after_id also count) is refused unless after=["board#N"] names that item in the same
+that defers on another item in words (once, after, when, until or before, then a <board name>#N; the words of
+[keywords.model_guards] defer_after_id also count) is refused unless after=["<board name>#N"] names that item in the same
 item, since a wait written only in words wakes nobody when the item closes; give the wait its end too,
-until=YYYY-MM-DD, the day it comes back to someone if board#N is still open (supplies=<what that item's output gives
-this one>). Right: next="my-x: ship the export once board#N closes", after=["board#N"], until="<day, within {{CAP_DAYS}} days>". Only the
-lines the call sets are checked; a line that only mentions an item ("see board#N") is not a deferral; on an item
-waiting on his call (needs=decision) write "see board#N", not after=; until=YYYY-MM-DD is the way to be reminded on a
+until=YYYY-MM-DD, the day it comes back to someone if <board name>#N is still open (supplies=<what that item's output gives
+this one>). Right: next="my-x: ship the export once <board name>#N closes", after=["<board name>#N"], until="<day, within {{CAP_DAYS}} days>". Only the
+lines the call sets are checked; a line that only mentions an item ("see <board name>#N") is not a deferral; on an item
+waiting on his call (needs=decision) write "see <board name>#N", not after=; until=YYYY-MM-DD is the way to be reminded on a
 day. Links sit on the words (`blocked on [#7](url)`), never a naked URL or a bare id: a naked http(s) URL in
 next or ask is refused, in a description it becomes a link to itself; write `[words](url)` (a code span or fence is fine). needs: whose move it is now
 (the list is described below). due: YYYY-MM-DD {{TIMEZONE}}, set only from a real deadline ({{OWNER}}'s word, an
@@ -181,7 +181,7 @@ elsewhere, in a slug, a link or a sentence, hands nothing over) is refused unles
 date, the hand-off's backstop on a bare item: with a hand-off the date is no wait (unless the item is parked or carries wait_kind,
 wait_basis or an after link, in this call or stored by an earlier one: then the date stays a wait), the item stays
 active in the new mover's lane. A parked item that has an end (its date) is not refused: it keeps its wait, and that wait's end is the backstop, so it needs no new date; a parked item with no end needs a check or a mover= change with no `<session>:` line; a write that leaves an existing hand-off as it was is not asked again. Right:
-update(item_id="board#N", sender="my-x", next="other-x: build the export", check="pr_merged acme/widgets#12"). A front
+update(item_id="<board name>#N", sender="my-x", next="other-x: build the export", check="pr_merged acme/widgets#12"). A front
 agent is the exception: its hand-off needs neither (a check stays allowed to anyone), because a front agent does not
 watch handed-off work itself: the result lands through stackshot when the mover closes the item or hands it back to
 you, so a front agent's own until date (no park) on an alive item another session moves is refused (a done
@@ -229,7 +229,7 @@ the server is told of it; a relay on its until day, when it comes to {{OWNER}} a
 stop waiting; any other wait is a note he writes in the box); a date beside it is its backstop. The item then turns alive with its mover. A moved
 until resets the backstop. Several waits at once are a list: waits (2 to 8 lines), wait_mode all | any, until as its backstop day; the item is
 back when every line has arrived (all) or the first has (any), at its until at the latest. Example:
-update(waits=[{"kind": "item", "after": "board#N"}, {"kind": "event", "event": "pr_merged <n>"}], wait_mode="any",
+update(waits=[{"kind": "item", "after": "<board name>#N"}, {"kind": "event", "event": "pr_merged <n>"}], wait_mode="any",
 until="<day, within {{CAP_DAYS}} days>"). Send the lines that remain to edit it: one left is a single wait, waits=[] ends it.
 
 ## text SELF_WAIT_FORM lead trail
@@ -243,11 +243,11 @@ reply, a build or test still running, a window the work itself needs, a resource
 scheduled run is none). The check passes the write when the model is unavailable or slow. It does not apply to a wait
 on another item (after), on a decision or an outside party (needs decision or external), a park (wait_kind="time" with
 wait_basis), a stored wait (wait_kind), a hand-off to another session, or a step you leave as it was. Right:
-update(item_id="board#N", sender="my-x", until="<tomorrow or later, within {{CAP_DAYS}} days, YYYY-MM-DD>T04:00",
+update(item_id="<board name>#N", sender="my-x", until="<tomorrow or later, within {{CAP_DAYS}} days, YYYY-MM-DD>T04:00",
 wait_reason="the nightly run finishes at 03:00").
 
 ## param AFTER
-Items this one waits on: after=["board#N"], with until=<YYYY-MM-DD> as the day it comes back if they are still open
+Items this one waits on: after=["<board name>#N"], with until=<YYYY-MM-DD> as the day it comes back if they are still open
 (left out, with no wait_kind in the call, the server stores its default backstop day, 14 days from today, marks it as set
 by the server and says so; with a wait_kind it takes the next day or the day the item's words give; never while the item
 waits on {{OWNER}}). The wait ends when they close.
@@ -465,7 +465,7 @@ their marks; this settles a step of his too, the one case where a session's call
 A step that opens with another session's name stays open, so the close is refused, naming that step, and nothing
 changes: ask that session to finish it, or mark it in the closing call itself (update with status=completed and
 done=[n] or dropped=[n]). It tells the mover of every other open item whose next or description names the closed item
-(board#N), one message per mover (the first 8 items, then a count); the items that wait on it through after are
+(<board name>#N), one message per mover (the first 8 items, then a count); the items that wait on it through after are
 woken, and the closer is not told. {{ASK_RULE}}
 
 ## text CLOSE_FORM
@@ -478,7 +478,7 @@ superseded_by. A close ticks only the steps that are still open and are yours (y
 name), by the closer (done when the outcome is done, dropped otherwise; this settles a step of his too). A step that
 opens with another session's name stays open, so the close is refused, naming that step: ask that session to finish
 it, or mark it in the closing call with update (status=completed and done=[n] or dropped=[n]; complete takes no
-marks). It tells the mover of every other open item that names the closed item (board#N), one message per mover (the
+marks). It tells the mover of every other open item that names the closed item (<board name>#N), one message per mover (the
 first 8, then a count); the items that wait on it through after are woken; the closer is not told. A close that leaves out
 outcome, reason and outcome_text is accepted when the item has no open step and at least one step done (steps
 marked in the same call count): the server closes it as done, writes "closed with every step done (set by the server)" as

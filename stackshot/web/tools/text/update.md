@@ -46,7 +46,7 @@ also passes clear_wait=true: the wait would otherwise win and get would list a m
 the after list, as after=[] or after="none" do; some clients drop an empty list, so the flag always arrives. Whose move it is goes in mover; {{OWNER}}'s call is
 needs=["decision"] with an ask; his own step is step=<one line, no command, of the single thing only {{OWNER}} does;
 what he runs goes in a next line that starts `{{OWNER}}:`; a step that asks him to open or check something carries the link itself, [words](url), never "the link above" or "the mockup I sent"> (the board ticks it when he says it is done; never ask him
-"have you done it?" as a decision); a wait on another item is after=["board#N"] (supplies=<one line: what that item's
+"have you done it?" as a decision); a wait on another item is after=["<board name>#N"] (supplies=<one line: what that item's
 output gives this one> says what it takes from it); a park is until=<date> with wait_kind="time" and either his recorded
 words for it (cap_ok) or a wait_basis (the end of a window the work needs, or a date past the cap); a wait on someone
 outside is wait_kind="relay" with wait_event=<who>, until=<the day to chase>, mover=<who takes it then> and needs=["external"].
@@ -56,7 +56,7 @@ Work in hand needs next and its mover and carries no expected time (the item sho
 and expected_reason, which older calls pass, are accepted and not kept (the reply says so). Work in hand is not a
 wait: a wait (a date, a timer, someone else's step or release) is parked the turn it starts, with
 update(until="YYYY-MM-DD" or "YYYY-MM-DDTHH:MM", wait_kind="time", wait_basis="<what the date is, with its date YYYY-MM-DD>"),
-update(after=["board#N"]) for another item, or the relay wait above for someone outside (a write that leaves wait
+update(after=["<board name>#N"]) for another item, or the relay wait above for someone outside (a write that leaves wait
 wording in next, such as overnight or once the vendor replies, gets a note saying to park it). No
 clock renewal without progress: a write that moves an until to a later time while the item's reason
 (description, wait_basis text) and its open steps are as they were is refused (a wait_reason does not count: it is not
@@ -74,7 +74,7 @@ the agent that had it, takes it after his Done); step is a short summary, and a 
 characters and one line of next per action that opens with `{{OWNER}}:`, which the board draws as his list (a lead-in that ends with a colon before `1) … 2) …` is one line with its items as indented `- ` lines under it; the reply says
 so, no word is lost; send the summary and the lines yourself to choose the words); a long `{{OWNER}}:` line of next with
 several actions is split the same way (never over {{STEP_SPLIT_MAX}} characters or {{STEP_SPLIT_ACTIONS}} actions, or with a word or code span longer than a line: a step over its limit is refused, saying why); a new step or step="none" drops the old split's open lines; step="none" withdraws it; supplies=<one line: what the item it waits
-after gives this one>, with after=["board#N"], sets the item blocked on that item. Each is refused without what it
+after gives this one>, with after=["<board name>#N"], sets the item blocked on that item. Each is refused without what it
 needs, with what to add; a close drops both. Checks: a next that opens with {{OPEN_LIST}} under an agent's state is
 noted; the third bare re-park in a row is refused; a next may be marked stale; needs=decision again within 60 min of
 his answer is refused unless the ask changed. A reply names his answer given since your last write, unless told of it.
@@ -224,14 +224,14 @@ is not added a second time. A close clears next whoever wrote it.
 
 ## text UPDATE_DESC trail
 Update an item; only the fields you pass change.{{OFF_MAP}} Right calls (sender = you): steps 1 "my-x: build it" and 2
-"my-x: test it" open, step 1 done: update(item_id="board#N", sender="my-x", done=[1], next="my-x: test it\nmy-x: open
+"my-x: test it" open, step 1 done: update(item_id="<name>#N", sender="my-x", done=[1], next="my-x: test it\nmy-x: open
 the PR") (next lists every open step of yours that stays); reword an
 open step: reword={"2": "my-x: ship the export"}; drop a step: dropped=[2]; work: the status of your open step, one line per call: work={"text":
 "PR 83 up", "state": "in progress"}; park for a work window: until="<last day of the window, YYYY-MM-DD>",
 wait_kind="time", wait_basis="soak ends <that day>" (the basis names its date, YYYY-MM-DD; it goes with a date past
 {{CAP_DAYS}} days; within them his recorded words stand in); a wait until a date on your own
 item: until="<tomorrow or later, within {{CAP_DAYS}} days, YYYY-MM-DD>T04:00", wait_reason="the nightly run finishes
-at 03:00"; wait on another item: after=["board#N"], until="<day, within {{CAP_DAYS}} days>"; description="- Goal: the export finishes in under a minute\n- Problem:
+at 03:00"; wait on another item: after=["<name>#N"], until="<day, within {{CAP_DAYS}} days>"; description="- Goal: the export finishes in under a minute\n- Problem:
 the nightly run takes 9 minutes" (short `- ` bullets, never a paragraph; every line, `- ` included, at most {{DESC_LINE_MAX}} characters, at most
 {{DESC_MAX_LINES}} lines); close: the complete tool. status: open | completed (`needs` says whose move it is).
 {{CLOSE_FORM}}A new or reworded open step that opens with a front agent is refused on an item another session moves:
@@ -256,7 +256,7 @@ open question; a non-empty list still takes 2 to 6 entries, exactly one recommen
 picking an option, the server clears the ask and the options itself and keeps his answer with the option's label and
 line. A client whose tool has no ask parameter refreshes the ask by writing the new line, in the ask's form, as the
 first line of next. When this work settles or changes a premise of another open item, update that one too, in the same
-turn. item_id: board#N; a bare number N or #N is read as board#N (the reply says so), in a close too; the same for after and superseded_by. until takes YYYY-MM-DD, or YYYY-MM-DDTHH:MM for a time of day, {{TZ_ABBR}}; a full ISO time with
+turn. item_id: <board name>#N (board#N still reads); a bare number N or #N is read as <board name>#N (the reply says so), in a close too; the same for after and superseded_by. until takes YYYY-MM-DD, or YYYY-MM-DDTHH:MM for a time of day, {{TZ_ABBR}}; a full ISO time with
 seconds or a UTC offset is converted to that minute in {{TZ_ABBR}}, and the reply says so. At that moment the server
 tells the item's mover and the sessions in its needs once and drops the date. A doing item whose date is over an hour away and whose every open step waits for a later date ("after Mar 2", "until
 Mar 2"; a deadline such as "by Mar 2" or "due Mar 2" is no wait) is listed as waiting, and the audit asks why the step
@@ -288,7 +288,7 @@ anchor wait, or a step proof): clear_after=true, clear_wait=true or step_proof="
 leaves that line alone. Neither of these applies to
 an action to take now, another party's step in flight, or an item not on agent (parked, waiting on {{OWNER}}'s
 decision or an open after item, needs=external, outside, verifying, blocked). An item that waits on another item is
-not parked but names it: after=["board#N"]. Nor is one that waits on {{OWNER}}: needs=decision with its ask, after=<the item that carries the ask>, or his call parked as above. An item that waits on a named person outside (needs=external) is not parked,
+not parked but names it: after=["<board name>#N"]. Nor is one that waits on {{OWNER}}: needs=decision with its ask, after=<the item that carries the ask>, or his call parked as above. An item that waits on a named person outside (needs=external) is not parked,
 unless the thread it waits on is anchored to it (anchors(project, add=[url], items=[its id])) and named in next: park
 that one with a backstop date (until, at most [waiting] cap_days out unless his words are on the item), since the notice may
 never come; the server releases the park when the project's router (or the project's builder, else its -main agent)

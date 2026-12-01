@@ -29,6 +29,7 @@ import re
 from typing import Any, Callable, NamedTuple
 
 from stackshot.core import config as _cfg
+from stackshot.github import ghsync as _gh
 from stackshot.waits import event_waits as _ew
 from stackshot.model import model_guards as _mg
 from stackshot.waits import server_fixes as _sf
@@ -154,7 +155,7 @@ def _item_refs(text: Any) -> list[tuple[str, list[str]]]:
 # ---------------------------------------------------------------------------------------------------------------- pull requests
 _REPO_REF = re.compile(r"(?<![\w/.-])([\w.-]+/[\w.-]+)#(\d+)\b")
 _PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
-_BARE_PR = re.compile(r"(?:\b(?:PR|pull request)s?\s*#?(\d+)\b)|(?<![\w/#])#(\d+)\b", re.I)
+_BARE_PR = re.compile(r"(?:\b(?:PR|pull request)s?\s*#?(\d+)\b)|(?<![\w/#-])#(\d+)\b", re.I)      # a # after a word character or a hyphen is no bare PR: ab-#7 is a board id (a board name may end in a hyphen)
 _EV_RELEASED = re.compile(r"\b(?:released?|live|ship(?:s|ped)?|deploy(?:s|ed)?|go(?:es)?\s+live)\b", re.I)
 _EV_MERGED = re.compile(r"\b(?:merged?|merges|lands?|landed)\b", re.I)
 _PURE_WAIT = re.compile(
@@ -255,14 +256,15 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx") -> Gap | None:
                 open_ids.append((r, g))
         if not open_ids:
             continue
-        shown = ", ".join(r for r, _g_ in open_ids)
+        entity = ", ".join(r for r, _g_ in open_ids)       # board#N, the form the lines are read into: the token a fix and a send-back are bound to keeps it
+        shown = ", ".join(_gh.as_shown(r) for r, _g_ in open_ids)      # the words name the items as the board shows them (<board name>#N once it has a name)
         ev = f"next line {pos} ({_clip(body, 70)!r}) waits for {shown} and the item stores no `after`, so nothing tells it when {shown} closes"
         alternative = bool(re.search(r"\bor\b", _mg._plain(line), re.I))
         if len(open_ids) > 1 or alternative:
-            return _g(ITEM, pos, text, shown, ev + (": the line has an alternative" if alternative else ": it names several items"), {})
+            return _g(ITEM, pos, text, entity, ev + (": the line has an alternative" if alternative else ": it names several items"), {})
         if not sole:
-            return _g(ITEM, pos, text, shown, ev + "; other work is open on the item, so it cannot wait as a whole: split the wait into its own item or step", {})
-        return _g(ITEM, pos, text, shown, ev, {"op": "after", "ids": [open_ids[0][1]], "shown": [open_ids[0][0]]})
+            return _g(ITEM, pos, text, entity, ev + "; other work is open on the item, so it cannot wait as a whole: split the wait into its own item or step", {})
+        return _g(ITEM, pos, text, entity, ev, {"op": "after", "ids": [open_ids[0][1]], "shown": [_gh.as_shown(open_ids[0][0])]})
     # --- a pull request
     refs = pr_refs(body)
     if refs:
@@ -420,7 +422,7 @@ def _unwoken_fix(meta: dict[str, Any], facts: Facts, gid: str) -> str:
         return f'update(until="YYYY-MM-DD", wait_kind="relay", wait_event="<the news>") if only {_cfg.owner()} can bring it, else a time or anchor wait'
     on_a_day = 'update(until="YYYY-MM-DD", wait_reason="<why that day>")'
     if meta.get("state") == "blocked" or _wt.after_of(meta):
-        return f'update(after=["board#N"]) naming the item it waits on, or {on_a_day}'
+        return f'update(after=["<board name>#N"]) naming the item it waits on, or {on_a_day}'
     return on_a_day
 
 

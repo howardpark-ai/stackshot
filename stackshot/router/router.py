@@ -84,6 +84,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from stackshot.core import agentbox as _ab
+from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.lines import newline_lines
@@ -242,13 +243,14 @@ class Context:
         self.index: dict[str, dict[str, Any]] = {}
         try:
             from stackshot.github import ghsync as _gh
-            shown = _gh.shown
+            shown, forms = _gh.shown, _gh.id_forms
         except Exception:  # noqa: BLE001
-            shown = lambda g: g  # noqa: E731
+            shown, forms = (lambda g: g), (lambda s: (s,))  # noqa: E731
         for t in self.items:
             self.index[t["gid"]] = t
             try:
-                self.index[shown(t["gid"])] = t
+                for k in forms(shown(t["gid"])):      # board#N and <board name>#N: a notice, a link or a ruling may write either
+                    self.index[k] = t
             except Exception:  # noqa: BLE001
                 pass
         self.shown = shown
@@ -395,7 +397,7 @@ class Context:
         return _anc.name_line(root, self.reg)
 
     def items_named(self, text: str, root: str) -> list[dict[str, Any]]:
-        """The distinct board items of this project's tree that a text names (by the id as shown, board#N, or the store id)."""
+        """The distinct board items of this project's tree that a text names (by the id as shown, <board name>#N, or the store id)."""
         seen: dict[str, dict[str, Any]] = {}
         for m in _TOKEN.finditer(str(text or "")):
             t = self.index.get(m.group(1))
@@ -482,7 +484,10 @@ def _neutral(v: Any) -> Any:
     return "".join({"<": "&lt;", ">": "&gt;"}.get(unicodedata.normalize("NFKC", c), c) for c in v)
 
 
-_TOKEN = re.compile(r"(?<![\w#/\\.:@-])((?:[A-Za-z]\w*(?:-[A-Za-z]\w*)*#\d+)|(?:[a-z]\d+))(?![\w\-/\\]|\.\w)")
+# The word before an id's # (board, a board's name, a temporary id's board-tmp-<machine>): the board-name grammar (core/board_names.py NAME, so
+# team-2#7, ab-#7 and g9#7 are each one token), in any case, and the temporary prefix of any length.
+_ID_WORD = r"(?i:board-tmp-[a-z0-9-]+|" + _bn.NAME + r")"
+_TOKEN = re.compile(r"(?<![\w#/\\.:@-])((?:" + _ID_WORD + r"#\d+)|(?:[a-z]\d+))(?![\w\-/\\]|\.\w)")
 
 
 # ----------------------------------------------------------------------------- step 1: rules in code
@@ -762,7 +767,7 @@ def same_text(a: str, b: str) -> bool:
 
 def is_session(who: Any, cx: Context) -> bool:
     """Is a sender one of the fleet's sessions (a name in the sessions index, or an agent or the name-line session a page names)? A script or a tool
-    is not. A session's numbers carry meaning (board#N and board#N are two items), a script's do not."""
+    is not. A session's numbers carry meaning (<board name>#N and <board name>#N are two items), a script's do not."""
     name = cx.name_of(str(who or "")).strip().lower()
     if not name:
         return False
@@ -796,9 +801,9 @@ def message_repeat(n: dict[str, Any], peers: list[dict[str, Any]], cx: Context) 
             return p
     return None
 # The audit agent's batch finding ([audit] mode "agent"; the audit agent, one message per project per run to `projects/<slug>`; the script mode sends each mover its own lines): an opening line or two
-# (the run, the context), then one line per board item, `board#N · <category> · <evidence> · <what would fix it>`, then the relay's
+# (the run, the context), then one line per board item, `<board name>#N · <category> · <evidence> · <what would fix it>`, then the relay's
 # closing "— Relayed by" paragraph. A finding line that wraps continues on an indented line.
-_FINDING = re.compile(r"^\s*(?:[-*•]\s*)?((?:[A-Za-z]\w*(?:-[A-Za-z]\w*)*#\d+)|(?:[a-z]\d+))\s+·")
+_FINDING = re.compile(r"^\s*(?:[-*•]\s*)?((?:" + _ID_WORD + r"#\d+)|(?:[a-z]\d+))\s+·")
 
 
 def audit_parse(body: str) -> dict[str, Any]:
@@ -1359,7 +1364,7 @@ _MQ_LINE = re.compile(r"\[release\] PR #[0-9]{1,7} merged and deployed through G
                       r"[0-9a-f]{7,12}; changed: " + _MQ_CHANGED + r" · log (?P<log>/[A-Za-z0-9._/-]{1,200})", re.ASCII)
 _MQ_FAIL = re.compile(r"fail|error|rolled back|rollback|unhealthy|not deployed", re.I)
 _MQ_FAIL_FOLD = re.compile(r"fail|error|rolledback|rollback|unhealthy|notdeployed|abort|partial|crash|revert")
-_MQ_BOARD = re.compile(r"board\s*#?\s*\d", re.I)
+_MQ_BOARD = r"\s*#?\s*\d"      # after the board word or this board's own name (board_names.id_word, read at the call): `board #12`, `zebra 12`
 
 
 def mq_release(n: dict[str, Any], cx: Context, root: str) -> bool:
@@ -1369,7 +1374,7 @@ def mq_release(n: dict[str, Any], cx: Context, root: str) -> bool:
     title, the changed list and the path, ASCII digits, a hex sha, every fixed word, no control or format character, no `//`, no `..` in the path),
     that holds no failure word, read after NFKC with spaces collapsed (fail, error, rolled back, unhealthy, not deployed) and again on its letters
     alone (also abort, partial, crash, revert), that does not aim at the owner (strong_owner), that names no item of the project (cx.items_named,
-    or a `board #12` spelling), and that has no anchor, item or target other than the project-wide one every message carries. Anything else
+    or a `board #12` or `<board name> 12` spelling), and that has no anchor, item or target other than the project-wide one every message carries. Anything else
     goes on to the call as before."""
     text = str(n.get("text") or "")
     if n.get("kind") != "message" or not _MQ_WHO.fullmatch(str(n.get("who") or "")):
@@ -1380,7 +1385,7 @@ def mq_release(n: dict[str, Any], cx: Context, root: str) -> bool:
     fold = unicodedata.normalize("NFKC", text)
     if _MQ_FAIL.search(" ".join(fold.split())) or _MQ_FAIL_FOLD.search("".join(c for c in fold if c.isalpha()).lower()):
         return False
-    if strong_owner(text) or _MQ_BOARD.search(text):
+    if strong_owner(text) or re.search(_bn.id_word() + _MQ_BOARD, text, re.I):
         return False
     if n.get("anchor") or n.get("item") or str(n.get("target") or "") not in ("", "project-wide"):
         return False
@@ -1480,7 +1485,7 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
                     (names_owner: [for <owner>], needs: decision, a decision word, the owner or an alias, @his login), the item waits on his
                     decision or he is its mover (model.derive), the project has no builder, or the anchor is not GitHub's. An identical
                     repeat within an hour is dropped for such a pass.
-      audit-owners  a batch finding of the audit agent (one line per board item, `board#N · category · …`): each item's lines go to
+      audit-owners  a batch finding of the audit agent (one line per board item, `<board name>#N · category · …`): each item's lines go to
                     that item's mover when the mover is an agent of the project, the rest and the lines of no known mover to the -main
                     agent; one delivery per mover (a `split` on the line when there is more than one). See audit_rule.
       for-agent     a message whose first line is "For <agent>" (case-insensitive; the name may be followed by ":", "," or more text) and the

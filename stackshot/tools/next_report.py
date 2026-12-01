@@ -79,7 +79,8 @@ def load_all(store: Path | None = None, skipped: list[Path] | None = None) -> di
 
 
 def shown(gid: str) -> str:
-    return f"board#{gid[1:]}" if re.fullmatch(r"[a-z]\d+", gid) else gid
+    from stackshot.github import ghsync as _gh  # noqa: PLC0415   (the board's name, else "board")
+    return f"{_gh.id_prefix()}#{gid[1:]}" if re.fullmatch(r"[a-z]\d+", gid) else gid
 
 
 def num(gid: str) -> int:

@@ -665,8 +665,8 @@ def part_examples():
                lambda **k: _wt_create.stackshot_create(**k))
 
     out = runs("create: a step that waits on another item", "create",
-               [[P, SUBJ, 'sender="my-x"', 'mover="my-x"', DESC_X], ['next="my-x: ship the export once board#N closes"', 'after=["board#N"]', 'until="<day, within 7 days>"']],
-               lambda **k: _wt_create.stackshot_create(**k), swap=[("board#N", "a12")])
+               [[P, SUBJ, 'sender="my-x"', 'mover="my-x"', DESC_X], ['next="my-x: ship the export once <board name>#N closes"', 'after=["<board name>#N"]', 'until="<day, within 7 days>"']],
+               lambda **k: _wt_create.stackshot_create(**k), swap=[("<board name>#N", "a12")])
 
     out = runs("create: work for the builder (mover left out)", "create",
                [[P, SUBJ, 'sender="my-x"'], [DESC_X, 'next="my-x: profile the nightly run"']],
@@ -687,7 +687,7 @@ def part_examples():
     check("update: a park", str(mt(3).get("until", "")).startswith(D(10)) and "hold" not in mt(3), mt(3))
     upd(4, 'until="<tomorrow or later, within 7 days, YYYY-MM-DD>T04:00"', 'wait_reason="the nightly run finishes at 03:00"')
     check("update: a wait until a date on your own item", str(mt(4).get("until", "")).startswith(D(1)), mt(4))
-    upd(5, 'after=["board#N"]', 'until="<day, within 7 days>"', swap=[("board#N", "a12")])
+    upd(5, 'after=["<name>#N"]', 'until="<day, within 7 days>"', swap=[("<name>#N", "a12")])
     upd(6, DESC_X)
     check("update: a description", "takes 9 minutes" in rd(6)["description"], rd(6)["description"])
 
@@ -707,17 +707,17 @@ def part_examples():
     item(50)
     runs("complete: dropped", "complete", ['outcome="dropped"', 'reason="No longer needed"', 'outcome_text="- The export moved to another team"'],
          lambda **k: _wt_complete.stackshot_complete("a50", **k), sender="home-agent")
-    runs("complete: superseded", "complete", ['outcome="superseded"', 'superseded_by="board#M"', 'reason="Merged into board#M"', 'outcome_text="- Scope moved to board#M"'],
-         lambda **k: _wt_complete.stackshot_complete("a51", **k), sender="home-agent", swap=[("board#M", "a52")])
+    runs("complete: superseded", "complete", ['outcome="superseded"', 'superseded_by="<board name>#M"', 'reason="Merged into <board name>#M"', 'outcome_text="- Scope moved to <board name>#M"'],
+         lambda **k: _wt_complete.stackshot_complete("a51", **k), sender="home-agent", swap=[("<board name>#M", "a52")])
 
     # ---------------------------------------------------------------------------------------------------------------------------------------------------- message
     # The examples are called through the real function with the text's names swapped for the fixture's. The delivery itself (the hub, a pane) is not under test: a message to a
     # session that is not live is queued, which is a successful reply.
     msg = SNAP["message"]["description"][:CLI_CUT]
-    MSGS = [("ask a front agent", 'to="widgets-main", sender="my-x", text="[for the owner]\\nboard#N: decide whether the export ships on Friday; I would ship it."'),
+    MSGS = [("ask a front agent", 'to="widgets-main", sender="my-x", text="[for the owner]\\n<board name>#N: decide whether the export ships on Friday; I would ship it."'),
             ("a plain result to the project", 'to="projects/widgets", sender="my-x", text="PR 12 is live", fyi=true'),
-            ("a question to a background agent (the id in backticks)", 'to="widgets-builder", sender="my-x", text="Does `board#N` need the export in the nightly run?"'),
-            ("a hand-off of a done step (the id as a plain word)", 'to="widgets-builder", sender="my-x", text="board#N: the design is done, build the export"')]
+            ("a question to a background agent (the id in backticks)", 'to="widgets-builder", sender="my-x", text="Does `<board name>#N` need the export in the nightly run?"'),
+            ("a hand-off of a done step (the id as a plain word)", 'to="widgets-builder", sender="my-x", text="<board name>#N: the design is done, build the export"')]
     # a message marked for him starts a front agent's turn only while he is talking with it (or on his ask, service/front_turn.py): stage that, the CLI's registry row of its pane and the stamp of his last prompt
     from stackshot.service import handoff as _handoff
     (T / "cli").mkdir(exist_ok=True); _handoff.CLI_SESSIONS = T / "cli"
@@ -725,7 +725,7 @@ def part_examples():
     (T / "state/prompts").mkdir(parents=True, exist_ok=True); (T / "state/prompts" / FRONT).write_text(f"{time.time() - 60:.0f}\n")
     for what, frag in MSGS:
         check(f"message: {what}: the example is in the first {CLI_CUT} characters", f"message({frag})" in msg, frag)
-        out = runs(f"message: {what}", "message", [frag], lambda **k: _wt_message.stackshot_message(**k), swap=[("widgets-main", "home-alpha-main"), ("[for the owner]", _wt_text._FOR_OWNER), ("widgets-builder", "home-builder"), ("board#N", "a12")])
+        out = runs(f"message: {what}", "message", [frag], lambda **k: _wt_message.stackshot_message(**k), swap=[("widgets-main", "home-alpha-main"), ("[for the owner]", _wt_text._FOR_OWNER), ("widgets-builder", "home-builder"), ("<board name>#N", "a12")])
         check(f"message: {what}: the reply says what became of it", bool(out) and out.split()[0].lower().rstrip(":—") in ("delivered", "queued", "held", "inbox", "not"), out)
     check("message: the hand-off sentence and the context-only sentence are both in the first characters",
           "which names the item id, written as a plain word, not in backticks or quotes" in msg and "An item id cited only for context, not handed over, goes in backticks" in msg, msg[-400:])
@@ -737,14 +737,14 @@ def part_examples():
     item(12)
     runs("anchors: list", "anchors", [P_], anc)
     runs("anchors: add one for the project", "anchors", [P_, PR_], anc)
-    runs("anchors: scope it to an open item", "anchors", [P_, PR_, 'items=["board#N"]'], anc, swap=[("board#N", "a12")])
+    runs("anchors: scope it to an open item", "anchors", [P_, PR_, 'items=["<board name>#N"]'], anc, swap=[("<board name>#N", "a12")])
     runs("anchors: remove", "anchors", [P_, 'remove=["https://github.com/acme/widgets/pull/12"]'], anc)
     check("anchors: the four examples are written as anchors(...) calls", all(f"anchors({x})" in SNAP["anchors"]["description"][:CLI_CUT] for x in (
-          P_, f"{P_}, {PR_}", f'{P_}, {PR_}, items=["board#N"]', f'{P_}, remove=["https://github.com/acme/widgets/pull/12"]')), SNAP["anchors"]["description"][:900])
+          P_, f"{P_}, {PR_}", f'{P_}, {PR_}, items=["<board name>#N"]', f'{P_}, remove=["https://github.com/acme/widgets/pull/12"]')), SNAP["anchors"]["description"][:900])
 
     item(8)
-    runs("confirm", "confirm", ['item_id="board#N", sender="my-x"'], lambda **k: _wt_complete.stackshot_confirm(**k), swap=[("board#N", "a8")])
-    check("confirm: the example is written as confirm(...)", 'confirm(item_id="board#N", sender="my-x")' in SNAP["confirm"]["description"][:CLI_CUT])
+    runs("confirm", "confirm", ['item_id="<board name>#N", sender="my-x"'], lambda **k: _wt_complete.stackshot_confirm(**k), swap=[("<board name>#N", "a8")])
+    check("confirm: the example is written as confirm(...)", 'confirm(item_id="<board name>#N", sender="my-x")' in SNAP["confirm"]["description"][:CLI_CUT])
 
     nid = _routing.record("projects/alpha", kind="board", to=AGENT, label="board note", who="hub", text="a note for the export work", target="project-wide")
     out = runs("route", "route", ['notice="a1b2c3", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x"'], lambda **k: _wt_route.stackshot_route(**k),

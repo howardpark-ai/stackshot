@@ -313,12 +313,21 @@ def _names_pr(text: str, key: str, bare: bool = True) -> bool:
     return _mt.names(text, k, [repo])
 
 
+def _forms_rx(shown: str) -> str:
+    """The shown id in every form the board reads (ghsync.forms_rx: board#N and <board name>#N), escaped; the id alone when ghsync cannot be read."""
+    try:
+        from stackshot.github import ghsync as _gh  # noqa: PLC0415
+        return _gh.forms_rx(shown)
+    except Exception:  # noqa: BLE001
+        return re.escape(shown)
+
+
 def names_item(text: str, shown: str, keys: Iterable[str] = (), no_bare: Iterable[str] = ()) -> bool:
     """Does `text` name the item (its shown id, whole and in any case) or a pull request anchored to it (`keys`, "owner/repo#n")? A pull request is named by its URL or as `owner/repo#n`, and by `PR n` / `#n` (the
     item speaks of that repository: a pull request of it is anchored to the item) only in the item's own repository: a number whose URL in the text is in another repository is that repository's, and a key in `no_bare`
     (lower-case) is named by its URL or its full form alone."""
     t = str(text or "")
-    if shown and re.search(r"(?<![\w#])" + re.escape(shown) + r"(?![\w])", t, re.I):
+    if shown and re.search(r"(?<![\w#])" + _forms_rx(shown) + r"(?![\w])", t, re.I):
         return True
     off = {str(x).lower() for x in no_bare}
     return any(_names_pr(t, k, k.lower() not in off) for k in keys if k)

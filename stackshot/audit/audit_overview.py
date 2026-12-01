@@ -224,11 +224,21 @@ SHOWN = re.compile(r"(.+)#([0-9]+)")        # [0-9], not \d: a digit of another 
 TMP_PREFIX = re.compile(r"board-tmp-[a-z0-9]+(?:-[a-z0-9]+)*")      # lowercase words joined by single dashes: no trailing or doubled dash
 
 
+def _id_words() -> tuple[str, ...]:
+    """The words an item id may start with on this board (ghsync.id_names: board, and the board's own name once it has one)."""
+    try:
+        from stackshot.github import ghsync as _gh  # noqa: PLC0415
+        return _gh.id_names()
+    except Exception:  # noqa: BLE001
+        return ("board",)
+
+
 def item_path(shown: str) -> str | None:
-    """The part of an item page's address (`/items/<part>`) for an id as the findings log writes it: `board#<n>` is `<n>`, a temporary id `<prefix>#<n>` is `<prefix>-<n>`; None for any other shape."""
+    """The part of an item page's address (`/items/<part>`) for an id as the findings log writes it: `board#<n>` and `<board name>#<n>` are `<n>`, a temporary id `<prefix>#<n>` is `<prefix>-<n>`; None for
+    any other shape (another board's name among them)."""
     m = SHOWN.fullmatch(shown or "")
     if not m:
         return None
-    if m.group(1) == "board":
+    if m.group(1) in _id_words():
         return m.group(2)
     return f"{m.group(1)}-{m.group(2)}" if TMP_PREFIX.fullmatch(m.group(1)) else None

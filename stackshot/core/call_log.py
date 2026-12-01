@@ -49,6 +49,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterator
 
+from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core.lines import MSG_MAX, newline_lines
 
@@ -496,5 +497,5 @@ def kind_of(why: str) -> str:
         if rx.search(t):
             return name
     t = re.sub(r"^Refused:\s*", "", t)
-    t = re.sub(r"board(?:-tmp-[\w-]+)?#\d+", "ID", t)
+    t = re.sub(r"(?:board-tmp-[\w-]+|" + _bn.id_word() + r")#\d+", "ID", t)      # board#N and <board name>#N are one kind (core/board_names.py id_word)
     return re.sub(r"\d+", "N", t)[:70].rstrip()

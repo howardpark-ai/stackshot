@@ -516,10 +516,20 @@ def _issues_letter() -> str:
         return "g"
 
 
+def _id_word() -> str:
+    """The id words of this board as a regex group (ghsync.id_word: board, and the board's own name once it has one); board alone when ghsync cannot be read."""
+    try:
+        from stackshot.github import ghsync as _gh  # noqa: PLC0415
+        return _gh.id_word()
+    except Exception:  # noqa: BLE001
+        return "(?:board)"
+
+
 def _item_key(v: Any) -> str:
-    """An item as one key however it was written: `board#N`, `#N`, `N` and the store id (the issues letter and N) are the same item (a refused call keeps the item as the caller sent it, a call that went through the store's id)."""
+    """An item as one key however it was written: `board#N`, `<board name>#N`, `#N`, `N` and the store id (the issues letter and N) are the same item (a refused call keeps the item as the caller sent it, a call that went
+    through the store's id)."""
     t = str(v or "").strip().lower()
-    m = re.fullmatch(r"(?:board)?#?(\d+)", t)
+    m = re.fullmatch(_id_word() + r"?#?(\d+)", t)
     if m:
         return f"{_issues_letter()}{m.group(1)}"
     m = re.fullmatch(r"([a-z])(\d+)", t)

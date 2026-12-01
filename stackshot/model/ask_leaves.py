@@ -173,7 +173,7 @@ def dropped_line(found: list[tuple[str, float, str]], when: Callable[[float], st
     """The reminder's dropped-dependency fact, "" when there is none: each item as "board#N, which this ask waits on, was dropped on <date>", then the one instruction."""
     if not found:
         return ""
-    return ("; ".join(f"board#{n}, which this ask waits on, was {how} on {when(ts)}" for n, ts, how in found)
+    return ("; ".join(f"{_gh.id_prefix()}#{n}, which this ask waits on, was {how} on {when(ts)}" for n, ts, how in found)
             + "; if the ask is moot withdraw it now (clear_ask=true), otherwise it stands")
 
 

@@ -418,7 +418,7 @@ def _front_page_owed(n: dict[str, Any], ln: dict[str, Any], target: str, root: s
 
 _ITEM_URL = re.compile(r"/items/(?:board-tmp-[\w-]+-)?([A-Za-z]?\d+)\b")
 _ITEM_BARE = re.compile(r"(?<![\w#/&.:@-])#(\d+)\b")
-_ITEM_OLD = re.compile(r"(?<![\w#/\\.:@-])([A-Za-z]\d+)(?![\w\-/\\]|\.\w)")
+_ITEM_OLD = re.compile(r"(?<![\w#/\\.:@-])([A-Za-z]\d+)(?![\w\-/\\#]|\.\w)")      # no # after it: g9#7 is an id of a board named g9 (router._TOKEN reads it), not the item g9
 
 
 def _item_refs_loose(text: str) -> set[str]:

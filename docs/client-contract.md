@@ -84,10 +84,10 @@ reads the answer later, from a shell, with the machine's token:
 ```
 echo "<the question, a few lines>" | stackshot/fleet/client.py post question --project <key|id|slug> --ask "Decide: … · Recommend: … · Stakes: … · By: …" \
     --subject "<subject>" --request-id <token> [--option "<label>=<line>" ...] [--recommended <label>] [--sender <script label>] [--test]
-stackshot/fleet/client.py get answer board#<n>
+stackshot/fleet/client.py get answer <board name>#<n>
 ```
 
-`post question` prints the new item's id (`board#N`) and exits 0; a refusal, or a server it cannot reach, is one line on stderr and exit 1.
+`post question` prints the new item's id (`<board name>#N`, the board's name in front of the number; `board#N` is written while the board has no name, and still reads) and exits 0; a refusal, or a server it cannot reach, is one line on stderr and exit 1.
 Underneath it is one authenticated write:
 
 - `POST /client/question`, `Authorization: Bearer <machine token>`, body `{"project", "ask", "text", "subject", "request_id", "sender"?, "options"?, "test"?}`
@@ -114,7 +114,7 @@ Underneath it is one authenticated write:
   refusal is the tool's text (400). A script owes no page, and the owner is charged none: the page debt goes to the page's keeper
   (a page's own agent that is not a front agent, else the hub's or the scope's general `-main` agent) to no one when the page has none, and to no one when the keeper is the owner itself, so a burst of
   questions cannot block the owner's own board writes. The owner is told nothing; it finds the item in its queue.
-- `GET /client/answer?key=board#<n>` returns the owner's answer on the item as one line, `<kind>` TAB `<chosen option's label>` TAB
+- `GET /client/answer?key=<board name>#<n>` returns the owner's answer on the item as one line, `<kind>` TAB `<chosen option's label>` TAB
   `<text>` TAB `<when>`, or an empty body while he has not answered. It is his newest `decision` (he answered the item), even when he
   commented after it; only when he has decided nothing, his newest `comment`. **A caller resumes only on `decision`** and keeps waiting on
   a `comment`. The label is empty when he picked none; line breaks in the text are ` / `; `<when>` is when he gave it, an ISO time in the
@@ -140,9 +140,9 @@ Underneath it is one authenticated write:
   the open items the session moves, takes after the owner's answer or is named in (the board check's read). `list` is the home page's list the item is in, one of
   `"your-move"` (alive, the owner moves it), `"agents"` (alive, a session moves it) or `"waiting"` (waiting on a time, an anchor, another item or a relay), from `home.list_of` on the item
   model's reading. It is never empty: an item the page cannot place (a dead or unreadable one) is `"agents"`, as `home.classify` puts it, so the fleet tool's items sheet groups exactly as the page does. `scope` is the item's group: the scope of the board row the item's page rolls up to (`anchors.item_scope`, which the text renderer and these reads share; the home page keeps its own copy of the rule and the your-move scenario compares the two against the page's HTML), one of the names in `[project_scopes]` order, the default one for an item with no project; `involved`, `your-move` and `item-facts` rows carry the same field from the same function.
-- `GET /client/item-record?key=<item id>`, `GET /client/open-records?key=<session>` and `GET /client/anchors-record` (`stackshot/fleet/client.py get item-record <id>`, `get open-records <session>`, `get anchors-record`; `tests/client_scenario.py`) return the board's own files, parsed and nothing else done to them, for a hook on a box whose server runs elsewhere and so has no store of its own that stays current. `item-record` is `{"id": the store's id now, "shown": "board#N", "record": the item's file (subject, status, metadata with its steps, phase, mover and wait fields), "anchors": [the anchors that name the item]}`, an item open or closed; 400 a bad id, 404 an id that names no item, 503 when the item's file or the anchors file does not read. `open-records` is `{"session", "total", "truncated", "unreadable": [ids], "items": [<the item-record answer, each>]}` for the open items `items` lists for the same key, at most 300 and about 4 MB (`truncated` says when it left some out; `unreadable` names an item whose file stopped reading during the call, while a file already corrupt before it is skipped by the view and is in neither list), 400 a bad key. `anchors-record` is `{"anchors": {<project key>: [{url, items, added, by}]}, "truncated"}`, `{}` without a file, 503 when it does not read. The gate is the same machine-token gate as the other reads and is unchanged (401 without a token; no other credential opens them), but the reach is wider: any minted machine token can read the full stored record of any item, a closed one too, and the whole anchors map, since a token is scoped to no item and no machine. `puller-and-inbox.md` has the shapes in full.
+- `GET /client/item-record?key=<item id>`, `GET /client/open-records?key=<session>` and `GET /client/anchors-record` (`stackshot/fleet/client.py get item-record <id>`, `get open-records <session>`, `get anchors-record`; `tests/client_scenario.py`) return the board's own files, parsed and nothing else done to them, for a hook on a box whose server runs elsewhere and so has no store of its own that stays current. `item-record` is `{"id": the store's id now, "shown": "<board name>#N", "record": the item's file (subject, status, metadata with its steps, phase, mover and wait fields), "anchors": [the anchors that name the item]}`, an item open or closed; 400 a bad id, 404 an id that names no item, 503 when the item's file or the anchors file does not read. `open-records` is `{"session", "total", "truncated", "unreadable": [ids], "items": [<the item-record answer, each>]}` for the open items `items` lists for the same key, at most 300 and about 4 MB (`truncated` says when it left some out; `unreadable` names an item whose file stopped reading during the call, while a file already corrupt before it is skipped by the view and is in neither list), 400 a bad key. `anchors-record` is `{"anchors": {<project key>: [{url, items, added, by}]}, "truncated"}`, `{}` without a file, 503 when it does not read. The gate is the same machine-token gate as the other reads and is unchanged (401 without a token; no other credential opens them), but the reach is wider: any minted machine token can read the full stored record of any item, a closed one too, and the whole anchors map, since a token is scoped to no item and no machine. `puller-and-inbox.md` has the shapes in full.
 - `GET /client/projects-record` (`stackshot/fleet/client.py get projects-record`; `tests/client_scenario.py`) returns the project record alone: exactly the value `GET /client/state-files` carries under `projects` (the published `projects.json`, one JSON object as the server holds it), for a caller that needs only that and not the other files `state-files` bundles with it. Both reads build it from the same function, so they cannot differ. 503 when the file is not there, does not read or is no object (never an empty stand-in). The gate is the machine-token gate of the other reads, unchanged (401 without a token; no other credential opens it), and the reach is no wider than `state-files` already has.
-- `GET /client/for-you` returns `{"generated", "rows": [{id, kind, item, project, what, url, urgent, ts, when, slacked}], "flags": {"board#N": "watch" | "mute"}}`
+- `GET /client/for-you` returns `{"generated", "rows": [{id, kind, item, project, what, url, urgent, ts, when, slacked}], "flags": {"<board name>#N": "watch" | "mute"}}`
   (rows newest first; an item with no flag is in neither).
 - `GET /client/project-activity` (`client.py project-activity [--json]`; `stackshot/service/project_activity.py`; `tests/project_activity_scenario.py`) returns `{"projects": {"<project key>": {"anchor": <epoch|null>, "owner": <epoch|null>}}}` (no cache; reads only), for a script that decides whether a project is quiet.
   `anchor` is the whole second of the project's newest anchor notice from outside: a line of kind `anchor` in the project's routing log, delivered or held for the router. Not counted: a routine event on the fleet's own repository (filed `log_only`), a log-only direct anchor, the hub's own warning that an anchor cannot be read, and the board notices and messages (other kinds of line). The hub's receivers drop the owner's own posts (Slack, GitHub comments) and a bot's message on a Slack direct anchor before the log, but nothing else: a bot's comment or a CI notice on a watched pull request reaches it, and the log does not say who posted. So `anchor` can count a post no person made: it over-counts activity, the safe direction for a script deciding whether a project is quiet.
@@ -163,7 +163,7 @@ Underneath it is one authenticated write:
   token; 403 the caller is not the web form (no live pass of an approved key whose label covers `sender`; a machine token that is not a key is refused); 404 an id that is no row on the
   list (never made, or already seen).
 - `POST /client/items/{key}/watch`, the same token, body `{"state": "watch" | "mute" | "default", "sender": "<label>"}`. `{key}` is an item as shown
-  (`board%23N` in the path, or `N`) or its store id, read the way the other client routes read an id. 200 `{"ok": true, "item": "board#N", "state": "<the
+  (`board%23N` in the path, or `N`) or its store id, read the way the other client routes read an id. 200 `{"ok": true, "item": "<board name>#N", "state": "<the
   new state>", "flags": {<the whole map, as in GET /client/for-you>}}` (`default` removes the flag). 400 a bad `state` or `sender`; 401; 403 as above; 404 an unknown item.
 - `GET /client/items/{key}/files/{id}/{name}`, `Authorization: Bearer <machine token>`: a file sent with a note on the item (`{key}` as above; `{id}` is the file's 32-hex id and `{name}` its name, both as `get` gives them). 200 the file as an attachment of type `application/octet-stream` with `X-Content-Type-Options: nosniff`; 401 no or an unknown token; 404 an unknown item, or an id that is not on one of the item's answers or whose file is gone (files are removed 30 days after the item closed). See [memo-files.md](memo-files.md).
 
@@ -174,7 +174,7 @@ it leaves out an item that names no session. This read has no key and takes no q
 
 - **Auth.** `Authorization: Bearer <machine token>`, as for every read of `/client`: no token, an unknown or revoked token, a Basic credential or the token in the query string is 401. A caller's pass (docs, *A caller's own key*)
   opens only the form's calls and is 401 here. A read-only standby copy serves it like any other read.
-- **Shape.** 200 `{"items": [{"shown", "subject", "url", "ask", "updated", "scope"}], "group": {"en", "ko"}}`, `Cache-Control: no-store`. `shown` is the id as a person reads it (`board#N`); `subject` is the item's subject; `url` is the item's page under
+- **Shape.** 200 `{"items": [{"shown", "subject", "url", "ask", "updated", "scope"}], "group": {"en", "ko"}}`, `Cache-Control: no-store`. `shown` is the id as a person reads it (`<board name>#N`); `subject` is the item's subject; `url` is the item's page under
   the instance's board address (`/items/<n>` alone when the instance has none); `ask` is the open ask line of a decision the owner is asked, and the empty string for an item with none (a step of his, or a decision whose ask is no longer open);
   `updated` is the item's last write, in epoch seconds (the item file's time for an old item that stores none). An empty group is `{"items": [], "group": {...}}`, never an error.
   The answer also carries `"group": {"en": "<name>", "ko": "<name>"}`, the group's own name: the heading the home page draws over the list (the string table's `state.you`, read through the same lookup the page uses), once for each language
@@ -203,16 +203,16 @@ it leaves out an item that names no session. This read has no key and takes no q
 - **Auth.** `Authorization: Bearer <machine token>` or `Authorization: Bearer <pass>`, a live pass of an approved key (*A caller's own key*). This is the one read of `/client` a pass opens; every other read, `your-move` included, takes
   the machine token alone and answers a pass 401. No token, an unknown or revoked token or pass, a Basic credential or a token in the query string is 401, and says nothing of whether the item exists. A read-only standby copy serves it.
 - **Who sees which item.** There is no per-item rule: the board's item page and `your-move` hide an item from no signed-in reader (`your-move` lists the owner's open items because that is its question). A caller that may read at all reads any item.
-- **Shape.** 200, `Cache-Control: no-store`, `{"key", "title", "state", "mover", "needs", "ask", "step", "brief", "description", "canvases", "updated"}`. `key` is the id as a person reads it (`board#N`); `title` the subject without its filing prefix;
+- **Shape.** 200, `Cache-Control: no-store`, `{"key", "title", "state", "mover", "needs", "ask", "step", "brief", "description", "canvases", "updated"}`. `key` is the id as a person reads it (`<board name>#N`); `title` the subject without its filing prefix;
   `state` is `closed`, or the home page's list the item is in: `your-move`, `agents` or `waiting`; `mover` is who moves it now by name (`""` when closed); `needs` is the list `get` shows (`decision`, `external`, a session by its name; `[]` when closed);
   `ask` is the open ask line as in `your-move` (`""` unless the item waits on a decision); `step` is the owner's step line as stored (`""` when none or closed); `brief` and `description` are the stored text, markdown links and ids left in it, never
   rendered (`""` for none); `canvases` is `[{"number", "title", "url"}]`, every canvas shown with the item, lowest number first, `url` under the instance's board address (the path alone when it has none); `updated` is the last write in epoch seconds.
 - **Refusals.** 401 as above; 404 `{"error": ...}` for a key that names no item or is no id.
 
 ```json
-{"key": "board#N", "title": "Pick the plan", "state": "your-move", "mover": "Oliver", "needs": ["decision"],
+{"key": "<board name>#N", "title": "Pick the plan", "state": "your-move", "mover": "Oliver", "needs": ["decision"],
  "ask": "Decide: take the cheaper plan? · Recommend: yes · Stakes: low · By: Mon", "step": "Oliver: pick one",
- "brief": "Why: see [the page](https://example.test/p) and board#N.", "description": "- A thing, see [it](https://example.test/x)",
+ "brief": "Why: see [the page](https://example.test/p) and <board name>#N.", "description": "- A thing, see [it](https://example.test/x)",
  "canvases": [{"number": 7, "title": "first view", "url": "https://board.example.test/canvas/7"}], "updated": 1789900000.0}
 ```
 
@@ -230,7 +230,7 @@ should bring back. `items?key=<session>` is the items a session *moves*, takes a
   resolves to, so a session that was renamed is still found by its old or its new name. Whether the item has a mover, who it is, or what list the item is in plays no part.
 - **Shape.** 200 `{"items": [{"shown", "subject", "url", "mover", "contact", "observers", "list", "held", "until", "state_updated", "updated", "scope"}]}`, `Cache-Control: no-store`.
   `shown`, `subject`, `contact`, `list`, `held`, `state_updated`, `updated` and `scope` are the fields of an `items` row under the same names and in the same format, taken from the same function, so the two reads cannot disagree:
-  `shown` is the id as a person reads it (`board#N`); `contact` is the contact's name now, `""` when the project names none; `mover` is the name of whoever moves the item now by the item model's reading, as `item-facts` gives it (a session by
+  `shown` is the id as a person reads it (`<board name>#N`); `contact` is the contact's name now, `""` when the project names none; `mover` is the name of whoever moves the item now by the item model's reading, as `item-facts` gives it (a session by
   the name it has now, the owner as the model names him, and for an item that waits the one who takes it when the wait ends; `""` when the reading fails), a string and not the `mover` object of an `items` row, which is an older reading
   kept for the readers written against it and can name a session for an item the owner moves;
   `list` is the home page's list the item is in, `"your-move"`, `"agents"` or `"waiting"`, never empty; `held` is true for a parked item, one that waits on another open item and a doing item waiting for a wake that states its reason;
@@ -249,11 +249,11 @@ should bring back. `items?key=<session>` is the items a session *moves*, takes a
 
   ```json
   {"items": [
-    {"shown": "board#<n>", "subject": "[home] ship the report", "url": "https://board.example.invalid/items/<n>", "mover": "swift-jaunty-charm",
+    {"shown": "<board name>#<n>", "subject": "[home] ship the report", "url": "https://board.example.invalid/items/<n>", "mover": "swift-jaunty-charm",
      "contact": "work-a", "observers": ["work-b"], "list": "agents", "held": false, "until": null, "state_updated": 1790000000.0, "updated": 1790003600.0, "scope": "hp"},
-    {"shown": "board#<m>", "subject": "[home] a question", "url": "https://board.example.invalid/items/<m>", "mover": "the owner",
+    {"shown": "<board name>#<m>", "subject": "[home] a question", "url": "https://board.example.invalid/items/<m>", "mover": "the owner",
      "contact": "work-c", "observers": ["work-a"], "list": "your-move", "held": false, "until": null, "state_updated": 1789900000.0, "updated": 1789900000.0, "scope": "hp"},
-    {"shown": "board#<p>", "subject": "[home] a parked check", "url": "https://board.example.invalid/items/<p>", "mover": "swift-jaunty-charm",
+    {"shown": "<board name>#<p>", "subject": "[home] a parked check", "url": "https://board.example.invalid/items/<p>", "mover": "swift-jaunty-charm",
      "contact": "work-a", "observers": [], "list": "waiting", "held": true, "until": "2026-10-05", "state_updated": 1789800000.0, "updated": 1789800000.0, "scope": "hp"}]}
   ```
 
@@ -526,7 +526,7 @@ address it came from (a secret the server holds in `<secrets>/keys-source.key`, 
 **`POST /keys/enroll`**, no token, JSON body at most 8 KB: `{"public_key": "<43 characters>", "label": "<what the key is for>", "sender": "<the label its calls carry>"}`. `label` is at most 80
 characters of letters, digits, spaces and `_ , + -`, `sender` at most 80 of letters, digits and `_ -` (both start with a letter or digit; no character that makes markup, a link or a mention, since both are
 written on the board item, and so no `.`: the board makes a link of a bare domain such as `login.example.com`; both are shown in code spans there). A call's own `sender` is then the key's or starts with it and a `-` (a key enrolled as `sala` speaks as `sala-web` and `sala-retire`).
-200 `{"state": "pending" | "approved", "fingerprint": "<64 hex>", "short": "<first 16>", "item": "board#N" | ""}`; the same key again answers its state and changes nothing; `item` is the item of a pending key, and is `""` for a key that is already approved (the answer says `approved`, never which item the key had). 400 a body that is not an object
+200 `{"state": "pending" | "approved", "fingerprint": "<64 hex>", "short": "<first 16>", "item": "<board name>#N" | ""}`; the same key again answers its state and changes nothing; `item` is the item of a pending key, and is `""` for a key that is already approved (the answer says `approved`, never which item the key had). 400 a body that is not an object
 or a key, label or sender that is not as above, or a weak key (not in its canonical form, no point of the curve, or a point of small order such as the identity); 413 a body over 8 KB; 429 more than 10 enrolls in 10 minutes from the caller's source address (or 300 from all addresses together), 5 keys already waiting, or 3 already waiting from that address (`retry_after` in seconds on the rate limit, with the `Retry-After` header);
 503 a read-only standby copy, or a key file the server cannot read (it writes nothing over a file it cannot parse; the owner repairs or moves it). A new pending key raises one board item on the project `[caller_keys] item_project` names (ask: whether the key may call as its sender; options Approve and Reject, Reject
 recommended; its Stakes part says that approving gives the key the whole New session form (registering an agent, renaming, retiring, the For you list) and every sender label that starts with its own and a `-`), filed under that project's front agent as a script's decision item; with no project set, or none that lists a front agent, no item is raised (`item` is `""`) and the command line below is the way.

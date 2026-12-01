@@ -1591,7 +1591,7 @@ def part_write():
     for name_ in ("create", "update"):
         t_ = tools_[name_]; props_ = t_.parameters["properties"]
         check(f"5 {name_} takes waits and wait_mode, and says what they are", "waits" in props_ and "wait_mode" in props_ and "2 to 8 lines" in props_["waits"]["description"] and "backstop" in props_["waits"]["description"] and "all" in props_["wait_mode"]["description"], props_.get("waits"))
-        check(f"5 …the description has the list in one worked example, and the parameter names the refusals that matter", 'waits=[{"kind": "item", "after": "board#N"}' in t_.description and "waits (2 to 8 lines)" in t_.description and "the backstop day" in props_["waits"]["description"] and "no wait_kind" in props_["waits"]["description"], t_.description[-600:])
+        check(f"5 …the description has the list in one worked example, and the parameter names the refusals that matter", 'waits=[{"kind": "item", "after": "<board name>#N"}' in t_.description and "waits (2 to 8 lines)" in t_.description and "the backstop day" in props_["waits"]["description"] and "no wait_kind" in props_["waits"]["description"], t_.description[-600:])
     check("5 …until says it is the list's backstop beside waits, on both", all("list's backstop day" in tools_[n].parameters["properties"]["until"]["description"] for n in ("create", "update")), None)
     check("5 the tool text names no person, machine or session", not re.search(r"(?i)box-[a-d]|salamander|\bsala\b|board#\d{3,}", tools_["update"].parameters["properties"]["waits"]["description"] + tools_["update"].parameters["properties"]["wait_mode"]["description"]), None)
     root_ = pathlib.Path(STACK)

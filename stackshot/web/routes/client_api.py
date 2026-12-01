@@ -597,7 +597,7 @@ def _client_foryou_seen(machine: str, body: dict[str, Any]) -> tuple[int, dict[s
 
 
 def _client_item_watch(machine: str, key: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """`POST /client/items/{key}/watch` body {state: watch | mute | default, sender} -> 200 {ok, item: board#N, state, flags: the whole map as
+    """`POST /client/items/{key}/watch` body {state: watch | mute | default, sender} -> 200 {ok, item: <board name>#N, state, flags: the whole map as
     GET /client/for-you serves it}; 400 a bad state, 403 not the web form, 404 an unknown item."""
     gate = _foryou_form_gate(machine, body)
     if not isinstance(gate, str):
@@ -609,7 +609,7 @@ def _client_item_watch(machine: str, key: str, body: dict[str, Any]) -> tuple[in
         gid = _norm_id("board#" + key if key.isdigit() else key)
         _load(gid)
     except ToolError:
-        return 404, {"error": f"no item {key!r}: an id as shown, board#<n>, or its store id"}
+        return 404, {"error": f"no item {key!r}: an id as shown, <board name>#<n>, or its store id"}
     _fy.set_flag(gid, state)
     print(f"for-you: {_gh.shown(gid)} set to {state} by {gate} (machine {machine})", file=sys.stderr, flush=True)
     _publish()

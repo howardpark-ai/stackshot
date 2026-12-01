@@ -133,7 +133,7 @@ refused("link: update checks it too", LINK_REFUSAL, action="update", number=1, p
 try:
     call(action="add", page="<p>x</p>")
 except ToolError as e:
-    check("link: the refusal shows the link to write, with this board's address", f'href="{BOARD}/items/N"' in str(e) and "board#N" in str(e), str(e))
+    check("link: the refusal shows the link to write, with this board's address", f'href="{BOARD}/items/N"' in str(e) and "<board name>#N" in str(e), str(e))
 
 # ---------------------------------------------------------------- 4. what a page may be
 refused("page: empty", ("empty",), action="add", page="")

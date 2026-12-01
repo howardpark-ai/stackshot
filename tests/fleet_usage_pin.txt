@@ -21,7 +21,7 @@ runs on every box.
                                 before the server wrote one), one line each, so the item's mover can release them one by one
                                 (update clear_hold=true). Reads only: nothing is released here. Exit 0 listed · 1 not reached.
   client.py get <read> [key]    registry | rules | brief | page-ts <page key | project id> | items <session> | involved <session> | item-record <id> | open-records <session> | anchors-record | projects-record | project <id | page key | slug> | holds |
-                                answer <board#N> (below) | for-you (below) | your-move (below) | test-items (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
+                                answer <<board name>#N> (below) | for-you (below) | your-move (below) | test-items (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
                                 config = the instance's non-secret settings;
                                 roles = every session's role, {"generated": <UTC>, "sessions": {name: {role, project}}}; an agent
                                 the project record holds whose page line is still owed is listed under its project like a page's, front
@@ -42,7 +42,7 @@ runs on every box.
                                 project with no mark. With a mark, `keeper` is the marked agent too, except on a page a split made (source split): there
                                 `keeper` stays what the page's old fields name, so `keeper_agent` is the answer and wins. A page with a
                                 `split_from:` or `parent:` line also carries it as `split_from` (optional). Every API entry that takes a project takes the id or the key.
-  client.py get answer <board#N>
+  client.py get answer <<board name>#N>
                                 Oliver's answer on a board item, as one line: <kind> TAB <chosen option's label> TAB <his text> TAB <when>.
                                 It is his newest decision on the item (kind decision: he answered it), even if he commented after it;
                                 only when he has decided nothing, his newest comment (kind comment). A caller resumes only on a line
@@ -67,19 +67,19 @@ runs on every box.
                                 <id>), no id given, no token or not reached.
   client.py get for-you         the owner's For you list (what he should see: a close with his words on it, a decision asked of him, a done check
                                 that can never pass, a due date within 24 h), as JSON:
-                                {"generated": <ISO time, instance zone>, "rows": [...newest first...], "flags": {"board#N": "watch" | "mute"}}.
-                                A row: {id, kind (closed | reopened | decision | check_failed | due), item ("board#N"), project, what (one line), url, urgent, ts (epoch), when (ISO), slacked}. `flags` are his own
+                                {"generated": <ISO time, instance zone>, "rows": [...newest first...], "flags": {"<board name>#N": "watch" | "mute"}}.
+                                A row: {id, kind (closed | reopened | decision | check_failed | due), item ("<board name>#N"), project, what (one line), url, urgent, ts (epoch), when (ISO), slacked}. `flags` are his own
                                 Watch / Mute settings on items (an item with no flag is in neither); "watch" adds an item that is not watched by
                                 default, "mute" stops rows for it. A row leaves the list when he marks it seen on the board. Reads only.
                                 Exit 0 · 1 no token or not reached.
   client.py get involved <session>
-                                the open items a session is the contact of or an observer on, whoever moves them, newest write first, as JSON: {"items": [{shown ("board#N"), subject, url (the item's page), mover (the name of whoever moves it now, as the item model reads it and `get item-facts` gives it),
+                                the open items a session is the contact of or an observer on, whoever moves them, newest write first, as JSON: {"items": [{shown ("<board name>#N"), subject, url (the item's page), mover (the name of whoever moves it now, as the item model reads it and `get item-facts` gives it),
                                 contact (the item's contact now, by name), observers ([names]), list ("your-move" | "agents" | "waiting", as `get items` gives it), held (as `get items` gives it: true for a parked item, one that waits on an open item or a doing item waiting for a stated wake), until (the day a held item comes back,
                                 "YYYY-MM-DD" as the home page's Waiting row dates it; null for an item that is not held or has no such day), state_updated and updated (epoch seconds, null for none), scope (the item's group: the scope of the board row its project's page rolls up to, one of the names in [project_scopes] order, the default one for an item with no project; `get items`, `get your-move` and `get item-facts` rows carry the same `scope`)}]}. <session> is read as `get items` reads it (a pane name, a transcript uuid, a cse_ id or a permanent id). A closed item is not in it; a session that is neither contact nor
                                 observer anywhere, or that no one knows, gets {"items": []}; no session is 400. No cap. Reads only. Exit 0 · 1 no token, a refusal or not reached.
-  client.py get test-items      every test item (a proof's or a live check's, made with create test=true), open or closed, newest write first, as JSON: {"items": [{shown ("board#N"), subject, status, project, url, updated}]}.
+  client.py get test-items      every test item (a proof's or a live check's, made with create test=true), open or closed, newest write first, as JSON: {"items": [{shown ("<board name>#N"), subject, status, project, url, updated}]}.
                                 The one list that shows them: the home page, the counts, the brief, board.md, `get your-move`, `get items` and the audit leave them out; `get item-record <id>` reads one by its id. Reads only. Exit 0 · 1 no token, a refusal or not reached.
-  client.py get your-move       every open item in Oliver's Your move group, as JSON: {"items": [{shown ("board#N"), subject, url (the item's page), ask (the open ask line, "" for none), updated (epoch seconds
+  client.py get your-move       every open item in Oliver's Your move group, as JSON: {"items": [{shown ("<board name>#N"), subject, url (the item's page), ask (the open ask line, "" for none), updated (epoch seconds
                                 of the item's last write), scope}], "group": {"en": <the group's name>, "ko": <its name in the second language>}}. It is the home page's own list with no cap, in the home page's order (the item that has been his longest first; `get brief` shows the first
                                 five lines of the same list), and holds every item whose mover is him, whichever session it names or whether it names one. An empty group is {"items": [], "group": {...}}.
                                 `scope` is the name of the subsection the home page lists that item under (one of the names in [project_scopes] order; the default one for an item with no project).
@@ -202,17 +202,17 @@ runs on every box.
                                 missing field, a bad name, an ambiguous slug, a page that is not a hub · 403 not the form · 409 "a rename or retire of
                                 <page> is in progress; try again" · 503 the record cannot be written.
   client.py post for-you-seen --id <row id | all> --sender <label>
-  client.py post watch --item <board#N> --state <watch|mute|default> --sender <label>
+  client.py post watch --item <<board name>#N> --state <watch|mute|default> --sender <label>
                                 the web server's two writes on the For you list (the fleet tool's web server): mark a row (or every row) seen, and set an
                                 item's Watch / Mute / Default. Both are refused (403) unless the call carries a pass of an approved caller key
                                 and `--sender` is that key's label or starts with it and a `-`,
                                 the same check as the New session form's: a session holding the machine token may not clear his list or mute
                                 his items. There is no default sender: pass the label. Prints the server's JSON, exit 0: for-you-seen
                                 {"ok", "seen": [ids marked], "rows": [the unseen rows, as get for-you]} (404 a row not on the list); watch
-                                {"ok", "item": "board#N", "state", "flags": {the whole map, as get for-you}} (404 an unknown item, 400 a bad
+                                {"ok", "item": "<board name>#N", "state", "flags": {the whole map, as get for-you}} (404 an unknown item, 400 a bad
                                 state). Exit 1 and the reason on stderr when refused or not reached.
   client.py post state ...      retired: an item stores alive or waiting directly now, so no call sets or clears a state. It prints the refusal (exit 1) that names what to pass through update instead:
-                                mover=<who moves it>, until with wait_kind="time" and wait_basis for a park (within the wait cap's days a park needs his recorded words), after=["board#N"] for another item, wait_kind with wait_event, until and mover (who takes it then) for a wait on something
+                                mover=<who moves it>, until with wait_kind="time" and wait_basis for a park (within the wait cap's days a park needs his recorded words), after=["<board name>#N"] for another item, wait_kind with wait_event, until and mover (who takes it then) for a wait on something
                                 outside, needs=["decision"] with ask for Oliver's call, step=<one line, no command> for his own step. `get items` carries each item's `state` and `state_fields` {carry field: text} when
                                 an older item still stores a state, and neither when it stores none (the word an item reads as is not sent: its `list` and `get`'s model line say where it stands). It carries each item's `list` too: the home page's list the item is in, "your-move", "agents" or "waiting", so the items sheet groups as the page does.
   client.py post question --project <key|id|slug> --ask "<ask line>" --subject "<subject>" --request-id <token>
@@ -233,7 +233,7 @@ runs on every box.
                                 item records "<label> (a script on <machine>)" as its creator, as `message --sender` does. The server
                                 runs the create tool's own checks (subject length, ask form, options, one decision per ask, project
                                 page, page debt, GitHub mirror), so it refuses what the tool would, with the tool's text. Prints exactly
-                                the new item's id (board#N) on stdout, exit 0; the reason on stderr, exit 1, when refused (400 a check of the
+                                the new item's id (<board name>#N) on stdout, exit 0; the reason on stderr, exit 1, when refused (400 a check of the
                                 tool, 404 no such project, 409 no front agent), not reached ([0]) or when the project record cannot be read
                                 right now (503, nothing filed).
                                 --request-id is required, and makes the call safe to
@@ -467,7 +467,7 @@ runs on every box.
                                 another tool's file stays held and is named in `held_elsewhere`. Prints the server's JSON ({held, expires} or
                                 {released, held_elsewhere?}). Exit 0 · 1 refused or not reached.
   client.py get item-record <id>
-                                one item's stored record exactly as the board's file holds it, open or closed, nothing derived, with the anchors that name it: {"id": the store's id, "shown": "board#N", "record":
+                                one item's stored record exactly as the board's file holds it, open or closed, nothing derived, with the anchors that name it: {"id": the store's id, "shown": "<board name>#N", "record":
                                 {subject, status, metadata: {steps, phase, mover, wait fields …}, …}, "anchors": [{url, items, added, by, page, pages}]}. 400 a bad id, 404 an id that names no item, 503 a file that does not read. Reads only.
   client.py get open-records <session>
                                 the stored records of the open items a session moves, takes after an answer or is named on (the items of `get items`, each as `get item-record` gives it), in one call:

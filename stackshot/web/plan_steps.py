@@ -2,19 +2,21 @@
 
 The convention is the smallest one that works, and nothing is stored: a page that carries a plan has a heading whose text starts with `Plan` (`## Plan`,
 `### Plan: 7 stages`), and each step of it is one line of the section, a list item (`- `, `* `, `1. `, `- [ ] `; a nested one counts only when it names an item) or a sub-heading that names its item as
-`board#N`. The section runs to the next heading of the same or a higher level. A step line that names no item is a step with no item (drawn plain);
+`<board name>#N` (`board#N` too). The section runs to the next heading of the same or a higher level. A step line that names no item is a step with no item (drawn plain);
 a line that is no list item and no heading (prose) is not a step. The item's status is never written on the page: the server reads it from the item.
 """
 from __future__ import annotations
 
 import re
 
+from stackshot.github import ghsync as _gh
+
 MAX_STEPS = 200      # a plan longer than this is cut here (the page itself is whole)
 
 _HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _PLAN = re.compile(r"^plan\b", re.I)
 _ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*\S)\s*$")
-_REF = re.compile(r"(?<![\w-])board#(\d+)\b")
+_REF = _gh.NamedRx(r"(?<![\w-])<B>#(\d+)\b")      # <B>: board or this board's own name (ghsync.id_word)
 _FENCE = re.compile(r"^\s*(```|~~~)")
 
 
@@ -22,7 +24,7 @@ def refs(text: str) -> list[str]:
     """The items a step line names, as board#N, in order, once each."""
     out: list[str] = []
     for n in _REF.findall(text):
-        r = f"board#{n}"
+        r = f"{_gh.id_prefix()}#{n}"
         if r not in out:
             out.append(r)
     return out

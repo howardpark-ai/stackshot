@@ -14,6 +14,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.core import board_names as _bn
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
@@ -257,7 +258,7 @@ def subject_form_note(subject: str, sent: str = "") -> str:
 # the subject, the description and next. Information only (a note in the reply, call_log.noted), never a refusal, and only the words this write put in: a line the item held before is not read again. A line
 # is English when it holds no Hangul and at least three words of letters (links, `code`, board ids and numbers left out), so a Korean line that names a product or a tool in English is not one.
 _HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
-_NOT_WORDS = re.compile(r"`[^`]*`|https?://\S+|\[[^\]]*\]\([^)]*\)|\b\w+#\d+\b|#\d+")
+_NOT_WORDS = re.compile(r"`[^`]*`|https?://\S+|\[[^\]]*\]\([^)]*\)|\b(?:(?i:" + _bn.NAME + r")|\w+)#\d+\b|#\d+")      # a board id is <name>#N whole (core/board_names.py NAME: team-2#7, ab-#7), so no part of the name is left as a word
 _PLAIN_WORDS = re.compile(r"[A-Za-z][A-Za-z'-]+")
 _ENGLISH_WORDS = 3
 _LANG_NAMES = {"ko": "Korean"}

@@ -67,4 +67,4 @@ not know, the answer is HTTP 401; with `[auth] mode = "off"` everyone is answere
 **A new tool or parameter** (`work` on `update`, say) reaches a running session's cached tool list only after about a day:
 claude.ai keeps its own copy of a connector's tools, and a pane recycle does not refresh it. Until then a session calls the
 new form through the MCP Portal's Code Mode, which reads the live schema: `portal_codemode_execute` with
-`async () => codemode.stackshot_update({ item_id: "board#N", sender: "<your session>", work: { text: "migrating the ids", state: "in progress", agent: "my-engineer" } })`.
+`async () => codemode.stackshot_update({ item_id: "<board name>#N", sender: "<your session>", work: { text: "migrating the ids", state: "in progress", agent: "my-engineer" } })`.
