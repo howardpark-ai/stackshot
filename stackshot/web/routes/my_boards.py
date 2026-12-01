@@ -9,7 +9,7 @@ header made from a bearer token), so the caller is known from the board's own se
 so a person sees no text that names a board they are not on.
 
 The answer is read only: no store, no write, no cookie renewal, and `no-store` on every answer at `/`. Each row is a link to the board's home (this server's own board: its address here, `/index.html`
-until `[web] path_prefix` names it; another board: `/<address>/`) with the board's title (`[[frontdoor.backends]] title`, else its name). Every text is escaped as it is put in."""
+until `[web] path_prefix` names it; another board: `/<address>/`) labelled with the board's one name (the same as the address in the link). Every text is escaped as it is put in."""
 from __future__ import annotations
 
 import html

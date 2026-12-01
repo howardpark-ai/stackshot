@@ -114,15 +114,13 @@ SITE_PREFIX = "stackshot: "                  # the words before a board's name i
 
 
 def own_name(cfg: dict[str, Any] | None = None) -> str:
-    """The name this board is shown under ("" when there is no record to read it from): the `title` of its
-    `[[frontdoor.backends]]` table in this config, else its address (`own_address`), else its id. "" for a board that reads no members file (no front door) or has no usable id. Never raises."""
+    """The one name this board is shown under ("" when there is no record to read it from): its address (`own_address`: the name in its web address), else its id. No title of its own: a second
+    label is a second name. "" for a board that reads no members file (no front door) or has no usable id. Never raises."""
     try:
-        from stackshot.core import frontdoor_config as _fc
         s = _door.settings(cfg)
         if not s.members or not s.members_file or not s.board:
             return ""
-        declared = next((b.title for b in _fc.parse(cfg)[0].backends if b.name == s.board and b.kind == "board"), "")
-        return declared or own_address(cfg) or s.board
+        return own_address(cfg) or s.board
     except Exception:
         return ""
 
@@ -145,9 +143,9 @@ def listed(address: str, cfg: dict[str, Any] | None = None) -> bool:
 
 
 def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
-    """The boards the member whose sign-in address is `address` is on, each as (address, title), in the file's order; () when the file has no member with that address (or cannot be read); None when this
-    board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The title is the
-    board's `title` in the `[[frontdoor.backends]]` table of this config (its address when there is none, or when this config has no such table). A brain, and a name that cannot be an address, is not a board of the list."""
+    """The boards the member whose sign-in address is `address` is on, each as (name, label), in the file's order; () when the file has no member with that address (or cannot be read); None when this
+    board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The label is the name again: a board has no
+    second name to show. A brain, and a name that cannot be an address, is not a board of the list."""
     from stackshot.core import frontdoor_config as _fc
     s = _door.settings(cfg)
     if not s.members or not s.members_file:
@@ -163,6 +161,6 @@ def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[st
         b = known.get(name)
         if (b is not None and b.kind != "board") or _names.valid(name):
             continue
-        address = _addresses.resolve(name, b.address if b is not None else "", file.get(name, ""))
-        out.append((address, (b.title if b is not None else "") or address))
+        shown = _addresses.resolve(name, b.address if b is not None else "", file.get(name, ""))
+        out.append((shown, shown))
     return tuple(out)

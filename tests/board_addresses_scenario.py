@@ -82,17 +82,17 @@ def rn(board, new, **kw):
 
 check("no file before a rename", not FILE.exists() and ba.stored(MF) == {})
 cfg = {"behind_frontdoor": {"members_file": MF, "board_name": "main"}, "frontdoor": {"backends": [
-    {"name": "main", "kind": "board", "url": "http://127.0.0.1:1/mcp", "token_file": str(T / "t"), "title": "Main desk"},
+    {"name": "main", "kind": "board", "url": "http://127.0.0.1:1/mcp", "token_file": str(T / "t")},
     {"name": "main-brain", "kind": "brain", "board": "main", "url": "http://127.0.0.1:2/mcp", "token_file": str(T / "t")},
     {"name": "side", "kind": "board", "url": "http://127.0.0.1:3/mcp", "token_file": str(T / "t"), "address": "sidekick"}]}}
 (T / "t").write_text("x", encoding="utf-8"); os.chmod(T / "t", 0o600)
 got = behind_door_members.boards_of(PAT, cfg)
-check("before: each board is listed by its id (the backend's address when it has one)", got == (("main", "Main desk"), ("team", "team")), got)
+check("before: each board is listed by its id (the backend's address when it has one)", got == (("main", "main"), ("team", "team")), got)
 got, err = rn("main", "Pat-Lee", actor=PAT)
 check("a member renames their board; case is folded", got == "pat-lee" and err is None, (got, err))
 check("the file holds it", json.loads(FILE.read_text()) == {"main": "pat-lee"} and oct(FILE.stat().st_mode & 0o777) == "0o644", FILE.read_text())
 got = behind_door_members.boards_of(PAT, cfg)
-check("boards_of shows the new address at the next call, the id is unchanged in the title", got == (("pat-lee", "Main desk"), ("team", "team")), got)
+check("boards_of shows the new name at the next call, as the address and as the label", got == (("pat-lee", "pat-lee"), ("team", "team")), got)
 check("the old file is whole after a rename (no part file)", not list(T.glob(".board-addresses-*")), list(T.iterdir()))
 got, err = rn("team", "Pat-Lee", actor=PAT)
 check("a name that differs only in case from a held one is refused", got is None and "taken" in str(err) and err.holder == "", (got, err))
@@ -178,43 +178,36 @@ check("a clean config has no address line", got == {"a1": "own-name", "b1": ""} 
 
 # ---- 5. the migration
 write_members({"Pat Lee": {"boards": ["main"], "emails": [PAT]}, "Bea": {"boards": ["side", "team", "foo.bar"], "emails": [BEA]}, "Cy": {"boards": ["team", "side", "foo.bar"], "emails": ["cy@example.invalid"]},
-               "Di": {"boards": ["solo3"], "emails": ["di@example.invalid"]}})
-b5 = ("main", "side", "team", "foo.bar", "solo3")
+               "Di": {"boards": ["solo.3"], "emails": ["di@example.invalid"]}})
+b5 = ("main", "side", "team", "foo.bar", "solo.3")
 plan = ba.plan_defaults(MF, boards=b5, other_ids=frozenset({"main-brain"}))
 byb = {p.board: p for p in plan}
-check("a one-member board gets its member's name", byb["main"].address == "pat-lee" and byb["solo3"].address == "di", plan)
-check("a board with a usable id keeps it (not listed)", "side" not in byb and "team" not in byb, plan)
+check("a one-member board whose id cannot be a name gets its member's name", byb["solo.3"].address == "di", plan)
+check("a board with a usable id keeps it as its name, one value (not listed, even a personal board)", not {"main", "side", "team"} & set(byb), plan)
 check("a board with neither is reported, not guessed", byb["foo.bar"].address == "" and "board-rename" in byb["foo.bar"].why, plan)
 check("the dry run writes nothing", not FILE.exists())
 wrote = ba.apply_defaults(MF, boards=b5, other_ids=frozenset({"main-brain"}))
-check("apply writes the proposals in one file", json.loads(FILE.read_text()) == {"main": "pat-lee", "solo3": "di"} and len(wrote) == 3, FILE.read_text())
+check("apply writes the proposals in one file", json.loads(FILE.read_text()) == {"solo.3": "di"} and len(wrote) == 2, FILE.read_text())
 again = ba.apply_defaults(MF, boards=b5, other_ids=frozenset({"main-brain"}))
-check("a repeat proposes only what is still open and writes nothing new", [p.board for p in again] == ["foo.bar"] and json.loads(FILE.read_text()) == {"main": "pat-lee", "solo3": "di"}, again)
+check("a repeat proposes only what is still open and writes nothing new", [p.board for p in again] == ["foo.bar"] and json.loads(FILE.read_text()) == {"solo.3": "di"}, again)
 check("the owner may then name the reported board", rn("foo.bar", "foo-bar", boards=b5)[0] == "foo-bar")
 FILE.unlink()
-check("a declared address stops a proposal", {p.board for p in ba.plan_defaults(MF, boards=b5, declared={"main": "mine"})} == {"solo3", "foo.bar"})
+check("a declared address stops a proposal", {p.board for p in ba.plan_defaults(MF, boards=b5, declared={"solo.3": "mine"})} == {"foo.bar"})
 
-# ---- 6. board-create names the address
+# ---- 6. board-create: the board's name is its address, one value
 settings = bc.Settings(boards_dir=str(T / "bd"), members_file=MF, backends=fc.parse({"frontdoor": {"identity_header": "X-U", "members_file": MF, "backends": [
     {"name": "main", "url": "http://127.0.0.1:1/mcp", "token_file": str(T / "t")}]}})[0].backends)
 write_members({"Pat Lee": {"boards": ["main"], "emails": [PAT]}})
 req = bc.Request("lab", (PAT, "x@example.invalid"), 8051)
-check("the default address of a new board is its first member's name", bc.choose_address(settings, req) == "pat-lee", bc.choose_address(settings, req))
-ba.rename(MF, "main", "pat-lee", boards=("main",))
-check("a default in use takes -2", bc.choose_address(settings, req) == "pat-lee-2", bc.choose_address(settings, req))
+check("the address of a new board is its name, not its first member's", bc.choose_address(settings, req) == "lab", bc.choose_address(settings, req))
+ba.rename(MF, "main", "lab", boards=("main",))
 try:
-    bc.choose_address(settings, bc.Request("lab", (PAT,), 8051, "", 0, "Pat-Lee")); err = None
+    bc.choose_address(settings, req); err = None
 except bc.CreateError as e:
     err = e
-check("an address in use is refused naming the holder", err is not None and "'main'" in str(err), err)
-check("a free address is taken, folded", bc.choose_address(settings, bc.Request("lab", (PAT,), 8051, "", 0, "Crew")) == "crew")
-try:
-    bc.choose_address(settings, bc.Request("lab", (PAT,), 8051, "", 0, "main")); err = None
-except bc.CreateError as e:
-    err = e
-check("another board's id is refused as an address", err is not None and "id of the board 'main'" in str(err), err)
-check("the edge text carries the address when it differs from the name", 'address = "crew"' in bc.edge_text("lab", 8051, T, 8052, "crew") and "address" not in bc.edge_text("lab", 8051, T, 8052, "lab"))
+check("a name another board holds as its address is refused naming the holder", err is not None and "'main'" in str(err), err)
 FILE.unlink()
+check("the Request has no address of its own", not hasattr(req, "address") and "address =" not in bc.edge_text("lab", 8051, T, 8052))
 
 # ---- 7. the CLI
 from stackshot import cli
@@ -242,7 +235,7 @@ def run(fn, **ns):
     return rc, buf.getvalue()
 
 rc, out = run(cli.cmd_board_addresses, yes=False)
-check("board-addresses lists each board with its address and writes nothing", rc == 0 and "main  address main" in out and "side  address sidekick" in out and "dry run" in out and not FILE.exists(), (rc, out))
+check("board-addresses lists each board with its address and writes nothing", rc == 0 and "main  name main" in out and "side  name sidekick" in out and "dry run" in out and not FILE.exists(), (rc, out))
 rc, out = run(cli.cmd_board_rename, board="main", address="Pat-Lee")
 check("board-rename sets the address", rc == 0 and "'pat-lee'" in out and json.loads(FILE.read_text()) == {"main": "pat-lee"}, (rc, out))
 rc, out = run(cli.cmd_board_rename, board="side", address="pat-lee")

@@ -1,14 +1,14 @@
-"""Scenario test for the list of boards at `/` and the switcher to it (stackshot/web/routes/my_boards.py, core/behind_door_members.py boards_of, core/frontdoor_config.py `title`,
+"""Scenario test for the list of boards at `/` and the switcher to it (stackshot/web/routes/my_boards.py, core/behind_door_members.py boards_of, core/frontdoor_config.py,
 web/auth/signin.py _ui_signed_address and _landing, web/ui/render.py page_header) — made-up members and boards, a temp folder, the routes through Starlette's test client, no network.
 
 Covers:
-  * signed in at `/`: a member of several boards sees exactly the boards the members file lists for the signing-in address: each a link with its title (the name when there is none), in the file's order, a
+  * signed in at `/`: a member of several boards sees exactly the boards the members file lists for the signing-in address: each a link labelled with the board's one name, in the file's order, a
     brain and a name that cannot be an address left out; a member of exactly one board gets the list too, with that one row (never a redirect to the board);
   * a member taken off a board, or off all of them, in the file while a session is open sees that from the next request, with no restart;
   * a signed-in address on no board of the list (a brain only) gets the one sentence and the response holds no board name; an address the file does not list on any board (struck out, or taken off the last board) is signed out: the sign-in redirect, or the 401 for a script;
-  * a member of B never gets a text that names A: the `/` body of a member of B is diffed against A's title and address;
+  * a member of B never gets a text that names A: the `/` body of a member of B is diffed against A's name and address;
   * `/<name>/` (the mark of this board's own address) is the home, `/` the list; `/boards` redirects to `/`;
-  * titles are escaped (markup, quotes, ampersands), and a title the config cannot use (empty, long, a control character, not text) is a note and shows the name;
+  * a `title` key is ignored with a note: a board has no second label;
   * the board switcher (a ▾ beside the name, its first entry "My boards list", this board marked current, the helper sentence a tooltip) is on the home, an item page and a project page, once each, and not on /join; a board without the members file, or with the sign-in left to the edge (`[auth] ui_open`), has no
     list and no link, and its `/` is the home as before;
   * logged out: a browser is sent to the sign-in with `/` as the page to come back to, a script gets the 401, a forged cookie is nobody; sign-in with no page asked for returns to `/`, and a page that was asked for is kept;
@@ -25,7 +25,7 @@ BOARD = "https://board.example.invalid"
 IAN = "ian@example.invalid"
 ADA, BEA, CYD, DEE, ZED, FAY, GUS, HAL = ("ada@example.invalid", "bea@example.invalid", "cyd@example.invalid", "dee@example.invalid", "zed@example.invalid",
                                      "fay@example.invalid", "gus@example.invalid", "hal@example.invalid")
-TITLE = 'Main <b>desk</b> & "Q" \'x\''
+TITLE = "main"      # the label of a board is its one name (its id here: no address is set); a `title` key in the config is ignored with a note''
 MEMBERS = T / "members.json"
 
 
@@ -61,7 +61,7 @@ members_file = "{MEMBERS}"
 name = "main"
 url = "http://127.0.0.1:8010/mcp"
 token_file = "{tmp}/secrets/main-token"
-title = {json.dumps(TITLE)}
+title = "Main <b>desk</b> & Q"
 
 [[frontdoor.backends]]
 name = "side"
@@ -172,7 +172,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     r = req("GET", "/", ADA)
     check("a member's page is 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
     check("the member of three listed names sees main and side only: a brain and a reserved word are no board of the list", rows(r.text) == [("/index.html", TITLE), ("/side/", "side")], rows(r.text))
-    check("a title is escaped: the markup the title holds is text", "<b>desk</b>" not in r.text and "&lt;b&gt;desk&lt;/b&gt;" in r.text and "&amp;" in r.text and "&quot;Q&quot;" in r.text, r.text[:600])
+    check("a `title` key does not make a second label: no text of it is in the page", "desk" not in r.text and "Shared brain" not in r.text and "Extra room" not in r.text, r.text[:300])
     check("the page is in the shared shell: the header with the site title and the board switcher, the theme head, the side panel and the font and color rules",
           all(m in r.text for m in ('<header class="top">', 'class="site"', 'class="bsw"', '<main id="top">', "color-scheme", "--bg")) and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
     check("the shared shell's page rules (the board's own, the other pages' CSS) are the page's: it has no style of its own", "header.top{" in r.text)
@@ -212,7 +212,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{why}: no board title, count card or search box in the page", site_title.lower() not in visible(r.text) and 'class="hcard' not in r.text and 'name="q"' not in r.text and "<nav" not in body_of(r.text), (site_title, 'class="hcard' in r.text, 'name="q"' in r.text, "<nav" in body_of(r.text)))
         check(f"{why}: the shared look is kept (head, theme, styles)", "color-scheme" in r.text and "--bg" in r.text and "header.top{" in r.text and '<main id="top">' in r.text)
     fay = req("GET", "/", FAY).text
-    check("a member of other boards sees their own boards in the list, with no header", rows(fay) == [("/side/", "side"), ("/extra/", "Extra room")] and "<header" not in fay, rows(fay))
+    check("a member of other boards sees their own boards in the list, with no header", rows(fay) == [("/side/", "side"), ("/extra/", "extra")] and "<header" not in fay, rows(fay))
     check("a member of this board only (dee) sees the header and the panel", all(m in req("GET", "/", DEE).text for m in MARKERS))
 
     # ================================================================ an address the file does not list on any board is signed out
@@ -236,9 +236,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     r = req("GET", "/", BEA)
     check("a board taken off a member is gone from the next request, the session unchanged: the list is the one left", r.status_code == 200 and "location" not in r.headers and rows(r.text) == [("/index.html", TITLE)], (r.status_code, dict(r.headers)))
     write_members({**BASE_MEMBERS, "bea": {"boards": ["side", "extra"], "emails": [BEA]}})
-    check("a board added to a member is in the list at the next request", rows(req("GET", "/", BEA).text) == [("/side/", "side"), ("/extra/", "Extra room")])
+    check("a board added to a member is in the list at the next request", rows(req("GET", "/", BEA).text) == [("/side/", "side"), ("/extra/", "extra")])
     write_members({**BASE_MEMBERS, "bea": {"boards": ["extra"], "emails": [BEA]}})
-    check("two boards taken down to one: the list of the one left at the next request", rows(req("GET", "/", BEA).text) == [("/extra/", "Extra room")])
+    check("two boards taken down to one: the list of the one left at the next request", rows(req("GET", "/", BEA).text) == [("/extra/", "extra")])
     write_members({k: v for k, v in BASE_MEMBERS.items() if k != "bea"})
     r = req("GET", "/", BEA)
     r = req("GET", "/", BEA, headers={"sec-fetch-mode": "navigate"})
@@ -346,15 +346,12 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     import html as _html
     A_ADDRESS = "main"
     bodies = {who: re.sub(r"(?is)<(style|script)\b.*?</\1>", " ", req("GET", "/", who).text) for who in (ADA, FAY, GUS, HAL)}
-    pieces = {form[k:k + n] for form in (TITLE, _html.escape(TITLE), _html.escape(TITLE, quote=False)) for n in range(6, len(form) + 1) for k in range(len(form) - n + 1)}
-    check("the member of A sees A's title and address (so the diff below is not vacuous)", _html.escape(TITLE) in bodies[ADA] and 'href="/index.html"' in bodies[ADA] and len(pieces) > 100, len(pieces))
+    check("the member of A sees A's name and address (so the diff below is not vacuous)", _html.escape(TITLE) in bodies[ADA] and 'href="/index.html"' in bodies[ADA])
     for who, why in ((FAY, "a member of B and C"), (HAL, "another member of a brain only"), (GUS, "a member of a brain only")):
-        hit = sorted(p for p in pieces if p in bodies[who])
-        check(f"{why}: no substring of A's title (6 characters or more) is in the `/` body", not hit, hit[:5])
         check(f"{why}: A's address is no word of the text, no link and no form of the `/` body", not re.search(rf"\b{A_ADDRESS}\b", visible(bodies[who])) and not re.search(rf'(?i)(href|action|src)="[^"]*{A_ADDRESS}', bodies[who]), visible(bodies[who])[:300])
     write_members({**BASE_MEMBERS, "bea": {"boards": ["extra"], "emails": [BEA]}})
     r = req("GET", "/", BEA)
-    check("the list of a member of B says nothing of A: its one row is B's, and no word or header of it is A's", rows(r.text) == [("/extra/", "Extra room")] and not re.search(rf"\b{A_ADDRESS}\b", visible(r.text)) and not any(A_ADDRESS in str(v).lower() for v in r.headers.values()), dict(r.headers))
+    check("the list of a member of B says nothing of A: its one row is B's, and no word or header of it is A's", rows(r.text) == [("/extra/", "extra")] and not re.search(rf"\b{A_ADDRESS}\b", visible(r.text)) and not any(A_ADDRESS in str(v).lower() for v in r.headers.values()), dict(r.headers))
     write_members(BASE_MEMBERS)
     check("a signed-in person on no board gets the same words whoever they are: not told which boards exist", visible(bodies[HAL]) == visible(bodies[GUS]) and "<li>" not in bodies[HAL] and "extra" not in visible(bodies[HAL]), visible(bodies[HAL])[:200])
 
@@ -397,14 +394,10 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
 base = {"url": "http://127.0.0.1:8010/mcp", "token_file": f"{tmp}/secrets/t"}
 parse = lambda **kw: _fc.parse({"frontdoor": {"identity_header": "x-user", "members_file": str(MEMBERS), "backends": [{"name": "main", **base, **kw}]}})
 s, notes = parse()
-check("a backend with no title has none", s.backends[0].title == "" and not [n for n in notes if "title" in n], notes)
-s, notes = parse(title="  Team   room  ")
-check("a title is kept, its white space tidied", s.backends[0].title == "Team room", s.backends[0].title)
-for bad in ("", "   ", "x" * 81, "line\nbreak", 5, ["a"], True):
-    s, notes = parse(title=bad)
-    check(f"title {bad!r:.20} is refused with a note and shows the name", s.backends and s.backends[0].title == "" and any("title" in n for n in notes), (s.backends[0].title if s.backends else None, notes))
-s, notes = parse(title="x" * 80)
-check("a title of 80 characters is allowed", s.backends[0].title == "x" * 80)
+check("a backend with no title raises no note about one", not [n for n in notes if "title" in n], notes)
+for given in ("  Team   room  ", "", "x" * 81, 5, ["a"]):
+    s, notes = parse(title=given)
+    check(f"title {given!r:.20} is ignored with a note: a board is shown under its name only", s.backends and not hasattr(s.backends[0], "title") and any("title" in n and "ignored" in n for n in notes), notes)
 check("boards_of is None on a board that reads no front door's file", _door_members.boards_of(ADA, {}) is None)
 check("boards_of finds an address without regard to case", [n for n, _t in _door_members.boards_of("ADA@Example.Invalid") or ()] == ["main", "side"], _door_members.boards_of("ADA@Example.Invalid"))
 

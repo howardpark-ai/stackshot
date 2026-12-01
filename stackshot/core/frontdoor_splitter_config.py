@@ -12,7 +12,7 @@ them at every start.
 The one thing these checks protect is the board's port: a splitter whose port is the one `[server] port` gives the board is never rendered and never
 started, so a config that was put back after a switch cannot let the splitter take that port again, after a reboot either.
 
-The values are text and numbers only: this module opens no file and no network connection, and imports nothing but the config modules.
+The values are text and numbers only: this module opens no network connection, and imports nothing but the config modules and the board names (core/board_addresses.py reads the one small file of the boards' names, beside the members file).
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from typing import Any
 
 from urllib.parse import urlsplit
 
+from stackshot.core import board_addresses as _addresses
 from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_config as _door, frontdoor_signin_config as _signin
@@ -87,10 +88,13 @@ def address(host: str, port: int) -> str:
 
 def board_routes(cfg: dict[str, Any] | None = None) -> tuple[list[tuple[str, str]], list[str]]:
     """(the (address, host:port) of each other board the Caddyfile routes by its path, why none is rendered ([] when all is well)).
-    Other: a `[[frontdoor.backends]]` board that is not on the port the catch-all serves ([server] port). Its address is its `address` key, else its name;
-    its url must be plain http to a loopback host with a port. Anything else is a problem, so the Caddyfile is never half written."""
+    Other: a `[[frontdoor.backends]]` board that is not on the port the catch-all serves ([server] port). Its path is the board's one name (core/board_addresses.py: the names file, else the `address` key, else the
+    backend name). Its url must be plain http to a loopback host with a port.
+    Anything else is a problem, so the Caddyfile is never half written."""
     first = _board(cfg)[1]
     raw = _cfg.get("frontdoor", "backends", cfg=cfg)
+    mf = _cfg.get("frontdoor", "members_file", cfg=cfg)
+    stored = _addresses.stored(mf) if isinstance(mf, str) and mf.strip() else {}
     routes: list[tuple[str, str]] = []
     out: list[str] = []
     taken: set[str] = set()
@@ -110,7 +114,9 @@ def board_routes(cfg: dict[str, Any] | None = None) -> tuple[list[tuple[str, str
             continue
         if port == first:               # the board the catch-all serves
             continue
-        if r.get("address") is not None:
+        if stored.get(name):
+            addr = stored[name]
+        elif r.get("address") is not None:
             addr = r["address"].strip() if isinstance(r["address"], str) else r["address"]
             if why := _names.valid(addr):
                 out.append(f"{label} address: {why}")
@@ -175,7 +181,7 @@ def board_routes_text(cfg: dict[str, Any] | None = None) -> str:
     """The Caddyfile lines (tab-indented, each ending in a newline) that fill the `@BOARD_ROUTES@` line of the template: "" with no other board. Not a value of the unit:
     the start check holds the unit to `values`, and the routes live in the Caddyfile only."""
     found = board_routes(cfg)[0]
-    return ("\t\t# the other boards of [[frontdoor.backends]], each at /<its address>/ (written by install.sh from the front door's config)\n" if found else "") \
+    return ("\t\t# the other boards of [[frontdoor.backends]], each at /<its name>/ (written by install.sh from the front door's config)\n" if found else "") \
         + "".join(f"\t\thandle /{a}/* {{\n\t\t\treverse_proxy {hp}\n\t\t}}\n" for a, hp in found)
 
 

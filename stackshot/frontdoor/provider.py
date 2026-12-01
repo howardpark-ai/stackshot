@@ -41,9 +41,9 @@ LIST_CACHE_SECONDS = 60.0        # how long a caller's tool objects are reused b
 MISS_RECHECK_SECONDS = 5.0       # a call to a tool the caller's last listing did not have lists again only when that listing is older than this
 LIST_CACHE_MAX = 256             # callers kept; the oldest are dropped past it
 BOARD_PARAM = {"type": "string", "title": "Board",
-               "description": "The board this call is for, by its name (its address). Optional when you are on only one board; required when you are on several (the refusal names them)."}
+               "description": "The board this call is for, by its name (the name in its web address). Optional when you are on only one board; required when you are on several (the refusal names them)."}
 BRAIN_PARAM = {"type": "string", "title": "Board",
-               "description": "The board whose brain this call is for, by its name (its address). Optional when you are on only one brain; required when you are on several (the refusal names them)."}
+               "description": "The board whose brain this call is for, by its name (the name in its web address). Optional when you are on only one brain; required when you are on several (the refusal names them)."}
 
 
 # The text a client shows for each refusal. A refusal is a ToolError: the connection stays usable and the other boards are unaffected.
@@ -140,19 +140,20 @@ class Door:
     def boards_of(self, user: str | None) -> list[str]:
         return [n for n in self.backends_of(user) if self.backends.by_name[n].kind == "board"]
 
-    def address_of(self, name: str) -> str:
-        """What a person calls the board `name`: its address (board_addresses.py: the addresses file, else the backend's `address`), else its id. A brain, and a name no backend has, is its own name."""
-        b = self.backends.by_name.get(name)
+    def name_of(self, backend: str) -> str:
+        """The one name a board goes by in this connection's text and in a call's `board` argument: its name in its web address (core/board_addresses.py: the addresses file, else the backend's `address`), else
+        its id. A brain, and a name no backend has, is its own name."""
+        b = self.backends.by_name.get(backend)
         if b is None or b.kind != "board":
-            return name
-        file = _addresses.stored(self.settings.members_file).get(name, "") if self.settings.members_file else ""
-        return _addresses.resolve(name, b.address, file)
+            return backend
+        file = _addresses.stored(self.settings.members_file).get(backend, "") if self.settings.members_file else ""
+        return _addresses.resolve(backend, b.address, file)
 
     def pick(self, ids: list[str], board: str) -> str | None:
-        """The one of `ids` (board ids) a call's `board` names: the id itself, else the address of one (compared lower-case, as names are); None when it names none."""
+        """The one of `ids` (board ids) a call's `board` names: the id itself, else its name (compared lower-case, as names are); None when it names none."""
         if board in ids:
             return board
-        return next((n for n in ids if self.address_of(n).lower() == board.lower()), None)
+        return next((n for n in ids if self.name_of(n).lower() == board.lower()), None)
 
     def brains_of(self, user: str | None) -> list[str]:
         return [n for n in self.backends_of(user) if self.backends.by_name[n].kind == "brain"]
@@ -171,7 +172,7 @@ class Door:
         if not mine:
             raise ToolError(not_a_member(user) if not self.backends_of(user) else not_offered(tool))
         labels = {self.backends.by_name[n].label: n for n in mine}
-        shown = [self.address_of(label) for label in labels]
+        shown = [self.name_of(label) for label in labels]
         if board is None or board == "":
             if len(mine) == 1:
                 return mine[0]
@@ -186,13 +187,14 @@ class Door:
         mine = self.boards_of(user)
         if not mine:
             raise ToolError(not_a_member(user))
+        shown = [self.name_of(n) for n in mine]
         if board is None or board == "":
             if len(mine) == 1:
                 return mine[0]
-            raise ToolError(board_required([self.address_of(n) for n in mine]))
+            raise ToolError(board_required([self.name_of(n) for n in mine]))
         name = self.pick(mine, board) if isinstance(board, str) else None
         if name is None:
-            raise ToolError(not_your_board(str(board)[:60], [self.address_of(n) for n in mine]))
+            raise ToolError(not_your_board(str(board)[:60], [self.name_of(n) for n in mine]))
         return name
 
     async def warn(self, msg: str) -> None:
@@ -231,11 +233,11 @@ class DoorTool(ProxyTool):
         except ToolError:
             raise
         except NotFoundError:
-            raise ToolError(f"board '{door.address_of(name)}' has no tool '{self.name}'." if self._brain is None else not_offered(self.name)) from None
+            raise ToolError(f"board '{door.name_of(name)}' has no tool '{self.name}'." if self._brain is None else not_offered(self.name)) from None
         except Exception as e:      # noqa: BLE001  (a backend's own tool error is a ToolError above: this is the transport, the credential or the backend failing)
             h = await door.backends.health(name, force=True)
             log.warning("call %s backend=%s: %s: %s; health=%s", self.name, name, type(e).__name__, str(e)[:120], h)
-            raise ToolError(did_not_answer(door.backends.by_name[name].kind, door.address_of(name), not h["ok"], str(e)[:160])) from e
+            raise ToolError(did_not_answer(door.backends.by_name[name].kind, door.name_of(name), not h["ok"], str(e)[:160])) from e
         finally:
             door.backend.reset(t_b)
             door.caller_var.reset(t_c)
@@ -278,15 +280,15 @@ class DoorProvider(Provider):
         refused = {n for n, r in zip(mine, res) if d.backends.by_name[n].kind == "board" and refused_caller(r)}
         for n, r, h in zip(mine, res, health):
             if isinstance(r, BaseException):
-                msg = (f"board '{d.address_of(n)}' refused this caller: {str(r)[:200]}" if n in refused else
-                       f"{d.backends.by_name[n].kind} '{d.address_of(n)}' did not list its tools ({type(r).__name__}: {str(r)[:200]}); health={h}. "
+                msg = (f"board '{d.name_of(n)}' refused this caller: {str(r)[:200]}" if n in refused else
+                       f"{d.backends.by_name[n].kind} '{d.name_of(n)}' did not list its tools ({type(r).__name__}: {str(r)[:200]}); health={h}. "
                        f"Its tools are not missing, the {d.backends.by_name[n].kind} is down.")
                 if warn:
                     await d.warn(msg)
                 else:
                     log.warning("%s", msg)
         if not ok:
-            raise ToolError(str(res[0]) if len(refused) == len(mine) else none_answered([d.address_of(n) for n in mine]))      # every board refused the caller: the first one's own sentence, as for a refused call
+            raise ToolError(str(res[0]) if len(refused) == len(mine) else none_answered([d.name_of(n) for n in mine]))      # every board refused the caller: the first one's own sentence, as for a refused call
         out: dict[str, DoorTool] = {}
         boards = [n for n in ok if d.backends.by_name[n].kind == "board"]
         if boards:

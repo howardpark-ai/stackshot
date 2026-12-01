@@ -386,7 +386,6 @@ class Request:
     port: int
     base_url: str = ""
     brain_port: int = 0           # the port of the board's own gbrain; 0 = the board's port plus one
-    address: str = ""             # the name in the board's web address; "" = the first member's name as a slug (core/board_addresses.py)
 
     @property
     def brain(self) -> int:
@@ -441,15 +440,14 @@ def brain_backend_name(name: str) -> str:
     return f"{name}-brain"
 
 
-def edge_text(name: str, port: int, home: Path, brain_port: int, address: str = "") -> str:
-    shown = f'address = "{address}"\n' if address and address != name else ""
-    return (f'[[frontdoor.backends]]\nname = "{name}"\n{shown}kind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n'
+def edge_text(name: str, port: int, home: Path, brain_port: int) -> str:
+    return (f'[[frontdoor.backends]]\nname = "{name}"\nkind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n'
             f'token_file = "{home / "secrets" / "frontdoor.token"}"\n\n'
             f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nboard = "{name}"\nurl = "http://127.0.0.1:{brain_port}/mcp"\n'
             f'health_url = "http://127.0.0.1:{brain_port}/health"\ntoken_file = "{home / "secrets" / "brain.token"}"\n\n'
-            f'# The board answers at /{address or name}/... once its config names it (a [web] path_prefix, or the name stored for it) and the edge sends that path to it. '
+            f'# The board answers at /{name}/... once its config names it (its name is its web address: nothing else is set) and the edge sends that path to it. '
             f'In the site block, after the check for /mcp (the splitter\'s Caddyfile gets it generated: a re-render, `install.sh units`, and a restart of the splitter apply it; by hand for any other edge):\n'
-            f'#   handle /{address or name}/* {{\n#       reverse_proxy 127.0.0.1:{port}\n#   }}\n')
+            f'#   handle /{name}/* {{\n#       reverse_proxy 127.0.0.1:{port}\n#   }}\n')
 
 
 def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tuple[str, ...], tuple[tuple[str, tuple[str, ...]], ...], str, str, tuple[str, ...]]:
@@ -480,8 +478,8 @@ def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tupl
 
 
 def choose_address(s: Settings, req: Request) -> str:
-    """The address of the board `req.name`: `req.address` when it is free (CreateError naming the holder when it is not), else the first member's name as a slug. Reads the members file, the front door's
-    backends, the addresses file and the other boards' folders; writes nothing."""
+    """The address of the board `req.name`: its name, the one name it has (CreateError naming the holder when another board already holds it as its address). Reads the members file, the front
+    door's backends, the addresses file and the other boards' folders; writes nothing."""
     from stackshot.core import frontdoor_files as files
     boards = [b.name for b in s.backends if b.kind == "board"]
     other = frozenset(b.name for b in s.backends if b.kind != "board")
@@ -503,13 +501,10 @@ def choose_address(s: Settings, req: Request) -> str:
     if req.name not in boards:
         boards.append(req.name)
     roster = board_addresses.Roster(tuple(boards), other | {brain_backend_name(req.name)}, declared, file)
-    if req.address:
-        r = roster.refusal(req.address.strip().lower(), req.name)
-        if r:
-            raise CreateError(r[0])
-        return req.address.strip().lower()
-    who = files.member_of_address(records, req.members[0]) if records and req.members else ""
-    return board_addresses.default_for(who or (req.members[0] if req.members else req.name), roster, req.name)
+    r = roster.refusal(req.name.lower(), req.name)
+    if r:
+        raise CreateError(r[0])
+    return req.name
 
 
 def _port_holder(base: Path, name: str, port: int) -> str:
@@ -618,11 +613,11 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     where = f"{s.members_file or '(none)'}  (+ its .lock file), each on {name!r} and {brain_backend_name(name)!r}: " + "; ".join(said or req.members)
     lines.append(Line("members", where + (f"  [{problem}]" if problem else ""), UNKNOWN if problem else (NEW if new_members or joins else PRESENT)))
     web_address = choose_address(s, req)
-    lines.append(Line("address", f"{web_address}  (the name in the board's web address; printed below as `address`, not written: the board's id {name!r} stays what calls and units use)", STUB))
+    lines.append(Line("address", f"{web_address}  (the board's name is the name in its web address: one value, nothing separate is written)", STUB))
     lines.append(Line("front door entry", "printed below, not written (add it to the front door's config by hand)", STUB))
     lines.append(Line("front door brain entry", f"printed below as the backend {brain_backend_name(name)!r}, not written: add it to the front door's config by hand", STUB))
     lines.append(Line("spend cap", "an unset key in the board's [brain_db]: set spend_cap_usd_per_day to turn the cap on; with no value the brain's model steps are refused", STUB))
-    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, web_address), address, not home.exists(), reached, new_members, web_address, joins, admin)
+    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain), address, not home.exists(), reached, new_members, web_address, joins, admin)
 
 
 def render_plan(plan: Plan) -> str:

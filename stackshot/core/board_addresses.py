@@ -1,4 +1,7 @@
-"""board_addresses.py: the address of each board, the name in its web address (`/<address>/items/N`), kept apart from the board's backend id.
+"""board_addresses.py: the one name of each board, the name in its web address (`/<name>/items/N`), the label in the my-boards list, the title of the header and the tab, and what a call's `board` argument may say.
+
+A board has one name. Where it is not the board's id (the first board's id is `main`, its name is the first of the owner's two names) it is stored once, here; every place that shows or routes a board reads it from here. A name
+the board used to have is not kept: its path is an unknown path. `one_name_problems` is the check that a config or a state holds no second name.
 
 The backend id (`[[frontdoor.backends]] name`, `[behind_frontdoor] board_name`, a tool call's `board` argument, a members file's `boards` list, the board's folder and unit names)
 never changes. The address is what a person sees and may change. A board's address is, first that of the small JSON file beside the members file (`board-addresses.json`, written
@@ -22,6 +25,7 @@ import os
 import re
 import tempfile
 import time
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from typing import Any, Iterator
 
@@ -289,9 +293,9 @@ class Proposal:
 
 def plan_defaults(members_file: str, *, boards: tuple[str, ...], other_ids: frozenset[str] = frozenset(), declared: dict[str, str] | None = None,
                   file: dict[str, str] | None = None) -> list[Proposal]:
-    """For each board with no address of its own (none in the file, none declared): the address it would get. A board with exactly one member gets that member's name as a slug
-    (the personal board); another gets its id when the id is usable as an address and free. A board whose id cannot be an address and that no one person owns is reported with an empty
-    address, never guessed. A board whose address would be its own id is not listed. Reads the members file; writes nothing."""
+    """For each board with no address of its own (none in the file, none declared) whose id cannot be its name (a name the rule of board_names refuses): the address it would get. A board whose id
+    is usable is not listed: its name is its id, one value. A board with exactly one member gets that member's name as a slug; one that no one person owns is reported with an empty address,
+    never guessed. Reads the members file; writes nothing."""
     declared, file = dict(declared or {}), dict(file or {})
     try:
         records = _files.read_member_records(members_file)
@@ -304,12 +308,12 @@ def plan_defaults(members_file: str, *, boards: tuple[str, ...], other_ids: froz
             continue
         roster = _roster(boards, other_ids, declared, cur)
         owners = [m for m, rec in records.items() if b in rec.boards]
-        if len(owners) == 1:
+        if roster.refusal(b, b) is None:
+            continue                                    # its id is usable as its name: a board's name is its id unless that cannot be one
+        elif len(owners) == 1:
             addr = default_for(owners[0], roster, b)
-        elif roster.refusal(b, b) is None:
-            continue                                    # its id is already a usable address
         else:
-            out.append(Proposal(b, "", f"the id {b!r} cannot be an address and the board has {len(owners)} members: give it one with board-rename"))
+            out.append(Proposal(b, "", f"the id {b!r} cannot be a name and the board has {len(owners)} members: give it one with board-rename"))
             continue
         if addr == b:
             continue
@@ -325,3 +329,36 @@ def apply_defaults(members_file: str, *, boards: tuple[str, ...], other_ids: fro
         made = {p.board: p.address for p in props if p.address}
         return props, ({**cur, **made} if made else None)
     return _under_lock(members_file, edit)
+
+
+# ------------------------------------------------------------------------------------------------ the check: one name
+
+def one_name_problems(backends: Any, file: dict[str, str] | None = None, *, path_prefix: str = "", board_url: str = "", own: str = "") -> list[str]:
+    """The lines that say a board holds a second name: [] when each board has one name. `backends` are the front door's (`frontdoor_config.Settings.backends`), `file` the addresses file's content.
+
+    A board has its id (the key everything internal uses) and its one name: the address of the file, else the `address` key, else the id. Two stored values for one board are a problem, and so
+    is a stored address that differs from the id. Only the first board (`main`) is exempt, whose name is one of the owner's two names by the rule of board_names.OWNER_BOARD. When `own` names a board, its own config's `path_prefix` and the path of `board_url` (as written) are
+    checked against its name the same way."""
+    file = dict(file or {})
+    out: list[str] = []
+    for b in backends:
+        if b.kind != "board":
+            continue
+        old: set[str] = set()
+        name = resolve(b.name, b.address, file.get(b.name, ""))
+        first = b.name == _names.OWNER_BOARD and name in _names.OWNER_NAMES
+        old |= set(_names.aliases(name, b.name))        # the first board's other owner name is a built-in alias
+
+        def two(where_a: str, a: str, where_b: str, bv: str) -> None:
+            out.append(f"board {b.name!r} holds two names: {a!r} ({where_a}) and {bv!r} ({where_b}); a board has one name, so remove the second")
+
+        if b.address and file.get(b.name) and b.address != file[b.name] and b.address.lower() not in old:
+            two("[[frontdoor.backends]] address", b.address, FILE, file[b.name])
+        if name != b.name and not first and b.name.lower() not in old:
+            two("the board's id, [[frontdoor.backends]] name", b.name, "its address", name)
+        if own == b.name:
+            for where, v in (("[web] path_prefix", path_prefix.strip("/")), ("the path of [instance] board_url", (urlsplit(board_url).path if board_url else "").strip("/").split("/", 1)[0])):
+                if v and v != name and v.lower() not in old:
+                    two("the board's name", name, where, v)
+    return out
+
