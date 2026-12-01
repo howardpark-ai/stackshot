@@ -256,9 +256,28 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{why}: the board name has the ▾ menu, with one board as with several", menu is not None, r.text[:300])
         body = menu.group(2) if menu else ""
         check(f"{why}: the menu's first entry is the list of boards (a link to /), then this board's row marked as the current one",
-              re.match(r'<a class="bmh" role="menuitem" href="/">My boards list</a><a class="bmi cur" role="menuitem" aria-current="true" href="/index.html"><span>', body) is not None and "&#9662;" not in body
-              and _i18n.t("boards.current") in body, body[:400])
+              re.match(r'<a class="bmh" role="menuitem" href="/">My boards list</a><a class="bmi cur" role="menuitem" aria-current="true" aria-label="[^"]*, current board" href="/index.html"><span class="bmn">', body) is not None and "&#9662;" not in body, body[:400])
+        check(f"{why}: the current row shows a check after its name and no word, and the check is hidden from screen readers while the row's label says the board is current",
+              body.count('class="bmc"') == 1 and '<span class="bmc" aria-hidden="true">&#10003;</span></a>' in body and "current" not in re.sub(r"<[^>]*>", "", body) and re.search(r'aria-label="([^"]*), current board" href="/index.html"><span class="bmn">\1</span>', body) is not None, body[:500])
+        check(f"{why}: every row is a menuitem link in a role=menu, and only the current row carries the check", body.count('role="menuitem"') == 2 and body.count("<a ") == 2 and body.count("&#10003;") == 1 and menu is not None, body[:500])
         check(f"{why}: the helper sentence is the menu's tooltip, not a visible row", menu is not None and _i18n.t("boards.tip") == menu.group(1) and _i18n.t("boards.tip") not in visible(r.text), menu.group(1) if menu else None)
+    # the menu's rules, as the page carries them (the real-browser measure is tests/board_menu_check.py)
+    r = req("GET", "/index.html", ADA)
+    rules = {}
+    for sel, decl in re.findall(r"(header\.top \.bmenu[^{}@]*)\{([^{}]*)\}", r.text): rules.setdefault(sel.strip(), decl)       # the first rule of a selector (the phone's override is checked by its own text)
+    menu_css = "\n".join(f"{k}{{{v}}}" for k, v in rules.items())
+    row = next((v for k, v in rules.items() if k == "header.top .bmenu a"), "")
+    box = next((v for k, v in rules.items() if k == "header.top .bmenu"), "")
+    hov = next((v for k, v in rules.items() if "a:hover" in k and "a:focus-visible" in k), "")
+    check("menu: a row never wraps (nowrap) and a long name is cut with an ellipsis", "white-space:nowrap" in row and "text-overflow:ellipsis" in rules.get("header.top .bmenu .bmn", "") and "overflow:hidden" in rules.get("header.top .bmenu .bmn", ""), row)
+    check("menu: no state of a row is underlined (the menu's rules name no underline at all; hover, focus and active set none)", "underline" not in menu_css and "text-decoration:none" in row and "text-decoration:none" in hov and "a:active" in "".join(rules), menu_css)
+    check("menu: hover and focus are a background color, not a line", "background:var(--line)" in hov, hov)
+    check("menu: every row is the board's own weight and size, the current one included (no bold rule)", "font-weight:400" in row and "font-size:15px" in row and "font-weight:600" not in menu_css and "bold" not in menu_css and ".cur" not in menu_css, menu_css)
+    check("menu: a row is at least 44 px tall", "min-height:44px" in row, row)
+    check("menu: it shrinks to its longest name and never passes a 390 px screen (max-width min(320px, 100vw - 32px)); on a phone it is anchored to the header's left edge, not the arrow box",
+          "width:max-content" in box and "max-width:min(320px,calc(100vw - 32px))" in box and "min-width:230px" not in box
+          and re.search(r"@media\(max-width:600px\)\{header\.top \.hbar\{position:relative\}header\.top \.bsw\{position:static\}header\.top \.bmenu\{left:0;", r.text) is not None, box)
+    check("menu: its text and ground are set in both themes (the theme variables, not color-scheme alone)", "background:var(--bg)" in box and "color:var(--fg)" in box and "color:var(--fg)" in row, (box, row))
     page = _join.page("https://board.example.invalid/mcp")
     check("the /join page has no switcher and names no board", 'class="bsw"' not in page and "My boards" not in page)
     r = req("GET", "/join")
