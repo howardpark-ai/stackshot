@@ -10,7 +10,7 @@ Reads the open items in the store and lists those whose checklist breaks a rule 
       recorded words, dated before or after the mark: a checked Acked-by or Suggested-by said entry, or an answer of his on the board (metadata.answers, with a choice or text); or a checked said entry
       of kind acted dated at or before the mark and no more than ACTED_WINDOW before it (tag Done-by: a message he sent while a session worked, a queued_command attachment of human origin,
       said.verify_acted), which proves the steps of his ticked within that window after its date. An acted entry counts here only, never as his words
-  N5  an open step of his on an item that does not wait on him (an alive item with a session or an outside party as the mover)
+  N5  an open step of his on an item that does not wait on him (an alive item with a session or an outside party as the mover); quiet while a note he sent on his step waits for the receiver (note_waits: his last answer, not yet answered, under a day old)
   N6  an open item, held ones too, with no open step (a parked item needs the step its wake leads to); not counted again when the item waits on the owner, which N2 says
   N7  an open step of a session that reads as a report (a commit hash, a test count, a past-tense result, an "at work since" stamp)
   (N8, a close settles the steps, is kept by the server's close and is not read from stored data.)
@@ -30,6 +30,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import argparse
 import json
 import re
+import time
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -131,6 +132,19 @@ def _mover(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | N
     return mv or _model.clean((item.get("metadata") or {}).get("mover"))
 
 
+NOTE_WAIT = 86400.0     # (seconds) a note he sent on his step waits for the receiver this long before his lines it leaves open count again
+
+
+def note_waits(item: dict[str, Any], now: float | None = None) -> bool:
+    """A note he sent on his step (his last answer, kind step-reply) that the session which took the item has not answered: the item has not been written since the answer and the note is under NOTE_WAIT old.
+    The item waits on that session's judgment, so his lines the note left open are no step the item waits on him for (N5)."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    from stackshot.web import render as _render  # noqa: PLC0415  (heavy; only an N5 candidate needs it)
+    last = next(iter(reversed(_render.answers_of({"metadata": meta}))), {})
+    ts = _float(last.get("ts"))
+    return last.get("kind") == "step-reply" and ts > 0 and _float(item.get("updated")) <= ts + 5 and (time.time() if now is None else now) - ts < NOTE_WAIT
+
+
 def check_item(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | None = None) -> list[tuple[str, str]]:
     """[(rule, what is wrong)] for one OPEN item, in rule order; [] for a closed item or one that breaks none. `after_open(item)` says which of the items it waits after are still open, as the model reads it."""
     if item.get("status") != "open":
@@ -157,7 +171,7 @@ def check_item(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any]
         if s["status"] == _steps.DONE and _hs.is_named(s["text"]) and s.get("by") and not _members.is_member(s["by"]) and _float(s.get("at")) >= PART1_LIVE \
                 and not owner_words_by(meta, _float(s.get("at")), _steps.member_for(s["text"], meta)) and not owner_acted_by(meta, _float(s.get("at"))):   # his own recorded words at or before the mark are his answer, however the step came to be ticked; a checked acted entry dated at or before the mark, within ACTED_WINDOW of it, proves his steps ticked in that window
             out.append(("N4", f"his step was marked done by {s['by']}: {_clip(s['text'])}"))
-    if his_open and not on_him:                                                           # N5
+    if his_open and not on_him and not note_waits(item):                                  # N5
         try:
             alive = _model.derive(item, None, after_open).state == _model.ALIVE
         except Exception:  # noqa: BLE001

@@ -555,19 +555,19 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     r_ng = post("/items/a13/answer", {"token": tok("a13"), "act": "done", "text": "x" * 4001})
     check("a note over 4000 characters with Done is refused as for any answer: nothing written, the step still stands", r_ng.headers["location"] == "/items/a13?sent=toolong" and "answers" not in rd("a", 13)["metadata"] and rd("a", 13)["metadata"]["state"] == "your-step")
     told.clear()
-    r_d = post("/items/a13/answer", {"token": tok("a13"), "act": "done", "text": "ran it, it said ok", "back": "/#task-a-13"})
+    r_d = post("/items/a13/answer", {"token": tok("a13"), "act": "done", "text": "", "back": "/#task-a-13"})
     m13 = rd("a", 13)["metadata"]; d13 = _model.derive(rd("a", 13))
-    check("Done with a note: 303 back to the page it came from with sent=donenote (the note went along), the item and who takes it (the then-mover's name), the row's anchor after",
-          r_d.status_code == 303 and r_d.headers["location"] == "/?sent=donenote&item=a13&then=home-agent#task-a-13", r_d.headers.get("location"))
+    check("Done: 303 back to the page it came from with sent=done, the item and who takes it (the then-mover's name), the row's anchor after",
+          r_d.status_code == 303 and r_d.headers["location"] == "/?sent=done&item=a13&then=home-agent#task-a-13", r_d.headers.get("location"))
     check("Done: the step and its state are gone, the item moves to its then-mover (home-agent), Oliver is no longer in needs or the mover",
           "state" not in m13 and "step" not in m13 and m13.get("mover") == "home-agent" and not _members.is_member(d13.mover) and d13.mover == "home-agent" and "decision" not in [x.lower() for x in m13.get("needs", [])]
           and rd("a", 13)["status"] == "open", m13)
-    check("Done: his words are recorded as his (kind decision, choice Done, his note, via board, the step he did), once",
-          [(a["kind"], a["choice"], a["text"], a["via"], a["step"]) for a in m13["answers"]] == [("decision", "Done", "ran it, it said ok", "board", STEP.replace('\"', '"'))], m13["answers"])
+    check("Done: his word is recorded as his (kind decision, choice Done, no note, via board, the step he did), once",
+          [(a["kind"], a["choice"], a.get("text"), a["via"], a["step"]) for a in m13["answers"]] == [("decision", "Done", None, "board", STEP.replace('\"', '"'))], m13["answers"])
     _STEPN = STEP.replace('\\"', '"')
-    check("Done: the then-mover (home-agent, in needs) alone is told, in a line headed as his answer, 'Oliver did his step on <id>: <step>. It's yours now, with his note: “<note>”' (review F5;: the creator is not told)",
+    check("Done: the then-mover (home-agent, in needs) alone is told, in a line headed as his answer, 'Oliver did his step on <id>: <step>. It's yours now' (review F5;: the creator is not told)",
       sorted((t[1], t[3]) for t in told) == [(AGENT, "answer")]
-      and {t[1]: t[2] for t in told}[AGENT] == f"[stackshot] Oliver did his step on a13: {_STEPN}. It's yours now, with his note: “ran it, it said ok” → {BOARD}/items/a13", told)
+      and {t[1]: t[2] for t in told}[AGENT] == f"[stackshot] Oliver did his step on a13: {_STEPN}. It's yours now → {BOARD}/items/a13", told)
     check("Done: the answer is tracked for the escalation like any decision, and no issue comment is queued for it", "a13" in _web_answers._answers_load() and not any("comment" in x for x in jobs()), jobs()[-1:])
     r_again = post("/items/a13/answer", {"token": tok("a13"), "act": "done", "text": "again"})
     check("Done twice: the second finds no step any more, nothing more written", r_again.headers["location"] == "/items/a13?sent=nostep" and len(rd("a", 13)["metadata"]["answers"]) == 1)
@@ -575,12 +575,12 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     m14 = rd("a", 14)["metadata"]
     check("Done with no note and no session in needs: the item goes to the project's keeper (never its creator), the answer is a bare Done, the redirect names the keeper",
           r_d14.headers["location"] == "/?sent=done&item=a14&then=home-keeper" and m14.get("mover") == "home-keeper" and "state" not in m14 and [(a["choice"], a.get("text")) for a in m14["answers"]] == [("Done", None)], (r_d14.headers.get("location"), m14))
-    r_d18 = post("/items/a18/answer", {"token": tok("a18"), "act": "done", "text": "ok"}); m18 = rd("a", 18)["metadata"]
+    r_d18 = post("/items/a18/answer", {"token": tok("a18"), "act": "done", "text": ""}); m18 = rd("a", 18)["metadata"]
     check("Done on an item that stores mover and then too: they are replaced, the item reads as the then-mover's", m18.get("mover") == "home-agent" and "then" not in m18 and "state" not in m18 and _model.derive(rd("a", 18)).mover == "home-agent", m18)
     # F1: a then-mover that is neither the owner nor in needs is told, and its write settles the pending answer (the keeper is not told "its owner has not written")
-    told.clear(); r_19 = post("/items/a19/answer", {"token": tok("a19"), "act": "done", "text": "go on"}); m19 = rd("a", 19)["metadata"]
+    told.clear(); r_19 = post("/items/a19/answer", {"token": tok("a19"), "act": "done", "text": ""}); m19 = rd("a", 19)["metadata"]
     check("Done with then = home-keeper (not in needs): the item moves to home-keeper, who alone is told, once", m19.get("mover") == "home-keeper" and sorted(t[1] for t in told) == [STEW]
-          and any(t[1] == STEW and "It's yours now, with his note: “go on”" in t[2] for t in told), (m19, told))
+          and any(t[1] == STEW and "It's yours now" in t[2] for t in told), (m19, told))
     check("…the answer is pending for the then-mover, and its write settles it", sorted(_web_answers._answers_load().get("a19", {}).get("told", [])) == [STEW], _web_answers._answers_load().get("a19"))
     check("Done on a step item (mover Oliver, then home-keeper, no needs): needs names the then-mover, and the notice goes to it, not the page's keeper",
           m19.get("needs") == [STEW] and telling.notice_to(m19) == [(STEW, "as a session named in its needs")]
@@ -715,10 +715,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     r_n143 = post("/items/a143/answer", {"token": tok("a143"), "act": "note", "text": "late note"})
     check("Send note on an item with no step: a comment, as the Send of an old page", r_n143.headers["location"] == "/items/a143?sent=comment" and [a["kind"] for a in rd("a", 143)["metadata"]["answers"]] == ["comment"], r_n143.headers.get("location"))
     told.clear(); r_d142 = post("/items/a142/answer", {"token": tok("a142"), "act": "done", "text": "ran it, ok", "back": "/#task-a-142"}); m142 = rd("a", 142)["metadata"]
-    check("Done with a note after a note was refused: sent=donenote, the step is ticked (state and step gone, item with the then-mover), the answer is a Done carrying the note, and the then-mover is told the step is done and shown it",
-          r_d142.headers["location"] == "/?sent=donenote&item=a142&then=home-agent#task-a-142" and "state" not in m142 and "step" not in m142 and m142.get("mover") == "home-agent"
-          and [(a["kind"], a["choice"], a["text"]) for a in m142["answers"]] == [("decision", "Done", "ran it, ok")]
-          and {t[1]: t[2] for t in told}[AGENT] == f"[stackshot] Oliver did his step on a142: {_STEPN}. It's yours now, with his note: “ran it, ok” → {BOARD}/items/a142", (r_d142.headers.get("location"), m142, told))
+    check("Done pressed with a note in the box (Ctrl+Enter) is a note, never a Done: sent=stepreply, recorded as his note on the step (kind step-reply, no choice), the step's state gone and the item with the then-mover, who is told it is a note to judge",
+          r_d142.headers["location"] == "/?sent=stepreply&item=a142&then=home-agent#task-a-142" and "state" not in m142 and m142.get("mover") == "home-agent"
+          and [(a["kind"], a.get("choice"), a["text"]) for a in m142["answers"]] == [("step-reply", None, "ran it, ok")]
+          and {t[1]: t[2] for t in told}[AGENT] == f"[stackshot] Oliver sent a note on his step on a142: {_STEPN}. It's yours now with his note: “ran it, ok”{_judge} → {BOARD}/items/a142", (r_d142.headers.get("location"), m142, told))
+    check("…the note waits for its receiver: a pending answer is tracked for a142 (the keeper is told if the receiver writes nothing in 30 minutes)", "a142" in _web_answers._answers_load(), _web_answers._answers_load().get("a142"))
     r_s44 = post("/items/a41/answer", {"token": tok("a41"), "act": "send", "text": "x" * 4001})
     check("a step note over 4000 characters is refused as any answer", r_s44.headers["location"] == "/items/a41?sent=toolong")
     check("an old page's act=done still works (the Done checks above); its act=comment on a step form stays a comment and the step stands (the Send of a page loaded before the release)",

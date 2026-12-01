@@ -153,9 +153,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           (a1["metadata"]["answers"][0], a2["metadata"]["answers"][0]))
 
     # ---- 2. a Done, and a note on his step
-    r3 = pat(3, {"act": "done", "text": "ran it, it said ok"}); a3 = rd(3)
+    r3 = pat(3, {"act": "done", "text": ""}); a3 = rd(3)
     check("a Done by the second person: the answer has `by`, the checklist line it checked is done by him, the author is him, the item went on to its then-mover",
-          r3.headers["location"].startswith("/items/a3?sent=donenote") and [(a["kind"], a["choice"], a.get("by")) for a in a3["metadata"]["answers"]] == [("decision", "Done", "Pat")]
+          r3.headers["location"].startswith("/items/a3?sent=done") and [(a["kind"], a["choice"], a.get("by")) for a in a3["metadata"]["answers"]] == [("decision", "Done", "Pat")]
           and done_by(3) == [("done", "Pat")] and a3["written_by"] == "Pat" and "step" not in a3["metadata"], (r3.headers.get("location"), a3["metadata"], done_by(3)))
     _wt_update.stackshot_update("a4", sender="home-agent", step=STEP4, mover="Pat", next="home-agent: confirm the runs are gone\nPat: `for id in 1 2; do echo $id; done`")
     check("setup: the server made his step on item 4 (owner_step)", rd(4)["metadata"].get("owner_step") == f"Pat: {STEP4}", rd(4)["metadata"].get("owner_step"))
