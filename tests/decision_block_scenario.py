@@ -74,6 +74,7 @@ from starlette.testclient import TestClient
 from stackshot.web import server
 from stackshot.web.auth import signin as _signin
 from stackshot.core import config as _cfg
+from stackshot.core import board_names as _bd
 from stackshot.github import ghsync as _gh
 from stackshot.service import decision_block as D
 
@@ -225,7 +226,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     cfg9 = cfg_of(get("/canvas/39/raw?fit=1&decide=1").text, k9)
     check("live block: an empty first block is passed over, the options belong to the second", cfg9 is not None and cfg9.get("labels") == ["Wait", "Ship", "Drop"], cfg9)
     check("live block: a data-decision with letters in front of the number names no item", D.blocks('<div data-decision="x12"><i data-option="A"></i></div>')[0]["item"] == "")
-    check("live block: the script reads the key as strictly as the server", "(\\d+)/.exec" not in D.injection({"words": {}, "items": {}}) and "^\\s*(?:board#)?(\\d+)\\s*$" in D.injection({"words": {}, "items": {}}))
+    check("parse: the board's own name and the word board both read as the item", all(D.blocks(f'<div data-decision="{w}#12"><i data-option="A"></i></div>')[0]["item"] == "12" for w in ("board", _gh.id_prefix())))
+    check("live block: the script reads the key as strictly as the server", "(\\d+)/.exec" not in D.injection({"words": {}, "items": {}}) and "^\\s*(?:" + _bd.id_word() + "#)?(\\d+)\\s*$" in D.injection({"words": {}, "items": {}}))
 
     # ---------------------------------------------------------------- the memo box and the arrow only where the viewer has the carried form
     script = D.injection({"words": {}, "items": {}})

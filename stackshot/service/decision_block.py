@@ -21,9 +21,11 @@ import re
 from html.parser import HTMLParser
 
 from stackshot.core import canvas_words as _cw
+from stackshot.core import board_names as _bd
+from stackshot.github import ghsync as _gh
 
 _VOID = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"))
-_ITEM = re.compile(r"\s*(?:board#)?(\d+)\s*")
+_ITEM = _gh.NamedRx(r"\s*(?:<B>#)?(\d+)\s*")      # <B>: board or this board's own name (ghsync.id_word), so a name, the word board or a bare number all read as the item
 _LETTER = re.compile(r"^[A-Z] · ")      # the letter a lettered option's posted value carries (service/answer.py: web/answers.py _split_letter)
 
 
@@ -145,7 +147,7 @@ function mk(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x)e.tex
 function start(){
 var seen={};
 [].forEach.call(document.querySelectorAll('[data-decision]'),function(blk){
-var m=/^\s*(?:board#)?(\d+)\s*$/.exec(blk.getAttribute('data-decision')||''),key=m&&m[1],st=key&&C.items[key];
+var m=/^\s*(?:__B__#)?(\d+)\s*$/.exec(blk.getAttribute('data-decision')||''),key=m&&m[1],st=key&&C.items[key];
 if(!st||seen[key]||blk.closest('script,style,template,textarea')||(blk.parentElement&&blk.parentElement.closest('[data-decision]')))return;
 var opts=[].filter.call(blk.querySelectorAll('[data-option]'),function(o){return o.getAttribute('data-option').trim()});
 if(!opts.length)return;seen[key]=1;if(opts.length!==st.labels.length)return;live[key]=blk;
@@ -190,7 +192,7 @@ def injection(config: dict) -> str:
     place of the recorded option in the block (-1 for none). An item that is not open (decided, closed, or no longer asking) leaves its block read-only with the option that was recorded marked. An open block shows
     its memo box and arrow only once the window that frames it says the item's answer form is there for this viewer."""
     cfg = html.escape(json.dumps(config, ensure_ascii=False, separators=(",", ":")), quote=True)
-    return STYLE + _SCRIPT.replace("__CFG__", cfg)
+    return STYLE + _SCRIPT.replace("__B__", _bd.id_word()).replace("__CFG__", cfg)
 
 
 def chosen_label(choice: str) -> str:
