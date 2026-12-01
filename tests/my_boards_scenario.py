@@ -9,7 +9,7 @@ Covers:
   * a member of B never gets a text that names A: the `/` body of a member of B is diffed against A's name and address;
   * `/<name>/` (the mark of this board's own address) is the home, `/` the list; `/boards` redirects to `/`;
   * a `title` key is ignored with a note: a board has no second label;
-  * the board switcher (a ▾ beside the name, its first entry "My boards list", this board marked current, the helper sentence a tooltip) is on the home, an item page and a project page, once each, and not on /join; a board without the members file, or with the sign-in left to the edge (`[auth] ui_open`), has no
+  * the board switcher (a ▾ beside the name, its rows only, no heading line, this board marked current, the helper sentence a tooltip) is on the home, an item page and a project page, once each, and not on /join; a board without the members file, or with the sign-in left to the edge (`[auth] ui_open`), has no
     list and no link, and its `/` is the home as before;
   * logged out: a browser is sent to the sign-in with `/` as the page to come back to, a script gets the 401, a forged cookie is nobody; sign-in with no page asked for returns to `/`, and a page that was asked for is kept;
   * the answers make no write: the store, the members file and the cookies are as they were, and a POST is no route of them.
@@ -158,8 +158,8 @@ def body_of(t):
 
 
 def mylinks(page):
-    """How many switchers the page has: the ▾ menu whose first entry is the link to the list (the old small link of the header is gone)."""
-    return len(re.findall(r'<details class="bsw">.*?<a class="bmh" role="menuitem" href="/">My boards list</a>', page, flags=re.S))
+    """How many switchers the page has: the ▾ menus (a menu is its board rows only; the old small link of the header is gone)."""
+    return len(re.findall(r'<details class="bsw"><summary class="bsw-b"', page))
 
 
 with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
@@ -258,13 +258,13 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         r = req("GET", path, ADA)
         check(f"{label} answers a member and carries the link once", r.status_code == 200 and mylinks(r.text) == 1, (r.status_code, r.text.count("My boards")))
         check(f"{label}: the link is in the header, with no explaining text beside it", r.text.find('class="bsw"') < r.text.find("</header>") and 'class="myb"' not in r.text and "boards.menu" not in r.text)
-    for who, why, nrows in ((ADA, "two boards", 3), (DEE, "one board", 2)):
+    for who, why, nrows in ((ADA, "two boards", 2), (DEE, "one board", 1)):
         r = req("GET", "/index.html", who)
         menu = re.search(r'<details class="bsw"><summary class="bsw-b" aria-label="[^"]*">&#9662;</summary><div class="bmenu" role="menu" title="([^"]*)">(.*?)</div></details>', r.text, flags=re.S)
         check(f"{why}: the board name has the ▾ menu, with one board as with several", menu is not None, r.text[:300])
         body = menu.group(2) if menu else ""
-        check(f"{why}: the menu's first entry is the list of boards (a link to /), then this board's row marked as the current one",
-              re.match(r'<a class="bmh" role="menuitem" href="/">My boards list</a><a class="bmi cur" role="menuitem" aria-current="true" aria-label="[^"]*, current board" href="/index.html"><span class="bmn">', body) is not None and "&#9662;" not in body, body[:400])
+        check(f"{why}: the menu has no heading row and no link to /; it starts with this board's row marked as the current one",
+              'class="bmh"' not in body and 'href="/"' not in body and "My boards list" not in r.text and re.match(r'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="[^"]*, current board" href="/index.html"><span class="bmn">', body) is not None and "&#9662;" not in body, body[:400])
         check(f"{why}: the current row shows a check after its name and no word, and the check is hidden from screen readers while the row's label says the board is current",
               body.count('class="bmc"') == 1 and '<span class="bmc" aria-hidden="true">&#10003;</span></a>' in body and "current" not in re.sub(r"<[^>]*>", "", body) and re.search(r'aria-label="([^"]*), current board" href="/index.html"><span class="bmn">\1</span>', body) is not None, body[:500])
         check(f"{why}: every row is a menuitem link in a role=menu, and only the current row carries the check", body.count('role="menuitem"') == nrows and body.count("<a ") == nrows and body.count("&#10003;") == 1 and menu is not None, body[:500])
