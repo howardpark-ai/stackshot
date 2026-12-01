@@ -1,0 +1,84 @@
+"""page_marks_note.py: the notice for a decision item whose option letters, their order or their count differ from the options its canvas shows.
+
+The canvas that designs a decision is the one source of its options, in logical order, and the item's options follow it. A canvas marks an option with `data-option="<letter>"` on the element that
+shows it, and a block of a shared canvas with `data-for="<item number>"` on an element around that item's options (canvas_page.option_marks). The board letters an item's options by place (A, B, C ...),
+so the item's letters are the first n capitals. Said on a canvas write (for each decision item the page links) and on an item write (for the item): a `notice:` line, never a refusal, and nothing is
+changed. A canvas with no marked options, an item with none, a canvas that cannot be read, or any trouble gives no line."""
+from __future__ import annotations
+
+import sys
+from typing import Any
+
+from stackshot.core import config as _cfg
+from stackshot.github import ghsync as _gh
+from stackshot.model.ids import _norm_id
+from stackshot.service import canvas as _canvas
+from stackshot.service import canvas_page as _page
+from stackshot.service import store as _svcstore
+
+
+def _letters(item: dict[str, Any]) -> list[str]:
+    """The letters the board gives the item's options: A, B, C ... by place."""
+    opts = [o for o in (item.get("metadata") or {}).get("options") or [] if isinstance(o, dict)]
+    return [chr(65 + i) for i in range(min(len(opts), 26))]
+
+
+def _sentence(gid: str, number: Any, have: list[str], shown: list[str]) -> str:
+    where = f"canvas {number}" if number else "this canvas"
+    return (f"{_gh.shown(gid)}'s options are {', '.join(have)} but {where} shows {', '.join(shown)}: the canvas that designs a decision is the one source of its options, in its order, "
+            "and the item's options follow it. Write the item's options in the canvas's order (or fix the canvas); the write is saved as it is")
+
+
+def _one(gid: str, page: str, board: str, number: Any, item: "dict[str, Any] | None" = None) -> str:
+    """The sentence for `gid` against the options `page` marks for it, "" when they agree or nothing can be compared."""
+    marks = _page.option_marks(page)
+    if not marks:
+        return ""
+    nums = _page.item_links(page, board)
+    mine = [n for n in nums if _norm_id(f"{_gh.id_prefix()}#{n}") == gid]
+    shown = marks.get(mine[0]) if mine else None
+    if shown is None and len(nums) <= 1:
+        shown = marks.get(None)
+    have = _letters(item if item is not None else _svcstore._load(gid))
+    if not shown or not have or shown == have:
+        return ""
+    return _sentence(gid, number, have, shown)
+
+
+def for_canvas(page: str, board: str, number: Any = None) -> list[str]:
+    """The notices of a canvas write: one sentence for each item the page links whose options differ from the ones the page marks for it."""
+    try:
+        if not board or "data-option" not in page:
+            return []
+        out = []
+        for n in _page.item_links(page, board):
+            gid = _norm_id(f"{_gh.id_prefix()}#{n}")
+            try:
+                one = _one(gid, page, board, number)
+            except Exception:      # noqa: BLE001  (an item that cannot be read: nothing to compare for it)
+                continue
+            if one:
+                out.append(one)
+        return out
+    except Exception as e:  # noqa: BLE001  — the page is saved; a notice that fails is a stderr line
+        print(f"canvas options note: not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return []
+
+
+def for_item(gid: str, item: "dict[str, Any] | None" = None) -> str:
+    """The `notice:` line of an item write (with its leading line break), "" when the options agree or nothing can be compared."""
+    try:
+        if not _canvas.root().is_dir():
+            return ""
+        recs = _canvas.for_item(gid)
+        if not recs:
+            return ""
+        raw = _canvas.page(int(recs[0]["number"]), recs[0]["current"])
+        board = str(_cfg.get("instance", "board_url") or "").strip().rstrip("/")
+        if raw is None or not board:
+            return ""
+        one = _one(gid, raw.decode("utf-8", "replace"), board, recs[0]["number"], item)
+    except Exception as e:  # noqa: BLE001  — the write is saved; a line that fails is a stderr line, never a failed call
+        print(f"canvas options note: {gid} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
+    return f"\nnotice: {one}" if one else ""

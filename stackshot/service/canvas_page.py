@@ -5,6 +5,7 @@ Saved (service/canvas_write.py calls these):
                                   `data-href`, a `<link>`, or an anchor in the head, a title, a textarea, a noscript or a template, or one that is hidden. The first part is the first FIRST_PART
                                   characters once the head, comments, styles and scripts are taken out, so a link written into a script or a comment does not stand for one a reader can click.
     notices(page, board, decision)  what to tell the writer about a decision page (never a refusal): its visible text is longer than one screen, or its first line carries no question or no recommendation.
+    option_marks(page)            the option letters the page marks (`data-option`, in blocks `data-for`), per item number; page_marks_note.py compares them with an item's options.
     visible_lines(page, board)    the page's visible text, one line per block, the item link's own text left out (it is a way to the item, not what the page says).
 
 Served (web/routes/canvas.py calls this on the raw address; the stored bytes never change):
@@ -255,6 +256,47 @@ def visible_lines(page: str, board: str) -> list[str]:
     p.close()
     p.flush()
     return p.lines
+
+
+class _OptionMarks(HTMLParser):
+    """The option letters a page marks, per item: an element with `data-option="<letter>"` shows that option; the nearest element around it with `data-for="<item number>"` (the number, or the
+    item's id written as `<board name>#N`) says which item the block belongs to. A mark with no such element around it is the page's own (key None)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.blocks: dict[int | None, list[str]] = {}
+        self._open: list[tuple[str, int | None]] = []
+
+    def _mark(self, tag, attrs, push):
+        d = {k: (v or "") for k, v in attrs}
+        scope = self._open[-1][1] if self._open else None
+        m = re.search(r"(\d+)\s*$", d.get("data-for", ""))
+        if m:
+            scope = int(m.group(1))
+        if "data-option" in d and d["data-option"].strip():
+            self.blocks.setdefault(scope, []).append(d["data-option"].strip().upper())
+        if push:
+            self._open.append((tag, scope))
+
+    def handle_starttag(self, tag, attrs):
+        self._mark(tag, attrs, tag not in _VOID)
+
+    def handle_startendtag(self, tag, attrs):
+        self._mark(tag, attrs, False)
+
+    def handle_endtag(self, tag):
+        for i in range(len(self._open) - 1, -1, -1):
+            if self._open[i][0] == tag:
+                del self._open[i:]
+                return
+
+
+def option_marks(page: str) -> dict[int | None, list[str]]:
+    """The option letters the page marks (see _OptionMarks), in the order they stand, per item number; key None holds the marks that name no item. Empty for a page that marks none."""
+    p = _OptionMarks()
+    p.feed(_HIDDEN.sub("", page))
+    p.close()
+    return p.blocks
 
 
 def notices(page: str, board: str, decision: bool) -> list[str]:

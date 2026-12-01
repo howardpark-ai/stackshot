@@ -7,7 +7,7 @@
     read_page(n, version) the stored page of a canvas, or of one of its versions, as text, cut at READ_CAP bytes with a line that says how much was left out
 
 A page is saved only when it holds, in its first part, a link to an item (`href="<board>/items/N"`, canvas_page.item_link), is text (UTF-8, no NUL byte, not empty, at most MAX_BYTES). A decision page that
-is long or opens without a question and a recommendation is saved all the same, with a notice in the answer (canvas_page.notices). Writes are off until `[canvas] write` is true (they stay off until the
+is long or opens without a question and a recommendation is saved all the same, with a notice in the answer (canvas_page.notices), as is a page whose marked options differ from the options of an item it links (page_marks_note). Writes are off until `[canvas] write` is true (they stay off until the
 import has moved the pages in, since two stores would give out the same numbers); the reads are never off. Each write is one stretch under the store's lock, the bytes written before the record that names
 them, as the import does. The same store, record and files as the import: a canvas written here and one moved in read alike.
 
@@ -28,6 +28,7 @@ from stackshot.core import readonly as _ro
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _norm_id
 from stackshot.service import canvas as _c
+from stackshot.service import page_marks_note as _options
 from stackshot.service import canvas_page as _page
 
 READ_CAP = 200_000       # what one read returns of a page (an MCP result is no place for 5 MiB); the rest is at the page's address
@@ -104,8 +105,8 @@ def _is_decision(item: str) -> bool:
     return "decision" in needs
 
 
-def _notices(text: str, item: str) -> list[str]:
-    return _page.notices(text, board(), _is_decision(item)) + _page.dark_notices(text)
+def _notices(text: str, item: str, number: int | None = None) -> list[str]:
+    return _page.notices(text, board(), _is_decision(item)) + _page.dark_notices(text) + _options.for_canvas(text, board(), number)
 
 
 def _now(rec: dict[str, Any]) -> tuple[float, str]:
@@ -189,7 +190,7 @@ def update(number: Any, text: str, title: str = "", session: str = "") -> tuple[
     number = _number(number)
     data, name, item = _checked(text, title)
     who = _c._text(session, "session", _c.SESSION_MAX)
-    notices = _notices(text, item)
+    notices = _notices(text, item, number)
     with _c._LOCK:
         rec = _read(number)
         old = rec["current"]
