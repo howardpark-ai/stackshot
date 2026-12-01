@@ -1837,6 +1837,7 @@ def _run_stale_s(): return 3 * max(float(_runners.conf("panel_refresh_s")), _eve
 
 class Board:
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
+    PANEL_READS_LOG = False      # True reads the History for the brief panel as the page once did (tests/panel_history_check.py compares the two)
 
     def __init__(self, data_dir: str, now=None, viewer: str = ""):
         """`viewer`: the member the home page is drawn for (the signed-in one). On a board of several members Your move holds only what names that member, another member's move is listed under
@@ -2900,7 +2901,7 @@ class Board:
             wend = (w_.until or w_.backstop or _ip.clean(m.get("wake"))) if (_ip.wait_shows_end(w_) or _model.server_end(m)) else ""      # (the day the server stored when the call gave none is shown even on a wait on the close of an item) a wait the fields end by a date (a relay's ask-by, an event's backstop), else the wake the item carries; none for a wait on the close of an item
         post = w_.mover if (waiting and w_) else ""
         # ---- the History, split: what changed, and what people said
-        evs, more = self.item_log(r)
+        evs, more = self.item_log(r) if (parts is None or self.PANEL_READS_LOG) else ([], 0)      # the brief panel (parts) never draws the History or Comments, and reading them is the store's git (a whole `git log --follow` for an item not read since the server started)
         changes, said_ = [x for x in evs if not x["comment"]], [x for x in evs if x["comment"]]
         li = lambda x: f'<li class="ev ev-{x["kind"]}"><div class="eh">{"<b>" + e(x["who"]) + "</b> · " if x["who"] else ""}<span class="t">{e(self.span_words(x["ts_from"], x["ts"]) if x.get("ts_from") else self.when(x["ts"]))}</span>{" " + x["mark"] if x.get("mark") else ""}</div><div class="w">{self.mentions(x["html"], r["gid"])}</div></li>'
         extra = []
