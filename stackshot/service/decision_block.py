@@ -6,6 +6,7 @@ naming its own item, so the data repeats; this stage gives life to the first blo
 
     blocks(page)                        [{"item": "<digits>" or "", "options": [label, ...]}, ...] in page order
     live(page, key)                     the first block that names item `key` and holds an option, else None
+    stored_labels(block, stored)        the item's stored label for each option of a block, in its order: what the script is handed, so it compares nothing itself
     notices(page, key, labels)          what to tell the writer of a page with blocks (never a refusal): a block for another item, more than one block, a block with no option, labels that differ from the item's
     flat(label)                         a label as it is compared: tags out, entities decoded, quotes plain, case folded, spaces collapsed
     injection(config)                   the markup a served page is given where it has a live block: the styles and the script that make its options selectable and add the memo box with its up-arrow send
@@ -82,6 +83,15 @@ def live(page: str, key: str) -> dict | None:
     return next((b for b in blocks(page) if b["item"] == str(key) and b["options"]), None)
 
 
+def stored_labels(block: dict, stored: list[str]) -> list[str]:
+    """The item's stored label for each option of `block`, in the block's order ("" for an option the item does not store). This is the one place a page's label meets a stored one (`flat`); the script is
+    handed the result and selects by it, with no comparison of its own."""
+    by: dict[str, str] = {}
+    for x in stored:
+        by.setdefault(flat(x), x)
+    return [by.get(flat(o), "") for o in block["options"]]
+
+
 def notices(page: str, key: str, labels: list[str] | None) -> list[str]:
     """What to tell the writer of a page that holds decision blocks, one sentence each; none for a page with no block. `key` is the number of the item the page is for, `labels` the item's stored option
     labels (None or empty: the item has none to compare with)."""
@@ -131,44 +141,54 @@ STYLE = """<style data-canvas-decision>
 _SCRIPT = r"""<script data-canvas-decision data-c="__CFG__">
 (function(){
 var C=JSON.parse(document.currentScript.getAttribute('data-c')),W=C.words,live={};
-function flat(s){return String(s||'').replace(/\s+/g,' ').trim().toLowerCase()}
 function mk(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x)e.textContent=x;return e}
 function start(){
+var seen={};
 [].forEach.call(document.querySelectorAll('[data-decision]'),function(blk){
-var key=(/(\d+)/.exec(blk.getAttribute('data-decision')||'')||[])[1],st=key&&C.items[key];if(!st||live[key])return;live[key]=blk;
-var opts=[].slice.call(blk.querySelectorAll('[data-option]')),pick=null,box,ta,send,note;
+var m=/^\s*(?:board#)?(\d+)\s*$/.exec(blk.getAttribute('data-decision')||''),key=m&&m[1],st=key&&C.items[key];
+if(!st||seen[key]||blk.closest('script,style,template,textarea')||(blk.parentElement&&blk.parentElement.closest('[data-decision]')))return;
+var opts=[].filter.call(blk.querySelectorAll('[data-option]'),function(o){return o.getAttribute('data-option').trim()});
+if(!opts.length)return;seen[key]=1;if(opts.length!==st.labels.length)return;live[key]=blk;
+var pick=null,box,ta,send,note,got=false;
 blk.setAttribute('role','radiogroup');
 function paint(){opts.forEach(function(o){var on=o===pick;if(on)o.setAttribute('data-selected','');else o.removeAttribute('data-selected');o.setAttribute('aria-checked',on?'true':'false')});if(send)send.disabled=!pick||send.hasAttribute('aria-busy')}
 function say(t,alert){if(!note){note=mk('p','cvd-state');blk.appendChild(note)}note.setAttribute('role',alert?'alert':'status');note.textContent=t}
 function lock(){blk.setAttribute('data-locked','');opts.forEach(function(o){o.setAttribute('aria-disabled','true');o.tabIndex=-1});if(box){box.remove();box=null}}
 opts.forEach(function(o){o.setAttribute('role','radio');o.tabIndex=0;
-function toggle(){if(blk.hasAttribute('data-locked')||(send&&send.hasAttribute('aria-busy')))return;pick=pick===o?null:o;paint()}
+function toggle(){if(!box||blk.hasAttribute('data-locked')||(send&&send.hasAttribute('aria-busy')))return;pick=pick===o?null:o;paint()}
 o.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('a'))return;toggle()});
 o.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}})});
-if(!st.open){lock();var w=opts.filter(function(o){return flat(o.getAttribute('data-option'))===flat(st.chosen)})[0];if(w){pick=w;paint()}say(W.closed);return}
-box=mk('div','cvd-box');box.setAttribute('role','group');
+if(!st.open){lock();if(st.chosen>=0&&opts[st.chosen]){pick=opts[st.chosen];paint()}say(W.closed);return}
+function mkbox(){box=mk('div','cvd-box');box.setAttribute('role','group');
 ta=mk('textarea');ta.rows=1;ta.maxLength=4000;ta.setAttribute('aria-label',W.memo);
 send=mk('button','cvd-send','↑');send.type='button';send.disabled=true;send.setAttribute('aria-label',W.send);
 var q=mk('button','cvd-q','?');q.type='button';q.setAttribute('aria-label',W.help);q.setAttribute('data-tip',W.tip);q.tabIndex=0;
 box.appendChild(ta);box.appendChild(q);box.appendChild(send);blk.appendChild(box);
+send.addEventListener('click',go);
+ta.addEventListener('keydown',function(e){if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();go()}});paint()}
 function go(){if(!pick||send.hasAttribute('aria-busy'))return;send.setAttribute('aria-busy','true');send.disabled=true;ta.readOnly=true;
 if(note){note.remove();note=null}
 blk._t=setTimeout(function(){free();say(W.failed,true)},20000);
-parent.postMessage({canvasDecision:{item:key,choice:pick.getAttribute('data-option'),text:ta.value}},'*')}
+parent.postMessage({canvasDecision:{item:key,choice:st.labels[opts.indexOf(pick)],text:ta.value}},'*')}
 function free(){clearTimeout(blk._t);send.removeAttribute('aria-busy');ta.readOnly=false;paint()}
-send.addEventListener('click',go);
-ta.addEventListener('keydown',function(e){if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();go()}});
 blk._done=function(ok){if(ok){clearTimeout(blk._t);lock();say(W.sent)}else{free();say(W.failed,true)}};
+blk._form=function(has){if(got)return;got=true;clearInterval(blk._h);if(has)mkbox();else lock()};
+var tries=0;function hello(){parent.postMessage({canvasDecisionHello:{item:key}},'*')}
+blk._h=setInterval(function(){if(got||++tries>12)return clearInterval(blk._h);hello()},500);hello();
 paint()})}
-window.addEventListener('message',function(e){if(e.source!==parent)return;var d=e.data&&e.data.canvasDecided;if(!d||typeof d!=='object')return;var b=live[String(d.item)];if(b&&b._done)b._done(!!d.ok)});
+window.addEventListener('message',function(e){if(e.source!==parent||!e.data||typeof e.data!=='object')return;var d=e.data.canvasDecided,f=e.data.canvasDecisionForm;
+if(d&&typeof d==='object'){var b=live[String(d.item)];if(b&&b._done)b._done(!!d.ok)}
+if(f&&typeof f==='object'){var c=live[String(f.item)];if(c&&c._form)c._form(!!f.has)}});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 </script>"""
 
 
 def injection(config: dict) -> str:
-    """The styles and the script a page with a live block is served with. `config` is {"words": {memo, send, help, tip, sent, failed, closed}, "items": {"<item number>": {"open": bool, "chosen": str}}}:
-    the words are in the board's language; an item that is not open (decided, closed, or no longer asking) leaves its block read-only with the option that was recorded marked."""
+    """The styles and the script a page with a live block is served with. `config` is {"words": {memo, send, help, tip, sent, failed, closed}, "items": {"<item number>": {"open": bool, "chosen": int, "labels": [str]}}}:
+    the words are in the board's language; `labels` is the item's stored label for each option of the live block (stored_labels), in the block's order, which the page sends instead of its own words; `chosen` is the
+    place of the recorded option in the block (-1 for none). An item that is not open (decided, closed, or no longer asking) leaves its block read-only with the option that was recorded marked. An open block shows
+    its memo box and arrow only once the window that frames it says the item's answer form is there for this viewer."""
     cfg = html.escape(json.dumps(config, ensure_ascii=False, separators=(",", ":")), quote=True)
     return STYLE + _SCRIPT.replace("__CFG__", cfg)
 

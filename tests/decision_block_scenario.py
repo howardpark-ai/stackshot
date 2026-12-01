@@ -58,6 +58,16 @@ item(3)                                     # a decision with no canvas
 item(4)                                     # a decision whose canvas was undone to a page with no block
 item(5, answers=[{"kind": "decision", "choice": "Ship", "at": now - 60}], needs=[])      # decided already
 (T / "store/g/5.json").write_text(json.dumps({**json.loads((T / "store/g/5.json").read_text()), "status": "completed"}))
+import unicodedata
+HANGUL = "".join(chr(c) for c in (0xBC30, 0xD3EC, 0x20, 0xC548, 0x20, 0xD568))                            # the stored label, composed (NFC); a page may write it decomposed
+VARIANTS = {                                       # item number: (the stored options' labels, the page's labels for the same options)
+    6: (["Don't ship", "Wait", "Drop"], ["Don’t ship", "Wait", "Drop"]),
+    7: ([HANGUL, "Wait", "Drop"], [unicodedata.normalize("NFD", HANGUL), "Wait", "Drop"]),
+    8: (["Wait...", "Ship", "Drop"], ["Wait…", "Ship", "Drop"]),
+}
+for _n, (_stored, _page) in VARIANTS.items():
+    item(_n, options=[{"label": x, "line": "a line", "recommended": i == 1} for i, x in enumerate(_stored)])
+item(9)                                     # an empty first block, then the full one, for the same item
 (T / "secrets/clients.json").write_text(json.dumps({"testbox": {"sha256": hashlib.sha256(TOKEN.encode()).hexdigest()}}))
 
 from starlette.testclient import TestClient
@@ -182,6 +192,46 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     put("g4", page(block(k4, ["Wait", "Ship", "Drop"])), 14, 1790000200.0, title="Undone")
     r4, c4 = carried("/items/4")
     check("undo: a page with the block again carries the decision", c4, c4)
+
+    # ---------------------------------------------------------------- one rule for a label: the server matches, the script is handed the stored label
+    import html as _html
+
+    def cfg_of(text, key):
+        m = re.search(r'<script data-canvas-decision data-c="([^"]*)"', text)
+        return json.loads(_html.unescape(m.group(1)))["items"][str(key)] if m else None
+
+    def radios(text):
+        out = []
+        for v in re.findall(r'<input type="radio" name="choice" value="([^"]*)"', text):
+            v = _html.unescape(v)
+            out.append(v[4:] if re.match(r"^[A-Z] · ", v) else v)
+        return out
+
+    for n, (stored, written) in VARIANTS.items():
+        kn = _gh.href_id(f"g{n}")
+        put(f"g{n}", page(block(kn, written)), 30 + n, 1790000000.0, title="Variant")
+        rv = get(f"/items/{n}")
+        check(f"variant {n}: the page's label equals the stored one, so the canvas carries the decision", "ianswer cvcarried" in rv.text, rv.status_code)
+        cfg = cfg_of(get(f"/canvas/{30 + n}/raw?fit=1&decide=1").text, kn)
+        check(f"variant {n}: the script is handed the stored label of each page option", cfg is not None and cfg.get("labels") == stored, cfg)
+        check(f"variant {n}: each label the script sends is a radio on the item's own form", cfg is not None and all(x in radios(rv.text) for x in cfg.get("labels", [])), (cfg, radios(rv.text)))
+    cl = cfg_of(get("/canvas/15/raw?fit=1&decide=1").text, k5)
+    check("closed: the recorded option is named by its place in the block", cl is not None and cl.get("open") is False and cl.get("chosen") == 1, cl)
+    check("variant: the script holds no second normalizer", "toLowerCase" not in D.injection({"words": {}, "items": {}}))
+
+    # ---------------------------------------------------------------- the block the script adopts is the one the server chose
+    k9 = _gh.href_id("g9")
+    put("g9", page(f'<div data-decision="{k9}"><p>no options yet</p></div>', block(k9, ["Wait", "Ship", "Drop"]), f'<div data-decision="x{k9}"><i data-option="Ship"></i></div>'), 39, 1790000000.0, title="Empty first")
+    cfg9 = cfg_of(get("/canvas/39/raw?fit=1&decide=1").text, k9)
+    check("live block: an empty first block is passed over, the options belong to the second", cfg9 is not None and cfg9.get("labels") == ["Wait", "Ship", "Drop"], cfg9)
+    check("live block: a data-decision with letters in front of the number names no item", D.blocks('<div data-decision="x12"><i data-option="A"></i></div>')[0]["item"] == "")
+    check("live block: the script reads the key as strictly as the server", "(\\d+)/.exec" not in D.injection({"words": {}, "items": {}}) and "^\\s*(?:board#)?(\\d+)\\s*$" in D.injection({"words": {}, "items": {}}))
+
+    # ---------------------------------------------------------------- the memo box and the arrow only where the viewer has the carried form
+    script = D.injection({"words": {}, "items": {}})
+    check("memo: the page asks the window whether the carried form exists and draws the box on its answer only", "canvasDecisionHello" in script and "canvasDecisionForm" in script, script[-600:])
+    from stackshot.web.ui import canvas as _uicv
+    check("memo: the window answers from the carried form it holds", "canvasDecisionForm" in _uicv.FIT_JS and "canvasDecisionHello" in _uicv.FIT_JS)
 
     # ---------------------------------------------------------------- a decided item
     r5 = get("/items/5")

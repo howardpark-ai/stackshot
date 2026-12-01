@@ -85,17 +85,20 @@ function fitIn(r){var t=document.documentElement.getAttribute('data-theme');t=t=
 [].slice.call((r||document).querySelectorAll('.bcanvas>iframe')).forEach(function(f){var s=f.getAttribute('src')||'',u=fitKey(f)+(t?'&theme='+t:'');if(u!==s)f.setAttribute('src',u);var h=FIT[fitKey(f)];if(h)f.style.height=h+'px'})}
 // a decision block in a canvas page: its up-arrow asks this window to send the item's own answer form (the one `form.ianswer.cvcarried` the page keeps, hidden but for its notice), with the pick and the memo, so the answer is
 // recorded by the one answer route exactly as a pick from the item's page is. The reply (ssDecided) tells the page whether it was sent.
-function flatOf(x){return String(x||'').replace(/\s+/g,' ').trim().toLowerCase()}
+// the page sends the item's STORED label (the server matched the page's words to it, service/decision_block.py stored_labels), so a radio is found by that label as it is, with no comparison of its own
+function carriedForm(f,k){var scope=f.closest('article.bitem')||document,F=null,end='/items/'+k+'/answer';
+if(/^[A-Za-z0-9_.-]+$/.test(k))[].slice.call(scope.querySelectorAll('form.ianswer.cvcarried')).forEach(function(x){var a=x.getAttribute('action')||'';if(a.slice(-end.length)===end)F=x});return F}
 window.ssDecided=function(k,ok){var w=ASKED[k];if(!w)return;delete ASKED[k];try{w.postMessage({canvasDecided:{item:k,ok:!!ok}},'*')}catch(x){}};
-function decide(f,d,src){var k=String(d&&d.item||''),scope=f.closest('article.bitem')||document,ok=false,F=null;
-var end='/items/'+k+'/answer';if(/^[A-Za-z0-9_.-]+$/.test(k))[].slice.call(scope.querySelectorAll('form.ianswer.cvcarried')).forEach(function(x){var a=x.getAttribute('action')||'';if(a.slice(-end.length)===end)F=x});
-if(F&&!F.hasAttribute('aria-busy')){var want=flatOf(d.choice),radio=null;
-[].forEach.call(F.querySelectorAll('input[name=choice]'),function(i){var v=i.value,p=v.indexOf(' · ');if(flatOf(v)===want||(p===1&&flatOf(v.slice(4))===want))radio=i});
+function formAnswer(f,h,src){var k=String(h&&h.item||''),F=carriedForm(f,k);try{src.postMessage({canvasDecisionForm:{item:k,has:!!(F&&F.querySelector('input[name=choice]')&&F.querySelector('button[name=act][value=answer]'))}},'*')}catch(x){}}
+function decide(f,d,src){var k=String(d&&d.item||''),ok=false,F=carriedForm(f,k);
+if(F&&!F.hasAttribute('aria-busy')){var want=String(d.choice||''),radio=null;
+[].forEach.call(F.querySelectorAll('input[name=choice]'),function(i){var v=i.value,p=v.indexOf(' · ');if(v===want||(p===1&&v.slice(4)===want))radio=i});
 var b=F.querySelector('button[name=act][value=answer]'),t=F.querySelector('textarea');
 if(radio&&b&&!b.disabled&&F.requestSubmit){radio.checked=true;F._was=radio.value;if(t)t.value=String(d.text||'').slice(0,4000);if(window.ssCards)ssCards.sync(F);if(b.disabled){radio.checked=false}else{ASKED[k]=src;try{F.requestSubmit(b);ok=true}catch(x){}}}}
 if(!ok)try{src.postMessage({canvasDecided:{item:k,ok:false}},'*')}catch(x){}}
-window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='object'?d.canvasHeight:0,c=d&&typeof d==='object'?d.canvasDecision:null;
+window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='object'?d.canvasHeight:0,c=d&&typeof d==='object'?d.canvasDecision:null,q=d&&typeof d==='object'?d.canvasDecisionHello:null;
 var f=[].slice.call(document.querySelectorAll('.bcanvas>iframe')).filter(function(x){return x.contentWindow===e.source})[0];if(!f)return;
+if(q&&typeof q==='object')return formAnswer(f,q,e.source);
 if(c&&typeof c==='object')return decide(f,c,e.source);
 if(typeof h!=='number'||!isFinite(h))return;
 h=Math.max(120,Math.min(20000,Math.ceil(h)));FIT[fitKey(f)]=h;f.style.height=h+'px'});
@@ -166,7 +169,8 @@ def decision_for(rec: dict[str, Any], text: str) -> dict[str, Any] | None:
     """What the raw page of canvas `rec` (its current page, drawn in the board's panel or item page) is given for its decision block: the config of service/decision_block.py injection, or None when the
     page has no live block for the canvas's own item. An item still asking for a decision is open; any other is read-only, with the option recorded marked."""
     gid = rec.get("item")
-    if not gid or _decision.live(text, _gh.href_id(gid)) is None:
+    block = _decision.live(text, _gh.href_id(gid)) if gid else None
+    if block is None:
         return None
     try:
         from stackshot.service.store import _load
@@ -179,4 +183,8 @@ def decision_for(rec: dict[str, Any], text: str) -> dict[str, Any] | None:
     t = _i18n.t
     words = {"memo": t("canvas.decide.memo"), "send": t("canvas.decide.send"), "help": t("canvas.decide.help"), "tip": t("canvas.decide.tip"),
              "sent": t("canvas.decide.sent"), "failed": t("canvas.decide.failed"), "closed": t("canvas.decide.closed")}
-    return {"words": words, "items": {_gh.href_id(gid): {"open": is_open, "chosen": "" if is_open else _answered(item)}}}
+    from stackshot.web.render import options_of, yesno_options
+    stored = [o["label"] for o in (options_of(item) or yesno_options(item))]      # the labels the item's own form posts (carries compares the page with the same ones)
+    answered = "" if is_open else _decision.flat(_answered(item))
+    chosen = next((i for i, x in enumerate(block["options"]) if answered and _decision.flat(x) == answered), -1)
+    return {"words": words, "items": {_gh.href_id(gid): {"open": is_open, "chosen": chosen, "labels": _decision.stored_labels(block, stored)}}}
