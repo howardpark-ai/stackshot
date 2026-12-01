@@ -93,8 +93,8 @@ T0 = 1790000000.25
 
 
 def plain(b):
-    """A served page without the base theme stylesheet every page is served with (the rest of it is the stored bytes)."""
-    return b.replace(b"<style data-canvas-theme>:where(html){color-scheme:light dark}</style>", b"", 1)
+    """A served page without the base theme stylesheet every page is served with and the link script a page with a link or a script gets (the rest of it is the stored bytes)."""
+    return re.sub(rb"<script data-canvas-links>.*?</script>", b"", b.replace(b"<style data-canvas-theme>:where(html){color-scheme:light dark}</style>", b"", 1), count=1, flags=re.S)
 
 
 def sha(b):
@@ -242,6 +242,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     frames = re.findall(r"<iframe\b[^>]*>", r.text)
     check("link: /canvas/<n> opens the imported page", r.status_code == 200 and len(frames) == 1 and 'src="/canvas/7/raw"' in frames[0], (r.status_code, frames))
     check("shell: the frame is sandboxed with scripts only", len(frames) == 1 and re.findall(r'sandbox="([^"]*)"', frames[0]) == ["allow-scripts"], frames)
+    check("shell: the frame names the board's item address, so its parent opens an item of the board itself and nothing else", len(frames) == 1 and 'data-items="/items/"' in frames[0], frames)
+    check("shell: the one script (named by the policy's hash) opens a link from the frame by message, validated here, and never in the frame",
+          "window.addEventListener('message'" in r.text and "canvasLink" in r.text and "'noopener'" in r.text and "location.href=p+k" in r.text and len(re.findall(r"<script>", r.text)) == 1, r.text[-1800:])
     check("shell: the number, the title, the item's link, the way back to the board", all(x in r.text for x in ("Canvas 7", "Release plan", 'href="/items/a1"', 'href="/"')), r.text[-1500:])
     hrefs = re.findall(r'href="(/canvas/7/versions/[^"]+)"', r.text)
     check("shell: one history control listing the versions, newest first, with their times", r.text.count("<details") == 1 and hrefs == [f"/canvas/7/versions/{V2}", f"/canvas/7/versions/{V1}"]

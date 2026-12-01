@@ -75,7 +75,7 @@ def shell(rec: dict[str, Any], version: str | None) -> str:
                                 f'<span>{_esc(t("canvas.newer"))}</span><button type="button">{_esc(t("canvas.reload"))}</button></div>')
     return (f'<!doctype html><html lang="{_esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
             f'<title>{_esc(title)}</title><link rel="icon" href="{_esc(under("/favicon.svg"))}" type="image/svg+xml"><style>{_CSS}</style></head><body><header>{"".join(bar)}</header>{fresh}'
-            f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
+            f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" data-items="{_esc(under(_gh.item_page("")))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
 
 
 FIT_JS = r"""var FIT={};
@@ -86,7 +86,8 @@ window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='obje
 var f=[].slice.call(document.querySelectorAll('.bcanvas>iframe')).filter(function(x){return x.contentWindow===e.source})[0];if(!f)return;
 h=Math.max(120,Math.min(20000,Math.ceil(h)));FIT[fitKey(f)]=h;f.style.height=h+'px'});
 """      # the script that sizes a canvas frame to its page and tells it the theme, shared by the board's panel (brief_assets.py) and the item page
-ITEM_FIT = "<script>(function(){" + FIT_JS + "function t(){fitIn(document)}t();if(window.MutationObserver)new MutationObserver(t).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})})()</script>"
+LINKS_JS = _bar.LINK_FN + "window.addEventListener('message',function(e){canvasLink(e,ssToItem)});"      # a link clicked in a canvas frame is opened here, never in the frame (canvas_bar.py LINK_FN); the page defines ssToItem(key, prefix)
+ITEM_FIT = "<script>(function(){" + FIT_JS + LINKS_JS + "function ssToItem(k,p){location.href=p+k}function t(){fitIn(document)}t();if(window.MutationObserver)new MutationObserver(t).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})})()</script>"
 
 
 def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
@@ -105,7 +106,7 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
         n = rec["number"]
         src = f'{address(n)}/raw?v={rec["current"]["sha256"][:12]}' + ("&fit=1" if fit else "")
         title = _t("brief.canvas") + (f" {n}" if older else "")
-        return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{_esc(src)}" title="{_esc(title)}" loading="{"lazy" if older else "eager"}"></iframe>'
+        return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{_esc(src)}" data-items="{_esc(under(_gh.item_page("")))}" title="{_esc(title)}" loading="{"lazy" if older else "eager"}"></iframe>'
                 f'<a class="bcanvas-open" href="{_esc(address(n))}">{_esc(_t("brief.canvas_open"))}</a></section>')
     out = one(recs[0], False)
     if len(recs) > 1:

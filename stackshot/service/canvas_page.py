@@ -382,6 +382,8 @@ class _Facts(HTMLParser):
         self.head_end: tuple[int, int] | None = None        # where the head's closing tag begins
         self.after: dict[str, tuple[int, int]] = {}         # where the first head, html and doctype end
         self._script = False
+        self.scripted = False       # the page has a script (it may make links)
+        self.links_script = False   # it already carries the link script
 
     def _at(self) -> tuple[int, int]:
         return self.getpos()
@@ -408,6 +410,9 @@ class _Facts(HTMLParser):
             self.after[tag] = (line, col + len(self.get_starttag_text() or ""))
         if tag == "script":
             self._script = True
+            self.scripted = self.scripted or not any(n.startswith("data-canvas-") for n in names)      # a script this module added is not the page's own
+            if "data-canvas-links" in names:
+                self.links_script = True
 
     def handle_endtag(self, tag):
         if tag == "head" and self.head_end is None:
@@ -462,6 +467,23 @@ send();
 </script>"""
 
 
+_SCRIPT_LINKS = """<script data-canvas-links>
+(function(){
+if(parent===window)return;
+document.addEventListener('click',function(e){
+var t=e.target,a=t&&t.closest?t.closest('a[href],area[href]'):null;
+if(!a)return;
+var u=String(a.href||'');
+if(!/^https?:/i.test(u)||u.split('#')[0]===location.href.split('#')[0])return;
+e.preventDefault();parent.postMessage({canvasLink:u},'*');
+},true);
+})();
+</script>"""
+# A link clicked in the page is never loaded in its frame (the frame has no session of the board's, so the board would answer "signed out"): the page sends the address, as the browser resolved it, to the
+# window that holds the frame, which opens an item of the board itself and anything else in a new tab (web/canvas_bar.py LINK_FN). An address inside the page itself (#...), a link that is not http or
+# https, and a page opened on its own (no frame) are left to the browser.
+
+
 def served(page: str, theme: str = "", fit: bool = False) -> str:
     """The page as the raw address serves it: itself, with the base theme stylesheet, a default link color and the shared tooltip added where the page needs them. `theme` is the board's (dark or light;
     anything else: the device's), which the page's `prefers-color-scheme` queries then follow. With no theme given, a page that names its own color-scheme in a meta tag keeps it. `fit` (a page drawn inside the board's panel) adds the script that reports the page's height to the window that frames it."""
@@ -475,6 +497,8 @@ def served(page: str, theme: str = "", fit: bool = False) -> str:
         extra += link_style(page, facts.body_style, not _light_only(page))
     if facts.tip and not facts.own_tip_script:
         extra += _STYLE_TIP + _SCRIPT_TIP
+    if (facts.anchor or facts.scripted) and not facts.links_script:
+        extra += _SCRIPT_LINKS
     if fit:
         extra += _SCRIPT_FIT
     out = _put(page, extra, facts) if extra else page

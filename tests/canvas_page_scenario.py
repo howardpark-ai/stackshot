@@ -99,8 +99,8 @@ def lum(h):
 check("color: the default is readable on white and on black (contrast of 4.5 or more on both)",
       (1.05 / (lum(P.LINK_COLOR) + 0.05) >= 4.5) and ((lum(P.LINK_COLOR) + 0.05) / 0.05 >= 4.5), P.LINK_COLOR)
 def bare(out):
-    """A served page without the base theme sheet every page gets."""
-    return re.sub(r"<style data-canvas-theme>.*?</style>", "", out, count=1)
+    """A served page without the base theme sheet every page gets and the link script a page with a link gets."""
+    return re.sub(r"<script data-canvas-links>.*?</script>", "", re.sub(r"<style data-canvas-theme>.*?</style>", "", out, count=1), count=1, flags=re.S)
 
 
 plain = "<!doctype html><html><head><meta charset=utf-8><title>t</title></head><body><a href='#x'>x</a></body></html>"
@@ -232,6 +232,17 @@ check("adaptive: a page with no colors gets the light link color on a dark schem
 check("adaptive: with the board's theme dark the dark variant is answered by it",
       "#8ab4f8" in P.served(NOCOLOR_LINK, "dark") and "prefers-color-scheme" not in P.served(NOCOLOR_LINK, "dark") and "(min-width:0px)" in P.served(NOCOLOR_LINK, "dark"))
 check("adaptive: with the board's theme light the dark variant never matches", "(min-width:99999px)" in P.served(NOCOLOR_LINK, "light"))
+
+# ---- a link clicked in the frame is sent to the window that holds it, never loaded in the frame
+LINKED = "<!doctype html><html><head><title>t</title></head><body><a href='/board/items/2127'>x</a></body></html>"
+out = P.served(LINKED)
+check("links: a page with a link gets the link script, once, in its head", out.count("<script data-canvas-links>") == 1 and out.index("data-canvas-links") < out.index("</head>"), out[:300])
+check("links: the script sends the resolved address to the parent and stops the frame's own navigation",
+      "parent.postMessage({canvasLink:u},'*')" in out and "e.preventDefault()" in out and "if(parent===window)return" in out and "a.href" in out)
+check("links: a page with a script (it may build links) gets it too, a page with neither does not",
+      "data-canvas-links" in P.served("<body><script>document.body.append('x')</script></body>") and "data-canvas-links" not in P.served("<body><p>hi</p></body>") and "data-canvas-links" not in P.served("<body><a>x</a></body>"))
+check("links: serving twice adds nothing more", P.served(P.served(LINKED)) == P.served(LINKED))
+check("links: the page's own text is untouched", bare(P.served(LINKED)).replace(P.link_style(LINKED, "", True), "") == LINKED, bare(P.served(LINKED))[:300])
 
 print(f"\n{len(FAILS)} failed")
 sys.exit(1 if FAILS else 0)
