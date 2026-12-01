@@ -1,4 +1,4 @@
-"""ui_api.py: the board page's own API: the prefs (panel-open, language, panel-order), the colour combos, search, the sala-link probe, landed and closed, the projects, the runners, routing and the audit pages.
+"""ui_api.py: the board page's own API: the prefs (panel-open, language, panel-order), the colour combos, search, landed and closed, the projects, the runners, routing and the audit pages.
 
 `register(mcp, *, contact_label, runner_status, phase_sweep_status)` adds the routes to the server's `mcp` in the order they were declared in server.py. The three callables are the server's own, which its
 tools and passes read too, and are looked up when a call is made."""
@@ -279,19 +279,6 @@ async def site_search(request: Request):
     return HTMLResponse(await run_in_threadpool(page), headers={"Cache-Control": "no-store"})
 
 
-async def probe_sala_link(request: Request):
-    """TEMPORARY PROBE (the installed-app session link test) (removed, or promoted into the session link, in the follow-up PR): one session link written six ways, so a tap on an Android phone in the installed app shows which way opens the installed
-    sala app (ui/render.py Board.probe_html). `?to=<url>` is used only when it is on the origin of [client] session_view; anything else is ignored. Behind the board's sign-in, as the other pages are (_ui_guard); it writes nothing."""
-    g = _ui_guard(request)
-    if g is not None:
-        return g
-    from starlette.concurrency import run_in_threadpool
-
-    rmod = _ui_mods()[0]
-    to = str(request.query_params.get("to") or "")
-    return HTMLResponse(await run_in_threadpool(lambda: rmod.Board(str(_store.STORE)).probe_html(to)), headers={"Cache-Control": "no-store"})
-
-
 async def landed_moved(request: Request):
     """The Landed page is now the Closed page, at /closed: an old address (a bookmark, a link from a message) goes there with its query (?page=N) kept. A permanent redirect, never cached ("no-store"), so a later move needs no
     cache purge. Not behind the sign-in: it says nothing but where the page is, and the page itself asks."""
@@ -517,7 +504,6 @@ def register(mcp, *, contact_label, runner_status, phase_sweep_status) -> None:
     mcp.custom_route("/client/colors/combos", methods=["POST"])(client_colors_combos_save)
     mcp.custom_route("/client/colors/combos/delete", methods=["POST"])(client_colors_combos_delete)
     mcp.custom_route("/search", methods=["GET"])(site_search)
-    mcp.custom_route("/probe/sala-link", methods=["GET"])(probe_sala_link)
     mcp.custom_route("/landed", methods=["GET"])(landed_moved)
     mcp.custom_route("/closed", methods=["GET"])(landed_page)
     mcp.custom_route("/projects", methods=["GET"])(projects_page)

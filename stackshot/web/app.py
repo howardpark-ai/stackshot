@@ -11,7 +11,7 @@ from mcp_types import Icon as _Icon
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse
 
 from stackshot import version as _version
-from stackshot.core import config as _cfg, instance as _inst, members as _members, readonly as _ro, store as _store
+from stackshot.core import android_link as _android, config as _cfg, instance as _inst, members as _members, readonly as _ro, store as _store
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs
@@ -118,6 +118,22 @@ def _panel_ordered(request, resp):
     return resp
 
 
+def _android_links(request, resp):
+    """A page's HTML answer to an Android request with its session links plain (core/android_link.py: no target, so the installed app opens the sala app); any other answer, request or link as it is."""
+    try:
+        if (request.method != "GET" or not isinstance(resp, HTMLResponse) or resp.status_code != 200
+                or not str(resp.media_type or "").startswith("text/html") or not _android.is_android(request.headers.get("user-agent"))):
+            return resp
+        page = bytes(resp.body).decode("utf-8")
+        out = _android.plain_session_links(page, str(_cfg.get("client", "session_view") or ""))
+        if out != page:
+            resp.body = out.encode("utf-8")
+            resp.headers["content-length"] = str(len(resp.body))
+    except Exception as e:  # noqa: BLE001  — a page whose links cannot be changed is served as it was, never refused for it
+        print(f"session links not changed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return resp
+
+
 _UI_WRITES = ("/items/", "/for-you/", "/landed/", "/runners/", "/prefs/")      # the write routes of the root pages: a post to one drops the kept home
 _UI_WRITES_KEEP_HOME = ("/prefs/panel-open", "/prefs/lang")      # …except these: the home's draw does not depend on whether the panel is open (apply_panel_open puts it in per person on the way out) nor on whose language it is (each language has its own kept draw), so a toggle leaves the kept draws
 _RO_REFUSED_PATHS = ("/audit/now",)
@@ -159,7 +175,7 @@ def _custom_route_ro(path, methods, **kw):
                         resp = await fn(request)
                 finally:
                     _i18n.reset_current(tok)
-                resp = _ui_renewed(request, _panel_ordered(request, resp))
+                resp = _ui_renewed(request, _android_links(request, _panel_ordered(request, resp)))
                 if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp
@@ -173,7 +189,7 @@ def _custom_route_ro(path, methods, **kw):
                     resp = await fn(request)
             finally:
                 _i18n.reset_current(tok)
-            return _ui_renewed(request, _ro_with_banner(_panel_ordered(request, resp)))
+            return _ui_renewed(request, _ro_with_banner(_android_links(request, _panel_ordered(request, resp))))
         deco(guarded)
         return fn
     return wrap
