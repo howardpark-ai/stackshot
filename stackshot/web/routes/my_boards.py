@@ -50,6 +50,7 @@ def switcher(title: str) -> str:
     if not enabled():
         return ""
     e = lambda k: html.escape(_i18n.t(k), quote=True)
+    title = _door_members.own_name() or title      # the row shows the board's name, as every other row does, never the page title (`stackshot: <name>`) the header is given
     return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.switch")}">&#9662;</summary>'
             f'<div class="bmenu" role="menu" title="{e("boards.tip")}"><a class="bmh" role="menuitem" href="{ROOT}">{html.escape(_i18n.t("boards.menu"))}</a>'
             f'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="{html.escape(title, quote=True)}, {e("boards.current")}" href="{html.escape(_href(_door.settings().board), quote=True)}"><span class="bmn">{html.escape(title)}</span>'
