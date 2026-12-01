@@ -7,7 +7,7 @@ Reads the open items in the store and lists those whose checklist breaks a rule 
   N3  an open step that grows from a step which left the list with no mark (no `by`, no `at`: the shape steps.view gives a line dropped from next unmarked): the old words plus new ones, the rewrite
       that carries progress. A step marked dropped, with its writer and time, and replaced by a longer one is allowed (note d) and is no finding
   N4  a step of his marked done by someone other than him, ticked since part 1 went live (PART1_LIVE; earlier ticks are history, the fill-in leaves them as they are), unless the item carries his own
-      recorded words at or before the mark: a checked Acked-by or Suggested-by said entry, or an answer of his on the board (metadata.answers, with a choice or text); or a checked said entry
+      recorded words, dated before or after the mark: a checked Acked-by or Suggested-by said entry, or an answer of his on the board (metadata.answers, with a choice or text); or a checked said entry
       of kind acted dated at or before the mark and no more than ACTED_WINDOW before it (tag Done-by: a message he sent while a session worked, a queued_command attachment of human origin,
       said.verify_acted), which proves the steps of his ticked within that window after its date. An acted entry counts here only, never as his words
   N5  an open step of his on an item that does not wait on him (an alive item with a session or an outside party as the mover)
@@ -99,15 +99,15 @@ OWNER_SAID_TAGS = ("Acked-by", "Suggested-by")      # the said tags that record 
 
 
 def owner_words_by(meta: dict[str, Any], at: float, member: str) -> str:
-    """What shows the owner's own recorded words on the item at or before `at` (epoch seconds), "" when none does: "an Acked-by said entry" (or Suggested-by) checked against a
-    transcript and dated at or before `at`, else "a board answer" (metadata.answers, a decision or a comment with a choice or text) dated at or before `at`. A record dated after `at`,
-    or an unchecked said entry (a transcript the box could not read), is none. Uses said.entries_of and render.answers_of, the readers the server and the pages use."""
+    """What shows the owner's own recorded words on the item, "" when none does: "an Acked-by said entry" (or Suggested-by) checked against a transcript, else "a board answer"
+    (metadata.answers, a decision or a comment with a choice or text). Dated before or after `at` (the mark's time, epoch seconds), it counts alike: his later answer ends the flag on the
+    day he gives it, and the answer is not checked to point at that step. A record with no time, or an unchecked said entry (a transcript the box could not read), is none. Uses said.entries_of and render.answers_of, the readers the server and the pages use."""
     for e in _said.entries_of(meta):
-        if e["kind"] == _said.WORDS and e["tag"] in OWNER_SAID_TAGS and e["checked"] and 0 < e["ts"] <= at:
+        if e["kind"] == _said.WORDS and e["tag"] in OWNER_SAID_TAGS and e["checked"] and e["ts"] > 0:
             return f"a {e['tag']} said entry"
     from stackshot.web import render as _render  # noqa: PLC0415  (heavy; only an N4 candidate needs it)
     for a in (x for x in _render.answers_of({"metadata": meta}) if _mgates.said_by(x, member)):      # the step's member's own answer, nobody else's
-        if (a.get("text") or a.get("choice")) and 0 < _float(a.get("ts")) <= at:
+        if (a.get("text") or a.get("choice")) and _float(a.get("ts")) > 0:
             return "a board answer"
     return ""
 
