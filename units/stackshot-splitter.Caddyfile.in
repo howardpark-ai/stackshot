@@ -36,6 +36,7 @@ http://:@LISTEN_PORT@ {
 		# to treat a refused connection, and a retry here would hold a 50 s poll for up to 15 s more before it starts
 		@client path /client /client/*
 		reverse_proxy @client @BOARD_ADDR@
+		@BOARD_ROUTES@
 		# the board and its pages: while the board restarts, a request whose connection is refused is tried again for up to 15 s (every 250 ms)
 		# instead of answering with a connect error. Only a failed connect is retried, never a request the board has taken.
 		reverse_proxy @BOARD_ADDR@ {

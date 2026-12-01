@@ -1,0 +1,116 @@
+"""Scenario test for the boards the splitter's Caddyfile routes by path (units/stackshot-splitter.Caddyfile.in, stackshot/core/frontdoor_splitter_config.py,
+the part of install.sh that renders it). Nothing outside a temp dir: HOME is a temp folder.
+
+Covers: with no other board among the `[[frontdoor.backends]]` tables the rendered Caddyfile is the one the template always gave; each other board
+(kind = "board", not the one the catch-all serves) gets `handle /<address>/*` with a proxy to its own loopback port, inside the route, after the /mcp
+check and the /client line and before the catch-all, in the order of the tables; the address is the `address` key or else the name; a brain or the
+board on the splitter's own board port gets none; a bad address, a url that is not plain loopback http with a port, and two boards with one address
+are refused with a message, nothing is rendered, and `units` leaves an installed Caddyfile as it was. With a `caddy` on PATH the output is validated.
+
+    tests/run-suite splitter_boards        → exit 0 / 1"""
+import os, pathlib, re, shutil, subprocess, sys
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+
+T = pathlib.Path(_scratch.mkdtemp(prefix="splitterboards-"))
+fails = []; ran = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
+
+toml = _instance.apply(_instance.base_toml())
+toml, n = re.subn(r'(?m)^session_links = ".*"', 'session_links = ""', toml, count=1); assert n == 1
+CADDYUNIT = "stackshot-splitter.Caddyfile"
+(T / "caddy").write_text('#!/bin/sh\n[ "$1" = version ] || exit 64\necho "v2.11.8 h1:abcdef="\n'); (T / "caddy").chmod(0o755)
+ENV = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}
+ENV["PATH"] = f"{T}/bin:" + os.environ.get("PATH", "")
+(T / "bin").mkdir()
+for n_ in ("sudo", "loginctl", "systemctl"):
+    (T / "bin" / n_).write_text('#!/bin/sh\nexit 0\n'); (T / "bin" / n_).chmod(0o755)
+
+def conf(name, *extra):
+    """A config with the front door's three tables, the first board (`main`) on 18010, and each of `extra` (a [[frontdoor.backends]] body) after it."""
+    t, n = re.subn(r'(?ms)^(\[server\]\n.*?^port = )\d+', lambda m: m.group(1) + "18010", toml, count=1); assert n == 1
+    t += (f'\n[frontdoor]\nlisten_port = 18030\nidentity_header = "X-Forwarded-User"\nidentity_secret_file = "{T}/identity.key"\nmembers_file = "{T}/members.json"\n'
+          f'\n[[frontdoor.backends]]\nname = "main"\nurl = "http://127.0.0.1:18010/mcp"\ntoken_file = "{T}/main.token"\n')
+    for body in extra:
+        t += f'\n[[frontdoor.backends]]\ntoken_file = "{T}/x.token"\n{body}\n'
+    t += f'\n[frontdoor_signin]\nlisten_port = 18031\nboard_verify_url = "http://127.0.0.1:18010/frontdoor/verify"\nverify_secret_file = "{T}/verify.key"\n'
+    t += f'\n[frontdoor_splitter]\nlisten_port = 18020\ncaddy = "{T}/caddy"\n'
+    p = T / name; p.write_text(t, encoding="utf-8"); return str(p)
+
+def board(name, port, extra=""): return f'name = "{name}"\nkind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\n{extra}'
+def render(cfg, home):
+    r = subprocess.run([os.path.join(STACK, "install.sh"), "render", CADDYUNIT, "--config", cfg], capture_output=True, text=True, env={**ENV, "HOME": str(home)}, timeout=120)
+    return r.returncode, r.stdout, r.stderr
+def units(cfg, home):
+    r = subprocess.run([os.path.join(STACK, "install.sh"), "units", "--config", cfg], capture_output=True, text=True, env={**ENV, "HOME": str(home)}, stdin=subprocess.DEVNULL, timeout=180)
+    return r.returncode, r.stdout + r.stderr
+def code(text): return [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
+def handles(text): return re.findall(r"(?m)^\t\thandle (\S+) \{\n\t\t\treverse_proxy (\S+)\n\t\t\}$", text)
+
+H = T / "home"
+# ---------------------------------------------------------------- zero
+rc, zero, err = render(conf("zero.toml"), H)
+check("no other board: renders, with no handle block", rc == 0 and "handle" not in zero and "@BOARD_ROUTES@" not in zero, (rc, err[-300:]))
+rc, brain, _ = render(conf("brain.toml", 'name = "brain1"\nkind = "brain"\nurl = "http://127.0.0.1:18050/mcp"'), H)
+check("only a brain besides the first board: the output is the same, byte for byte", brain == zero)
+rc, same, _ = render(conf("same.toml", board("main2", 18010)), H)
+check("a board on the first board's own port is served by the catch-all: the output is the same, byte for byte", rc == 0 and same == zero, (rc, same[:200]))
+check("no other board: the route ends with /client, then the retrying catch-all, as before",
+      code(zero)[-7:] == ["reverse_proxy @client 127.0.0.1:18010", "reverse_proxy 127.0.0.1:18010 {", "lb_try_duration 15s", "lb_try_interval 250ms", "}", "}", "}"], code(zero)[-7:])
+
+# ---------------------------------------------------------------- one and two
+rc, one, err = render(conf("one.toml", board("second", 18040)), H)
+check("one other board: its handle block, address = its name, port its own", rc == 0 and handles(one) == [("/second/*", "127.0.0.1:18040")], (rc, err[-300:], handles(one)))
+rc, two, err = render(conf("two.toml", board("second", 18040, 'address = "ops-room"\n'), board("third", 18041)), H)
+check("two other boards: both blocks, in the order of the tables, the address key winning over the name",
+      rc == 0 and handles(two) == [("/ops-room/*", "127.0.0.1:18040"), ("/third/*", "127.0.0.1:18041")], (rc, err[-300:], handles(two)))
+for label, text, n_ in (("one", one, 1), ("two", two, 2)):
+    stripped = re.sub(r"\t\t# the other boards[^\n]*\n", "", re.sub(r"\t\thandle \S+ \{\n\t\t\treverse_proxy \S+\n\t\t\}\n", "", text))
+    check(f"{label}: without the handle blocks the output is the output with no other board", stripped == zero)
+    c = code(text)
+    i = [k for k, l in enumerate(c) if l.startswith("handle ")]
+    check(f"{label}: the blocks come after the /mcp check and the /client line and before the catch-all",
+          i and c.index("reverse_proxy @client 127.0.0.1:18010") < i[0] and i[-1] < c.index("reverse_proxy 127.0.0.1:18010 {") and c.index("reverse_proxy @mcp 127.0.0.1:18030") < i[0], c)
+check("handle keeps the prefix (never handle_path)", "handle_path" not in two)
+rc, ipv6, _ = render(conf("v6.toml", 'name = "v6"\nkind = "board"\nurl = "http://[::1]:18042/mcp"', 'name = "lo"\nkind = "board"\nurl = "http://localhost:18043/mcp"'), H)
+check("a loopback name and the IPv6 loopback address are accepted", handles(ipv6) == [("/v6/*", "[::1]:18042"), ("/lo/*", "localhost:18043")], handles(ipv6))
+
+# ---------------------------------------------------------------- refusals
+BAD = {
+    "an address with a slash": board("second", 18040, 'address = "a/b"\n'),
+    "a reserved address": board("second", 18040, 'address = "mcp"\n'),
+    "a url that is not loopback": 'name = "second"\nkind = "board"\nurl = "http://example.com:18040/mcp"',
+    "a url with a name that only starts like loopback": 'name = "second"\nkind = "board"\nurl = "http://127.0.0.1.evil.example:18040/mcp"',
+    "a url with credentials": 'name = "second"\nkind = "board"\nurl = "http://127.0.0.1:18040@example.com:80/mcp"',
+    "a url that is https": 'name = "second"\nkind = "board"\nurl = "https://127.0.0.1:18040/mcp"',
+    "a url with no port": 'name = "second"\nkind = "board"\nurl = "http://127.0.0.1/mcp"',
+    "a url with a port out of range": 'name = "second"\nkind = "board"\nurl = "http://127.0.0.1:99999/mcp"',
+}
+for label, body in BAD.items():
+    rc, out, err = render(conf("bad.toml", body), H)
+    check(f"refused: {label}: nothing rendered, a message names the board", rc != 0 and not out.strip() and "second" in err and "Traceback" not in err, (rc, out[:100], err[-400:]))
+rc, out, err = render(conf("dup.toml", board("second", 18040, 'address = "shared"\n'), board("third", 18041, 'address = "shared"\n')), H)
+check("refused: two boards with one address", rc != 0 and not out.strip() and "shared" in err, (rc, out[:100], err[-400:]))
+
+# ---------------------------------------------------------------- units: an installed file is never half written
+H2 = T / "home2"
+good = conf("good.toml", board("second", 18040))
+rc, out = units(good, H2)
+cf = H2 / ".config/stackshot/splitter.Caddyfile"
+check("units writes the Caddyfile with the block", rc == 0 and cf.is_file() and handles(cf.read_text()) == [("/second/*", "127.0.0.1:18040")], (rc, out[-500:]))
+before = cf.read_bytes() if cf.is_file() else b""
+rc, out = units(conf("bad2.toml", BAD["a url that is not loopback"]), H2)
+check("units with a refused board leaves the installed Caddyfile as it was, and says why", cf.read_bytes() == before and "second" in out, (rc, out[-500:]))
+
+# ---------------------------------------------------------------- a real Caddy, when there is one, validates the output
+if shutil.which("caddy"):
+    f = T / "Caddyfile"; f.write_text(two, encoding="utf-8")
+    v = subprocess.run(["caddy", "validate", "--config", str(f), "--adapter", "caddyfile"], capture_output=True, text=True, timeout=120, env={**os.environ, "HOME": str(T / "chome"), "XDG_CONFIG_HOME": str(T / "cx"), "XDG_DATA_HOME": str(T / "cd")})
+    check("real Caddy: validates the Caddyfile with two other boards", v.returncode == 0, v.stderr[-600:])
+else:
+    print("skipped: the real Caddy check (no caddy on PATH)", flush=True)
+
+print(("ok" if not fails else "FAILED") + f": splitter boards scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""), flush=True)
+sys.exit(1 if fails else 0)

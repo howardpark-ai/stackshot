@@ -136,6 +136,7 @@ if name.startswith("stackshot-splitter."):      # the splitter's values come fro
     why = sp.blocking(settings)
     if why:
         sys.exit("%s: not rendered: %s" % (name[:-3], "; ".join(why)))
+    s = s.replace("\t\t@BOARD_ROUTES@\n", sp.board_routes_text())       # a line of its own: the other boards' blocks, or nothing
     pairs += [("@%s@" % k, v) for k, v in sp.values(settings).items()] + [("@CADDYFILE@", caddyfile)]
 for k, v in pairs:
     s = s.replace(k, v)

@@ -21,6 +21,9 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from urllib.parse import urlsplit
+
+from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_config as _door, frontdoor_signin_config as _signin
 
@@ -29,6 +32,7 @@ DEFAULT_CADDY = "/usr/bin/caddy"
 MCP_PATH = "/mcp"                               # the front door serves this path and no other, so the splitter sends this one to it
 _HOST = re.compile(r"[A-Za-z0-9.:-]+")          # a listen host that can be written into a unit and a Caddyfile as it is
 _PROGRAM = re.compile(r"/[A-Za-z0-9._+/-]+")    # a program's path that a unit can name as it is: absolute, no space, quote or %
+_LOCAL = frozenset({"127.0.0.1", "::1", "localhost"})   # the hosts a board's url may name: the splitter proxies to this machine only
 
 
 @dataclass(frozen=True)
@@ -81,6 +85,49 @@ def address(host: str, port: int) -> str:
     return f"[{h}]:{port}" if ":" in h else f"{h}:{port}"
 
 
+def board_routes(cfg: dict[str, Any] | None = None) -> tuple[list[tuple[str, str]], list[str]]:
+    """(the (address, host:port) of each other board the Caddyfile routes by its path, why none is rendered ([] when all is well)).
+    Other: a `[[frontdoor.backends]]` board that is not on the port the catch-all serves ([server] port). Its address is its `address` key, else its name;
+    its url must be plain http to a loopback host with a port. Anything else is a problem, so the Caddyfile is never half written."""
+    first = _board(cfg)[1]
+    raw = _cfg.get("frontdoor", "backends", cfg=cfg)
+    routes: list[tuple[str, str]] = []
+    out: list[str] = []
+    taken: set[str] = set()
+    for r in raw if isinstance(raw, list) else []:
+        if not (isinstance(r, dict) and r.get("kind") == "board" and isinstance(r.get("name"), str)):
+            continue
+        name = r["name"].strip()
+        label = f"[[frontdoor.backends]] {name!r}"
+        url = r.get("url")
+        try:
+            u = urlsplit(url.strip()) if isinstance(url, str) else None
+            port, host = (u.port, u.hostname) if u else (None, None)
+        except ValueError:
+            u = port = host = None
+        if u is None or u.scheme != "http" or host not in _LOCAL or port is None or not 1 <= port <= 65535 or u.username is not None or u.password is not None:
+            out.append(f"{label} url {str(url)[:60]!r} is not plain http to a loopback host (127.0.0.1, ::1 or localhost) and a port, so the splitter cannot route this board")
+            continue
+        if port == first:               # the board the catch-all serves
+            continue
+        if r.get("address") is not None:
+            addr = r["address"].strip() if isinstance(r["address"], str) else r["address"]
+            if why := _names.valid(addr):
+                out.append(f"{label} address: {why}")
+                continue
+        elif why := _names.valid(name):
+            out.append(f"{label} has no address, and its name cannot be one: {why}")
+            continue
+        else:
+            addr = name
+        if addr.lower() in taken:
+            out.append(f"{label} address {addr!r} is already the address of another board of this front door")
+            continue
+        taken.add(addr.lower())
+        routes.append((addr.lower(), address(host, port)))
+    return routes, out
+
+
 def blocking(settings: Settings, cfg: dict[str, Any] | None = None) -> list[str]:
     """Why the splitter is neither rendered nor started with this config ([] when it is)."""
     if not settings.present:
@@ -104,6 +151,8 @@ def blocking(settings: Settings, cfg: dict[str, Any] | None = None) -> list[str]
     for label, h in (("[server] host", host),) + ((("[frontdoor] listen_host", door.host),) if door.present else ()):
         if not _HOST.fullmatch(h.strip().strip("[]")):
             out.append(f"{label} = {h[:60]!r} is not a host name or address the splitter can connect to")
+    if door.present:
+        out += board_routes(cfg)[1]
     if settings.port and settings.port == port:
         out.append(f"listen_port {settings.port} is the port [server] port gives the board: the splitter takes a port only after the board's settings moved the board to another one")
     elif settings.port and door.present and signin.present:
@@ -120,6 +169,14 @@ def values(settings: Settings, cfg: dict[str, Any] | None = None) -> dict[str, s
     host, port, _path = _board(cfg)
     return {"LISTEN_PORT": str(settings.port), "BOARD_ADDR": address(host, port), "DOOR_ADDR": address(door.host, door.port),
             "SIGNIN_ADDR": address(_signin.HOST, signin.port), "IDENTITY_HEADER": door.identity_header, "CADDY": settings.caddy}
+
+
+def board_routes_text(cfg: dict[str, Any] | None = None) -> str:
+    """The Caddyfile lines (tab-indented, each ending in a newline) that fill the `@BOARD_ROUTES@` line of the template: "" with no other board. Not a value of the unit:
+    the start check holds the unit to `values`, and the routes live in the Caddyfile only."""
+    found = board_routes(cfg)[0]
+    return ("\t\t# the other boards of [[frontdoor.backends]], each at /<its address>/ (written by install.sh from the front door's config)\n" if found else "") \
+        + "".join(f"\t\thandle /{a}/* {{\n\t\t\treverse_proxy {hp}\n\t\t}}\n" for a, hp in found)
 
 
 def notes(cfg: dict[str, Any] | None = None) -> list[str]:
