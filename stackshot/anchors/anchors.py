@@ -291,6 +291,14 @@ def gmail_query_problem(url: str) -> str:
     return "" if q is None else _gq.problem(q[1])
 
 
+def takes_link(url: str) -> bool:
+    """Whether the anchors tool takes `url` as an anchor (a fragment allowed): the one accept test the wait-end rule proposes links by."""
+    try:
+        return bool(anchor_id(split_fragment(url)[0])) and not gmail_query_problem(url)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def gmail_query_reading(url: str) -> str:
     """A Gmail query anchor's terms as the matcher reads them, one line (gmail_query.describe), "" for any other anchor or a query it cannot read."""
     q = gmail_query(split_fragment(str(url or ""))[0].strip())

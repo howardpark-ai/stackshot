@@ -53,6 +53,7 @@ from stackshot.model import step_proof as _sp  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.waits import wait_end as _we  # noqa: E402
+from stackshot.anchors import anchors as _anc  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 
 
@@ -588,7 +589,7 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
     _br.install_fallback()
     wait_mode = _cfg.audit_wait_end()
     by_shown = {_nr.shown(g): g for g in items}
-    wfacts: Any = _we.Facts()
+    wfacts: Any = _we.Facts(anchor_url=_anc.takes_link)      # the default when the facts cannot be read: the accept test needs no read, so a stored link is still proposed
     if wait_mode != "off" and callable(getattr(env, "wait_facts", None)):
         try:
             wfacts = env.wait_facts()      # once for the whole pass: the machines, the fleet's heartbeats and the anchors file are read here, not per item
