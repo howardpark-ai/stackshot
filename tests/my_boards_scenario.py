@@ -281,6 +281,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         cur = re.search(r'<a class="bmi cur"[^>]*aria-label="([^"]*)"[^>]*><span class="bmn">(.*?)</span>', r.text)
         check(f"{path}: the current row reads the board's name (its title), never the page title ({_h.unescape(cur.group(2)) if cur else None!r})",
               cur is not None and _h.unescape(cur.group(2)) == TITLE and _h.unescape(cur.group(1)) == TITLE + ", current board", cur.groups() if cur else r.text[:300])
+    others = re.findall(r'<a class="bmi" role="menuitem"[^>]*><span class="bmn">(.*?)</span>', req("GET", "/index.html", ADA).text)
+    check("the other rows read their board's name, no page title in any row", others == ["side"], others)
     r = req("GET", "/index.html", IAN)
     check("a board with an address and no title is a menu row and a list row under its address, never its id",
           rows(req("GET", "/", IAN).text)[1:] == [("/north-aux/", "north-aux")] and 'href="/north-aux/"><span class="bmn">north-aux</span>' in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
