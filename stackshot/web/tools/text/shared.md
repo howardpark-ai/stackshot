@@ -41,7 +41,10 @@ outside party's name; a role may follow the name, `my-x (builder):`; a space fol
 (`Status:`) is refused, and a `- ` line under a named step belongs to it. {{OWNER}}'s steps are made by the server
 from the ask and the step and ticked by his answer: never write or mark them. Mark your step done=[n] when it is done
 and dropped=[n] when it is no longer wanted; never reword an open step to add progress, and a parked item still has
-the open step its date leads to. Results, PRs, commit ids and test counts go on the project page, never in next.
+the open step its date leads to. Results, PRs, commit ids and test counts go on the project page, never in next. A job of several stages has its plan on the
+project page under a `Plan` heading, one list line per stage that names the stage's own item as `board#N` (one item per stage,
+made with that project); the server shows each item's live state beside its plan line on the project's page, so a plan line
+never says open, done, blocked, parked or a date, and the stage's status is kept only on its item.
 
 ## text NEXT_REFUSALS trail
 A session's writes are refused: (1) a line of next that opens with no `<actor>:` (right: `my-x: open the PR`, or an
