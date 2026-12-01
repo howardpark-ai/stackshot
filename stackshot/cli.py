@@ -8,7 +8,7 @@
   stackshot autonomy PERSON KIND   print the person's level for a kind of action (auto, when-told, ask-first, hand-on); exit 0, 10, 11, 12
   stackshot client install   store a machine token, start the puller and add the four Claude Code hooks
   stackshot client mint NAME mint a token for another machine (on the server box); prints the token file's path
-  stackshot board-create NAME ADDRESS...  print the plan for one more board with its brain (database, process, token); with --yes make it (docs/front-door.md, Creating a board)
+  stackshot board-create NAME ADDRESS...  print the plan for one more board with its brain (database, process, token) and, per address, a new member or an existing one; with --yes make it (docs/front-door.md, Creating a board)
 
   stackshot <program> ...    run one of the package's programs with the arguments it takes: `stackshot pages clear <key>`,
                              `stackshot config get server.port`, `stackshot client get brief`, `stackshot push <session> <text>`,
@@ -558,7 +558,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     if door.get("identity_secret_file"):
         behind.insert(0, f"identity_secret_file = {toml_str(str(door['identity_secret_file']))}")
     t += ("\n# --- written by `stackshot board-create` ---\n[behind_frontdoor]\n" + "\n".join(behind) + "\n"
-          f"\n[invites]\nadmins = {toml_list([req.members[0]])}\n"
+          f"\n[invites]\nadmins = {toml_list([plan.admin or req.members[0]])}\n"
           "\n[brain_db]                                        # this board's brain database (the server's own settings are [board_create.brain_server] in the front door's config)\n"
           f"url = {toml_str(plan.address)}\npassword_file = {toml_str(str(plan.home / 'secrets' / 'brain-db.password'))}\n"
           f"serve_port = {req.brain}                            # the port of this board's own gbrain (stackshot-brain-{plan.name}.service)\n"
@@ -1341,11 +1341,11 @@ def setup_main(argv: list[str]) -> int:
     b = sub.add_parser("board-create", help="make one more board with its brain database (a plan first; --yes makes it)",
                        description="Print the plan for a board NAME with its data repository, config, process unit text, brain database login, the unit text of its gbrain, "
                                    "a read-and-write-only token for it (written to a 0600 file, never printed), its secrets/oauth.env (a new machine token, and placeholders to replace for the "
-                                   "Google client id and secret) and secrets/frontdoor.token (the same machine token), and members; "
+                                   "Google client id and secret) and secrets/frontdoor.token (the same machine token), and members (an address that an existing member already holds adds the board to that member, and the plan says so per address; an address nobody holds becomes a new member); "
                                    "with --yes make what the plan marks new. A second run changes nothing. It sends no mail and starts nothing. "
                                    "The database server is read from [board_create.brain_server] of the config, the gbrain program from [board_create] gbrain_program.")
     b.add_argument("name", help="the board's name: 2 to 32 lower-case letters, digits and hyphens, a letter first; `howard` and `howardpark` are kept for the first board")
-    b.add_argument("members", nargs="+", metavar="ADDRESS", help="the members' Google addresses; the first is the board's admin")
+    b.add_argument("members", nargs="+", metavar="ADDRESS", help="the members' Google addresses; the first is the board's admin (its member name is written to [invites] admins). An address of an existing member adds the board to that member")
     b.add_argument("--port", type=int, required=True, help="the board's local port, [server] port")
     b.add_argument("--brain-port", type=int, help="the local port of the board's own gbrain (default: --port plus one)")
     b.add_argument("--base-url", help="the board's public base URL (default http://127.0.0.1:<port>)")
