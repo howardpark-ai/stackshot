@@ -23,6 +23,7 @@ from starlette.middleware import Middleware as AsgiMiddleware
 from starlette.responses import JSONResponse
 
 from stackshot.core.frontdoor_config import Settings
+from stackshot.frontdoor import skills_area
 from stackshot.frontdoor.backend import log
 from stackshot.frontdoor.instructions import Instructions
 from stackshot.frontdoor.provider import Door, DoorProvider, did_not_answer, not_offered
@@ -57,11 +58,18 @@ class DoorMiddleware(Middleware):
         self.instructions = Instructions(door)
 
     async def _text(self) -> str:
+        user = self.door.caller()
         try:
-            return await self.instructions.compose(self.door.caller())
+            text = await self.instructions.compose(user)
         except Exception as e:      # noqa: BLE001  (instructions are help: a failure to build them never fails the connection)
             log.warning("instructions: %s: %s", type(e).__name__, str(e)[:160])
-            return self.door.settings.preface
+            text = self.door.settings.preface
+        try:
+            skills = self.door.skills.text(user, self.door.brains_of(user)) if user else ""
+        except Exception as e:      # noqa: BLE001  (the same: a paragraph that cannot be built is left out)
+            log.warning("instructions: skills paragraph: %s: %s", type(e).__name__, str(e)[:160])
+            skills = ""
+        return f"{text}\n\n{skills}" if skills else text
 
     async def on_initialize(self, context: Any, call_next: Any) -> Any:
         result = await call_next(context)
@@ -123,4 +131,5 @@ def asgi_app(front: FastMCP, door: Door) -> Any:
 
 def serve(settings: Settings) -> None:
     front, door = build(settings)
+    door.skills.reread = skills_area.config_source(settings)      # the skills owner and editors are read from the config file at each write: a change needs no restart
     front.run(transport="http", host=settings.host, port=settings.port, path="/mcp", show_banner=False, middleware=[AsgiMiddleware(IdentityGate, door=door)])

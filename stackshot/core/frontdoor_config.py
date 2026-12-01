@@ -53,6 +53,9 @@ class Backend:
     scopes: str = ""              # the OAuth scopes, space separated ("" asks for none)
     board: str = ""               # a brain's: the board it belongs to (the value of a brain tool's `board` argument); "" = the brain's own name
     address: str = ""             # a board's: its name where that is not its id (core/board_addresses.py): the first board `main` has the owner's name. "" = its id. The one name of the board: its web address, its label, the `board` argument
+    skills_owner: str = ""        # a brain's: the member who owns the shared skills area (the pages under `skills/`); "" = none named
+    skills_editors: tuple[str, ...] = ()      # a brain's: the members who may change the skills area besides its owner
+    skills: bool = False          # a brain's: the shared skills area is on (either key is set): only the owner and the editors write under `skills/`, a proposal goes under `skill-proposals/`
 
     @property
     def oauth(self) -> bool:
@@ -186,7 +189,23 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
             out.append(f"{label} address: {why}, so the name is used as the address")
         else:
             address = a
-    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, belongs, address), out
+    owner, editors, skills = "", (), False
+    if raw.get("skills_owner") is not None or raw.get("skills_editors") is not None:
+        if kind != "brain":
+            out.append(f"{label} skills_owner and skills_editors are for a brain, not a board, so they are ignored")
+        else:
+            skills = True
+            if raw.get("skills_owner") is not None:
+                owner = _text(raw.get("skills_owner"))
+                if not owner:
+                    out.append(f"{label} skills_owner is not a member name, so the skills area has no one who owns it: write skills_owner = \"<the member's identity>\"")
+            ed = raw.get("skills_editors")
+            if ed is not None:
+                if isinstance(ed, list) and all(isinstance(x, str) and x.strip() for x in ed):
+                    editors = tuple(dict.fromkeys(x.strip() for x in ed))
+                else:
+                    out.append(f"{label} skills_editors is not a list of member names, so the skills area has no editors: write skills_editors = [\"<identity>\", ...]")
+    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, belongs, address, owner, editors, skills), out
 
 
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
