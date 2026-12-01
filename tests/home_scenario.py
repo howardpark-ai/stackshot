@@ -334,31 +334,32 @@ check("home.age_class: the edges (exactly two and five days are not past them)",
 check("ask: a decision shows its question in place of the next step, and the mover", 'class="hnext hq">ship the thing on Friday?' in r1 and "answer the ask above" not in r1, r1)
 form = lambda r: re.search(r'<form class="hanswer".*?</form>', r, re.S).group(0)
 f1 = form(r1)
+SEND_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M6 10l6-6 6 6"/></svg>'
+_SENDBTN = r'<button [^>]*name="act" value="([^"]+)" aria-label="([^"]*)"[^>]*>' + re.escape(SEND_SVG) + '</button>'
 _CARD = r'<label class="acard"><input type="radio" name="choice" value="([^"]+)"><span class="adot" aria-hidden="true"></span><span class="abody"><span class="alab">(?:<span class="akey">[A-Z]</span>)?([^<]*)</span>( <span class="badge rec">recommended</span>)?<span class="adesc">([^<]*)</span></span></label>'
 check("ask: one card per option, the recommended one first and marked, each with its line, in the item page's markup (radio name=choice)",
       [(v, rec != "", d) for v, _l, rec, d in re.findall(_CARD, f1)] == [("Ship it", True, "Ship Friday."), ("Hold it", False, "Wait a week.")], f1)
 check("ask: the cards, the note box and Send, posting to the item's answer route; the form is drawn from the first paint (not hidden), its Send disabled, with no token (the script fills it and enables Send), and the item page is linked by the row's title",
-      '<form class="hanswer" data-cards method="post" action="/items/a1/answer" data-gid="a1"><input type="hidden" name="token" value="">' in f1 and '<textarea id="atext-a1" name="text"' in f1 and 'name="act" value="answer" disabled>Send</button>' in f1 and "Send as my answer" not in f1
+      '<form class="hanswer" data-cards method="post" action="/items/a1/answer" data-gid="a1"><input type="hidden" name="token" value="">' in f1 and '<textarea id="atext-a1" name="text"' in f1 and 'class="b main sendbtn" name="act" value="answer" aria-label="Send" disabled>' + SEND_SVG + '</button>' in f1 and ">Send</button>" not in f1 and "Send as my answer" not in f1
       and " hidden" not in f1.split(">", 1)[0] and f1.count("<button") == 1 and f1.count(" disabled>") == 1
       and '<a class="ir-link" href="/items/a1"' in r1 and "token\" value=\"\"" in f1, f1)
 f3 = form(row_of(YM, 3))
 check("ask: an ask with no options has no Approve and no Decline; it gets Yes (recommended, first) and No, and the box with one Send, which posts act=answer",
       "Approve" not in f3 and "Decline" not in f3 and "Done" not in f3 and "Send as my answer" not in f3
       and [(v, rec != "", d) for v, _l, rec, d in re.findall(_CARD, f3)] == [("Yes", True, "Answer yes."), ("No", False, "Answer no.")]
-      and re.findall(r'<button [^>]*name="act" value="([^"]+)" disabled>([^<]*)</button>', f3) == [("answer", "Send")], f3)
+      and re.findall(_SENDBTN, f3) == [("answer", "Send")], f3)
 f54 = form(row_of(YM, 54))
 check("ask: Approve and Decline stored as the item's options give exactly those two cards, the recommended one first",
-      re.findall(r'name="choice" value="([^"]+)"', f54) == ["Approve", "Decline"] and re.findall(r'<button [^>]*name="act" value="([^"]+)" disabled>([^<]*)</button>', f54) == [("answer", "Send")] and "Send as my answer" not in f54 and "Done" not in f54, f54)
+      re.findall(r'name="choice" value="([^"]+)"', f54) == ["Approve", "Decline"] and re.findall(_SENDBTN, f54) == [("answer", "Send")] and "Send as my answer" not in f54 and "Done" not in f54, f54)
 check("ask: no Yes or No on a row with stored options (the owner's own or Approve and Decline)",
       all('value="Yes"' not in x and 'value="No"' not in x for x in (f1, f54)), (f1, f54))
-check("ask: the decision row's box is the step row's box: one auto-growing .abox.agrow (one line at rest), no drag handle, the buttons row INSIDE the box after the textarea, names and values unchanged",
-      (m1 := re.search(r'<div class="abox agrow"><textarea id="atext-a1" name="text" rows="1" maxlength="4000"[^>]*></textarea><div class="abtns-send"><button type="submit" class="b main" name="act" value="answer" disabled>Send</button>.*?</div></div><p class="isent', f1, re.S)) is not None
-      and "rsz" not in f1 and 'rows="2"' not in f1, f1)
-check("ask: the box has no corner grip (resize:none), and the item page's own boxes keep the handle's style and script",
-      "resize:none}form.hanswer textarea:focus-visible" in b._css() and "resize:vertical" not in b._css() and ".rsz{" in b._css() and "cursor:row-resize" in b._css()
-      and "@media(pointer:coarse){.rsz{display:none}.abox" in b._css() and "setPointerCapture" in h and "'ArrowDown'" in h and "stackshot:swapped',init" in h, f1)
-check("in place: a handle that has the focus, or is being dragged, holds the swap like a box with text (busy() tests .rsz and .rsz.drag), so the drag never lands on a detached box",
-      "a.matches('.rsz')" in render._LIVE_JS and "r.querySelector('.rsz.drag')" in render._LIVE_JS, render._LIVE_JS[render._LIVE_JS.find("function busy"):][:400])
+check("ask: the decision row's box is the item page's composer: ONE row, the textarea (one line at rest) then the button row with the up-arrow Send inside the box, no drag handle, names and values unchanged",
+      (m1 := re.search(r'<div class="abox"><textarea id="atext-a1" name="text" rows="1" maxlength="4000"[^>]*></textarea><div class="abtns-send"><button type="submit" class="b main sendbtn" name="act" value="answer" aria-label="Send" disabled>' + re.escape(SEND_SVG) + r'</button></div></div>', f1, re.S)) is not None
+      and "rsz" not in f1 and "agrow" not in f1 and 'rows="2"' not in f1, f1)
+check("ask: the composer's style is the one row (flex, bottom aligned, the textarea flex 1, resize none, field-sizing), the page carries no drag handle's style or script",
+      "display:flex;align-items:flex-end" in render._ABOX_CSS and "resize:none" in render._ABOX_CSS and "field-sizing:content" in render._ABOX_CSS and ".rsz" not in b._css() and "row-resize" not in b._css(), f1)
+check("in place: only a focused field or a typed value holds the swap (no drag handle is left in busy())",
+      ".rsz" not in render._LIVE_JS and "function busy" in render._LIVE_JS, render._LIVE_JS[render._LIVE_JS.find("function busy"):][:400])
 # the scripts parse (a string match cannot tell): node's syntax check, where the box has node (the CI runner has no DOM library to run them in; the behaviour is tests/phone_width_check.py's, in a browser)
 import shutil, subprocess
 if shutil.which("node"):
@@ -586,12 +587,14 @@ check("step rows: a step with a command and a link boxes the command only, the l
       and _links(S[56].split('<div class="cmd">')[0]) == ["https://example.com/p/aaa"] and "the command below" in S[56], S[56])
 check("step rows: a lone-word backtick stays inline, no Copy box", "<code>default</code>" in S[57] and "<pre>" not in S[57] and 'class="b copy"' not in S[57], S[57])
 check("step rows: plain words show as they read with no block", "Call the office and say done" in S[53] and "<pre>" not in S[53], S[53])
-check("step rows: the form has an optional note box and TWO buttons, Done (the main one) and Send note (needs text), both disabled until the token, no comment button, the old one-Send label gone, the token empty and `back` empty, nothing hidden",
-      all(sform(S[n]).count("<button") == 2 and sform(S[n]).count('class="b main" name="act" value="done" disabled>Done</button>') == 1 and sform(S[n]).count('class="b" name="act" value="note" title="Write a note to send it" data-hint="Write a note to send it" data-needs-text disabled>Send note</button>') == 1
+check("step rows: the form has an optional note box with ONE arrow, Send (act=note, needs text, the first act button) and a Done chip after it in the markup (act=done), both disabled until the token, no comment button, no Send note, the token empty and `back` empty, nothing hidden",
+      all(sform(S[n]).count('name="act"') == 2 and sform(S[n]).count('class="b" name="act" value="done" disabled>Done</button>') == 1 and sform(S[n]).count('class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text disabled>' + SEND_SVG + '</button>') == 1
+          and re.findall(r'name="act" value="([a-z]+)"', sform(S[n])) == ["note", "done"] and "Send note" not in sform(S[n]) and "class=\"b main\"" not in sform(S[n])
+          and sform(S[n]).index('class="abox"') < sform(S[n]).index('class="astepdone"') and sform(S[n]).index('class="astepdone"') > sform(S[n]).index("</textarea>")
           and 'value="send"' not in sform(S[n]) and 'value="comment"' not in sform(S[n]) and "data-step" in sform(S[n]).split(">", 1)[0]
-          and 'placeholder="Note (optional)"' in sform(S[n]) and 'aria-label="Note for the next mover (optional)"' in sform(S[n])
+          and "placeholder" not in sform(S[n]) and 'aria-label="Note for the next mover (optional)"' in sform(S[n])
           and "Send with an empty box finishes the step" not in sform(S[n]) and "A note, or nothing to finish the step" not in sform(S[n])
-          and ('<div class="abox agrow"><textarea id="astep-a%d" name="text" rows="1" maxlength="4000"' % n) in sform(S[n]) and "rsz" not in sform(S[n]) and 'name="token" value=""' in sform(S[n]) and 'name="back" value=""' in sform(S[n]) and 'action="/items/a%d/answer"' % n in sform(S[n])
+          and ('<div class="abox"><textarea id="astep-a%d" name="text" rows="1" maxlength="4000"' % n) in sform(S[n]) and "rsz" not in sform(S[n]) and 'name="token" value=""' in sform(S[n]) and 'name="back" value=""' in sform(S[n]) and 'action="/items/a%d/answer"' % n in sform(S[n])
           and " hidden" not in sform(S[n]).split(">", 1)[0] for n in S), sform(S[50]))
 check("step rows: the item page is linked by the row's title for the viewer who gets no form", all(f'<a class="ir-link" href="/items/a{n}"' in S[n] for n in S))
 check("step rows: a decision row keeps today's shape (options, Send; no Done, no step form), and rows that are not step items carry no step form or Done",
@@ -631,7 +634,7 @@ console.log(JSON.stringify(out));
           _go[4:] == [True, False, False, False], (_go, _gr.stderr[:300]))
 _aj = render._ANSWER_JS
 check("send pending: the home page carries the one shared send script once (the item page's), every home answer form (decision and step) has the error line it shows a refusal in, and the script is not a copy per form",
-      h.count(_aj) == 1 and "form.ianswer,form.hanswer" in _aj and re.findall(r"<form class=\"hanswer.*?</form>", h, re.S) and all(f.count(chr(60) + "p class=\"isent warn aerr\" role=\"alert\" hidden></p></form>") == 1 for f in re.findall(r"<form class=\"hanswer.*?</form>", h, re.S)), None)
+      h.count(_aj) == 1 and "form.ianswer,form.hanswer" in _aj and re.findall(r"<form class=\"hanswer.*?</form>", h, re.S) and all(f.count(chr(60) + "p class=\"isent warn aerr\" role=\"alert\" hidden></p>") == 1 for f in re.findall(r"<form class=\"hanswer.*?</form>", h, re.S)), None)
 _css = render.Board._css(None)
 check("send pending: a busy button draws a spinner from the existing text colour, still under reduced motion (slower), and a sending card dims; no new colour",
       ".b[aria-busy=true]::before{" in _css and "border:2px solid currentColor" in _css and "@keyframes ss-spin" in _css and "prefers-reduced-motion:reduce){.b[aria-busy=true]::before{animation-duration:2.4s}}" in _css
@@ -643,7 +646,7 @@ const SSD = {'js.answer.sending': 'Sending', 'js.answer.nothing_sent': 'Nothing 
 const attrs = el => el.attrs;
 function el(extra) { const e = Object.assign({attrs: {}, hidden: false, disabled: false, textContent: '', innerHTML: ''}, extra);
   e.setAttribute = (k, v) => { e.attrs[k] = v }; e.removeAttribute = k => { delete e.attrs[k] }; e.hasAttribute = k => k in e.attrs; return e; }
-const btn = el({name: 'act', value: 'answer', innerHTML: 'Send', textContent: 'Send'}), other = el({name: '', innerHTML: 'x'}), err = el({hidden: true});
+const btn = el({name: 'act', value: 'answer', innerHTML: '<svg/>', textContent: '', classList: {contains: c => c === 'sendbtn'}}), other = el({name: '', innerHTML: 'x'}), err = el({hidden: true});
 const card = el({});
 const form = el({action: '/items/g1/answer', matches: s => s === 'form.ianswer,form.hanswer', closest: s => s === '[id^="task-"]' ? card : null,
   querySelector: s => s === '.aerr' ? err : null, querySelectorAll: s => s === 'button' ? [btn, other] : [], getAttribute: k => k === 'action' ? '/items/g1/answer' : null});
@@ -666,10 +669,10 @@ console.log(JSON.stringify(out));
 """
     _sr = subprocess.run(["node", "-e", _send_js], input=_aj, capture_output=True, text=True, timeout=30)
     _so = json.loads(_sr.stdout) if _sr.returncode == 0 and _sr.stdout.strip() else []
-    check("send pending: the moment Send is pressed the button reads Sending and is busy, the form is busy, the card is marked sending and the buttons are off; a second press sends nothing",
-          _so[:2] == [["Sending", "true", "true", True, True, True], 1], (_so, _sr.stderr[:300]))
+    check("send pending: the moment Send is pressed the arrow button keeps its icon (no text) and is busy, the form is busy, the card is marked sending and the buttons are off; a second press sends nothing",
+          _so[:2] == [["", "true", "true", True, True, True], 1], (_so, _sr.stderr[:300]))
     check("send pending: a refusal puts the card, the button and its label back as they were, shows the server's words in the error line, and lets the next press send again",
-          len(_so) >= 4 and _so[2] == ["Send", None, None, False, False, False, "Nothing sent: the board is busy"] and _so[3] == 2, (_so, _sr.stderr[:300]))
+          len(_so) >= 4 and _so[2] == ["<svg/>", None, None, False, False, False, "Nothing sent: the board is busy"] and _so[3] == 2, (_so, _sr.stderr[:300]))
     check("send pending: an answer opens the page the server names (to) and leaves the card dimmed until it does", len(_so) == 5 and _so[4] == ["/?sent=decision&item=g1", True], (_so, _sr.stderr[:300]))
 check("send pending: the home page's answer forms carry no copy of the script", "form.hanswer'))return" in _hj and _aj not in _hj)
 check("home answer: the page stays where it was sent from: scrollY saved in sessionStorage as the form is sent, restored once on the page the ?sent= answer lands on, only when fresh (under 15 s), the same path and without a hash, the notice's height added, the notice kept in view",
@@ -678,9 +681,10 @@ check("home answer: the page stays where it was sent from: scrollY saved in sess
       and "role" in _hj and _hj.index("sessionStorage.removeItem(SK)") < _hj.index("window.scrollTo(0,Y)") and h.count("<script>" + _hj + "</script>") == 1, _hj)
 check("home answer: the label prefix for an issue-numbered id is the board's own naming, not a literal in the script", f'<div id="sent-notes" hidden data-hash="{render.shown("g1")[:-1]}" data-notes=' in h and "board#" not in _hj and "data-hash" in _hj)
 _sk = render._SENDKEY_JS
-check("ctrl+enter: the home page carries the key script once, before nothing else needs it: a delegated keydown on the document, for the answer and comment boxes, Ctrl or Cmd, never during an IME composition, a disabled button is left alone",
-      h.count(_sk) == 1 and "document.addEventListener('keydown'" in _sk and "e.ctrlKey||e.metaKey" in _sk and "e.key!=='Enter'" in _sk and "e.isComposing" in _sk and "e.keyCode===229" in _sk
-      and "form.ianswer textarea,form.hanswer textarea" in _sk and "if(!b||b.disabled)return" in _sk and "requestSubmit(b)" in _sk and "button[name=act][value=done]" not in _sk and "f.querySelector('button[name=act]')" in _sk, _sk)
+check("keys: the home page carries the key script once: a delegated keydown on the document, for the answer and comment boxes, Enter sends on a fine pointer with hover, Shift+Enter is a new line, Ctrl or Cmd always sends, a touch screen's Enter is a new line, never during an IME composition, a disabled button is left alone",
+      h.count(_sk) == 1 and "document.addEventListener('keydown'" in _sk and "e.ctrlKey||e.metaKey" in _sk and "e.key!=='Enter'" in _sk and "e.isComposing" in _sk and "e.keyCode===229" in _sk and "(pointer: coarse) and (hover: none)" in _sk
+      and "form.ianswer textarea,form.hanswer textarea" in _sk and "if(!b||b.disabled)return" in _sk and "requestSubmit(b)" in _sk and "button[name=act][value=done]" not in _sk and "f.querySelector('button[name=act]')" in _sk
+      and "placeholder" not in _sk and "SST" not in _sk and "title" not in _sk, _sk)
 _nt = re.search(r'<div id="sent-notes" hidden data-hash="[^"]*" data-notes="([^"]*)">', h)
 _notes = json.loads(_html.unescape(_nt.group(1))) if _nt else {}
 check("home answer: the page carries the item page's own notices (one text per ?sent= code, the same as the item page shows), and the script shows one naming the item, then drops ?sent from the address",
@@ -712,10 +716,9 @@ check("home.copyables: a command leaves the line (several are numbered), a link 
 check("home.list_of: waiting, the owner's alive, an agent's alive, dead", (home.list_of(model.Model(model.WAITING)), home.list_of(model.Model(model.ALIVE, mover=model.item_person().name)), home.list_of(model.Model(model.ALIVE, mover="x")), home.list_of(model.Model(model.DEAD)))
       == ("waiting", "your-move", "agents", ""))
 check("home.watched_by: the scheduler, the anchor module, the server", [home.watched_by(k) for k in ("time", "relay", "anchor", "item")] == ["the scheduler", "the scheduler", "the anchor module", "the server"])
-check("ask and step rows share the height rule: both boxes are .abox.agrow (the one rule: min 34 px, max 134 px, field-sizing:content), and the buttons sit inside the border (the .abox element), never after it",
-      all(re.search(r'<div class="abox agrow"><textarea [^>]*rows="1"[^>]*></textarea><div class="abtns[^"]*">.*?</div></div><p class="isent', fx, re.S) and fx.count('<div class="abox') == 1 for fx in (f1, sform(S[50])))
-      and ".abox.agrow textarea{field-sizing:content;line-height:20px;min-height:34px;max-height:134px" in b._css() + render._ABOX_CSS
-      and "form.hanswer .abox,form.ianswer .abox{margin-top:8px;display:flex;flex-direction:column" in b._css() and "background:var(--ifill);border:1px solid var(--ibd)" in b._css(), f1)
+check("ask and step rows share the one composer: both boxes are the one-row .abox (the textarea then the button row, inside the border), and the one rule is the page's: min none, max 40% of the viewport, field-sizing:content",
+      all(re.search(r'<div class="abox"><textarea [^>]*rows="1"[^>]*></textarea><div class="abtns[^"]*">.*?</div></div>', fx, re.S) and fx.count('<div class="abox') == 1 for fx in (f1, sform(S[50])))
+      and "field-sizing:content" in render._ABOX_CSS and "max-height:40vh;max-height:40dvh" in render._ABOX_CSS and "form.hanswer .abox,form.ianswer .abox{position:relative;margin-top:8px;display:flex;align-items:flex-end" in render._ABOX_CSS and "background:var(--ifill);border:1px solid var(--ibd)" in render._ABOX_CSS, f1)
 
 check("title: the home h1 is wrapped in a link to / so a click there clears any #hash", re.findall(r'<h1 class="site"><a href="([^"]*)"><img class="logo"', h) == ["/"], h[h.find("<h1"):h.find("<h1") + 200])
 check("panel: home draws the panel from the shared panel_blocks builder, once, with the same five blocks", h.count('<aside id="panel"') == 1 and all(f'id="{k}"' in h for k in ("machines", "runners", "anchorhub", "audit-panel", "projects-panel")) and list(b.panel_blocks()) == ["machines", "runners", "anchorhub", "audit-panel", "projects-panel"], list(b.panel_blocks()))

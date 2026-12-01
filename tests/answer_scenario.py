@@ -237,7 +237,7 @@ check("the item page's layout (GitHub's issue layout): the title, then the sideb
       < _m1.find("<h2>Background</h2>") < _m1.find("<h2>History") and "<dt>Then</dt>" in p1[p1.index('<aside class="iside"'):p1.index("</aside>")],
       p1[p1.find("</h1>"):][:600])
 check("the note box and its one Send: an answer while the item needs his decision",
-      '<textarea id="atext" name="text"' in p1 and '<button type="submit" class="b main" name="act" value="answer">Send</button>' in p1
+      '<textarea id="atext" name="text"' in p1 and '<button type="submit" class="b main sendbtn" name="act" value="answer" aria-label="Send"><svg' in p1 and ">Send</button>" not in p1
       and 'value="comment"' not in p1 and "Send as" not in p1 and p1.count('name="act"') == 1)
 check("a yes/no ask whose stored options are Approve and Decline gets exactly those, the recommended one first and marked",
       re.findall(r'name="choice" value="([^"]*)"', p2) == ["Approve", "Decline"] and '<span class="alab">Approve</span> <span class="badge rec">recommended</span>' in p2, re.findall(r'name="choice" value="([^"]*)"', p2))
@@ -250,13 +250,13 @@ check("an ask with no options gets Yes and No as choices, Yes first and marked r
 check("Yes and No are drawn only on an open decision with no options: not with options (the owner's own, or Approve and Decline), nor on a non-decision item, nor on a closed one",
       all('value="Yes"' not in x and 'value="No"' not in x for x in (p1, p2, p3, p4)) and re.findall(r'name="choice" value="([^"]*)"', p2) == ["Approve", "Decline"], [re.findall(r'name="choice" value="([^"]*)"', x) for x in (p1, p2, p3, p4)])
 check("beside Yes and No the box keeps its one Send (act=answer), with the note worded as optional; no Done, no comment button",
-      '<form class="ianswer"' in p26 and '<textarea id="atext" name="text"' in p26 and re.findall(r'<button type="submit"[^>]*name="act" value="([^"]*)">([^<]*)</button>', p26) == [("answer", "Send")]
-      and "Note (optional)" in p26 and "Done" not in re.sub(r"(?s)<script.*?</script>", "", p26), re.findall(r'<button [^>]*>([^<]*)</button>', p26))      # the page's text, not its scripts: every page head carries the script-word table (js.sent_done reads "Done: ... takes it from here")
+      '<form class="ianswer"' in p26 and '<textarea id="atext" name="text"' in p26 and re.findall(r'<button type="submit"[^>]*name="act" value="([^"]*)" aria-label="([^"]*)"[^>]*>', p26) == [("answer", "Send")]
+      and "Note (optional)" in p26 and "Done" not in re.sub(r"(?s)<script.*?</script>", "", p26), re.findall(r"<button [^>]*>", p26)[-3:])      # the page's text, not its scripts: every page head carries the script-word table (js.sent_done reads "Done: ... takes it from here")
 check("the wording: the agent on it is told (the comment box and the notices), never its owner",
       "Write a comment; the agent on it is told" in p3 and "its owner is told" not in p3 + p26 + p1 + p2
       and "and the agent on it has been told." in ui_render.Board._SENT["decision"][1] and "and the agent on it has been told." in ui_render.Board._SENT["comment"][1]
       and all("owner" not in v[1] for v in ui_render.Board._SENT.values()), ui_render.Board._SENT)
-check("an item that needs no decision gets the comment box only", '<form class="ianswer"' in p3 and 'name="choice"' not in p3 and '<button type="submit" class="b main" name="act" value="comment">Send</button>' in p3 and 'value="answer"' not in p3 and "Send as" not in p3
+check("an item that needs no decision gets the comment box only", '<form class="ianswer"' in p3 and 'name="choice"' not in p3 and '<button type="submit" class="b main sendbtn" name="act" value="comment" aria-label="Send"><svg' in p3 and 'value="answer"' not in p3 and "Send as" not in p3
       and "Write a comment; the agent on it is told" in p3 and "<b>Add a comment</b>" in p3 and "Your answer" not in p3 and "Your answer" in p1)
 check("a completed item gets no form; a page drawn without the server's box (not signed in) neither",
       '<form class="ianswer"' not in p4 and '<form class="ianswer"' not in B.item_html("a1"))
@@ -405,7 +405,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     pg = page("/items/a1?sent=decision")
     check("the page after: the sent notice, no option buttons any more (decision is in), the comment box still there",
           '<p class="isent ok" role="status">Sent: your answer is on the item, it has left your queue, and the agent on it has been told.</p>' in pg.text
-          and 'name="choice"' not in pg.text and '<button type="submit" class="b main" name="act" value="comment">Send</button>' in pg.text, re.findall(r'<p class="isent.*?</p>', pg.text))
+          and 'name="choice"' not in pg.text and '<button type="submit" class="b main sendbtn" name="act" value="comment" aria-label="Send"><svg' in pg.text, re.findall(r'<p class="isent.*?</p>', pg.text))
     check("…and no stale options, ask or recommended badge anywhere on the page; his answer shows in History",
           'class="iopts"' not in pg.text and 'class="iask"' not in pg.text and 'badge rec' not in pg.text and "Oliver (board): <b>Ship</b>" in pg.text,
           re.findall(r'<li class="ev ev-answer">.*?</li>', pg.text))
@@ -726,9 +726,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           answer_svc._answer("a15", "", "still a comment", "comment") == "comment" and rd("a", 15)["metadata"]["state"] == "your-step")
     # the page and the home row draw their forms, and the notices say who takes it
     pg = page("/items/a16").text; pg_done = page("/items/a13?sent=done").text
-    check("the item page of a step item draws the step, the optional note box and TWO buttons: Done (the main one, act=done) and Send note (act=note, needs text), no comment button, with the token",
-          'class="iask istep"' in pg and 'name="act" value="done">Done</button>' in pg and 'data-needs-text>Send note</button>' in pg and 'name="act" value="note" title="Write a note to send it" data-hint="Write a note to send it" data-needs-text' in pg and pg.count('name="act"') == 2
-          and 'class="b main" name="act" value="done"' in pg and 'value="send"' not in pg and 'value="comment"' not in pg and 'placeholder="Note (optional)"' in pg
+    check("the item page of a step item draws the step, the optional note box with ONE arrow (act=note, needs text, the first act button) and the Done chip after it in the markup (act=done), no Send note, no comment button, with the token",
+          'class="iask istep"' in pg and 'name="act" value="done">Done</button>' in pg and 'name="act" value="note" aria-label="Send" data-needs-text><svg' in pg and "Send note" not in pg and pg.count('name="act"') == 2 and re.findall(r'name="act" value="([a-z]+)"', pg) == ["note", "done"]
+          and 'class="b" name="act" value="done"' in pg and 'class="b main" name="act" value="done"' not in pg and 'value="send"' not in pg and 'value="comment"' not in pg and 'placeholder="Note' not in pg
           and "Note for the next mover (optional)" in pg and "Send with an empty box finishes the step" not in pg and "A note, or nothing to finish the step" not in pg and 'name="token"' in pg and 'name="choice"' not in pg, pg[pg.find("Your step") - 200:][:600] if "Your step" in pg else pg[:300])
     check("after Done the item page's notice names who takes it: Done: home-agent takes it from here.", "Done: home-agent takes it from here." in pg_done, re.findall(r'class="isent[^>]*>.*?</p>', pg_done))
     pg_dn = page("/items/a13?sent=donenote").text; pg_en = page("/items/a13?sent=emptynote").text

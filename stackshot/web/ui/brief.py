@@ -76,31 +76,21 @@ def _ask(board: Any, r: dict[str, Any], p: dict[str, Any], cards: bool, facts: s
 
 
 def _step(step: str, key: str) -> str:
-    """The page's step block and form without the block's heading, with the line about Send note behind a "?" instead of a hover title."""
-    step = step.replace(f'<b>{_t("item.your_step")}</b>', "", 1)
-    head, mark, tail = step.partition(" data-needs-text>")
-    if not mark:
-        return step
-    hint = _t("home.step_send_note_hint")
-    head = head.replace(f' title="{esc(hint)}" data-hint="{esc(hint)}"', "")
-    label, close, rest = tail.partition("</button>")
-    return head + mark + label + close + _xp.explain(f"brief-note-{key}", hint, _t("home.step_send_note")) + rest
+    """The page's step block and form without the block's heading (the form's Done chip carries its own "?", render._step_done_chip)."""
+    return step.replace(f'<b>{_t("item.your_step")}</b>', "", 1)
 
 
 def _box(form: str, key: str) -> str:
-    """The page's answer box laid out for the brief: no heading, the box's words as its placeholder, and under option cards a foot (the note, Send) that stays in view."""
+    """The page's answer box laid out for the brief: no heading, no placeholder or helper text, and under option cards a foot (the note, Send) that stays in view, with the click-open "?" of what Send needs after the box."""
     if not form:
         return ""
     form = re.sub(r"\A(<form\b[^>]*>)<b>[^<]*</b>", r"\1", form)
     cards = " data-cards " in form
-    words = "home.note_optional" if cards else "answer.write_answer" if 'value="answer"' in form else "answer.write_comment"
-    form = form.replace('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
-                        f'<textarea id="atext" name="text" rows="1" maxlength="4000" placeholder="{esc(_t(words))}"></textarea>', 1)
     if not cards:
         return form
     why = _xp.explain(f"brief-pick-{key}", _t("home.pick_hint"), _t("home.send"))
-    form = form.replace('<span class="ahint" hidden>', why + '<span class="ahint" hidden>', 1)
-    head, mark, tail = form.partition('<label class="anote"')
+    form = form.replace('<p class="isent warn aerr"', why + '<p class="isent warn aerr"', 1)
+    head, mark, tail = form.partition('<label class="anote avh"')
     if not mark or not tail.endswith("</form>"):
         return form
     return f'{head}<div class="bfoot">{mark}{tail[:-len("</form>")]}</div></form>'

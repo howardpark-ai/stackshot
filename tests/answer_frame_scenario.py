@@ -239,7 +239,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     q0, form0 = B.home_ask(B.item("a1"))
     check("the home page's form is as before: no token in it", 'name="token" value=""' in form0 and form0 == form.replace(tok("a1"), "") and q0 == q)
     b = body_of(r.text)
-    check("open: nothing preselected, Send disabled until a card or a note", b.count('type="radio" name="choice"') == 3 and " checked" not in b and re.search(r'<button type="submit" class="b main" name="act" value="answer" disabled>', b) is not None, b[:600])
+    check("open: nothing preselected, Send disabled until a card or a note", b.count('type="radio" name="choice"') == 3 and " checked" not in b and re.search(r'<button type="submit" class="b main sendbtn" name="act" value="answer" aria-label="Send" disabled>', b) is not None, b[:600])
     check("open: the item's draft is there, as on the home page", "draftword" in b and 'class="draft hdraft"' in b, b[:600])
     check("open: no title, background or next line of the item, and no link to the item", all(w not in r.text for w in ("titleword", "Background words", "nextword")) and 'href="/items/a1"' not in b, [w for w in ("titleword", "Background words", "nextword") if w in r.text])
     check("the messages' data: the address's key, the configured origins and nothing else as targets", p.at["data-item"] == "a1" and json.loads(p.at["data-origins"]) == [PARENT, PARENT2] and p.at["data-chan"] == "a1", p.at)

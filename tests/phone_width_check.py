@@ -555,12 +555,13 @@ with sync_playwright() as p:
             check(f"{tag}: the ask forms are in the page's markup visible from the first paint (none hidden), every button of theirs disabled until a token comes, no token in the markup",
                   len(_fm) >= 5 and not any(" hidden" in x for x in _fm) and all(re.search(r"<button[^>]*>", b) and "disabled" in b for f in re.findall(r"<form class=\"hanswer.*?</form>", _src, re.S) for b in re.findall(r"<button[^>]*>", f))
                   and all('name="token" value=""' in f for f in re.findall(r"<form class=\"hanswer.*?</form>", _src, re.S)), len(_fm))
-            check(f"{tag}: the three step rows show the step, a note box and two buttons (Done and Send note), inside the screen",
+            check(f"{tag}: the three step rows show the step, a one-row note box with the arrow Send inside it, and the Done chip above the box at its left (outside the box), inside the screen",
                   pg.evaluate("""() => { const vw = document.documentElement.clientWidth, o = []; for (const n of [65, 66, 67]) { const li = document.getElementById('task-a-' + n); if (!li) { o.push(n + ' missing'); continue }
                     const f = li.querySelector('form.hstep'); if (!f) { o.push(n + ' no step form'); continue }
-                    f.hidden = false; const bs = [...f.querySelectorAll('button')]; if (bs.map(b => b.textContent).join() !== 'Done,Send note') o.push(n + ' buttons ' + bs.map(b => b.textContent));
+                    f.hidden = false; const bs = [...f.querySelectorAll('button[name=act]')], bx = f.querySelector('.abox'), dn = f.querySelector('button[value=done]'), sd = f.querySelector('button[value=note]'); if (bs.map(b => b.value + ':' + b.textContent.trim() + ':' + b.getAttribute('aria-label')).join() !== 'note::Send,done:Done:null') o.push(n + ' buttons ' + bs.map(b => b.value + ':' + b.textContent.trim()));
+                    if (!bx || !dn || !sd || bx.contains(dn) || !bx.contains(sd)) o.push(n + ' the chip is not outside the box, or the arrow not inside'); else { const q = bx.getBoundingClientRect(), c = dn.getBoundingClientRect(), a = sd.getBoundingClientRect(), t = f.querySelector('textarea').getBoundingClientRect(); if (c.bottom > q.top + 0.5) o.push(n + ' the chip is not above the box'); if (c.left - q.left > 12) o.push(n + ' the chip is not at the left'); if (a.right < q.right - 12 || a.left < t.right - 1) o.push(n + ' the arrow is not at the right of the text, on its row'); if (t.height > 40) o.push(n + ' the box is not one row at rest'); }
                     for (const e of [...bs, f.querySelector('textarea'), ...li.querySelectorAll('.cmd pre')]) { const b = e.getBoundingClientRect(); if (b.width === 0 || b.left < -0.5 || b.right > vw + 0.5) o.push(n + ' ' + e.tagName + ' not inside ' + Math.round(b.left) + '..' + Math.round(b.right)); }
-                    for (const b of bs) if (b.getBoundingClientRect().height < 30) o.push(n + ' a button is too short'); }
+                    for (const b of bs) if (b.getBoundingClientRect().height < 28) o.push(n + ' a button is too short'); }
                     return o }""") == [], pg.evaluate("document.getElementById('task-a-65') && document.getElementById('task-a-65').innerText.slice(0, 200)"))
             dl = pg.evaluate(DRAFTROW)
             check(f"{tag}: a row's draft is labelled \"draft\" with Copy just beside the label, under the step line and above the note box and buttons, collapsed as the page loads", dl == [], dl)
@@ -1230,16 +1231,17 @@ with sync_playwright() as p:
     ctx = br.new_context(viewport={"width": 360, "height": 900}, java_script_enabled=False); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri())
     check("answer forms with scripts off: no form can be sent (every button disabled, no token)", all(x["d"] and x["t"] == "" for x in pg.evaluate(FM)))
     ctx.close()
-    # ---- the composer: a home row's box and the item page's are one bordered box with the buttons inside it, a textarea that grows by itself and no handle ----
+    # ---- the composer: a home row's box and the item page's are ONE ROW in one bordered box: the textarea (grows by itself, no handle) and the square up-arrow Send at the right on the textarea's row ----
     ctx = br.new_context(viewport={"width": 360, "height": 800}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.evaluate(OPEN); pg.wait_for_timeout(200)
     CMP = """(sel) => { const f = document.querySelector(sel), box = f.querySelector('.abox'), ta = f.querySelector('textarea'), bt = [...f.querySelectorAll('button[name=act]')], r = e => e.getBoundingClientRect(), br = r(box);
       return {inside: bt.every(b => box.contains(b)), noHandle: !f.querySelector('.rsz'), border: getComputedStyle(box).borderTopWidth, taBorder: getComputedStyle(ta).borderTopWidth, grow: getComputedStyle(ta).fieldSizing,
-              box: [br.left, br.right], btn: bt.map(b => [r(b).left, r(b).right, r(b).width, r(b).height]), page: document.documentElement.scrollWidth}; }"""
+              box: [br.left, br.right], btn: bt.map(b => [r(b).left, r(b).right, r(b).width, r(b).height]), page: document.documentElement.scrollWidth,
+              one: bt.length > 0 && bt.every(b => r(b).left >= r(ta).right - 1 && r(b).top >= r(ta).top - 1 && r(b).bottom <= r(ta).bottom + 8 && Math.abs(r(b).bottom - r(ta).bottom) < 8) && r(ta).height < 40, noText: bt.every(b => b.textContent.trim() === '' && b.getAttribute('aria-label') === 'Send' && b.querySelector('svg path[d="M12 20V4M6 10l6-6 6 6"]'))}; }"""
     cp = pg.evaluate(CMP, "form.hanswer")
-    check("composer 360, home row: one bordered box with the textarea unbordered and growing, no handle, the buttons inside the box and the page no wider than the screen",
-          cp["inside"] and cp["noHandle"] and cp["border"] == "1px" and cp["taBorder"] == "0px" and cp["grow"] == "content" and cp["box"][0] >= 0 and cp["box"][1] <= 360.5 and cp["page"] <= 361, cp)
-    check("composer 360, home row: the main button is a compact button of normal size (under 160 px wide, 28 to 48 px tall), not a bar across the box",
-          cp["btn"] and cp["btn"][0][2] < 160 and 28 <= cp["btn"][0][3] <= 48 and cp["btn"][0][2] < (cp["box"][1] - cp["box"][0]) * 0.6, cp)
+    check("composer 360, home row: one bordered box with the textarea unbordered and growing, no handle, the buttons inside the box on the textarea's row (one row, bottom aligned) and the page no wider than the screen",
+          cp["inside"] and cp["one"] and cp["noHandle"] and cp["border"] == "1px" and cp["taBorder"] == "0px" and cp["grow"] == "content" and cp["box"][0] >= 0 and cp["box"][1] <= 360.5 and cp["page"] <= 361, cp)
+    check("composer 360, home row: Send is the square 30 px up-arrow button with no text (named by its aria-label), at the box's right edge",
+          cp["noText"] and cp["btn"] and abs(cp["btn"][0][2] - 30) < 0.6 and abs(cp["btn"][0][3] - 30) < 0.6 and cp["box"][1] - cp["btn"][0][1] < 14, cp)
     # the in-place swap, for real (_LIVE_JS replaces the Your move block with the newer render's): a focused box, or a box with text in it, holds the swap; once nothing holds it the swap lands and the new box is the composer again
     P1, P2 = (OUT / "index.html").read_text(encoding="utf-8"), (OUT / "index2.html").read_text(encoding="utf-8")   # the two renders again (h1 and h2 above are heights by now)
     m3 = re.search(r'<meta name="stackshot-blocks" content="([^"]*)"', P2).group(1); ym = re.search(r"your-move=(\w+)", m3).group(1)
@@ -1302,10 +1304,10 @@ with sync_playwright() as p:
     # the item page's box is the same composer
     ctx = br.new_context(viewport={"width": 360, "height": 800}); pg = ctx.new_page(); pg.goto((OUT / "items/a60.html").as_uri()); pg.wait_for_timeout(200)
     cp = pg.evaluate(CMP, "form.ianswer")
-    check("composer 360, item page: one bordered box with the textarea unbordered and growing, no handle, the buttons inside the box and the page no wider than the screen",
-          cp["inside"] and cp["noHandle"] and cp["border"] == "1px" and cp["taBorder"] == "0px" and cp["grow"] == "content" and cp["box"][0] >= 0 and cp["box"][1] <= 360.5 and cp["page"] <= 361, cp)
-    check("composer 360, item page: the main button is a compact button of normal size (under 160 px wide, 28 to 48 px tall), not a bar across the box",
-          cp["btn"] and cp["btn"][0][2] < 160 and 28 <= cp["btn"][0][3] <= 48 and cp["btn"][0][2] < (cp["box"][1] - cp["box"][0]) * 0.6, cp)
+    check("composer 360, item page: one bordered box with the textarea unbordered and growing, no handle, the buttons inside the box on the textarea's row (one row, bottom aligned) and the page no wider than the screen",
+          cp["inside"] and cp["one"] and cp["noHandle"] and cp["border"] == "1px" and cp["taBorder"] == "0px" and cp["grow"] == "content" and cp["box"][0] >= 0 and cp["box"][1] <= 360.5 and cp["page"] <= 361, cp)
+    check("composer 360, item page: Send is the square 30 px up-arrow button with no text (named by its aria-label), at the box's right edge",
+          cp["noText"] and cp["btn"] and abs(cp["btn"][0][2] - 30) < 0.6 and abs(cp["btn"][0][3] - 30) < 0.6 and cp["box"][1] - cp["btn"][0][1] < 14, cp)
     ctx.close()
     # ---- next as a checklist: the boxes and the text inside the screen, a done step muted, a dropped one struck through, all readable (4.5:1), nothing wider than the screen
     CLJS = """() => { const q = s => document.querySelector(s), rc = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, cs = e => getComputedStyle(e);

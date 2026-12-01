@@ -19,7 +19,7 @@
        renderSend,      // (slotEl) the page puts its own send button in the slot, which is the last child of hostEl
      });
      handle: getUploads(), clear(), add(files), isUploading(), bindPaste(editableEl), and for a page with its own editor:
-             handlePaste(e), handleBeforeInput(e), seenInEarlierLink(link, file, at), addImage(file), restore(entries),
+             handlePaste(e), handleBeforeInput(e), pasteFromClipboard(), seenInEarlierLink(link, file, at), addImage(file), restore(entries),
              render(), refresh(), limits
 
    hostEl gets, at its start, the attach button, its menu and the two hidden file inputs, in this order. */
@@ -48,6 +48,10 @@
     "ui.cmp.menu": "Attach menu",
     "ui.cmp.photos": "Photos and videos",
     "ui.cmp.files": "Files and camera",
+    "ui.cmp.paste": "Paste image",
+    "attach.pasteNone": "No image on the clipboard.",
+    "attach.pasteRefused": "The clipboard could not be read ({msg}).",
+    "attach.pasteUnsupported": "This browser cannot read the clipboard from a page.",
     "attach.tooMany": "Not attached: at most {max} files.",
     "attach.totalTooBig": "Not attached: the files together would be over {max}.",
   };
@@ -302,7 +306,8 @@
       `<button id="attach" class="attach-btn" type="button">${ATTACH_ICON}</button>` +
       '<div id="attach-menu" class="attach-menu" role="menu">' +
       '<button type="button" role="menuitem" id="attach-photos"></button>' +
-      '<button type="button" role="menuitem" id="attach-files"></button></div>' +
+      '<button type="button" role="menuitem" id="attach-files"></button>' +
+      '<button type="button" role="menuitem" id="attach-paste"></button></div>' +
       '<input id="file-input" type="file" multiple hidden>' +
       '<input id="photo-input" type="file" accept="image/*,video/*" multiple hidden>');
     const attachBtn = hostEl.querySelector("#attach"), attachMenu = hostEl.querySelector("#attach-menu");
@@ -324,6 +329,7 @@
       attachMenu.setAttribute("aria-label", tr("ui.cmp.menu"));
       attachMenu.querySelector("#attach-photos").textContent = tr("ui.cmp.photos");
       attachMenu.querySelector("#attach-files").textContent = tr("ui.cmp.files");
+      attachMenu.querySelector("#attach-paste").textContent = tr("ui.cmp.paste");
     }
     paintLabels();
 
@@ -511,6 +517,44 @@
       return () => { editableEl.removeEventListener("paste", paste); editableEl.removeEventListener("beforeinput", before); };
     }
 
+    // ---- "Paste image" in the Android attach menu ----
+    // The long-press Paste of a copied screenshot did not attach on an Android phone, and what that paste delivers to the
+    // page is not known without the phone (a debug log on the window records it); this entry reads the clipboard itself, inside the tap (a user
+    // gesture in a secure context, what navigator.clipboard.read() needs). One picture per ClipboardItem (the first type it
+    // offers that the server takes as an image, else the first image/*), through the same addAttachment path; what an earlier link
+    // attached within the last second is skipped, and the gesture is noted as link 1. A refusal, an empty clipboard and a
+    // browser with no API each say so in the status line.
+    const pasteTypeOf = (types) => {
+      const images = types.filter((t) => /^image\//.test(t));
+      return images.find((t) => IMAGE_EXT[t]) || images[0] || "";
+    };
+    async function pasteFromClipboard() {
+      const cb = navigator.clipboard;
+      if (!cb || typeof cb.read !== "function") { status(() => tr("attach.pasteUnsupported"), "error"); return; }
+      let items;
+      try { items = await cb.read(); } catch (e) {
+        status(() => tr("attach.pasteRefused", { msg: (e && (e.name || e.message)) || "error" }), "error");
+        return;
+      }
+      const at = performance.now();
+      const files = [];
+      try {
+        for (const item of items) {
+          const type = pasteTypeOf([...item.types]);
+          if (!type) continue;
+          const blob = await item.getType(type);
+          files.push(new File([blob], `pasted-${Date.now()}-${files.length + 1}.${IMAGE_EXT[type] || "png"}`, { type }));
+        }
+      } catch (e) {
+        status(() => tr("attach.pasteRefused", { msg: (e && (e.name || e.message)) || "error" }), "error");
+        return;
+      }
+      if (!files.length) { status(() => tr("attach.pasteNone"), "error"); return; }
+      const fresh = files.filter((f) => !fromEarlierLink(4, f, at));
+      noteGesture(1, files);
+      attachEvent(fresh);
+    }
+
     // ---- the attach button ----
     // The attach button, for a phone where paste and drag-drop do not reach the composer: a hidden file input behind it
     // (no accept: any file, multiple; on Android the chooser offers camera, gallery and files), feeding the same
@@ -543,7 +587,9 @@
       attachMenu.addEventListener("click", (e) => {
         const item = e.target.closest('[role="menuitem"]');
         if (!item) return;
-        (item.id === "attach-photos" ? photoInput : fileInput).click();   // inside the tap: the browser allows the chooser
+        // inside the tap: the browser allows the chooser, and the clipboard read
+        if (item.id === "attach-paste") pasteFromClipboard();
+        else (item.id === "attach-photos" ? photoInput : fileInput).click();
         setAttachMenu(false);
       });
       attachMenu.addEventListener("keydown", (e) => {
@@ -587,7 +633,7 @@
         for (const e of entries) uploads.push({ id: ++uploadSeq, uploading: false, ...e });
         if (entries.length) render();
       },
-      render, refresh, bindPaste, handlePaste, handleBeforeInput, addImage,
+      render, refresh, bindPaste, pasteFromClipboard, handlePaste, handleBeforeInput, addImage,
       seenInEarlierLink: (link, f, at) => fromEarlierLink(link, f, at),
     };
   }

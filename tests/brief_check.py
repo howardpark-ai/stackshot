@@ -221,7 +221,7 @@ def desktop(br, errors):
     check("nothing scrolls sideways", pg.evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
     send = pg.eval_on_selector("#brief button[name=act]", "e => e.getBoundingClientRect().bottom")
     check("Send is in view with nothing picked, and is off", send <= 800 and s["send"] is False, (send, s))
-    check("the inline hint is not drawn", pg.eval_on_selector("#brief .ahint", "e => getComputedStyle(e).display") == "none")
+    check("no inline hint is drawn", pg.query_selector("#brief .ahint") is None)
     shot(pg, "desktop-panel")
     check("the lists stay in use: the page is not inert", pg.evaluate("() => !document.querySelector('#layout').inert && document.getElementById('brief-scrim').hidden"))
     seen = pg.inner_text("#brief")
@@ -546,7 +546,7 @@ def rowshut(pg, n):
 
 
 def panelsend(pg):
-    return pg.evaluate("() => { const b = document.querySelector('#brief button[name=act]'); return b ? [b.disabled, b.textContent] : null }")
+    return pg.evaluate("() => { const b = document.querySelector('#brief button[name=act]'); return b ? [b.disabled, b.getAttribute('aria-busy') === 'true' ? 'Sending' : b.textContent] : null }")
 
 
 def shut_panel(pg):
