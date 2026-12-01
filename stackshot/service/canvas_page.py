@@ -14,6 +14,7 @@ Served (web/routes/canvas.py calls this on the raw address; the stored bytes nev
 A service module: stdlib only."""
 from __future__ import annotations
 
+import json
 import re
 from html.parser import HTMLParser
 
@@ -382,6 +383,8 @@ class _Facts(HTMLParser):
         self.head_end: tuple[int, int] | None = None        # where the head's closing tag begins
         self.after: dict[str, tuple[int, int]] = {}         # where the first head, html and doctype end
         self._script = False
+        self.scripted = False       # the page has a script (it may make links)
+        self.links_script = False   # it already carries the link script
 
     def _at(self) -> tuple[int, int]:
         return self.getpos()
@@ -408,6 +411,9 @@ class _Facts(HTMLParser):
             self.after[tag] = (line, col + len(self.get_starttag_text() or ""))
         if tag == "script":
             self._script = True
+            self.scripted = self.scripted or not any(n.startswith("data-canvas-") for n in names)      # a script this module added is not the page's own
+            if "data-canvas-links" in names:
+                self.links_script = True
 
     def handle_endtag(self, tag):
         if tag == "head" and self.head_end is None:
@@ -462,9 +468,28 @@ send();
 </script>"""
 
 
-def served(page: str, theme: str = "", fit: bool = False) -> str:
+_SCRIPT_LINKS = """<script data-canvas-links>
+(function(){
+if(parent===window)return;
+var P=@ITEMS@,O=new URL(location.href).origin;
+document.addEventListener('click',function(e){
+var t=e.target,a=t&&t.closest?t.closest('a[href],area[href]'):null;
+if(!a)return;
+var u;try{u=new URL(String(a.href||''))}catch(x){return}
+if(u.origin!==O||u.pathname.indexOf(P)!==0||!/^[A-Za-z0-9][A-Za-z0-9_-]*\\/?$/.test(u.pathname.slice(P.length)))return;
+e.preventDefault();parent.postMessage({canvasLink:u.href},'*');
+},true);
+})();
+</script>"""
+# A click on a link to an item of this board (the board's item address `items`, then a plain id) is never loaded in the frame (the frame has no session of the board's, so the board would answer "signed out"):
+# the page sends the address, as the browser resolved it, to the window that holds the frame, which opens the item in the board (web/canvas_bar.py LINK_FN). Every other link, a page opened on its own (no frame)
+# and an address inside the page keep the browser's own behavior: nothing new is opened or sent.
+_ITEMS = re.compile(r"/(?:[A-Za-z0-9_.-]+/)*")
+
+
+def served(page: str, theme: str = "", fit: bool = False, items: str = "") -> str:
     """The page as the raw address serves it: itself, with the base theme stylesheet, a default link color and the shared tooltip added where the page needs them. `theme` is the board's (dark or light;
-    anything else: the device's), which the page's `prefers-color-scheme` queries then follow. With no theme given, a page that names its own color-scheme in a meta tag keeps it. `fit` (a page drawn inside the board's panel) adds the script that reports the page's height to the window that frames it."""
+    anything else: the device's), which the page's `prefers-color-scheme` queries then follow. With no theme given, a page that names its own color-scheme in a meta tag keeps it. `fit` (a page drawn inside the board's panel) adds the script that reports the page's height to the window that frames it. `items` (the board's item address, ending in a slash) adds the script that sends a click on a link to an item to that window."""
     facts = _Facts()
     facts.feed(page)
     facts.close()
@@ -475,6 +500,8 @@ def served(page: str, theme: str = "", fit: bool = False) -> str:
         extra += link_style(page, facts.body_style, not _light_only(page))
     if facts.tip and not facts.own_tip_script:
         extra += _STYLE_TIP + _SCRIPT_TIP
+    if items and _ITEMS.fullmatch(items) and (facts.anchor or facts.scripted) and not facts.links_script:
+        extra += _SCRIPT_LINKS.replace("@ITEMS@", json.dumps(items))
     if fit:
         extra += _SCRIPT_FIT
     out = _put(page, extra, facts) if extra else page

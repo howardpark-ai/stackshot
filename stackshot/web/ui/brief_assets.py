@@ -9,7 +9,7 @@ import html as _html
 
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import PREFIX
-from stackshot.web.ui.canvas import FIT_JS
+from stackshot.web.ui.canvas import FIT_JS, LINKS_JS
 
 _NARROW = "(max-width:799.98px)"      # the complement of min-width:800px, the width the summary panel docks from
 DEFAULT_W = 560      # the panel's width in px on a wide screen until a person drags it (a narrower window still gives it 48vw)
@@ -148,6 +148,7 @@ body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
 # where the browser keeps nothing, leaving asks first. A draft's fields: c the picked value, l that card's words, r the question the pick was made on (the form's ref),
 # t the note, f the kind of box the note was written in (ask, step, comment), h a note that no longer fits the item's box (offered, never put in another kind of box by
 # itself), x the words of a pick that was dropped because the question changed, e why the last send failed, s a send under way.
+_TO_ITEM = "function ssToItem(k){if(!KEY.test(k))return false;if(P)open(k,cur?'step':'click');else location.href=page(k)}"      # a link to an item in a canvas frame: the panel opens it (the brief's own page goes to it)
 JS = r"""(function(){
 if(!window.fetch||!window.DOMParser||!window.URLSearchParams)return;
 var P=document.getElementById('brief'),FULL=document.getElementById('brief-page'),V=P?document.getElementById('brief-main'):FULL;
@@ -419,4 +420,4 @@ takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest
 function tint(){fitIn(document)}
 if(window.MutationObserver){new MutationObserver(tint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});new MutationObserver(tint).observe(document.body,{childList:true,subtree:true})}
 tint();
-restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@ROOT@", PREFIX).replace("@FIT@", FIT_JS)
+restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@ROOT@", PREFIX).replace("@FIT@", FIT_JS + LINKS_JS + _TO_ITEM)

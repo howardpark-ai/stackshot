@@ -10,8 +10,17 @@ import base64
 import hashlib
 
 POLL_MS = 30000
+# A link clicked in a canvas's frame never loads in the frame (the frame has no session, so the board would answer "signed out"): the page's own script (service/canvas_page.py) sends the address to the window
+# that holds the frame, and this function, in that window, decides. Only a frame that carries `data-items` (the board's item address, ui/canvas.py) is listened to. `go(key, prefix)` opens an item of the board
+# and answers false for a key it does not take. Any other message does nothing: no window is opened, nothing is navigated.
+LINK_FN = ("function canvasLink(e,go){var d=e.data,u=d&&typeof d==='object'?d.canvasLink:'';if(typeof u!=='string'||u.length>2048)return;"
+           "var f=[].slice.call(document.querySelectorAll('iframe[data-items]')).filter(function(x){return x.contentWindow===e.source})[0];if(!f)return;"
+           "var a;try{a=new URL(u)}catch(x){return}if(a.origin!==location.origin)return;"
+           "var p=f.getAttribute('data-items'),k=a.origin===location.origin&&a.pathname.indexOf(p)===0?a.pathname.slice(p.length).replace(/\\/$/,''):'';"
+           "if(/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(k))go(k,p)}")
 SCRIPT = ("(function(){var r=document.documentElement;"
           "try{var s=localStorage.getItem('stackshot-theme');if(s==='dark'||s==='light')r.setAttribute('data-theme',s)}catch(e){}"
+          + LINK_FN + "window.addEventListener('message',function(e){canvasLink(e,function(k,p){location.href=p+k})});"
           "var b=document.getElementById('cv-new');if(!b||!window.fetch)return;"
           "var seen=b.getAttribute('data-rev'),url=b.getAttribute('data-url'),busy=false,done=false,timer=0;"
           "function ask(){if(done||busy||!b.hidden||document.visibilityState!=='visible')return;busy=true;"
