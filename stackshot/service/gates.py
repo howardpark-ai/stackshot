@@ -64,6 +64,7 @@ from stackshot.projects.project_registry import _registry, _roles_sync_safe
 from stackshot.router import router_live as _router_live
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
+from stackshot.service import said_vouch as _said_vouch
 from stackshot.service import telling as _telling
 from stackshot.service import wakes as _wakes
 from stackshot.service import watching as _watching
@@ -1924,6 +1925,17 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
     return [{"tag": "Acked-by", "quote": quote, "msg": msg, "session": "", "kind": _said.WORDS}]
 
 
+def _said_vouched(quote: str, sess: str, by: str, dry: bool = False) -> list[dict[str, Any]]:
+    """A `said` sent as plain text by a front agent whose quote a live vouch of sala's covers (service/said_vouch.py) → its one entry, stored checked with relay=<the agent>; [] when no vouch covers it (the transcript path then decides)."""
+    try:
+        e = _said_vouch.entry(quote, sess, by)
+    except ValueError as exc:      # a live vouch holds the quote but it is too short to count: refused here (a transcript is not asked in its place)
+        raise ToolError(str(exc)) from None
+    if e and not dry:
+        _calls.fixed("said-text", f"said was sent as text, so it is recorded as {_model.member_word()}'s Acked-by with that quote, vouched for by sala as a human-typed message of {e['relay']}'s own transcript (relay={e['relay']})")
+    return [e] if e else []
+
+
 def gate_said(said: Any, default_session: str, by: str, dry: bool = False, item: "dict[str, Any] | None" = None) -> list[dict[str, Any]]:
     """The `said` argument of a create, update or complete → the entries to append to metadata.said, each checked against the
     transcript of the session it names (said.verify): {tag, quote, session (resolved to its transcript uuid the way an owner is),
@@ -1941,6 +1953,8 @@ def gate_said(said: Any, default_session: str, by: str, dry: bool = False, item:
     prefixes, phrases = _said.prefixes_of(_cfg.get("said", "injected_prefixes")), _said.phrases_of(_cfg.get("said", "injected_phrases"))   # stopgaps for messages before the marker
     marker = str(_cfg.get("said", "injected_marker") or "")                   # what the fleet tool puts at the start of text it types; "" = none
     if quote := _said.plain_quote(said):      # text, not the structured form: his words as an Acked-by, his message found by them (the server takes the fix and says so)
+        if vouched := _said_vouched(quote, default_session, by, dry):      # sala vouched for this front agent's relay of that quote: no transcript to read here
+            return vouched
         specs = _said_plain(quote, default_session, root, prefixes, phrases, marker, dry, item)
     else:
         specs, shape = _said.parse_all(said)      # every entry that is not well formed is a fault of its own; the well formed ones are still checked against the transcript
@@ -2009,7 +2023,7 @@ def gate_cap(item: dict[str, Any], said_l: list[dict[str, Any]], what: str, show
     raise ToolError(f"Refused: a wait runs at most {cap:g} days from the item's last move ([waiting] cap_days), and this {what} ({shown}) is {days:.0f} days out. "
                     f"A longer one needs {_members.first_name()}'s words behind it: ask {_members.first_name()} to answer on the item (his answer there counts until the item moves again); "
                     f"or, when his words are in your own transcript on this box, pass said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}] "
-                    f"(checked against the transcript, a message from the last {cap:g} days); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), "
+                    f"(checked against the transcript, a message from the last {cap:g} days); or, as a front agent relaying his typed words, pass said=\"<his sentence verbatim>\" once sala has vouched for it (sala makes that call over its own key; a plain connector vouches for nothing); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), "
                     f"pass wait_basis=\"<what happens> YYYY-MM-DD\" with it; or set a {what} within {cap:g} days and set it again then.")
 
 

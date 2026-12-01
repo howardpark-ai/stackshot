@@ -479,7 +479,7 @@ def phrases_of(value: Any) -> tuple[str, ...]:
 
 # ----------------------------------------------------------------------------- the stored entries and the trailer lines
 def entries_of(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """metadata.said as a clean list of {tag, quote, session, msg, ts, checked, prompt_source, by, why, kind}; a misshaped entry is
+    """metadata.said as a clean list of {tag, quote, session, msg, ts, checked, prompt_source, by, why, relay (the front agent whose relay sala vouched for, else ""), kind}; a misshaped entry is
     kept as a blank one (never dropped: the positions are the anchors). kind is "acted" for an entry that proves he did his steps
     (tag Done-by), "words" for every other."""
     v = (meta or {}).get("said")
@@ -496,7 +496,7 @@ def entries_of(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
         kind = ACTED if (x.get("kind") == ACTED or tag == ACTED_TAG) else WORDS
         out.append({"kind": kind, "tag": ACTED_TAG if kind == ACTED else (tag if tag in TAGS else (tag or "?")), "quote": str(x.get("quote") or ""), "session": str(x.get("session") or ""),
                     "msg": str(x.get("msg") or ""), "ts": ts, "checked": bool(x.get("checked")), "prompt_source": str(x.get("prompt_source") or ""),
-                    "by": str(x.get("by") or ""), "why": str(x.get("why") or "")})
+                    "by": str(x.get("by") or ""), "why": str(x.get("why") or ""), "relay": str(x.get("relay") or "")})
     return out
 
 

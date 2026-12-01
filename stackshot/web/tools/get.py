@@ -207,7 +207,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         if e["kind"] == _said.ACTED:
             out.append(f"{e['tag']}: pasted in {sess_}{when_} · " + ("checked against the transcript" if e["checked"] else "unchecked") + f" (proof of a step, not his words) · “{_clip_line(e['quote'], 200)}”")
             continue
-        out.append(f"{e['tag']}: {_model.item_person(m).name} · {sess_}{when_}" + (" · checked" if e["checked"] else " · unchecked")
+        out.append(f"{e['tag']}: {_model.item_person(m).name} · {sess_}{when_}" + (" · checked" + (f" (vouched by sala as a message of {e['relay']}'s transcript)" if e["relay"] else "") if e["checked"] else " · unchecked")
                    + f" · “{_clip_line(e['quote'], 200)}”")
     ans = _rmod.answers_of(item)
     if ans:                                  # phase 3: his answers from the board, the last three, oldest first; with several members each line names who recorded it and the heading claims nobody's

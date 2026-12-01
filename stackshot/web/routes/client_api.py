@@ -35,6 +35,7 @@ from stackshot.service import agent_names as _agent_names
 from stackshot.service import agent_state as _agent_state_svc
 from stackshot.service import background_want as _background_want
 from stackshot.service import caller_pass as _caller_pass
+from stackshot.service import said_vouch as _said_vouch
 from stackshot.service import canvas as _canvas_svc
 from stackshot.service import catches as _catches
 from stackshot.service import contacts as _contacts
@@ -99,8 +100,8 @@ def _client_machine(authorization: str, request: Any = None) -> str:
 
 # The calls the New session form makes with a pass (a trade of the caller's own key, service/caller_pass.py) instead of a machine token: listing, renaming and retiring an agent, and the For you list's two writes
 # and the color tool's, which have their own routes. A pass opens nothing else of /client: the machine routes stay the machine token's.
-_PASS_VERBS = ("project-agent", "project-agent-rename", "project-agent-retire")
-_PASS_ONLY_FORM = "a pass opens only the New session form's calls: " + ", ".join(_PASS_VERBS)
+_PASS_VERBS = ("project-agent", "project-agent-rename", "project-agent-retire", _said_vouch.VERB)      # the last is sala's vouch for a front agent's relay (service/said_vouch.py), which takes a pass of sala's key and nothing else
+_PASS_ONLY_FORM = "a pass opens only the New session form's calls and sala's vouch: " + ", ".join(_PASS_VERBS)
 
 
 def _client_caller(request: Any, verb_ok: bool = True) -> tuple[str, str]:
@@ -297,6 +298,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 200, {"result": _agent_names._name_on_handover(to, text, sender, via=f"SendMessage on {machine}").strip()}
         except ToolError as e:
             return 400, {"error": str(e)}
+    if what == "said-vouch":    # sala vouches that a front agent's quote is in a human-typed message of its own transcript (a pass of sala's key only: said_vouch.vouch refuses a machine token)
+        return _said_vouch.vouch(machine, body)
     if what == "project-agent":     # phase A: a front agent or the keeper lists a new agent of the project (client.py post project-agent)
         try:
             return _project_agent(machine, body)

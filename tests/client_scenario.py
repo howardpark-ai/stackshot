@@ -936,6 +936,7 @@ def part_client():
         "repoint -> _repoint.repoint",
         "message -> _relsvc._release_green, _messaging.count_client_call, _messaging.begin_client_call, _messaging._message, _messaging.end_client_call",
         "handover -> _agent_names._name_on_handover",
+        "said-vouch -> _said_vouch.vouch",
         "project-agent -> _project_agent",
         "project-agent-mandate -> _project_agent_mandate",
         "project-agent-rename -> _project_agent_rename",
