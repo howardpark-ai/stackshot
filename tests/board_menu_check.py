@@ -60,7 +60,7 @@ MENU = r"""() => { const d = document.querySelector('details.bsw'), mn = d.query
   const rows = [...mn.querySelectorAll('a')].map(a => { const c = getComputedStyle(a), n = a.querySelector('.bmn') || a, b = a.getBoundingClientRect(), nb = n.getBoundingClientRect(), k = a.querySelector('.bmc'),
     cl = lum(c.color), gl = lum(s.backgroundColor);
     return {text: a.innerText.trim(), cur: a.classList.contains('cur'), h: b.height, oneLine: (() => { const q = document.createRange(); q.selectNodeContents(n); return q.getBoundingClientRect().height < 1.6 * parseFloat(c.fontSize); })(), cut: n.scrollWidth > n.clientWidth + 1 && c.textOverflow !== 'clip' || n.scrollWidth <= n.clientWidth + 1,
-    clipped: n.scrollWidth > n.clientWidth + 1, family: c.fontFamily, size: c.fontSize, weight: c.fontWeight, deco: c.textDecorationLine, bg: c.backgroundColor, color: c.color, role: a.getAttribute('role'),
+    clipped: n.scrollWidth > n.clientWidth + 1, family: c.fontFamily, size: c.fontSize, weight: c.fontWeight, deco: c.textDecorationLine, bg: c.backgroundColor, color: c.color, role: a.getAttribute('role'), href: a.getAttribute('href'),
     label: a.getAttribute('aria-label'), markOnLine: k ? Math.abs((k.getBoundingClientRect().top + k.getBoundingClientRect().bottom) / 2 - (nb.top + nb.bottom) / 2) < 8 : null, mark: k ? k.textContent.trim() : null,
     contrast: (Math.max(cl, gl) + 0.05) / (Math.min(cl, gl) + 0.05)}; });
   return {open: d.open, role: mn.getAttribute('role'), left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth, ground: s.backgroundColor,
@@ -82,14 +82,15 @@ with sync_playwright() as p:
                 top = pg.evaluate("() => ['panel-open', 'theme'].map(i => { const b = document.getElementById(i), r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b.contains(e); })")
                 check(f"{tag}: the summary-panel and theme buttons are on top of the header bar (a tap reaches them)", all(top), top)
                 pg.click("summary.bsw-b", force=True); pg.wait_for_timeout(60); s = pg.evaluate(MENU); rows = s["rows"]
-                check(f"{tag}: the menu opens, with its role and one row, the current board", s["open"] and s["role"] == "menu" and len(rows) == 1 and all(x["role"] == "menuitem" for x in rows), s)
-                check(f"{tag}: the menu has no heading row", len(rows) == 1 and s["headings"] == 0, (len(rows), s["headings"]))
+                check(f"{tag}: the menu opens, with its role and two rows, the current board and Sign out", s["open"] and s["role"] == "menu" and len(rows) == 2 and all(x["role"] == "menuitem" for x in rows), s)
+                check(f"{tag}: the menu's last row is Sign out, a link to /ui/logout, not marked as current", rows[-1]["text"] == "Sign out" and rows[-1]["href"].endswith("/ui/logout") and not rows[-1]["cur"] and rows[-1]["mark"] is None, rows[-1])
+                check(f"{tag}: the menu has no heading row", len(rows) == 2 and s["headings"] == 0, (len(rows), s["headings"]))
                 check(f"{tag}: every row is one line, the check on the name's line", all(x["oneLine"] for x in rows) and rows[0]["markOnLine"] is True, rows)
                 check(f"{tag}: every row is at least 44 px tall", all(x["h"] >= 43.5 for x in rows), [x["h"] for x in rows])
                 check(f"{tag}: the menu lies whole inside the screen, the page does not scroll sideways", s["left"] >= -0.5 and s["right"] <= s["vw"] + 0.5 and s["sw"] <= s["vw"] + 0.5, (s["left"], s["right"], s["vw"], s["sw"]))
                 if name == "long": check(f"{tag}: a long name is cut (an ellipsis), not wrapped", rows[0]["clipped"] and rows[0]["oneLine"], rows[0])
                 check(f"{tag}: every row has one font family, size and weight, and the current row is not bold", len({(x["family"], x["size"], x["weight"]) for x in rows}) == 1 and rows[0]["weight"] == "400", [(x["family"], x["size"], x["weight"]) for x in rows])
-                check(f"{tag}: the only row has the check, and no word 'current' on screen", s["marks"] == 1 and rows[0]["mark"] == "✓" and "current" not in s["words"], (s["marks"], s["words"]))
+                check(f"{tag}: the current row alone has the check, and no word 'current' on screen", s["marks"] == 1 and rows[0]["mark"] == "✓" and "current" not in s["words"], (s["marks"], s["words"]))
                 check(f"{tag}: the current row's label says it is the current board", rows[0]["cur"] and (rows[0]["label"] or "").endswith(", current board"), rows[0]["label"])
                 check(f"{tag}: no row is underlined at rest", all(x["deco"] == "none" for x in rows), [x["deco"] for x in rows])
                 check(f"{tag}: the words contrast with the menu's ground", all(x["contrast"] >= 4.5 for x in rows), [x["contrast"] for x in rows])

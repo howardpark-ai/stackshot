@@ -75,6 +75,10 @@ CATALOG: dict[str, str] = {
     "boards.current": "current board",
     "boards.switch": "Switch board",
     "boards.tip": "Other boards appear here once you are invited to them",
+    "boards.signout": "Sign out",
+    "signout.title": "Signed out",
+    "signout.text": "You are signed out.",
+    "signout.again": "Sign in again",
     "invite.mail.subject": "You are invited to the {board} board",
     "invite.mail.body": "Open this link and set up the stackshot connection for me: {link}\n"
                         "The connection is the one MCP address shown on that page, and I sign in with Google once, by hand.\n"

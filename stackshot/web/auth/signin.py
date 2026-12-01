@@ -329,7 +329,9 @@ async def ui_logout(request: Request):
     """Sign out: only when a person opens the address (typed, or a link on the board itself)."""
     if not _ui_opened_as_page(request) or request.headers.get("sec-fetch-site", "none") not in ("none", "same-origin"):
         return PlainTextResponse("not signed out: to sign out, type this address into the browser's address bar", status_code=403, headers={"Cache-Control": "no-store"})
-    r = PlainTextResponse("signed out")
+    from starlette.responses import HTMLResponse
+    from stackshot.web.routes import my_boards as _mb
+    r = HTMLResponse(_mb.signed_out_page(), headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
     r.delete_cookie(_UI_COOKIE, path="/")
     return r
 

@@ -26,6 +26,8 @@ from stackshot.web.auth import signin as _signin
 
 PATH = "/boards"      # the old address of the list: an alias of `/`, never under a board's prefix (core/board_names.py reserves the name)
 ROOT = "/"
+LOGOUT = "/ui/logout"      # the sign-in's routes sit at the server's root, never under a board's prefix: a board's own address answers only its members, and a person with no board there needs a way out too
+LOGIN = "/ui/login"
 
 _HEADERS = {
     "Cache-Control": "no-store",
@@ -43,6 +45,11 @@ _SWITCHER_JS = ("<script>(function(){if(window.__bsw)return;window.__bsw=1;funct
                 "document.addEventListener('click',shut);document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})})();</script>")
 
 
+def signout_row() -> str:
+    """The menu's last row, a link to the sign-out page. `with_boards` puts the other boards in at the current row and leaves what follows it where it is."""
+    return f'<a class="bmi out" role="menuitem" href="{LOGOUT}"><span class="bmn">{html.escape(_i18n.t("boards.signout"))}</span></a>'
+
+
 def switcher(title: str) -> str:
     """The board switcher at the top of every board page, '' when there is no list of boards: a ▾ beside the board's name that opens a menu. Its rows are the person's boards, this board's own row
     marked as the current one (no heading line; the full list stays at `/`, which the menu does not link to). The helper sentence about boards a person is not on yet is the menu's
@@ -54,7 +61,7 @@ def switcher(title: str) -> str:
     return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.switch")}">&#9662;</summary>'
             f'<div class="bmenu" role="menu" title="{e("boards.tip")}">'
             f'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="{html.escape(title, quote=True)}, {e("boards.current")}" href="{html.escape(_href(_door.settings().board), quote=True)}"><span class="bmn">{html.escape(title)}</span>'
-            f'<span class="bmc" aria-hidden="true">&#10003;</span></a></div></details>' + _SWITCHER_JS)
+            f'<span class="bmc" aria-hidden="true">&#10003;</span></a>' + signout_row() + '</div></details>' + _SWITCHER_JS)
 
 
 _CURRENT_ROW = re.compile(r'<a class="bmi cur" role="menuitem" aria-current="true"[^>]*>.*?</a>', re.S)
@@ -91,20 +98,37 @@ def _row(name: str, title: str) -> str:
 def page(boards: tuple[tuple[str, str], ...], member: bool = False) -> str:
     """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, counts, search) and its side panel are drawn only
     for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board."""
+    from stackshot.web.ui import render as R
+    title = html.escape(_i18n.t("boards.title"))
+    head, board = _head(title)
+    body = "<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>"
+    body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'      # under the list for a member and for a person with no board here alike: the latter's page has no header or menu
+    if not member:
+        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top"><h1>{title}</h1>{body}</main></div>' + R._THEME_JS + R._BFCACHE_JS + '</body></html>'
+    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header()}<h1>{title}</h1>{body}</main>' + board.panel_tail()
+            + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
+
+
+def signed_out_page() -> str:
+    """What `/ui/logout` answers once the session is gone: the shared shell, no text of any board, one link back to the sign-in."""
+    from stackshot.web.ui import render as R
+    title = html.escape(_i18n.t("signout.title"))
+    head, _board = _head(title)
+    return (head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top"><h1>{title}</h1><p>{html.escape(_i18n.t("signout.text"))}</p>'
+            f'<p><a href="{LOGIN}">{html.escape(_i18n.t("signout.again"))}</a></p></main></div>' + R._THEME_JS + '</body></html>')
+
+
+def _head(title: str):
+    """The shared page shell's head (fonts, colors, both themes) with `title` already escaped, and the Board that draws the rest."""
     from stackshot.core import config as _cfg, store as _store
     from stackshot.web.ui import render as R
     board = R.Board(str(_store.STORE))
-    title = html.escape(_i18n.t("boards.title"))
-    body = "<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>"
     font_css = str(_cfg.get("instance", "font_css") or "")
     head = (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
             f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{html.escape(font_css)}">' if font_css else "")
             + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}</style></head>')
-    if not member:
-        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top"><h1>{title}</h1>{body}</main></div>' + R._THEME_JS + R._BFCACHE_JS + '</body></html>'
-    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header()}<h1>{title}</h1>{body}</main>' + board.panel_tail()
-            + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
+    return head, board
 
 
 async def root(request: Request) -> Response:
