@@ -239,7 +239,7 @@ if(r.ok&&j&&typeof j.sent==='string'&&j.sent)return end(done,j.sent);
 if(r.status>=500)return end(fail,SST('js.brief.unsure'));
 x=String(x||'').replace(/\s+/g,' ').trim();end(fail,SST('js.answer.nothing_sent',{why:!r.ok&&x&&x.length<400&&x.charAt(0)!=='<'?x:SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status})}))})})
 .catch(function(){end(fail,SST('js.brief.unsure'))})}
-function failure(k,why){var d=entry(k);d.e=why;delete d.s;save();notes();rowNote(k);if(P&&!(cur&&cur.k===k))tell(k,why)}
+function failure(k,why){if(window.ssDecided)ssDecided(k,false);var d=entry(k);d.e=why;delete d.s;save();notes();rowNote(k);if(P&&!(cur&&cur.k===k))tell(k,why)}
 function send(f,b){var k=cur.k,art=f.closest('article.bitem');if(SENDING[k])return;
 var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.value);
 var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
@@ -253,6 +253,7 @@ save();
 load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){delete SENDING[k];guard();
 var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?($('.isent',s)||s).textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
 if(ok&&here)yours(s,[snap.l||snap.c,snap.t.trim()].filter(Boolean).join(': '));      // the panel stays on the item: the notice names his answer, then what happens next (drawn by the server under it)
+if(window.ssDecided)ssDecided(k,ok);      // a canvas's decision block that asked for this send is told whether it was recorded
 if(ok){ANSWERED[k]=1;rowSent(k,said)}else if(rec)rowReset(k);
 lockAll();
 if(here&&snap.quiet.indexOf(code)>=0)failure(k,said);

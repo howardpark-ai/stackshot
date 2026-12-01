@@ -360,7 +360,7 @@ def part_brief():
         r, d20 = brief("a20"); a20 = article(r.text)
         frames = [a for t, a in d20.tags if t == "iframe"]
         check("an item with a canvas shows it in a frame of the canvas's own raw address, the newest canvas of the item first and unfolded",
-              len(frames) == 2 and frames[0].get("src") == f"/canvas/7/raw?v={SHA7[:12]}&fit=1" and frames[0].get("sandbox") == "allow-scripts" and frames[0].get("title") == "Canvas", frames)
+              len(frames) == 2 and frames[0].get("src") == f"/canvas/7/raw?v={SHA7[:12]}&fit=1&decide=1" and frames[0].get("sandbox") == "allow-scripts" and frames[0].get("title") == "Canvas", frames)
         check("the older canvas of the item is folded under it and loads only when opened",
               frames[1].get("src") == f"/canvas/3/raw?v={SHA3[:12]}&fit=1" and frames[1].get("loading") == "lazy" and frames[1].get("sandbox") == "allow-scripts"
               and re.search(r'<details class="bcanvas-older"><summary>1 older canvas</summary><section class="bcanvas"><iframe[^>]*/canvas/3/raw', a20) and a20.find("/canvas/7/raw") < a20.find('<details class="bcanvas-older">'), a20[a20.find("<iframe"):][:900])

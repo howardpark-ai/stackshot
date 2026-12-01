@@ -21,6 +21,7 @@ from html.parser import HTMLParser
 
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _link_starts
+from stackshot.service import decision_block as _decision
 
 FIRST_PART = 2000          # characters of the page, comments, styles and scripts out, in which the item link must be
 SCREEN_CHARS = 1200        # about one phone screen of text
@@ -260,23 +261,25 @@ def visible_lines(page: str, board: str) -> list[str]:
 
 class _OptionMarks(HTMLParser):
     """The option letters a page marks, per item: an element with `data-option="<letter>"` shows that option; the nearest element around it with `data-for="<item number>"` (the number, or the
-    item's id written as `<board name>#N`) says which item the block belongs to. A mark with no such element around it is the page's own (key None)."""
+    item's id written as `<board name>#N`) says which item the block belongs to. A mark with no such element around it is the page's own (key None). A mark inside a decision block
+    (`data-decision`, service/decision_block.py) is that block's option label, not a letter, and is left out."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.blocks: dict[int | None, list[str]] = {}
-        self._open: list[tuple[str, int | None]] = []
+        self._open: list[tuple[str, int | None, bool]] = []
 
     def _mark(self, tag, attrs, push):
         d = {k: (v or "") for k, v in attrs}
         scope = self._open[-1][1] if self._open else None
+        in_decision = (self._open[-1][2] if self._open else False) or "data-decision" in d
         m = re.search(r"(\d+)\s*$", d.get("data-for", ""))
         if m:
             scope = int(m.group(1))
-        if "data-option" in d and d["data-option"].strip():
+        if "data-option" in d and d["data-option"].strip() and not in_decision:
             self.blocks.setdefault(scope, []).append(d["data-option"].strip().upper())
         if push:
-            self._open.append((tag, scope))
+            self._open.append((tag, scope, in_decision))
 
     def handle_starttag(self, tag, attrs):
         self._mark(tag, attrs, tag not in _VOID)
@@ -535,9 +538,11 @@ e.preventDefault();parent.postMessage({canvasLink:u.href},'*');
 _ITEMS = re.compile(r"/(?:[A-Za-z0-9_.-]+/)*")
 
 
-def served(page: str, theme: str = "", fit: bool = False, items: str = "") -> str:
+def served(page: str, theme: str = "", fit: bool = False, items: str = "", decision: dict | None = None) -> str:
     """The page as the raw address serves it: itself, with the base theme stylesheet, a default link color and the shared tooltip added where the page needs them. `theme` is the board's (dark or light;
-    anything else: the device's), which the page's `prefers-color-scheme` queries then follow. With no theme given, a page that names its own color-scheme in a meta tag keeps it. `fit` (a page drawn inside the board's panel) adds the script that reports the page's height to the window that frames it. `items` (the board's item address, ending in a slash) adds the script that sends a click on a link to an item to that window."""
+    anything else: the device's), which the page's `prefers-color-scheme` queries then follow. With no theme given, a page that names its own color-scheme in a meta tag keeps it. `fit` (a page drawn inside the board's panel) adds the script that reports the page's height to the window that frames it. `items` (the board's item address, ending in a slash) adds the script that sends a click on a link to an item to that window.
+    `decision` (service/decision_block.py injection's config, given only where the page has a live decision block) adds the styles and the script that make the block's options selectable and add its memo box
+    with the up-arrow send, and the shared tooltip the box's "?" opens."""
     facts = _Facts()
     facts.feed(page)
     facts.close()
@@ -546,10 +551,12 @@ def served(page: str, theme: str = "", fit: bool = False, items: str = "") -> st
         extra += _theme_style(theme, _light_only(page))
     if facts.anchor and not sets_link_color(page):
         extra += link_style(page, facts.body_style, not _light_only(page))
-    if facts.tip and not facts.own_tip_script:
+    if (facts.tip or decision) and not facts.own_tip_script:
         extra += _STYLE_TIP + _SCRIPT_TIP
     if items and _ITEMS.fullmatch(items) and (facts.anchor or facts.scripted) and not facts.links_script:
         extra += _SCRIPT_LINKS.replace("@ITEMS@", json.dumps(items))
+    if decision:
+        extra += _decision.injection(decision)
     if fit:
         extra += _SCRIPT_FIT
     out = _put(page, extra, facts) if extra else page
