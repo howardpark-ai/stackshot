@@ -797,12 +797,13 @@ def answer_frame_notes(cfg: dict[str, Any] | None = None) -> list[str]:
 
 
 def path_prefix(cfg: dict[str, Any] | None = None) -> str:
-    """The address prefix of this board's web pages ([web] path_prefix, else the board's stored address when it has one), written "/<name>" ("" by default and when the value is refused: the pages are at the root address, as ever). The name
-    must pass core/board_names.py (a lower-case slug that is no reserved word); a leading or trailing "/" is allowed and dropped. path_prefix_notes says why a value is refused."""
-    v = get("web", "path_prefix", default=None, cfg=cfg)
-    if v is None:      # no key: the board's stored address, when it has one (core/behind_door_members.py own_address); the key, even empty, wins
-        from stackshot.core import behind_door_members as _bd
-        v = _bd.own_address(cfg)
+    """The address prefix of this board's web pages, written "/<name>" ("" by default and when the value is refused: the pages are at the root address, as ever). The prefix is the board's one name: the one
+    stored for it (core/behind_door_members.py own_address), and only for a board that has none, [web] path_prefix. A `[web] path_prefix` that differs from the stored name is not a second name: the stored
+    one is used, and path_prefix_notes says so. The name must pass core/board_names.py (a lower-case slug that is no reserved word); a leading or trailing "/" is allowed and dropped."""
+    from stackshot.core import behind_door_members as _bd
+    v = _bd.own_address(cfg)
+    if not v:
+        v = get("web", "path_prefix", default=None, cfg=cfg)
     name = v.strip().strip("/") if isinstance(v, str) else ""
     if not name:
         return ""
@@ -818,9 +819,15 @@ def web_legacy_redirects() -> bool:
 
 
 def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:
-    """notes()'s line for [web] path_prefix: a value that is refused, so the board stays at its root address."""
+    """notes()'s line for [web] path_prefix: a value that is refused, so the board stays at its root address, and a value that is a second name beside the board's stored one."""
     v = get("web", "path_prefix", default=None, cfg=cfg)
-    if v is None or v == "" or path_prefix(cfg):
+    if v is None or v == "":
+        return []
+    from stackshot.core import behind_door_members as _bd
+    stored = _bd.own_address(cfg)
+    if stored and isinstance(v, str) and v.strip().strip("/") != stored:
+        return [f"[web] path_prefix ({repr(v)[:60]}) is a second name: this board's name is {stored!r}, which is used; remove the key"]
+    if path_prefix(cfg):
         return []
     from stackshot.core import board_names as _bn
     why = _bn.valid(v.strip().strip("/")) if isinstance(v, str) else f"it is text, not {type(v).__name__}"

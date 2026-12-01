@@ -755,9 +755,9 @@ to_background_senders = []                          # the front agents that send
 # backend_timeout_seconds = 10                    # how long one wait for a backend lasts (tool listing and instructions in total, the connection and handshake of a call, a health check in total but at most 5 s; a request that waits twice can cost about twice it); a backend that does not answer is skipped for that request (a number above 0 and up to 300; anything else reads as 10). Restart-only
 # preface = "..."                                   # the text the instructions of the front door begin with (a built-in one when unset). Restart-only
 # [[frontdoor.backends]]                            # one table per backend; REQUIRED, at least one; a wrong one is left out and named in the config notes. Restart-only
-# name = "main"                                     #   the value of a call's board argument: letters, digits, '.', '_' and '-'
+# name = "main"                                     #   the board's id (a call's board argument takes its name, or this id): letters, digits, '.', '_' and '-'
 # kind = "board"                                    #   "board" (default) or "brain"
-# address = "pat"                                   #   a board's only: the name in its web address (default: the name); unique among all boards. A member's rename (board-addresses.json beside the members file) wins
+# address = "north"                                 #   a board's only, where its one name is not its id (the first board: id main, name the owner's): its web address, label and board argument. Default: the id. A rename (board-addresses.json beside the members file) wins. Never a second name: `stackshot doctor` flags one
 # board = "main"                                    #   a brain's only: the board it belongs to (the value of a brain tool's board argument when several brains are configured; default: the name)
 # url = "http://127.0.0.1:8010/mcp"                 #   the backend's MCP endpoint
 # health_url = "http://127.0.0.1:8010/healthz"      #   an open route that answers 200 when it is up (default: /healthz on the url's host)

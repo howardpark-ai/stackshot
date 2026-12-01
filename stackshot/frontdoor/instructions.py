@@ -58,9 +58,9 @@ class Instructions:
         parts = [d.settings.preface]
         if mine:
             boards = d.boards_of(user)
-            line = "You are on: " + ", ".join(f"{d.backends.by_name[n].kind} {d.address_of(n)}" for n in mine) + "."
+            line = "You are on: " + ", ".join(f"{d.backends.by_name[n].kind} {d.name_of(n)}" for n in mine) + "."
             if boards:
-                line += " Every board tool takes an optional `board` argument naming the board the call is for; leave it out when you are on only one board."
+                line += " Every board tool takes an optional `board` argument naming the board the call is for, by its name; leave it out when you are on only one board."
             parts.append(line)
         texts = await asyncio.gather(*(self._of(n, user or "") for n in mine))
         groups: list[tuple[str, list[str]]] = []
@@ -76,5 +76,5 @@ class Instructions:
         for text, names in groups:
             kinds = {d.backends.by_name[n].kind for n in names}
             word = (kinds.pop() if len(kinds) == 1 else "backend") + ("s" if len(names) > 1 else "")
-            parts.append(f"--- instructions of {word} {', '.join(d.address_of(n) for n in names)} ({'the same text, ' if len(names) > 1 else ''}verbatim) ---\n{text}")
+            parts.append(f"--- instructions of {word} {', '.join(d.name_of(n) for n in names)} ({'the same text, ' if len(names) > 1 else ''}verbatim) ---\n{text}")
         return "\n\n".join(parts)

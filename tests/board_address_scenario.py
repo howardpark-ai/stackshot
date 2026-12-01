@@ -181,8 +181,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check("the address of the board's own [[frontdoor.backends]] table is the prefix and installs the board check", child(decl, probe, "decl") == "/pat-lee|BoardAddress", child(decl, probe, "decl"))
         MF.with_name("board-addresses.json").write_text(json.dumps({"main": "chosen"}))
         check("the member's renamed address (board-addresses.json) comes before the table's", child(decl, probe, "file") == "/chosen|BoardAddress", child(decl, probe, "file"))
-        check("an explicit [web] path_prefix wins over the address", child(decl + '\n[web]\npath_prefix = "explicit"\n', probe, "expl") == "/explicit|BoardAddress")
-        check("an explicit empty [web] path_prefix keeps the root address", (lambda g: g.startswith("|") and "BoardAddress" not in g)(child(decl + '\n[web]\npath_prefix = ""\n', probe, "empty")))
+        check("a [web] path_prefix is no second name: the stored name is the prefix", child(decl + '\n[web]\npath_prefix = "explicit"\n', probe, "expl") == "/chosen|BoardAddress", child(decl + '\n[web]\npath_prefix = "explicit"\n', probe, "expl"))
+        check("an empty [web] path_prefix is no second name either: the stored name is the prefix", child(decl + '\n[web]\npath_prefix = ""\n', probe, "empty") == "/chosen|BoardAddress")
         MF.with_name("board-addresses.json").unlink()
         check("a board with no address set (only its id) keeps the root address", child(decl.replace('address = "pat-lee"\n', ""), probe, "none") == "|plain")
         # ---- the canvas guard keys on the path: under the board's name it must still cover /<name>/canvas and /<name>/mockup

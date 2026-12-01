@@ -32,7 +32,6 @@ DEFAULT_HEALTH_CACHE_SECONDS = 5.0
 DEFAULT_BACKEND_TIMEOUT_SECONDS = 10.0
 DEFAULT_PREFACE = ("FRONT DOOR: one connection to the boards and the brain you are a member of, with this connector's own credential. "
                    "Tools that are not in your tool list are not available to this connection.")
-TITLE_MAX = 80                    # the longest title of a backend ([[frontdoor.backends]] title)
 KINDS = ("board", "brain")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")        # a backend's name: it is also the value of a call's `board` argument
 HEADER = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")        # an HTTP header name, as the proxy writes it
@@ -52,9 +51,8 @@ class Backend:
     client_id_file: str = ""      # ... OAuth client credentials (the three below), never both
     client_secret_file: str = ""
     scopes: str = ""              # the OAuth scopes, space separated ("" asks for none)
-    title: str = ""               # what the my-boards page calls a board ("" = its name); words for a person, shown only there
     board: str = ""               # a brain's: the board it belongs to (the value of a brain tool's `board` argument); "" = the brain's own name
-    address: str = ""             # a board's: the name in its web address (core/board_addresses.py); "" = its name. Never the value of a call's `board` argument
+    address: str = ""             # a board's: its name where that is not its id (core/board_addresses.py): the first board `main` has the owner's name. "" = its id. The one name of the board: its web address, its label, the `board` argument
 
     @property
     def oauth(self) -> bool:
@@ -177,10 +175,8 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
         token = ""
     else:
         return None, out + [f"{label} has no token_file and no oauth, so it is left out: the front door calls a backend with its own credential"]
-    title = raw.get("title")
-    if title is not None and not (isinstance(title, str) and _text(title) and len(_text(title)) <= TITLE_MAX and not any(ord(c) < 32 or ord(c) == 127 for c in title)):
-        out.append(f"{label} title is not one line of text of at most {TITLE_MAX} characters, so the name is shown instead")
-        title = None
+    if raw.get("title") is not None:
+        out.append(f"{label} title is no longer used, so it is ignored: a board is shown under its one name, the one in its web address; remove the line")
     address = ""
     if raw.get("address") is not None:
         a = _text(raw.get("address"))
@@ -190,7 +186,7 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
             out.append(f"{label} address: {why}, so the name is used as the address")
         else:
             address = a
-    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, " ".join(_text(title).split()), belongs, address), out
+    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, belongs, address), out
 
 
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
