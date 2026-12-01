@@ -221,7 +221,7 @@ def desktop(br, errors):
     check("nothing scrolls sideways", pg.evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
     send = pg.eval_on_selector("#brief button[name=act]", "e => e.getBoundingClientRect().bottom")
     check("Send is in view with nothing picked, and is off", send <= 800 and s["send"] is False, (send, s))
-    check("the inline hint is not drawn", pg.eval_on_selector("#brief .ahint", "e => getComputedStyle(e).display") == "none")
+    check("no inline hint is drawn", pg.query_selector("#brief .ahint") is None)
     shot(pg, "desktop-panel")
     check("the lists stay in use: the page is not inert", pg.evaluate("() => !document.querySelector('#layout').inert && document.getElementById('brief-scrim').hidden"))
     seen = pg.inner_text("#brief")
@@ -433,13 +433,13 @@ def phone(br, errors, scheme, w=390, h=844):
     shot(pg, f"phone-sheet-{tag}")
     q = pg.evaluate("""() => { const p = document.querySelector('#brief .bq'), t = p.querySelector(':scope > span').getBoundingClientRect(), line = parseFloat(getComputedStyle(p).lineHeight); return {lines: t.height / line} }""")
     check(f"{tag}: the question's lines stay close", abs(q["lines"] - round(q["lines"])) < 0.05, q)
-    side = pg.evaluate("() => ['#brief textarea', '#brief button[name=act]'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom] })")
-    (_, tr, tt, tb), (bl, br_, bt, bb) = side
-    check(f"{tag}: Send stands beside the note box, on its line", tr <= bl and br_ <= w and abs((tt + tb) / 2 - (bt + bb) / 2) < 6, side)
+    side = pg.evaluate("() => ['#brief .abox', '#brief textarea', '#brief button[name=act]'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom] })")
+    (xl, xr, xt, xb), (_, tr, tt, tb), (bl, br_, bt, bb) = side
+    check(f"{tag}: Send sits inside the note box, below or beside its text, wholly on the screen", xl - 0.5 <= bl and br_ <= xr + 0.5 and xt - 0.5 <= bt and bb <= xb + 0.5 and (bt >= tb - 1 or bl >= tr) and bl >= 0 and br_ <= w and bb <= h, side)
     low = pg.eval_on_selector("#brief textarea", "e => e.getBoundingClientRect().height")
     pg.tap("#brief textarea"); pg.wait_for_timeout(300)
     tall = pg.eval_on_selector("#brief textarea", "e => [e.getBoundingClientRect().height, parseFloat(getComputedStyle(e).fontSize)]")
-    check(f"{tag}: the note box is one line until used, with text large enough not to zoom", low < 50 and tall[0] >= 80 and tall[1] >= 16, (low, tall))
+    check(f"{tag}: the note box is one line until used (focus alone does not grow it), with text large enough not to zoom", low < 50 and abs(tall[0] - low) < 2 and tall[1] >= 16, (low, tall))
     pg.fill("#brief textarea", "\n".join(["a line of the note"] * 8)); grown = pg.eval_on_selector("#brief textarea", "e => e.getBoundingClientRect().height")
     check(f"{tag}: …and grows with its text", grown > tall[0] + 20, (tall, grown)); pg.fill("#brief textarea", "")
     for what, name, words in (("the panel's", "help", "This is the brief"), ("Send's", "pick", "write a note")):
@@ -546,7 +546,7 @@ def rowshut(pg, n):
 
 
 def panelsend(pg):
-    return pg.evaluate("() => { const b = document.querySelector('#brief button[name=act]'); return b ? [b.disabled, b.textContent] : null }")
+    return pg.evaluate("() => { const b = document.querySelector('#brief button[name=act]'); return b ? [b.disabled, b.getAttribute('aria-busy') === 'true' ? 'Sending' : b.textContent] : null }")
 
 
 def shut_panel(pg):

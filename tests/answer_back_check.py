@@ -10,9 +10,9 @@ told), signs a browser in with the board's cookie, and drives the real flow in C
     back, and the page and its history are unchanged;
   - without script the form is still the plain POST and its 303: the answer is recorded and Back shows the item page
     before the answer (one entry more), as it always did;
-  - the step form of a your-step item (the note box with Done and Send note): Send note is greyed on a blank box with its hint as the
-    title and enabled once there is text; Ctrl+Enter in a step form's box with text sends a note, never a Done (the notice says its next mover decides); after a refused post
-    the form is put back as its box says (the page's resync), the text kept;
+  - the step form of a your-step item (the note box with its one Send arrow and the Done chip): the arrow is greyed on a blank box and
+    enabled once there is text, Done stays enabled; Enter and Ctrl+Enter in the box send the text as a note (the step stays open, the notice says
+    the note is with the next mover, which decides whether the step is done); after a refused post the form is put back as its box says (the page's resync), the text kept;
   - an item page restored from the back-forward cache reloads (a synthetic pageshow with persisted; and whether Chromium here
     restored it from that cache at all, reported, not required: headless Chromium may not use the cache for a no-store page).
 
@@ -157,58 +157,53 @@ try:
               + (" (restored from the cache, then reloaded by the page)" if nav[0] == "reload" else " (fetched afresh: this browser did not keep the page in the cache)" if nav[0] == "back_forward" else ""))
         check("bfcache: Back to an item page never shows the cached copy as it was", nav[1] is False, nav)
 
-        # 6. Ctrl+Enter sends the box's main button: Enter alone and an IME composition do not
+        # 6. on a desktop Enter and Ctrl+Enter send the box's first act button; Shift+Enter is a new line; an IME composition does neither
         ctx, pg = tab()
         pg.goto(BASE + "/items/a6")
         posts = []
         pg.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
-        pg.click("#atext"); pg.keyboard.type("first line"); pg.keyboard.press("Enter"); pg.keyboard.type("second line"); pg.wait_for_timeout(300)
-        check("ctrl+enter: Enter alone makes a new line and sends nothing", pg.input_value("#atext") == "first line\nsecond line" and not posts and "answers" not in rd(6)["metadata"], (pg.input_value("#atext"), posts))
+        pg.click("#atext"); pg.keyboard.type("first line"); pg.keyboard.press("Shift+Enter"); pg.keyboard.type("second line"); pg.wait_for_timeout(300)
+        check("keys: Shift+Enter makes a new line and sends nothing", pg.input_value("#atext") == "first line\nsecond line" and not posts and "answers" not in rd(6)["metadata"], (pg.input_value("#atext"), posts))
         ime = pg.evaluate("""() => { const t = document.getElementById('atext'); return [t.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', ctrlKey: true, isComposing: true, bubbles: true, cancelable: true})),
             t.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', metaKey: true, keyCode: 229, bubbles: true, cancelable: true}))] }""")
         pg.wait_for_timeout(400)
         check("ctrl+enter: Ctrl+Enter during an IME composition sends nothing", ime == [True, True] and not posts and "answers" not in rd(6)["metadata"], (ime, posts))
-        tt = pg.evaluate("document.querySelector('form.ianswer button[name=act]').title")
-        check("ctrl+enter: the Send button carries the key as its hover title", tt in ("Ctrl+Enter", "\u2318+Enter"), tt)
         pg.keyboard.press("Control+Enter"); pg.wait_for_url(BASE + "/items/a6?sent=decision")
         a6 = rd(6)["metadata"].get("answers", [])
         check("ctrl+enter: Ctrl+Enter in the box sends it as Send does: the text is recorded as his answer and the page lands on the item with its notice",
               [a.get("text") for a in a6] == ["first line\nsecond line"] and "Sent: your answer is on the item" in pg.text_content("p.isent.ok"), a6)
         ctx.close()
 
-        # 7. the step form (a your-step item): Send note is greyed on a blank box with its hint and Done is not; Ctrl+Enter with text sends a note; a failed post puts Send note back as the box says
-        HINT = "Write a note to send it"
+        # 7. the step form (a your-step item): the note arrow is greyed on a blank box and the Done chip is not; Ctrl+Enter sends the note; a failed post puts the arrow back as the box says
         ctx, pg = tab()
         pg.goto(BASE + "/items/a7")
-        sn = lambda: pg.evaluate("(() => { const b = document.querySelector('form.ianswer button[value=note]'), d = document.querySelector('form.ianswer button[value=done]'); return [b.disabled, b.title, d.disabled] })()")
-        check("step form: on a blank box Send note is disabled and says why in its title, and Done is enabled", sn() == [True, HINT, False], sn())
+        sn = lambda: pg.evaluate("(() => { const b = document.querySelector('form.ianswer button[value=note]'), d = document.querySelector('form.ianswer button[value=done]'); return [b.disabled, d.disabled] })()")
+        check("step form: on a blank box the note arrow is disabled and the Done chip is enabled", sn() == [True, False], sn())
         pg.click("#atext"); pg.keyboard.type("   "); pg.wait_for_timeout(100)
-        check("step form: a box of blanks counts as blank", sn() == [True, HINT, False], sn())
+        check("step form: a box of blanks counts as blank", sn() == [True, False], sn())
         pg.keyboard.type("a word"); pg.wait_for_timeout(100)
-        check("step form: with text in the box Send note is enabled and its hint title is gone", sn() == [False, "", False], sn())
+        check("step form: with text in the box the note arrow is enabled", sn() == [False, False], sn())
         pg.fill("#atext", ""); pg.wait_for_timeout(100)
-        check("step form: emptying the box greys Send note again with its hint", sn() == [True, HINT, False], sn())
+        check("step form: emptying the box greys the note arrow again", sn() == [True, False], sn())
         pg.fill("#atext", "line one"); pg.wait_for_timeout(100)
-        tt = pg.evaluate("document.querySelector('form.ianswer button[name=act]').title")
-        check("step form: the first button of the form (Done) carries the key as its hover title", tt in ("Ctrl+Enter", "\u2318+Enter"), tt)
         pg.keyboard.press("Control+Enter"); pg.wait_for_url(re.compile(r".*/items/a7\?sent=stepreply.*"))
         a7 = rd(7)["metadata"]
-        check("step form: Ctrl+Enter in the box with text is a note, never a Done: stored as a step-reply, the item goes to its next mover to judge (notice: it decides whether the step is done)",
-              "decides whether the step is done" in pg.text_content("p.isent.ok") and a7.get("state") != "your-step" and [(a.get("kind"), a.get("choice")) for a in a7.get("answers", []) if "line one" in json.dumps(a)] == [("step-reply", None)], (pg.text_content("p.isent"), a7))
+        check("step form: Ctrl+Enter in the box sends the text as a note (act=note), never a Done: it is recorded as his step-reply, the item goes to its next mover to judge (notice: it decides whether the step is done)",
+              "decides whether the step is done" in pg.text_content("p.isent.ok") and a7.get("state") != "your-step" and any(a.get("kind") == "step-reply" and "line one" in json.dumps(a) for a in a7.get("answers", [])) and not any(a.get("kind") == "done" for a in a7.get("answers", [])), (pg.text_content("p.isent"), a7))
         ctx.close()
 
-        # a failed post (a stale token): the form comes back as the box says: blank, Send note greyed with its hint; with text, Send note enabled
+        # a failed post (a stale token): the form comes back as the box says: blank, the note arrow greyed; with text, enabled
         ctx, pg = tab()
         pg.goto(BASE + "/items/a8")
         pg.evaluate("document.querySelector('form.ianswer input[name=token]').value = 'stale'")
         pg.click('button[name="act"][value="done"]'); pg.wait_for_selector("p.aerr:not([hidden])")
-        check("step form: a refused Done on a blank box shows the server's words, and Send note is greyed again with its hint (Done is back)",
-              pg.text_content("p.aerr").startswith("Nothing sent: refused") and sn() == [True, HINT, False] and "answers" not in rd(8)["metadata"], (pg.text_content("p.aerr"), sn()))
+        check("step form: a refused Done on a blank box shows the server's words, and the note arrow is greyed again (Done is back)",
+              pg.text_content("p.aerr").startswith("Nothing sent: refused") and sn() == [True, False] and "answers" not in rd(8)["metadata"], (pg.text_content("p.aerr"), sn()))
         pg.fill("#atext", "keep me"); pg.wait_for_timeout(100)
         pg.click('button[name="act"][value="note"]'); pg.wait_for_selector("p.aerr:not([hidden])")
         pg.wait_for_function("!document.querySelector('form.ianswer').hasAttribute('aria-busy')")
-        check("step form: a refused Send note with text keeps the text, puts both buttons back (Send note enabled, no title), and writes nothing",
-              pg.input_value("#atext") == "keep me" and sn() == [False, "", False] and "answers" not in rd(8)["metadata"] and rd(8)["metadata"].get("state") == "your-step", (pg.input_value("#atext"), sn(), rd(8)["metadata"]))
+        check("step form: a refused note with text keeps the text, puts both buttons back (the arrow enabled), and writes nothing",
+              pg.input_value("#atext") == "keep me" and sn() == [False, False] and "answers" not in rd(8)["metadata"] and rd(8)["metadata"].get("state") == "your-step", (pg.input_value("#atext"), sn(), rd(8)["metadata"]))
         ctx.close()
         br.close()
 finally:

@@ -175,10 +175,12 @@ check("a session's item: no ask, no answer box in the main column; the comment b
       'class="iask"' not in p2 and "Your answer" not in p2 and '<form class="ianswer" data-comment-only' in p2 and 'value="answer"' not in p2 and p2.index('<form class="ianswer"') < p2.index('id="next"'), p2[p2.find('class="istat"'):][:600])
 check("a waiting item and a closed one ask nothing", all('class="iask"' not in p and "Your answer" not in p for p in (p3, p4, p5, p6, p7)))
 check("a step of his with no ask still gets the answer box (alive, his)", '<form class="ianswer"' in page("a10", answer=BOX) and '<form class="ianswer" data-comment-only' not in page("a10", answer=BOX))
-check("the answer box and the comment box have no corner grip (resize:none) and a bottom-edge handle: a focusable horizontal separator, with its script and style on the page",
-      all(re.search(r'<div class="abox"><textarea id="atext" name="text".*?</textarea><div class="rsz" role="separator" aria-orientation="horizontal" tabindex="0" aria-controls="atext" aria-label="Resize the answer box"></div></div>', p, re.S) for p in (p1, p2))
-      and "resize:none}.ianswer textarea:focus-visible" in bd._css() and "resize:vertical" not in bd._css() and "cursor:row-resize" in bd._css() and "@media(pointer:coarse){.rsz{display:none}.abox textarea{" in bd._css()
-      and "setPointerCapture" in ui_render._ABOX_JS and "'ArrowDown'" in ui_render._ABOX_JS and all(ui_render._ABOX_JS in p for p in (p1, p2)) and ui_render._ABOX_JS not in page("a1"), p1[p1.find('class="abox"'):][:500])
+SEND_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M6 10l6-6 6 6"/></svg>'
+check("the answer box and the comment box are one row, as sala's composer is: one .abox holding the textarea and the button row, whose one Send is the up arrow (a round of aria-label Send, no text), the error line after the box; the script and style are on the page; no handle",
+      all(re.search(r'<div class="abox"><textarea id="atext" name="text" rows="1"[^>]*></textarea><div class="abtns(?:-send)?"><button type="submit" class="b main sendbtn" name="act" value="(?:answer|comment)" aria-label="Send">' + re.escape(SEND_SVG) + r'</button></div></div>(?:<span class="ahint" hidden>[^<]*</span>)?<p class="isent warn aerr"', p) and 'class="rsz"' not in p and p.count('<div class="abox') == 1 and ">Send</button>" not in p for p in (p1, p2))
+      and "form.ianswer .abox{position:relative;margin-top:8px;display:flex;align-items:flex-end;gap:8px" in ui_render._ABOX_CSS and "line-height:22px" in ui_render._ABOX_CSS and "flex:1;min-width:0" in ui_render._ABOX_CSS and "max-height:40vh;max-height:40dvh" in ui_render._ABOX_CSS
+      and "form.ianswer .abox .abtns,form.ianswer .abox .abtns-send{display:contents}" in ui_render._ABOX_CSS and "resize:none" in ui_render._ABOX_CSS and "resize:vertical" not in bd._css() and "row-resize" not in bd._css() and ".rsz" not in bd._css()
+      and "field-sizing" in ui_render._ABOX_JS and "setPointerCapture" not in ui_render._ABOX_JS and "'ArrowDown'" not in ui_render._ABOX_JS and all(ui_render._ABOX_JS in p for p in (p1, p2)) and ui_render._ABOX_JS not in page("a1"), p1[p1.find('class="abox"'):][:600])
 check("not signed in: no box at all", '<form class="ianswer"' not in page("a1") and '<form class="ianswer"' not in page("a2"))
 
 # ---- 4. Next: every line, numbered, each named, nothing folded
@@ -280,10 +282,10 @@ check("closed items keep Background, History and Comments", all(f'id="{k}"' in p
 wq = {"action": "/items/a1/watch", "token": "W", "flag": "", "watched": True, "why": "it asks for you"}
 check("the For you control stays in the sidebar", "<dt>For you</dt>" in side(page("a1", watch=wq)) and 'action="/items/a1/watch"' in page("a1", watch=wq))
 check("the answer form posts as before, with the token and the buttons", 'method="post" action="/items/a1/answer"' in p1 and '<input type="hidden" name="token" value="TOKEN">' in p1
-      and p1.count('name="act"') == 1 and '<button type="submit" class="b main" name="act" value="answer">Send</button>' in p1 and "Send as" not in p1)
+      and p1.count('name="act"') == 1 and '<button type="submit" class="b main sendbtn" name="act" value="answer" aria-label="Send">' in p1 and "Send as" not in p1)
 pc2 = page("a2", answer=BOX)
 check("one Send button: it answers while the item needs his decision (act=answer), and is a comment otherwise (act=comment)",
-      '<button type="submit" class="b main" name="act" value="comment">Send</button>' in pc2 and 'name="act" value="answer"' not in pc2 and "Send as" not in pc2 and pc2.count('name="act"') == 1, pc2[pc2.find('class="ianswer"'):][:600])
+      '<button type="submit" class="b main sendbtn" name="act" value="comment" aria-label="Send">' in pc2 and 'name="act" value="answer"' not in pc2 and "Send as" not in pc2 and pc2.count('name="act"') == 1, pc2[pc2.find('class="ianswer"'):][:600])
 check("a mobile order puts the state line, the ask and the wait before the sidebar", ".imain>.istat,.imain>.iask,.imain>.ianswer,.imain>.iwait,.imain>.ioutcome{order:0}.iside{order:1}" in p1 and ".iwhere" not in p1)
 check("the page's header draws the search box once, after the title bar, and no marker comment is left", p1.count('<form class="sbox"') == 1 and "the search box goes here" not in p1
       and p1.index('class="hbar"') < p1.index('<form class="sbox"') < p1.index("</h1>"))
@@ -393,12 +395,23 @@ ev22 = [x for _t, k, x in bd.item_events(bd.item("a22"))[0] if "the ask was" in 
 check("…and item_events (the search, the migration comment) takes the bullet alone", ev22 and all("<details" not in x and "Recommend" not in x for x in ev22), ev22)
 # ---- 12. the step of a your-step item: its block, directly under the state line, with the optional note box and TWO buttons (Done, Send note)
 S20, S21, S22, S23, S24 = (page(f"a{i}", answer=BOX) for i in (30, 31, 32, 33, 34))
+fm_of = lambda h: h[h.find('<form class="ianswer"'):h.find('</form>', h.find('<form class="ianswer"'))]
 blk = lambda h: (re.search(r'<div class="iask istep">.*?</div></div>', h, re.S) or [""])[0]
-check("a step item shows a Your step block directly after the state line and before Next, the optional note box and TWO buttons in it, Done (main) and Send note (needs text)",
+check("a step item shows a Your step block directly after the state line and before Next, then the form: one note box whose one arrow is the first act button (act=note, needs text), and the Done chip (act=done) after the box in the markup",
       S20.find('class="iask istep"') > S20.find('<div class="istat">') > 0 and S20.find('class="iask istep"') < S20.find("<h2>Next</h2>")
-      and "<b>Your step</b>" in S20 and S20.count('class="b main" name="act" value="done">Done</button>') == 1 and S20.count('class="b" name="act" value="note" title="Write a note to send it" data-hint="Write a note to send it" data-needs-text>Send note</button>') == 1 and 'value="send"' not in S20 and 'value="comment"' not in S20 and 'placeholder="Note (optional)"' in S20 and "Send with an empty box finishes the step" not in S20 and "A note, or nothing" not in S20 and "data-step" in S20[S20.find('<form class="ianswer"'):][:60] and (lambda f: f.count('<button type="submit"') == 2)(S20[S20.find('<form class="ianswer"'):S20.find('</form>', S20.find('<form class="ianswer"'))])
+      and "<b>Your step</b>" in S20 and S20.count('class="b" name="act" value="done">Done</button>') == 1 and S20.count('class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text>') == 1 and 'value="send"' not in S20 and 'value="comment"' not in S20 and "placeholder" not in fm_of(S20)
+      and "Send note" not in S20 and "Write a note to send it" not in S20 and "data-step" in S20[S20.find('<form class="ianswer"'):][:60]
       and "<textarea" in S20 and S20.count('<form class="ianswer"') == 1 and 'name="choice"' not in S20, S20[S20.find('class="iask istep"'):][:600])
-check("the step form's note box has the resize wrapper: its textarea inside .abox with the handle, and the page carries the resize script", re.search(r'<div class="abox"><textarea id="atext" name="text".*?</textarea><div class="rsz" role="separator"', S20) is not None and ui_render._ABOX_JS in S20)
+fm20 = S20[S20.find('<form class="ianswer"'):S20.find('</form>', S20.find('<form class="ianswer"'))]
+check("the step form: ONE row box (textarea, then the one arrow in the button row), the error line, then the Done chip in a .astepdone row that holds the chip and its click-open ?; the first act button is the note's arrow, Done is not in the box",
+      re.search(r'<div class="abox"><textarea id="atext" name="text" rows="1"[^>]*></textarea><div class="abtns"><button type="submit" class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text>' + re.escape(SEND_SVG) + r'</button></div></div><p class="isent warn aerr" role="alert" hidden></p><div class="astepdone"><button type="submit" class="b" name="act" value="done">Done</button><span class="xp" data-xp="step-done-a30">', S20) is not None
+      and 'class="rsz"' not in S20 and ui_render._ABOX_JS in S20 and re.findall(r'name="act" value="([^"]*)"', fm20) == ["note", "done"] and fm20.count('class="abox"') == 1
+      and '<div class="astepdone">' not in fm20[:fm20.index('class="abox"')] and 'role="tooltip"' in fm20 and "Finishes the step with nothing to say" in fm20, fm20[-900:])
+from stackshot.web.ui import brief_assets
+_css_i = bd._css() + ui_render._BTN_CSS + ui_render._ABOX_CSS
+check("the Done chip is a plain .b of normal size, not full width and not in the box: no rule gives a button of a button row or the chip (.astepdone, .abtns, .b.main) a width of 100% or a growing flex; the chip sits above the box at its left (order -1, align-self flex-start) and the Send is a 30 px square",
+      not re.search(r'[^{}]*(?:\.astepdone|\.abtns|\.b\.main)[^{}]*\{[^}]*(?:(?<![\w-])width:\s*100%|(?<![\w-])flex:\s*1|flex-grow)', _css_i) and not re.search(r'[^{}]*(?:\.abtns|\.b\.main)[^{}]*\{[^}]*(?:(?<![\w-])width:\s*100%|(?<![\w-])flex:\s*1|flex-grow)', brief_assets.CSS)
+      and "form[data-step]>.astepdone{order:-1;align-self:flex-start" in ui_render._ABOX_CSS and ".abox .sendbtn{order:1;position:relative;flex:none;width:30px;height:30px" in ui_render._ABOX_CSS, None)
 b20 = blk(S20)
 check("a command in the step is a copyable code block, the line says 'the command below', the command is exactly as the item wrote it",
       '<div class="cmd"><pre><code>sala op reauth box-a --from me --words &quot;go&quot;</code></pre><button type="button" class="b copy"' in b20 and "the command below" in b20, b20)
@@ -418,7 +431,7 @@ check("a step of plain words is shown as it reads, with no code block", "Call th
 check("the block and the form are only for an item with a step: a decision item, an agent item, a plain Oliver-moves item and a closed step item have none",
       all('class="iask istep"' not in page(f"a{i}", answer=BOX) for i in (1, 2, 10, 14)) and 'class="ianswer"' not in S24, [i for i in (1, 2, 10, 14) if 'class="iask istep"' in page(f"a{i}", answer=BOX)])
 Q30, Y31 = page("a35", answer=BOX), page("a36", answer=BOX)
-acts = lambda h: re.findall(r'<button type="submit"[^>]*name="act" value="([^"]*)">([^<]*)</button>', h[h.find('<form class="ianswer"'):])
+acts = lambda h: [(m.group(1), (re.search(r'aria-label="([^"]*)"', m.group(0)) or [0, ""])[1] or re.sub(r"<[^>]+>", "", m.group(2))) for m in re.finditer(r'<button type="submit"[^>]*name="act" value="([^"]*)"[^>]*>(.*?)</button>', h[h.find('<form class="ianswer"'):], re.S)]       # (act, its name: the aria-label of the arrow, else its text)
 check("an ask with no options has no Approve or Decline (item page): it has Yes and No option cards, Yes first and marked recommended",
       "Approve" not in Q30 and "Decline" not in Q30 and re.findall(r'name="choice" value="([^"]*)"', Q30) == ["Yes", "No"]
       and '<span class="alab">Yes</span> <span class="badge rec">recommended</span>' in Q30 and '<span class="alab">No</span><span class="adesc">' in Q30, re.findall(r'name="choice" value="([^"]*)"', Q30))
@@ -430,9 +443,9 @@ check("Approve and Decline stored as the options give exactly those two option c
       re.findall(r'name="choice" value="([^"]*)"', Y31) == ["Approve", "Decline"] and '<span class="alab">Approve</span> <span class="badge rec">recommended</span>' in Y31 and ("answer", "Send") in acts(Y31) and len(acts(Y31)) == 1 and 'value="done"' not in Y31, acts(Y31))
 M37 = page("a37", answer=BOX)
 check("a decision with misshaped options has no option cards, so the box is labelled 'Write your answer; the agent on it is told' (not the note label) and its Send is the main button; with option cards the note label is kept",
-      'name="choice"' not in M37 and '<label for="atext">Write your answer; the agent on it is told</label>' in M37 and "Note (optional)" not in M37
-      and '<button type="submit" class="b main" name="act" value="answer">Send</button>' in M37
-      and '<label class="anote" for="atext">Note (optional)</label>' in Q30 and '<label class="anote" for="atext">Note (optional)</label>' in Y31, M37[M37.find('<form class="ianswer"'):][:700])
+      'name="choice"' not in M37 and '<label class="avh" for="atext">Write your answer; the agent on it is told</label>' in M37 and "Note (optional)" not in M37
+      and '<button type="submit" class="b main sendbtn" name="act" value="answer" aria-label="Send">' in M37
+      and '<label class="anote avh" for="atext">Note (optional)</label>' in Q30 and '<label class="anote avh" for="atext">Note (optional)</label>' in Y31, M37[M37.find('<form class="ianswer"'):][:700])
 check(", only the step form has a Done button (act=done) and a Send note (act=note); no page posts act=send any more", all('value="done"' not in page(f"a{i}", answer=BOX) and 'value="note"' not in page(f"a{i}", answer=BOX) for i in (1, 2, 9, 10, 14, 35, 36)) and 'name="act" value="done"' in S20 and 'name="act" value="note"' in S20 and 'value="send"' not in S20)
 check("the decision item keeps today's ask block and form", 'class="iask"' in p1 and '<form class="ianswer"' in p1 and 'name="choice" value="Ship"' in p1 and 'name="act" value="done"' not in p1)
 check("with no answer box (signed out) the step is still on the page, with no form", "<b>Your step</b>" in page("a30") and "<form" not in blk(page("a30")) and 'value="done"' not in page("a30"))
@@ -464,7 +477,7 @@ def slot_problems(h):
     """why the comment box is not drawn where the answer box would be: once, a form of its own, outside every fold, straight after the state line and before every section"""
     bad = []
     if h.count('<form class="ianswer"') != 1 or h.count(CF) != 1: bad.append("not exactly one comment form")
-    if h.count('name="act" value="comment"') != 1 or h.count('<button type="submit" class="b main" name="act" value="comment">Send</button>') != 1: bad.append("not exactly one comment button")
+    if h.count('name="act" value="comment"') != 1 or h.count('<button type="submit" class="b main sendbtn" name="act" value="comment" aria-label="Send">') != 1: bad.append("not exactly one comment button")
     at = h.find(CF)
     if at < 0: return bad + ["no comment form"]
     if open_details(h, at): bad.append("the form sits inside a fold")
@@ -480,7 +493,7 @@ def slot_problems(h):
 check("an open item he does not move (doing, every wait, verifying, one with comments): the comment form is drawn once, open, straight under the state line and before Next, Background, History and Comments",
       all(slot_problems(h) == [] for h in PG_THEIRS.values()), {g: slot_problems(h) for g, h in PG_THEIRS.items() if slot_problems(h)})
 check("…the form is the box as it was: the token, the comment text box, the comment button alone, no answer button, no cards",
-      all('<input type="hidden" name="token" value="TOKEN">' in h and h.count('<textarea id="atext" name="text" rows="3" maxlength="4000"></textarea>') == 1 and 'name="act" value="answer"' not in h and "<form class=\"ianswer\" data-cards" not in h
+      all('<input type="hidden" name="token" value="TOKEN">' in h and h.count('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>') == 1 and 'name="act" value="answer"' not in h and "<form class=\"ianswer\" data-cards" not in h
           and "<b>Add a comment</b>" in h and "Write a comment; the agent on it is told" in h and 'method="post" action="/items/a1/answer"' in h for h in PG_THEIRS.values()), None)
 check("…and open: not one fold wraps it, in every open state (doing, waiting, verifying), and its position is the same as the answer box's (after the state line, before Next)",
       all(open_details(PG_THEIRS[g], PG_THEIRS[g].find(CF)) == 0 for g in ("a2", "a3", "a70")) and open_details(PG_HIS["a1"], PG_HIS["a1"].find('<form class="ianswer"')) == 0

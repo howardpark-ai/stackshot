@@ -36,7 +36,7 @@ for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "to
 A, X, B, Y = ("22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555")
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
 W = "66666666-6666-4666-8666-666666666666"
-(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for u, n in ((A, "alpha-main"), (X, "alpha-builder"), (B, "beta-main"), (Y, "beta-engineer-with-a-rather-long-name"), (W, "alpha-watcher"), ("77777777-7777-4777-8777-777777777777", "zeta-main"), ("88888888-8888-4888-8888-888888888888", "eta-main"), ("99999999-9999-4999-8999-999999999999", "omega-main"), ("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "memo-main"))}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for u, n in ((A, "alpha-main"), (X, "alpha-builder"), (B, "beta-main"), (Y, "beta-engineer-with-a-rather-long-name"), (W, "alpha-watcher"), ("77777777-7777-4777-8777-777777777777", "zeta-main"), ("88888888-8888-4888-8888-888888888888", "eta-main"), ("99999999-9999-4999-8999-999999999999", "omega-main"), ("abababab-abab-4bab-8bab-abababababab", "memo-main"))}))
 # roles.json (the file the server keeps from sala's session list): alpha-watcher is running with no open item; alpha-idle is listed on the page but sala has no running session of it
 (T / "state/roles.json").write_text(json.dumps({"sessions": {"alpha-main": {"live": True}, "alpha-builder": {"live": True}, "alpha-watcher": {"live": True}, "alpha-idle": {"live": False},
                                                             "beta-main": {"live": True}, "beta-engineer-with-a-rather-long-name": {"live": True},
@@ -1148,76 +1148,99 @@ check("form fields carry the border, fill and placeholder tokens in both themes"
       and "form.hanswer textarea" in css and ".ianswer textarea" in css, re.findall(r"--i(?:bd|fill|ph):#[0-9a-f]{6}", css))
 check("a section the sent notice follows: the home notice is inserted after the page header", "document.querySelector('header.top')||" in home)
 
-# the answer boxes' resize handle: a corner grip on a fine pointer, the bottom edge still the whole handle, the height kept per box; on a coarse pointer no handle and a box that grows with its text
+# the answer boxes: one row as sala's composer is (paperclip at the left, the text in the middle, the Send arrow at the right, at the bottom edge), the text growing to a cap; the keys of the boxes
 AJ = r2._ABOX_JS; AC = r2._ABOX_CSS
-check("answer box: the item page's markup is the textarea, then the full-width separator that is the handle (a home row's box grows by itself instead, with no handle), and the pages carry the style and the script",
-      re.search(r'<div class="abox"><textarea id="[^"]+" name="text".*?</textarea><div class="rsz" role="separator" aria-orientation="horizontal" tabindex="0" aria-controls="[^"]+" aria-label="Resize the answer box"></div></div>', ip13, re.S) is not None
-      and '<div class="abox agrow"><textarea' in home
-      and AJ in ip13 and AJ in home and ".rsz::after{" in css and "(pointer:coarse){.rsz{display:none}" in css, ip13[ip13.find('class="abox"'):][:400])
-check("answer box, fine pointer: the browser's own grip stays off, the whole bottom edge is the handle (row-resize, 12 px, full width) and the corner grip is drawn at its right end, nothing at the middle",
-      ".abox textarea{resize:none}" in AC and ".rsz{position:absolute;left:0;right:0;bottom:0;height:12px;cursor:row-resize;" in AC and ".rsz::after{content:'';position:absolute;right:3px;bottom:2px;width:9px;height:9px;" in AC
-      and "linear-gradient(135deg" in AC and "left:50%" not in AC and "padding-bottom" not in AC and ".rsz:hover,.rsz.drag,.rsz:focus-visible{--grip:var(--acc)}" in AC, AC)
-check("answer box, coarse pointer: chosen by the pointer, not the width; no handle, a cap of 40% of the viewport (dvh, vh before it for an older browser) and no minimum height beyond the two lines the script sets",
-      "@media(pointer:coarse){.rsz{display:none}.abox textarea{max-height:40vh;max-height:40dvh}.abox.js textarea{min-height:0}}" in AC and "max-width" not in AC and "min-width" not in AC
-      and r2._ABOX_COARSE_VH == 40 and "matchMedia('(pointer: coarse)')" in AJ and "t.rows=2" in AJ and "innerWidth" not in AJ, AC)
-check("answer box, coarse pointer: the script grows the box to its text (height auto, then scrollHeight plus the borders), never starts a drag or answers a handle key, and puts the rows and the kept height back on a fine pointer",
-      "t.style.height='auto';t.style.height=(t.scrollHeight+b)+'px'" in AJ and "else if(coarse()&&t.matches('.abox textarea'))grow(t)" in AJ and "||coarse()||(e.pointerType==='mouse'" in AJ
-      and "if(!h||coarse()||e.altKey" in AJ and "t.rows=+t.getAttribute('data-rows0')" in AJ and "MQ.addEventListener('change',init)" in AJ and "if(!t.getClientRects().length){t.style.height='';return}" in AJ, AJ)
-check("answer box, fine pointer: the height is kept per box (H, keyed by the form's gid or class) and put back after the in-place swap",
-      "H[key(h)]=v" in AJ and "if(h&&k in H&&!t.style.height)t.style.height=H[k]+'px'" in AJ and "document.addEventListener('stackshot:swapped',init)" in AJ and "function key(h){var f=h.closest('form');return f&&(f.getAttribute('data-gid')||f.className)||''}" in AJ)
+check("answer box: the item page's box and a home row's are one composer (one row: the textarea then the button row, no handle), and the pages carry the style and the script",
+      re.search(r'<div class="abox"><textarea id="[^"]+" name="text" rows="1".*?</textarea><div class="abtns(?:-send)?"><button type="submit" class="b main sendbtn" name="act" value="[a-z]+" aria-label="Send"[^>]*><svg [^>]*><path d="M12 20V4M6 10l6-6 6 6"/></svg></button></div></div>', ip13, re.S) is not None
+      and 'class="rsz"' not in ip13 and 'agrow' not in ip13 and '<div class="abox"><textarea' in home and 'agrow' not in home
+      and AJ in ip13 and AJ in home and ".rsz" not in css and "row-resize" not in css, ip13[ip13.find('class="abox"'):][:400])
+check("answer box: one row at the bottom edge: the box is a flex row aligned to the bottom, the textarea takes the middle (flex 1, 22 px lines with 4 px above and below, one line at rest), the module's host is flattened into the row, the paperclip first and Send last",
+      "display:flex;align-items:flex-end;gap:8px" in AC and "flex:1;min-width:0;width:auto;min-height:0;margin:0;padding:4px 0;line-height:22px" in AC and "field-sizing:content" in AC and "resize:none" in AC
+      and "{display:contents}" in AC and ".abox .attach-btn{order:-1}" in AC and ".abox .sendbtn{order:1;" in AC and "width:30px;height:30px" in AC and ".abox .sendbtn::after{content:\"\";position:absolute;inset:-7px}" in AC, AC)
+check("answer box: the text grows to a cap of 40% of the viewport's height (dvh, vh before it for an older browser) and then scrolls inside, on every pointer",
+      "max-height:40vh;max-height:40dvh;overflow-y:auto" in AC and r2._ABOX_MAX_VH == 40 and "pointer:coarse" not in AC and "innerWidth" not in AJ, AC)
+check("answer box: the script is the fit for a browser with no field-sizing, nothing more: no drag, no handle key, no kept height",
+      "field-sizing" in AJ and "t.style.height='auto';var s=t.scrollHeight+b;t.style.height=Math.min(s,m)+'px'" in AJ and "document.addEventListener('stackshot:swapped',agAll)" in AJ and "pointerdown" not in AJ and "ArrowDown" not in AJ and "rsz" not in AJ and "coarse" not in AJ, AJ)
 import shutil as _sh
 if _sh.which("node"):
     _jsf = T / "abox.js"; _jsf.write_text(AJ, encoding="utf-8")
     _p = subprocess.run(["node", "--check", str(_jsf)], capture_output=True, text=True)
     check("answer box: _ABOX_JS is valid JavaScript (node --check)", _p.returncode == 0, _p.stderr[:400])
-    # the script itself, run in node over a stub of the few DOM calls it makes: a coarse pointer grows the box with its text and ignores a drag; a fine pointer drags the box, and the height it was given comes back after the swap
+    # the script itself, run in node over a stub of the few DOM calls it makes: with field-sizing the script leaves the height alone; without it the box grows with its text to the cap and shrinks back
     _harness = r"""
 const vm = require('vm'), fs = require('fs'); const src = fs.readFileSync(process.argv[2], 'utf8'); const out = [];
-function cls() { const s = new Set(); return { add: x => s.add(x), remove: x => s.delete(x), contains: x => s.has(x) }; }
 function mk() {
-  const at = {}, box = { classList: cls() }, form = { className: 'hanswer', getAttribute: n => n === 'data-gid' ? 'a1' : null };
-  const t = { rows: 3, style: {}, scrollHeight: 40, parentNode: box, getClientRects: () => [1], getBoundingClientRect: () => ({ height: parseFloat(t.style.height) || 48 }),
-    matches: q => q === '.abox textarea', hasAttribute: n => n in at, getAttribute: n => at[n], setAttribute: (n, v) => { at[n] = String(v) }, removeAttribute: n => { delete at[n] } };
-  const h = { parentNode: box, classList: cls(), setAttribute() {}, closest: q => q === 'form' ? form : (q === '.rsz' ? h : null), setPointerCapture() {}, focus() {} };
-  box.querySelector = q => q === '.rsz' ? h : t; return { t, h, box };
+  const t = { value: '', style: {}, scrollHeight: 40, getClientRects: () => [1], matches: q => q === '.abox textarea' };
+  return t;
 }
-let cur = mk(), coarse = false; const ev = {};
-const sb = { console, requestAnimationFrame: f => f(), getComputedStyle: () => ({ minHeight: '48px', borderTopWidth: '1px', borderBottomWidth: '1px' }), matchMedia: () => ({ get matches() { return coarse }, addEventListener() {} }) };
-sb.window = sb; sb.innerHeight = 800; sb.scrollY = 0; sb.scrollX = 0; sb.scrollTo = () => {}; sb.addEventListener = (n, f) => { (ev[n] = ev[n] || []).push(f) };
-sb.document = { addEventListener: (n, f) => { (ev[n] = ev[n] || []).push(f) }, contains: () => true, querySelectorAll: q => q === '.abox .rsz' ? [cur.h] : q === '.abox textarea' ? [cur.t] : [] };
-const fire = (n, e) => (ev[n] || []).forEach(f => f(e));
-const ptr = (type, y) => ({ target: cur.h, pointerId: 1, pointerType: 'mouse', button: 0, clientY: y, preventDefault() {}, type });
+function run(supported) {
+  const ev = {}, t = mk(), sb = { console, getComputedStyle: () => ({ maxHeight: '320px', borderTopWidth: '1px', borderBottomWidth: '1px' }), CSS: { supports: () => supported } };
+  sb.window = sb; sb.scrollY = 0; sb.scrollX = 0; sb.scrollTo = () => {}; sb.addEventListener = (n, f) => { (ev[n] = ev[n] || []).push(f) };
+  sb.document = { addEventListener: (n, f) => { (ev[n] = ev[n] || []).push(f) }, querySelectorAll: q => q === '.abox textarea' ? [t] : [] };
+  vm.runInNewContext(src, sb);
+  return { t, fire: (n, e) => (ev[n] || []).forEach(f => f(e)) };
+}
 function check(name, ok, got) { out.push((ok ? 'ok ' : 'FAIL ') + name + (ok ? '' : ' ' + JSON.stringify(got))); }
-// fine pointer
-vm.runInNewContext(src, sb);
-check('fine: rows untouched and the box marked for the handle', cur.t.rows === 3 && cur.box.classList.contains('js'), cur.t.rows);
-fire('pointerdown', ptr('pointerdown', 100)); fire('pointermove', ptr('pointermove', 160)); fire('pointerup', ptr('pointerup', 160));
-check('fine: a drag of 60 px makes the box 60 px taller', cur.t.style.height === '108px', cur.t.style.height);
-fire('pointerdown', ptr('pointerdown', 100)); fire('pointermove', ptr('pointermove', 100 + 9999)); fire('pointerup', ptr('pointerup', 0));
-check('fine: a drag is held to 70% of the window (560 px)', cur.t.style.height === '560px', cur.t.style.height);
-fire('pointerdown', ptr('pointerdown', 100)); fire('pointermove', ptr('pointermove', 100 - 9999)); fire('pointerup', ptr('pointerup', 0));
-check('fine: and held to the minimum, 48 px', cur.t.style.height === '48px', cur.t.style.height);
-fire('pointerdown', ptr('pointerdown', 100)); fire('pointermove', ptr('pointermove', 160)); fire('pointerup', ptr('pointerup', 160));
-const kept = cur.t.style.height; cur = mk(); fire('stackshot:swapped', {});
-check('fine: the swap brings a new box, which gets the height back (' + kept + ')', cur.t.style.height === kept && cur.t.rows === 3, cur.t.style.height);
-// coarse pointer
-coarse = true; cur = mk(); fire('stackshot:swapped', {});
-check('coarse: rows are two and the box is as high as its text (40 px + 2 borders)', cur.t.rows === 2 && cur.t.style.height === '42px', [cur.t.rows, cur.t.style.height]);
-cur.t.scrollHeight = 150; fire('input', { target: cur.t });
-check('coarse: typing grows the box with the text', cur.t.style.height === '152px', cur.t.style.height);
-cur.t.scrollHeight = 30; fire('input', { target: cur.t });
-check('coarse: deleting shrinks it again', cur.t.style.height === '32px', cur.t.style.height);
-const before = cur.t.style.height; fire('pointerdown', ptr('pointerdown', 100)); fire('pointermove', ptr('pointermove', 400)); fire('pointerup', ptr('pointerup', 400));
-check('coarse: no drag changes the box', cur.t.style.height === before, cur.t.style.height);
-coarse = false; fire('stackshot:swapped', {});
-check('coarse back to fine: rows 3 again and the height the viewer had given comes back', cur.t.rows === 3 && cur.t.style.height === kept, [cur.t.rows, cur.t.style.height]);
+let r = run(true); r.t.value = 'x'; r.fire('input', { target: r.t });
+check('field-sizing supported: the script leaves the height to the browser', r.t.style.height === undefined, r.t.style.height);
+r = run(false); r.t.value = 'x'; r.fire('input', { target: r.t });
+check('no field-sizing: typing grows the box to its text (40 px + 2 borders)', r.t.style.height === '42px' && r.t.style.overflowY === 'hidden', [r.t.style.height, r.t.style.overflowY]);
+r.t.scrollHeight = 900; r.fire('input', { target: r.t });
+check('no field-sizing: held to the cap, then it scrolls inside', r.t.style.height === '320px' && r.t.style.overflowY === 'auto', [r.t.style.height, r.t.style.overflowY]);
+r.t.value = ''; r.fire('input', { target: r.t });
+check('no field-sizing: an empty box goes back to its one line', r.t.style.height === '' && r.t.style.overflowY === '', [r.t.style.height, r.t.style.overflowY]);
 console.log(out.join('\n'));
 """
     _hf = T / "abox-harness.js"; _hf.write_text(_harness, encoding="utf-8")
     _r = subprocess.run(["node", str(_hf), str(_jsf)], capture_output=True, text=True, timeout=60)
     _lines = [x for x in _r.stdout.splitlines() if x.strip()]
-    check("answer box: the script run in node over a stub DOM (fine: drag, cap, floor, kept after a swap; coarse: two rows, grows and shrinks with the text, no drag, back to fine)",
-          _r.returncode == 0 and len(_lines) == 10 and all(x.startswith("ok ") for x in _lines), (_r.stdout + _r.stderr)[:900])
+    check("answer box: the script run in node over a stub DOM (field-sizing: untouched; none: grows with the text, capped, back to one line)",
+          _r.returncode == 0 and len(_lines) == 4 and all(x.startswith("ok ") for x in _lines), (_r.stdout + _r.stderr)[:900])
+
+    # the keys of the boxes (r2._SENDKEY_JS), run in node over a stub of the page: a desktop sends on Enter and on Ctrl/Cmd+Enter and breaks the line on Shift+Enter; a phone's on-screen keyboard breaks the line on Enter and sends on Ctrl/Cmd+Enter; an IME composition does neither
+    from stackshot.web import i18n as _i18n
+    _kf = T / "sendkey.js"; _kf.write_text(re.sub(r"^<script>|</script>$", "", r2._SENDKEY_JS), encoding="utf-8")
+    _kp = subprocess.run(["node", "--check", str(_kf)], capture_output=True, text=True)
+    check("keys: _SENDKEY_JS is valid JavaScript (node --check)", _kp.returncode == 0, _kp.stderr[:400])
+    _kh = T / "sendkey-harness.js"; _kh.write_text(r"""
+const vm = require('vm'), fs = require('fs'); const src = fs.readFileSync(process.argv[2], 'utf8'), words = JSON.parse(process.argv[3]); const out = [];
+function check(name, ok, got) { out.push((ok ? 'ok ' : 'FAIL ') + name + (ok ? '' : ' ' + JSON.stringify(got))); }
+let touch = false, sent = [], disabled = false; const ev = {}, mq = {};
+const btn = { name: 'act', value: 'note', get disabled() { return disabled }, title: '', click() { sent.push('click') } };
+const form = { querySelector: q => q === 'button[name=act]' ? btn : null, requestSubmit(b) { sent.push(b.value) } };
+const at = { placeholder: 'Note (optional)' };
+const ta = { form, labels: [], matches: q => q === 'form.ianswer textarea,form.hanswer textarea', hasAttribute: n => n in at, getAttribute: n => at[n] === undefined ? null : at[n], setAttribute: (n, v) => { at[n] = String(v) }, set placeholder(v) { at.placeholder = v }, get placeholder() { return at.placeholder } };
+const sb = { navigator: { platform: 'Linux' }, SST: k => words[k] === undefined ? k : words[k], matchMedia: q => { mq.q = q; return { get matches() { return touch }, addEventListener: (n, f) => { mq.f = f } } } };
+sb.window = sb; sb.addEventListener = (n, f) => { (ev[n] = ev[n] || []).push(f) };
+sb.document = { addEventListener: (n, f) => { (ev[n] = ev[n] || []).push(f) }, querySelectorAll: q => q === 'form.ianswer,form.hanswer' ? [form] : q === 'form.ianswer textarea,form.hanswer textarea' ? [ta] : [] };
+vm.runInNewContext(src, sb);
+function key(o) { const e = Object.assign({ key: 'Enter', target: ta, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, isComposing: false, keyCode: 13, repeat: false, prevented: false, preventDefault() { this.prevented = true } }, o); sent = []; (ev.keydown || []).forEach(f => f(e)); return [sent.join(), e.prevented]; }
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+check('the query is the touch screen one', mq.q === '(pointer: coarse) and (hover: none)', mq.q);
+check('desktop: Enter sends the form by its first act button', eq(key({}), ['note', true]));
+check('desktop: Shift+Enter is a new line (nothing sent, the key left alone)', eq(key({ shiftKey: true }), ['', false]));
+check('desktop: Ctrl+Enter and Cmd+Enter send too', eq(key({ ctrlKey: true }), ['note', true]) && eq(key({ metaKey: true }), ['note', true]));
+check('desktop: Alt+Enter does nothing', eq(key({ altKey: true }), ['', false]));
+check('desktop: a held key sends no second time but breaks no line', eq(key({ repeat: true }), ['', true]));
+check('desktop: during an IME composition Enter neither sends nor is stopped (isComposing, and keyCode 229)', eq(key({ isComposing: true }), ['', false]) && eq(key({ keyCode: 229 }), ['', false]) && eq(key({ isComposing: true, ctrlKey: true }), ['', false]));
+disabled = true;
+check('a disabled first button is left alone: nothing is sent', eq(key({}), ['', true]) && eq(key({ ctrlKey: true }), ['', true]));
+disabled = false;
+check('another key does nothing', eq(key({ key: 'a' }), ['', false]));
+check('the box says nothing about its keys: no hover title on the first button, no placeholder set', btn.title === '' && at.placeholder === 'Note (optional)' && !('data-ph0' in at), [btn.title, at]);
+touch = true;
+check('touch: Enter is a new line (nothing sent, the key left alone)', eq(key({}), ['', false]));
+check('touch: Ctrl+Enter and Cmd+Enter send', eq(key({ ctrlKey: true }), ['note', true]) && eq(key({ metaKey: true }), ['note', true]));
+check('touch: Shift+Enter is a new line too', eq(key({ shiftKey: true }), ['', false]));
+check('touch: an IME composition is left alone', eq(key({ isComposing: true, ctrlKey: true }), ['', false]));
+touch = false; (ev['stackshot:swapped'] || []).forEach(f => f({}));
+check('desktop again after a swap: Enter sends and the box still carries no key text', at.placeholder === 'Note (optional)' && eq(key({}), ['note', true]));
+console.log(out.join('\n'));
+""", encoding="utf-8")
+    _kr = subprocess.run(["node", str(_kh), str(_kf), json.dumps(_i18n.js_table("en"))], capture_output=True, text=True, timeout=60)
+    _kl = [x for x in _kr.stdout.splitlines() if x.strip()]
+    check("keys: the script run in node over a stub page (desktop: Enter sends, Shift+Enter a new line, Ctrl/Cmd+Enter sends; touch: Enter a new line, Ctrl/Cmd+Enter sends; an IME composition, a held key, a disabled button; no placeholder and no hover title)",
+          _kr.returncode == 0 and len(_kl) == 15 and all(x.startswith("ok ") for x in _kl), (_kr.stdout + _kr.stderr)[:1200])
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

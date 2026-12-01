@@ -1334,7 +1334,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&drag){e.pre
 # act) go with the form's fields, url-encoded as the plain form sends them. While the request runs every button of the form
 # is disabled; a refusal or no answer shows inline under the buttons with the server's own words, the form left as it was.
 # Without script, or a browser without SubmitEvent.submitter, the form is the plain POST and 303 it always was.
-# This one script serves every send form of a decision or memo (the item page's form.ianswer and the home rows' form.hanswer, the Done / Send note step forms included), by one delegated listener, so the home
+# This one script serves every send form of a decision or memo (the item page's form.ianswer and the home rows' form.hanswer, the step forms' note arrow and Done chip included), by one delegated listener, so the home
 # page's in-place swap needs no re-binding. The moment Send is pressed: the form is aria-busy (a second press does nothing), its buttons are off, the pressed one is aria-busy (the spinner of .b[aria-busy], _BTN_CSS)
 # and reads Sending…, and the card around the form (the home row, else the form) carries data-sending, which dims it. The POST asks for JSON ({sent}, and for a home row {to}, the page the redirect would open);
 # on success the page opens there, on any failure the card, the label and the typed text come back as they were and the .aerr line says why.
@@ -1342,7 +1342,7 @@ _ANSWER_JS = r"""<script>(function(){if(!window.fetch||!window.URLSearchParams)r
 function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.disabled=!on})}
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
-btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true');if(s.name==='act')s.textContent=SST('js.answer.sending')}if(E)E.hidden=true;
+btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true');if(s.name==='act'&&!s.classList.contains('sendbtn'))s.textContent=SST('js.answer.sending')}if(E)E.hidden=true;
 function fail(t){btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
 fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
 return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}
@@ -1350,15 +1350,11 @@ if(r.ok&&j&&typeof j.sent==='string'){var to=typeof j.to==='string'?j.to:F.getAt
 t=String(t||'').replace(/\s+/g,' ').trim();if(!r.ok&&t&&t.length<400&&!/^</.test(t))return fail(t);
 fail(SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status}))})
 },function(){fail(SST('js.answer.no_answer'))})})})();</script>"""
-# The answer boxes' resize handle, by the main pointer. Fine pointer (a mouse or trackpad): the browser's own corner grip is off (resize:none) and the box's whole bottom edge is the
-# handle, a full-width separator (cursor row-resize, 12 px tall) that draws a corner grip, the two short diagonals, at its right end; the height a viewer drags to is kept per box (H in
-# _ABOX_JS, keyed by the form) and put back after the home page's in-place swap. Coarse pointer (a phone or tablet: `@media (pointer: coarse)`, never the screen's width): no handle and no
-# manual resize; the box starts at two lines and grows with its text up to _ABOX_COARSE_VH percent of the viewport's height (40dvh), then scrolls inside. Pointer events with pointer capture
-# serve mouse and pen; the keyboard works too (the WAI-ARIA window splitter: Down taller, Up shorter, 16 px a step, 64 with Shift, Home the minimum, End the maximum). One document-level
-# listener, so the in-place swap of the home page needs no re-binding; its event only re-reads the sizes and puts back a height the viewer had set. The markup is drawn by the server
-# (_abox), so a form still works without script, only the resizing (and the growing, on a phone) is then off.
-_ABOX_MAX_VH = 70
-_ABOX_COARSE_VH = 40
+# The answer box, one row like sala's composer: the paperclip at the left, the text in the middle, the Send arrow at the right, the three at the bottom edge of the row so they stay there as the text grows.
+# The box is drawn by the server (_abox: the textarea, then `inner`, the form's button row, which the page's CSS flattens into the box's own row, so the module's paperclip (ui/attach.py) and the Send button
+# are the box's items); the border, fill and focus ring are the box's. The text is one line at rest, grows with what is typed (field-sizing: content, the script's fit where a browser has none) up to
+# _ABOX_MAX_VH percent of the viewport's height, then scrolls inside. A form still works without script: the textarea has its name and the buttons post, only the growing (in a browser with no field-sizing) is then off.
+_ABOX_MAX_VH = 40
 # The button set: every button on every page is the one class `.b`, in two levels.
 #   SECONDARY (plain `.b`): a 1 px outline in --ibd (3:1 on the page and the card in both themes), no fill, text at full strength (--fg), 13 px, 32 px tall (44 px on a coarse pointer, ui/kit.py), 8 px corners.
 #   Hover (a pointer that can hover only, so a tap on a phone leaves nothing stuck): a light fill (--fg at 6%) and the outline to --fg, a .warn edge kept. Pressed: --fg at 12%. Disabled: 45% opacity in the light theme; in the dark one a flat fill (--dis-bg) with its text (--dis-fg) at full opacity.
@@ -1400,19 +1396,37 @@ body.pdrag,body.pdrag *{cursor:grabbing!important;user-select:none;-webkit-user-
 .pmi:hover:not(:disabled){background:color-mix(in srgb,var(--acc) 14%,var(--card))}.pmi:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;background:color-mix(in srgb,var(--acc) 14%,var(--card))}.pmi:disabled{opacity:.45;cursor:default}
 .pvh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 """
-def _abox(textarea: str, tid: str, grow: bool = False, inner: str = "") -> str:
-    """The textarea (it carries id=tid) with its handle after it; the handle stays hidden until the script marks the box (.abox.js). `grow`: the box sizes itself to its text (one line at rest, up to six, then it scrolls: _ABOX_CSS .agrow, the fit in _ABOX_JS) and has no handle. `inner`: markup drawn inside the box after the textarea (a home row's button row, so the border wraps text, paperclip and buttons as one control)."""
-    if grow: return f'<div class="abox agrow">{textarea}{inner}</div>'
-    return (f'<div class="abox">{textarea}<div class="rsz" role="separator" aria-orientation="horizontal" tabindex="0" '
-            f'aria-controls="{tid}" aria-label="{esc(_t("home.resize_box"))}"></div></div>')
+def _abox(textarea: str, inner: str = "") -> str:
+    """The answer box: the textarea (it carries its id) and `inner`, the form's button row (`.abtns` or `.abtns-send`: the Send button, which _ABOX_CSS lays out at the box's right, and the module's paperclip, which it puts at the left), in one bordered row."""
+    return f'<div class="abox">{textarea}{inner}</div>'
+# the Send arrow: sala's up arrow (16 px, stroke 2), the label only in aria-label, the button the page's main .b made a 30 px square (with a 44 px tap area on every side, that takes no room)
+_SEND_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M6 10l6-6 6 6"/></svg>'
+def _step_done_chip(gid: str, disabled: bool = False) -> str:
+    """The step form's Done chip: a small plain .b above the box at its left (_ABOX_CSS), for a step finished with nothing to say (it posts act=done, as before), and the click-open "?" that says what it does and where a note goes.
+    It follows the box in the markup, so the box's Send is the form's first act button (Ctrl+Enter sends the note)."""
+    return (f'<div class="astepdone"><button type="submit" class="b" name="act" value="done"{" disabled" if disabled else ""}>{esc(_t("home.step_done"))}</button>'
+            + _xp.explain(f"step-done-{gid}", _t("home.step_done_hint"), _t("home.step_done")) + '</div>')
+def _send_btn(act: str, extra: str = "") -> str:
+    """The box's Send button: a submit button named act (value `act`) with the up arrow, labeled by home.send for a screen reader; `extra` is more attributes (disabled, data-needs-text)."""
+    return f'<button type="submit" class="b main sendbtn" name="act" value="{act}" aria-label="{esc(_t("home.send"))}"{extra}>{_SEND_ICON}</button>'
 _ABOX_CSS = """
-textarea::placeholder{color:var(--iph);opacity:1}.abox{position:relative}.abox textarea{resize:none}.abox:not(.js) .rsz{display:none}
-.rsz{position:absolute;left:0;right:0;bottom:0;height:12px;cursor:row-resize;touch-action:none;-webkit-tap-highlight-color:transparent;border-radius:0 0 6px 6px}
-.rsz::after{content:'';position:absolute;right:3px;bottom:2px;width:9px;height:9px;pointer-events:none;background:linear-gradient(135deg,transparent 0 50%,var(--grip,var(--mut)) 50% 60%,transparent 60% 75%,var(--grip,var(--mut)) 75% 85%,transparent 85%)}
-.rsz:hover,.rsz.drag,.rsz:focus-visible{--grip:var(--acc)}.rsz:focus-visible{outline:2px solid var(--acc);outline-offset:0}
-@media(pointer:coarse){.rsz{display:none}.abox textarea{max-height:__CVH__vh;max-height:__CVH__dvh}.abox.js textarea{min-height:0}}
-form.hanswer .abox.agrow textarea{field-sizing:content;line-height:20px;min-height:34px;max-height:134px;overflow-y:auto}
-""".replace("__CVH__", str(_ABOX_COARSE_VH))
+textarea::placeholder{color:var(--iph);opacity:1}
+/* the composer, one look for a home row's form.hanswer and the item page's and panel's form.ianswer, and one row: [paperclip] [text, flex 1] [Send], aligned to the bottom (the module's host, .abtns, is display:contents, so its paperclip and Send are the box's own items) */
+form.hanswer .abox,form.ianswer .abox{position:relative;margin-top:8px;display:flex;align-items:flex-end;gap:8px;box-sizing:border-box;padding:8px;background:var(--ifill);border:1px solid var(--ibd);border-radius:8px}
+form.hanswer .abox:focus-within,form.ianswer .abox:focus-within{outline:2px solid var(--acc);outline-offset:1px}
+form.hanswer .abox textarea,form.ianswer .abox textarea{flex:1;min-width:0;width:auto;min-height:0;margin:0;padding:4px 0;line-height:22px;background:transparent;border:0;border-radius:0;outline:0;resize:none;field-sizing:content;max-height:__MVH__vh;max-height:__MVH__dvh;overflow-y:auto}
+form.hanswer .abox .abtns,form.hanswer .abox .abtns-send,form.ianswer .abox .abtns,form.ianswer .abox .abtns-send{display:contents}
+.abox .attach-btn{order:-1}.abox .attach-send{display:contents}
+.abox .sendbtn{order:1;position:relative;flex:none;width:30px;height:30px;min-height:0;padding:0;border-radius:8px}
+.abox .sendbtn::after{content:"";position:absolute;inset:-7px}
+.abox .sendbtn svg{display:block;flex:none}.abox .sendbtn[aria-busy=true] svg{display:none}
+form.ianswer label+.abox{margin-top:0}
+/* a field's name for a screen reader, not drawn: the composer has no helper text, no placeholder and no label (an instruction is a click-open "?" or nothing) */
+form.hanswer .avh,form.ianswer .avh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* a step form: its chip sits above the box at its left (it follows the box in the markup, so the box's Send is the form's first act button) */
+form[data-step]{display:flex;flex-direction:column}form[data-step]>label{order:-2}form[data-step]>.astepdone{order:-1;align-self:flex-start;display:flex;align-items:center;gap:6px;margin-top:8px}
+form[data-step] .aerr{order:3}
+""".replace("__MVH__", str(_ABOX_MAX_VH))
 _MFILES_CSS = ".mfiles{margin-top:4px}.mfile{margin-right:10px;display:inline-block}.mimg img{display:block;max-height:160px;max-width:min(100%,320px);border:1px solid var(--line);border-radius:6px}"      # the files under a note in the History (Board.files_html)
 # The answer box's option cards (board answer box rebuilt on the root UI only, from the approved mockup v3). One card per option, a radio input styled as a card, so the form posts the same
 # `choice` field and works with the script off: the card shows the option's label and its whole text; a question with three or more options letters them A, B, C and posts
@@ -1435,15 +1449,15 @@ _CARDS_CSS = """
 .acards .acard .badge{margin:0 0 0 4px;vertical-align:1px}
 .adesc{display:block;color:var(--fg);font-size:14px;margin-top:2px;line-height:1.5;white-space:pre-line}
 label.anote{display:block;color:var(--mut);font-size:13px;margin:10px 0 4px}
-.abtns-send{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px}.ahint{color:var(--mut);font-size:13px}.ahint[hidden]{display:none}
+.abtns-send{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px}
 form.hanswer[data-cards] .acards{margin-top:0}form.hanswer .acard{padding:8px 10px}form.hanswer .acard:has(input:checked){padding:7px 9px}form.hanswer .alab{font-size:14px}form.hanswer .adesc{font-size:13px}
 """
 _CARDS_JS = r"""<script>(function(){
 function pick(f){return f.querySelector('input[name=choice]:checked')}
 function step(f){var t=f.querySelector('textarea'),ok=(!!t&&t.value.trim()!=='')||f._nf>0;[].forEach.call(f.querySelectorAll('button[data-needs-text]:not([data-spent])'),function(b){b.disabled=!ok||!!f._up;if(b.hasAttribute('data-hint')){if(ok)b.removeAttribute('title');else b.title=b.getAttribute('data-hint')}});
 if(f._att)[].forEach.call(f.querySelectorAll('button[name=act]:not([data-needs-text]):not([data-spent])'),function(b){b.disabled=!!f._up})}
-function sync(f){if(!f||f.hasAttribute('aria-busy'))return;if(f.hasAttribute('data-step'))return step(f);var b=f.querySelector('button[name=act]'),t=f.querySelector('textarea'),h=f.querySelector('.ahint'),ok=!!pick(f)||(!!t&&t.value.trim()!=='')||f._nf>0;
-if(b)b.disabled=!ok||!!f._up;if(h)h.hidden=ok}
+function sync(f){if(!f||f.hasAttribute('aria-busy'))return;if(f.hasAttribute('data-step'))return step(f);var b=f.querySelector('button[name=act]'),t=f.querySelector('textarea'),ok=!!pick(f)||(!!t&&t.value.trim()!=='')||f._nf>0;
+if(b)b.disabled=!ok||!!f._up}
 function all(){[].forEach.call(document.querySelectorAll('form[data-cards],form[data-step]'),function(f){var p=pick(f);f._was=p?p.value:'';sync(f)})}
 document.addEventListener('click',function(e){var i=e.target;if(!i||!i.matches||!i.matches('form[data-cards] input[name=choice]'))return;var f=i.form;
 if(f._was===i.value){i.checked=false;f._was=''}else f._was=i.value;sync(f)},true);
@@ -1483,45 +1497,14 @@ def _cards_html(opts, named_only=False) -> str:
                      f'<span class="adot" aria-hidden="true"></span><span class="abody"><span class="alab">{key}{esc(shown)}</span>'
                      + (f' <span class="badge rec">{esc(_t("home.recommended"))}</span>' if o["recommended"] else "") + (f'<span class="adesc">{esc(line)}</span>' if line else "") + '</span></label>')
     return f'<div class="acards" role="radiogroup" aria-label="{esc(_t("home.options"))}">' + "".join(cards) + '</div>'
-_ABOX_JS = r"""(function(){var H={},seen=[],D=null,MQ=window.matchMedia?matchMedia('(pointer: coarse)'):null,RO=window.ResizeObserver?new ResizeObserver(function(l){l.forEach(function(e){var t=e.target,h=hd(t);if(h)sync(h);if(coarse())requestAnimationFrame(function(){grow(t)})})}):null,NF=!(window.CSS&&CSS.supports&&CSS.supports('field-sizing','content'));
-function coarse(){return !!(MQ&&MQ.matches)}
-function hd(t){return t.parentNode&&t.parentNode.querySelector('.rsz')}
-function ta(h){return h.parentNode.querySelector('textarea')}
-function key(h){var f=h.closest('form');return f&&(f.getAttribute('data-gid')||f.className)||''}
-function lim(t){var mn=Math.round(parseFloat(getComputedStyle(t).minHeight))||48;return[mn,Math.max(mn,Math.round(window.innerHeight*__VH__/100))]}
-function sync(h){var t=ta(h),c=t&&Math.round(t.getBoundingClientRect().height);if(!c)return;var l=lim(t);
-h.setAttribute('aria-valuemin',l[0]);h.setAttribute('aria-valuemax',l[1]);h.setAttribute('aria-valuenow',Math.max(l[0],Math.min(l[1],c)))}
-function set(h,v){var t=ta(h),l=lim(t);v=Math.max(l[0],Math.min(l[1],Math.round(v)));t.style.height=v+'px';H[key(h)]=v;sync(h)}
-function cur(h){return Math.round(ta(h).getBoundingClientRect().height)}
-function clamp(h){var t=ta(h),m=lim(t)[1];if(t.style.height&&cur(h)>m){t.style.height=m+'px';H[key(h)]=m}sync(h)}
-function grow(t){if(!t.getClientRects().length){t.style.height='';return}
-var y=window.scrollY,c=getComputedStyle(t),b=(parseFloat(c.borderTopWidth)||0)+(parseFloat(c.borderBottomWidth)||0);
-t.style.height='auto';t.style.height=(t.scrollHeight+b)+'px';if(window.scrollY!==y)window.scrollTo(window.scrollX,y)}
-function fit(t){var h=hd(t),k=h&&key(h);
-if(coarse()){if(!t.hasAttribute('data-rows0')){t.setAttribute('data-rows0',t.rows);t.rows=2}grow(t)}
-else{if(t.hasAttribute('data-rows0')){t.rows=+t.getAttribute('data-rows0');t.removeAttribute('data-rows0');t.style.height=''}
-if(h&&k in H&&!t.style.height)t.style.height=H[k]+'px'}}
+_ABOX_JS = r"""(function(){var NF=!(window.CSS&&CSS.supports&&CSS.supports('field-sizing','content'));
 function ag(t){if(!NF||!t.getClientRects().length)return;if(!t.value){t.style.height='';t.style.overflowY='';return}
 var y=window.scrollY,c=getComputedStyle(t),b=(parseFloat(c.borderTopWidth)||0)+(parseFloat(c.borderBottomWidth)||0),m=parseFloat(c.maxHeight)||1e5;
 t.style.height='auto';var s=t.scrollHeight+b;t.style.height=Math.min(s,m)+'px';t.style.overflowY=s>m?'auto':'hidden';if(window.scrollY!==y)window.scrollTo(window.scrollX,y)}
-function agAll(){[].forEach.call(document.querySelectorAll('.abox.agrow textarea'),ag)}
-function init(){agAll();[].slice.call(document.querySelectorAll('.abox .rsz')).forEach(function(h){var t=ta(h);if(!t)return;h.parentNode.classList.add('js');
-fit(t);sync(h);if(RO&&seen.indexOf(t)<0){seen.push(t);RO.observe(t)}});
-seen=seen.filter(function(t){if(document.contains(t))return true;if(RO)RO.unobserve(t);return false})}
-document.addEventListener('pointerdown',function(e){var h=e.target.closest&&e.target.closest('.rsz');if(!h||D||coarse()||(e.pointerType==='mouse'&&e.button!==0))return;
-e.preventDefault();try{h.setPointerCapture(e.pointerId)}catch(x){return}h.focus({preventScroll:true});D={h:h,id:e.pointerId,y:e.clientY,v:cur(h)};h.classList.add('drag')});
-document.addEventListener('pointermove',function(e){if(D&&e.pointerId===D.id)set(D.h,D.v+e.clientY-D.y)});
-function end(e){if(D&&e.pointerId===D.id){D.h.classList.remove('drag');D=null}}
-document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);document.addEventListener('lostpointercapture',end);
-document.addEventListener('keydown',function(e){var h=e.target.closest&&e.target.closest('.rsz');if(!h||coarse()||e.altKey||e.ctrlKey||e.metaKey)return;
-var l=lim(ta(h)),s=e.shiftKey?64:16,v=cur(h);
-if(e.key==='ArrowDown')v+=s;else if(e.key==='ArrowUp')v-=s;else if(e.key==='Home')v=l[0];else if(e.key==='End')v=l[1];else return;
-e.preventDefault();set(h,v)});
-document.addEventListener('input',function(e){var t=e.target;if(!t||!t.matches)return;if(t.matches('.abox.agrow textarea'))ag(t);else if(coarse()&&t.matches('.abox textarea'))grow(t)});
-document.addEventListener('reset',function(){setTimeout(agAll,0)});
-window.addEventListener('resize',function(){if(coarse())[].slice.call(document.querySelectorAll('.abox:not(.agrow) textarea')).forEach(fit);else[].slice.call(document.querySelectorAll('.abox .rsz')).forEach(clamp);agAll()});
-if(MQ&&MQ.addEventListener)MQ.addEventListener('change',init);
-init();document.addEventListener('stackshot:swapped',init);document.addEventListener('stackshot:inserted',init);window.addEventListener('pageshow',init)})();""".replace("__VH__", str(_ABOX_MAX_VH))
+function agAll(){[].forEach.call(document.querySelectorAll('.abox textarea'),ag)}
+document.addEventListener('input',function(e){var t=e.target;if(t&&t.matches&&t.matches('.abox textarea'))ag(t)});
+document.addEventListener('reset',function(){setTimeout(agAll,0)});window.addEventListener('resize',agAll);
+agAll();document.addEventListener('stackshot:swapped',agAll);document.addEventListener('stackshot:inserted',agAll);window.addEventListener('pageshow',agAll)})();"""
 # The For you list's "seen": the form is a plain POST to /for-you/seen that works without script; with script the page
 # sends it as a fetch and drops the row (or every row, for "mark all seen") without leaving the board, and the count with it. One listener on
 # the document, because the in-place update swaps the section's markup. A fetch that fails falls back to the plain form.
@@ -1530,18 +1513,18 @@ init();document.addEventListener('stackshot:swapped',init);document.addEventList
 # with no token (not signed in, a failed fetch, a script off) keeps the row's "Open to answer" link to the item page. The in-place update swaps the lists: the forms are drawn again
 # and shown again from the tokens already fetched. The form is a plain POST to /items/<n>/answer, which answers with a 303 to the item page's own "sent" notice.
 # The form's `back` is the page's own path with no row fragment (a fragment scrolled home to the item's new place): the script saves scrollY in sessionStorage as the form is sent and, on the page the 303 lands on (?sent= present, no hash, the saved entry the same path and under 15 s old, used once), scrolls to it again, adding the height the notice takes, and keeps the notice stuck below the header for 8 s so it is seen. The server still follows a fragment in `back` for any other form.
-# Ctrl+Enter (Cmd+Enter on a Mac) in an answer or comment box presses the form's main button: Done on a step form, otherwise the Send button (name=act).
-# One delegated keydown listener on the document, so the home page's in-place swap needs no re-binding; it is on the item page, the home page and the project page.
-# A key press that is part of an IME composition (an input method for Chinese, Japanese or Korean: isComposing, or keyCode 229 in Safari) never sends, a held key (repeat) sends once,
-# a disabled button (a home row before its token arrives, a form already sending) is left alone, and plain Enter still makes a new line. requestSubmit(button)
-# goes through the same submit event a click does (the item page's fetch, the home page's token check). The buttons carry the key as a hover title.
-_SENDKEY_JS = r"""<script>(function(){var mac=/Mac|iPhone|iPad/.test(navigator.platform||''),K=mac?'\u2318+Enter':'Ctrl+Enter';
-function main(f){return f.querySelector('button[name=act]')}
-document.addEventListener('keydown',function(e){if(e.key!=='Enter'||!(e.ctrlKey||e.metaKey)||e.isComposing||e.keyCode===229||e.repeat)return;
-var t=e.target;if(!t||!t.matches||!t.matches('form.ianswer textarea,form.hanswer textarea'))return;var f=t.form;if(!f)return;
-e.preventDefault();var b=main(f);if(!b||b.disabled)return;if(f.requestSubmit)f.requestSubmit(b);else b.click()});
-function hint(){[].forEach.call(document.querySelectorAll('form.ianswer,form.hanswer'),function(f){var b=main(f);if(b&&!b.title)b.title=K})}
-hint();document.addEventListener('stackshot:swapped',hint);document.addEventListener('stackshot:inserted',hint)})();</script>"""
+# The keys of every answer, comment and note box (the home rows, the item page, the panel). A desktop (a fine pointer with hover): Enter sends, Shift+Enter is a new line, Ctrl/Cmd+Enter sends too.
+# A phone or tablet on its on-screen keyboard (`(pointer: coarse) and (hover: none)`, read at the key, so a dock is followed): Enter is a new line, and only the arrow or Ctrl/Cmd+Enter sends. "Send" presses the form's first
+# button[name=act] (the box's arrow: on a step form its note, the Done chip follows it in the markup); a disabled button (a home row before its token arrives, a form already sending, a box with nothing to send) is left alone, and
+# requestSubmit(button) goes through the same submit event a click does (the item page's fetch, the home page's token check). A key press that is part of an IME composition (an input method for Chinese, Japanese or Korean:
+# isComposing, or keyCode 229 in Safari) neither sends nor breaks a line, and a held key (repeat) sends once. One delegated listener on the document, so the home page's in-place swap needs no re-binding.
+# The box says nothing about its keys: no placeholder, no hover title (an instruction is a click-open "?" or left out; tests/composer_text_scenario.py holds the line).
+_SENDKEY_JS = r"""<script>(function(){var TM=window.matchMedia?matchMedia('(pointer: coarse) and (hover: none)'):null,Q='form.ianswer textarea,form.hanswer textarea';
+function touch(){return !!(TM&&TM.matches)}
+document.addEventListener('keydown',function(e){if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
+var t=e.target;if(!t||!t.matches||!t.matches(Q))return;var f=t.form;if(!f)return;var mod=e.ctrlKey||e.metaKey;
+if(!mod&&(e.shiftKey||e.altKey||touch()))return;
+e.preventDefault();if(e.repeat)return;var b=f.querySelector('button[name=act]');if(!b||b.disabled)return;if(f.requestSubmit)f.requestSubmit(b);else b.click()})})();</script>"""
 _HOME_JS = r"""(function(){var T={},SK='ss-home-scroll';
 function run(){var F=[].slice.call(document.querySelectorAll('form.hanswer[data-gid]'));if(!F.length)return;if(!window.fetch){F.forEach(function(f){f.hidden=true});return}
 var need=F.map(function(f){return f.getAttribute('data-gid')}).filter(function(g,i,a){return !(g in T)&&a.indexOf(g)===i});
@@ -1642,7 +1625,7 @@ var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.queryS
 function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 var y=ss(KY);if(y!==null){ss(KY,null);window.addEventListener('load',function(){window.scrollTo(0,+y)})}
 function typed(r){var l=r.querySelectorAll('form.hanswer textarea,form.hanswer input[type=text],form.hanswer input:not([type])');for(var i=0;i<l.length;i++)if(l[i].value)return true;return !!r.querySelector('form.hanswer input[name=choice]:checked')||!!r.querySelector('form.hanswer .attach-chips .chip')}
-function busy(r){r=r||document;var a=document.activeElement,g=window.getSelection?window.getSelection():null,s=g?String(g):'',pn=r===document||(r.closest&&r.closest('#panel'));return !!((a&&r.contains(a)&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||(a.matches&&a.matches('.rsz'))))||r.querySelector('.rsz.drag')||(pn&&document.querySelector('#panel[data-pbusy],#panel-menu:not([hidden])'))||(s&&(r===document||(g.anchorNode&&r.contains(g.anchorNode))||(g.focusNode&&r.contains(g.focusNode))))||typed(r))}
+function busy(r){r=r||document;var a=document.activeElement,g=window.getSelection?window.getSelection():null,s=g?String(g):'',pn=r===document||(r.closest&&r.closest('#panel'));return !!((a&&r.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||(pn&&document.querySelector('#panel[data-pbusy],#panel-menu:not([hidden])'))||(s&&(r===document||(g.anchorNode&&r.contains(g.anchorNode))||(g.focusNode&&r.contains(g.focusNode))))||typed(r))}
 function draw(){var k=out?'out':down?'down':newer?'new':'';if(out&&!told){told=true;var a=B.querySelector('#conn-signin');if(a)a.setAttribute('href',location.pathname+location.search);document.dispatchEvent(new Event('stackshot:signedout'))}B.className='conn'+(k?' '+k:'');B.hidden=!k}
 function reload(){ss(KY,String(window.scrollY||0));location.reload()}
 function fallback(ts){if(window.ssBrief&&ssBrief.draft()){newer=true;return}if(ss(KF)!==String(ts)){ss(KF,String(ts));reload()}else newer=true}
@@ -2706,7 +2689,7 @@ class Board:
     _SENT_KEYS = {"decision": ("ok", "sent.decision"),      # ?sent=<code> → (the notice's class, its key on the item page, its key on the home page when that differs: it has no "below" and no box to press again in)
                   "comment": ("ok", "sent.comment"),
                   "empty": ("warn", "sent.empty"),
-                  "emptynote": ("warn", "sent.emptynote"),      # Send note on a blank box (a decision form's blank Send is "empty": it asks for a note or an option)
+                  "emptynote": ("warn", "sent.emptynote"),      # the note arrow on a blank box (a decision form's blank Send is "empty": it asks for a note or an option)
                   "toolong": ("warn", "sent.toolong"),
                   "stale": ("warn", "sent.stale", "sent.stale_home"),
                   "stalenote": ("ok", "sent.stalenote", "sent.stalenote_home"),
@@ -2755,24 +2738,24 @@ class Board:
         if comment_only:
             return (f'<form class="ianswer" data-comment-only method="post" action="{e(answer["action"])}"><b>{_t("answer.add_comment")}</b>'
                     f'<input type="hidden" name="token" value="{e(answer["token"])}">'
-                    f'<label for="atext">{_t("answer.write_comment")}</label>'
-                    + _abox('<textarea id="atext" name="text" rows="3" maxlength="4000"></textarea>', "atext") +
-                    f'<div class="abtns"><button type="submit" class="b main" name="act" value="comment">{_t("home.send")}</button></div>'
+                    f'<label class="avh" for="atext">{_t("answer.write_comment")}</label>'
+                    + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
+                            f'<div class="abtns">{_send_btn("comment")}</div>') +
                     '<p class="isent warn aerr" role="alert" hidden></p></form>')
         call = "decision" in [x.lower() for x in needs_of(r)]          # the server takes a choice only then (`_answer` of service/answer.py)
         opts = _card_order(_ww.options(open_ask(r), options_of(r) or yesno_options(r)), _named_only(r)) if call else []     # three or more in the stored order (lettered), two with the recommended one first; the owner's stored options only, and with none, Yes and No
         if opts:                  # the cards (_cards_html), an optional note and one Send, greyed by the page script (_CARDS_JS) until a card is picked or the note has text
             return (f'<form class="ianswer" data-cards method="post" action="{e(answer["action"])}"><b>{_t("answer.your_answer")}</b>'
                     f'<input type="hidden" name="token" value="{e(answer["token"])}">{_ref_field(r)}{_cards_html(opts, _named_only(r))}'
-                    f'<label class="anote" for="atext">{_t("home.note_optional")}</label>'
-                    + _abox('<textarea id="atext" name="text" rows="3" maxlength="4000"></textarea>', "atext") +
-                    f'<div class="abtns-send"><button type="submit" class="b main" name="act" value="answer">{_t("home.send")}</button><span class="ahint" hidden>{_t("home.pick_hint")}</span></div>'
+                    f'<label class="anote avh" for="atext">{_t("home.note_optional")}</label>'
+                    + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
+                            f'<div class="abtns-send">{_send_btn("answer")}</div>') +
                     '<p class="isent warn aerr" role="alert" hidden></p></form>')
         return (f'<form class="ianswer" method="post" action="{e(answer["action"])}"><b>{_t("answer.your_answer") if call else _t("answer.add_comment")}</b>'
                 f'<input type="hidden" name="token" value="{e(answer["token"])}">{_ref_field(r) if call else ""}'
-                f'<label for="atext">{_t("answer.write_answer") if call else _t("answer.write_comment")}</label>'
-                + _abox('<textarea id="atext" name="text" rows="3" maxlength="4000"></textarea>', "atext") +
-                f'<div class="abtns"><button type="submit" class="b main" name="act" value="{"answer" if call else "comment"}">{_t("home.send")}</button></div>'
+                f'<label class="avh" for="atext">{_t("answer.write_answer") if call else _t("answer.write_comment")}</label>'
+                + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
+                        f'<div class="abtns">{_send_btn("answer" if call else "comment")}</div>') +
                 '<p class="isent warn aerr" role="alert" hidden></p></form>')
     def files_html(self, gid, files) -> str:
         """The files of a note under its History line (service/memo_files.py): an image as a thumbnail that opens it, any other file as a link that downloads it. The address is the item's own files route, which a signed-in person (the page's own rule) may open;
@@ -2971,14 +2954,13 @@ class Board:
         sb_html = ""
         member = str((answer or {}).get("member") or "")      # the signed-in member of a board of several members: the step block is their part of the step, drawn only when they have one
         step_here = bool(his and not asked and _ip.step_block(r)) and (not member or _steps.takes_part(m, member))
-        if step_here and answer:       # a your-step item: the step, directly under the state line, then the note box with Done and Send note
+        if step_here and answer:       # a your-step item: the step, directly under the state line, then the note box with its arrow and the Done chip
             sb_html = (f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r, member=member)}</div></div>'
                        f'<form class="ianswer" data-step method="post" action="{e(answer["action"])}"><input type="hidden" name="token" value="{e(answer["token"])}">'
-                       f'<label for="atext">{_t("home.step_note_aria")}</label>'
-                       + _abox(f'<textarea id="atext" name="text" rows="3" maxlength="4000" placeholder="{e(_t("home.step_note"))}"></textarea>', "atext") +
-                       f'<div class="abtns"><button type="submit" class="b main" name="act" value="done">{_t("home.step_done")}</button>'
-                       f'<button type="submit" class="b" name="act" value="note" title="{e(_t("home.step_send_note_hint"))}" data-hint="{e(_t("home.step_send_note_hint"))}" data-needs-text>{_t("home.step_send_note")}</button></div>'
-                       '<p class="isent warn aerr" role="alert" hidden></p></form>')
+                       f'<label class="avh" for="atext">{_t("home.step_note_aria")}</label>'
+                       + _abox(f'<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
+                               f'<div class="abtns">{_send_btn("note", " data-needs-text")}</div>') +
+                       '<p class="isent warn aerr" role="alert" hidden></p>' + _step_done_chip(r["gid"]) + '</form>')
         elif step_here:                 # signed out (or no token): the step is still the page's
             sb_html = f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r)}</div></div>'
         others_draft = bool(member and _ip.step_block(r)) and member != _steps.member_for(m.get("step"), m)      # the draft of a step asked of another member is theirs to post
@@ -3456,8 +3438,7 @@ li.hrow{padding:10px 12px;min-width:0;font-size:14px;line-height:1.4;scroll-marg
 .hl2{margin-top:4px;min-width:0;font-size:13px;color:var(--mut)}.hnext,.hwait{display:block;min-width:0;overflow-wrap:anywhere;color:var(--fg)}.hwait{color:var(--mut)}.hwait .hon{color:var(--fg)}.hnext.hq{font-weight:500}a.mockup{white-space:nowrap;font-weight:500}
 .hwho{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mut)}.hwho.own{font-family:inherit;font-weight:600;font-size:12px;color:var(--call)}a.hwho:hover{color:var(--acc)}
 .iask .istepbody>b.osub{display:block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--call);font-weight:600;margin:10px 0 4px}.draft{margin:6px 0 4px}.draft .dhead{margin:0 0 4px}.draft .dlab{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--call);font-weight:600}.draft button.copy{margin-left:8px;vertical-align:baseline}.draft pre{margin:0;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.5;color:var(--fg)}.draft pre code{font:inherit;border:0;padding:0;background:none;color:var(--fg)}.hdraft{margin:4px 0 2px;font-size:13px}.hdraft summary{cursor:pointer;color:var(--mut);font-size:12px}.hdraft .dlab{font-size:12px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--mut)}.hdraft pre{margin:4px 0 0;background:var(--bg);font-size:13px;line-height:1.45}.hnote{margin-top:4px;font-size:12px;color:var(--mut);overflow-wrap:anywhere}.hnote .hwho{font-size:12px}li.hrow .cmd{margin:6px 0 2px;color:var(--fg)}ol.stepol{margin:4px 0 6px;padding-left:22px}ol.stepol>li{margin:6px 0;line-height:1.5}ol.stepol ul.stepsub{list-style:disc;margin:3px 0 2px;padding-left:20px}ol.stepol ul.stepsub>li{margin:2px 0}p.sp{margin:4px 0}.stepol .cmd{margin:6px 0 2px}
-.hask{margin-top:6px}form.hanswer{margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}form.hanswer[hidden]{display:none}form.hanswer .abtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}form.hanswer .abtns-opt{margin-top:0}form.hanswer textarea{display:block;box-sizing:border-box;width:100%;min-height:3.2em;margin-top:8px;padding:6px 8px;font:inherit;font-size:14px;color:var(--fg);background:var(--ifill);border:1px solid var(--ibd);border-radius:6px;resize:none}form.hanswer textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px} form.hanswer .abox{margin-top:8px;display:flex;flex-direction:column;box-sizing:border-box;padding:0 6px 6px 8px;background:var(--ifill);border:1px solid var(--ibd);border-radius:8px}form.hanswer .abox:focus-within{outline:2px solid var(--acc);outline-offset:1px}form.hanswer .abox textarea{margin:0;padding:6px 2px;background:transparent;border:0;border-radius:0;outline:0}form.hanswer .abox .abtns,form.hanswer .abox .abtns-send{margin:0;padding:0;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:8px}form.hanswer .abox .attach-btn{order:-1;margin-right:auto}form.hanswer .abox .ahint{margin-right:2px}
-ul.hdones li.hdone{display:block;min-width:0}.hdl1{display:flex;flex-wrap:nowrap;align-items:baseline;gap:2px 8px;min-width:0}ul.hdones .isubj{flex:1 1 0;grid-column:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}ul.hdones .badge{flex:none;margin:0;white-space:nowrap}ul.hdones .iage{flex:none;margin-left:auto;font-size:12px;color:var(--mut);white-space:nowrap}.hdl2{margin-top:2px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mut)}ul.hdones a.hnum{flex:none}
+.hask{margin-top:6px}form.hanswer{margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}form.hanswer[hidden]{display:none}form.hanswer .abtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}form.hanswer .abtns-opt{margin-top:0}form.hanswer textarea{display:block;box-sizing:border-box;width:100%;min-height:3.2em;margin-top:8px;padding:6px 8px;font:inherit;font-size:14px;color:var(--fg);background:var(--ifill);border:1px solid var(--ibd);border-radius:6px;resize:none}form.hanswer textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}ul.hdones li.hdone{display:block;min-width:0}.hdl1{display:flex;flex-wrap:nowrap;align-items:baseline;gap:2px 8px;min-width:0}ul.hdones .isubj{flex:1 1 0;grid-column:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}ul.hdones .badge{flex:none;margin:0;white-space:nowrap}ul.hdones .iage{flex:none;margin-left:auto;font-size:12px;color:var(--mut);white-space:nowrap}.hdl2{margin-top:2px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mut)}ul.hdones a.hnum{flex:none}
 .hl1.hytop{display:flex;flex-wrap:nowrap;align-items:baseline;gap:8px;margin-top:0}.hytop a.hnum{flex:none;max-width:none;overflow:visible;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:inherit;font-weight:600;color:var(--fg)}.hytop a.hnum:hover{color:var(--acc)}.hytop a.hgoal{display:block;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hytop .hage{flex:none;white-space:nowrap}.hytop+.hmeta{margin-top:4px}
 details.fold>summary{list-style:none;cursor:pointer}details.fold>summary::-webkit-details-marker{display:none}details.fold>summary h2::before{content:'▸ ';color:var(--mut)}details.fold[open]>summary h2::before{content:'▾ '}details.fold>summary h3::before{content:'▸ ';color:var(--mut)}details.fold[open]>summary h3::before{content:'▾ '}details.fold>summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}.rnote{margin:0 0 10px;padding:5px 12px;border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));border-left:3px solid var(--warn);border-radius:8px;background:color-mix(in srgb,var(--warn) 7%,var(--card));color:var(--fg);font-size:13px;line-height:1.45;overflow-wrap:anywhere}.rnote .r-ico{color:var(--warn);font-weight:700}.rnote b.r-host{font-weight:600}.rnote .r-off{color:var(--mut)}
 .mnote{margin:-4px 0 8px;font-size:12px;line-height:1.4;color:var(--mut);overflow-wrap:anywhere}.mnote a.r-id{color:var(--fg);font-weight:600;white-space:nowrap}.mnote a.r-id:hover{color:var(--acc)}
@@ -3944,16 +3925,15 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         """True when the item's open ask is another member's (member_gates.asked_member: the `<name>:` or `<name> to ...` opener of its Decide part, an alias too): drawn for `member` on a board of several members, the question is not theirs to answer. False with no member."""
         return bool(member and open_ask(r)) and member != _mgates.asked_member(r["metadata"])
     def home_step(self, r, member=""):
-        """(the step as the row shows it, its form) for a your-step item of the owner's with no ask: the step itself, then an optional note box with TWO buttons: Done (the main one: the step is finished, the item goes to its
-        then-mover as after any Done; a Done pressed with a note in the box is taken as Send note by the server) and Send note (the step stays open, the note goes to the then-mover as his step-reply; greyed until the box has text), drawn hidden for the page
+        """(the step as the row shows it, its form) for a your-step item of the owner's with no ask: the step itself, then an optional note box with the one Send arrow (the step stays open, the note goes to the then-mover as his step-reply; greyed until the box has text) and a Done chip above it (the step is finished, the item goes to its
+        then-mover as after any Done; a Done pressed with a note in the box is taken as a note by the server), drawn hidden for the page
         script to show with a token, as the decision rows' forms are. The step is drawn as the item page's Your step block draws it (your_step_html): his open steps, numbered, each command with its Copy box. None for any other item.
         Drawn for `member` on a board of several members: only for a member with a part in the step (steps.takes_part), and none while a question asked of another member stands beside it (member_gates.held_for)."""
         if open_ask(r) or not _ip.step_block(r) or (member and (not _steps.takes_part(r["metadata"], member) or _mgates.held_for(r["metadata"]) not in ("", member))): return None
         form = (f'<form class="hanswer hstep" data-step method="post" action="{esc(id_href(r["gid"]))}/answer" data-gid="{esc(r["gid"])}"><input type="hidden" name="token" value=""><input type="hidden" name="back" value="">'
-                + _abox(f'<textarea id="astep-{esc(r["gid"])}" name="text" rows="1" maxlength="4000" aria-label="{esc(_t("home.step_note_aria"))}" placeholder="{esc(_t("home.step_note"))}"></textarea>', f'astep-{esc(r["gid"])}', grow=True,
-                         inner=f'<div class="abtns"><button type="submit" class="b main" name="act" value="done" disabled>{esc(_t("home.step_done"))}</button>'
-                f'<button type="submit" class="b" name="act" value="note" title="{esc(_t("home.step_send_note_hint"))}" data-hint="{esc(_t("home.step_send_note_hint"))}" data-needs-text disabled>{esc(_t("home.step_send_note"))}</button></div>') +
-                f'<p class="isent warn aerr" role="alert" hidden></p></form>')
+                + _abox(f'<textarea id="astep-{esc(r["gid"])}" name="text" rows="1" maxlength="4000" aria-label="{esc(_t("home.step_note_aria"))}"></textarea>',
+                        f'<div class="abtns">{_send_btn("note", " data-needs-text disabled")}</div>') +
+                f'<p class="isent warn aerr" role="alert" hidden></p>' + _step_done_chip(r["gid"], True) + '</form>')
         return self.your_step_html(r, home=True, member=member), form
     def home_ask(self, r, token=""):
         """(the question as the row shows it, its answer form) for an open decision of the owner's, None when the item carries none; `token` fills the form's token for a page drawn per signed-in viewer (the answer frame, ui/answer_frame.py), and is empty on the pages the script fills. The question is the ask's Decide part (a watcher's
@@ -3973,10 +3953,10 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         opts = _card_order(_ww.options(open_ask(r), stored or yesno_options(r)), _named_only(r))      # with no stored options, Yes and No
         cards = _cards_html(opts, _named_only(r)) if opts else ""
         hint = esc(_t("home.note_optional" if cards else "home.write_answer"))
-        send = (f'<button type="submit" class="b main" name="act" value="answer" disabled>{esc(_t("home.send"))}</button>' + (f'<span class="ahint" hidden>{esc(_t("home.pick_hint"))}</span>' if cards else ""))
+        send = _send_btn("answer", " disabled")
         form = (f'<form class="hanswer" {"data-cards " if cards else ""}method="post" action="{esc(id_href(r["gid"]))}/answer" data-gid="{esc(r["gid"])}"><input type="hidden" name="token" value="{esc(token)}"><input type="hidden" name="back" value="">{_ref_field(r)}{cards}'
-                + _abox(f'<textarea id="atext-{esc(r["gid"])}" name="text" rows="1" maxlength="4000" aria-label="{hint}" placeholder="{hint}"></textarea>', f'atext-{esc(r["gid"])}', grow=True,
-                         inner=f'<div class="abtns{"-send" if cards else ""}">{send}</div>') +
+                + _abox(f'<textarea id="atext-{esc(r["gid"])}" name="text" rows="1" maxlength="4000" aria-label="{hint}"></textarea>',
+                         f'<div class="abtns{"-send" if cards else ""}">{send}</div>') +
                 f'<p class="isent warn aerr" role="alert" hidden></p></form>')
         return form
     def ask_question(self, r):
@@ -4168,7 +4148,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
             detail, actions = f'<span class="hnext">{part or nxt}</span>{"" if part else dr}', pick
         elif stp and flags and _steps.several_hold(m):      # a project page is no member's: it cannot draw, or finish, one member's part
             detail = f'<span class="hnext"><a href="{e(item_href(r))}">{e(_t("home.shared_step"))}</a></span>'
-        elif stp: detail, actions = f'<span class="hnext">{stp[0]}</span>', stp[1]      # a your-step item: the step itself in place of the next line, with the note box and its Done and Send note buttons
+        elif stp: detail, actions = f'<span class="hnext">{stp[0]}</span>', stp[1]      # a your-step item: the step itself in place of the next line, with the note box, its arrow and the Done chip
         else: detail = f'<span class="hnext">{nxt}</span>{dr}'
         return _ui.row(href=item_href(r), rid=rid(r), title=self.bare(r["subject"]), age_html=age, who_html=" · ".join(x for x in who if x),
                        detail_html=detail + "".join(notes), actions_html=actions, li_id=anchor(r), li_class="hrow",

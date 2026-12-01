@@ -2,7 +2,7 @@
 config and fixture data (no live store, no network), signs a browser in with the board's cookie, and loads the home page in Chromium:
 
   - a row's note box carries the attach button, and the form keeps its own two send buttons (the module draws none);
-  - a small text file chosen in the box uploads and shows as a chip, and Send note is enabled with the note box empty (files alone are a note);
+  - a small text file chosen in the box uploads and shows as a chip, and the note arrow is enabled with the note box empty (files alone are a note);
   - sending records the file on the item, and the file downloads as an attachment.
 
     tests/run-suite memo_box_attach_check     → exit 0 / 1
@@ -89,11 +89,11 @@ try:
         check("while uploading (.busy, aria-busy) the button's ::before stays the module's 30px square, not the board's 12px ring", _bz == ["30px", "30px", "0px", "none"], _bz)
         pg.eval_on_selector(F + " .attach-btn.b", "e=>{e.classList.remove('busy');e.removeAttribute('aria-busy')}"); pg.wait_for_timeout(100)
         check("the form keeps its own two send buttons and the module adds none", pg.locator(F + " button[type=submit]").count() == 2, pg.locator(F + " button[type=submit]").count())
-        check("Send note is disabled with nothing in the box", pg.locator(F + " button[value=note]").is_disabled())
+        check("the note arrow is disabled with nothing in the box", pg.locator(F + " button[value=note]").is_disabled())
         pg.set_input_files(F + " #file-input", {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello attachment"})
         pg.wait_for_selector(F + " .attach-chips .chip", timeout=8000); pg.wait_for_timeout(1000)
         check("the file shows as a chip", pg.locator(F + " .attach-chips .chip").count() == 1)
-        check("a file alone enables Send note", not pg.locator(F + " button[value=note]").is_disabled())
+        check("a file alone enables the note arrow", not pg.locator(F + " button[value=note]").is_disabled())
         pg.click(F + " button[value=note]"); pg.wait_for_timeout(2500)
         kept = [q for q in T.rglob("*") if q.is_file() and ".git" not in q.parts and q.read_bytes() == b"hello attachment"]
         check("the file is kept by the server", len(kept) == 1, [str(q) for q in kept])

@@ -93,11 +93,7 @@ body.brief-resizing iframe{pointer-events:none}
 .bbody>form.ianswer[data-cards]>.acards{margin-bottom:14px}
 .bbody .bfoot,.bbody>form.ianswer:not([data-cards]){order:2;position:sticky;bottom:0;z-index:2;margin:auto -16px 0;padding:8px 16px calc(10px + env(safe-area-inset-bottom));border:0;border-top:2px solid var(--line);border-radius:0;background:var(--card)}
 .bitem .bfoot label,.bbody>form.ianswer:not([data-cards])>label{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.bitem form.ianswer textarea{height:38px;min-height:38px}
-.bitem form.ianswer textarea:focus,.bitem form.ianswer textarea:not(:placeholder-shown){height:84px}
-@media(pointer:coarse){.bitem .abox textarea:placeholder-shown:not(:focus){height:38px!important}.bitem form.ianswer .abox textarea:focus{min-height:84px}}
 .bitem .abtns,.bitem .abtns-send{align-items:center}
-.bitem .ahint{display:none}
 .bitem.justsent form[data-comment-only]{display:none}
 #brief-toast{position:fixed;left:50%;bottom:24px;z-index:32;transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;margin:0;padding:10px 16px;border:1px solid var(--ibd);border-radius:8px;background:var(--card);color:var(--fg);font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.22);overflow-wrap:anywhere}
 #brief-scrim{position:fixed;inset:0;z-index:29;background:rgba(0,0,0,.42)}
@@ -115,8 +111,6 @@ body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
 .bitem form.ianswer textarea{font-size:16px}
 .bitem .bfoot{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center}
 .bitem .bfoot>*{grid-column:1/-1}
-.bitem .bfoot>.abox{grid-column:1}
-.bitem .bfoot>.abtns-send{grid-column:2;flex-wrap:nowrap;margin:0}
 html.sheet,html.sheet body{overflow:hidden}}
 main.briefpage{overflow-wrap:anywhere}
 #brief-page>.bitem{margin-top:12px;max-width:760px;border:1px solid var(--line);border-radius:12px}
@@ -226,7 +220,7 @@ if(p._said!==sig){p._said=sig;tellIn(p,k,lines)}}
 // every form of an item with a send under way is shut, wherever it is drawn, until the reply
 function lock(f,v){if(f.hasAttribute('data-lock'))return;f.setAttribute('data-lock','');f.setAttribute('aria-busy','true');
 all('button[name=act]',f).forEach(function(b){b.disabled=true;if(!b.hasAttribute('data-spent'))b.setAttribute('data-spent','lock');
-if(b.value===v){b._label=b.innerHTML;b.setAttribute('aria-busy','true');b.textContent=SST('js.answer.sending')}})}
+if(b.value===v){b._label=b.innerHTML;b.setAttribute('aria-busy','true');if(!b.classList.contains('sendbtn'))b.textContent=SST('js.answer.sending')}})}
 function unlock(f){if(!f.hasAttribute('data-lock'))return;f.removeAttribute('data-lock');f.removeAttribute('aria-busy');var tk=$('input[name=token]',f);
 all('button[name=act]',f).forEach(function(b){if(b.getAttribute('data-spent')==='lock'){b.removeAttribute('data-spent');b.disabled=!(tk&&tk.value)}
 if(b._label!==undefined){b.innerHTML=b._label;delete b._label;b.removeAttribute('aria-busy')}});sync(f)}

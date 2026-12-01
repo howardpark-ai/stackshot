@@ -324,16 +324,16 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("item, no stored options: the Yes and No cards (two, no letters)", byn.count('class="acard"') == 2 and vals(byn) == ["Yes", "No"] and 'class="akey"' not in byn, byn[:400])
     check("item: the Ask block no longer lists the options (no Options list, no heading) while the box is drawn", all('<ol class="iopts">' not in h and '<b class="osub">Options</b>' not in h and "<b>Options</b>" not in h for h in (pg3, pg2, pgyn))
           and "<b>Ask</b>" in pg3)
-    check("item: one Send, the only submit button; no per-option button and no \"Choose this\"", all(len(re.findall(r"<button[^>]*type=\"submit\"", b)) == 1 and 'class="b main" name="act" value="answer">Send</button>' in b and "Choose this" not in b
+    check("item: one Send, the only submit button; no per-option button and no \"Choose this\"", all(len(re.findall(r"<button[^>]*type=\"submit\"", b)) == 1 and 'class="b main sendbtn" name="act" value="answer" aria-label="Send">' in b and "Choose this" not in b
           and not re.search(r'<button[^>]*name="choice"', b) for b in (b3, b2, byn)), re.findall(r"<button[^>]*>", b3))
-    check("item: the optional note and the hint for the greyed Send", 'Note (optional)' in b3 and '<span class="ahint" hidden>Pick an option or write a note</span>' in b3 and '<form class="ianswer" data-cards ' in pg3 and 'name="text"' in b3)
+    check("item: the note box is named (a label not drawn) and no hint for the greyed Send is on the page", '<label class="anote avh" for="atext">Note (optional)</label>' in b3 and "ahint" not in b3 and "Pick an option or write a note" not in b3 and '<form class="ianswer" data-cards ' in pg3 and 'name="text"' in b3)
     check("item: the page carries the cards' script and style; the selected card gets a filled circle, a 2 px accent border and a tint", "window.ssCards" in pg3 and ".acards .acard:has(input:checked){border:2px solid var(--acc);background:var(--selbg)" in pg3
           and ".adot::after" in pg3)
     check("item, the comment-only box of an item he does not move is unchanged: no cards", '<form class="ianswer" data-cards' not in get("/items/a2").text)
     _wapp._board_home_drop(); hm3 = get("/").text
     hrow = re.search(r'<form class="hanswer" data-cards method="post" action="/items/a30/answer".*?</form>', hm3, re.S)
     check("home: the row's answer form has the same cards, note and one Send (drawn hidden until its token arrives)", bool(hrow) and hrow.group(0).count('class="acard"') == 3 and _html.escape(LONG["Alpha"]) in hrow.group(0) and 'value="B · Beta"' in hrow.group(0)
-          and 'disabled>Send</button><span class="ahint" hidden>' in hrow.group(0) and not re.search(r'<button[^>]*name="choice"', hrow.group(0)), (hrow.group(0) if hrow else hm3[:200])[:500])
+          and 'aria-label="Send" disabled><svg' in hrow.group(0) and '</svg></button></div></div><p class="isent warn aerr"' in hrow.group(0) and "ahint" not in hrow.group(0) and "placeholder" not in hrow.group(0) and not re.search(r'<button[^>]*name="choice"', hrow.group(0)), (hrow.group(0) if hrow else hm3[:200])[:500])
     hrow2 = re.search(r'<form class="hanswer" data-cards method="post" action="/items/a31/answer".*?</form>', hm3, re.S)
     check("home: a two-option row has no letters", bool(hrow2) and 'class="akey"' not in hrow2.group(0) and hrow2.group(0).count('class="acard"') == 2)
     check("home: the page script re-reads the Send state once the tokens arrive, and the busy check counts a picked card", "ssCards.sync(f)" in hm3 and "form.hanswer input[name=choice]:checked" in hm3)

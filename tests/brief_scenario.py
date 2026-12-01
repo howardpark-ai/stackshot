@@ -430,13 +430,13 @@ def part_brief():
 
         # ---- 5. the answer box in the brief
         foot = art.split('<div class="bfoot">', 1)
-        check("under the cards: the note and Send, in one foot inside the form", len(foot) == 2 and '<div class="bfoot"><label class="anote"' in art
+        check("under the cards: the note and Send, in one foot inside the form", len(foot) == 2 and '<div class="bfoot"><label class="anote avh"' in art
               and 'value="answer"' in foot[1].split("</form>", 1)[0] and 'name="choice"' not in foot[1] and "</div></form>" in foot[1], art[art.find("bfoot") - 200:][:1500])
         headed = [k for k in ("a1", "a2", "a3", "a9", "5") if re.search(r'<form class="ianswer"[^>]*><b>', article(brief(k)[0].text)) or "<b>Your step</b>" in brief(k)[0].text]
         check("no answer box or step has a heading", not headed, headed)
         fields = lambda doc: [a for t, a in doc.tags if t == "textarea"]
-        check("the note box says it is optional", fields(d)[0].get("placeholder") == "Note (optional)", fields(d))
-        check("the comment box and the step's box say what they take", fields(d3)[0].get("placeholder") == "Write a comment; the agent on it is told" and fields(brief("a9")[1])[0].get("placeholder"), fields(d3))
+        check("the note box has no placeholder (its name is a label not drawn)", "placeholder" not in fields(d)[0], fields(d))
+        check("the comment box and the step's box carry no placeholder either", "placeholder" not in fields(d3)[0] and "placeholder" not in fields(brief("a9")[1])[0], fields(d3))
         check("a comment box has no foot of cards", 'class="bfoot"' not in r3.text.split('<article', 1)[1])
 
         def tooltip_ok(doc, tid, words, about):
@@ -448,11 +448,11 @@ def part_brief():
         check("how to send a pick is behind a ? button, not inline", tooltip_ok(d, "xp-brief-pick-a1", "Pick an option or write a note", "Help: Send"), (d.tips, d.shown()[-600:]))
         check("the panel has its own ? and the pick's, and no ? for the item's matter", tooltip_ok(d, "xp-brief-help-a1", _CAT["brief.help"][:30], "Help: About this panel") and set(d.tips) == {"xp-brief-help-a1", "xp-brief-pick-a1"}, d.tips)
         r9, d9 = brief("a9"); a9 = article(r9.text)
-        check("what Send note needs is behind a ? button, with no hover title left", tooltip_ok(d9, "xp-brief-note-a9", "Write a note to send it", "Help: Send note") and "data-hint" not in a9 and "data-needs-text" in a9, (d9.tips, a9[-1500:]))
+        check("what the Done chip does is behind its ? button, with no hover title left", tooltip_ok(d9, "xp-step-done-a9", "Finishes the step with nothing to say", "Help: Done") and "data-hint" not in a9 and "data-needs-text" in a9, (d9.tips, a9[-1500:]))
         check("a step is shown in its block, ahead of the box, with no ? of its own for the item's matter", re.search(r'<div class="iask istep"><div class="istepbody">.*?</div></div><form class="ianswer" data-step', a9, re.S)
-              and "nextword step" in d9.shown() and set(d9.tips) == {"xp-brief-help-a9", "xp-brief-note-a9"}, a9)
+              and "nextword step" in d9.shown() and set(d9.tips) == {"xp-brief-help-a9", "xp-step-done-a9"}, a9)
         css = r.text.split("<style>", 1)[1].split("</style>", 1)[0]
-        check("the inline hint is not drawn in a brief", ".bitem .ahint{display:none}" in css)
+        check("no inline hint is drawn in a brief: the pick's words are only in the click-open ?", ".ahint" not in css and "ahint" not in r.text and r.text.count("Pick an option or write a note") == len(re.findall(r'xp-pop"[^>]*hidden>Pick an option or write a note', r.text)) >= 1)
         check("the ? is the board's shared control: its style and its script are on the brief's page, once", css.count(_explain.CSS) == 1 and Doc(r.text).scripts.count(_explain.JS) == 1)
 
         # ---- 6. nothing of an item's text becomes markup
@@ -520,7 +520,7 @@ def part_brief():
         check("the installed app's link rule leaves a title the panel takes, and the panel's script reads the address before the home script clears it",
               0 <= at["ssBrief.takes(a)"] < at["window.ssBrief={"] < at["SK='ss-home-scroll'"] and "takes:function(a)" in scripts[0], at)
         check("the panel opens from a row's title link alone: no click elsewhere on the row, no button, a modifier click left to the link", "e.target.closest('a.ir-link')" in scripts[0] and "e.ctrlKey||e.metaKey||e.shiftKey||e.altKey" in scripts[0] and "bopen" not in scripts[0] and "pills" not in scripts[0])
-        check("the box and send-key scripts take a form put in by the script", sum(s.count("addEventListener('stackshot:inserted'") for s in hd.scripts) == 2, [s.count("stackshot:inserted") for s in hd.scripts])
+        check("the box script takes a form put in by the script (the send-key script listens on the document, so it needs no re-run)", sum(s.count("addEventListener('stackshot:inserted'") for s in hd.scripts) == 1, [s.count("stackshot:inserted") for s in hd.scripts])
         links = [a.get("href") for t, a in hd.tags if t == "a" and "ir-link" in (a.get("class") or "").split()]
         check("every row's link is still the item's own page", links and all(re.fullmatch(r"/items/" + _ids._ITEM_KEY, h) for h in links), links)
         ipage = get("/items/a1", headers=NAV).text
