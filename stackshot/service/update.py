@@ -1045,7 +1045,7 @@ def update_unlocked(
                         next = (next.rstrip() + "\n" if next.strip() else (kept_own.rstrip() + "\n" if kept_own.strip() else "")) + work_made
                         next_touch = True
     n_said = fc.count
-    said_l = fc.call(_gates.gate_said, said, sender.strip() or own_for, debtor, default=[])   # the trailers: his words checked against the transcript; a failed check refuses the write
+    said_l = fc.call(_gates.gate_said, said, sender.strip() or own_for, debtor, item=item_was, default=[])   # the trailers: his words checked against the transcript; a failed check refuses the write
     said_bad = fc.count > n_said          # the words of his that later checks read are not known: they are skipped, not judged on an empty list
     clear_tell = tell_him is not None and (tell_him == [] or (isinstance(tell_him, str) and tell_him.strip().lower() in h.ask_none))
     if clear_tell:
