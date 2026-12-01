@@ -276,7 +276,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("menu: a row is at least 44 px tall", "min-height:44px" in row, row)
     check("menu: it shrinks to its longest name and never passes a 390 px screen (max-width min(320px, 100vw - 32px)); on a phone it is anchored to the header's left edge, not the arrow box",
           "width:max-content" in box and "max-width:min(320px,calc(100vw - 32px))" in box and "min-width:230px" not in box
-          and re.search(r"@media\(max-width:600px\)\{header\.top \.hbar\{position:relative\}header\.top \.bsw\{position:static\}header\.top \.bmenu\{left:0;", r.text) is not None, box)
+          and re.search(r"@media\(max-width:600px\)\{header\.top \.hbar\{position:relative\}header\.top \.theme,header\.top \.pbtn\{z-index:1\}header\.top \.bsw\{position:static\}header\.top \.bmenu\{left:0;", r.text) is not None, box)
     check("menu: its text and ground are set in both themes (the theme variables, not color-scheme alone)", "background:var(--bg)" in box and "color:var(--fg)" in box and "color:var(--fg)" in row, (box, row))
     page = _join.page("https://board.example.invalid/mcp")
     check("the /join page has no switcher and names no board", 'class="bsw"' not in page and "My boards" not in page)

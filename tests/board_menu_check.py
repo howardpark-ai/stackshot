@@ -50,6 +50,8 @@ m = re.search(r'<span class="bmn">(.*?)</span>', home); assert m, "the page has 
 LONG = "A board with a very long name that cannot fit inside a phone screen however it is set"
 FILES = {"short": T / "pages" / "short.html", "long": T / "pages" / "long.html"}
 FILES["short"].write_text(home, encoding="utf-8")
+for _n, _h in (("projects", r2.Board(str(T / "store")).projects_html()), ("closed", r2.Board(str(T / "store")).landed_html())):      # other pages' headers: the buttons stay reachable there too
+    FILES[_n] = T / "pages" / f"{_n}.html"; FILES[_n].write_text(_h, encoding="utf-8")
 FILES["long"].write_text(home.replace(m.group(0), f'<span class="bmn">{LONG}</span>', 1).replace(f'aria-label="{m.group(1)}, ', f'aria-label="{LONG}, ', 1), encoding="utf-8")
 
 # the open menu: its box, its rows (box, one line or not, font, decoration, check marks), and the page's width
@@ -72,11 +74,13 @@ with sync_playwright() as p:
     except Exception as e:
         print(f"no browser: {str(e).splitlines()[0][:200]}\n  install it once: uvx playwright@1.63.0 install chromium"); sys.exit(1)
     for scheme in ("light", "dark"):
-        for width, phone in ((390, True), (1280, False)):
+        for width, phone in ((390, True), (700, False), (1280, False)):
             for name, path in FILES.items():
                 tag = f"{name} name, {width} px, {scheme}"
                 ctx = br.new_context(viewport={"width": width, "height": 760}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page(); errs = []
                 pg.on("pageerror", lambda e, errs=errs: errs.append(str(e))); pg.goto(path.as_uri()); pg.wait_for_timeout(150)
+                top = pg.evaluate("() => ['panel-open', 'theme'].map(i => { const b = document.getElementById(i), r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b.contains(e); })")
+                check(f"{tag}: the summary-panel and theme buttons are on top of the header bar (a tap reaches them)", all(top), top)
                 pg.click("summary.bsw-b", force=True); pg.wait_for_timeout(60); s = pg.evaluate(MENU); rows = s["rows"]
                 check(f"{tag}: the menu opens, with its role and two rows (the list, this board)", s["open"] and s["role"] == "menu" and len(rows) == 2 and all(x["role"] == "menuitem" for x in rows), s)
                 check(f"{tag}: every row is one line, the check on the name's line", all(x["oneLine"] for x in rows) and rows[1]["markOnLine"] is True, rows)
