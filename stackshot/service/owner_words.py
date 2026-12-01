@@ -73,6 +73,9 @@ def _said_note(entries: list[dict[str, Any]]) -> str:
             out += f"\n(said: {e['tag']} checked: sala vouched that it is in a human-typed message of {e['relay']}'s own transcript)"
             continue
         what = f"{e['tag']} (kind acted: proof he did a step, not his words)" if e.get("kind") == _said.ACTED else e["tag"]
+        if e.get("prompt_source") == "board":
+            out += f"\n(said: {what} checked against {_members.first_name()}'s own answer or comment on this item)"
+            continue
         out += f"\n(said: {what} " + (f"checked against {label}'s transcript" if e.get("checked") else f"stored unchecked: {e.get('why') or 'the transcript could not be read'}") + ")"
     return out
 

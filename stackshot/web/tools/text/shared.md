@@ -148,7 +148,10 @@ project page first, then the board: a page write up to five minutes before the c
 A list of entries, two kinds. (1) His own words {tag: Acked-by (his decision) | Suggested-by (his idea or request) |
 Reported-by (a problem he reported), quote: his words verbatim, msg: the uuid of his message's transcript entry,
 session: the session that heard him (default: you)}; it is checked against that transcript and the write is refused
-when it does not match. Post his conclusions, never his questions. A front agent that relays his typed words may
+when it does not match. Post his conclusions, never his questions. Two bases for his words: his message in a
+transcript on the server's box, or his own answer or comment on this item (update only: a plain text said that holds
+a run of his words from an answer or comment he made on the board, or on GitHub with its link, is checked against
+that record; another member's or a session's comment is never his). A front agent that relays his typed words may
 instead pass said as plain text (his sentence verbatim): it counts as checked when the fleet tool has vouched, within
 the last 15 minutes, that the sentence is in a human-typed message of your own transcript (the fleet tool makes that
 call itself over its own key; a plain connector vouches for nothing); the quote must be at least 8 characters that are not spaces, and a vouched message is spent once an item stores it. Without a vouch, or from a session that is no front agent, it is checked

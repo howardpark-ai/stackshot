@@ -1839,13 +1839,49 @@ def _said_candidates(sess: str) -> tuple[str, list[str]]:
     return sid, [c for c in dict.fromkeys([given if _said.is_uuid(given) else "", *reversed(_sr.transcripts(sid)), sid]) if c]
 
 
-def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, marker: str, dry: bool = False) -> list[dict[str, str]]:
+BOARD_MSG = "board-answer"       # the msg of a said entry that stands on his answer on the item, "board-answer@<the answer's ts>": a message spent once is not counted twice
+
+
+def board_said(item: "dict[str, Any] | None", quote: str) -> "dict[str, Any] | None":
+    """His own board answer or comment on THIS item that holds `quote` (whitespace aside) → the said entry it stands for (Acked-by, checked, the answer's own time), else None. The server records an answer
+    in metadata.answers with the sign-in that made it, so it is his only when the record is his (_mgates.owners: another member's is not), came from the board, or from GitHub with its comment id and url
+    (the reader's mark that he wrote it by hand); an agent's or a script's entry (via mcp and the like) and the server settling a send step (via mail) are none of those. The quote must be a run of his own
+    words: what he typed, the option and line of a button he pressed, or a whole line the item's page shows ("<button> — <note>", "<button> - <note>", "<button>: <line>", waiting.answer_shown; the button's name alone is not his words when he wrote a note). The latest entry that holds it wins. Recency is the transcript path's: the entry carries the answer's time, which owner_words reads against cap_days."""
+    q = _said.norm_ws(quote)
+    if not q or not isinstance(item, dict):
+        return None
+    answers = (item.get("metadata") or {}).get("answers")
+    for a in reversed(answers if isinstance(answers, list) else []):
+        if not isinstance(a, dict) or not _mgates.owners(a):
+            continue
+        via = a.get("via")
+        if not (via == "board" or (via == "github" and a.get("comment_id") is not None and str(a.get("url") or "").strip())):
+            continue
+        shown = _wt.answer_shown(a)
+        if not (q in _said.norm_ws(_wt.answer_words(a)) or q in {_said.norm_ws(w) for w in shown}):     # a run of his words, or a whole shown line: the button's name alone is neither
+            continue
+        try:
+            ts = float(a.get("ts") or 0)
+        except (TypeError, ValueError):
+            continue
+        if ts > 0:
+            return {"tag": "Acked-by", "quote": quote, "session": "", "msg": f"{BOARD_MSG}@{ts:.3f}", "ts": ts, "checked": True, "prompt_source": "board", "kind": _said.WORDS, "board": True}
+    return None
+
+
+def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, marker: str, dry: bool = False, item: "dict[str, Any] | None" = None) -> list[dict[str, str]]:
     """A `said` sent as plain text → the one entry it stands for, an Acked-by with that quote, and his message found in the sender's transcript by its words (the latest of his own typed messages that holds
     them; the same transcript lookup as the structured form, then the same check). A transcript this box cannot read leaves the entry unchecked, as the structured form does. A readable transcript with no
-    message of his that holds the text is refused: the words are not his."""
+    message of his that holds the text is refused: the words are not his. The second basis is his own board answer or comment on `item` that holds the text (board_said): it stands when the transcript has no
+    message of his with those words, whether the transcript is readable or not, and a lead's box that cannot read a transcript is no obstacle to it; a transcript message that holds the text is used as before."""
+    board = board_said(item, quote)
+    if board and dry:
+        return [board]
     try:
         sid, cands = _said_candidates(sess)
     except _ab.BoxError as e:
+        if board:
+            return [board]
         raise _box_refusal("said", sess, e) from e
     msg = ""
     seen = False
@@ -1853,20 +1889,30 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
         try:
             path = _said.locate(c, root)
         except _ab.BoxError as e:
+            if board:
+                return [board]
             raise _box_refusal("said", sess, e) from e
         if path is not None:
             seen = True
             try:
                 msg = _said.find_by_quote(path, quote, prefixes, phrases, marker)
             except _ab.BoxError as e:
+                if board:
+                    return [board]
                 raise _box_refusal("said", sess, e) from e
             except OSError:
                 msg = ""
                 break               # a transcript that cannot be read: unchecked, like any other
             if not msg:
-                raise ToolError(f"Refused: said: no message of {_model.member_word()}'s own in the transcript of {_session_label(c) or sess or 'the sender'} holds that text (whitespace aside); "
-                                f"cut his sentences verbatim, or pass said as a list of objects, {_said.FORM}")
+                if board:
+                    return [board]
+                raise ToolError(f"Refused: said: no message of {_model.member_word()}'s own in the transcript of {_session_label(c) or sess or 'the sender'} holds that text (whitespace aside), "
+                                f"and no answer or comment of his own on this item holds it; cut his sentences verbatim from his message or from his answer on the item "
+                                f"(the item shows an answer as '<button> — <note>': quote the note alone or that whole line; an answer already stored as the words of an earlier wait is not counted twice), "
+                                f"or pass said as a list of objects, {_said.FORM}")
             break
+    if board and not msg:               # no transcript to read, or one that cannot be read: his answer on the item is the checked basis, not an unchecked entry
+        return [board]
     if not seen:
         try:
             _clients.require_links_copy(answering=True)       # no transcript found: unchecked only when the box answers now (see _said_verify)
@@ -1890,14 +1936,16 @@ def _said_vouched(quote: str, sess: str, by: str, dry: bool = False) -> list[dic
     return [e] if e else []
 
 
-def gate_said(said: Any, default_session: str, by: str, dry: bool = False) -> list[dict[str, Any]]:
+def gate_said(said: Any, default_session: str, by: str, dry: bool = False, item: "dict[str, Any] | None" = None) -> list[dict[str, Any]]:
     """The `said` argument of a create, update or complete → the entries to append to metadata.said, each checked against the
     transcript of the session it names (said.verify): {tag, quote, session (resolved to its transcript uuid the way an owner is),
     msg, ts (the message's clock), checked, prompt_source (for the record only), by (the sender)}. A readable transcript that
     fails the check refuses the whole write, naming the entry and the test; an unreadable one (a cloud session, another
     machine, a name no live pane carries) stores the entry unchecked. [] when nothing was passed. An entry of kind acted (proof he did his steps:
     a queued_command attachment entry of human origin) is stored with tag Done-by and kind acted; it never counts as his words or his decision.
-    `dry`: only the lookups (the registry copy, the transcripts on the agents' box) are made, for `update.said_preread` to run before the item lock; the fixes are not noted and the result is thrown away."""
+    `dry`: only the lookups (the registry copy, the transcripts on the agents' box) are made, for `update.said_preread` to run before the item lock; the fixes are not noted and the result is thrown away.
+    `item`: the item the write is on (an update; a create has none). A text `said` that no transcript message of his holds is also looked for in his own board answers and comments on that item (board_said):
+    found, the entry is checked, with the answer's time, and stands for the same recency and parked-length rules as a transcript message."""
     if said is None or said == [] or (isinstance(said, str) and not said.strip()):
         return []
     faults: list[str] = []
@@ -1907,12 +1955,15 @@ def gate_said(said: Any, default_session: str, by: str, dry: bool = False) -> li
     if quote := _said.plain_quote(said):      # text, not the structured form: his words as an Acked-by, his message found by them (the server takes the fix and says so)
         if vouched := _said_vouched(quote, default_session, by, dry):      # sala vouched for this front agent's relay of that quote: no transcript to read here
             return vouched
-        specs = _said_plain(quote, default_session, root, prefixes, phrases, marker, dry)
+        specs = _said_plain(quote, default_session, root, prefixes, phrases, marker, dry, item)
     else:
         specs, shape = _said.parse_all(said)      # every entry that is not well formed is a fault of its own; the well formed ones are still checked against the transcript
         faults.extend(f"Refused: {e}" for e in shape)
     out: list[dict[str, Any]] = []
     for i, s in enumerate(specs):
+        if s.get("board"):                       # his own answer on the item (board_said): already checked against the item's record, there is no transcript to read
+            out.append({k: s[k] for k in ("tag", "quote", "session", "msg", "ts", "checked", "prompt_source")} | {"by": by})
+            continue
         sess = s["session"] or default_session
         try:
             sid, r = _said_verify(sess, s, root, prefixes, phrases, marker)   # the transcript it was checked against (never the permanent session id: that has no jsonl)
