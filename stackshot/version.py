@@ -19,6 +19,7 @@ import tempfile
 from pathlib import Path
 
 from stackshot import paths as _paths
+from stackshot.quiet import quiet as _quiet
 
 FILE = "_version.txt"
 _LONG = re.compile(r"^(?P<tag>v[0-9].*)-(?P<n>[0-9]+)-g(?P<sha>[0-9a-f]{4,40})$")
@@ -79,7 +80,7 @@ def write(root: Path | str | None = None) -> str | None:
     """Ask git for the describe line of the checkout at `root` and store it; return the version as shown, None when git could not say (the file is left as it was)."""
     root = Path(root or _paths.ROOT)
     try:
-        r = subprocess.run(["git", "-C", str(root), *_DESCRIBE], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["git", "-C", str(root), *_DESCRIBE], capture_output=True, text=True, timeout=30, **_quiet())
         line = r.stdout.strip()
         got = shown(line) if r.returncode == 0 else None
         if got is None:

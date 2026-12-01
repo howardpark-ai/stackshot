@@ -82,7 +82,7 @@ check("a clone that never had the tag shows untagged-<sha>, not an empty answer"
 
 # ---- 4. the deploy entry: `python3 -m stackshot.version --write` in a checkout of its own
 D = repo("deploy")
-for f in ("__init__.py", "paths.py", "version.py"):
+for f in ("__init__.py", "paths.py", "quiet.py", "version.py"):
     shutil.copy(pathlib.Path(STACK, "stackshot", f), D / "stackshot" / f)
 git(D, "add", "-A"); git(D, "commit", "-q", "-m", "the package"); git(D, "tag", "v1.2.3")
 r = subprocess.run([sys.executable, "-m", "stackshot.version", "--write"], cwd=D, capture_output=True, text=True, env=GITENV, timeout=60)
