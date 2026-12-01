@@ -254,7 +254,7 @@ check("the config's backend table is the one source of the board ids", cli._addr
 rr = ba.Roster(("main", "side"))
 for nm in ("howard", "howardpark"):
     got = rr.refusal(nm, "side")
-    check(f"{nm!r} is refused as the address of another board, as reserved for the owner's board", bool(got) and "reserved for the owner's board" in got[0], got)
+    check(f"{nm!r} is refused as the address of another board, as reserved for the owner: it belongs to the first board", bool(got) and "reserved for the owner: it belongs to the first board" in got[0], got)
     check(f"{nm!r} is free to the first board", rr.refusal(nm, "main") is None, rr.refusal(nm, "main"))
 check("a default address never lands on an owner's name", ba.default_for("Howard", rr, "side") == "howard-2", ba.default_for("Howard", rr, "side"))
 check("the first board's address howard is a usable stored address", ba.resolve("main", "", "howard") == "howard")

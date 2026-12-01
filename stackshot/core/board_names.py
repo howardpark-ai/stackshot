@@ -34,15 +34,15 @@ RESERVED = frozenset({
 })
 
 
-# The names kept for the owner's board. Only the first board, OWNER_BOARD, may have one as its address, and the address of that board opens it under every name here (aliases()).
+# The names kept for the first board. Only the first board, OWNER_BOARD, may have one as its address, and the address of that board opens it under every name here (aliases()).
 OWNER_NAMES = ("howard", "howardpark")
 OWNER_BOARD = "main"
 
 
 def owner_refusal(name: str, board: str) -> str | None:
-    """The reason `name` cannot be the name or the address of the board `board`: it is kept for the owner's board (OWNER_BOARD). None for any other name and for the owner's board itself."""
+    """The reason `name` cannot be the name or the address of the board `board`: it is kept for the first board (OWNER_BOARD). None for any other name and for the owner's board itself."""
     if isinstance(name, str) and name.lower() in OWNER_NAMES and board != OWNER_BOARD:
-        return f"the name {name[:40]!r} is reserved for the owner's board, so no other board can have it"
+        return f"the name {name[:40]!r} is reserved for the owner: it belongs to the first board, so no other board can have it"
     return None
 
 

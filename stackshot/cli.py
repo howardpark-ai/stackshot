@@ -1344,7 +1344,7 @@ def setup_main(argv: list[str]) -> int:
                                    "Google client id and secret) and secrets/frontdoor.token (the same machine token), and members; "
                                    "with --yes make what the plan marks new. A second run changes nothing. It sends no mail and starts nothing. "
                                    "The database server is read from [board_create.brain_server] of the config, the gbrain program from [board_create] gbrain_program.")
-    b.add_argument("name", help="the board's name: 2 to 32 lower-case letters, digits and hyphens, a letter first; `howard` and `howardpark` are kept for the owner's board")
+    b.add_argument("name", help="the board's name: 2 to 32 lower-case letters, digits and hyphens, a letter first; `howard` and `howardpark` are kept for the first board")
     b.add_argument("members", nargs="+", metavar="ADDRESS", help="the members' Google addresses; the first is the board's admin")
     b.add_argument("--port", type=int, required=True, help="the board's local port, [server] port")
     b.add_argument("--brain-port", type=int, help="the local port of the board's own gbrain (default: --port plus one)")

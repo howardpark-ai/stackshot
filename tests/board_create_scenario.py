@@ -183,7 +183,7 @@ def part_name():
         check(f"name: reserved {reserved!r} is refused with board_names' reason", isinstance(e, bc.CreateError) and "reserved" in str(e), e)
     for owner in ("howard", "howardpark", "Howard"):
         e = raised(bc.check_name, owner)
-        check(f"name: the owner's {owner!r} is refused as reserved for the owner's board", isinstance(e, bc.CreateError) and "reserved for the owner's board" in str(e), e)
+        check(f"name: the owner's {owner!r} is refused as reserved for the owner: it belongs to the first board", isinstance(e, bc.CreateError) and "reserved for the owner: it belongs to the first board" in str(e), e)
     for name in ("lab", "main", "brain", "howard-2"):
         check(f"name: {name!r} passes board_names.valid", bc.board_names.valid(name) is None and bc.check_name(name) == name)
 
