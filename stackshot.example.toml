@@ -783,6 +783,9 @@ to_background_senders = []                          # the front agents that send
 # accept_portal_token = false                       # true: the board's own machine token ([auth] portal_identity) is passed on as that person's sign-in. Off: 403. It belongs to
 #                                                   # one board, and as an identity at the front door it reaches every board that person is a member of
 
+# [registry_snapshot]                               # the last-good copy of the front door's members file and board-addresses file (docs/front-door.md, "The last-good copy of the registry"), kept in paths.state/registry-last-good/ by the processes that serve
+# max_age_seconds = 86400                           # how old the copy may be and still stand in for a file that is missing or unreadable (a number from 0; 0 = no copies). The sign-in service's /healthz is 503 when there is none or it is older
+
 # [frontdoor_splitter]                              # the splitter: a Caddy on 127.0.0.1 that takes the port the board listened on before it moved behind the front door (docs/front-door.md, "The splitter").
 #                                                   # `./install.sh units` renders its unit and Caddyfile; no script enables or starts it. Needs [frontdoor] and [frontdoor_signin]. Restart-only
 # listen_port = 8020                                # REQUIRED: the port the board's clients connect to. Never the board's own port (the server table's): with that, no splitter is installed or started

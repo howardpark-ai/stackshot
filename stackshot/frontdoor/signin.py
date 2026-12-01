@@ -57,7 +57,7 @@ import time
 from collections import OrderedDict
 from typing import Any
 
-from stackshot.core import frontdoor_files as _files, frontdoor_identity as _ident, frontdoor_signin_config as _sc
+from stackshot.core import frontdoor_files as _files, frontdoor_identity as _ident, frontdoor_signin_config as _sc, registry_snapshot as _snapshot
 from stackshot.core.behind_door import VERIFY_HEADER, VERIFY_WHO
 
 log = logging.getLogger("stackshot.frontdoor.signin")
@@ -327,9 +327,13 @@ class Service:
         try:
             _files.read_secret(self.s.verify_secret_file, "verify_secret_file")
             _files.read_member_records(self.s.members_file)
+            age = _files.members_fallback_age(self.s.members_file)
         except Exception as e:      # noqa: BLE001  (whatever a file holds or its reader raises, the answer is "degraded")
             log.error("healthz: %s", e if isinstance(e, _files.FileError) else type(e).__name__)
             return JSONResponse({"status": "degraded"}, status_code=503, headers={"cache-control": "no-store"})
+        if age is not None:      # the members file cannot be used and the last-good copy stands in for it: still serving, and it says so
+            log.warning("healthz: the members file cannot be used; serving the last-good copy, age %ds", int(age))
+            return JSONResponse({"status": f"last-good, age {int(age)}s"}, headers={"cache-control": "no-store"})
         return JSONResponse({"status": "ok"}, headers={"cache-control": "no-store"})
 
 
@@ -363,6 +367,7 @@ def load(settings: _sc.Settings) -> Any:
 
 def serve(settings: _sc.Settings, app: Any) -> None:
     import uvicorn
+    _snapshot.serving()
     uvicorn.run(app, **options(settings))
 
 

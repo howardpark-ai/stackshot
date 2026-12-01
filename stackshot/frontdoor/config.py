@@ -22,7 +22,7 @@ from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_config as _fc
 from stackshot.core.frontdoor_config import Backend, Settings
-from stackshot.core.frontdoor_files import FileError, MAX_BYTES, MIN_SECRET, _read_text, read_members, read_secret   # noqa: F401  (re-exported: the front door's own names for them)
+from stackshot.core.frontdoor_files import FileError, MAX_BYTES, MIN_SECRET, _read_text, members_file_fault, read_members, read_secret   # noqa: F401  (re-exported: the front door's own names for them)
 
 
 class ConfigError(Exception):
@@ -62,13 +62,19 @@ def own_boards(settings: Settings, cfg: dict[str, Any] | None = None) -> list[Ba
     return [b for b in settings.boards() if is_own_board(b.url, cfg)]
 
 
+def _members_file_ok(path: str) -> None:
+    """The members file as the doctor judges it: the file itself, not the last-good copy that stands in for it at a request (FileError says so)."""
+    if why := members_file_fault(path):
+        raise FileError(why)
+
+
 def unusable_files(settings: Settings) -> list[str]:
     """Why a file the front door reads at each request cannot be used now ([] when all can): the identity secret (when one is named), the members file and every
     backend's credential files, each read as a request reads it. Every one is tried. The lines name paths and keys, never a value."""
     reads: list[tuple[str, Any]] = []
     if settings.identity_secret_file:
         reads.append(("", lambda: read_secret(settings.identity_secret_file, "identity_secret_file")))
-    reads.append(("", lambda: read_members(settings.members_file)))
+    reads.append(("", lambda: _members_file_ok(settings.members_file)))
     reads += [(f"backend {b.name}: ", lambda b=b: credentials(b)) for b in settings.backends]
     out = []
     for label, read in reads:

@@ -2,6 +2,8 @@
 
     read_secret(path, ...)   -> the one value in a secret file, or FileError naming the path and the reason (never the content)
     read_members(path)       -> {member: [backend names]} from the members file, read at each call
+    members_file_fault(path) -> why the file itself cannot be used ("" when it can), whatever the last-good copy holds
+    members_fallback_age(path) -> None when the members file is read, else the age of the last-good copy that stands in for it
     read_member_records(path) -> {member: Member} the same file with each member's aliases and sign-in addresses, no name or address in two members
 
 A secret file is read through one opened descriptor, as a brain's `secret_file` is (`projects/brains.py: secret`): it must be a regular file, private
@@ -21,6 +23,7 @@ from dataclasses import dataclass
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core import registry_snapshot as _snapshot
 
 MAX_BYTES = 64 * 1024            # a secret or a members file larger than this is refused unread (a secret is a few dozen bytes; a stray big file is no secret)
 MIN_SECRET = 16                  # a signing secret, a bearer token or an OAuth client secret shorter than this is not used
@@ -120,7 +123,7 @@ def read_member_records(path: str, notes: list[str] | None = None) -> dict[str, 
     another member's key or an earlier member already has is dropped from the later one. An entry on no board (empty `boards`) comes after every member who is on one: it takes no alias or address from
     them, by its key or by its lists. Each thing dropped, a blank alias or address or one that is no text included, is a line appended to `notes`, when one is given; so is a key with a character outside
     printable ASCII (U+0020 to U+007E), which the front door's headers cannot carry (the member cannot sign in through it; the entry is read like any other).
-    Read at each call. FileError when the file is missing, too large or not a JSON object: the caller treats that as no one being a member."""
+    Read at each call. When the file is missing or cannot be used, the last good copy of it stands in (`core/registry_snapshot.py`, up to its maximum age). FileError when neither can be used: the caller treats that as no one being a member."""
     said = notes if notes is not None else []
     parsed: list[tuple[str, Member]] = []
     keys: dict[str, str] = {}                           # folded key -> the key as written, of the member that has it
@@ -167,9 +170,7 @@ def read_member_records(path: str, notes: list[str] | None = None) -> dict[str, 
     return {key: done[key] for key, _m in parsed}       # in the file's order
 
 
-def _members_object(path: str) -> list[tuple[str, object]]:
-    """The (key, value) pairs of the members file in its order, a key trimmed and none empty. FileError as `read_member_records` says."""
-    raw = _read_text(path, "members_file")
+def _members_pairs(raw: str, path: str) -> list[tuple[str, object]]:
     try:
         d = json.loads(raw)
     except ValueError:
@@ -179,9 +180,48 @@ def _members_object(path: str) -> list[tuple[str, object]]:
     return [(str(k).strip(), v) for k, v in d.items() if str(k).strip()]
 
 
+def _members_loaded(path: str) -> tuple[list[tuple[str, object]], float | None]:
+    """(the (key, value) pairs of the members file in its order, a key trimmed and none empty; None), from the file when it can be read. A good read is kept as the last-good snapshot
+    (`core/registry_snapshot.py`). When the file is missing or unusable, the snapshot instead: (its pairs, its age in seconds) while it is not older than the maximum age.
+    FileError (the file's own) when neither can be used."""
+    try:
+        raw = _read_text(path, "members_file")
+        pairs = _members_pairs(raw, path)
+    except FileError as e:
+        got = _snapshot.last_good("members", path)
+        if got is None:
+            raise
+        try:
+            return _members_pairs(got[0], path), got[1]
+        except FileError:
+            raise e from None
+    _snapshot.keep("members", path, raw)
+    return pairs, None
+
+
+def _members_object(path: str) -> list[tuple[str, object]]:
+    """The (key, value) pairs of the members file in its order, a key trimmed and none empty. FileError as `read_member_records` says."""
+    return _members_loaded(path)[0]
+
+
+def members_file_fault(path: str) -> str:
+    """Why the members file itself cannot be used ("" when it can), whatever the last-good copy holds: what a doctor check says. When the copy stands in, the line says so and for how long."""
+    try:
+        _members_pairs(_read_text(path, "members_file"), path)
+        return ""
+    except FileError as e:
+        got = _snapshot.last_good("members", path)
+        return f"{e}; the last-good copy stands in (age {int(got[1])}s, kept for {int(_snapshot.max_age())}s)" if got else str(e)
+
+
+def members_fallback_age(path: str) -> float | None:
+    """None when the members file itself is read; the age in seconds of the last-good snapshot that stands in for it. FileError when neither can be used."""
+    return _members_loaded(path)[1]
+
+
 def read_members(path: str) -> dict[str, list[str]]:
     """{member: [backend names]}: a JSON object whose keys are the members' identities (as the proxy sets the identity header) and whose values are lists of backend names
-    (`{"alice": ["a"], "bob": ["a", "b", "brain"]}`), or objects with a `boards` list (`read_member_records`). Read at each call, so a change applies to the next request. A member whose value is no list of
+    (`{"alice": ["a"], "bob": ["a", "b", "brain"]}`), or objects with a `boards` list (`read_member_records`). Read at each call, so a change applies to the next request; the last good copy stands in for a file that cannot be used, as there. A member whose value is no list of
     names is a member of nothing. Every key as the file has it (the front door looks an identity up exactly). FileError when the file is missing, too large or not a JSON object: the caller treats that as no one being a member."""
     return {k: list(_names(v.get("boards") if isinstance(v, dict) else v)) for k, v in _members_object(path)}
 
