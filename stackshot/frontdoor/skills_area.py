@@ -18,7 +18,12 @@ A slug that is not written exactly (`Skills/x`, `skills/../x`, a leading or trai
 it is normalized is refused for everyone.
 
 The rights are read from the config at the time of the write (`config_source`, which looks at the config file's signature and parses it again only when it changed), so an
-editor named or removed there changes at the next write with no restart.
+editor named or removed there changes at the next write with no restart. A file that cannot be read again, or that parses but no longer has the skills keys of a brain that had
+them, leaves the last good reading in force (the settings of the start when there has been none): a broken file never switches the area off and never gives a removed editor the
+right back. The area is turned off by editing the config and restarting.
+
+A write tool that takes a page list (`put_pages`) is refused whole when its `pages` is not a list of objects (a JSON string that holds a list, a string inside the list). In a call
+of an unclassified tool, a text that starts with `{` or `[` and parses as JSON is searched inside too, so a slug carried in a JSON string is not a way past.
 """
 from __future__ import annotations
 
@@ -98,6 +103,26 @@ def _strings(v: Any, depth: int = 0) -> Iterable[str]:
     elif depth < 8 and isinstance(v, (list, tuple)):
         for x in v:
             yield from _strings(x, depth + 1)
+
+
+def _json_strings(v: Any, depth: int = 0) -> Iterable[str]:
+    """Like `_strings`, and a text that starts with `{` or `[` and parses as JSON is searched inside too (to a depth of 8)."""
+    if isinstance(v, str):
+        yield v
+        t = v.lstrip()
+        if depth < 8 and t[:1] in ("{", "["):
+            try:
+                inner = json.loads(t)
+            except ValueError:
+                return
+            yield from _json_strings(inner, depth + 1)
+    elif depth < 8 and isinstance(v, dict):
+        for k, x in v.items():
+            yield from _json_strings(k, depth + 1)
+            yield from _json_strings(x, depth + 1)
+    elif depth < 8 and isinstance(v, (list, tuple)):
+        for x in v:
+            yield from _json_strings(x, depth + 1)
 
 
 def normalize(raw: str) -> str:
@@ -180,15 +205,9 @@ class SkillsArea:
         self.reread = reread
 
     def backend(self, brain: str) -> Backend | None:
-        """The brain backend `brain` as the config says now (the config at the start when it cannot be read again); None for a name that is no brain."""
-        s = self.settings
-        if self.reread is not None:
-            try:
-                s = self.reread()
-            except Exception as e:      # noqa: BLE001  (a config that cannot be read now is the config at the start, never an open door)
-                log.warning("skills area: the config could not be read again (%s: %s)", type(e).__name__, str(e)[:120])
-        b = next((x for x in s.backends if x.name == brain and x.kind == "brain"), None)
-        return b or next((x for x in self.settings.backends if x.name == brain and x.kind == "brain"), None)
+        """The brain backend `brain` as the config says now (the last good reading while the file cannot be read, the start's before any); None for a name that is no brain."""
+        s = self.reread() if self.reread is not None else self.settings
+        return next((x for x in s.backends if x.name == brain and x.kind == "brain"), None)
 
     def can_write(self, brain: str, caller: str | None) -> bool:
         b = self.backend(brain)
@@ -205,7 +224,7 @@ class SkillsArea:
             return list(_strings(pages))
         if tool in OTHER_WRITES:
             return []
-        return list(_strings(args))
+        return list(_json_strings(args))
 
     def gate(self, brain: str, caller: str | None, tool: str, args: dict[str, Any]) -> tuple[dict[str, Any], Note | None]:
         """(the arguments to send, the note to finish when the call ends) for a brain call, or a ToolError. A brain with no skills setting, a read and a call that names no page
@@ -215,6 +234,8 @@ class SkillsArea:
         b = self.backend(brain)
         if b is None or not b.skills:
             return args, None
+        if tool == BATCH and not (isinstance(args.get("pages"), list) and all(isinstance(p, dict) for p in args["pages"])):
+            raise _refuse(caller, tool, [], "bad-pages", "put_pages needs `pages` to be a list of objects, each with a slug and content: a text, or a text inside the list, is refused because the shared skills area cannot be checked in it.")
         hits = [(raw, *area_of(raw)) for raw in self._paths(tool, args)]
         hits = [h for h in hits if h[1] is not None]
         if not hits:
@@ -269,16 +290,28 @@ class SkillsArea:
 
 
 def config_source(start: Settings) -> Callable[[], Settings]:
-    """A function that gives the front door's settings as the config file says now: the file is parsed again only when its signature changed; `start` until it has been read, and the
-    last good reading while the file cannot be read."""
+    """A function that gives the front door's settings as the config file says now: the file is parsed again only when its signature changed; `start` until it has been read well.
+    The last good reading stays in force when the file cannot be read (a parse error, a half-written file) and when it parses but lacks the skills keys of a brain that had
+    them (a truncated file): one line is logged for each such signature, and the file is not parsed again until it changes."""
     from stackshot.core import config as _cfg, frontdoor_config as _fc
     state: dict[str, Any] = {"sig": _cfg.signature(), "settings": start}
+
+    def with_area(s: Settings) -> set[str]:
+        return {b.name for b in s.backends if b.kind == "brain" and b.skills}
 
     def current() -> Settings:
         sig = _cfg.signature()
         if sig is not None and sig != state["sig"]:
-            cfg = _cfg.load(_cfg.PATH)
-            state["settings"], _ = _fc.parse(cfg)
             state["sig"] = sig
+            try:
+                new, _ = _fc.parse(_cfg.load(_cfg.PATH))
+            except Exception as e:      # noqa: BLE001  (a config that cannot be read now never changes who may write)
+                log.warning("skills area: the config could not be read again, the last good reading stays in force (%s: %s)", type(e).__name__, str(e)[:120])
+                return state["settings"]
+            lost = with_area(state["settings"]) - with_area(new)
+            if lost:
+                log.warning("skills area: the config read again has no skills keys for %s, so it is taken as a failed read and the last good reading stays in force", ", ".join(sorted(lost)))
+                return state["settings"]
+            state["settings"] = new
         return state["settings"]
     return current

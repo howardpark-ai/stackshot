@@ -209,7 +209,17 @@ async def main():
         check("tricks: nothing reached the brain", len(brain.calls) == n, brain.calls[n:])
         async with client(srv, MEMBER) as c:
             e = await fb.refusal(c, "put_pages", {"pages": ["skills/x", {"slug": ["skills/x"], "content": "y"}]})
-            check("page list: entries that are not objects, or whose slug is a list, are still read for a path", e and "skill-proposals/" in e, e)
+            check("page list: a list with an entry that is not an object is refused", e and "list of objects" in e, e)
+            e = await fb.refusal(c, "put_pages", {"pages": [{"slug": ["skills/x"], "content": "y"}]})
+            check("page list: an entry whose slug is a list is still read for a path", e and "skill-proposals/" in e, e)
+            n = len(brain.calls)
+            for what, pages in (("a JSON text that holds a list", json.dumps([{"slug": "skills/x", "content": "y"}])), ("a text", "skills/x"),
+                                ("a text inside the list", ["notes/ok"]), ("an object", {"slug": "skills/x", "content": "y"})):
+                for who in (MEMBER, OWNER):
+                    async with client(srv, who) as c2:
+                        e = await fb.refusal(c2, "put_pages", {"pages": pages})
+                        check(f"page list: `pages` as {what} is refused for {who.split('@')[0]}", e and "list of objects" in e and "skills/x" not in brain.pages, e)
+            check("page list: none of them reached the brain", len(brain.calls) == n, brain.calls[n:])
             r = await fb.call(c, "put_page", {"slug": "skills-notes/x", "content": "a"}); r2 = await fb.call(c, "put_page", {"slug": "notes/skills/x", "content": "a"})
             check("tricks: a page that only looks like it (skills-notes/x, notes/skills/x) is not in the area", r == "wrote skills-notes/x" and r2 == "wrote notes/skills/x", (r, r2))
             e = await fb.refusal(c, "put_pages", {"pages": [{"slug": "notes/ok", "content": "x"}, {"slug": "skills/y", "content": "x"}]})
@@ -221,6 +231,13 @@ async def main():
             check("unclassified: a tool in no table is refused for a page under skills/, the owner's too", e and "frobnicate" in e and "skills/x" not in brain.pages, e)
             e = await fb.refusal(c, "frobnicate", {"target": "x", "extra": {"deep": ["skill-proposals/a/b"]}})
             check("unclassified: a page under skill-proposals/ nested in an argument is found and refused", e and "x" not in brain.pages, e)
+            for what, a in (("a JSON object text", {"target": "x", "extra": {"p": json.dumps({"slug": "skills/x"})}}), ("a JSON list text", {"target": json.dumps(["skills/x"])}),
+                            ("a JSON text inside a JSON text", {"target": json.dumps({"a": json.dumps(["skill-proposals/a/b"])})})):
+                n = len(brain.calls)
+                e = await fb.refusal(c, "frobnicate", a)
+                check(f"unclassified: {what} that carries a page under an area is refused", e and "frobnicate" in e and len(brain.calls) == n, e)
+            r = await fb.call(c, "frobnicate", {"target": json.dumps(["notes/elsewhere"])})
+            check("unclassified: a JSON text with no page under an area is served", r.startswith("frobnicated"), r)
             r = await fb.call(c, "frobnicate", {"target": "notes/elsewhere"})
             check("unclassified: the same tool for any other page is served", r == "frobnicated notes/elsewhere", r)
 
@@ -248,10 +265,6 @@ async def main():
             del be["skills_owner"], be["skills_editors"]
             r = await fb.call(c, "put_page", {"slug": "skills/live", "content": "seven"})
             check("both keys removed: the area is off and the write is served as before", r == "wrote skills/live" and brain.pages["skills/live"] == "seven", r)
-        d.skills.reread = lambda: (_ for _ in ()).throw(OSError("config unreadable"))
-        async with client(srv, MEMBER) as c:
-            e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "eight"})
-            check("a config that cannot be read: the settings of the start are used, not an open door", e is not None and brain.pages["skills/live"] == "seven", e)
         d.skills.reread = None
 
         # the rights read from a real config file, parsed again only when it changed
@@ -276,6 +289,37 @@ skills_editors = ["%s"]
             s2 = src()
             check("config file: a changed file is read again", s2.backends and s2.backends[0].skills_editors == (MEMBER,), s2.backends)
             check("config file: an unchanged file is not parsed again", src() is s2)
+
+            # a broken file never gives a removed editor the right back (the start's editor is EDITOR; the file removed him) nor switches the area off
+            d.skills.reread = src
+            seen = len(handler.lines)
+            def reads(): return [l for l in handler.lines[seen:] if "could not be read again" in l or "no skills keys" in l]
+            async with client(srv, EDITOR) as c:
+                e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "nine"})
+                check("config file: the editor the file removed is refused", e is not None and brain.pages["skills/live"] == "seven", e)
+                good = cf.read_text()
+                cf.write_text(good + "\nthis is [not toml\n")
+                for i in range(3):
+                    e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "ten"})
+                    check(f"config file: a file that does not parse keeps the removed editor out (call {i + 1})", e is not None and brain.pages["skills/live"] == "seven", e)
+                check("config file: a file that does not parse is logged once, not at each call", len(reads()) == 1, reads())
+                cf.write_text("[frontdoor]\n")
+                e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "eleven"})
+                check("config file: a file that parses with no skills keys keeps the removed editor out and the area on", e is not None and brain.pages["skills/live"] == "seven", e)
+                check("config file: that is logged once too", len(reads()) == 2, reads())
+                await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "eleven"})
+                check("config file: and not again at the next call", len(reads()) == 2, reads())
+            async with client(srv, MEMBER) as c:
+                r = await fb.call(c, "put_page", {"slug": "skills/live", "content": "twelve"})
+                check("config file: the editor of the last good reading still writes", r == "wrote skills/live", r)
+            cf.write_text(good.replace(f'skills_editors = ["{MEMBER}"]', f'skills_editors = ["{EDITOR}"]'))
+            async with client(srv, EDITOR) as c:
+                r = await fb.call(c, "put_page", {"slug": "skills/live", "content": "thirteen"})
+                check("config file: a fixed file is read again and its editor writes", r == "wrote skills/live", r)
+            async with client(srv, MEMBER) as c:
+                e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "fourteen"})
+                check("config file: and the editor it no longer names is refused", e is not None and brain.pages["skills/live"].endswith("thirteen"), e)
+            d.skills.reread = None
         finally:
             cfgmod.PATH = old
 
