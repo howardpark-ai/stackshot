@@ -148,7 +148,11 @@ project page first, then the board: a page write up to five minutes before the c
 A list of entries, two kinds. (1) His own words {tag: Acked-by (his decision) | Suggested-by (his idea or request) |
 Reported-by (a problem he reported), quote: his words verbatim, msg: the uuid of his message's transcript entry,
 session: the session that heard him (default: you)}; it is checked against that transcript and the write is refused
-when it does not match. Post his conclusions, never his questions. (2) Proof he did a step {kind: "acted", quote, msg,
+when it does not match. Post his conclusions, never his questions. A front agent that relays his typed words may
+instead pass said as plain text (his sentence verbatim): it counts as checked when sala has vouched, within the last
+15 minutes, that the sentence is in a human-typed message of your own transcript (sala makes that call itself; a
+plain connector vouches for nothing). Without a vouch, or from a session that is no front agent, it is checked
+against your transcript as before. (2) Proof he did a step {kind: "acted", quote, msg,
 session} with no tag: a message he sends while your session is working is an attachment entry (type queued_command,
 origin human): msg is that entry's uuid, quote a piece of its attachment.prompt verbatim; any other entry is refused.
 It is stored as Done-by, kind acted, and counts only as proof of steps he did within 24 hours after its date, never as

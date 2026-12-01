@@ -69,6 +69,9 @@ def _said_note(entries: list[dict[str, Any]]) -> str:
     out = ""
     for e in entries:
         label = _sr._session_label(str(e.get("session") or "")) or "the sender"
+        if e.get("relay"):
+            out += f"\n(said: {e['tag']} checked: sala vouched that it is in a human-typed message of {e['relay']}'s own transcript)"
+            continue
         what = f"{e['tag']} (kind acted: proof he did a step, not his words)" if e.get("kind") == _said.ACTED else e["tag"]
         out += f"\n(said: {what} " + (f"checked against {label}'s transcript" if e.get("checked") else f"stored unchecked: {e.get('why') or 'the transcript could not be read'}") + ")"
     return out
