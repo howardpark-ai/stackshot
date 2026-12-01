@@ -749,7 +749,7 @@ def part_service():
     answers = [None]
 
     class Fake(signin.Service):
-        async def _get(self, headers):
+        async def _get(self, url, headers):
             return answers[0]
     svc = Fake(s, client=object())
     ask = lambda status, body: (answers.__setitem__(0, (status, "", body if isinstance(body, bytes) else json.dumps(body).encode())), asyncio.run(svc.ask("k" * 32, "tok")))[1]

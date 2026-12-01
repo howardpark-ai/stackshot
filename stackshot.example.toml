@@ -774,6 +774,7 @@ to_background_senders = []                          # the front agents that send
 # [frontdoor_signin]                                # the sign-in service the proxy's forward_auth asks (python -m stackshot.frontdoor.signin; docs/front-door.md, "The sign-in service"). A separate program on 127.0.0.1. Restart-only
 # listen_port = 8021                                # a whole number from 1 to 65535 (anything else reads as 8021)
 # board_verify_url = "http://127.0.0.1:8010/frontdoor/verify"  # REQUIRED: the token check of a board that sets [behind_frontdoor] verify_secret_file
+# board_verify_urls = { south = "http://127.0.0.1:8011/frontdoor/verify" }  # optional: other boards' token checks, asked in this order for a token board_verify_url's board refuses (the same verify secret); default none
 # verify_secret_file = "~/.config/stackshot/frontdoor-verify.key"  # REQUIRED: the same value as that board's verify_secret_file (private to the owner, mode 600; 16 characters or more); read at each request
 # members_file = "~/.config/stackshot/frontdoor-members.json"  # default: the [frontdoor] members_file; read at each request
 # identity_secret_file = "~/.config/stackshot/frontdoor-identity.key"   # default: the [frontdoor] identity_secret_file. The service does not start when the verify secret is this file or value

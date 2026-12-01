@@ -18,6 +18,8 @@ For each request the proxy asks `GET /verify`, carrying the original request's h
     person is a member of;
   * on the board's 401 (no bearer, a token the board does not know, expired or revoked) it answers 401 with the board's own `WWW-Authenticate` text when the board's answer has one,
     so a connector's discovery of the sign-in keeps working: nothing of that text is held here;
+  * a token the board refuses (401) is asked, with the same signed header, of each board of `board_verify_urls` in turn (none by default); the first that does not refuse it answers,
+    and when none accepts it and one did not answer, the answer is 503 (`ask`);
   * on the board's 403 that says a registration refuses the sign-in (`{"error": "not_admitted", ...}`, core/invites.py) it answers 200 with an identity that is a member of nothing and
     carries the reason and the address (`frontdoor_identity.barred`), so the front door tells the person in words; it is not cached;
   * on anything else it answers 503 with no identity header: any other 403 of the board (a secret that differs, the board's clock), 404 (a board with no sign-in), 5xx, a redirect, a
@@ -193,9 +195,9 @@ class Service:
 
     # ------------------------------------------------------------------ the board
 
-    async def _get(self, headers: dict[str, str]) -> tuple[int, str, bytes]:
-        """(status, the WWW-Authenticate text, at most MAX_BODY bytes of the body) of one GET of the board's check."""
-        async with self.client.stream("GET", self.s.board_verify_url, headers=headers) as r:
+    async def _get(self, url: str, headers: dict[str, str]) -> tuple[int, str, bytes]:
+        """(status, the WWW-Authenticate text, at most MAX_BODY bytes of the body) of one GET of the board's check at `url`."""
+        async with self.client.stream("GET", url, headers=headers) as r:
             body = b""
             async for chunk in r.aiter_bytes():
                 body += chunk
@@ -204,14 +206,29 @@ class Service:
             return r.status_code, ", ".join(r.headers.get_list("www-authenticate")), body[:MAX_BODY]
 
     async def ask(self, secret: str, token: str) -> tuple[str, str]:
-        """Ask the board who `token` is for ("" for a request that carries none): ("ok", the address in lower case), ("machine", the address: the token is the board's own machine
+        """`ask_board` of `board_verify_url`; a token that board refuses is asked of each board in `board_verify_urls` in turn, and the first board that does not refuse it answers.
+        When none accepts it: a board that did not answer makes the verdict "down" (the refusal may be that board's to give), else the first board's refusal."""
+        first = await self.ask_board(self.s.board_verify_url, secret, token)
+        if first[0] != "refused" or not token:
+            return first
+        down = None
+        for _name, url in self.s.more_boards:
+            got = await self.ask_board(url, secret, token)
+            if got[0] == "down":
+                down = down or got
+            elif got[0] != "refused":
+                return got
+        return down or first
+
+    async def ask_board(self, url: str, secret: str, token: str) -> tuple[str, str]:
+        """Ask the board at `url` who `token` is for ("" for a request that carries none): ("ok", the address in lower case), ("machine", the address: the token is the board's own machine
         token and `accept_portal_token` is not on), ("barred", the identity that says a registration refuses this sign-in: `frontdoor_identity.barred`), ("refused", the board's
         WWW-Authenticate text, "" if none) or ("down", why: a word for the log)."""
         headers = {"accept": "application/json", VERIFY_HEADER: _ident.sign(secret.encode("utf-8"), VERIFY_WHO)}
         if token:
             headers["authorization"] = "Bearer " + token
         try:
-            status, www, body = await asyncio.wait_for(self._get(headers), self.s.timeout_seconds)      # one deadline for the connection, the request and the whole (bounded) answer
+            status, www, body = await asyncio.wait_for(self._get(url, headers), self.s.timeout_seconds)      # one deadline for the connection, the request and the whole (bounded) answer
         except asyncio.TimeoutError:
             return "down", "no answer in time"
         except Exception as e:      # noqa: BLE001  (a board that cannot be reached, a connection that breaks, an answer that is no HTTP: all are the board not answering)
@@ -375,7 +392,7 @@ def main(argv: list[str]) -> int:
         if not matches:
             print(f"the sign-in service cannot work as set: {about}", file=sys.stderr)
             return 2
-        print(f"sign-in service: {_sc.HOST}:{settings.port}, asks {settings.board_verify_url}, header {IDENTITY_HEADER}, timeout {settings.timeout_seconds:g}s, "
+        print(f"sign-in service: {_sc.HOST}:{settings.port}, asks {settings.board_verify_url}{''.join(f', then {n} at {u}' for n, u in settings.more_boards)}, header {IDENTITY_HEADER}, timeout {settings.timeout_seconds:g}s, "
               f"cache {settings.cache_seconds:g}s, machine token {'accepted' if settings.accept_portal_token else 'refused'}, verify secret {about} (config {_cfg.PATH})")
         return 0
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
