@@ -58,7 +58,7 @@ class Instructions:
         parts = [d.settings.preface]
         if mine:
             boards = d.boards_of(user)
-            line = "You are on: " + ", ".join(f"{d.backends.by_name[n].kind} {n}" for n in mine) + "."
+            line = "You are on: " + ", ".join(f"{d.backends.by_name[n].kind} {d.address_of(n)}" for n in mine) + "."
             if boards:
                 line += " Every board tool takes an optional `board` argument naming the board the call is for; leave it out when you are on only one board."
             parts.append(line)
@@ -76,5 +76,5 @@ class Instructions:
         for text, names in groups:
             kinds = {d.backends.by_name[n].kind for n in names}
             word = (kinds.pop() if len(kinds) == 1 else "backend") + ("s" if len(names) > 1 else "")
-            parts.append(f"--- instructions of {word} {', '.join(names)} ({'the same text, ' if len(names) > 1 else ''}verbatim) ---\n{text}")
+            parts.append(f"--- instructions of {word} {', '.join(d.address_of(n) for n in names)} ({'the same text, ' if len(names) > 1 else ''}verbatim) ---\n{text}")
         return "\n\n".join(parts)

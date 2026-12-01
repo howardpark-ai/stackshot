@@ -542,6 +542,17 @@ async def main():
         e = await refusal(c, "whoami", {"board": "b"}); check("refusal: board=b for a member of a only", e == "board 'b' is not one of your boards. You are on: a.", e)
         e = await refusal(c, "whoami", {"board": "zzz"}); check("refusal: an unknown board for a member of a only", e == "board 'zzz' is not one of your boards. You are on: a.", e)
         e = await refusal(c, "brief", {"board": "b"}); check("refusal: the refusal holds for every board tool", e == "board 'b' is not one of your boards. You are on: a.", e)
+    # a board whose address is not its id is named by its address in every sentence, and a call may name it by the address or by the id
+    adoor, afront, anotes = start_door(front_cfg(servers, backends=[{"name": "a", "kind": "board", "url": servers["a"].url + "/mcp", "token_file": board_tok_file["a"], "address": "north"},
+                                                                    {"name": "b", "kind": "board", "url": servers["b"].url + "/mcp", "token_file": board_tok_file["b"]}]))
+    async with client_to(afront, "bob") as c:
+        e = await refusal(c, "whoami"); check("address: the refusal for no board names the address, not the id", e == "board required: you are on 2 boards (north, b); pass board='<name>' on this call.", e)
+        e = await refusal(c, "whoami", {"board": "c"}); check("address: the refusal for a board that is not the caller's lists the addresses", e == "board 'c' is not one of your boards. You are on: north, b.", e)
+        for name in ("north", "NORTH", "a"):
+            check(f"address: board={name} reaches the board whose address is north", json.loads(await call(c, "whoami", {"board": name}))["board"] == "a")
+        check("address: a board with no address is still reached by its id", json.loads(await call(c, "whoami", {"board": "b"}))["board"] == "b")
+        check("address: the instructions name the board by its address", "You are on: board north, board b." in (c.initialize_result.instructions or ""), c.initialize_result.instructions)
+    afront.stop()
     async with fclient("carol") as c:
         e = await refusal(c, "whoami"); check("refusal: a call by a member of no board", e is not None and "you are not a member of any board." in e, e)
     async with fclient("dave") as c:
