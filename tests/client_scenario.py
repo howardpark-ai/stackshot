@@ -635,6 +635,42 @@ def part_client():
     finally:
         puller.subprocess.run, puller.WINDOWS, puller._VER = _run, _win, _ver
 
+    # ---- 6a. the other child processes the puller's poll reaches start no window on Windows either: the version file's `git describe`
+    # (puller.py runs version.write after an update) and the server's git calls in fleet/clients.py and fleet/versions.py. One copy of the
+    # flags, stackshot/core/nowindow.py; each call passes CREATE_NO_WINDOW and no stdin on Windows, and elsewhere no creationflags (a Linux box unchanged)
+    from stackshot.core import nowindow as _qm
+    from stackshot import version as _vmod
+    from stackshot.fleet import clients as _clients, versions as _versions
+    _seen2 = []
+    class _Bad: stdout = ""; returncode = 1
+    def _fake2(args, **kw): _seen2.append(kw); return _Bad()
+    _run2, _win2 = subprocess.run, _qm.WINDOWS
+    try:
+        subprocess.run = _fake2
+        for win in (True, False):
+            _qm.WINDOWS = win
+            for what, call in (("version.write (git describe)", lambda: _vmod.write(T)), ("clients._git_out", lambda: _clients._git_out("rev-parse", "HEAD")),
+                               ("versions._run", lambda: _versions._run(["git", "--version"]))):
+                _seen2.clear(); call()
+                if win:
+                    check(f"{what}: on Windows runs with CREATE_NO_WINDOW and no stdin", _seen2 and _seen2[0].get("creationflags") == 0x08000000 and _seen2[0].get("stdin") is subprocess.DEVNULL, _seen2)
+                else:
+                    check(f"{what}: elsewhere sets no creationflags", _seen2 and "creationflags" not in _seen2[0] and _seen2[0].get("stdin") is subprocess.DEVNULL, _seen2)
+    finally:
+        subprocess.run, _qm.WINDOWS = _run2, _win2
+    check("puller._quiet is the shared quiet() with the puller's WINDOWS", puller._quiet() == _qm.quiet(puller.WINDOWS))
+    # every subprocess start in the modules a Windows box runs (the puller, the version file, the two fleet modules) passes **_quiet()/**quiet(): none is added without it
+    import ast as _ast
+    _bare = []
+    for _f in ("stackshot/fleet/puller.py", "stackshot/version.py", "stackshot/fleet/clients.py", "stackshot/fleet/versions.py"):
+        _tree = _ast.parse((pathlib.Path(_qm.__file__).parent.parent.parent / _f).read_text(encoding="utf-8"))
+        for _n in _ast.walk(_tree):
+            if isinstance(_n, _ast.Call) and isinstance(_n.func, _ast.Attribute) and isinstance(_n.func.value, _ast.Name) and _n.func.value.id == "subprocess" \
+                    and _n.func.attr in ("run", "Popen", "check_output", "check_call", "call"):
+                if not any(k.arg is None and isinstance(k.value, _ast.Call) and getattr(k.value.func, "id", "") in ("_quiet", "quiet") for k in _n.keywords):
+                    _bare.append(f"{_f}:{_n.lineno}")
+    check("no subprocess start in the Windows-reached modules lacks the no-window flags", not _bare, _bare)
+
     # ---- 6b. the router's own `claude -p` call is not a session: the CLI registers it (cwd = <tmp>/stackshot-router-XXXX, made by
     # router.run_call with config.ROUTER_CWD_PREFIX; router_scenario checks the call's cwd), and the puller must not report it
     import tempfile as _tf; from stackshot.core import config as _cfgm

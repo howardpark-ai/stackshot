@@ -61,6 +61,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot import paths as _paths
+from stackshot.core.nowindow import quiet as _quiet
 from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.fleet import fleet as _flt
@@ -155,7 +156,7 @@ def _advertised_file() -> Path:
 
 def _git_out(*args: str) -> tuple[int, str]:
     try:
-        r = subprocess.run(["git", "-C", CHECKOUT, *args], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["git", "-C", CHECKOUT, *args], capture_output=True, text=True, timeout=10, **_quiet())
         return r.returncode, r.stdout.strip()
     except Exception:
         return 127, ""

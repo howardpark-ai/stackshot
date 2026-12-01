@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 from stackshot.core import config as _cfg
+from stackshot.core.nowindow import quiet as _quiet
 from stackshot.fleet import fleet as _fleet
 
 OUT: Path = _cfg.state("site", "versions.json")
@@ -42,7 +43,7 @@ def _pub() -> str:          # the publisher's key, read at use (a reload is live
 
 def _run(cmd: list[str], timeout: int = 20, env: dict | None = None) -> str:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env, **_quiet())
         return r.stdout.strip() if r.returncode == 0 else ""
     except Exception:
         return ""

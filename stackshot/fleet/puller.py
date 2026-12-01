@@ -88,6 +88,7 @@ import traceback
 import urllib.parse
 
 from stackshot import paths as _paths, version as _version
+from stackshot.core.nowindow import quiet as _quiet_kwargs
 HERE = str(_paths.ROOT)      # the checkout: the package sits in HERE/stackshot, and the reload and the self-update work on this folder
 from stackshot.fleet import client as _client  # noqa: E402  (the address, the token, the POST)
 from stackshot.core import config as _cfg  # noqa: E402  (ROUTER_CWD_PREFIX; [client] self_update, paths.state)
@@ -433,9 +434,7 @@ _VER = {"at": 0.0, "v": "", "sig": None}
 def _quiet() -> dict:
     """subprocess kwargs for a child started with no window. pythonw has no console, so a console child (claude.exe) gets a
     fresh one and Windows 11 opens its default terminal for it, which flashes on a desktop on every poll."""
-    if WINDOWS:   # CREATE_NO_WINDOW is missing from subprocess off Windows, hence getattr
-        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000), "stdin": subprocess.DEVNULL}
-    return {"stdin": subprocess.DEVNULL}
+    return _quiet_kwargs(WINDOWS)   # one copy in stackshot/core/nowindow.py, which version.py shares (it cannot import this module)
 
 
 def _cli_sig():
