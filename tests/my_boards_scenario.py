@@ -22,6 +22,7 @@ import _scratch, _instance
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="my-boards-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
+IAN = "ian@example.invalid"
 ADA, BEA, CYD, DEE, ZED, FAY, GUS, HAL = ("ada@example.invalid", "bea@example.invalid", "cyd@example.invalid", "dee@example.invalid", "zed@example.invalid",
                                      "fay@example.invalid", "gus@example.invalid", "hal@example.invalid")
 TITLE = 'Main <b>desk</b> & "Q" \'x\''
@@ -34,7 +35,8 @@ def write_members(d):
 
 BASE_MEMBERS = {"ada": {"boards": ["main", "side", "brain", "items"], "emails": [ADA]}, "bea": {"boards": ["side"], "emails": [BEA]},
                 "cyd": {"boards": [], "emails": [CYD]}, "dee": {"boards": ["main"], "emails": [DEE]},
-                "fay": {"boards": ["side", "extra"], "emails": [FAY]}, "gus": {"boards": ["brain"], "emails": [GUS]}, "hal": {"boards": ["brain"], "emails": [HAL]}}
+                "fay": {"boards": ["side", "extra"], "emails": [FAY]}, "gus": {"boards": ["brain"], "emails": [GUS]}, "hal": {"boards": ["brain"], "emails": [HAL]},
+                "ian": {"boards": ["main", "aux"], "emails": [IAN]}}
 write_members(BASE_MEMBERS)
 
 toml = _instance.apply(_instance.base_toml())
@@ -72,6 +74,12 @@ kind = "brain"
 url = "http://127.0.0.1:8012/mcp"
 token_file = "{tmp}/secrets/brain-token"
 title = "Shared brain"
+
+[[frontdoor.backends]]
+name = "aux"
+url = "http://127.0.0.1:8014/mcp"
+token_file = "{tmp}/secrets/aux-token"
+address = "north-aux"
 
 [[frontdoor.backends]]
 name = "extra"
@@ -121,7 +129,7 @@ with _writes.ITEM_LOCK:
 
 from starlette.testclient import TestClient
 
-COOKIE = {e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600})) for e in (ADA, BEA, CYD, DEE, ZED, FAY, GUS, HAL)}
+COOKIE = {e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600})) for e in (ADA, BEA, CYD, DEE, ZED, FAY, GUS, HAL, IAN)}
 app = server.mcp.http_app()
 
 
@@ -250,7 +258,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         r = req("GET", path, ADA)
         check(f"{label} answers a member and carries the link once", r.status_code == 200 and mylinks(r.text) == 1, (r.status_code, r.text.count("My boards")))
         check(f"{label}: the link is in the header, with no explaining text beside it", r.text.find('class="bsw"') < r.text.find("</header>") and 'class="myb"' not in r.text and "boards.menu" not in r.text)
-    for who, why in ((ADA, "two boards"), (DEE, "one board")):
+    for who, why, nrows in ((ADA, "two boards", 3), (DEE, "one board", 2)):
         r = req("GET", "/index.html", who)
         menu = re.search(r'<details class="bsw"><summary class="bsw-b" aria-label="[^"]*">&#9662;</summary><div class="bmenu" role="menu" title="([^"]*)">(.*?)</div></details>', r.text, flags=re.S)
         check(f"{why}: the board name has the ▾ menu, with one board as with several", menu is not None, r.text[:300])
@@ -259,8 +267,17 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
               re.match(r'<a class="bmh" role="menuitem" href="/">My boards list</a><a class="bmi cur" role="menuitem" aria-current="true" aria-label="[^"]*, current board" href="/index.html"><span class="bmn">', body) is not None and "&#9662;" not in body, body[:400])
         check(f"{why}: the current row shows a check after its name and no word, and the check is hidden from screen readers while the row's label says the board is current",
               body.count('class="bmc"') == 1 and '<span class="bmc" aria-hidden="true">&#10003;</span></a>' in body and "current" not in re.sub(r"<[^>]*>", "", body) and re.search(r'aria-label="([^"]*), current board" href="/index.html"><span class="bmn">\1</span>', body) is not None, body[:500])
-        check(f"{why}: every row is a menuitem link in a role=menu, and only the current row carries the check", body.count('role="menuitem"') == 2 and body.count("<a ") == 2 and body.count("&#10003;") == 1 and menu is not None, body[:500])
+        check(f"{why}: every row is a menuitem link in a role=menu, and only the current row carries the check", body.count('role="menuitem"') == nrows and body.count("<a ") == nrows and body.count("&#10003;") == 1 and menu is not None, body[:500])
         check(f"{why}: the helper sentence is the menu's tooltip, not a visible row", menu is not None and _i18n.t("boards.tip") == menu.group(1) and _i18n.t("boards.tip") not in visible(r.text), menu.group(1) if menu else None)
+    # the menu lists every board of the person, this board's row marked as the current one (the header is drawn once for everyone, the menu is filled per request)
+    for path in ("/index.html", "/items/a1", "/"):
+        r = req("GET", path, ADA)
+        menu = re.search(r'<div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
+        mrows = re.findall(r'<a class="(bmi(?: cur)?)" role="menuitem"[^>]*href="([^"]*)"><span class="bmn">(.*?)</span>', menu.group(1) if menu else "")
+        check(f"{path}: the menu lists main (current, with its title) and side, in the file's order", [(c, h) for c, h, _n in mrows] == [("bmi cur", "/index.html"), ("bmi", "/side/")], mrows)
+    r = req("GET", "/index.html", IAN)
+    check("a board with an address and no title is a menu row and a list row under its address, never its id",
+          rows(req("GET", "/", IAN).text)[1:] == [("/north-aux/", "north-aux")] and 'href="/north-aux/"><span class="bmn">north-aux</span>' in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
     # the menu's rules, as the page carries them (the real-browser measure is tests/board_menu_check.py)
     r = req("GET", "/index.html", ADA)
     rules = {}

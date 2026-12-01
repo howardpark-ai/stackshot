@@ -147,7 +147,7 @@ def listed(address: str, cfg: dict[str, Any] | None = None) -> bool:
 def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
     """The boards the member whose sign-in address is `address` is on, each as (address, title), in the file's order; () when the file has no member with that address (or cannot be read); None when this
     board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The title is the
-    board's `title` in the `[[frontdoor.backends]]` table of this config (its name when there is none, or when this config has no such table). A brain, and a name that cannot be an address, is not a board of the list."""
+    board's `title` in the `[[frontdoor.backends]]` table of this config (its address when there is none, or when this config has no such table). A brain, and a name that cannot be an address, is not a board of the list."""
     from stackshot.core import frontdoor_config as _fc
     s = _door.settings(cfg)
     if not s.members or not s.members_file:
@@ -163,5 +163,6 @@ def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[st
         b = known.get(name)
         if (b is not None and b.kind != "board") or _names.valid(name):
             continue
-        out.append((_addresses.resolve(name, b.address if b is not None else "", file.get(name, "")), (b.title if b is not None else "") or name))
+        address = _addresses.resolve(name, b.address if b is not None else "", file.get(name, ""))
+        out.append((address, (b.title if b is not None else "") or address))
     return tuple(out)

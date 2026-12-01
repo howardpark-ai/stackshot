@@ -7,7 +7,9 @@ from typing import Annotated
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
+from stackshot.core import behind_door_members as _members_of
 from stackshot.core import behind_door_settings as _door
+from stackshot.core import board_addresses as _addresses
 from stackshot.core import invites as _invites
 from stackshot.core import members as _members
 from stackshot.web import i18n as _i18n
@@ -35,6 +37,13 @@ def _admin(s: _invites.Settings) -> str:
     return person.name
 
 
+def _shown(board: str, s: _invites.Settings) -> str:
+    """What a person calls the board with the id `board`: its address (board_addresses.py), else its id. The id `main` is a backend's, not the board's name."""
+    if board == s.board:
+        return _members_of.own_address() or board
+    return _addresses.resolve(board, "", _addresses.stored(s.members_file).get(board, "")) if s.members_file else board
+
+
 def _mail(address: str, link: str, admin_address: str, board: str, mcp_url: str) -> tuple[str, str]:
     """The invite mail (subject, body), in the language the admin reads the board in."""
     with _i18n.use(_uiprefs.lang_of(admin_address)):
@@ -44,10 +53,10 @@ def _mail(address: str, link: str, admin_address: str, board: str, mcp_url: str)
 def _registered(address: str, s: _invites.Settings, admin: str) -> str:
     changed, joined = _invites.register(address, admin, s)
     if changed:
-        first = f"Registered {address} on board {s.board}."
+        first = f"Registered {address} on board {_shown(s.board, s)}."
     else:
-        first = f"{address} is already registered on board {s.board} ({'has signed in' if joined else 'has not signed in yet'}); nothing changed."
-    subject, body = _mail(address, s.link, _oauth._who(), s.board, s.mcp_url)
+        first = f"{address} is already registered on board {_shown(s.board, s)} ({'has signed in' if joined else 'has not signed in yet'}); nothing changed."
+    subject, body = _mail(address, s.link, _oauth._who(), _shown(s.board, s), s.mcp_url)
     warn = ((f"Note: an earlier Google account of {address} was kept when it was taken off its last board, and is refused on this registration. "
              f"To let that earlier account in again, remove this registration (invite(address=\"{address}\", remove=true)) and invite again, but only while the new person has not signed in. "
              f"Once they have, the earlier account stays refused: the admin must delete the entry from the members file, then invite again.",)
@@ -68,14 +77,14 @@ def _registered(address: str, s: _invites.Settings, admin: str) -> str:
 
 def _removed(address: str, s: _invites.Settings) -> str:
     left, listed = _invites.remove(address, s)
-    out = [f"Removed the registration of {address} from board {s.board}."]
+    out = [f"Removed the registration of {address} from board {_shown(s.board, s)}."]
     if listed:
         out.append("The address is still let in by another entry of the members file, which was not registered this way: change that entry in the file.")
     else:
         out.append("From its next request on, that address gets no list, read or call of this board through a connector, with sign-in tokens already issued too.")
     out.append("Machine tokens and enrolled keys are not part of a registration: revoke separately any this person holds.")
     if left:
-        out.append(f"Still registered on: {', '.join(left)} (an admin of that board removes it there).")
+        out.append(f"Still registered on: {', '.join(_shown(b, s) for b in left)} (an admin of that board removes it there).")
     return "\n".join(out)
 
 

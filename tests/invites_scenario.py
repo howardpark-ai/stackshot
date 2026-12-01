@@ -570,6 +570,14 @@ def part_direct():
         check("direct: after the new person signed in, remove and invite again keeps the earlier account refused",
               members()["new@example.com"]["invited"]["former_subs"] == ["111", "222"] and invites.admit("new@example.com", "111", True) == "other_account", members())
         check("direct: a registration with no earlier account carries no such note", "earlier Google account" not in _tool.stackshot_invite("fresh@example.com"))
+        addr_file = pathlib.Path(__import__("stackshot.core.board_addresses", fromlist=["x"]).path_for(S.members_file))
+        addr_file.write_text(json.dumps({"main": "north", "zzz": "zzz-room"}))
+        try:
+            out = _tool.stackshot_invite("named@example.com")
+            check("direct: the board is named by its address, not its id, in the reply and the mail", out.startswith("Registered named@example.com on board north.") and "board main" not in out, out)
+            check("direct: another board of the person is named by its address too", _tool._shown("zzz", S) == "zzz-room" and _tool._shown("yyy", S) == "yyy")
+        finally:
+            addr_file.unlink()
     finally:
         _cfg.CFG["behind_frontdoor"], deps.get_access_token = saved, saved_get
 

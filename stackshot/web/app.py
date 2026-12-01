@@ -118,6 +118,22 @@ def _panel_ordered(request, resp):
     return resp
 
 
+def _board_menu(request, resp):
+    """A page's HTML answer with the board switcher's menu listing the boards of the signed-in person (my_boards.with_boards); any other answer, and a page that cannot be changed, as it is."""
+    try:
+        if (request.method != "GET" or not isinstance(resp, HTMLResponse) or resp.status_code != 200
+                or not str(resp.media_type or "").startswith("text/html")):
+            return resp
+        page = bytes(resp.body).decode("utf-8")
+        out = _routes_my_boards.with_boards(page, _signin._ui_email(request)) if 'class="bsw"' in page else page
+        if out != page:
+            resp.body = out.encode("utf-8")
+            resp.headers["content-length"] = str(len(resp.body))
+    except Exception as e:  # noqa: BLE001  — a menu that cannot be filled is the one row, never a refused page
+        print(f"board menu not filled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return resp
+
+
 def _android_links(request, resp):
     """A page's HTML answer to an Android request with its session links plain (core/android_link.py: no target, so the installed app opens the sala app); any other answer, request or link as it is."""
     try:
@@ -175,7 +191,7 @@ def _custom_route_ro(path, methods, **kw):
                         resp = await fn(request)
                 finally:
                     _i18n.reset_current(tok)
-                resp = _ui_renewed(request, _android_links(request, _panel_ordered(request, resp)))
+                resp = _ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, resp))))
                 if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp
@@ -189,7 +205,7 @@ def _custom_route_ro(path, methods, **kw):
                     resp = await fn(request)
             finally:
                 _i18n.reset_current(tok)
-            return _ui_renewed(request, _ro_with_banner(_android_links(request, _panel_ordered(request, resp))))
+            return _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _panel_ordered(request, resp)))))
         deco(guarded)
         return fn
     return wrap

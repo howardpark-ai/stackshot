@@ -13,6 +13,7 @@ until `[web] path_prefix` names it; another board: `/<address>/`) with the board
 from __future__ import annotations
 
 import html
+import re
 
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
@@ -45,7 +46,7 @@ _SWITCHER_JS = ("<script>(function(){if(window.__bsw)return;window.__bsw=1;funct
 def switcher(title: str) -> str:
     """The board switcher at the top of every board page, '' when there is no list of boards: a ▾ beside the board's name that opens a menu. Its first entry is the list of the person's boards
     (a link to `/`, which always draws the list, one board or several); below it is this board's own row marked as the current one. The helper sentence about boards a person is not on yet is the menu's
-    tooltip (a title attribute), never a row. The menu names no board but this one (the header has no request, so it does not read the members file): the other boards are on the list."""
+    tooltip (a title attribute), never a row. The header has no request, so it draws this board's row only; `with_boards` puts the person's other boards in on the way out."""
     if not enabled():
         return ""
     e = lambda k: html.escape(_i18n.t(k), quote=True)
@@ -55,10 +56,29 @@ def switcher(title: str) -> str:
             f'<span class="bmc" aria-hidden="true">&#10003;</span></a></div></details>' + _SWITCHER_JS)
 
 
+_CURRENT_ROW = re.compile(r'<a class="bmi cur" role="menuitem" aria-current="true"[^>]*>.*?</a>', re.S)
+
+
+def with_boards(page: str, who: str) -> str:
+    """`page` with the switcher's menu listing every board the member `who` (a sign-in address) is on, this board's row (the one marked current) kept where the file puts it. The header is drawn once for
+    everyone, so it holds this board's row only; this is put in on the way out of a request that has a signed-in person (as the side panel's order is). The page as it was when the menu is not there, the
+    file does not list this board for the person, or their boards cannot be read."""
+    m = _CURRENT_ROW.search(page) if who else None
+    if m is None:
+        return page
+    boards = _door_members.boards_of(who) or ()
+    mine = (_door.settings().board, _door_members.own_address())
+    if not any(a in mine for a, _t in boards):
+        return page
+    rows = "".join(m.group(0) if a in mine else
+                   f'<a class="bmi" role="menuitem" href="{html.escape(_href(a), quote=True)}"><span class="bmn">{html.escape(t)}</span></a>' for a, t in boards)
+    return page[:m.start()] + rows + page[m.end():]
+
+
 def _href(name: str) -> str:
     """Where a board's home is. This server's own board is at `under("/")`: `/<name>/` once `[web] path_prefix` names it (the per-board address of docs/front-door.md); before that the root address is the list, so
     the board's home is `/index.html`. Any other board has no address on this server, and is a link to `/<name>/`, the address the edge gives it."""
-    if name != _door.settings().board:
+    if name not in (_door.settings().board, _door_members.own_address()):
         return "/" + name + "/"
     return _ui.under("/") if _ui.PREFIX else "/index.html"
 
