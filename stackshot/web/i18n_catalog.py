@@ -154,6 +154,8 @@ CATALOG: dict[str, str] = {
     "routing.help_pilot": "The router rules every notice.",
     "routing.no_rulings": "not a project page: no rulings",
     "routing.help_plain": "Notices go straight to the sessions, and the router does not rule on them.",
+    "routing.sec_plan": "Plan",
+    "plan.state_sr": "item state: ",
     "routing.sec_items": "Items",
     "routing.sec_sessions": "Sessions",
     "routing.sec_anchors": "Anchors",
