@@ -426,6 +426,7 @@ def read(since: float, until: float) -> Iterator[dict[str, Any]]:
 # ---------------------------------------------------------------------------------------------------------------- what a refusal says, as a kind
 _KINDS: tuple[tuple[str, str], ...] = (
     (r"next no longer lists", "a step left out of next with no done or dropped"),
+    (r"next is one string, one step per line", "next sent as a list"),
     (r"description bullet is \d+ characters", "a description bullet over its limit"),
     (r"outcome_text bullet is \d+ characters", "an outcome_text bullet over its limit"),
     (r"description has \d+ lines", "a description over its line limit"),
