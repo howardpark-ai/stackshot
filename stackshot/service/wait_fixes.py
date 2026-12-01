@@ -147,7 +147,7 @@ def _wake_park(gid: str, now: float) -> "dict[str, Any]":
             return {"parked": False, "why": "not an open item with a wake and no park"}
         mod = _item_read._model_of(item)
         if not mod.mover or _members.is_member(mod.mover) or _waits_decision(meta):
-            return {"parked": False, "why": f"{_members.first_name()} moves it"}
+            return {"parked": False, "why": f"{_model.item_name({**meta, 'mover': mod.mover})} moves it"}
         wake = str(_wt.wake_value(meta))
         if _sf.declined(meta, _sf.WAKE_PARK, wake):
             return {"parked": False, "why": "the mover sent this wake back"}
@@ -231,7 +231,7 @@ def _wait_end_fix(gid: str, plan: "dict[str, Any]", now: float) -> "dict[str, An
         alive = mod.state == _model.ALIVE
         mover = mod.mover if alive else (mod.wait.mover if mod.wait else "")
         if not mover or _members.is_member(mover):
-            return no(f"{_members.first_name()} moves it")
+            return no(f"{_model.item_name({**meta, 'mover': mover})} moves it")
         if _sf.declined(meta, _sf.WAIT_END, tok) or _sf.marked(meta, _sf.WAIT_END, tok):
             return no("this line was fixed or sent back already")
         gap = next((g for g in _we.item_gaps(gid, meta, mover, "alive" if alive else "waiting", facts, _item_read._open_item_named, _handoff.ho_same, now,

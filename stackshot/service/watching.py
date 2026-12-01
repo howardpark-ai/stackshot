@@ -67,7 +67,8 @@ def auto_line(n: dict[str, Any]) -> bool:
 # (the wake pass too) until it is false again.
 
 def watch_label(who: str) -> str:
-    return _members.first_name() if _members.is_member(who) else (_session_label(who) or who)
+    p = _members.person_of(who) if _members.is_member(who) else None      # a member is called by their own name, never the first member's for another's item
+    return p.name if p else (_members.first_name() if _members.is_member(who) else (_session_label(who) or who))
 
 
 def passed_note(front: str) -> str:
