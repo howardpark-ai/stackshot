@@ -763,6 +763,21 @@ def part_registry_report():
     pr.update(lambda E: E.pop("prj_0000c0de"))
     check("two on one page: …and none once the stray is gone", by(run(), rr.LINE_TWO) == [])
 
+    # ---- 9b. a [[router.watch]] or [[router.quiet]] row whose agent is not on its page
+    from stackshot.core import config as _cfgm
+    _saved_router = dict(_cfgm.CFG.get("router") or {})
+    try:
+        _cfgm.CFG["router"] = {**_saved_router, "watch": [{"page": "projects/alpha", "anchor": "github:o/r#1", "agent": "home-sparrow-gone"}, {"page": "projects/alpha", "anchor": "github:o/r#2", "agent": "home-sparrow-engineer"},
+                                                         {"page": "projects/alpha", "anchor": "github:o/r#3", "agent": "home-sparrow-main"}],
+                               "quiet": [{"page": "projects/alpha", "agent": "home-sparrow-gone"}]}
+        rw = by(run(), rr.LINE_WATCH); rq = by(run(), rr.LINE_QUIET)
+        check("router rows: a watch row whose agent is not on its page is listed, once, in the plain wording; a row naming a background or a front agent of the page is not",
+              [(f["page"], f["name"]) for f in rw] == [("projects/alpha", "home-sparrow-gone")] and rw[0]["fix"].startswith("watch row for projects/alpha names home-sparrow-gone, which is not on the page"), rw)
+        check("router rows: a quiet row whose agent is not on its page is listed the same way", [(f["page"], f["name"]) for f in rq] == [("projects/alpha", "home-sparrow-gone")] and rq[0]["fix"].startswith("quiet row for projects/alpha names"), rq)
+    finally:
+        _cfgm.CFG["router"] = _saved_router
+    check("router rows: with no rows nothing is listed", not by(run(), rr.LINE_WATCH) and not by(run(), rr.LINE_QUIET))
+
     # ---- 10. who is told
     OV = anc.registry()
     def routed(live, **kw):

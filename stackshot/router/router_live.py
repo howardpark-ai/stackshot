@@ -62,7 +62,7 @@ label, sender, gist and reason, to live.jsonl as kind "digest_logged" (with its 
 twice). Nothing is pushed to any agent. The page-pass holds (the code rule `page-pass`: the page sheets of the jobs [router] page_senders
 names) are their own group, logged the same way under the head "archived for the page pass". A notice the router could not rule (CAP below)
 is stackshot's own problem, so a digest with one is delivered: to the project's builder, unmarked, listing every row of the group; a
-project with no builder takes it to its -main agent with "[for <owner>]" on line 1, since someone must see it. The quiet-hour holds of
+project with no builder takes it to its lead, unmarked, and one with no lead either to its -main agent with "[for <owner>]" on line 1, since someone must see it. The quiet-hour holds of
 the instance's [[router.quiet]] rows (router.quiet_map) go in the same pass to that agent, unmarked when it is a background
 agent. Each group has its own day mark and tries. <state>/router/digest.json records the day each group was done, the notices already
 digested (so none is sent twice) and the time of each project's last delivered digest. The routing log keeps the archived ruling as it is (a record
@@ -1425,7 +1425,7 @@ def digest_tick(now: float | None = None) -> dict[str, int]:
     """The day's digest of each live project, from [router] digest_hour on (a server that was down then sends it when it is back the
     same day) → {"sent", "empty", "failed", "logged"}. A project is done once a day per group (main, pagepass, and for router.QUIET's project
     quiet). A "main" or "pagepass" group of archived rows only is logged, not delivered; one with a notice that could not be ruled is delivered
-    (main: to the builder unmarked, else to -main marked). An empty list sends nothing. The notices listed are marked digested only when the push went through; a push
+    (main: to the builder unmarked, else the lead unmarked, else to -main marked). An empty list sends nothing. The notices listed are marked digested only when the push went through; a push
     that failed is tried again at the next ticks, DIGEST_TRIES times in the day, and then waits for the next day. Never raises."""
     out = {"sent": 0, "empty": 0, "failed": 0, "logged": 0}
     try:
@@ -1472,8 +1472,9 @@ def digest_tick(now: float | None = None) -> dict[str, int]:
                         mark = False
                     else:
                         # a notice the router could not rule is stackshot's own problem: to the project's builder, unmarked; a project with no
-                        # builder takes it to its -main agent, marked, since someone must see it
-                        target = cx.builder(aroot)
+                        # builder takes it to its lead, unmarked (a raw anchor notice among the rows is never a front agent's first read); with no lead
+                        # either, to its -main agent, marked, since someone must see it
+                        target = cx.builder(aroot) or cx.lead(aroot)
                         mark = False
                         if not target:
                             target = cx.main_agent(aroot)
