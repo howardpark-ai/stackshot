@@ -244,7 +244,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("shell: the frame is sandboxed with scripts only", len(frames) == 1 and re.findall(r'sandbox="([^"]*)"', frames[0]) == ["allow-scripts"], frames)
     check("shell: the frame names the board's item address, so its parent opens an item of the board itself and nothing else", len(frames) == 1 and 'data-items="/items/"' in frames[0], frames)
     check("shell: the one script (named by the policy's hash) opens a link from the frame by message, validated here, and never in the frame",
-          "window.addEventListener('message'" in r.text and "canvasLink" in r.text and "'noopener'" in r.text and "location.href=p+k" in r.text and len(re.findall(r"<script>", r.text)) == 1, r.text[-1800:])
+          "window.addEventListener('message'" in r.text and "canvasLink" in r.text and "window.open" not in r.text and "location.href=p+k" in r.text and len(re.findall(r"<script>", r.text)) == 1, r.text[-1800:])
+    check("raw: the page is served with the link script naming the board's item address, and the script opens and sends nothing else", 'var P="/items/"' in get("/canvas/7/raw").text and "window.open" not in get("/canvas/7/raw").text, get("/canvas/7/raw").text[-900:])
     check("shell: the number, the title, the item's link, the way back to the board", all(x in r.text for x in ("Canvas 7", "Release plan", 'href="/items/a1"', 'href="/"')), r.text[-1500:])
     hrefs = re.findall(r'href="(/canvas/7/versions/[^"]+)"', r.text)
     check("shell: one history control listing the versions, newest first, with their times", r.text.count("<details") == 1 and hrefs == [f"/canvas/7/versions/{V2}", f"/canvas/7/versions/{V1}"]

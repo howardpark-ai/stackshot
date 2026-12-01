@@ -235,14 +235,17 @@ check("adaptive: with the board's theme light the dark variant never matches", "
 
 # ---- a link clicked in the frame is sent to the window that holds it, never loaded in the frame
 LINKED = "<!doctype html><html><head><title>t</title></head><body><a href='/board/items/2127'>x</a></body></html>"
-out = P.served(LINKED)
-check("links: a page with a link gets the link script, once, in its head", out.count("<script data-canvas-links>") == 1 and out.index("data-canvas-links") < out.index("</head>"), out[:300])
-check("links: the script sends the resolved address to the parent and stops the frame's own navigation",
-      "parent.postMessage({canvasLink:u},'*')" in out and "e.preventDefault()" in out and "if(parent===window)return" in out and "a.href" in out)
+IT = "/items/"
+out = P.served(LINKED, items=IT)
+check("links: a page with a link gets the link script, once, in its head, named with the board's item address", out.count("<script data-canvas-links>") == 1 and out.index("data-canvas-links") < out.index("</head>") and 'var P="/items/"' in out, out[:300])
+check("links: the script stops only a link to an item of this board (same origin, the item address, a plain id) and sends it to the parent; nothing else is stopped or opened",
+      "parent.postMessage({canvasLink:u.href},'*')" in out and out.count("preventDefault") == 1 and "u.origin!==O||u.pathname.indexOf(P)!==0" in out and "if(parent===window)return" in out
+      and "window.open" not in out and "_blank" not in out and "location" not in out.replace("location.href", ""))
+check("links: with no item address given the page is served with no link script", "data-canvas-links" not in P.served(LINKED) and "data-canvas-links" not in P.served(LINKED, items="javascript:x") and "data-canvas-links" not in P.served(LINKED, items='/a"</script>/'))
 check("links: a page with a script (it may build links) gets it too, a page with neither does not",
-      "data-canvas-links" in P.served("<body><script>document.body.append('x')</script></body>") and "data-canvas-links" not in P.served("<body><p>hi</p></body>") and "data-canvas-links" not in P.served("<body><a>x</a></body>"))
-check("links: serving twice adds nothing more", P.served(P.served(LINKED)) == P.served(LINKED))
-check("links: the page's own text is untouched", bare(P.served(LINKED)).replace(P.link_style(LINKED, "", True), "") == LINKED, bare(P.served(LINKED))[:300])
+      "data-canvas-links" in P.served("<body><script>document.body.append('x')</script></body>", items=IT) and "data-canvas-links" not in P.served("<body><p>hi</p></body>", items=IT) and "data-canvas-links" not in P.served("<body><a>x</a></body>", items=IT))
+check("links: serving twice adds nothing more", P.served(P.served(LINKED, items=IT), items=IT) == P.served(LINKED, items=IT))
+check("links: the page's own text is untouched", bare(P.served(LINKED, items=IT)).replace(P.link_style(LINKED, "", True), "") == LINKED, bare(P.served(LINKED, items=IT))[:300])
 
 print(f"\n{len(FAILS)} failed")
 sys.exit(1 if FAILS else 0)

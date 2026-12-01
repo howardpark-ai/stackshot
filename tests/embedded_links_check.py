@@ -3,7 +3,7 @@ tests/brief_scenario.py; this is what only a browser shows of a link clicked ins
 "signed out: open the board in the browser to sign in again". In each of the three places a canvas is drawn (the home page's panel, the item's page, the canvas's own full-screen view):
 
   - a click on a link to a board item (written absolute and written relative) opens that item in the board itself (the panel shows it, or the page moves to it), and the frame is never navigated;
-  - a click on any other link (a board page that is no item, another site) opens a new tab with no opener, and the frame is never navigated;
+  - a click on any other link (a board page that is no item, another site, a `target="_blank"` link) opens no tab and leaves the board's page where it is: the script does nothing for it;
   - nothing on the board's page or in the frame says "signed out", and no script error is raised.
 
     tests/run-suite embedded_links_check     → exit 0 / 1
@@ -23,6 +23,7 @@ with socket.socket() as s:
     s.bind(("127.0.0.1", 0)); PORT = s.getsockname()[1]
 BOARD = f"https://localhost:{PORT}"
 OUTSIDE = "https://outside.example/page"
+OUTSIDE_GOT = []      # every request the other origin was asked for
 
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -121,21 +122,14 @@ def clicks(ctx, where, pg, errors, moved, arrived):
         shot(pg, f"{where}-{ident}")
         pg.goto(BOARD + START[where]); pg.wait_for_load_state("load")
         moved.clear()
-    for ident, want in (("board", BOARD + "/closed"), ("out", OUTSIDE)):
-        frame = frame_of(pg); frame.wait_for_selector("#" + ident, timeout=20000)
-        before = pg.url
-        with ctx.expect_page(timeout=20000) as new:
-            frame.click("#" + ident)
-        tab = new.value
-        try: tab.wait_for_load_state("load", timeout=15000)
-        except Exception: pass
-        check(f"{where}: the {ident} link opens a new tab at its address", tab.url.rstrip("/") == want.rstrip("/"), tab.url)
-        check(f"{where}: the new tab of the {ident} link has no opener", tab.evaluate("() => window.opener === null"), None)
-        if ident == "board": check(f"{where}: the board page in the new tab is signed in", SIGNED_OUT not in tab.inner_text("body").lower() and "sign in" not in tab.url, tab.url)
-        tab.close()
-        check(f"{where}: the {ident} link left the board's page where it was and navigated no frame", pg.url == before and not [u for u in moved if "/items/" in u or u.rstrip("/") == want.rstrip("/")], (pg.url, moved))
-        frame = frame_of(pg)
-        check(f"{where}: after the {ident} link the frame still shows the canvas", "Pick a way out" in frame.inner_text("body") and SIGNED_OUT not in frame.inner_text("body").lower(), frame.inner_text("body")[:200])
+    for ident in ("board", "out"):      # any other link keeps the sandbox's own behavior: the script opens nothing, so no tab appears and the board's page stays where it is
+        pg.goto(BOARD + START[where]); pg.wait_for_load_state("load"); moved.clear()
+        frame = frame_of(pg); frame.wait_for_selector("#" + ident, timeout=20000); pg.wait_for_timeout(500)
+        before, tabs = pg.url, len(ctx.pages)
+        frame.click("#" + ident); pg.wait_for_timeout(1500)
+        check(f"{where}: the {ident} link, which is no item, opens no new tab", len(ctx.pages) == tabs, [p.url for p in ctx.pages])
+        check(f"{where}: the {ident} link leaves the board's page where it was", pg.url == before, pg.url)
+        check(f"{where}: the {ident} link sent nothing to the other origin", not OUTSIDE_GOT, OUTSIDE_GOT)
     check(f"{where}: no script error", errors == [], errors)
 
 
@@ -145,7 +139,7 @@ START = {"item page": "/items/1", "panel": "/?item=1", "full screen": "/canvas/1
 def run(br):
     ctx = br.new_context(viewport={"width": 1100, "height": 900}, ignore_https_errors=True)
     ctx.add_cookies([cookie()])
-    ctx.route(re.compile(r"^https://outside\.example/"), lambda r: r.fulfill(status=200, content_type="text/html", body="<p>outside</p>"))
+    ctx.route(re.compile(r"^https://outside\.example/"), lambda r: (OUTSIDE_GOT.append(r.request.url), r.fulfill(status=200, content_type="text/html", body="<p>outside</p>")))
     for where, arrived in (("item page", lambda pg: pg.url.rstrip("/") == BOARD + "/items/2" and "targetword" in pg.inner_text("body")),
                            ("panel", lambda pg: "item=2" in pg.url and pg.evaluate("() => (document.getElementById('brief-main') || document.body).innerText.includes('targetword')")),
                            ("full screen", lambda pg: pg.url.rstrip("/") == BOARD + "/items/2" and "targetword" in pg.inner_text("body"))):

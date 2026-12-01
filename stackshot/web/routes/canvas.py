@@ -16,10 +16,11 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, Response
 
+from stackshot.github import ghsync as _gh
 from stackshot.service import canvas as _canvas
 from stackshot.service import canvas_page as _canvas_page
 from stackshot.web.auth.signin import _ui_guard
-from stackshot.web.ui import canvas as _ui_canvas
+from stackshot.web.ui import canvas as _ui_canvas, under
 
 _METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]      # every one answered here, so a refusal says why
 NOT_YET = "refused: canvases are not created or edited through the board before the cutover; this address reads them"
@@ -50,7 +51,7 @@ def _with_defaults(data: bytes, theme: str = "", fit: bool = False) -> bytes:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return data
-    out = _canvas_page.served(text, theme, fit)
+    out = _canvas_page.served(text, theme, fit, under(_gh.item_page("")))
     return data if out == text else out.encode("utf-8")
 
 
