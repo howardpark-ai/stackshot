@@ -135,10 +135,10 @@ mcp.example.com {
 
 A request at `/<name>/...` is answered only for a person signed in to the board and on its member list. Logged out, any first segment that is no route of the server gets the sign-in redirect, whether or not a board of that name exists. Signed in, a name no board has, a board the person is not on and a path the board lacks all get one 404, byte for byte. A bare handle, `/<name>` with no trailing slash, is not redirected: a member gets the board's home page at it, as at `/<name>/`, and a signed-out browser is sent to the sign-in with `/<name>` as the way back. The machines' routes (`/mcp`, `/client/*`, the sign-in, the OAuth routes) are not served under a name. The sign-in stays at the root: `/ui/login` and `/ui/callback` are the root addresses of `[auth] base_url`, the cookie is `Path=/`, and the way back is the prefixed address that was asked.
 
-Set `[instance] board_url` to the address with the prefix. Add the block inside the `route` of the site block that fronts the board, after the check for `/mcp`, with the port of the board that has this name:
+Set `[instance] board_url` to the address with the prefix. The block goes inside the `route` of the site block that fronts the board, after the check for `/mcp`, with the port of the board that has this name. The splitter's Caddyfile (`~/.config/stackshot/splitter.Caddyfile`) gets it generated: `install.sh units` writes one block for each `kind = "board"` backend of `[[frontdoor.backends]]` (its `address`, else its name, and the loopback host and port of its `url`) that is not the board the splitter's catch-all serves, after the `/client` line and before the catch-all. A re-render and a restart of the splitter apply it. A backend whose address is not a valid board address, or whose `url` is not plain `http` to `127.0.0.1`, `::1` or `localhost` with a port, stops the render with a message, and the installed file stays as it was. An edge that is not the splitter still takes the block by hand:
 
 ```
-	# One block per board served under a name (documentation: it is applied by a person, never by the board).
+	# One block per board served under a name (generated into the splitter's Caddyfile; written by a person for any other edge).
 	handle /<name>/* {
 		reverse_proxy 127.0.0.1:<that board's port>
 	}

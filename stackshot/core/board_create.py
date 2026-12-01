@@ -448,7 +448,7 @@ def edge_text(name: str, port: int, home: Path, brain_port: int, address: str = 
             f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nboard = "{name}"\nurl = "http://127.0.0.1:{brain_port}/mcp"\n'
             f'health_url = "http://127.0.0.1:{brain_port}/health"\ntoken_file = "{home / "secrets" / "brain.token"}"\n\n'
             f'# The board answers at /{address or name}/... once its config names it (a [web] path_prefix, or the name stored for it) and the edge sends that path to it. '
-            f'In the site block, after the check for /mcp (applied by a person):\n'
+            f'In the site block, after the check for /mcp (the splitter\'s Caddyfile gets it generated: a re-render, `install.sh units`, and a restart of the splitter apply it; by hand for any other edge):\n'
             f'#   handle /{address or name}/* {{\n#       reverse_proxy 127.0.0.1:{port}\n#   }}\n')
 
 
