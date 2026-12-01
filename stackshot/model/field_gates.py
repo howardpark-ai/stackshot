@@ -20,6 +20,7 @@ from stackshot.core import members as _members
 from stackshot.model import bullet_text as _bt
 from stackshot.model import faults as _faults
 from stackshot.model import list_repair as _lr
+from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import next_rules as _nr
 from stackshot.model import nextlines as _nl
@@ -446,7 +447,7 @@ def long_step_skipped(step: str) -> str:
     return _ss.skipped(step, _step_line_room())
 
 
-def say_long_step(step: str, lines: list[str], added: int, settled: int = 0) -> None:
+def say_long_step(step: str, lines: list[str], added: int, settled: int = 0, who: str = "") -> None:
     """The reply's line for a long step that was split into `lines` (call_log.fixed, kind step-split): what was done, or, when `added` is 0 (the summary and every one of its lines are on the item already: the same step
     sent again), that nothing was added. `settled`: how many of the lines were ticked done or dropped before and stay so (they are no open lines on the item, and the reply does not say they are)."""
     open_n = max(0, len(lines) - added - settled)
@@ -455,7 +456,7 @@ def say_long_step(step: str, lines: list[str], added: int, settled: int = 0) -> 
     was_txt = " and ".join(x for x in was if x)
     if added:
         nested = sum(len(x.splitlines()) - 1 for x in lines)      # the items of a list that stand as sub-lines under their lead-in line
-        _calls.fixed("step-split", f"the step ran {len(_steps.clean(step))} characters with {acts}, so it was split into a summary and {lns} of next that open with {_members.first().name}'s name, "
+        _calls.fixed("step-split", f"the step ran {len(_steps.clean(step))} characters with {acts}, so it was split into a summary and {lns} of next that open with {who or _model.member_word()}'s name, "
                      "which the board draws as his list; every word is in a line" + (f"; the {nested} items of a list stand as indented sub-lines under their lead-in line, ticked with it" if nested else "")
                      + ("" if added == len(lines) else f" ({was_txt}, so {added} were added)"), fields=["step", "next"])
     elif settled:
@@ -465,7 +466,7 @@ def say_long_step(step: str, lines: list[str], added: int, settled: int = 0) -> 
                      fields=["step"])
 
 
-def fix_long_owner_lines(next_: str, known: set[str]) -> str:
+def fix_long_owner_lines(next_: str, known: set[str], who: str = "") -> str:
     """The lines of next that open with the owner's name and run long with several actions, one line per action (step_split.split_line), the other lines as they are, and the reply says so (call_log.fixed).
     A line that is an open step already (`known`: its steps.key) or one whole command in backticks is left as it stands, and so is a line that has sub-lines under it (the writer's own shape). A lead-in that ends with
     a colon, followed by `1) … 2) …`, is one line with its items as indented sub-lines (step_split). The text as given when no line is split."""
@@ -482,7 +483,7 @@ def fix_long_owner_lines(next_: str, known: set[str]) -> str:
             out.append(entry)
     if not n_in:
         return next_
-    _calls.fixed("step-split", f"{n_in} line{'' if n_in == 1 else 's'} of next that open{'s' if n_in == 1 else ''} with {_members.first().name}'s name held several actions, so {'it was' if n_in == 1 else 'they were'} split into {n_out} lines, "
+    _calls.fixed("step-split", f"{n_in} line{'' if n_in == 1 else 's'} of next that open{'s' if n_in == 1 else ''} with {who or _model.member_word()}'s name held several actions, so {'it was' if n_in == 1 else 'they were'} split into {n_out} lines, "
                  "one per action; every word is in a line", fields=["next"])
     return "\n".join(out)
 

@@ -273,7 +273,7 @@ def problem(item: dict[str, Any], saved: dict[str, Any] | None = None) -> str:
     if not hit or of(saved) or has_link(step, item.get("description")):
         return ""
     old = " (the draft the item holds is retired, its step closed: pass draft= with the text for this one)" if retired(saved) else ""
-    return (f"the step asks {_members.first().name} to post, send or paste a text (\"{hit}\"), so put the text in draft=<the text exactly as it is to be pasted> (his item page shows it in a block with a Copy button), "
+    return (f"the step asks {_model.item_name(item.get('metadata'))} to post, send or paste a text (\"{hit}\"), so put the text in draft=<the text exactly as it is to be pasted> (his item page shows it in a block with a Copy button), "
             "or link the document that holds it in the step or description (an https:// link to a doc; a GitHub issue or PR link does not count)" + old)
 
 
@@ -292,5 +292,5 @@ def offer_problem(item: dict[str, Any], saved: dict[str, Any]) -> str:
     hit = _offer(m)
     if not hit or has_link(m.get("ask"), item.get("description")):
         return ""
-    return (f"the options offer {_members.first().name} a text to post, send or paste (\"{hit}\") and the draft the item holds is retired, its step closed, so his page would show none: pass draft=<the text> with this question "
+    return (f"the options offer {_model.item_name(item.get('metadata'))} a text to post, send or paste (\"{hit}\") and the draft the item holds is retired, its step closed, so his page would show none: pass draft=<the text> with this question "
             "(get prints one kept for sending), link the document that holds it in the ask or description, or pass clear_draft=true when the question is about no text")

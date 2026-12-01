@@ -15,6 +15,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
 from stackshot.model import ask_read as _ar
+from stackshot.model import member_gates as _mgates
 from stackshot.model import nextlines as _nl
 from stackshot.model import owner_steps as _hs
 from stackshot.model import steps as _steps
@@ -43,8 +44,8 @@ def _gate_alternatives(meta: dict[str, Any], description: str) -> None:
     hit = _alternatives(meta, description)
     if hit:
         raise ToolError(f"Refused: this needs=decision item names alternatives (\u201c{hit}\u201d) in its ask or description but lists no options. "
-                        f"Put each alternative in as one option so {_members.first().name} reads them on the item and the page draws a card for each, not a bare Yes / No: {_OPT_FORM}, and name the recommended one's label in the ask's Recommend part, or reword the ask so it names no alternatives (a yes/no: \u201cDecide: whether to \u2026\u201d). "
-                        f"A yes/no decision lists two options, \u201cApprove\u201d and \u201cDecline\u201d (the one you recommend marked recommended), so {_members.first().name} gets one-click buttons; an open question (what, which, how, who, when, where, why) lists its answers as options too, or is reworded as a yes/no." + _OPT_RELAUNCH)
+                        f"Put each alternative in as one option so {_mgates.asked_word(meta)} reads them on the item and the page draws a card for each, not a bare Yes / No: {_OPT_FORM}, and name the recommended one's label in the ask's Recommend part, or reword the ask so it names no alternatives (a yes/no: \u201cDecide: whether to \u2026\u201d). "
+                        f"A yes/no decision lists two options, \u201cApprove\u201d and \u201cDecline\u201d (the one you recommend marked recommended), so {_mgates.asked_word(meta)} gets one-click buttons; an open question (what, which, how, who, when, where, why) lists its answers as options too, or is reworded as a yes/no." + _OPT_RELAUNCH)
 
 
 # An open question as the Decide part of an ask with no options. The item page draws Yes / No when the item lists none, and Yes / No cannot answer "which layout the
@@ -65,7 +66,7 @@ def _gate_open_question(meta: dict[str, Any]) -> None:
         return
     raise ToolError(f"Refused: this ask lists no options and its Decide part is an open question (\u201c{_clip_line(decide, 90)}\u201d). "
                     f"The item page would show Yes / No under it, which cannot answer it. "
-                    f"Give {_rmod.OPTIONS_MIN}\u2013{_rmod.OPTIONS_MAX} options, each an answer {_members.first().name} could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: {_OPT_FORM}. "
+                    f"Give {_rmod.OPTIONS_MIN}\u2013{_rmod.OPTIONS_MAX} options, each an answer {_mgates.asked_word(meta)} could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part: {_OPT_FORM}. "
                     "Or reword the Decide part as a yes/no (pass ask=\u201cDecide: whether to \u2026 \u00b7 Recommend: yes or no \u00b7 Stakes: \u2026 \u00b7 By: \u2026\u201d on the update) with a Recommend part that answers yes or no." + _OPT_RELAUNCH)
 
 
@@ -85,7 +86,7 @@ def _gate_recommend_stance(meta: dict[str, Any]) -> None:
         return
     raise ToolError(f"Refused: this ask lists no options and its Recommend part (\u201c{_clip_line(rec, 90)}\u201d) is not a yes or a no. "
                     f"With no options the item page draws only Yes / No under the ask, which cannot answer a question whose answer is a person, a topic, a date or anything else than a yes or no. "
-                    f"Put the choices as options, {_OPT_FORM}, each an answer {_members.first().name} could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part. "
+                    f"Put the choices as options, {_OPT_FORM}, each an answer {_mgates.asked_word(meta)} could pick, exactly one recommended, and name the recommended option's label in the ask's Recommend part. "
                     "Or rephrase the Decide part as a yes/no question (\u201cDecide: whether to \u2026\u201d) with a Recommend part of yes or no." + _OPT_RELAUNCH)
 
 
@@ -104,7 +105,7 @@ def _gate_mockup(meta: dict[str, Any], description: str) -> None:
         hit = _rmod.mockup_hit(text)
         if hit:
             raise ToolError(f"Refused: this needs=decision item links a mockup ({hit}) in its {where} but not in its ask. "
-                            f"Put {_MOCKUP_ASK} in the ask's Decide part, so {_members.first().name} opens the design from the question he answers: "
+                            f"Put {_MOCKUP_ASK} in the ask's Decide part, so {_mgates.asked_word(meta)} opens the design from the question he answers: "
                             f"ask=\"Decide: <what to decide> {_MOCKUP_ASK} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_rmod.ASK_MAX} chars, the link counted).")
 
 
@@ -194,16 +195,16 @@ def long_link_hit(text: Any, prefixes: Any = None) -> str:
     return ""
 
 
-def long_link_refusal(hit: str, where: str = "the ask", option: bool = False) -> str:
-    """The refusal of a link to a long page: `where` is "the ask" or "option N (label)". An option holds no link, so the refusal of one (`option`) says the short link goes in the ask's Decide part."""
-    return f"Refused: {where} links a long page ({hit}), not a decision page. {_members.first().name} decides from the page the ask links, so " + (_LONG_LINK_FIX_OPTION if option else _LONG_LINK_FIX)
+def long_link_refusal(hit: str, where: str = "the ask", option: bool = False, meta: dict[str, Any] | None = None) -> str:
+    """The refusal of a link to a long page: `where` is "the ask" or "option N (label)". An option holds no link, so the refusal of one (`option`) says the short link goes in the ask's Decide part. `meta`: the item's, whose asked member the refusal names (none: model.member_word)."""
+    return f"Refused: {where} links a long page ({hit}), not a decision page. {_mgates.asked_word(meta)} decides from the page the ask links, so " + (_LONG_LINK_FIX_OPTION if option else _LONG_LINK_FIX)
 
 
-def _gate_ask_links(ask: Any) -> None:
+def _gate_ask_links(ask: Any, meta: dict[str, Any] | None = None) -> None:
     """Refuse an ask holding a link to a long page the instance lists. Judges only the text it is given: the caller passes the ask a call sets, never one stored."""
     hit = long_link_hit(ask)
     if hit:
-        raise ToolError(long_link_refusal(hit))
+        raise ToolError(long_link_refusal(hit, meta=meta))
 
 
 # ----------------------------------------------------------------------------- one decision per item
@@ -374,12 +375,12 @@ def _gate_one_decision(meta: dict[str, Any], description: str, lifted: bool = Fa
         return
     src = " (lifted from next's first line)" if lifted else ""
     if kind == "second":
-        raise ToolError(f"Refused: this ask{src} {why}. A decision asks one question, and its answers are the options, so that {_members.first().name} can decide from the item page alone: ask the first one now "
+        raise ToolError(f"Refused: this ask{src} {why}. A decision asks one question, and its answers are the options, so that {_mgates.asked_word(meta)} can decide from the item page alone: ask the first one now "
                         "and put the other on its own item (or fold it into the options, one option per combined answer).")
     if kind == "many":
-        raise ToolError(f"Refused: this ask{src} {why}. One decision per item, so that {_members.first().name} can decide from the item page alone: split it into one item "
+        raise ToolError(f"Refused: this ask{src} {why}. One decision per item, so that {_mgates.asked_word(meta)} can decide from the item page alone: split it into one item "
                         "per decision, and write each option out in words in the ask or the description (or list them with options=[…]).")
-    raise ToolError(f"Refused: this ask{src} {why}. {_members.first().name} must be able to decide from the item page alone: write each option out in words in the ask or the "
+    raise ToolError(f"Refused: this ask{src} {why}. {_mgates.asked_word(meta)} must be able to decide from the item page alone: write each option out in words in the ask or the "
                     "description (or list them with options=[…]), or define each code in the ask or description, e.g. ‘A: …’ or ‘2b = …’.")
 
 
@@ -445,7 +446,7 @@ def _gate_design_link(meta: dict[str, Any]) -> None:
         return
     shape = _LINK_SHAPE.format(noun=noun.split()[-1])
     art = "an" if noun[0] in "aeiou" or noun.startswith("rfc") else "a"      # an rfc, an options page
-    raise ToolError(f"Refused: this ask names {art} {noun} to approve or pick but carries no link to it. Link the {noun} in the ask: a page {_members.first().name} can open, not a path on a machine or a summary "
+    raise ToolError(f"Refused: this ask names {art} {noun} to approve or pick but carries no link to it. Link the {noun} in the ask: a page {_mgates.asked_word(meta)} can open, not a path on a machine or a summary "
                     f"(a page in the project's brain or a doc; a link only in the description does not count). Put {shape} in the Decide part, with a short link text so the whole ask stays "
                     f"within {_rmod.ASK_MAX} characters: ask=\"Decide: whether to approve the {noun} {shape} · Recommend: … · Stakes: … · By: …\".")
 
@@ -544,7 +545,7 @@ def _own_action_ask(meta: dict[str, Any], next_only: bool = False) -> str:
         return ""
     m = None if _OWN_JUDGE_RX.search(decide) else _own_action_rx().search(decide)
     if m and not next_only and not go:
-        return f"whose ask only asks whether {_members.first().name} has done his own step (“{m.group(0)}”)"
+        return f"whose ask only asks whether {_mgates.asked_word(meta)} has done his own step (“{m.group(0)}”)"
     words = _own_words(re.sub(r"^\s*decide\s*:\s*", "", decide, flags=re.I))
     named = [ln for ln in _own_action_lines(meta) if _own_line_named(words, ln)]
     if not named or not words:
@@ -554,9 +555,9 @@ def _own_action_ask(meta: dict[str, Any], next_only: bool = False) -> str:
         return ""
     shown = _clip_line(_steps.first_line(named[0]), 90)
     if yes_no and len(named) == 1:
-        return f"whose options are Yes/No over {_members.first().name}'s own next line (“{shown}”), the action its Decide part names"
+        return f"whose options are Yes/No over {_mgates.asked_word(meta)}'s own next line (“{shown}”), the action its Decide part names"
     what = "say Yes or No to" if yes_no else "approve or decline" if go else "answer"
-    return f"whose Decide part only names {_members.first().name}'s own next lines as the thing to {what} (“{_clip_line(decide, 90)}”)"
+    return f"whose Decide part only names {_mgates.asked_word(meta)}'s own next lines as the thing to {what} (“{_clip_line(decide, 90)}”)"
 
 
 def _gate_own_action(meta: dict[str, Any], create: bool = False, next_only: bool = False) -> None:
@@ -567,7 +568,7 @@ def _gate_own_action(meta: dict[str, Any], create: bool = False, next_only: bool
     how = ("create the item without needs=decision, then set step=\"<his action>\" on it by update (a create has no step)" if create
            else "use step=\"<his action>\" instead, and take decision out of needs")
     raise ToolError(f"Refused: this needs=decision item {why}. That is his step, not a decision: his Yes would be read as consent, not as the step done. "
-                    f"For something {_members.first().name} does, {how}; the board ticks the step when he says it is done. "
+                    f"For something {_mgates.asked_word(meta)} does, {how}; the board ticks the step when he says it is done. "
                     "A real choice between options stays a decision (options that name the alternatives, or an open question that lists its answers as options). A step and a real choice are two items, linked with after=.")
 
 
@@ -625,7 +626,7 @@ def _actor_note(meta: dict[str, Any], options: bool = True, ask: bool = True) ->
     one note per option (its label first, else its line), at most three of them, and the ask line's note always besides."""
     out: list[str] = []
     ask_out: list[str] = []
-    eg = _ACTOR_EXAMPLE.format(who=_members.first().name)
+    eg = _ACTOR_EXAMPLE.format(who=_mgates.asked_word(meta))
     if options:
         for n, o in enumerate(meta.get("options") or [], 1):
             if not isinstance(o, dict):

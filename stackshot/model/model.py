@@ -106,6 +106,18 @@ def item_person(meta: dict[str, Any] | None = None) -> _members.Person:
     return named[0] if named else _members.first()
 
 
+def item_name(meta: dict[str, Any] | None = None) -> str:
+    """The name of the member an item is for (`item_person`): what a refusal that is about one item calls its member. The first member's name on a board of one, and for no item."""
+    return item_person(meta).name
+
+
+def member_word(meta: dict[str, Any] | None = None) -> str:
+    """What a sentence that has no item in hand calls the member it is about: the first member's name on a board of one (the text is unchanged there), "the item's member" on a board of several; with an item, its member's name."""
+    if meta is None and len(_members.members()) > 1:
+        return "the item's member"
+    return item_name(meta)
+
+
 def names_member(who: Any, member: str) -> bool:
     """Does `who` name the member called `member`, by the name or an alias, in any case?"""
     p = _members.person_of(clean(who))

@@ -162,11 +162,11 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
         if not v:
             return {}, (400, {"error": f"{k} is required to open"})
     if not _members.is_member(mover):
-        return {}, (400, {"error": f"mover is {_members.first_name()}: this route opens items that wait on him, so his step is the one step; got {mover!r}"})
+        return {}, (400, {"error": f"mover is {_model.member_word()}: this route opens items that wait on him, so his step is the one step; got {mover!r}"})
     step = _steps.without_owner(_svcstore._shown_ids(step))      # item ids written as the create writes them into next, so the line, the step and the route's record of it are one text
     if not step:
         return {}, (400, {"error": "step is empty once his name is taken off it: say what he does"})
-    if too_long := next_faults(f"{_members.first_name()}: {step}"):      # one limit for a first and a repeat open: the line of next the create makes of the step, judged by the create tool's own gate, before anything is written
+    if too_long := next_faults(f"{(_members.person_of(mover) or _members.first()).name}: {step}"):      # one limit for a first and a repeat open: the line of next the create makes of the step, judged by the create tool's own gate, before anything is written
         return {}, (400, {"error": too_long[0]})
     if len(step) > _states.LINE_MAX:      # …and the step field's own limit, which a line with a long link can pass the gate above and still break
         return {}, (400, {"error": f"step is one line of at most {_states.LINE_MAX} characters — got {len(step)}; say what he does in one line"})

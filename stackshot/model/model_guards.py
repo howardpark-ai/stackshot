@@ -618,7 +618,7 @@ def description_units(text: Any) -> tuple[list[str], bool]:
     return [u for u, _ in prose if u], any(b for _, b in prose)
 
 
-def description_problem(text: Any) -> str:
+def description_problem(text: Any, meta: "dict[str, Any] | None" = None) -> str:
     """"" when the description reads as short bullets (or is short); else the guidance: what is thick, and how to write it. A paragraph or a bullet over DESC_PARA_MAX
     characters, or more than DESC_BLOCK_MAX characters in all with no bullet, is a thick block."""
     units, bulleted = description_units(text)
@@ -632,7 +632,7 @@ def description_problem(text: Any) -> str:
         why = f"is {total} characters with no bullet"
     else:
         return ""
-    return (f"description {why}: {_owner_display()} reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. "
+    return (f"description {why}: {_owner_display(meta)} reads it on the item page, so write it as short `- ` bullets, one line each (what it is, the links, his words), never a paragraph. "
             "A fenced code block or a `>` quote is not counted.")
 
 
@@ -839,8 +839,9 @@ def owner_mover_gap(m: dict[str, Any], mod: "_model.Model") -> str:
     return ""
 
 
-def _owner_display() -> str:
-    return _members.first().name
+def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
+    """What a guard calls the member an item is for: that member's name (model.item_name); with no item in hand model.member_word. The first member's name on a board of one."""
+    return _model.member_word(meta)
 
 
 # ---------------------------------------------------------------------------------------------------------------- the judgement
@@ -859,8 +860,8 @@ def second_mover_in(needs: list[str], project: str, ctx: Ctx) -> bool:
     return len(movers) > 1 or ("decision" in [x.lower() for x in needs] and bool(movers))
 
 
-def _wait_text(w: "_model.Wait") -> str:
-    return {"time": "a time", "anchor": "an anchor event", "item": "another item's close", "relay": f"news only {_owner_display()} relays", "event": "a fleet event", "list": "several things"}.get(w.kind, w.kind)
+def _wait_text(w: "_model.Wait", meta: "dict[str, Any] | None" = None) -> str:
+    return {"time": "a time", "anchor": "an anchor event", "item": "another item's close", "relay": f"news only {_owner_display(meta)} relays", "event": "a fleet event", "list": "several things"}.get(w.kind, w.kind)
 
 
 def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str] | None" = None, gid: str = "", after_open: Callable[[dict[str, Any]], Any] | None = None,
@@ -881,7 +882,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
     runs = (lambda *names: full or bool(tch & set(names)))
     state_run = full or bool(tch & STATE_FIELDS)
     what = ctx.shown(gid) if gid else "this item"
-    H = _owner_display()
+    H = _owner_display(m)
     out: list[Problem] = []
     flags: list[str] = []
     add = lambda key, text, field="": out.append(Problem(key, text, field))
@@ -895,7 +896,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             if w:
                 add("alarm", f"{fname} uses \"{w}\": {H} reads this, so say what happened in everyday words ({repl or 'a plainer word'}), and write the line again. Put file names, commands and code in backticks.")
     if item.get("description") and runs("description"):
-        why_ = description_problem(item.get("description"))
+        why_ = description_problem(item.get("description"), m)
         if why_:
             add("description", why_)
     for fname, text in (("goal", m.get("goal")), ("next", nxt), ("ask", m.get("ask")), ("wait_event", m.get("wait_event"))):
@@ -912,7 +913,8 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
     if wtext and runs("next"):      # his lines that ask him to run something pass the step's Windows-command check: the same judgement, the same text, naming the next line; only the lines this write sets
         for _line, body in owner_next_lines(wtext, ctx.roster()):
             scoped = ask_to_run(body, ctx.roster())
-            why_ = _sc.pane_problem(body, "next line") or (_sc.command_problem(scoped, "next line", ctx.roster()) if scoped else "")      # a `! ` line is refused with no run cue needed
+            who_ = _model.item_name(m)
+            why_ = _sc.pane_problem(body, "next line", who_) or (_sc.command_problem(scoped, "next line", ctx.roster(), who_) if scoped else "")      # a `! ` line is refused with no run cue needed
             if why_:
                 add("next_windows", why_)
                 break
@@ -1026,7 +1028,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             if not w.event:
                 miss.append(f"a relay wait names the party or event {H} relays: wait_event=<who or what>")
         if miss:
-            add("wait_input", f"{what} waits on {_wait_text(w)} but its input is missing: " + " ".join(miss) + "." + drop_hint)
+            add("wait_input", f"{what} waits on {_wait_text(w, m)} but its input is missing: " + " ".join(miss) + "." + drop_hint)
         why = ctx.mover_problem(w.mover, project)
         if why:
             who = f"the mover who takes it then, {ctx.label(w.mover)}, {why}" if w.mover else "it names no mover to take it then (no session in needs, and no project builder or -main agent)"
@@ -1059,7 +1061,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             relay_end = (_wt.stored_until(m) if unread else w.until) or (clean(m.get("wake")) if date_ends else "")
             end = ("" if unread else clean(m.get("ask_by"))) or (w.backstop if w.kind != "relay" else "") or (relay_end if w.kind == "relay" else "")
             if not end:
-                add("no_end", f"{what}'s wait on {_wait_text(w)} has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived"
+                add("no_end", f"{what}'s wait on {_wait_text(w, m)} has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived"
                               + (" (a backstop date does the same)" if w.kind != "relay" else "") + "." + drop_hint)
     return out, flags
 

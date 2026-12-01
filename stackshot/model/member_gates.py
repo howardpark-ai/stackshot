@@ -50,6 +50,11 @@ def asked_member(meta: dict[str, Any]) -> str:
     return p.name if p else _model.item_person(meta).name
 
 
+def asked_word(meta: dict[str, Any] | None = None) -> str:
+    """What a refusal about an ask calls the member it asks: asked_member of the item's meta; with no meta (a check of an ask that has no item in hand) model.member_word, the first member's name on a board of one."""
+    return _model.member_word() if meta is None else asked_member(meta)
+
+
 def may_answer(meta: dict[str, Any], member: str) -> bool:
     """Is what stands on the item asked of `member`, so that their answer counts? A question (a decision need with its ask or options, or with no step beside it) is asked_member's; else a your-step
     is every member's who has a part in it (steps.takes_part); an item that asks neither is its own member's (model.item_person). Always true with one member."""
@@ -117,7 +122,7 @@ def gate_members(meta: dict[str, Any]) -> None:
     names = listed()
     yl = you_lines(meta)
     if yl:
-        raise ToolError(f"Refused: the line `{yl[0][:60]}` opens with `you:`, which names no member, and this board has several ({names}). Open it with the member's name, `{_members.first().name}: …`")
+        raise ToolError(f"Refused: the line `{yl[0][:60]}` opens with `you:`, which names no member, and this board has several ({names}). Open it with the member's name, `{_model.item_name(meta)}: …`")
     asks = "decision" in _needs_kinds(meta)
     step = meta.get("state") == "your-step" or bool(str(meta.get("step") or "").strip())
     if not (asks or step):
@@ -126,7 +131,7 @@ def gate_members(meta: dict[str, Any]) -> None:
     what = "a decision" if asks and not step else "a step of a member's" if step and not asks else "a decision and a step"
     if not named:
         raise ToolError(f"Refused: this item waits on a member ({what}) and names none, and this board has several ({names}). Name the member: mover=<one of {names}>, or open the step's line "
-                        f"or a line of next with the member's name (`{_members.first().name}: …`)")
+                        f"or a line of next with the member's name (`<member>: …`)")
     pair = _model.named_people({"mover": meta.get("mover")}, meta.get("step"))      # the ask is the mover's, the step is its own line's: a `<member>:` line of next about something else is no third claim
     if asks and step and len(pair) > 1:
         raise ToolError(f"Refused: the ask and the step of this item are for different members ({', '.join(p.name for p in pair)}). An ask beside a step names the same member: "

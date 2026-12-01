@@ -229,8 +229,8 @@ def _form_notes(description: str = "", next_: str = "", parked: bool = False, me
         out.append("this item now waits on someone outside, and no thread is anchored to it: anchor the thread it waits on in this same turn "
                    f"(anchors(project, add=[url], items=[{gid or 'its id'}])), so its reply wakes you and the item links it")
     if parked and meta is not None and _waits_on_owner(str(meta.get("next") or "")) and not _item_read.parked_for_owner({"status": "open", "metadata": meta}):
-        out.append(f"this park's next says it waits on {_members.first_name()}: park his call with needs=[<session>] and mover={_members.first_name()} (his ask returns at the date), or give it needs=decision with its ask, "
-                   f"or after=[<the item that carries the ask>], which releases it when that item closes (a wake on an item {_members.first_name()} has already answered is fine)")
+        out.append(f"this park's next says it waits on {_model.item_name(meta)}: park his call with needs=[<session>] and mover={_model.item_name(meta)} (his ask returns at the date), or give it needs=decision with its ask, "
+                   f"or after=[<the item that carries the ask>], which releases it when that item closes (a wake on an item {_model.item_name(meta)} has already answered is fine)")
     if cmd and meta is not None and (why := _command_note(meta)):
         out.append(why)
     if why := _report_note(next_):

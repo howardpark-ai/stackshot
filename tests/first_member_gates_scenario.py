@@ -74,10 +74,11 @@ if one and two and rev:
     check("one member: the command line and the quote check answer for the member",
           o["command"] == [True, False] and o["words"] == ["quoted in the text", "", "quoted in the text"], o)
     check("one member: the actor note's example names the member", "Pat" in o["actor"], o["actor"])
-    check("two members: the first member is named, the second never", two["now"] == one["now"] and "Sam" not in two["now"]["long_link"] and "Sam" not in two["now"]["actor"], two["now"])
+    check("two members: the actor note names the first member (an item with no member of its own), the second never", two["now"]["actor"] == one["now"]["actor"] and "Sam" not in two["now"]["actor"], two["now"])
+    check("two members: the long-link refusal of no item says the item's member", "the item's member decides from the page the ask links" in two["now"]["long_link"] and "Pat" not in two["now"]["long_link"] and "Sam" not in two["now"]["long_link"], two["now"]["long_link"])
     r2 = rev["now"]
     check("the list put the other way round: the first member of it is named, in the texts, the command line and the quote check",
-          r2["first"] == "Sam" and r2["long_link"].replace("Sam", "Pat") == o["long_link"] and r2["actor"].replace("Sam", "Pat") == o["actor"]
+          r2["first"] == "Sam" and r2["long_link"] == two["now"]["long_link"] and r2["actor"].replace("Sam", "Pat") == o["actor"]
           and r2["command"] == [False, True] and r2["words"] == ["", "quoted in the text", ""], r2)
     check("the first call and the call after the list changed agree for one member", one["start"] == one["now"])
 
