@@ -19,7 +19,7 @@ MIN_W, TOP_W, KEEP_BOARD = 320, 900, 360      # the narrowest it goes; the wides
 # The width the person dragged the panel to, read before the first paint (a script in the home page's head): the panel is drawn from --bw, which this sets on <html> when a stored width is valid.
 # The one place the bounds are (window.ssBW); the panel's script uses it. A stored value that is not a whole number of px between MIN_W and TOP_W is ignored, and one the window cannot hold is cut to the window.
 HEAD = ("<script>(function(){var W=window.ssBW={key:'@KEY@',min:@MIN@,top:@TOP@,def:@DEF@,"
-        "max:function(){var v=window.innerWidth;return Math.max(W.min,Math.min(W.top,Math.round(v*.7),v-@KEEP@))},"
+        "max:function(){var v=document.documentElement.clientWidth;return Math.max(W.min,Math.min(W.top,Math.round(v*.7),v-@KEEP@))},"
         "clamp:function(n){return Math.min(W.max(),Math.max(W.min,n))},"
         "read:function(){try{var s=localStorage.getItem(W.key);if(!/^[0-9]{1,4}$/.test(s||''))return null;var n=+s;return n>=W.min&&n<=W.top?n:null}catch(e){return null}},"
         "apply:function(n){var r=document.documentElement.style;if(n==null)r.removeProperty('--bw');else r.setProperty('--bw',W.clamp(n)+'px')}};"
@@ -329,15 +329,15 @@ return}
 // ---- the panel
 var scrim=$('#brief-scrim'),root=document.documentElement,body=document.body,MQ=matchMedia('__NARROW__'),homeY=0,last=null,inerted=[],drag=null;
 // the panel's width, on a wide screen: dragged by its left edge or with the arrow keys, and kept in this browser (ssBW, the head script, holds the bounds and reads the stored width)
-var H=$('#brief-resize'),W=window.ssBW,rs=null;
+var H=$('#brief-resize'),W=window.ssBW,rs=null,sx=0,sw=0;
 function wide(){return P.getBoundingClientRect().width}
 function grip(){if(!H||!W)return;H.setAttribute('aria-valuemin',W.min);H.setAttribute('aria-valuemax',W.max());H.setAttribute('aria-valuenow',Math.round(wide()))}
 function widen(n,keep){n=Math.round(W.clamp(n));W.apply(n);if(keep)try{localStorage.setItem(W.key,String(n))}catch(e){}grip()}
 function fresh(){try{localStorage.removeItem(W.key)}catch(e){}W.apply(null);grip()}
 function ungrab(){if(rs===null)return;var id=rs;rs=null;body.classList.remove('brief-resizing');try{H.releasePointerCapture(id)}catch(x){}}
 if(H&&W){
-H.addEventListener('pointerdown',function(e){if(MQ.matches||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();rs=e.pointerId;try{H.setPointerCapture(e.pointerId)}catch(x){}body.classList.add('brief-resizing')});
-H.addEventListener('pointermove',function(e){if(rs===e.pointerId)widen(window.innerWidth-e.clientX,false)});
+H.addEventListener('pointerdown',function(e){if(MQ.matches||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();rs=e.pointerId;sx=e.clientX;sw=wide();try{H.setPointerCapture(e.pointerId)}catch(x){}body.classList.add('brief-resizing')});
+H.addEventListener('pointermove',function(e){if(rs===e.pointerId)widen(sw+(sx-e.clientX),false)});
 function release(e){if(rs!==e.pointerId)return;var save=e.type==='pointerup';ungrab();if(save)widen(wide(),true);else grip()}
 H.addEventListener('pointerup',release);H.addEventListener('pointercancel',release);
 H.addEventListener('dblclick',fresh);

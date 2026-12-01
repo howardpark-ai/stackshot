@@ -43,8 +43,9 @@ def pins(page: str, head_js: str, node: bool) -> list[str]:
     pin("touch and pen drag, a mouse only with its main button", "e.pointerType==='mouse'&&e.button!==0" in ps)
     pin("selection and iframes are held during a drag and given back", "classList.add('brief-resizing')" in ps and "classList.remove('brief-resizing')" in ps
         and "body.brief-resizing{user-select:none;-webkit-user-select:none" in page and "body.brief-resizing iframe{pointer-events:none}" in page)
-    pin("the width is kept when a drag ends or a key moves it, not while it moves", "localStorage.setItem(W.key,String(n))" in ps and "widen(window.innerWidth-e.clientX,false)" in ps
+    pin("the width is kept when a drag ends or a key moves it, not while it moves", "localStorage.setItem(W.key,String(n))" in ps and "widen(sw+(sx-e.clientX),false)" in ps
         and "widen(wide(),true)" in ps and "widen(wide()+d*(e.shiftKey?64:16),true)" in ps)
+    pin("a drag moves the width by the pointer's distance from where it began, and the window's room is its clientWidth, not innerWidth (a scrollbar is not the panel's)", "sx=e.clientX;sw=wide()" in ps and "innerWidth" not in ps and "innerWidth" not in h and "var v=document.documentElement.clientWidth;" in h)
     pin("arrows step 16 px, Shift 64 px, left widens", "e.key==='ArrowLeft'?1:e.key==='ArrowRight'?-1:0" in ps)
     pin("a double click and Enter go back to the default and forget the kept width", "addEventListener('dblclick',fresh)" in ps and "e.key==='Enter'" in ps
         and "localStorage.removeItem(W.key)" in ps and "W.apply(null)" in ps)
@@ -64,9 +65,9 @@ NODE_TEST = r"""
 const store={};let width=1280;
 global.localStorage={getItem:k=>(k in store?store[k]:null),setItem:(k,v)=>{store[k]=String(v)},removeItem:k=>{delete store[k]}};
 const props={};
-global.document={documentElement:{style:{setProperty:(k,v)=>{props[k]=v},removeProperty:k=>{delete props[k]}}}};
+global.document={documentElement:{clientWidth:1280,style:{setProperty:(k,v)=>{props[k]=v},removeProperty:k=>{delete props[k]}}}};
 global.window=global;
-function run(w,val){width=w;window.innerWidth=w;for(const k in props)delete props[k];if(val===undefined)delete store['ss-brief-width'];else store['ss-brief-width']=val;
+function run(w,val){width=w;document.documentElement.clientWidth=w;window.innerWidth=w+15;for(const k in props)delete props[k];if(val===undefined)delete store['ss-brief-width'];else store['ss-brief-width']=val;
  eval(process.argv[1]);return props['--bw']}
 const bad=[];function eq(n,a,b){if(a!==b)bad.push(n+': '+a+' != '+b)}
 eq('none',run(1280),undefined);
