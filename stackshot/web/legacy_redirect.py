@@ -49,7 +49,9 @@ def moved(prefix: str, address: str) -> str | None:
     if not prefix or not enabled():
         return None
     path = address.split("?", 1)[0].split("#", 1)[0]
-    return prefix + address if is_page(path) else None
+    if not is_page(path):
+        return None
+    return prefix + "/" + address[len("/index.html"):] if path == "/index.html" else prefix + address      # the old home goes straight to the clean address `<prefix>/`
 
 
 def target(scope: dict[str, Any], prefix: str) -> str | None:
@@ -61,4 +63,6 @@ def target(scope: dict[str, Any], prefix: str) -> str | None:
     if path.startswith("//") or not is_page(path) or not raw.startswith("/") or not raw.isascii() or not raw.isprintable() or " " in raw:
         return None
     query = bytes(scope.get("query_string") or b"").decode("latin-1")
+    if path == "/index.html":      # the old home goes straight to the clean address `<prefix>/`, one hop (BoardAddress sends `<prefix>/index.html` there too)
+        return prefix + "/" + ("?" + query if query else "")
     return prefix + raw + ("?" + query if query else "")

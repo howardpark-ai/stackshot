@@ -297,6 +297,11 @@ class BoardAddress:
         elif where == "none" or not _signin._ui_email(request):      # signed in, and no member of this board (or this is no board of this server's)
             await self._not_found(scope, receive, send)
             return
+        if rest == "/index.html" and scope.get("method") in ("GET", "HEAD"):      # the home's clean address is `<prefix>/`: a 302 (not a 301, like the old root addresses, so it can be switched off)
+            from starlette.responses import RedirectResponse
+            query = bytes(scope.get("query_string") or b"").decode("latin-1")
+            await RedirectResponse(self.prefix + "/" + ("?" + query if query else ""), status_code=302, headers={"Cache-Control": "no-store"})(scope, receive, send)
+            return
         inner = {**scope, "path": rest, "raw_path": rest.encode("utf-8"), "board_own_address": True}      # the mark that tells `/<name>/` (this board's home) from the root `/` (the list of web/routes/my_boards.py)
         swapped = False
 

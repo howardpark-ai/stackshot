@@ -251,6 +251,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         static = ("/favicon", "/fonts", "/manifest", "/apple-touch", "/icon")
         for p in MEMBER_GETS:
             ps, pp = PLAIN["gets"][p], seen[p]
+            if p == "/index.html":      # the one address whose answer differs on purpose: a prefix-less board serves its home there (200), a named board sends it to its clean address
+                check("member /index.html: a board with no prefix serves the home there as before; a named board answers a 302 to `<prefix>/`", ps[0] == 200 and not ps[1] and pp[:2] == [302, "/bd/"], (ps[:2], pp[:2]))
+                continue
             check(f"member {p}: the same status at /b and at the root", ps[0] == pp[0], (p, ps[:2], pp[:2]))
             check(f"member {p}: a redirect goes to the same page under the prefix", strip(pp[1]) == ps[1] if pp[1].startswith("/bd") or not pp[1] else pp[1] == ps[1], (ps[1], pp[1]))
             check(f"member {p}: its root addresses are the root's with /bd in front, bar the shared static files", sorted(strip(a) for a in pp[2] if a.startswith("/bd")) == sorted(a for a in ps[2] if not a.startswith(static)), (ps[2], pp[2]))
@@ -342,16 +345,38 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     OLD_PAGES = ["/items/a1", "/items/a2", "/items/a1/brief", "/items/a1/answer-frame", "/items/a1.html", "/items/a1/files/x/y", "/closed", "/projects", "/projects/alpha", "/search?q=item&n=2", "/runners", "/audits",
                  "/landed", "/routing/alpha.html", "/canvas/9", "/index.html"]
     for p in OLD_PAGES:
+        new = "/bd/" if p == "/index.html" else "/bd" + p      # the old home goes straight to the clean address, one hop
         r = req("GET", p, ADA)
-        check(f"old address {p}: a member gets a 302 to the same address under the prefix, query kept", r.status_code == 302 and r.headers.get("location") == "/bd" + p and r.headers.get("cache-control") == "no-store", (r.status_code, r.headers.get("location")))
+        check(f"old address {p}: a member gets a 302 to the same address under the prefix, query kept", r.status_code == 302 and r.headers.get("location") == new and r.headers.get("cache-control") == "no-store", (r.status_code, r.headers.get("location")))
         lo = req("GET", p)
-        check(f"old address {p}: signed out, the sign-in redirect asks for the new address", lo.status_code == 302 and lo.headers.get("location") == "/ui/login?next=" + quote("/bd" + p, safe=""), (lo.status_code, lo.headers.get("location")))
+        check(f"old address {p}: signed out, the sign-in redirect asks for the new address", lo.status_code == 302 and lo.headers.get("location") == "/ui/login?next=" + quote(new, safe=""), (lo.status_code, lo.headers.get("location")))
         if p in ("/items/a1.html", "/landed", "/items/a1/answer-frame"): continue      # the app's own answers there are not a member check (a 301 to the page under the prefix, the frame's public page): unchanged by this step, so no claim here
         nm = req("GET", p, BEA)
         check(f"old address {p}: signed in and on no list of this board's, no redirect to the board's address (today's answer: the sign-in's)", "/bd" not in nm.headers.get("location", "") and nm.status_code in (302, 401, 403, 404) and "ZEBRAWORD" not in nm.text, (nm.status_code, nm.headers.get("location")))
         check(f"old address {p}: the same answer for a non-member as with the switch's own code absent (the sign-in for the old address)", nm.headers.get("location", "") in ("", "/ui/login?next=" + quote(p, safe="")), nm.headers.get("location"))
     check("HEAD of an old address is the same 302 as GET", all((lambda h, g: (h.status_code, h.headers.get("location")) == (g.status_code, g.headers.get("location")) == (302, "/bd" + p))(req("HEAD", p, ADA), req("GET", p, ADA)) for p in ("/items/a1", "/closed", "/search?q=x")))
     check("HEAD of an old address, signed out, is the sign-in redirect", (lambda r: r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Fbd%2Fitems%2Fa1")(req("HEAD", "/items/a1")))
+    # ---- the clean home address: `<prefix>/index.html` is a 302 to `<prefix>/`
+    ix = req("GET", "/bd/index.html", ADA)
+    check("`<prefix>/index.html` is a 302 to `<prefix>/`, never cached", ix.status_code == 302 and ix.headers.get("location") == "/bd/" and ix.headers.get("cache-control") == "no-store", (ix.status_code, ix.headers.get("location")))
+    ixq = req("GET", "/bd/index.html?tab=a&n=2", ADA)
+    check("`<prefix>/index.html?q` keeps the query", ixq.status_code == 302 and ixq.headers.get("location") == "/bd/?tab=a&n=2", (ixq.status_code, ixq.headers.get("location")))
+    check("HEAD of `<prefix>/index.html` is the same 302 as GET", all((lambda h, g: (h.status_code, h.headers.get("location")) == (g.status_code, g.headers.get("location")))(req("HEAD", q, ADA), req("GET", q, ADA)) for q in ("/bd/index.html", "/bd/index.html?tab=a")) and req("HEAD", "/bd/index.html?tab=a", ADA).headers.get("location") == "/bd/?tab=a")
+    home_slash, home_bare = req("GET", "/bd/", ADA), req("GET", "/bd", ADA)
+    check("`<prefix>/` and `<prefix>` still give the board home, 200, no redirect", home_slash.status_code == 200 and home_bare.status_code == 200 and "location" not in home_slash.headers and "location" not in home_bare.headers and home_slash.text == home_bare.text and "<html" in home_slash.text.lower(),(home_slash.status_code, home_bare.status_code))
+    check("the redirect's target is the home: following `<prefix>/index.html` ends at a 200 with no second redirect", req("GET", ix.headers["location"], ADA).status_code == 200)
+    old = req("GET", "/index.html?tab=a", ADA)
+    check("the legacy root `/index.html` goes to `<prefix>/` in one hop, query kept", old.status_code == 302 and old.headers.get("location") == "/bd/?tab=a" and req("GET", old.headers["location"], ADA).status_code == 200, (old.status_code, old.headers.get("location")))
+    check("`<prefix>/index.html`, signed out: the sign-in redirect (no Location tells the board's home to a stranger)", (lambda r: r.status_code == 302 and r.headers.get("location") == "/ui/login?next=" + quote("/bd/index.html", safe=""))(req("GET", "/bd/index.html")))
+    check("`<prefix>/index.html`, signed in and on no list: the one 404, no redirect", (lambda r: (r.status_code, r.content) == CANON and "location" not in r.headers)(req("GET", "/bd/index.html", BEA)))
+    check("another board's `/other/index.html` is the one 404 for a member, no redirect", (lambda r: (r.status_code, r.content) == CANON and "location" not in r.headers)(req("GET", "/other/index.html", ADA)))
+    pi = req("POST", "/bd/index.html", ADA, data={"x": "1"}, headers={"Origin": BOARD})
+    check("POST at `<prefix>/index.html` is not redirected to the home", pi.headers.get("location") != "/bd/", (pi.status_code, pi.headers.get("location")))
+    for evil in ("/bd//evil.example/index.html", "/bd/\\evil.example/index.html", "/bd/%5Cevil.example/index.html", "//evil.example/index.html", "/\\evil.example/index.html", "/bd/index.html//evil.example"):
+        for who in (ADA, None):
+            r = req("GET", evil, who)
+            loc = r.headers.get("location", "")
+            check(f"no open redirect at {evil} ({'member' if who else 'signed out'}): any Location starts with one `/` and no `//` or backslash, and never names the other host", (not loc or (loc.startswith("/") and not loc.startswith("//") and "\\" not in loc)) and "evil.example" not in loc.split("next=")[0], (r.status_code, loc))
     r = req("POST", "/for-you/seen", ADA, data={"id": "all"}, headers={"Origin": BOARD})
     check("a POST at an old address is not redirected: the write is done as before", r.status_code == wr["for-you"][0] and r.headers.get("location") == "/bd/#for-you", (r.status_code, r.headers.get("location")))
     r = req("POST", "/items/a1/answer", ADA, data={"token": "bad", "choice": "Hold it"}, headers={"Origin": BOARD})
