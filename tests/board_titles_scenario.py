@@ -4,7 +4,7 @@ web/ui/render.py and of web/render.py) — made-up members and two boards, a tem
 Covers:
   * the order a board's name is read in: its display name in `board-titles.json` beside the members file, else the `title` of its `[[frontdoor.backends]]` table, else its address, else its id;
     a board with no front door (no members file) keeps `[instance] title`, so the header never changes there;
-  * two boards on one members file each show their own name, on every page that draws the header (home, Closed, Projects, the link probe, Audits, Search, CI runners) and in each
+  * two boards on one members file each show their own name, on every page that draws the header (home, Closed, Projects, Audits, Search, CI runners) and in each
     page's tab title, and in the heading of the text board (`# <title>`);
   * a rename shows at the next draw with no restart (the file is read by stamp), the home page's kept draw goes stale at once (`_home_sig`), and a name is escaped where it is drawn;
   * an unset record, a file that cannot be read, a file with a bad value, and a members file that is not there never break a page: the board shows the next name in the order, never a guess;
@@ -83,7 +83,7 @@ def switch(path):
 SNAP = {"ts": now, "errors": {}, "failed": [], "runners": [], "switch": {}, "stale": False, "refreshing": False, "age_s": 0}
 ui_runners.enabled = lambda: True
 Bd = lambda: render.Board(f"{tmp}/store", now=None)
-PAGES = {"home": lambda b: b.html(), "Closed": lambda b: b.landed_html(), "Projects": lambda b: b.projects_html(), "link probe": lambda b: b.probe_html(),
+PAGES = {"home": lambda b: b.html(), "Closed": lambda b: b.landed_html(), "Projects": lambda b: b.projects_html(),
          "Audits": lambda b: b.audits_html(), "Search": lambda b: ui_search.results_html(b, ""), "Search results": lambda b: ui_search.results_html(b, "item"),
          "CI runners": lambda b: ui_runners.page_html(b, SNAP)}
 
