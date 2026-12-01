@@ -9,7 +9,7 @@ Covers:
   * a member of B never gets a text that names A: the `/` body of a member of B is diffed against A's name and address;
   * `/<name>/` (the mark of this board's own address) is the home, `/` the list; `/boards` redirects to `/`;
   * a `title` key is ignored with a note: a board has no second label;
-  * the board switcher (a ▾ beside the name, its first entry "My boards list", this board marked current, the helper sentence a tooltip) is on the home, an item page and a project page, once each, and not on /join; a board without the members file, or with the sign-in left to the edge (`[auth] ui_open`), has no
+  * the board switcher (a ▾ beside the name, its rows only, no heading line, this board marked current, the helper sentence a tooltip) is on the home, an item page and a project page, once each, and not on /join; a board without the members file, or with the sign-in left to the edge (`[auth] ui_open`), has no
     list and no link, and its `/` is the home as before;
   * logged out: a browser is sent to the sign-in with `/` as the page to come back to, a script gets the 401, a forged cookie is nobody; sign-in with no page asked for returns to `/`, and a page that was asked for is kept;
   * the answers make no write: the store, the members file and the cookies are as they were, and a POST is no route of them.
@@ -258,7 +258,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         r = req("GET", path, ADA)
         check(f"{label} answers a member and carries the link once", r.status_code == 200 and mylinks(r.text) == 1, (r.status_code, r.text.count("My boards")))
         check(f"{label}: the link is in the header, with no explaining text beside it", r.text.find('class="bsw"') < r.text.find("</header>") and 'class="myb"' not in r.text and "boards.menu" not in r.text)
-    for who, why, nrows in ((ADA, "two boards", 3), (DEE, "one board", 2)):
+    for who, why, nrows in ((ADA, "two boards", 2), (DEE, "one board", 1)):
         r = req("GET", "/index.html", who)
         menu = re.search(r'<details class="bsw"><summary class="bsw-b" aria-label="[^"]*">&#9662;</summary><div class="bmenu" role="menu" title="([^"]*)">(.*?)</div></details>', r.text, flags=re.S)
         check(f"{why}: the board name has the ▾ menu, with one board as with several", menu is not None, r.text[:300])

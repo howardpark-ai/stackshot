@@ -44,15 +44,15 @@ _SWITCHER_JS = ("<script>(function(){if(window.__bsw)return;window.__bsw=1;funct
 
 
 def switcher(title: str) -> str:
-    """The board switcher at the top of every board page, '' when there is no list of boards: a ▾ beside the board's name that opens a menu. Its first entry is the list of the person's boards
-    (a link to `/`, which always draws the list, one board or several); below it is this board's own row marked as the current one. The helper sentence about boards a person is not on yet is the menu's
+    """The board switcher at the top of every board page, '' when there is no list of boards: a ▾ beside the board's name that opens a menu. Its rows are the person's boards, this board's own row
+    marked as the current one (no heading line; the full list stays at `/`, which the menu does not link to). The helper sentence about boards a person is not on yet is the menu's
     tooltip (a title attribute), never a row. The header has no request, so it draws this board's row only; `with_boards` puts the person's other boards in on the way out."""
     if not enabled():
         return ""
     e = lambda k: html.escape(_i18n.t(k), quote=True)
     title = _door_members.own_name() or title      # the row shows the board's name, as every other row does, never the page title (`stackshot: <name>`) the header is given
     return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.switch")}">&#9662;</summary>'
-            f'<div class="bmenu" role="menu" title="{e("boards.tip")}"><a class="bmh" role="menuitem" href="{ROOT}">{html.escape(_i18n.t("boards.menu"))}</a>'
+            f'<div class="bmenu" role="menu" title="{e("boards.tip")}">'
             f'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="{html.escape(title, quote=True)}, {e("boards.current")}" href="{html.escape(_href(_door.settings().board), quote=True)}"><span class="bmn">{html.escape(title)}</span>'
             f'<span class="bmc" aria-hidden="true">&#10003;</span></a></div></details>' + _SWITCHER_JS)
 
