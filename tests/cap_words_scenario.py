@@ -194,11 +194,39 @@ check("A: park_words reads \"postpone\", a Japanese hold and a park, not a bare 
       W.park_words("i say we postpone for now") and W.park_words("これは来月まで保留にしよう") and W.park_words("keep this parked until jun 4") and not W.park_words("Approve") and not W.park_words("see example.org"), None)
 
 KP = W.park_words      # Korean written as escapes (the public scan flags literal Hangul)
-check("A: park_words reads Korean park wording (park, hold, put off, wait, 'until' beside a day or hour), not a bare approval",
-      all(KP(s) for s in ("\ubaa9\uc694\uc77c \uc624\ud6c4 2\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\ud574\uc918", "\ubcf4\ub958\ud574\uc918", "\ubbf8\ub904\uc918", "\ub2e4\uc74c \uc8fc\uae4c\uc9c0", "\uae30\ub2e4\ub824\uc918"))
-      and not any(KP(s) for s in ("\uc88b\uc544 \uc9c4\ud589\ud574", "\uc2b9\uc778")), None)
-check("A: a Korean negation is no park (don't wait, don't hold, don't put off, not until)",
-      not any(KP(s) for s in ("\uae30\ub2e4\ub9ac\uc9c0 \ub9c8", "\ubcf4\ub958\ud558\uc9c0 \ub9c8", "\ubbf8\ub8e8\uc9c0 \ub9d0\uace0 \ud574\uc918", "\uae08\uc694\uc77c\uae4c\uc9c0 \uae30\ub2e4\ub9ac\uc9c0 \ub9c8")), None)
+def ko(**rows):      # {label: (text, parks?)} -> one check per row, so a failure names the text
+    for label, (text, want) in rows.items():
+        check(f"A: park_words({label}) is {want}", KP(text) is want, text)
+ko(park_time=("\ubaa9\uc694\uc77c \uc624\ud6c4 2\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\ud574\uc918", True),
+   hold=("\ubcf4\ub958\ud574\uc918", True), hold_spaced=("\ubcf4\ub958 \ud574\uc918", True), hold_as=("\ubcf4\ub958\ub85c", True),
+   put_off=("\ubbf8\ub904\uc918", True), put_off_let=("\ubbf8\ub8e8\uc790", True), wait=("\uae30\ub2e4\ub824\uc918", True), wait_bare=("\uae30\ub2e4\ub824", True),
+   wait_noun_do=("\ub300\uae30\ud574\uc918", True), wait_noun=("\ub300\uae30", True), wait_in_progress=("\ub300\uae30 \uc911", True), park_do=("\ud30c\ud0b9\ud574", True), park_bare=("\ud30c\ud0b9", True),
+   until_next_monday_hold=("\ub2e4\uc74c \uc8fc \uc6d4\uc694\uc77c\uae4c\uc9c0 \ubcf4\ub958\ud574\uc918", True), until_tomorrow_put_off=("\ub0b4\uc77c\uae4c\uc9c0 \ubbf8\ub904\uc918", True),
+   until_date_park=("12\uc6d4 3\uc77c\uae4c\uc9c0 \ud30c\ud0b9", True),
+   # "until" (kka-ji) is also "by": a date and kka-ji alone is a work request, never a park
+   by_tomorrow_make=("\ub0b4\uc77c\uae4c\uc9c0 \ub9cc\ub4e4\uc5b4\uc918", False), by_friday_do=("\uae08\uc694\uc77c\uae4c\uc9c0 \ud574\uc918", False), next_week_only=("\ub2e4\uc74c \uc8fc\uae4c\uc9c0", False),
+   # a stem inside a longer noun is no park word
+   big_company_hiring=("\ub300\uae30\uc5c5 \ucc44\uc6a9", False), wait_time_long=("\ub300\uae30\uc2dc\uac04 \uae38\ub2e4", False), waitlist_person=("\ub300\uae30\uc790 \uba85\ub2e8", False),
+   approve=("\uc88b\uc544 \uc9c4\ud589\ud574", False), approve_word=("\uc2b9\uc778", False))
+ko(no_wait=("\uae30\ub2e4\ub9ac\uc9c0 \ub9c8", False), no_hold=("\ubcf4\ub958\ud558\uc9c0 \ub9c8", False), not_put_off_do=("\ubbf8\ub8e8\uc9c0 \ub9d0\uace0 \ud574\uc918", False),
+   not_wait_until=("\uae08\uc694\uc77c\uae4c\uc9c0 \uae30\ub2e4\ub9ac\uc9c0 \ub9c8", False), not_wait_go=("\uae30\ub2e4\ub9ac\uc9c0 \ub9d0\uace0 \ubc14\ub85c \uc9c4\ud589", False),
+   no_park_polite=("\ud30c\ud0b9 \ud558\uc9c0 \ub9c8\uc138\uc694", False), not_put_off_neg=("\ubbf8\ub8e8\uc9c0 \uc54a\uace0 \ud574\uc918", False), no_need_to_wait=("\uae30\ub2e4\ub9b4 \ud544\uc694 \uc5c6\uc5b4", False),
+   wait_instead=("\ub300\uae30 \ub9d0\uace0 \uc9c4\ud589", False),
+   an_wait=("\ub300\uae30 \uc548 \ud574\ub3c4 \ub3fc", False), no_need_hold=("\ubcf4\ub958\ud560 \ud544\uc694 \uc5c6\uc5b4", False), without_hold=("\ubcf4\ub958 \uc5c6\uc774 \uc9c4\ud589", False),
+   an_before=("\uc548 \uae30\ub2e4\ub824\ub3c4 \ub3fc", False),
+   # negation is judged per sentence: neither order lets one sentence mask another's request
+   neg_then_ask=("\ubcf4\ub958\ud558\uc9c0 \ub9c8. \ub2e4\uc2dc \ub300\uae30\ud574\uc918", True), ask_then_neg=("\ub2e4\uc2dc \ub300\uae30\ud574\uc918. \ubcf4\ub958\ud558\uc9c0 \ub9c8", True),
+   neg_newline_ask=("\ubcf4\ub958\ud558\uc9c0 \ub9c8\n\ub2e4\uc2dc \ub300\uae30\ud574\uc918", True), two_negs=("\ubcf4\ub958\ud558\uc9c0 \ub9c8. \uae30\ub2e4\ub9ac\uc9c0 \ub9c8", False))
+
+# the configured park words (any language) get the same sentence-wise Korean negation; the English words stay as they were
+_cfg_ko = ["\ubcf4\ub958"]
+_orig_kw = W._cfg.keywords
+W._cfg.keywords = lambda f, k, *a, **kw: (_cfg_ko if (f, k) == ("waiting", "park_words") else _orig_kw(f, k, *a, **kw))
+try:
+    ko(cfg_hold=("\ubcf4\ub958\ud574\uc918", True), cfg_no_hold=("\ubcf4\ub958\ud558\uc9c0 \ub9c8", False), cfg_neg_then_ask=("\ubcf4\ub958\ud558\uc9c0 \ub9c8. \ub2e4\uc2dc \ubcf4\ub958\ud574\uc918", True),
+       cfg_en_still_parks=("park it until Friday", True), cfg_en_no_negation=("don't park it", True))
+finally:
+    W._cfg.keywords = _orig_kw
 
 # ================================================================ B. a real-world date
 B = lambda n: f"The vendor visits Tue {day(n)} 14:00"

@@ -400,40 +400,43 @@ _PARK_EN = r"\bpark|postpone|defer|snooze|\bhold\b|put (?:it |this )?off|remind|
 
 
 def _park_rx():
-    """The park test: the English words, plus [keywords.waiting] park_words (compiled once per set of words, so a reload is seen)."""
-    return _cfg.kw_rx("waiting.park", lambda a: _PARK_EN + _cfg.kw_pipe(a), (("waiting", "park_words"),), re.I)
+    """The English park test (compiled once)."""
+    return _cfg.kw_rx("waiting.park", lambda: _PARK_EN, (), re.I)
 
 
-# Korean park wording, as \u escapes (the public scan flags literal Hangul). A park word alone parks: pa-king, bo-ryu (hold), mi-rwo / mi-ru (put off),
-# dae-gi (wait), gi-da-ryeo / gi-da-ri (wait). "until" (kka-ji) parks only after a Korean date or time word: yo-il (weekday), N wol / N il (month / day), o-jeon / o-hu N si
-# (a.m. / p.m. N o'clock), N si, da-eum / i-beon ju / dal (next / this week / month), nae-il (tomorrow), mo-re (day after), ju-mal (weekend).
-_PARK_KO = (
-    r"\ud30c\ud0b9"
-    r"|\ubcf4\ub958"
-    r"|\ubbf8\ub904|\ubbf8\ub8e8|\ubbf8\ub8f0"
-    r"|\ub300\uae30"
-    r"|\uae30\ub2e4\ub824|\uae30\ub2e4\ub9ac"
-)
-_KO_WHEN = (
-    r"\uc694\uc77c"
-    r"|\d\s*(?:\uc6d4|\uc77c)"
-    r"|(?:\uc624\uc804|\uc624\ud6c4)\s*\d+\s*\uc2dc"
-    r"|\d\s*\uc2dc"
-    r"|(?:\ub2e4\uc74c|\uc774\ubc88)\s*(?:\uc8fc|\ub2ec)|\ub0b4\uc77c|\ubaa8\ub808|\uc8fc\ub9d0"
-)
-_PARK_KO_RX = re.compile(rf"(?:{_PARK_KO})|(?:{_KO_WHEN})[^.\n]{{0,12}}\uae4c\uc9c0")
-_KO_NEG_RX = re.compile(r"\uc9c0\s*(?:\ub9c8|\ub9d0|\uc54a|\ubabb)|\ub9d0\uace0")      # ji ma / ji mal / ji anh / ji mot, mal-go: "don't", "not", "instead of"
+def _park_cfg_rx():
+    """The park words of [keywords.waiting] park_words (any language), compiled once per set of words; nothing matches when the key is empty."""
+    return _cfg.kw_rx("waiting.park_cfg", lambda a: f"(?:{a})" if a else _cfg._NEVER, (("waiting", "park_words"),), re.I)
 
 
-def _park_ko(s: str) -> bool:
-    """Korean park wording that is not negated: a park word, or a date word with "until", with no "ji ma" / "ji anh" / "mal-go" within ten characters after it (\"don't wait\" is no park)."""
-    return any(not _KO_NEG_RX.search(s[m.end():m.end() + 10]) for m in _PARK_KO_RX.finditer(s))
+# Korean park wording, as \u escapes (the public scan flags literal Hangul). A text parks only when it holds a park word: pa-king, bo-ryu (hold), mi-rwo / mi-ru / mi-rul (put off),
+# dae-gi (wait), gi-da-ryeo / gi-da-ri / gi-da-ril (wait). "kka-ji" (until / by) never parks by itself: "nae-il kka-ji man-deul-eo-jwo" (make it by tomorrow) is a work request.
+# A stem counts when what follows it is no Hangul syllable (a space, punctuation, the end) or is the first syllable of a verb ending (_KO_END); any other syllable after it makes
+# a noun of the stem (dae-gi-eop, dae-gi-si-gan, dae-gi-ja) and it is no park. The noun stems take only the "do" verb and a few particles, the verb stems the usual endings.
+_KO_NOUN = r"\ud30c\ud0b9|\ubcf4\ub958|\ub300\uae30"
+_KO_VERB = r"\ubbf8\ub904|\ubbf8\ub8e8|\ubbf8\ub8f0|\uae30\ub2e4\ub824|\uae30\ub2e4\ub9ac|\uae30\ub2e4\ub9b4"
+_KO_NOUN_END = "\ud574\ud558\ud560\ud588\ud569\ub85c\ub97c\uc744\uc911\uc88b"          # hae ha hal haess hap (do), ro, reul, eul, jung (in progress)
+_KO_VERB_END = "\uc918\uc694\ub77c\uc57c\ub3c4\uc11c\uc8fc\ubd10\uc790\uc9c0\uace0\uc138\uc2ed\uaca0\ub294\uba74\uba70\ub2e4\uae4c\uac8c\uac70\ub458\ub188"
+_PARK_KO_RX = re.compile(rf"(?:{_KO_NOUN})(?:(?![\uac00-\ud7a3])|(?=[{_KO_NOUN_END}]))|(?:{_KO_VERB})(?:(?![\uac00-\ud7a3])|(?=[{_KO_VERB_END}]))")
+# a negation after the word (within twelve characters): ji ma / ji mal / ji anh / ji mot, mal-go (instead of), pil-yo eobs (no need), eobs-i (without), a spaced an / mot ("an hae-do")
+_KO_NEG_RX = re.compile(r"\uc9c0\s*(?:\ub9c8|\ub9d0|\uc54a|\ubabb)|\ub9d0\uace0|\ud544\uc694\s*\uc5c6|\uc5c6\uc774|(?:^|\s)(?:\uc548|\ubabb)\s")
+_KO_NEG_BEFORE_RX = re.compile(r"(?:^|\s)(?:\uc548|\ubabb)\s*$")      # an / mot right before the word ("an gi-da-ryeo")
+_SENTENCE_RX = re.compile(r"[.!?\n]+")
+
+
+def _unnegated(rx: "re.Pattern[str]", s: str) -> bool:
+    """Does some sentence (split on . ! ? and a newline) hold a match of `rx` with no Korean negation right after or before it? Negation is judged per sentence: one sentence's "don't hold" never masks another's request."""
+    for sent in _SENTENCE_RX.split(s):
+        for m in rx.finditer(sent):
+            if not _KO_NEG_RX.search(sent[m.end():m.end() + 12]) and not _KO_NEG_BEFORE_RX.search(sent[max(0, m.start() - 3):m.start()]):
+                return True
+    return False
 
 
 def park_words(text: Any) -> bool:
-    """Do these words, which the store attributes to the owner, park or postpone the item ("park until Friday", "postpone for now")? The test for recording an answer or a comment as the words behind a long wait: "Approve" or "sent" is his, but is no park. Korean wording counts too (_park_ko)."""
+    """Do these words, which the store attributes to the owner, park or postpone the item ("park until Friday", "postpone for now")? The test for recording an answer or a comment as the words behind a long wait: "Approve" or "sent" is his, but is no park. The English words match as they are; Korean park wording and the configured park_words need a sentence with no Korean negation beside the word ("don't hold")."""
     s = str(text or "")
-    return bool(_park_rx().search(s)) or _park_ko(s)
+    return bool(_park_rx().search(s)) or _unnegated(_PARK_KO_RX, s) or _unnegated(_park_cfg_rx(), s)
 
 
 _WAIT_RX = re.compile(r"\bwait\w*", re.I)
@@ -452,13 +455,13 @@ def answer_words(a: Any) -> str:
 
 
 def answer_shown(a: Any) -> list[str]:
-    """Every way an answer reads on the item's page, as one line each (whitespace folded): his words alone (answer_words), the page's "<option> — <note>" (the option as the box shows it, "B · <label>" when lettered, or the label), and a button's "<option>: <line>"."""
+    """Every way an answer reads on the item's page, as one line each (whitespace folded): his words alone (answer_words), the page's "<option> — <note>" and its ASCII twin "<option> - <note>" (the option as the box shows it, "B · <label>" when lettered, or the label), and a button's "<option>: <line>"."""
     if not isinstance(a, dict):
         return []
     f = lambda k: " ".join(str(a.get(k) or "").split())
     text, pick, line, letter = f("text"), f("choice"), f("choice_line"), f("letter")
     picks = [p for p in dict.fromkeys((pick, _option_labels.pick_words(pick, letter))) if p]
-    return [w for w in dict.fromkeys([answer_words(a)] + [f"{p} \u2014 {text}" for p in picks if text] + [f"{p}: {line}" for p in picks if line]) if w]
+    return [w for w in dict.fromkeys([answer_words(a)] + [f"{p}{d}{text}" for p in picks if text for d in (" \u2014 ", " - ")] + [f"{p}: {line}" for p in picks if line]) if w]
 
 
 def answer_parks(a: Any) -> bool:

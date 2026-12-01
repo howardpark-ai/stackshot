@@ -1845,7 +1845,7 @@ def board_said(item: "dict[str, Any] | None", quote: str) -> "dict[str, Any] | N
     """His own board answer or comment on THIS item that holds `quote` (whitespace aside) → the said entry it stands for (Acked-by, checked, the answer's own time), else None. The server records an answer
     in metadata.answers with the sign-in that made it, so it is his only when the record is his (_mgates.owners: another member's is not), came from the board, or from GitHub with its comment id and url
     (the reader's mark that he wrote it by hand); an agent's or a script's entry (via mcp and the like) and the server settling a send step (via mail) are none of those. The quote must be a run of his own
-    words: what he typed, the option and line of a button he pressed, or the line the item's page shows ("<button> — <note>", waiting.answer_shown). The latest entry that holds it wins. Recency is the transcript path's: the entry carries the answer's time, which owner_words reads against cap_days."""
+    words: what he typed, the option and line of a button he pressed, or a whole line the item's page shows ("<button> — <note>", "<button> - <note>", "<button>: <line>", waiting.answer_shown; the button's name alone is not his words when he wrote a note). The latest entry that holds it wins. Recency is the transcript path's: the entry carries the answer's time, which owner_words reads against cap_days."""
     q = _said.norm_ws(quote)
     if not q or not isinstance(item, dict):
         return None
@@ -1856,7 +1856,8 @@ def board_said(item: "dict[str, Any] | None", quote: str) -> "dict[str, Any] | N
         via = a.get("via")
         if not (via == "board" or (via == "github" and a.get("comment_id") is not None and str(a.get("url") or "").strip())):
             continue
-        if not any(q in _said.norm_ws(w) for w in _wt.answer_shown(a)):
+        shown = _wt.answer_shown(a)
+        if not (q in _said.norm_ws(_wt.answer_words(a)) or q in {_said.norm_ws(w) for w in shown}):     # a run of his words, or a whole shown line: the button's name alone is neither
             continue
         try:
             ts = float(a.get("ts") or 0)
