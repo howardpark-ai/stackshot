@@ -142,7 +142,7 @@ def closed(pg):
 
 def home(pg, clean=False):
     """the home page; `clean`: with no draft left over from the checks before"""
-    if clean: pg.evaluate("() => sessionStorage.clear()")
+    if clean: pg.goto(BOARD + "/"); pg.evaluate("() => sessionStorage.clear()")      # storage can be read only once the page is on the board's origin, not on about:blank
     pg.goto(BOARD + "/"); pg.wait_for_selector(f"{row(12)} a.ir-link", state="attached")
     pg.evaluate("() => { document.querySelector('#agents-at-work > details').open = true }")      # the list of items under way starts closed
 
