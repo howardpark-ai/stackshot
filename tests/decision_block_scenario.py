@@ -233,6 +233,13 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     from stackshot.web.ui import canvas as _uicv
     check("memo: the window answers from the carried form it holds", "canvasDecisionForm" in _uicv.FIT_JS and "canvasDecisionHello" in _uicv.FIT_JS)
 
+    # ---------------------------------------------------------------- no adopted block: the item's own answer form shows
+    hide = [y for x in re.findall(r"([^{}]+)\{display:none!important\}", _uicv.CARRIED_CSS) for y in x.split(",")]
+    check("fallback: the carried form is hidden only after the script adopted a block (class cvadopted)", bool(hide) and all("cvcarried.cvadopted" in x for x in hide), hide)
+    check("fallback: the server never draws the adopted class, so the form shows until a block is adopted", not re.search(r'class="[^"]*cvadopted', r1.text + b1.text), "cvadopted")
+    check("fallback: the window marks the form adopted only when a block asked and the form can answer", "if(has)F.classList.add('cvadopted')" in _uicv.FIT_JS)
+    check("fallback: a block whose options the script does not count the same sends no hello, so nothing is adopted", script.index("opts.length!==st.labels.length)return") < script.index("canvasDecisionHello"), "order")
+
     # ---------------------------------------------------------------- a decided item
     r5 = get("/items/5")
     check("decided: the item page draws without error", r5.status_code == 200, r5.status_code)

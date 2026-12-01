@@ -104,6 +104,8 @@ def scheme(br, name):
     pg.goto(BOARD + "/items/1"); pg.wait_for_load_state("load")
     frame = pg.wait_for_selector("iframe", timeout=20000).content_frame()
     frame.wait_for_selector(".cvd-box textarea", timeout=20000)
+    adopted = pg.evaluate("() => { const f = document.querySelector('form.ianswer.cvcarried'); const c = f && f.querySelector('.acards, label'); return f ? [f.classList.contains('cvadopted'), c ? getComputedStyle(c).display : 'none'] : null }")
+    check(f"{name}: once the block is adopted the item's own answer form is marked and its options are hidden", adopted == [True, "none"], adopted)
     wide = pg.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
     check(f"{name}: the page draws the canvas and not the item's own options beside it", "optionlineship" not in pg.inner_text("body") and "Ship it today?" in frame.inner_text("body"), pg.inner_text("body")[:300])
     check(f"{name}: at 390 px nothing scrolls sideways", wide[0] <= wide[1], wide)

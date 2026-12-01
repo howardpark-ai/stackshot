@@ -83,13 +83,13 @@ FIT_JS = r"""var FIT={},ASKED={};
 function fitKey(f){return (f.getAttribute('src')||'').replace(/&theme=[a-z]*/,'')}
 function fitIn(r){var t=document.documentElement.getAttribute('data-theme');t=t==='dark'||t==='light'?t:'';
 [].slice.call((r||document).querySelectorAll('.bcanvas>iframe')).forEach(function(f){var s=f.getAttribute('src')||'',u=fitKey(f)+(t?'&theme='+t:'');if(u!==s)f.setAttribute('src',u);var h=FIT[fitKey(f)];if(h)f.style.height=h+'px'})}
-// a decision block in a canvas page: its up-arrow asks this window to send the item's own answer form (the one `form.ianswer.cvcarried` the page keeps, hidden but for its notice), with the pick and the memo, so the answer is
+// a decision block in a canvas page: its up-arrow asks this window to send the item's own answer form (the one `form.ianswer.cvcarried` the page keeps; it is hidden but for its notice only once the script has adopted its block and asked for it, class `cvadopted`, so a page whose block the script did not adopt leaves the viewer the item's own form), with the pick and the memo, so the answer is
 // recorded by the one answer route exactly as a pick from the item's page is. The reply (ssDecided) tells the page whether it was sent.
 // the page sends the item's STORED label (the server matched the page's words to it, service/decision_block.py stored_labels), so a radio is found by that label as it is, with no comparison of its own
 function carriedForm(f,k){var scope=f.closest('article.bitem')||document,F=null,end='/items/'+k+'/answer';
 if(/^[A-Za-z0-9_.-]+$/.test(k))[].slice.call(scope.querySelectorAll('form.ianswer.cvcarried')).forEach(function(x){var a=x.getAttribute('action')||'';if(a.slice(-end.length)===end)F=x});return F}
 window.ssDecided=function(k,ok){var w=ASKED[k];if(!w)return;delete ASKED[k];try{w.postMessage({canvasDecided:{item:k,ok:!!ok}},'*')}catch(x){}};
-function formAnswer(f,h,src){var k=String(h&&h.item||''),F=carriedForm(f,k);try{src.postMessage({canvasDecisionForm:{item:k,has:!!(F&&F.querySelector('input[name=choice]')&&F.querySelector('button[name=act][value=answer]'))}},'*')}catch(x){}}
+function formAnswer(f,h,src){var k=String(h&&h.item||''),F=carriedForm(f,k),has=!!(F&&F.querySelector('input[name=choice]')&&F.querySelector('button[name=act][value=answer]'));if(has)F.classList.add('cvadopted');try{src.postMessage({canvasDecisionForm:{item:k,has:has}},'*')}catch(x){}}
 function decide(f,d,src){var k=String(d&&d.item||''),ok=false,F=carriedForm(f,k);
 if(F&&!F.hasAttribute('aria-busy')){var want=String(d.choice||''),radio=null;
 [].forEach.call(F.querySelectorAll('input[name=choice]'),function(i){var v=i.value,p=v.indexOf(' · ');if(v===want||(p===1&&v.slice(4)===want))radio=i});
@@ -132,8 +132,8 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
     return out, True
 
 
-CARRIED_CSS = ("form.ianswer.cvcarried>b,form.ianswer.cvcarried label,form.ianswer.cvcarried .acards,form.ianswer.cvcarried .abox,form.ianswer.cvcarried .abtns-send,form.ianswer.cvcarried .xp{display:none!important}"
-               ".bitem form.ianswer.cvcarried .bfoot{display:block;position:static;margin:0;padding:0;border:0;background:none}")      # a canvas that carries the decision: the answer form stays in the page for the canvas's send and shows only its notice
+CARRIED_CSS = ("form.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopted label,form.ianswer.cvcarried.cvadopted .acards,form.ianswer.cvcarried.cvadopted .abox,form.ianswer.cvcarried.cvadopted .abtns-send,form.ianswer.cvcarried.cvadopted .xp{display:none!important}"
+               ".bitem form.ianswer.cvcarried.cvadopted .bfoot{display:block;position:static;margin:0;padding:0;border:0;background:none}")      # a canvas whose script adopted the block: the answer form stays in the page for the canvas's send and shows only its notice; until then (or when no block is adopted) the item's own form shows in full
 
 
 def _newest_page(gid: str) -> str | None:
