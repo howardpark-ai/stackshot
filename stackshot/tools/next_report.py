@@ -49,8 +49,8 @@ from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
 
 CATEGORY = "next rules"
-# (epoch): part 1 of the next rules (the server makes his steps) was live; N4 reports only his steps a session ticked from then on. 2026-11-06 01:36:25 UTC, the time of the oldest commit
-# in this repository's history (the first snapshot): the snapshot already carries part 1 (next_backfill says "before the server made his steps (part 1)"), and the history holds no
+# (epoch): part 1 of the next rules (the server makes his steps) was live; N4 reports only his steps a session ticked from then on. 2026-11-06 01:36:25 UTC, the time of the earliest commit
+# in any ref of this repository (the first snapshot): the snapshot already carries part 1 (next_backfill says "before the server made his steps (part 1)"), and the history holds no
 # earlier or exact go-live time, so a tick before this moment is read as history and one after it is judged
 PART1_LIVE = 1793928985.0
 RULES = ("N1", "N2", "N3", "N4", "N5", "N6", "N7")
@@ -139,13 +139,17 @@ NOTE_WAIT = 86400.0     # (seconds) a note he sent on his step waits for the rec
 
 
 def note_waits(item: dict[str, Any], now: float | None = None) -> bool:
-    """A note he sent on his step (his last answer, kind step-reply) that the session which took the item has not answered: the item has not been written since the answer and the note is under NOTE_WAIT old.
+    """A note he sent on his step (his last answer, kind step-reply, written by the member whose open step it is) that the session which took the item has not answered: the item has not been written since the answer and the note is under NOTE_WAIT old (and not dated in the future).
     The item waits on that session's judgment, so his lines the note left open are no step the item waits on him for (N5)."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     from stackshot.web import render as _render  # noqa: PLC0415  (heavy; only an N5 candidate needs it)
     last = next(iter(reversed(_render.answers_of({"metadata": meta}))), {})
     ts = _float(last.get("ts"))
-    return last.get("kind") == "step-reply" and ts > 0 and _float(item.get("updated")) <= ts + 5 and (time.time() if now is None else now) - ts < NOTE_WAIT
+    age = (time.time() if now is None else now) - ts
+    if last.get("kind") != "step-reply" or ts <= 0 or _float(item.get("updated")) > ts + 5 or not 0 <= age < NOTE_WAIT:      # a note dated in the future (age < 0) is no note that waits
+        return False
+    owners = {_steps.member_for(s["text"], meta) for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN and _hs.is_named(s["text"])}
+    return any(_mgates.said_by(last, m) for m in owners)      # only the owner's own note quiets his flag: another member's note on a board of several is not his
 
 
 def check_item(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | None = None) -> list[tuple[str, str]]:

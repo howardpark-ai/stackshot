@@ -302,7 +302,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
     same way, for anyone while a question stands on an item two members have had a part in (steps.several_hold: a page drawn before the question was added, and a Done passed on would take the question to the next
     member), for anyone but the member asked on any other item while one stands, and as a mail tick on a step asked of anyone but the first person.
     While another member has a part in the step too (_handover._share_step): a Done on the member's own step passes the item to the member of the next open step
-    (`done`, `donenote`, `stepreply`), a Done on another's step ticks only theirs and the item stays (`partdone`), a note that does not say done ticks and moves nothing (`comment`), and no session has to be set to take the item.
+    (`done`, `stepreply`), a Done on another's step ticks only theirs and the item stays (`partdone`), a note that does not say done ticks and moves nothing (`comment`), and no session has to be set to take the item.
     Words typed with no button, off a step, that are nothing but a question (`_question_fields`) decide nothing (`comment`): they are recorded as a comment marked `question`. Typed in place of his call, the item still
     leaves his queue for its mover as after a decision, his step is not ticked and no option is taken; the mover answers on the item and puts the decision back (service/gates.py `gate_decision_again`).
     """
