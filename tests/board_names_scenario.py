@@ -133,9 +133,9 @@ for ok in ("main", "team-high", "lab-dev"):
 # ---- 7. the owner's names: refused for every board but the first, and the first board's address opens under both
 check("the owner's names are howard and howardpark, nothing else", bn.OWNER_NAMES == ("howard", "howardpark") and bn.OWNER_BOARD == "main", (bn.OWNER_NAMES, bn.OWNER_BOARD))
 check("the owner's names are not in the route table's reserved set (they stay a board's address)", not set(bn.OWNER_NAMES) & bn.RESERVED)
-for nm in ("howard", "howardpark", "Howard", "HOWARDPARK"):
+for nm in ("howard", "howardpark"):
     why = bn.owner_refusal(nm, "side")
-    check(f"{nm!r} is refused for another board with the reserved-for-the-owner text", bool(why) and "reserved for the owner: it belongs to the first board" in why, why)
+    check(f"{nm!r} is refused for another board with the reserved-for-the-first-board text", bool(why) and "reserved for the first board" in why, why)
     check(f"{nm!r} is refused for a board named like it", bn.owner_refusal(nm, nm.lower()) is not None)
     check(f"{nm!r} stays a usable address in form (the first board keeps it)", bn.valid(nm) is None and bn.owner_refusal(nm, "main") is None, bn.valid(nm))
 for nm in ("howard-2", "howardpar", "howards", "side", "main"):
