@@ -175,8 +175,9 @@ check("a session's item: no ask, no answer box in the main column; the comment b
       'class="iask"' not in p2 and "Your answer" not in p2 and '<form class="ianswer" data-comment-only' in p2 and 'value="answer"' not in p2 and p2.index('<form class="ianswer"') < p2.index('id="next"'), p2[p2.find('class="istat"'):][:600])
 check("a waiting item and a closed one ask nothing", all('class="iask"' not in p and "Your answer" not in p for p in (p3, p4, p5, p6, p7)))
 check("a step of his with no ask still gets the answer box (alive, his)", '<form class="ianswer"' in page("a10", answer=BOX) and '<form class="ianswer" data-comment-only' not in page("a10", answer=BOX))
-check("the answer box and the comment box have no corner grip (resize:none) and a bottom-edge handle: a focusable horizontal separator, with its script and style on the page",
-      all(re.search(r'<div class="abox"><textarea id="atext" name="text".*?</textarea><div class="rsz" role="separator" aria-orientation="horizontal" tabindex="0" aria-controls="atext" aria-label="Resize the answer box"></div></div>', p, re.S) for p in (p1, p2))
+check("the answer box and the comment box are the home row's composer: one .abox.agrow (the textarea grows by itself, no handle, no corner grip), the button row inside the border after the textarea, the error line after the box; the script and style are on the page",
+      all(re.search(r'<div class="abox agrow"><textarea id="atext" name="text" rows="1"[^>]*></textarea><div class="abtns(?:-send)?">.*?</div></div><p class="isent warn aerr"', p, re.S) and 'class="rsz"' not in p and p.count('<div class="abox') == 1 for p in (p1, p2))
+      and re.search(r'<button type="submit" class="b main" name="act" value="answer">Send</button>', p1) and re.search(r'<button type="submit" class="b main" name="act" value="comment">Send</button>', p2)
       and "resize:none}.ianswer textarea:focus-visible" in bd._css() and "resize:vertical" not in bd._css() and "cursor:row-resize" in bd._css() and "@media(pointer:coarse){.rsz{display:none}.abox textarea{" in bd._css()
       and "setPointerCapture" in ui_render._ABOX_JS and "'ArrowDown'" in ui_render._ABOX_JS and all(ui_render._ABOX_JS in p for p in (p1, p2)) and ui_render._ABOX_JS not in page("a1"), p1[p1.find('class="abox"'):][:500])
 check("not signed in: no box at all", '<form class="ianswer"' not in page("a1") and '<form class="ianswer"' not in page("a2"))
@@ -398,7 +399,14 @@ check("a step item shows a Your step block directly after the state line and bef
       S20.find('class="iask istep"') > S20.find('<div class="istat">') > 0 and S20.find('class="iask istep"') < S20.find("<h2>Next</h2>")
       and "<b>Your step</b>" in S20 and S20.count('class="b main" name="act" value="done">Done</button>') == 1 and S20.count('class="b" name="act" value="note" title="Write a note to send it" data-hint="Write a note to send it" data-needs-text>Send note</button>') == 1 and 'value="send"' not in S20 and 'value="comment"' not in S20 and 'placeholder="Note (optional)"' in S20 and "Send with an empty box finishes the step" not in S20 and "A note, or nothing" not in S20 and "data-step" in S20[S20.find('<form class="ianswer"'):][:60] and (lambda f: f.count('<button type="submit"') == 2)(S20[S20.find('<form class="ianswer"'):S20.find('</form>', S20.find('<form class="ianswer"'))])
       and "<textarea" in S20 and S20.count('<form class="ianswer"') == 1 and 'name="choice"' not in S20, S20[S20.find('class="iask istep"'):][:600])
-check("the step form's note box has the resize wrapper: its textarea inside .abox with the handle, and the page carries the resize script", re.search(r'<div class="abox"><textarea id="atext" name="text".*?</textarea><div class="rsz" role="separator"', S20) is not None and ui_render._ABOX_JS in S20)
+check("the step form's note box is the composer: its textarea inside .abox.agrow, Done and Send note in the row inside the border (not after it), and the page carries the box script",
+      re.search(r'<div class="abox agrow"><textarea id="atext" name="text" rows="1".*?</textarea><div class="abtns"><button type="submit" class="b main" name="act" value="done">Done</button><button type="submit" class="b" name="act" value="note"[^>]*>Send note</button></div></div><p class="isent', S20, re.S) is not None
+      and 'class="rsz"' not in S20 and ui_render._ABOX_JS in S20)
+from stackshot.web.ui import brief_assets
+_css_i = bd._css() +ui_render._BTN_CSS + ui_render._ABOX_CSS
+check("Done is a compact button of normal size: no rule in the page's styles or the brief's gives a button of a button row (.abtns, .abtns-send, .b.main) a width of 100% or a growing flex, and the one rule that places the row inside the box aligns it right",
+      not re.search(r'[^{}]*(?:\.abtns|\.b\.main|\.b\b)[^{}]*\{[^}]*(?:(?<![\w-])width:\s*100%|(?<![\w-])flex:\s*1|flex-grow)', _css_i) and not re.search(r'[^{}]*(?:\.abtns|\.b\.main)[^{}]*\{[^}]*(?:(?<![\w-])width:\s*100%|(?<![\w-])flex:\s*1|flex-grow)', brief_assets.CSS)
+      and "justify-content:flex-end" in _css_i[_css_i.find("form.ianswer .abox .abtns"):][:300], None)
 b20 = blk(S20)
 check("a command in the step is a copyable code block, the line says 'the command below', the command is exactly as the item wrote it",
       '<div class="cmd"><pre><code>sala op reauth box-a --from me --words &quot;go&quot;</code></pre><button type="button" class="b copy"' in b20 and "the command below" in b20, b20)
@@ -480,7 +488,7 @@ def slot_problems(h):
 check("an open item he does not move (doing, every wait, verifying, one with comments): the comment form is drawn once, open, straight under the state line and before Next, Background, History and Comments",
       all(slot_problems(h) == [] for h in PG_THEIRS.values()), {g: slot_problems(h) for g, h in PG_THEIRS.items() if slot_problems(h)})
 check("…the form is the box as it was: the token, the comment text box, the comment button alone, no answer button, no cards",
-      all('<input type="hidden" name="token" value="TOKEN">' in h and h.count('<textarea id="atext" name="text" rows="3" maxlength="4000"></textarea>') == 1 and 'name="act" value="answer"' not in h and "<form class=\"ianswer\" data-cards" not in h
+      all('<input type="hidden" name="token" value="TOKEN">' in h and h.count('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>') == 1 and 'name="act" value="answer"' not in h and "<form class=\"ianswer\" data-cards" not in h
           and "<b>Add a comment</b>" in h and "Write a comment; the agent on it is told" in h and 'method="post" action="/items/a1/answer"' in h for h in PG_THEIRS.values()), None)
 check("…and open: not one fold wraps it, in every open state (doing, waiting, verifying), and its position is the same as the answer box's (after the state line, before Next)",
       all(open_details(PG_THEIRS[g], PG_THEIRS[g].find(CF)) == 0 for g in ("a2", "a3", "a70")) and open_details(PG_HIS["a1"], PG_HIS["a1"].find('<form class="ianswer"')) == 0

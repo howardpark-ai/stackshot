@@ -1230,30 +1230,17 @@ with sync_playwright() as p:
     ctx = br.new_context(viewport={"width": 360, "height": 900}, java_script_enabled=False); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri())
     check("answer forms with scripts off: no form can be sent (every button disabled, no token)", all(x["d"] and x["t"] == "" for x in pg.evaluate(FM)))
     ctx.close()
-    # ---- the answer box's bottom-edge handle: at 360 px it is inside the screen, the corner grip is off, and a drag with the mouse makes the box taller ----
+    # ---- the composer: a home row's box and the item page's are one bordered box with the buttons inside it, a textarea that grows by itself and no handle ----
     ctx = br.new_context(viewport={"width": 360, "height": 800}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.evaluate(OPEN); pg.wait_for_timeout(200)
-    RS = "form.hanswer .rsz"
-    TH = "document.querySelector('form.hanswer textarea').getBoundingClientRect().height"
-    check("answer box 360: the textarea has no corner grip (resize none) and the handle is a horizontal separator", pg.evaluate("getComputedStyle(document.querySelector('form.hanswer textarea')).resize") == "none"
-          and pg.get_attribute(RS, "role") == "separator" and pg.get_attribute(RS, "aria-orientation") == "horizontal" and pg.get_attribute(RS, "tabindex") == "0")
-    pg.evaluate("document.querySelector('form.hanswer .rsz').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(150)
-    RCT = "(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }"
-    hb, tb = pg.evaluate(RCT, RS), pg.evaluate(RCT, "form.hanswer textarea")
-    check("answer box 360: the handle sits inside the screen, along the box's whole bottom edge", hb[0] >= 0 and hb[2] <= 360.5 and hb[1] >= 0 and hb[3] <= 800 and abs(hb[0] - tb[0]) < 1.5 and abs(hb[2] - tb[2]) < 1.5 and hb[3] > tb[3] - 0.5 and hb[1] < tb[3], (hb, tb))
-    check("answer box 360: the handle's cursor is row-resize and its hit area is at least 12 px", pg.evaluate("getComputedStyle(document.querySelector('form.hanswer .rsz')).cursor") == "row-resize" and hb[3] - hb[1] >= 12, hb)
-    h0 = pg.evaluate(TH); cx, cy = (hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2
-    pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy + 60, steps=6); pg.mouse.up(); pg.wait_for_timeout(100)
-    h1 = pg.evaluate(TH)
-    check("answer box 360: dragging the handle down with the mouse makes the box taller by the distance moved", abs(h1 - (h0 + 60)) < 2 and int(pg.get_attribute(RS, "aria-valuenow")) == round(h1), (h0, h1))
-    pg.focus(RS); pg.keyboard.press("ArrowUp"); pg.wait_for_timeout(50)
-    h2 = pg.evaluate(TH)
-    check("answer box 360: Arrow Up on the focused handle makes it 16 px shorter", abs(h2 - (h1 - 16)) < 2, (h1, h2))
-    pg.keyboard.press("Home"); pg.wait_for_timeout(50)
-    check("answer box 360: Home sets the minimum height (aria-valuemin)", abs(pg.evaluate(TH) - float(pg.get_attribute(RS, "aria-valuemin"))) < 1, (pg.evaluate(TH), pg.get_attribute(RS, "aria-valuemin")))
-    pg.keyboard.press("End"); pg.wait_for_timeout(50)
-    check("answer box 360: End sets the maximum, 70% of the window", abs(pg.evaluate(TH) - 560) < 2 and pg.get_attribute(RS, "aria-valuemax") == "560", (pg.evaluate(TH), pg.get_attribute(RS, "aria-valuemax")))
-    # the in-place swap, for real (_LIVE_JS replaces the Your move block with the newer render's): a handle being dragged or focused, or a box with text in it, holds the swap; once nothing holds it the swap lands and the
-    # new box keeps the height the viewer gave it and gets its handle back
+    CMP = """(sel) => { const f = document.querySelector(sel), box = f.querySelector('.abox'), ta = f.querySelector('textarea'), bt = [...f.querySelectorAll('button[name=act]')], r = e => e.getBoundingClientRect(), br = r(box);
+      return {inside: bt.every(b => box.contains(b)), noHandle: !f.querySelector('.rsz'), border: getComputedStyle(box).borderTopWidth, taBorder: getComputedStyle(ta).borderTopWidth, grow: getComputedStyle(ta).fieldSizing,
+              box: [br.left, br.right], btn: bt.map(b => [r(b).left, r(b).right, r(b).width, r(b).height]), page: document.documentElement.scrollWidth}; }"""
+    cp = pg.evaluate(CMP, "form.hanswer")
+    check("composer 360, home row: one bordered box with the textarea unbordered and growing, no handle, the buttons inside the box and the page no wider than the screen",
+          cp["inside"] and cp["noHandle"] and cp["border"] == "1px" and cp["taBorder"] == "0px" and cp["grow"] == "content" and cp["box"][0] >= 0 and cp["box"][1] <= 360.5 and cp["page"] <= 361, cp)
+    check("composer 360, home row: the main button is a compact button of normal size (under 160 px wide, 28 to 48 px tall), not a bar across the box",
+          cp["btn"] and cp["btn"][0][2] < 160 and 28 <= cp["btn"][0][3] <= 48 and cp["btn"][0][2] < (cp["box"][1] - cp["box"][0]) * 0.6, cp)
+    # the in-place swap, for real (_LIVE_JS replaces the Your move block with the newer render's): a focused box, or a box with text in it, holds the swap; once nothing holds it the swap lands and the new box is the composer again
     P1, P2 = (OUT / "index.html").read_text(encoding="utf-8"), (OUT / "index2.html").read_text(encoding="utf-8")   # the two renders again (h1 and h2 above are heights by now)
     m3 = re.search(r'<meta name="stackshot-blocks" content="([^"]*)"', P2).group(1); ym = re.search(r"your-move=(\w+)", m3).group(1)
     h3 = P2.replace("your-move=" + ym, "your-move=" + ym[::-1])        # the newer render: the Your move block's fingerprint changed, so the page swaps that block
@@ -1267,19 +1254,12 @@ with sync_playwright() as p:
         elif u.path == "/answer-tokens": route.fulfill(status=200, content_type="application/json", body=json.dumps({g: "TOK" for g in urllib.parse.parse_qs(u.query)["ids"][0].split(",")}))
         else: route.fulfill(status=404, body="")
     ctx.route(re.compile(r"^http://board\.test/"), handler3)
-    pg.goto("http://board.test/"); pg.wait_for_selector("form.hanswer:not([hidden]) .rsz"); pg.wait_for_timeout(300)
+    pg.goto("http://board.test/"); pg.wait_for_selector("form.hanswer:not([hidden]) textarea"); pg.wait_for_timeout(300)
     def rendered(): return pg.evaluate("document.querySelector('meta[name=stackshot-rendered]').content")
     def poke(wait=1500):
         pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(wait)
-    pg.evaluate("document.querySelector('form.hanswer').__old = 1; document.querySelector('form.hanswer .rsz').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(150)
-    hb = pg.evaluate(RCT, RS); cx, cy = (hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2; g0 = pg.evaluate(TH)
-    pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy + 40, steps=4)
-    st["stamp"] = ts2; poke()
-    check("swap 360: a newer render does not land while the handle is being dragged", rendered() == str(ts1) and pg.evaluate("!!document.querySelector('form.hanswer').__old"), rendered())
-    pg.mouse.move(cx, cy + 90, steps=4); pg.mouse.up(); pg.wait_for_timeout(100)
-    check("swap 360: the drag carried on in the live box through the held swap (taller by the whole 90 px)", abs(pg.evaluate(TH) - (g0 + 90)) < 2, (g0, pg.evaluate(TH)))
-    g1 = pg.evaluate(TH); poke()
-    check("swap 360: a focused handle holds the swap too (it keeps the keyboard)", rendered() == str(ts1) and pg.evaluate("document.activeElement.classList.contains('rsz')"), rendered())
+    pg.evaluate("document.querySelector('form.hanswer').__old = 1"); pg.focus("form.hanswer textarea"); st["stamp"] = ts2; poke()
+    check("swap 360: a focused box holds the swap (it keeps the keyboard)", rendered() == str(ts1) and pg.evaluate("document.activeElement.tagName === 'TEXTAREA'") and pg.evaluate("!!document.querySelector('form.hanswer').__old"), rendered())
     pg.fill("form.hanswer textarea", "typed words"); poke()
     check("swap 360: a box with typed text holds the swap, and the text stays", rendered() == str(ts1) and pg.input_value("form.hanswer textarea") == "typed words", rendered())
     pg.fill("form.hanswer textarea", ""); pg.evaluate("document.activeElement.blur()"); poke(100)
@@ -1287,12 +1267,8 @@ with sync_playwright() as p:
     except Exception: landed = False
     pg.wait_for_timeout(200)
     check("swap 360: once nothing holds it the swap lands: the form is a new node", landed and not pg.evaluate("!!document.querySelector('form.hanswer').__old"), landed)
-    nv = pg.evaluate("(() => { const h = document.querySelector('form.hanswer .rsz'), t = document.querySelector('form.hanswer textarea'); return [Math.round(t.getBoundingClientRect().height), +h.getAttribute('aria-valuenow'), h.parentNode.classList.contains('js'), t.id, h.getAttribute('aria-controls')]; })()")
-    check("swap 360: the new box has its handle back, keeps the height the viewer gave it, and the handle's values read it", abs(nv[0] - g1) < 2 and nv[1] == nv[0] and nv[2] and nv[3] and nv[3] == nv[4], (nv, g1))
-    pg.evaluate("document.querySelector('form.hanswer .rsz').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(150)
-    hb = pg.evaluate(RCT, RS); cx, cy = (hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2
-    pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy + 30, steps=3); pg.mouse.up(); pg.wait_for_timeout(100)
-    check("swap 360: the new handle drags (it was bound by the page's document-level listeners, not by the old node)", abs(pg.evaluate(TH) - (nv[0] + 30)) < 2, (nv, pg.evaluate(TH)))
+    cp = pg.evaluate(CMP, "form.hanswer")
+    check("swap 360: the new box is the composer again, the buttons inside its border and no handle", cp["inside"] and cp["noHandle"] and cp["grow"] == "content", cp)
     ctx.close()
     # busy holds only its own block: the block with the box (your-move) keeps the typed text; every other changed block (counts) swaps in place; the banner shows only when the held block itself changed
     m1 = re.search(r'<meta name="stackshot-blocks" content="([^"]*)"', P1).group(1)
@@ -1312,7 +1288,7 @@ with sync_playwright() as p:
             elif u.path == "/answer-tokens": route.fulfill(status=200, content_type="application/json", body=json.dumps({g: "TOK" for g in urllib.parse.parse_qs(u.query)["ids"][0].split(",")}))
             else: route.fulfill(status=404, body="")
         cx_.route(re.compile(r"^http://board\.test/"), hx)
-        pgx.goto("http://board.test/"); pgx.wait_for_selector("form.hanswer:not([hidden]) .rsz"); pgx.wait_for_timeout(300)
+        pgx.goto("http://board.test/"); pgx.wait_for_selector("form.hanswer:not([hidden]) textarea"); pgx.wait_for_timeout(300)
         pgx.evaluate("document.getElementById('your-move').__old = 1; document.getElementById('counts').__old = 1")
         if typed: pgx.fill("form.hanswer textarea", "typed words")
         pagesx["stamp"] = ts2; pgx.wait_for_timeout(2200); pgx.evaluate("window.dispatchEvent(new Event('focus'))"); pgx.wait_for_timeout(1500)
@@ -1323,27 +1299,13 @@ with sync_playwright() as p:
     block_case("a typed answer in Your move, Your move itself and the counts changed: the counts swap, Your move keeps its text and the banner shows", True, ["your-move", "counts"], False, True, True)
     block_case("a typed answer in Your move, nothing changed: nothing swaps, no banner", True, [], True, False, False)
     block_case("nothing busy, Your move changed: it swaps (a new node), no banner", False, ["your-move"], True, False, False)
-    # a second finger or a second button while a drag is on does not start another; a rotation keeps the box within 70% of the new height
-    ctx = br.new_context(viewport={"width": 360, "height": 800}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.evaluate(OPEN); pg.wait_for_timeout(200)
-    pg.evaluate("document.querySelector('form.hanswer .rsz').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(150)
-    hb = pg.evaluate(RCT, RS); cx, cy = (hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2
-    pg.mouse.move(cx, cy); pg.mouse.down()
-    pg.evaluate("(() => { const h = document.querySelector('form.hanswer .rsz'); h.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerId: 77, pointerType: 'touch', clientY: 10})); })()")
-    pg.mouse.up(); pg.wait_for_timeout(100)
-    check("answer box 360: a second pointer going down mid-drag is ignored, and the drag ends clean (no stuck .drag)", pg.evaluate("document.querySelectorAll('.rsz.drag').length") == 0)
-    pg.focus(RS); pg.keyboard.press("End"); pg.wait_for_timeout(50); pg.set_viewport_size({"width": 360, "height": 400}); pg.wait_for_timeout(150)
-    check("answer box 360: on a resize the box is clamped to the new 70% (280 px) and the handle's values follow", abs(pg.evaluate(TH) - 280) < 2 and pg.get_attribute(RS, "aria-valuemax") == "280" and int(pg.get_attribute(RS, "aria-valuenow")) == round(pg.evaluate(TH)), (pg.evaluate(TH), pg.get_attribute(RS, "aria-valuemax")))
-    ctx.close()
-    # the item page's answer box: the same handle, dragged
+    # the item page's box is the same composer
     ctx = br.new_context(viewport={"width": 360, "height": 800}); pg = ctx.new_page(); pg.goto((OUT / "items/a60.html").as_uri()); pg.wait_for_timeout(200)
-    IR = "form.ianswer .rsz"; IT = "document.querySelector('form.ianswer textarea').getBoundingClientRect().height"
-    check("item page 360: the answer box has no corner grip and its handle is a separator that controls the textarea", pg.evaluate("getComputedStyle(document.querySelector('form.ianswer textarea')).resize") == "none" and pg.get_attribute(IR, "role") == "separator" and pg.get_attribute(IR, "aria-controls") == "atext")
-    pg.evaluate("document.querySelector('form.ianswer .rsz').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(150)
-    ib = pg.evaluate(RCT, IR); ti = pg.evaluate(RCT, "form.ianswer textarea")
-    check("item page 360: the handle sits inside the screen along the box's whole bottom edge", ib[0] >= 0 and ib[2] <= 360.5 and abs(ib[0] - ti[0]) < 1.5 and abs(ib[2] - ti[2]) < 1.5 and ib[1] < ti[3] < ib[3] + 0.5, (ib, ti))
-    i0 = pg.evaluate(IT); cx, cy = (ib[0] + ib[2]) / 2, (ib[1] + ib[3]) / 2
-    pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx, cy + 50, steps=5); pg.mouse.up(); pg.wait_for_timeout(100)
-    check("item page 360: dragging the handle makes the answer box taller by the distance moved", abs(pg.evaluate(IT) - (i0 + 50)) < 2, (i0, pg.evaluate(IT)))
+    cp = pg.evaluate(CMP, "form.ianswer")
+    check("composer 360, item page: one bordered box with the textarea unbordered and growing, no handle, the buttons inside the box and the page no wider than the screen",
+          cp["inside"] and cp["noHandle"] and cp["border"] == "1px" and cp["taBorder"] == "0px" and cp["grow"] == "content" and cp["box"][0] >= 0 and cp["box"][1] <= 360.5 and cp["page"] <= 361, cp)
+    check("composer 360, item page: the main button is a compact button of normal size (under 160 px wide, 28 to 48 px tall), not a bar across the box",
+          cp["btn"] and cp["btn"][0][2] < 160 and 28 <= cp["btn"][0][3] <= 48 and cp["btn"][0][2] < (cp["box"][1] - cp["box"][0]) * 0.6, cp)
     ctx.close()
     # ---- next as a checklist: the boxes and the text inside the screen, a done step muted, a dropped one struck through, all readable (4.5:1), nothing wider than the screen
     CLJS = """() => { const q = s => document.querySelector(s), rc = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, cs = e => getComputedStyle(e);

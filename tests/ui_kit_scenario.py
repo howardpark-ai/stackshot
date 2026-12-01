@@ -36,7 +36,7 @@ for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "to
 A, X, B, Y = ("22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555")
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
 W = "66666666-6666-4666-8666-666666666666"
-(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for u, n in ((A, "alpha-main"), (X, "alpha-builder"), (B, "beta-main"), (Y, "beta-engineer-with-a-rather-long-name"), (W, "alpha-watcher"), ("77777777-7777-4777-8777-777777777777", "zeta-main"), ("88888888-8888-4888-8888-888888888888", "eta-main"), ("99999999-9999-4999-8999-999999999999", "omega-main"), ("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "memo-main"))}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for u, n in ((A, "alpha-main"), (X, "alpha-builder"), (B, "beta-main"), (Y, "beta-engineer-with-a-rather-long-name"), (W, "alpha-watcher"), ("77777777-7777-4777-8777-777777777777", "zeta-main"), ("88888888-8888-4888-8888-888888888888", "eta-main"), ("99999999-9999-4999-8999-999999999999", "omega-main"), ("abababab-abab-4bab-8bab-abababababab", "memo-main"))}))
 # roles.json (the file the server keeps from sala's session list): alpha-watcher is running with no open item; alpha-idle is listed on the page but sala has no running session of it
 (T / "state/roles.json").write_text(json.dumps({"sessions": {"alpha-main": {"live": True}, "alpha-builder": {"live": True}, "alpha-watcher": {"live": True}, "alpha-idle": {"live": False},
                                                             "beta-main": {"live": True}, "beta-engineer-with-a-rather-long-name": {"live": True},
@@ -1150,8 +1150,8 @@ check("a section the sent notice follows: the home notice is inserted after the 
 
 # the answer boxes' resize handle: a corner grip on a fine pointer, the bottom edge still the whole handle, the height kept per box; on a coarse pointer no handle and a box that grows with its text
 AJ = r2._ABOX_JS; AC = r2._ABOX_CSS
-check("answer box: the item page's markup is the textarea, then the full-width separator that is the handle (a home row's box grows by itself instead, with no handle), and the pages carry the style and the script",
-      re.search(r'<div class="abox"><textarea id="[^"]+" name="text".*?</textarea><div class="rsz" role="separator" aria-orientation="horizontal" tabindex="0" aria-controls="[^"]+" aria-label="Resize the answer box"></div></div>', ip13, re.S) is not None
+check("answer box: the item page's box and a home row's are one composer (a box that grows by itself, the button row inside it, no handle), and the pages carry the style and the script",
+      re.search(r'<div class="abox agrow"><textarea id="[^"]+" name="text" rows="1".*?</textarea><div class="abtns(?:-send)?">.*?</div></div>', ip13, re.S) is not None and 'class="rsz"' not in ip13
       and '<div class="abox agrow"><textarea' in home
       and AJ in ip13 and AJ in home and ".rsz::after{" in css and "(pointer:coarse){.rsz{display:none}" in css, ip13[ip13.find('class="abox"'):][:400])
 check("answer box, fine pointer: the browser's own grip stays off, the whole bottom edge is the handle (row-resize, 12 px, full width) and the corner grip is drawn at its right end, nothing at the middle",

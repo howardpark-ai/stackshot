@@ -94,8 +94,8 @@ def _box(form: str, key: str) -> str:
     form = re.sub(r"\A(<form\b[^>]*>)<b>[^<]*</b>", r"\1", form)
     cards = " data-cards " in form
     words = "home.note_optional" if cards else "answer.write_answer" if 'value="answer"' in form else "answer.write_comment"
-    form = form.replace('<textarea id="atext" name="text" rows="3" maxlength="4000"></textarea>',
-                        f'<textarea id="atext" name="text" rows="3" maxlength="4000" placeholder="{esc(_t(words))}"></textarea>', 1)
+    form = form.replace('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
+                        f'<textarea id="atext" name="text" rows="1" maxlength="4000" placeholder="{esc(_t(words))}"></textarea>', 1)
     if not cards:
         return form
     why = _xp.explain(f"brief-pick-{key}", _t("home.pick_hint"), _t("home.send"))

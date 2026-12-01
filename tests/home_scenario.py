@@ -715,7 +715,7 @@ check("home.watched_by: the scheduler, the anchor module, the server", [home.wat
 check("ask and step rows share the height rule: both boxes are .abox.agrow (the one rule: min 34 px, max 134 px, field-sizing:content), and the buttons sit inside the border (the .abox element), never after it",
       all(re.search(r'<div class="abox agrow"><textarea [^>]*rows="1"[^>]*></textarea><div class="abtns[^"]*">.*?</div></div><p class="isent', fx, re.S) and fx.count('<div class="abox') == 1 for fx in (f1, sform(S[50])))
       and ".abox.agrow textarea{field-sizing:content;line-height:20px;min-height:34px;max-height:134px" in b._css() + render._ABOX_CSS
-      and "form.hanswer .abox{margin-top:8px;display:flex;flex-direction:column" in b._css() and "background:var(--ifill);border:1px solid var(--ibd)" in b._css(), f1)
+      and "form.hanswer .abox,form.ianswer .abox{margin-top:8px;display:flex;flex-direction:column" in b._css() and "background:var(--ifill);border:1px solid var(--ibd)" in b._css(), f1)
 
 check("title: the home h1 is wrapped in a link to / so a click there clears any #hash", re.findall(r'<h1 class="site"><a href="([^"]*)"><img class="logo"', h) == ["/"], h[h.find("<h1"):h.find("<h1") + 200])
 check("panel: home draws the panel from the shared panel_blocks builder, once, with the same five blocks", h.count('<aside id="panel"') == 1 and all(f'id="{k}"' in h for k in ("machines", "runners", "anchorhub", "audit-panel", "projects-panel")) and list(b.panel_blocks()) == ["machines", "runners", "anchorhub", "audit-panel", "projects-panel"], list(b.panel_blocks()))

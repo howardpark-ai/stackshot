@@ -93,9 +93,6 @@ body.brief-resizing iframe{pointer-events:none}
 .bbody>form.ianswer[data-cards]>.acards{margin-bottom:14px}
 .bbody .bfoot,.bbody>form.ianswer:not([data-cards]){order:2;position:sticky;bottom:0;z-index:2;margin:auto -16px 0;padding:8px 16px calc(10px + env(safe-area-inset-bottom));border:0;border-top:2px solid var(--line);border-radius:0;background:var(--card)}
 .bitem .bfoot label,.bbody>form.ianswer:not([data-cards])>label{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.bitem form.ianswer textarea{height:38px;min-height:38px}
-.bitem form.ianswer textarea:focus,.bitem form.ianswer textarea:not(:placeholder-shown){height:84px}
-@media(pointer:coarse){.bitem .abox textarea:placeholder-shown:not(:focus){height:38px!important}.bitem form.ianswer .abox textarea:focus{min-height:84px}}
 .bitem .abtns,.bitem .abtns-send{align-items:center}
 .bitem .ahint{display:none}
 .bitem.justsent form[data-comment-only]{display:none}
@@ -115,8 +112,6 @@ body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
 .bitem form.ianswer textarea{font-size:16px}
 .bitem .bfoot{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center}
 .bitem .bfoot>*{grid-column:1/-1}
-.bitem .bfoot>.abox{grid-column:1}
-.bitem .bfoot>.abtns-send{grid-column:2;flex-wrap:nowrap;margin:0}
 html.sheet,html.sheet body{overflow:hidden}}
 main.briefpage{overflow-wrap:anywhere}
 #brief-page>.bitem{margin-top:12px;max-width:760px;border:1px solid var(--line);border-radius:12px}
