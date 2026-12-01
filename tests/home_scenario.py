@@ -351,9 +351,11 @@ check("ask: Approve and Decline stored as the item's options give exactly those 
       re.findall(r'name="choice" value="([^"]+)"', f54) == ["Approve", "Decline"] and re.findall(r'<button [^>]*name="act" value="([^"]+)" disabled>([^<]*)</button>', f54) == [("answer", "Send")] and "Send as my answer" not in f54 and "Done" not in f54, f54)
 check("ask: no Yes or No on a row with stored options (the owner's own or Approve and Decline)",
       all('value="Yes"' not in x and 'value="No"' not in x for x in (f1, f54)), (f1, f54))
-check("ask: the box has no corner grip (resize:none) and a bottom-edge handle after it: a horizontal separator you can focus, with its script and style on the page",
-      re.search(r'<div class="abox"><textarea id="atext-a1" name="text".*?</textarea><div class="rsz" role="separator" aria-orientation="horizontal" tabindex="0" aria-controls="atext-a1" aria-label="Resize the answer box"></div></div>', f1, re.S) is not None
-      and "resize:none}form.hanswer textarea:focus-visible" in b._css() and "resize:vertical" not in b._css() and ".rsz{" in b._css() and "cursor:row-resize" in b._css()
+check("ask: the decision row's box is the step row's box: one auto-growing .abox.agrow (one line at rest), no drag handle, the buttons row INSIDE the box after the textarea, names and values unchanged",
+      (m1 := re.search(r'<div class="abox agrow"><textarea id="atext-a1" name="text" rows="1" maxlength="4000"[^>]*></textarea><div class="abtns-send"><button type="submit" class="b main" name="act" value="answer" disabled>Send</button>.*?</div></div><p class="isent', f1, re.S)) is not None
+      and "rsz" not in f1 and 'rows="2"' not in f1, f1)
+check("ask: the box has no corner grip (resize:none), and the item page's own boxes keep the handle's style and script",
+      "resize:none}form.hanswer textarea:focus-visible" in b._css() and "resize:vertical" not in b._css() and ".rsz{" in b._css() and "cursor:row-resize" in b._css()
       and "@media(pointer:coarse){.rsz{display:none}.abox" in b._css() and "setPointerCapture" in h and "'ArrowDown'" in h and "stackshot:swapped',init" in h, f1)
 check("in place: a handle that has the focus, or is being dragged, holds the swap like a box with text (busy() tests .rsz and .rsz.drag), so the drag never lands on a detached box",
       "a.matches('.rsz')" in render._LIVE_JS and "r.querySelector('.rsz.drag')" in render._LIVE_JS, render._LIVE_JS[render._LIVE_JS.find("function busy"):][:400])
@@ -710,6 +712,10 @@ check("home.copyables: a command leaves the line (several are numbered), a link 
 check("home.list_of: waiting, the owner's alive, an agent's alive, dead", (home.list_of(model.Model(model.WAITING)), home.list_of(model.Model(model.ALIVE, mover=model.item_person().name)), home.list_of(model.Model(model.ALIVE, mover="x")), home.list_of(model.Model(model.DEAD)))
       == ("waiting", "your-move", "agents", ""))
 check("home.watched_by: the scheduler, the anchor module, the server", [home.watched_by(k) for k in ("time", "relay", "anchor", "item")] == ["the scheduler", "the scheduler", "the anchor module", "the server"])
+check("ask and step rows share the height rule: both boxes are .abox.agrow (the one rule: min 34 px, max 134 px, field-sizing:content), and the buttons sit inside the border (the .abox element), never after it",
+      all(re.search(r'<div class="abox agrow"><textarea [^>]*rows="1"[^>]*></textarea><div class="abtns[^"]*">.*?</div></div><p class="isent', fx, re.S) and fx.count('<div class="abox') == 1 for fx in (f1, sform(S[50])))
+      and ".abox.agrow textarea{field-sizing:content;line-height:20px;min-height:34px;max-height:134px" in b._css() + render._ABOX_CSS
+      and "form.hanswer .abox{margin-top:8px;display:flex;flex-direction:column" in b._css() and "background:var(--ifill);border:1px solid var(--ibd)" in b._css(), f1)
 
 check("title: the home h1 is wrapped in a link to / so a click there clears any #hash", re.findall(r'<h1 class="site"><a href="([^"]*)"><img class="logo"', h) == ["/"], h[h.find("<h1"):h.find("<h1") + 200])
 check("panel: home draws the panel from the shared panel_blocks builder, once, with the same five blocks", h.count('<aside id="panel"') == 1 and all(f'id="{k}"' in h for k in ("machines", "runners", "anchorhub", "audit-panel", "projects-panel")) and list(b.panel_blocks()) == ["machines", "runners", "anchorhub", "audit-panel", "projects-panel"], list(b.panel_blocks()))
