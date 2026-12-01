@@ -20,7 +20,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainT
 
 from stackshot import paths as _paths, version as _version
 from stackshot.anchors import receiver_health as _rh
-from stackshot.core import config as _cfg, readonly as _ro, store as _store, interp as _interp
+from stackshot.core import config as _cfg, readonly as _ro, store as _store, interp as _interp, behind_door_members as _bdm
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_PATH, _item_gid
 from stackshot.service.store import _load
@@ -220,6 +220,11 @@ _STAMP_HOLD_S = 25.0                        # how long /render-stamp?after= hold
 _BOARD_FAIL_BACKOFF_S = 10.0               # after a failed draw no other is tried for this long: the last good copy (or the plain 503) is served meanwhile
 
 
+def _home_sig() -> tuple:
+    """What a kept draw of the home depends on besides its age: the words (a catalog added, removed or edited) and the board's name in the header (a rename); a change makes the held draws stale at once."""
+    return (_i18n.signature(), _bdm.site_title())
+
+
 def _board_home_draw_locked() -> dict[str, Any]:
     """Draw the root home if none is held or the held one is older than _BOARD_HOME_TTL_S, and no draw failed within _BOARD_FAIL_BACKOFF_S. The caller holds _BOARD_HOME_LOCK. Each language and viewer
     has its own kept draw (the request's: i18n.current() and board_home.viewer(); English with no viewer is _BOARD_HOME). → that draw's slot: the caller reads the page from it, never by a second look-up,
@@ -227,7 +232,7 @@ def _board_home_draw_locked() -> dict[str, Any]:
     now = time.time()
     who = _viewer()
     slot = _board_home_slot(_i18n.current(), who)
-    sig = _i18n.signature()      # a catalog added, removed or edited makes the held draws stale at once (the switch and the words are in them)
+    sig = _home_sig()
     if slot["html"] is not None and now - slot["at"] <= _BOARD_HOME_TTL_S and slot.get("sig") == sig:
         return slot
     if now - slot["failed"] < _BOARD_FAIL_BACKOFF_S:
@@ -282,7 +287,7 @@ def _board_home_kick() -> None:
         now = time.time()
         lang, who = _i18n.current(), _viewer()
         slot = _board_home_slot(lang, who)
-        if (slot["html"] is None or now - slot["at"] > _BOARD_HOME_TTL_S or slot.get("sig") != _i18n.signature()) and now - slot["failed"] >= _BOARD_FAIL_BACKOFF_S:
+        if (slot["html"] is None or now - slot["at"] > _BOARD_HOME_TTL_S or slot.get("sig") != _home_sig()) and now - slot["failed"] >= _BOARD_FAIL_BACKOFF_S:
             def run() -> None:
                 try:
                     with _i18n.use(lang), _use_viewer(who):       # a new thread has no request language or viewer: the draw is the one asked for

@@ -14,6 +14,7 @@ from stackshot.core import behind_door_log as _log
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import board_addresses as _addresses
 from stackshot.core import board_names as _names
+from stackshot.core import board_titles as _titles
 from stackshot.core import frontdoor_files as _files
 
 RACY_SECONDS = 2.0                           # a members file younger than this when it was read is read again next time, whatever its stamp says (a rewrite inside the clock's tick)
@@ -110,6 +111,29 @@ def own_address(cfg: dict[str, Any] | None = None) -> str:
         return ""
 
 
+SITE_PREFIX = "stackshot: "                  # the words before a board's name in its header and its tab; the installed app's own name stays "stackshot"
+
+
+def own_name(cfg: dict[str, Any] | None = None) -> str:
+    """The name this board is shown under ("" when there is no record to read it from): its display name in `board-titles.json` beside the members file, else the `title` of its
+    `[[frontdoor.backends]]` table in this config, else its address (`own_address`), else its id. "" for a board that reads no members file (no front door) or has no usable id. Never raises."""
+    try:
+        from stackshot.core import frontdoor_config as _fc
+        s = _door.settings(cfg)
+        if not s.members or not s.members_file or not s.board:
+            return ""
+        declared = next((b.title for b in _fc.parse(cfg)[0].backends if b.name == s.board and b.kind == "board"), "")
+        return _titles.stored(s.members_file).get(s.board, "") or declared or own_address(cfg) or s.board
+    except Exception:
+        return ""
+
+
+def site_title(cfg: dict[str, Any] | None = None) -> str:
+    """The title of the board's header and tab: `stackshot: <own_name>`; "" when the board has no record to read it from (the caller then uses the config's `[instance] title`)."""
+    n = own_name(cfg)
+    return SITE_PREFIX + n if n else ""
+
+
 def listed(address: str, cfg: dict[str, Any] | None = None) -> bool:
     """Whether the front door's members file still has this sign-in address on at least one board (a brain counts: it is listed, though it is no board of the list). False for an address the file does not
     have, an entry that lists no board (a person taken off their last board, which the invitations keep only to refuse their account), a file that cannot be read, and a board that reads no such file."""
@@ -124,7 +148,7 @@ def listed(address: str, cfg: dict[str, Any] | None = None) -> bool:
 def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
     """The boards the member whose sign-in address is `address` is on, each as (address, title), in the file's order; () when the file has no member with that address (or cannot be read); None when this
     board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The title is the
-    one `[[frontdoor.backends]]` gives the board in this config (its name when there is none, or when this config has no such table). A brain, and a name that cannot be an address, is not a board of the list."""
+    board's display name (`board-titles.json`), else the one `[[frontdoor.backends]]` gives the board in this config (its name when there is none, or when this config has no such table). A brain, and a name that cannot be an address, is not a board of the list."""
     from stackshot.core import frontdoor_config as _fc
     s = _door.settings(cfg)
     if not s.members or not s.members_file:
@@ -135,10 +159,11 @@ def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[st
         return ()
     known = {b.name: b for b in _fc.parse(cfg)[0].backends}
     file = _addresses.stored(s.members_file)
+    names = _titles.stored(s.members_file)
     out = []
     for name in records[who].boards:
         b = known.get(name)
         if (b is not None and b.kind != "board") or _names.valid(name):
             continue
-        out.append((_addresses.resolve(name, b.address if b is not None else "", file.get(name, "")), (b.title if b is not None else "") or name))
+        out.append((_addresses.resolve(name, b.address if b is not None else "", file.get(name, "")), names.get(name, "") or (b.title if b is not None else "") or name))
     return tuple(out)
