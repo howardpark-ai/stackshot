@@ -203,7 +203,7 @@ ko(park_time=("\ubaa9\uc694\uc77c \uc624\ud6c4 2\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\
    wait_noun_do=("\ub300\uae30\ud574\uc918", True), wait_noun=("\ub300\uae30", True), wait_in_progress=("\ub300\uae30 \uc911", True), park_do=("\ud30c\ud0b9\ud574", True), park_bare=("\ud30c\ud0b9", True),
    until_next_monday_hold=("\ub2e4\uc74c \uc8fc \uc6d4\uc694\uc77c\uae4c\uc9c0 \ubcf4\ub958\ud574\uc918", True), until_tomorrow_put_off=("\ub0b4\uc77c\uae4c\uc9c0 \ubbf8\ub904\uc918", True),
    until_date_park=("12\uc6d4 3\uc77c\uae4c\uc9c0 \ud30c\ud0b9", True),
-   # "until" (kka-ji) is also "by": a date and kka-ji alone is a work request, never a park
+   # "until" (kka-ji) is also "by": a date and kka-ji alone is a work request
    by_tomorrow_make=("\ub0b4\uc77c\uae4c\uc9c0 \ub9cc\ub4e4\uc5b4\uc918", False), by_friday_do=("\uae08\uc694\uc77c\uae4c\uc9c0 \ud574\uc918", False), next_week_only=("\ub2e4\uc74c \uc8fc\uae4c\uc9c0", False),
    # a stem inside a longer noun is no park word
    big_company_hiring=("\ub300\uae30\uc5c5 \ucc44\uc6a9", False), wait_time_long=("\ub300\uae30\uc2dc\uac04 \uae38\ub2e4", False), waitlist_person=("\ub300\uae30\uc790 \uba85\ub2e8", False),
