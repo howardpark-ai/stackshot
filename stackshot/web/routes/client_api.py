@@ -298,7 +298,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 200, {"result": _agent_names._name_on_handover(to, text, sender, via=f"SendMessage on {machine}").strip()}
         except ToolError as e:
             return 400, {"error": str(e)}
-    if what == _said_vouch.VERB:    # sala vouches that a front agent's quote is in a human-typed message of its own transcript (a pass of sala's key only: said_vouch.vouch refuses a machine token)
+    if what == "said-vouch":    # sala vouches that a front agent's quote is in a human-typed message of its own transcript (a pass of sala's key only: said_vouch.vouch refuses a machine token)
         return _said_vouch.vouch(machine, body)
     if what == "project-agent":     # phase A: a front agent or the keeper lists a new agent of the project (client.py post project-agent)
         try:
