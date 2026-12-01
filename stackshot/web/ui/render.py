@@ -1343,7 +1343,7 @@ function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.d
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
 btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true');if(s.name==='act'&&!s.classList.contains('sendbtn'))s.textContent=SST('js.answer.sending')}if(E)E.hidden=true;
-function fail(t){btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
+function fail(t){if(window.ssDecided){var m=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||'');if(m)ssDecided(m[1],false)}btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
 fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
 return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}
 if(r.ok&&j&&typeof j.sent==='string'){var to=typeof j.to==='string'?j.to:F.getAttribute('action').replace(/\/answer$/,'')+'?sent='+encodeURIComponent(j.sent);if(/^\/(?!\/)/.test(to)){location.replace(to);return}}
@@ -1451,7 +1451,7 @@ _CARDS_CSS = """
 label.anote{display:block;color:var(--mut);font-size:13px;margin:10px 0 4px}
 .abtns-send{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px}
 form.hanswer[data-cards] .acards{margin-top:0}form.hanswer .acard{padding:8px 10px}form.hanswer .acard:has(input:checked){padding:7px 9px}form.hanswer .alab{font-size:14px}form.hanswer .adesc{font-size:13px}
-"""
+""" + _ui_canvas.CARRIED_CSS + "\n"
 _CARDS_JS = r"""<script>(function(){
 function pick(f){return f.querySelector('input[name=choice]:checked')}
 function step(f){var t=f.querySelector('textarea'),ok=(!!t&&t.value.trim()!=='')||f._nf>0;[].forEach.call(f.querySelectorAll('button[data-needs-text]:not([data-spent])'),function(b){b.disabled=!ok||!!f._up;if(b.hasAttribute('data-hint')){if(ok)b.removeAttribute('title');else b.title=b.getAttribute('data-hint')}});
@@ -2745,7 +2745,8 @@ class Board:
         call = "decision" in [x.lower() for x in needs_of(r)]          # the server takes a choice only then (`_answer` of service/answer.py)
         opts = _card_order(_ww.options(open_ask(r), options_of(r) or yesno_options(r)), _named_only(r)) if call else []     # three or more in the stored order (lettered), two with the recommended one first; the owner's stored options only, and with none, Yes and No
         if opts:                  # the cards (_cards_html), an optional note and one Send, greyed by the page script (_CARDS_JS) until a card is picked or the note has text
-            return (f'<form class="ianswer" data-cards method="post" action="{e(answer["action"])}"><b>{_t("answer.your_answer")}</b>'
+            carried = " cvcarried" if _ui_canvas.carries(r["gid"], [o["label"] for o in opts]) else ""      # the item's canvas carries the decision (ui/canvas.py carries): the form stays for the canvas's send, drawn as its notice alone
+            return (f'<form class="ianswer{carried}" data-cards method="post" action="{e(answer["action"])}"><b>{_t("answer.your_answer")}</b>'
                     f'<input type="hidden" name="token" value="{e(answer["token"])}">{_ref_field(r)}{_cards_html(opts, _named_only(r))}'
                     f'<label class="anote avh" for="atext">{_t("home.note_optional")}</label>'
                     + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
@@ -3037,7 +3038,7 @@ class Board:
                 # the sidebar comes first in the source; from 768px wide the grid puts it in the right-hand column. On a phone
                 # (one column) the CSS orders it after the state line, the Ask and the answer box and before Next (the Ask first, not a screen below the fields as on GitHub's mobile page)
                 f'<div class="ilayout"><aside class="iside" aria-label="{e(_t("item.details"))}">{side}</aside><div class="imain">'
-                f'<div class="istat"><p class="istate">{sline}</p>{" ".join(extra)}{act_html}</div>{reason_html}{outcome_html}{canvas_html}{sb_html}{draft_html}{ask_html}{"" if sb_html else (form or cform)}{wait_html}'
+                f'<div class="istat"><p class="istate">{sline}</p>{" ".join(extra)}{act_html}</div>{reason_html}{outcome_html}{canvas_html}{sb_html}{draft_html}{"" if "ianswer cvcarried" in form else ask_html}{"" if sb_html else (form or cform)}{wait_html}'
                 + ("" if done and not checklist else fold("next", _t("item.after_wait") if waiting else _t("item.next"), nxt, True))
                 + fold("description", _t("item.background"), dsc, True)
                 + fold("history", _t("item.history", count=f'<span class="count">{len(changes)}{"+" if more else ""}</span>'), hist)

@@ -13,6 +13,7 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.service import canvas as _canvas
+from stackshot.service import decision_block as _decision
 from stackshot.web import canvas_bar as _bar
 from stackshot.web import i18n as _i18n
 from stackshot.web.ui import under
@@ -78,14 +79,27 @@ def shell(rec: dict[str, Any], version: str | None) -> str:
             f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" data-items="{_esc(under(_gh.item_page("")))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
 
 
-FIT_JS = r"""var FIT={};
+FIT_JS = r"""var FIT={},ASKED={};
 function fitKey(f){return (f.getAttribute('src')||'').replace(/&theme=[a-z]*/,'')}
 function fitIn(r){var t=document.documentElement.getAttribute('data-theme');t=t==='dark'||t==='light'?t:'';
 [].slice.call((r||document).querySelectorAll('.bcanvas>iframe')).forEach(function(f){var s=f.getAttribute('src')||'',u=fitKey(f)+(t?'&theme='+t:'');if(u!==s)f.setAttribute('src',u);var h=FIT[fitKey(f)];if(h)f.style.height=h+'px'})}
-window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='object'?d.canvasHeight:0;if(typeof h!=='number'||!isFinite(h))return;
+// a decision block in a canvas page: its up-arrow asks this window to send the item's own answer form (the one `form.ianswer.cvcarried` the page keeps, hidden but for its notice), with the pick and the memo, so the answer is
+// recorded by the one answer route exactly as a pick from the item's page is. The reply (ssDecided) tells the page whether it was sent.
+function flatOf(x){return String(x||'').replace(/\s+/g,' ').trim().toLowerCase()}
+window.ssDecided=function(k,ok){var w=ASKED[k];if(!w)return;delete ASKED[k];try{w.postMessage({canvasDecided:{item:k,ok:!!ok}},'*')}catch(x){}};
+function decide(f,d,src){var k=String(d&&d.item||''),scope=f.closest('article.bitem')||document,ok=false,F=null;
+var end='/items/'+k+'/answer';if(/^[A-Za-z0-9_.-]+$/.test(k))[].slice.call(scope.querySelectorAll('form.ianswer.cvcarried')).forEach(function(x){var a=x.getAttribute('action')||'';if(a.slice(-end.length)===end)F=x});
+if(F&&!F.hasAttribute('aria-busy')){var want=flatOf(d.choice),radio=null;
+[].forEach.call(F.querySelectorAll('input[name=choice]'),function(i){var v=i.value,p=v.indexOf(' · ');if(flatOf(v)===want||(p===1&&flatOf(v.slice(4))===want))radio=i});
+var b=F.querySelector('button[name=act][value=answer]'),t=F.querySelector('textarea');
+if(radio&&b&&!b.disabled&&F.requestSubmit){radio.checked=true;F._was=radio.value;if(t)t.value=String(d.text||'').slice(0,4000);if(window.ssCards)ssCards.sync(F);if(b.disabled){radio.checked=false}else{ASKED[k]=src;try{F.requestSubmit(b);ok=true}catch(x){}}}}
+if(!ok)try{src.postMessage({canvasDecided:{item:k,ok:false}},'*')}catch(x){}}
+window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='object'?d.canvasHeight:0,c=d&&typeof d==='object'?d.canvasDecision:null;
 var f=[].slice.call(document.querySelectorAll('.bcanvas>iframe')).filter(function(x){return x.contentWindow===e.source})[0];if(!f)return;
+if(c&&typeof c==='object')return decide(f,c,e.source);
+if(typeof h!=='number'||!isFinite(h))return;
 h=Math.max(120,Math.min(20000,Math.ceil(h)));FIT[fitKey(f)]=h;f.style.height=h+'px'});
-"""      # the script that sizes a canvas frame to its page and tells it the theme, shared by the board's panel (brief_assets.py) and the item page
+"""      # the script that sizes a canvas frame to its page, tells it the theme and relays a decision block's send, shared by the board's panel (brief_assets.py) and the item page
 LINKS_JS = _bar.LINK_FN + "window.addEventListener('message',function(e){canvasLink(e,ssToItem)});"      # a link clicked in a canvas frame is opened here, never in the frame (canvas_bar.py LINK_FN); the page defines ssToItem(key, prefix)
 ITEM_FIT = "<script>(function(){" + FIT_JS + LINKS_JS + "function ssToItem(k,p){location.href=p+k}function t(){fitIn(document)}t();if(window.MutationObserver)new MutationObserver(t).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})})()</script>"
 
@@ -104,7 +118,7 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
 
     def one(rec: dict[str, Any], older: bool) -> str:
         n = rec["number"]
-        src = f'{address(n)}/raw?v={rec["current"]["sha256"][:12]}' + ("&fit=1" if fit else "")
+        src = f'{address(n)}/raw?v={rec["current"]["sha256"][:12]}' + ("&fit=1" if fit else "") + ("&decide=1" if fit and not older else "")      # only the newest canvas may decide: an older one is read
         title = _t("brief.canvas") + (f" {n}" if older else "")
         return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{_esc(src)}" data-items="{_esc(under(_gh.item_page("")))}" title="{_esc(title)}" loading="{"lazy" if older else "eager"}"></iframe>'
                 f'<a class="bcanvas-open" href="{_esc(address(n))}">{_esc(_t("brief.canvas_open"))}</a></section>')
@@ -113,3 +127,56 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
         head = _t("brief.canvas_older_one") if len(recs) == 2 else _t("brief.canvas_older", n=len(recs) - 1)
         out += f'<details class="bcanvas-older"><summary>{_esc(head)}</summary>' + "".join(one(r, True) for r in recs[1:]) + "</details>"
     return out, True
+
+
+CARRIED_CSS = ("form.ianswer.cvcarried>b,form.ianswer.cvcarried label,form.ianswer.cvcarried .acards,form.ianswer.cvcarried .abox,form.ianswer.cvcarried .abtns-send,form.ianswer.cvcarried .xp{display:none!important}"
+               ".bitem form.ianswer.cvcarried .bfoot{display:block;position:static;margin:0;padding:0;border:0;background:none}")      # a canvas that carries the decision: the answer form stays in the page for the canvas's send and shows only its notice
+
+
+def _newest_page(gid: str) -> str | None:
+    """The current page's text of the newest canvas that names the item `gid`; None when there is none or it cannot be read."""
+    try:
+        recs = _canvas.for_item(gid)
+        raw = _canvas.page(int(recs[0]["number"]), recs[0]["current"]) if recs else None
+    except Exception:      # noqa: BLE001  (a store that cannot be read: the item has no canvas to carry its decision)
+        return None
+    return None if raw is None else raw.decode("utf-8", "replace")
+
+
+def carries(gid: str, labels: list[str]) -> bool:
+    """True when the newest canvas of the item `gid` carries its decision: its current page holds a decision block for this item whose options are exactly the item's option `labels` (compared as
+    words, service/decision_block.py flat). Then the canvas is the one place the question and the options are read, and the item's panel and page do not draw them again; with any option the block lacks,
+    or one the item does not store, the item's own box stays, so a reader is never left without a way to pick."""
+    if not labels:
+        return False
+    text = _newest_page(gid)
+    block = None if text is None else _decision.live(text, _gh.href_id(gid))
+    return block is not None and {_decision.flat(x) for x in block["options"]} == {_decision.flat(x) for x in labels}
+
+
+def _answered(item: dict[str, Any]) -> str:
+    """The label of the item's newest recorded decision, "" when it has none."""
+    for a in reversed((item.get("metadata") or {}).get("answers") or []):
+        if isinstance(a, dict) and a.get("kind") == "decision" and a.get("choice"):
+            return _decision.chosen_label(str(a["choice"]))
+    return ""
+
+
+def decision_for(rec: dict[str, Any], text: str) -> dict[str, Any] | None:
+    """What the raw page of canvas `rec` (its current page, drawn in the board's panel or item page) is given for its decision block: the config of service/decision_block.py injection, or None when the
+    page has no live block for the canvas's own item. An item still asking for a decision is open; any other is read-only, with the option recorded marked."""
+    gid = rec.get("item")
+    if not gid or _decision.live(text, _gh.href_id(gid)) is None:
+        return None
+    try:
+        from stackshot.service.store import _load
+        item = _load(gid)
+    except Exception:      # noqa: BLE001  (an item that cannot be read: the block is drawn read-only)
+        item = {}
+    needs = (item.get("metadata") or {}).get("needs")
+    needs = needs if isinstance(needs, list) else [needs]
+    is_open = item.get("status") not in (None, "completed") and "decision" in [str(x).strip().lower() for x in needs]
+    t = _i18n.t
+    words = {"memo": t("canvas.decide.memo"), "send": t("canvas.decide.send"), "help": t("canvas.decide.help"), "tip": t("canvas.decide.tip"),
+             "sent": t("canvas.decide.sent"), "failed": t("canvas.decide.failed"), "closed": t("canvas.decide.closed")}
+    return {"words": words, "items": {_gh.href_id(gid): {"open": is_open, "chosen": "" if is_open else _answered(item)}}}
