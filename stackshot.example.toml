@@ -230,7 +230,7 @@ orphan_handover = "report"                          # mode "script": an open ite
 summary_to = "projects/example"                     # mode "script": the page key (or session name) the summary of each run is sent to. The default is the stand-in page of the example config: point
                                                     # it at a page of your own, for example "projects/example-reports"
 builder = "my-engineer"                             # mode "script": who a tripped threshold, and an unmoved finding of a project with no builder, is sent to (a front-only project's own front agent takes its unmoved findings instead)
-main = "my-main"                                   # mode "script": the front agent that gets the findings addressed to the owner (marked [for <owner>]) and the run's summary
+main = "my-main"                                   # mode "script": the instance's front agent, which gets the findings addressed to the owner (marked [for <owner>]) and the run's summary; a project's own -main agent takes a project's findings only while its page lists it as front, else its lead does
 model = ""                                          # mode "script": the model of the per-suspect calls; "" = the [router] model
 lane = ""                                           # mode "script": a sala lane for the per-suspect calls (`salamander lane exec <lane> -- claude …`, e.g. "cloud-lane"); "" = the [router] command's own lane.
                                                     # Only the audit's calls move: the router's other calls keep the [router] command. The model must exist on the lane (an alias like "sonnet" does on a cloud lane)
@@ -243,7 +243,7 @@ pattern_review = "off"                              # mode "script": the pattern
 send = false                                        # false (the default): the findings go on the run record and `stackshot/audit/audit.py registry` prints them; nobody is messaged. true: each run also sends every agent
                                                     # its project's findings in one message, at most once a day per agent (a second run the same day sends nothing the first sent)
 keeper_debts = false                                # false (the default): the check does not report the keeper-mark debts (keeper-not-listed, keeper-two-marks, keeper-retired, keeper-not-derived, and keeper-page-ignored for a sub-page mark). true: it does, and
-                                                    # they go to the project's -main agent with the rest when `send` is true. Leave it false until the projects carry a mark on purpose
+                                                    # they go to the project's front agent (its -main agent while the page lists it as front, else its lead) with the rest when `send` is true. Leave it false until the projects carry a mark on purpose
 
 [wait_guard]                                        # a wait a session sets on its own item (stackshot/waits/self_wait.py): a wake, or a line of its own next whose step is dated later than today, must carry
                                                     # wait_reason (what the step waits on); one model call (the [router] command and lane, no tools) then asks whether the step could be done now,
@@ -410,7 +410,7 @@ infra = "infra"
 "infra/" = "infra"
 
 [project_scopes]                                    # optional: the scopes of the project picker (stackshot/fleet/client.py get projects); without this section these are the defaults
-order = ["general"]                                 # the scopes, in the order the picker shows them (default ["general"]); an agent of a project is called <scope>-<slug>-main
+order = ["general"]                                 # the scopes, in the order the picker shows them (default ["general"]); a project's -main agent is called <scope>-<slug>-main
 default = "general"                                 # the scope a page falls to when none matches (also where [router] general_<scope> falls back to)
 # orgs = ["general"]                                # the scopes a page may name as its `org:` (default: every scope in order)
 retired_statuses = ["archived", "retired", "closed", "done", "dropped", "completed", "merged"]   # a page whose frontmatter `status:` is one of these is retired: never in the picker, not re-listed, no label may add an agent

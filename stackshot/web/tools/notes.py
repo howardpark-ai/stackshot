@@ -66,18 +66,26 @@ def _off_map_note_to(sender: str, to: str) -> str:
 
 def _off_map_note(sender: str, project: str) -> str:
     """The line a write's reply ends with when `sender` is a session the project's agents map has no line for (anchors.off_map, the rule the audit's finding uses): it says so and names the project's
-    -main agent, so the sender can ask for a line. A note, never a refusal; "" for a session the map lists, a visitor listed on another project's map, the owner, a script or when the registry cannot be read."""
+    front agent (its -main agent, while the project's page lists it as front) or, with no front on the page, its lead, so the sender can ask for a line. A note, never a refusal; "" for a session the map lists, a visitor listed on another project's map, the owner, a script or when the registry cannot be read."""
     try:
         project = _anc.project_of({"metadata": {"project": str(project or "")}})       # a bare slug is the page in the first [pages] dir
         who = _anc.off_map(sender, project)
         if not who:
             return ""
+        front = _anc.has_front(project)         # the page's own record: the -main agent is the contact only while the page lists it as front
+        lead = "" if front else _anc.background_lead(project)
         main = _main_agent(project)
     except Exception as e:  # noqa: BLE001  — the note is an extra: a failure in it leaves the reply as it was
         print(f"off-map note for {sender!r} on {project!r} not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
-    return (f"\n(note: {str(project).strip('/')} has no agents-map line for {who}. "
-            + (f"Its -main agent is {main}: ask it to list you or to take this work.)" if main else "The project names no -main agent.)"))
+    head = f"\n(note: {str(project).strip('/')} has no agents-map line for {who}. "
+    if front and main:
+        return head + f"Its -main agent is {main}: ask it to list you or to take this work.)"
+    if lead:
+        return head + f"Its lead is {lead}: ask it to list you or to take this work.)"
+    if main:
+        return head + f"The page lists no front agent and no lead; the stand-in -main agent is {main}: ask it to list you or to take this work.)"
+    return head + "The project names no lead and no -main agent.)"
 
 
 _OWNER_PARAM_UNTIL = "2099-03-03"

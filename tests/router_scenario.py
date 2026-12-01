@@ -177,7 +177,7 @@ ca = next(c for c in cl if "projects/alpha" in c["stdin"] and "Project: projects
 called_ids = {n_chat, n_repeat1, n_board, m_a4, m_a5, m_two, m_none}
 check("alpha's call holds the notices the rules did not settle, and none of the others", all(f'"id": "{i}"' in ca["stdin"] for i in called_ids) and not any(f'"id": "{i}"' in ca["stdin"] for i in (n_scoped, n_multi, n_repeat2, n_sub, n_auto, m_a2, n_other)), ca["stdin"][-1500:])
 check("gamma's call holds gamma's notice only", f'"id": "{n_other}"' in cg["stdin"] and f'"id": "{n_chat}"' not in cg["stdin"], cg["stdin"])
-check("the message carries the agents map: front and background, with mandates, and the -main agent", all(s in ca["stdin"] for s in ("- work-osprey-main [front]: Oliver's point of contact", "- work-osprey-docs [front]: the documents", "- work-osprey-x [background]: builds and releases", "The project's -main agent: work-osprey-main")), ca["stdin"][:700])
+check("the message carries the agents map: front and background, with mandates, and the -main agent", all(s in ca["stdin"] for s in ("- work-osprey-main [front]: Oliver's point of contact", "- work-osprey-docs [front]: the documents", "- work-osprey-x [background]: builds and releases", "The project's front agent (its -main agent while the page lists it as front): work-osprey-main")), ca["stdin"][:700])
 check("…and the page's Current state", "ALPHA-STATE-MARK: the vendor call is open." in ca["stdin"] and "old" not in ca["stdin"].split("Current state:")[1].split("Notices to rule")[0], ca["stdin"][:900])
 av = ca["argv"]
 check("argv: -p, Sonnet, no tools, JSON output, no session file, no MCP server, safe mode (no user hooks, CLAUDE.md or plugins), user settings out, the rubric as the system prompt",
