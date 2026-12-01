@@ -373,7 +373,6 @@ class Context:
         if (said or {}).get("for_owner") is True or strong_owner(full_text(n)) or _waits_his_decision(key, n, self):
             return self.contact(aroot), True
         to = self._live_front(aroot) if _anc.has_front(aroot, self.reg) else ""
-        mark = _anc.marked_for(aroot, self.reg)
         to = to or self.lead(aroot)
         if not to:
             general = _anc.general_main(aroot, self.reg, back=True)[0]

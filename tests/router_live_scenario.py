@@ -548,6 +548,15 @@ dgm = [x for x in digests(p2) if x[0] == "work-gamma-main"]
 check("…the next day it goes to -main, marked [for Oliver] on line 1, once", len(dgm) == 1 and dgm[0][1].startswith("[for Oliver]") and n_g["id"] in dgm[0][1] and "COULD NOT BE RULED" in dgm[0][1]
       and n_g["id"] in ledger()["sent"] and [l for l in dlines() if l["project"] == "projects/gamma" and l["status"] == "sent"][-1]["marked"] is True, (dgm, digests(p2)))
 check("…and the held row that went with the stuck one is not listed again, and nothing else was delivered", not any(n_h2["id"] in x[1] for x in digests(p2)[len(da):]) and len(digests(p2)) == 2, [(x[0], x[1][:60]) for x in digests(p2)])
+# stuck notice on a page with a lead and no builder (zeta: a front -main and one background agent whose mandate is not a builder's): the digest goes to the lead, unmarked
+routing.rule = rr
+_messaging._message("projects/zeta", "this zeta ruling cannot be written", "home-beta"); n_z = routing.read("projects/zeta")[-1]; BREAK.add(n_z["id"])
+fake("good", answer([(n_z["id"], "dropped", "", False)]))
+for _ in range(3): live.tick()
+routing.rule = _rr
+p3 = len(pushes()); live.digest_tick(now=day(9)); dz = [x for x in digests(p3) if n_z["id"] in x[1]]
+check("stuck with no builder but a lead: the digest goes to the lead, unmarked, not to -main",
+      len(dz) == 1 and dz[0][0] == "work-zeta-lib" and not dz[0][1].startswith("[for Oliver]") and "COULD NOT BE RULED" in dz[0][1] and not any(x[0] == "work-zeta-main" for x in digests(p3)), (dz, digests(p3)))
 live.SINCE_DAYS = 7
 
 # ---- the retired name-line sessions: the live text and gates name the router, the keeper or the builder; roles.json keeps the role field
