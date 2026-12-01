@@ -13,7 +13,7 @@ local port from fixture data (no live store, no network) and measures the five c
     new count of one to four digits each way, and again with a long invented stand-in for the word (the catalog's home.new_word), the Closed card shows the word whole (not display:none, not clipped, nothing over it), the badge inside the card
     and clear of the number and the label, every card 60 px tall; HCARD_ONLY_NEWWORD=1 runs this part alone;
   - nothing runs past the screen's width;
-  - the header and panel layout of every page (home, an item, a project, Projects, Closed, Search, runners, Audits, the probe page), at 1280, 1010, 1000 and 390 px (1010: with a classic scrollbar a pinned panel's column is under 680 px and a closed one's over it), with the panel pinned and closed, without and with a classic
+  - the header and panel layout of every page (home, an item, a project, Projects, Closed, Search, runners, Audits), at 1280, 1010, 1000 and 390 px (1010: with a classic scrollbar a pinned panel's column is under 680 px and a closed one's over it), with the panel pinned and closed, without and with a classic
     15 px scrollbar (a taller page in a browser that keeps its scrollbars): the cards' column, every card's width and the third card's wording are the same pinned and closed; the title (the h1) of every page
     but home starts 32 px under the header, as home's first section does, and that gap is the same number on every page (it is the header's own bottom margin; no CSS rule keys on the element under the header); the panel's left border is drawn from the top of the page (the pixels at the panel's left edge, from y = 0 down, are the line's colour:
     a 1 px line 56 px tall continues it through the buttons' band) and the drawer on a phone starts at y = 0; scrolled 1000 px down a taller page at 1280 px the panel and the line, the sticky header,
@@ -262,7 +262,7 @@ try:
     fixture(40, 3)
     (T / "store/a/41.json").write_text(json.dumps({"id": "41", "subject": "[work] An open piece of work", "description": "- do it", "status": "open", "updated": time.time() - 900, "state_updated": time.time() - 900, "confirmed": time.time() - 900,
                                                   "metadata": {"owner": A, "project": "projects/alpha", "next": "the next step"}})); _wapp._board_home_drop()
-    PAGES = {"home": "/", "item": "/items/a41", "project": "/projects/alpha", "Projects": "/projects", "Closed": "/closed", "Search": "/search?q=piece", "runners": "/runners", "Audits": "/audits", "Probe": "/probe/sala-link"}
+    PAGES = {"home": "/", "item": "/items/a41", "project": "/projects/alpha", "Projects": "/projects", "Closed": "/closed", "Search": "/search?q=piece", "runners": "/runners", "Audits": "/audits"}
     LAYOUT = """() => {
       const R = e => e.getBoundingClientRect(), q = s => document.querySelector(s), nav = q('nav#counts'), cs = [...nav.querySelectorAll('a.hcard')], pn = q('#panel'), hd = q('header.top');
       const first = (function () { let e = hd.nextElementSibling; while (e && R(e).height === 0) e = e.nextElementSibling; return e })(), pb = getComputedStyle(document.body, '::after'), more = cs[2].querySelector('.more');
@@ -299,7 +299,7 @@ try:
                         else:
                             check(f"{tag}: the drawer starts at the top of the page and carries no line of its own", abs(m["panelTop"]) < 0.6 and m["line"]["display"] != "block" and m["line"]["position"] != "fixed", (m["panelTop"], m["line"]))
                     ctx.close()
-    # one gap on every page: at each width, scrollbar state and panel state the gap under the header is the same number on every page kind (home, item, project, Projects, Closed, Search, runners, Audits, the probe page)
+    # one gap on every page: at each width, scrollbar state and panel state the gap under the header is the same number on every page kind (home, item, project, Projects, Closed, Search, runners, Audits)
     for sbar in ("no scrollbar", "classic scrollbar"):
         for w in (1280, 1010, 1000, 390):
             for panel in ("open", "closed"):

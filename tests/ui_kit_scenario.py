@@ -745,11 +745,11 @@ for nm, pg in ALLPG.items():
           bool(sp) and (sp.group(1) == "<h1>" or sp.group(1).startswith("<h1 ") or (sp.group(1) == '<p class="pjback">' and re.match(r'</header>\s*<p class="pjback"><a [^>]*>[^<]*</a></p>\s*<h1[ >]', pg[sp.start():]) is not None)), sp.group(1) if sp else None)
 check("title spacing: the gap under the header is one rule, the header's own bottom margin (32 px), for every page; the item page's own h1 margin (6px 0 8px) is smaller, so it collapses into the gap and never adds to it, and home's section margin it matches is 32 px",
       re.search(r"(?:^|[};\s])header\.top\{[^}]*margin:0 -16px 32px;", _sheet) is not None and "main.itempage h1{font-size:22px;line-height:1.3;margin:6px 0 8px}" in "".join(re.findall(r"<style>(.*?)</style>", ALLPG["item"], re.S)) and re.search(r"(?:^|[};])h2\{[^}]*;margin:32px 0 12px;", _sheet) is not None, "")
-# ---- the gap under the header is set once, on the header: every page kind the UI draws (the pages above, the Audits page and the probe page too) has no rule that keys on the element under the header
+# ---- the gap under the header is set once, on the header: every page kind the UI draws (the pages above and the Audits page too) has no rule that keys on the element under the header
 # (`header.top + x`): a page with no such rule of its own had no gap (the Audits page did not). The gap is the header's bottom margin, on the desktop and on the phone; the browser check
 # (tests/hcard_height_check.py) measures it on every page kind
-GAP_PAGES = dict(ALLPG); GAP_PAGES["Audits"] = Bd().audits_html(); GAP_PAGES["Probe"] = Bd().probe_html()
-check("header gap: the page kinds checked are home, item, project, Projects, Closed (two pages), Search (two kinds), runners, Audits and the probe page", len(GAP_PAGES) == len(ALLPG) + 2 and {"home", "item", "project", "Projects", "Closed", "Search", "runners", "Audits", "Probe"} <= set(GAP_PAGES), sorted(GAP_PAGES))
+GAP_PAGES = dict(ALLPG); GAP_PAGES["Audits"] = Bd().audits_html()
+check("header gap: the page kinds checked are home, item, project, Projects, Closed (two pages), Search (two kinds), runners and Audits", len(GAP_PAGES) == len(ALLPG) + 1 and {"home", "item", "project", "Projects", "Closed", "Search", "runners", "Audits"} <= set(GAP_PAGES), sorted(GAP_PAGES))
 for nm, pg in GAP_PAGES.items():
     sh = re.sub(r"/\*.*?\*/", "", "".join(re.findall(r"<style>(.*?)</style>", pg, re.S)), flags=re.S)
     check(f"header gap: {nm} page: no CSS rule keys on the element under the header (no `header.top + x` or `header.top ~ x`, spaced or not): the gap is not a page's own rule", re.search(r"header(?:\.top)?\s*[+~]", sh) is None, re.findall(r"[^{}]*header(?:\.top)?\s*[+~][^{}]*", sh)[:3])

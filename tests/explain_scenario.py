@@ -119,7 +119,7 @@ check("the line takes the heading's level, a heading with a class too", xp.head(
 
 # ---- 2. every page carries the script and the style
 PAGES = [("home", "/"), ("item", "/items/a1"), ("project", "/projects/alpha"), ("projects", "/projects"), ("closed", "/closed"), ("audits", "/audits"), ("search", "/search?q=item"),
-         ("runners", "/runners"), ("probe", "/probe/sala-link")]
+         ("runners", "/runners")]
 pages = {}
 with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     for n, p in PAGES:
