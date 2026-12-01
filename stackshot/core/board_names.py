@@ -34,6 +34,25 @@ RESERVED = frozenset({
 })
 
 
+# The names kept for the first board. Only the first board, OWNER_BOARD, may have one as its address, and the address of that board opens it under every name here (aliases()).
+OWNER_NAMES = ("howard", "howardpark")
+OWNER_BOARD = "main"
+
+
+def owner_refusal(name: str, board: str) -> str | None:
+    """The reason `name` cannot be the name or the address of the board `board`: it is kept for the first board (OWNER_BOARD). None for any other name and for the owner's board itself."""
+    if isinstance(name, str) and name.lower() in OWNER_NAMES and board != OWNER_BOARD:
+        return f"the name {name[:40]!r} is reserved for the first board, so no other board can have it"
+    return None
+
+
+def aliases(address: str, board: str) -> tuple[str, ...]:
+    """The other names that open the board `board` when its address is `address`: the other owner names for the owner's board at an owner name, none for any other board or address."""
+    if board != OWNER_BOARD or address not in OWNER_NAMES:
+        return ()
+    return tuple(n for n in OWNER_NAMES if n != address)
+
+
 def _page_dirs() -> set[str]:
     """The first part of each configured page directory (`[pages] dirs`): the board's page route serves `/<dir>/<slug>`, so a board cannot have such a name. Read at the call; none when no config is loaded."""
     try:

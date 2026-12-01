@@ -135,6 +135,8 @@ class Roster:
         why = _names.valid(candidate)
         if why:
             return why, ""
+        if why := _names.owner_refusal(candidate, ignore):
+            return why, ""
         c = candidate.lower()
         for b in self.boards:
             if b == ignore:
