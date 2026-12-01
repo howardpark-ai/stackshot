@@ -73,7 +73,7 @@ CATALOG: dict[str, str] = {
     "boards.title": "My boards",
     "boards.none": "You are not on any board yet.",
     "boards.menu": "My boards list",
-    "boards.current": "✓ current",
+    "boards.current": "current board",
     "boards.switch": "Switch board",
     "boards.tip": "Other boards appear here once you are invited to them",
     "invite.mail.subject": "You are invited to the {board} board",

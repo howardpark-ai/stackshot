@@ -51,8 +51,8 @@ def switcher(title: str) -> str:
     e = lambda k: html.escape(_i18n.t(k), quote=True)
     return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.switch")}">&#9662;</summary>'
             f'<div class="bmenu" role="menu" title="{e("boards.tip")}"><a class="bmh" role="menuitem" href="{ROOT}">{html.escape(_i18n.t("boards.menu"))}</a>'
-            f'<a class="bmi cur" role="menuitem" aria-current="true" href="{html.escape(_href(_door.settings().board), quote=True)}"><span>{html.escape(title)}</span>'
-            f'<span class="bmc">{html.escape(_i18n.t("boards.current"))}</span></a></div></details>' + _SWITCHER_JS)
+            f'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="{html.escape(title, quote=True)}, {e("boards.current")}" href="{html.escape(_href(_door.settings().board), quote=True)}"><span class="bmn">{html.escape(title)}</span>'
+            f'<span class="bmc" aria-hidden="true">&#10003;</span></a></div></details>' + _SWITCHER_JS)
 
 
 def _href(name: str) -> str:
