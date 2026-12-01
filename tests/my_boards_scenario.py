@@ -198,6 +198,33 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     r = req("GET", "/", GUS)
     check("a member of a brain only is on no board: the sentence", r.status_code == 200 and _i18n.t("boards.none") in r.text and "<li>" not in r.text and not re.search(r"\b(main|side|brain|shared)\b", visible(r.text)), r.text[-300:])
 
+    # ================================================================ signing out
+    out_link = f'<a href="/ui/logout">{_i18n.t("boards.signout")}</a>'
+    for label, who in (("a member of two boards", ADA), ("a member of one board", DEE), ("a person on no board", GUS)):
+        r = req("GET", "/", who)
+        check(f"the list page of {label} has the Sign out link once, under the list", r.text.count(out_link) == 1 and r.text.find(out_link) > r.text.find("<main"), r.text[-300:])
+    nm = _mb.page((("main", "x"),), member=False)
+    check("the page without a header or menu (a person who is no member of this board) has the Sign out link and no menu", nm.count(out_link) == 1 and 'class="bsw"' not in nm and "<header" not in body_of(nm), body_of(nm)[:300])
+    mem = _mb.page((("main", "x"),), member=True)
+    check("the member's page has the link too", mem.count(out_link) == 1)
+    for path in ("/index.html", "/items/a1", "/"):
+        for who, nrows in ((ADA, 3), (DEE, 2)):
+            menu = re.search(r'<div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', req("GET", path, who).text, flags=re.S)
+            items = re.findall(r'<a class="([^"]*)" role="menuitem"[^>]*href="([^"]*)"><span class="bmn">(.*?)</span>', menu.group(1) if menu else "")
+            check(f"{path}: the menu's last row is Sign out, a link to /ui/logout after every board ({nrows} rows)",
+                  len(items) == nrows and items[-1] == ("bmi out", "/ui/logout", _i18n.t("boards.signout")) and all("out" not in c_ for c_, _h, _n in items[:-1]), items)
+    PAGE = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "same-origin"}
+    for label, h in (("an in-page link click", PAGE), ("a typed address", {**PAGE, "Sec-Fetch-Site": "none"})):
+        r = req("GET", "/ui/logout", ADA, headers=h)
+        gone = [x for x in r.headers.get_list("set-cookie") if x.startswith(_signin._UI_COOKIE + "=")]
+        check(f"/ui/logout from {label}: 200 page, no-store, the session cookie deleted", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store" and gone and "Max-Age=0" in gone[0], (r.status_code, gone))
+    r = req("GET", "/ui/logout", ADA, headers=PAGE)
+    check("the signed-out page is the shared shell with one link, Sign in again, to /ui/login, and names no board",
+          r.text.count('<a href="/ui/login">') == 1 and _i18n.t("signout.again") in r.text and _i18n.t("signout.text") in r.text and "color-scheme" in r.text and "--bg" in r.text and 'name="viewport"' in r.text
+          and "<li>" not in r.text and "side" not in visible(r.text) and "<header" not in body_of(r.text), body_of(r.text)[:400])
+    r = req("GET", "/ui/logout", ADA, headers={**PAGE, "Sec-Fetch-Site": "cross-site"})
+    check("/ui/logout from another site is still refused, and keeps the session", r.status_code == 403 and not r.headers.get_list("set-cookie"), r.status_code)
+
     # ================================================================ the board's own header and panel are for this board's members
     MARKERS = ('<header class="top">', 'class="site"', 'class="hcards"', 'class="hcard', 'id="counts"', 'action="/search"', '<aside id="panel"', '<!--ps:', 'id="panel-colors"')
     mem = req("GET", "/", ADA).text
@@ -267,7 +294,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
               'class="bmh"' not in body and 'href="/"' not in body and "My boards list" not in r.text and re.match(r'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="[^"]*, current board" href="/index.html"><span class="bmn">', body) is not None and "&#9662;" not in body, body[:400])
         check(f"{why}: the current row shows a check after its name and no word, and the check is hidden from screen readers while the row's label says the board is current",
               body.count('class="bmc"') == 1 and '<span class="bmc" aria-hidden="true">&#10003;</span></a>' in body and "current" not in re.sub(r"<[^>]*>", "", body) and re.search(r'aria-label="([^"]*), current board" href="/index.html"><span class="bmn">\1</span>', body) is not None, body[:500])
-        check(f"{why}: every row is a menuitem link in a role=menu, and only the current row carries the check", body.count('role="menuitem"') == nrows and body.count("<a ") == nrows and body.count("&#10003;") == 1 and menu is not None, body[:500])
+        check(f"{why}: every row (the boards, then Sign out) is a menuitem link in a role=menu, and only the current row carries the check", body.count('role="menuitem"') == nrows + 1 and body.count("<a ") == nrows + 1 and body.endswith(_i18n.t("boards.signout") + "</span></a>") and body.count('class="bmi out"') == 1 and body.count("&#10003;") == 1 and menu is not None, body[:500])
         check(f"{why}: the helper sentence is the menu's tooltip, not a visible row", menu is not None and _i18n.t("boards.tip") == menu.group(1) and _i18n.t("boards.tip") not in visible(r.text), menu.group(1) if menu else None)
     # the menu lists every board of the person, this board's row marked as the current one (the header is drawn once for everyone, the menu is filled per request)
     for path in ("/index.html", "/items/a1", "/"):
