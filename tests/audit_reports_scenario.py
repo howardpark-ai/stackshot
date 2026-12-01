@@ -115,7 +115,7 @@ def part_next_report():
     def said(tag, ts, checked=True): return [{"tag": tag, "quote": "go with A", "session": "s", "msg": "00000000-0000-4000-8000-0000000000aa", "ts": ts, "checked": checked}]
     item(16, **his_step(said=said("Acked-by", DONE_AT - 60)))                                                                     # clean: his checked Acked-by words before the mark
     item(17, **his_step(answers=[{"ts": DONE_AT - 60, "kind": "decision", "choice": "A", "via": "board"}]))                      # clean: his board answer before the mark
-    item(18, **his_step(said=said("Acked-by", DONE_AT + 60), answers=[{"ts": DONE_AT + 60, "kind": "decision", "choice": "A", "via": "board"}]))     # N4: both records come after the mark
+    item(18, **his_step(said=said("Acked-by", DONE_AT + 60), answers=[{"ts": DONE_AT + 60, "kind": "decision", "choice": "A", "via": "board"}]))     # clean: both records come after the mark; his later answer backs the step
     item(19, **his_step(said=said("Acked-by", DONE_AT - 60, checked=False) + said("Reported-by", DONE_AT - 60)))                  # N4: an unchecked Acked-by and a Reported-by are no answer
     item(20, **his_step(said=said("Suggested-by", DONE_AT - 60)))                                                                 # clean: his checked Suggested-by words before the mark
     item(11, status="completed", needs=[], next="", steps=[{"text": "Oliver: pick A", "status": "done", "by": "home-agent", "at": now - 100}], outcome="done")   # closed: left alone
@@ -133,23 +133,34 @@ def part_next_report():
     check("N2: the item waits on Oliver and no open step of his says what he is to do", rule(3) == ["N2"], by)
     check("N3: an open step that is an unmarked left-out step with words added; a marked drop replaced by a longer step stays quiet", "N3" in rule(4) and rule(12) == [], by)
     check("N4: his step marked done by a session since part 1 went live; one ticked before it is history", rule(5) == ["N4"] and rule(13) == [], by)
-    check("N4 is quiet when the item carries his checked Acked-by words, or a board answer of his, at or before the mark (also a Suggested-by)", rule(16) == [] and rule(17) == [] and rule(20) == [], by)
-    check("N4 still fires when no record exists (item 5), when the only records come after the mark, or when the record is an unchecked Acked-by or a Reported-by", rule(5) == ["N4"] and rule(18) == ["N4"] and rule(19) == ["N4"], by)
+    check("N4 is quiet when the item carries his checked Acked-by words, or a board answer of his, before the mark (also a Suggested-by)", rule(16) == [] and rule(17) == [] and rule(20) == [], by)
+    check("N4 still fires when no record exists (item 5), or when the record is an unchecked Acked-by or a Reported-by", rule(5) == ["N4"] and rule(19) == ["N4"], by)
+    check("N4 counts his later answer: records that come after the mark (item 18) back the step", rule(18) == [], by)
+    DAY = 86400.0
+    n4 = lambda it: [r for r, _ in NR.check_item(it) if r == "N4"]
+    marked = lambda **m: {"id": "30", "status": "open", "subject": "[home] pick", "metadata": {"owner": OWNER, **his_step(**m)}}
+    late_answer = [{"ts": DONE_AT + 9 * DAY, "kind": "decision", "choice": "A", "via": "board"}]
+    check("N4 (a): marked with his answer 9 days later, it flags before the answer and not after it",
+          n4(marked()) == ["N4"] and n4(marked(answers=late_answer)) == [] and n4(marked(said=said("Acked-by", DONE_AT + 9 * DAY))) == [])
+    check("N4 (b): his words before the mark leave no flag", n4(marked(answers=[{**late_answer[0], "ts": DONE_AT - 60}])) == [])
+    check("N4 (c): no words of his before or after the mark still flags", n4(marked(answers=[])) == ["N4"] and n4(marked(said=[])) == ["N4"])
+    check("N4 (d): an answer on a different item is not counted (item 5 flags while items 17 and 18 carry answers)", rule(5) == ["N4"] and rule(17) == [] and rule(18) == [], by)
+
     check("N2 reads the real after links: an item whose `after` item is closed stands on him", rule(14) == ["N2"], by)
     check("N5: an open step of his on an item that does not wait on him", rule(6) == ["N5"], by)
     check("N6: an open item with no open step, and a held one with the parked-item words",
           rule(7) == ["N6"] and rule(8) == ["N6"] and rule(15) == ["N2"] and any(f["id"] == "board#8" and "wake" in f["detail"] for f in rep["findings"]) and any(f["id"] == "board#7" and "no open step" in f["detail"] for f in rep["findings"]), rep["findings"])
     check("N7: a step that reads as a report", "N7" in rule(9) and "N7" in rule(4), by)
     check("a closed item is left as it is", "board#11" not in by, by)
-    check("the counts: 19 open, 1 closed, 12 items break a rule", rep["open"] == 19 and rep["closed"] == 1 and rep["items"] == 12, (rep["open"], rep["closed"], rep["items"]))
+    check("the counts: 19 open, 1 closed, 11 items break a rule", rep["open"] == 19 and rep["closed"] == 1 and rep["items"] == 11, (rep["open"], rep["closed"], rep["items"]))
     check("a finding carries id, project, mover, category and rule", all(set(f) >= {"id", "project", "mover", "category", "rule", "detail"} and f["category"] == "next rules" and f["project"] == "projects/alpha" for f in rep["findings"]), rep["findings"][:2])
     check("the check changes no file", digest() == d0, None)
 
     run = _run
     rc, out, err = run(os.path.join(STACK, "stackshot", "tools", "next_report.py"), "--store", str(T / "store"))
-    check("the listing: one line per finding, then the counts line; exit 0", rc == 0 and out.count(" | N") == len(rep["findings"]) and "Next rules: 12 item(s) break a rule" in out, (rc, out[-400:], err[-300:]))
+    check("the listing: one line per finding, then the counts line; exit 0", rc == 0 and out.count(" | N") == len(rep["findings"]) and "Next rules: 11 item(s) break a rule" in out, (rc, out[-400:], err[-300:]))
     rc, out, _ = run(os.path.join(STACK, "stackshot", "tools", "next_report.py"), "--store", str(T / "store"), "--line")
-    check("--line gives the one line with the counts per rule", rc == 0 and out.strip().startswith("Next rules: 12 item(s) break a rule · N1 1 · N2 3 · N3 1 · N4 3 · N5 1 · N6 2 · N7 2"), out)
+    check("--line gives the one line with the counts per rule", rc == 0 and out.strip().startswith("Next rules: 11 item(s) break a rule · N1 1 · N2 3 · N3 1 · N4 2 · N5 1 · N6 2 · N7 2"), out)
     rc, out, _ = run(os.path.join(STACK, "stackshot/audit/audit.py"), "next-check", "--json", "--store", str(T / "store"))
     js = json.loads(out) if rc == 0 else {}
     check("audit.py next-check --json runs the same report", js.get("findings") == rep["findings"] and js.get("rules") == rep["rules"], (rc, out[:300]))
