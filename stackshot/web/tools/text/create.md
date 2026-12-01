@@ -51,6 +51,7 @@ links it in the ask itself, [design](https://…), never a path on a machine or 
 the limit (a subscription or payment plan, software package or compound such as "the design system rollout" needs none).
 A link in the ask goes to a short decision page made for it (an artifact, a document or a mockup page), never a long project or notes page.
 A decision made from a parent item that has a canvas gets a canvas of its own: add a copy of the page whose first link is the new item (a canvas names one item), never an empty panel (the reply carries a `notice:` line when a decision has no canvas and its ask holds no link).
+One item is one outcome: at most 5 open steps of the mover's own (steps for a person do not count) and at most 2 PR anchors. A call that leaves the item over either gets a `(note: …)` reply line, never a refusal (and `get` never carries it): open a new item for the later stages, put the plan on the project page under a `Plan` heading with one list line per step naming its item as `board#N`, and keep this item to the current stage.
 With no options listed the Recommend is a yes or a no. The ask line never says I, you or me. Once the item is on his
 move, a later update that changes its draft, options or ask comes off his move in the same call unless it writes a fresh ask.
 
