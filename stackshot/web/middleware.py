@@ -375,6 +375,14 @@ def _unlink_ids(text: str) -> str:
 
 
 _STORE_WRITES = ("create", "update", "complete")
+_CANVAS = ("canvas", "stackshot_canvas")
+_CANVAS_PAGE_WRITES = ("add", "update")
+
+
+def _is_canvas_read(msg) -> bool:
+    """A canvas `read` answers the page's source as stored: it is not prose, so its ids are left as they are."""
+    args = getattr(msg, "arguments", None)
+    return getattr(msg, "name", "") in _CANVAS and isinstance(args, dict) and str(args.get("action") or "").strip().lower() == "read"
 
 
 class _LinkIds(_MW):
@@ -385,12 +393,17 @@ class _LinkIds(_MW):
             msg = context.message
             if getattr(msg, "name", "") in _STORE_WRITES and isinstance(getattr(msg, "arguments", None), dict):
                 msg.arguments = {k: _unlink_ids(v) if isinstance(v, str) else v for k, v in msg.arguments.items()}
+            elif (getattr(msg, "name", "") in _CANVAS and isinstance(getattr(msg, "arguments", None), dict)
+                  and str(msg.arguments.get("action") or "").strip().lower() in _CANVAS_PAGE_WRITES and isinstance(msg.arguments.get("page"), str)):
+                msg.arguments = {**msg.arguments, "page": _unlink_ids(msg.arguments["page"])}      # a page copied from an older linked reply is stored plain
         except Exception as e:  # noqa: BLE001
             print(f"mcp unlink ids failed: {e}", file=sys.stderr, flush=True)
         try:
             result = await call_next(context)
         except ToolError as e:           # a refusal names items too ("closing a1 needs …")
             raise ToolError(_link_ids(str(e))) from e
+        if _is_canvas_read(getattr(context, "message", None)):
+            return result
         try:
             for c in getattr(result, "content", None) or []:
                 if getattr(c, "type", "") == "text" and isinstance(getattr(c, "text", None), str):

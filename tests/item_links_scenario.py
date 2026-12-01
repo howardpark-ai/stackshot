@@ -109,5 +109,30 @@ for prefix in ("", "/zebra"):
 _inst.BOARD_URL = ORIGIN
 check("no prefix: the link is byte for byte the old one", _ids._item_url("g7") == f"{ORIGIN}/items/{n7}" and telling.notice_link("g7") == f"{ORIGIN}/items/{n7}")
 
+# the canvas tool and the links: a read answers the page's source untouched, a save stores a page plain, another tool's reply is still linked
+import asyncio, types
+(T / "store/g").mkdir(exist_ok=True); (T / f"store/g/{n7}.json").write_text(json.dumps({"id": n7, "subject": "x"}))
+_inst.BOARD_URL = ORIGIN; _gh.board_url = lambda: ORIGIN
+PLAIN = f'<p><a href="{ORIGIN}/items/{n7}">board#{n7}</a> and g{n7}</p>'
+LINKED = f'<p><a href="{ORIGIN}/items/{n7}">[board#{n7}]({ORIGIN}/items/{n7})</a></p>'
+def call(name, args, text):
+    seen = []
+    async def nxt(ctx):
+        seen.append(dict(ctx.message.arguments))
+        return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text=text)], structured_content={"result": text})
+    ctx = types.SimpleNamespace(message=types.SimpleNamespace(name=name, arguments=args))
+    r = asyncio.run(_mw._LinkIds().on_call_tool(ctx, nxt))
+    return r, seen[0]
+r, _a = call("canvas", {"action": "read", "number": 7}, PLAIN)
+check("canvas read: the reply is byte-identical, in content and structured_content", r.content[0].text == PLAIN and r.structured_content["result"] == PLAIN, (r.content[0].text, r.structured_content))
+r, _a = call("canvas", {"action": "list"}, f"7 12 bytes now {ORIGIN}/canvas/7 board#{n7}")
+check("canvas list: the reply stays linked", f"[board#{n7}]({ORIGIN}/items/{n7})" in r.content[0].text, r.content[0].text)
+for act in ("add", "update"):
+    r, a = call("canvas", {"action": act, "number": 7, "page": LINKED, "title": f"board#{n7}"}, "ok")
+    check(f"canvas {act}: a linked board id in the page is stored plain", a["page"] == f'<p><a href="{ORIGIN}/items/{n7}">board#{n7}</a></p>', a["page"])
+    check(f"canvas {act}: the other arguments are untouched", a["title"] == f"board#{n7}" and a["action"] == act and a["number"] == 7, a)
+r, _a = call("get", {"id": "g" + n7}, f"see board#{n7}")
+check("another tool's reply (get) is still linked", r.content[0].text == f"see [board#{n7}]({ORIGIN}/items/{n7})" and r.structured_content["result"] == r.content[0].text, r.content[0].text)
+
 print("ok" if not fails else f"{len(fails)} failed")
 sys.exit(1 if fails else 0)
