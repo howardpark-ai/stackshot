@@ -517,6 +517,7 @@ def soon(pg, js, arg=None):
     try:
         pg.wait_for_function(js, arg=arg); return True
     except Exception:  # noqa: BLE001  — the check that follows says what is missing
+        print(f"     (waited and it never held: {js[:110]})", flush=True)      # so a check that fails after a wait says the wait lapsed, not only what it then saw
         return False
 
 

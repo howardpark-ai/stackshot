@@ -76,16 +76,17 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         return c.get(path, headers={"user-agent": ua} if ua else {}, follow_redirects=False)
 
     PAGE = "/search?q=zeta-main"
+    def drawn(t): return re.sub(r'data-ts="\d+"', 'data-ts="0"', t)   # the page says when it was drawn (a whole second): two answers a second apart differ in that one number only
     base = get(PAGE, DESKTOP)
     check("desktop: the page answers and holds the session link as it always did (new tab, noopener)", base.status_code == 200 and OLD in base.text, (base.status_code, re.findall(r'<a[^>]*zeta[^>]*>', base.text)[:3]))
     check("desktop: no trace of the Android form", NEW + ">" not in base.text and NEW + " " not in base.text.replace(OLD, ""))
     for who, ua in (("iPhone", IPHONE), ("no User-Agent", None)):
         r = get(PAGE, ua)
-        check(f"{who}: the same bytes as the desktop's", r.status_code == 200 and r.text == base.text, r.status_code)
+        check(f"{who}: the same bytes as the desktop's", r.status_code == 200 and drawn(r.text) == drawn(base.text), r.status_code)
     r = get(PAGE, ANDROID)
     others = re.sub(r'<a\b[^>]*zeta-main[^>]*>', "", r.text)
     check("Android: the session link is a plain link, no target, no rel", r.status_code == 200 and NEW in r.text and OLD not in r.text and re.search(r'<a [^>]*href="' + re.escape(URL) + r'"(?! target)[^>]*>', r.text) is not None, re.findall(r'<a[^>]*zeta[^>]*>', r.text)[:3])
-    check("Android: the answer is the desktop's with only that change (length header right, no other byte)", r.text == base.text.replace(OLD, NEW) and int(r.headers.get("content-length", -1)) == len(r.content), (len(r.text), len(base.text)))
+    check("Android: the answer is the desktop's with only that change (length header right, no other byte)", drawn(r.text) == drawn(base.text.replace(OLD, NEW)) and int(r.headers.get("content-length", -1)) == len(r.content), (len(r.text), len(base.text)))
     check("Android: still never cached", r.headers.get("cache-control") == "no-store", r.headers.get("cache-control"))
 
     # ---- the probe page is gone
