@@ -78,6 +78,7 @@ def notes(reply):
 mk(7, 3)
 # canvas add: the page against the item's options
 check("same letters, same order: no notice", notes(add(marks("A", "B", "C"), 7)) == [])
+check("a decision block's labels are not letters: no notice", notes(add('<div data-decision="7"><p data-option="Ship now">x</p><p data-option="Wait">y</p></div>', 7)) == [])
 out = notes(add(marks("C", "A", "B"), 7))
 check("a different order: a notice naming both orders", len(out) == 1 and "A, B, C" in out[0] and "C, A, B" in out[0] and "this canvas" in out[0], out)
 out = notes(add(marks("A", "B"), 7))

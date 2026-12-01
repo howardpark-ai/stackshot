@@ -261,23 +261,25 @@ def visible_lines(page: str, board: str) -> list[str]:
 
 class _OptionMarks(HTMLParser):
     """The option letters a page marks, per item: an element with `data-option="<letter>"` shows that option; the nearest element around it with `data-for="<item number>"` (the number, or the
-    item's id written as `<board name>#N`) says which item the block belongs to. A mark with no such element around it is the page's own (key None)."""
+    item's id written as `<board name>#N`) says which item the block belongs to. A mark with no such element around it is the page's own (key None). A mark inside a decision block
+    (`data-decision`, service/decision_block.py) is that block's option label, not a letter, and is left out."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.blocks: dict[int | None, list[str]] = {}
-        self._open: list[tuple[str, int | None]] = []
+        self._open: list[tuple[str, int | None, bool]] = []
 
     def _mark(self, tag, attrs, push):
         d = {k: (v or "") for k, v in attrs}
         scope = self._open[-1][1] if self._open else None
+        in_decision = (self._open[-1][2] if self._open else False) or "data-decision" in d
         m = re.search(r"(\d+)\s*$", d.get("data-for", ""))
         if m:
             scope = int(m.group(1))
-        if "data-option" in d and d["data-option"].strip():
+        if "data-option" in d and d["data-option"].strip() and not in_decision:
             self.blocks.setdefault(scope, []).append(d["data-option"].strip().upper())
         if push:
-            self._open.append((tag, scope))
+            self._open.append((tag, scope, in_decision))
 
     def handle_starttag(self, tag, attrs):
         self._mark(tag, attrs, tag not in _VOID)
