@@ -86,7 +86,7 @@ function fitIn(r){var t=document.documentElement.getAttribute('data-theme');t=t=
 // a decision block in a canvas page: its up-arrow asks this window to send the item's own answer form (the one `form.ianswer.cvcarried` the page keeps; it is hidden but for its notice only once the script has adopted its block and asked for it, class `cvadopted`, so a page whose block the script did not adopt leaves the viewer the item's own form), with the pick and the memo, so the answer is
 // recorded by the one answer route exactly as a pick from the item's page is. The reply (ssDecided) tells the page whether it was sent.
 // the page sends the item's STORED label (the server matched the page's words to it, service/decision_block.py stored_labels), so a radio is found by that label as it is, with no comparison of its own
-function carriedForm(f,k){var scope=f.closest('article.bitem')||document,F=null,end='/items/'+k+'/answer';
+function carriedForm(f,k){var scope=f.closest('article.bitem')||document,F=null,end='/'+k+'/answer';
 if(/^[A-Za-z0-9_.-]+$/.test(k))[].slice.call(scope.querySelectorAll('form.ianswer.cvcarried')).forEach(function(x){var a=x.getAttribute('action')||'';if(a.slice(-end.length)===end)F=x});return F}
 window.ssDecided=function(k,ok){var w=ASKED[k];if(!w)return;delete ASKED[k];try{w.postMessage({canvasDecided:{item:k,ok:!!ok}},'*')}catch(x){}};
 function formAnswer(f,h,src){var k=String(h&&h.item||''),F=carriedForm(f,k),has=!!(F&&F.querySelector('input[name=choice]')&&F.querySelector('button[name=act][value=answer]'));if(has)F.classList.add('cvadopted');try{src.postMessage({canvasDecisionForm:{item:k,has:has}},'*')}catch(x){}}
