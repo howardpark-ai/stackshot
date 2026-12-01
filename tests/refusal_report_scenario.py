@@ -1126,6 +1126,9 @@ def part_refusal_report():
     check("10 daily: a kind refused three times or more in the day repeats (a kind refused twice does not), each with its hint or 'needs a fix'",
           [(k, n) for k, n, _ in rep] == [(CL.kind_of(NS), 4), (RR.READ_PREFIX + CL.kind_of(GONE), 3), (CL.kind_of("Refused: some rare thing 5"), 3)] and rep[0][2] == RR.HINTS[CL.kind_of(NS)] and rep[1][2] == RR.READ_HINT and rep[2][2] == RR.NEEDS_FIX, rep)
     check("10 daily: every hint is one plain line, and no hint is for a kind the log can no longer name", all(h and "\n" not in h and h == h.strip() for h in RR.HINTS.values()) and all(k in {n for _, n in CL._KINDS} or k.startswith("message: ") for k in RR.HINTS), [k for k in RR.HINTS if k not in {n for _, n in CL._KINDS}])
+    nxt = "Refused: next is one string, one step per line, the lines separated by a newline (\\n), not a list. Right: next=\"my-x: test it\\nmy-x: open the PR\"."
+    check("10 daily: a next sent as a list is one named kind with its own hint, not 'needs a fix'", CL.kind_of(nxt) == "next sent as a list" and RR.HINTS.get("next sent as a list", "").startswith("send next as ONE string")
+          and [h for _, _, h in RR.repeating(RR.daily_tally([{"t": 1, "tool": "update", "ok": False, "why": nxt}] * 3, []))] == [RR.HINTS["next sent as a list"]], CL.kind_of(nxt))
     names = {n for _, n in CL._KINDS}
     check("10 daily: every kind the log names has a hint, or a line saying why none fits, and never both", names <= set(RR.HINTS) | set(RR.NO_HINT) and not set(RR.HINTS) & set(RR.NO_HINT),
           (sorted(names - set(RR.HINTS) - set(RR.NO_HINT)), sorted(set(RR.HINTS) & set(RR.NO_HINT))))

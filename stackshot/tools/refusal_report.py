@@ -395,6 +395,7 @@ HINTS: dict[str, str] = {
     "a description over its line limit": "cut the description to its line limit; move detail to the item's pages or its history.",
     "a description that does not open with its goal": "open the description with its goal as the first bullet.",
     "a changelog word in a description": "describe what the item is and where it lives, not what changed; changes belong in the status line.",
+    "next sent as a list": "send next as ONE string, one step per line, the lines separated by a newline, each line starting with who takes it and a colon; never a list.",
     "a line of next over its limit": "keep each line of next within its limit; one step per line.",
     "a subject over its limit": "reword the subject as a whole short title within its limit; put detail in the description.",
     "a subject that ends cut": "write the whole title short from the start, never ending in \"...\" or an ellipsis; put the rest in the description.",
