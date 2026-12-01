@@ -949,6 +949,7 @@ CATALOG: dict[str, str] = {
     "brief.next": "Next item",
     "brief.full": "Full screen",
     "brief.close": "Close",
+    "brief.resize": "Resize the panel",
     "brief.canvas": "Canvas",
     "brief.canvas_open": "Open the canvas",
     "brief.canvas_older_one": "1 older canvas",
