@@ -256,7 +256,11 @@ out = call(action="update", number=int(out.split("\n")[0].rsplit("/", 1)[1]), pa
 check("notice: the same page with dark styles is told nothing", "result: replaced" in out and "notice" not in out, out)
 out = call(action="add", page=page(9, "<p>No colors of its own.</p>"))
 check("notice: a page with no colors of its own is told nothing", "notice" not in out, out)
-check("notice: history and list carry none", "notice" not in call(action="list") and "notice" not in call(action="history", number=1))
+out = call(action="add", page=page(7, '<h1>Ship it? I recommend yes.</h1><section data-decision="9"><i data-option="Yes">Yes</i></section>'))
+check("notice: a decision block for another item is saved and told", "result: added" in out and any(x.startswith("notice:") and "decision block" in x for x in out.split("\n")), out)
+out = call(action="add", page=page(7, '<h1>Ship it? I recommend yes.</h1><section data-decision="7"><i data-option="Yes">Yes</i></section><section data-decision="7"><i data-option="Yes">Yes</i></section>'))
+check("notice: a second decision block is saved and told", "result: added" in out and "decision block" in out, out)
+check("notice: history and list carry none","notice" not in call(action="list") and "notice" not in call(action="history", number=1))
 
 # ---------------------------------------------------------------- 9b. read
 call(action="add", page=page(9, "<p>read one</p>"), title="Read me")

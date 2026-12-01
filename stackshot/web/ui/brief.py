@@ -3,7 +3,7 @@
 article() is the one drawing, from the item's own fields, and it is lean: the head is the home row's own top (the project and the owner, then `#id title` as the one link to the detail view, and the age at the right), with a "?" at the panel's top right corner that
 says what the panel is and that a canvas appears above it when the decision needs a picture; what the item asks in one line, with the recommendation under it, or the step; the item's canvas (the page an agent shared for it, service/canvas.py for_item) in a sandboxed frame, when it has one;
 a draft to paste; and the answer box with its choices. No section has a heading. The ask's stakes and the date it is wanted by are one plain line. No "?" holds item text: they explain, and the description is on the detail view. An item that asks this viewer nothing shows its state line instead.
-Everything else (outcome, wait, past answers, the whole description) is on the detail view alone. page() is that article as a page of its own
+When the item's newest canvas carries the decision (ui/canvas.py carries: a block with the item's own options, service/canvas_decision.py) the canvas is the one place the question, options, memo and send are drawn, and the answer form stays in the article only to send what the canvas asks. Everything else (outcome, wait, past answers, the whole description) is on the detail view alone. page() is that article as a page of its own
 (GET /items/<key>/brief); the home page's panel reads the same route and is given the article alone (routes/brief.py; ui/brief_assets.py). Nothing here writes, and nothing here decides who may
 answer: the answer box is the item page's own (Board.item_html hands it over), posting to the one answer route.
 """
@@ -145,7 +145,10 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
     head = drawn_head(board.stamp(since, "ir-age") if since else "")
     facts = _facts(board, r["gid"], p["pa"] if p["ask"] else None)
     shown, has = _canvas_block(r["gid"])
-    if p["ask"] and written:
+    carried = bool(p["ask"]) and "ianswer cvcarried" in p["box"]      # the item's canvas carries the decision (ui/canvas.py carries): its block holds the question, the options, the memo and the send, so nothing of them is drawn again
+    if carried:
+        top = ""
+    elif p["ask"] and written:
         top = f'<div class="iask">{"" if cards else p["ol"]}</div>'      # no question line: the brief says it; the options are listed where no cards are drawn
         shown += _brief_block(board, r["gid"], written, facts)      # under the canvas
     elif p["ask"]:

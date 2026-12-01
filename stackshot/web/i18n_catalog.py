@@ -300,6 +300,13 @@ CATALOG: dict[str, str] = {
     "canvas.until": "Until {when}",
     "canvas.newer": "A newer version of this page is available.",
     "canvas.reload": "Reload",
+    "canvas.decide.memo": "Memo",
+    "canvas.decide.send": "Decide with this pick",
+    "canvas.decide.help": "How deciding here works",
+    "canvas.decide.tip": "Pick one option, write a memo if you want, then press the up arrow to decide. Picking alone records nothing.",
+    "canvas.decide.sent": "Decided.",
+    "canvas.decide.failed": "Not sent. Try again.",
+    "canvas.decide.closed": "This question is no longer open.",
 
     # ------------------------------------------------------------------ side panel: frame
     "panel.title": "Summary",

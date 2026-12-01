@@ -8,6 +8,7 @@ on:
       - "stackshot/**"
       - "stackshot.example.toml"
       - "tests/canvas_check.py"
+      - "tests/canvas_decision_check.py"
       - "tests/_*.py"
       - "tests/run-suite"
       - "pyproject.toml"
@@ -38,6 +39,10 @@ jobs:
         env:
           CANVAS_SHOTS: ${{ runner.temp }}/canvas-shots
         run: tests/run-suite canvas_check
+      - name: the decision block (tests/canvas_decision_check.py; docs/canvas.md), at 390 px in light and dark
+        env:
+          CANVAS_SHOTS: ${{ runner.temp }}/canvas-shots
+        run: tests/run-suite canvas_decision_check
       - name: the screenshots
         if: always()
         uses: actions/upload-artifact@v4

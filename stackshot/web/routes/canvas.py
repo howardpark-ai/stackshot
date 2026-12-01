@@ -3,7 +3,7 @@
     /canvas/<n>                       the shell on the current page
     /canvas/<n>/versions/<id>         the shell on one version
     /canvas/<n>/revision              the id of the current page's revision (the hash of its bytes) as plain text, what an open shell asks to learn that a newer one exists
-    …/raw after either                the page itself, what the shell's frame loads: the stored bytes, with a default link color and the shared tooltip added where the page needs them (service/canvas_page.py)
+    …/raw after either                the page itself, what the shell's frame loads: the stored bytes, with a default link color and the shared tooltip added where the page needs them (service/canvas_page.py), and a decision block made live in the newest canvas of an item drawn in the panel or item page (`fit=1&decide=1`, service/canvas_decision.py)
 
 All behind the board's sign-in. The shell sends a browser to sign in, as every page does; the page's own address answers a signed-out request with a plain 401, never a redirect, because it is read inside a
 frame. GET and HEAD only: creating and editing a canvas through the board is refused (405) until the board takes over from the store the pages come from. What keeps a page apart from the board is the headers
@@ -43,14 +43,15 @@ def _found(request: Request) -> tuple[dict[str, Any], str | None, dict[str, Any]
     return None if entry is None else (rec, version, entry)
 
 
-def _with_defaults(data: bytes, theme: str = "", fit: bool = False) -> bytes:
+def _with_defaults(data: bytes, theme: str = "", fit: bool = False, rec: dict[str, Any] | None = None) -> bytes:
     """The page as it is served: the stored bytes, the base theme stylesheet (the board's theme when `theme` names it) and where the page needs them a default link color and the shared tooltip (service/canvas_page.py).
-    `fit` (the page is drawn in the board's panel, `?fit=1`) adds the script that reports its height."""
+    `fit` (the page is drawn in the board's panel, `?fit=1`) adds the script that reports its height. `rec` (the canvas's record, given for the newest canvas of an item drawn in the panel or item page, `&decide=1`,
+    and only for its current page) also gives a decision block for the canvas's own item its options to pick and its memo box with the up-arrow send (service/canvas_decision.py)."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return data
-    out = _canvas_page.served(text, theme, fit)
+    out = _canvas_page.served(text, theme, fit, _ui_canvas.decision_for(rec, text) if rec is not None else None)
     return data if out == text else out.encode("utf-8")
 
 
@@ -85,7 +86,8 @@ async def canvas_raw(request: Request):
         return _not_found()
     theme = str(request.query_params.get("theme") or "")      # the board's theme, dark or light, when the page is drawn inside the board; anything else is the device's
     fit = request.query_params.get("fit") == "1"      # the board's panel asks for it; the shell's frame and the bare page do not
-    return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else "", fit), headers={"Content-Type": "text/html; charset=utf-8"})
+    decide = fit and got[1] is None and request.query_params.get("decide") == "1"      # the newest canvas of an item, current page, in the board's panel or item page: the only place a block decides
+    return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else "", fit, got[0] if decide else None), headers={"Content-Type": "text/html; charset=utf-8"})
 
 
 async def canvas_revision(request: Request):

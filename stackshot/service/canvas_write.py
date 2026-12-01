@@ -7,7 +7,7 @@
     read_page(n, version) the stored page of a canvas, or of one of its versions, as text, cut at READ_CAP bytes with a line that says how much was left out
 
 A page is saved only when it holds, in its first part, a link to an item (`href="<board>/items/N"`, canvas_page.item_link), is text (UTF-8, no NUL byte, not empty, at most MAX_BYTES). A decision page that
-is long or opens without a question and a recommendation is saved all the same, with a notice in the answer (canvas_page.notices). Writes are off until `[canvas] write` is true (they stay off until the
+is long or opens without a question and a recommendation is saved all the same, with a notice in the answer (canvas_page.notices); so is a page whose decision block (service/canvas_decision.py) does not fit its item. Writes are off until `[canvas] write` is true (they stay off until the
 import has moved the pages in, since two stores would give out the same numbers); the reads are never off. Each write is one stretch under the store's lock, the bytes written before the record that names
 them, as the import does. The same store, record and files as the import: a canvas written here and one moved in read alike.
 
@@ -28,6 +28,7 @@ from stackshot.core import readonly as _ro
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _norm_id
 from stackshot.service import canvas as _c
+from stackshot.service import canvas_decision as _decision
 from stackshot.service import canvas_page as _page
 
 READ_CAP = 200_000       # what one read returns of a page (an MCP result is no place for 5 MiB); the rest is at the page's address
@@ -104,8 +105,22 @@ def _is_decision(item: str) -> bool:
     return "decision" in needs
 
 
+def _option_labels(item: str) -> list[str]:
+    """The labels of the options the item stores, as its answer box draws them; [] for an item with none or one that cannot be read."""
+    from stackshot.model import option_labels as _ol
+    from stackshot.service.store import _load
+    try:
+        stored = [str(o.get("label") or "").strip() for o in (_load(item).get("metadata") or {}).get("options") or [] if isinstance(o, dict)]
+    except Exception:      # noqa: BLE001  (a missing or unreadable item: nothing to compare with)
+        return []
+    return _ol.strip_letters(stored) if stored else []
+
+
 def _notices(text: str, item: str) -> list[str]:
-    return _page.notices(text, board(), _is_decision(item)) + _page.dark_notices(text)
+    out = _page.notices(text, board(), _is_decision(item)) + _page.dark_notices(text)
+    if _decision.blocks(text):
+        out += _decision.notices(text, _gh.href_id(item), _option_labels(item))
+    return out
 
 
 def _now(rec: dict[str, Any]) -> tuple[float, str]:
