@@ -305,8 +305,9 @@ def _log(line: dict[str, Any]) -> None:
     _router._append(live_path(), line)
 
 
-def _owner_mark() -> str:
-    return f"[for {_members.first().name}]"
+def _owner_mark(target: str = "") -> str:
+    """The mark a delivery to `target` carries: the member the target acts as (`[[members]] agents`), else the first member (the only one on a board of one)."""
+    return _members.for_mark(_members.agent_member(target))
 
 
 # ----------------------------------------------------------------------------- delivery
@@ -704,9 +705,9 @@ def compose(n: dict[str, Any], root: str, target: str, reason: str, mark: bool, 
     the part of it that is this target's, for a split batch)."""
     if body is not None:
         head = f"[stackshot] router: notice {n['id']} on {root} is passed to you" + (f": {reason}" if reason else ".")
-        return (f"{_owner_mark()} " if mark else "") + head + "\n" + body + "\n" + RULED_FOOTER
+        return (f"{_owner_mark(target)} " if mark else "") + head + "\n" + body + "\n" + RULED_FOOTER
     if n.get("handback"):       # an item handed back to its mover alone (router.py hand-back): the one line the server wrote, nothing around it. (A close with the owner's own words is no pass any more: it is a For you row.)
-        return (f"{_owner_mark()} " if mark else "") + _body(n)
+        return (f"{_owner_mark(target)} " if mark else "") + _body(n)
     head = f"[stackshot] router: notice {n['id']} on {root} is passed to you" + (f": {reason}" if reason else ".")
     return (f"{_owner_mark()} " if mark else "") + head + "\n" + _body(n) + "\n" + RULED_FOOTER
 
@@ -1395,7 +1396,7 @@ def _when(ts: float) -> str:
     return f"{d:%a %b} {d.day}{sfx} {d:%H:%M}"
 
 
-def digest_text(root: str, rows: list[tuple[dict[str, Any], dict[str, Any]]], group: str, mark: bool) -> str:
+def digest_text(root: str, rows: list[tuple[dict[str, Any], dict[str, Any]]], group: str, mark: bool, target: str = "") -> str:
     """The digest message: a line per notice (id, label, sender, gist, reason), then what is owed (nothing; a notice that could not be ruled
     is the router's, listed so a person sees it)."""
     archived = [r for r in rows if r[0].get("status") != "stuck"]
@@ -1405,7 +1406,7 @@ def digest_text(root: str, rows: list[tuple[dict[str, Any], dict[str, Any]]], gr
         parts.append(f"{len(archived)} notice{'s were' if len(archived) != 1 else ' was'} archived " + {"quiet": "through the quiet hour", "pagepass": "for the page pass"}.get(group, "by the router and not passed to any agent"))
     if stuck:
         parts.append(f"{len(stuck)} could not be ruled")
-    head = (f"{_owner_mark()} " if mark else "") + f"[stackshot] router digest for {root}: " + " and ".join(parts) + " since the last digest."
+    head = (f"{_owner_mark(target)} " if mark else "") + f"[stackshot] router digest for {root}: " + " and ".join(parts) + " since the last digest."
     lines = [head]
     for ln, n in rows[:DIGEST_SHOWN]:
         label = _router._clean(n.get("label") or ln.get("label"), 60) or "-"
@@ -1479,7 +1480,7 @@ def digest_tick(now: float | None = None) -> dict[str, int]:
                         if not target:
                             target = cx.main_agent(aroot)
                             mark = bool(target)
-                    res = _deliver(target, digest_text(root, rows, group, mark)) if target else "no target"
+                    res = _deliver(target, digest_text(root, rows, group, mark, target)) if target else "no target"
                     ok = _ok(res)
                     _log({"kind": "digest", "ts": time.time(), "project": root, "group": group, "count": len(rows), "target": target, "marked": mark if ok else False,
                           "outcome": res, "status": "sent" if ok else "error", "ids": [n["id"] for _l, n in rows], **({} if ok else {"error": f"the digest to {target or 'nobody'} was not delivered: {res}"})})

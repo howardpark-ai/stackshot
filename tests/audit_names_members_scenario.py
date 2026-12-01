@@ -31,7 +31,6 @@ for who, got in (("Dana", dana), ("Eli", eli)):
 # the notices to an agent name no member: a board of several has no first member to say "nothing here is for"
 check("member_word with no item is the item's member", model.member_word() == "the item's member", model.member_word())
 SRC = {f: open(os.path.join(A.STACK, "stackshot", "service", f), encoding="utf-8").read() for f in ("audit_ticks.py", "runner.py", "pane_recovery.py")}
-for f, want in (("audit_ticks.py", 6), ("runner.py", 1), ("pane_recovery.py", 1)):
-    check(f"{f}: {want} notice(s) say {{_model.member_word()}} and none the first member", SRC[f].count("nothing here is for {_model.member_word()}") == want
-          and "nothing here is for {_members" not in SRC[f], SRC[f].count("nothing here is for"))
+for f, want in (("audit_ticks.py", 6), ("runner.py", 1), ("pane_recovery.py", 1)):      # the sentences themselves are rendered by tests/rest_names_*_scenario.py (service/audit_notice.py)
+    check(f"{f}: {want} notice(s) come from audit_notice and none says it in its own words", SRC[f].count("_notice.") == want and "nothing here is for" not in SRC[f], SRC[f].count("_notice."))
 print(("FAIL " + ", ".join(fails)) if fails else f"ok audit_names_members ({n_checks[0]} checks)"); sys.exit(1 if fails else 0)

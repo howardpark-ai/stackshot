@@ -21,6 +21,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
+from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model.ids import _ITEM_REF, _norm_id, _plain_text, _without_mq_groups
@@ -116,7 +117,7 @@ def _one_mover_clash(item: dict[str, Any], agent: str) -> str:
         needs_now = _needs_of(meta)
         if _mg.second_mover_in([*needs_now, _sr._store_ref(agent)], project, ctx):
             others = _mg.counted_movers(needs_now, project, ctx)
-            return f"{', '.join(_sr._session_label(x) for x in others)} already moves it" if others else f"it waits on {_members.first().name}'s call (needs decision)"
+            return f"{', '.join(_sr._session_label(x) for x in others)} already moves it" if others else f"it waits on {_mgates.asked_member(meta)}'s call (needs decision)"
         stored = _model.pick_who(meta.get("mover"))      # the legacy literal `none` names nobody
         # The stored mover is the agent being named: naming it keeps one mover, so it is no clash (and the reply would say the agent "already moves it" and tell it to hand the item to itself).
         if (stored and not _members.is_member(stored) and not ctx.background_of(stored, project) and _anc.canonical(stored) != _anc.canonical(agent)

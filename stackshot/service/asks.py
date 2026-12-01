@@ -253,6 +253,7 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: st
         now = time.time()
         rec = _askl.rec_of(meta)
         authors = _ask_authors(item)
+        asked = _mgates.asked_member(meta)      # whose move the ask is on, read before the take-off removes the ask
         back = next((a for a in ([sender.strip()] if sender.strip() else []) + authors if a and not _members.is_member(a)), "")
         shown_opts = _hooks().options_of(item)
         offered = _draft.of(item) and (_draft._offer(meta) or not _draft.owner_steps(item))      # did this ask offer the item's draft (the test draft.settle makes for his pick), read before the take-off changes what is open
@@ -264,14 +265,14 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: st
         mover_in, then_in = _model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then"))      # after the line above: _decision_hand_over reads the then that stands now
         meta[_askl.LEFT] = {"at": now, "ask": ask, "how": "moved" if moved else "word", "why": why[:200], "by": str(rec.get("by") or ""), **({"options": shown_opts} if shown_opts else {}), **({"draft": _draft.normalize(_draft.kept(item))} if offered else {})}
         _handover._decision_hand_over(meta, mover_in, then_in, parked=False, waiting=_item_read._model_of({**item, "gid": gid, "metadata": meta}).state == _model.WAITING, now=now)
-        _stall.note(meta, now, f"ask taken off {_members.first_name()}'s move by the server ({moved or 'its author said so: ' + _clip_line(why, 110)}): \"{_clip_line(ask, 90)}\"")
+        _stall.note(meta, now, f"ask taken off {asked}'s move by the server ({moved or 'its author said so: ' + _clip_line(why, 110)}): \"{_clip_line(ask, 90)}\"")
         item["metadata"] = meta
         item["updated"] = item["state_updated"] = item["confirmed"] = now
         _writes.save(gid, item, note="ask taken off his move")
     _hooks().publish()
     item["gid"] = gid
     to = _telling.holder(item)
-    line = (f"[stackshot] the ask on {_gh.shown(gid)} was taken off {_members.first_name()}'s move ({moved or 'its author said it is wrong: ' + _clip_line(why, 140)}). "
+    line = (f"[stackshot] the ask on {_gh.shown(gid)} was taken off {asked}'s move ({moved or 'its author said it is wrong: ' + _clip_line(why, 140)}). "
             f"The item is back with {_sr._session_label(to) if to else 'its default mover'}. If he answers it late, his answer is kept as a comment → {_item_url(gid) or _telling.notice_link(gid)}")
     if to and not (sender.strip() and _handoff.ho_same(to, sender)):
         try:
@@ -280,9 +281,9 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: st
             print(f"ask: {gid} mover not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     print(f"ask: {gid} taken off the owner's move ({'by the server' if moved else 'its author' + chr(39) + 's word'}): {why}", file=sys.stderr, flush=True)
     if moved:
-        return (f"\n(the server took the ask off {_members.first_name()}'s move: {moved}, so the question he would answer is not the one asked. "
+        return (f"\n(the server took the ask off {asked}'s move: {moved}, so the question he would answer is not the one asked. "
                 f"The item is back with {_sr._session_label(to) if to else 'its default mover'}; History says so. To put it on his move again, write the ask (and its options) in one call.)")
-    return (f"\n(the server took the ask off {_members.first_name()}'s move: you said it is wrong, \"{_clip_line(why, 110)}\". "
+    return (f"\n(the server took the ask off {asked}'s move: you said it is wrong, \"{_clip_line(why, 110)}\". "
             f"The item is back with {_sr._session_label(to) if to else 'its default mover'}; History says so. His late answer, if one comes, is kept as a comment.)")
 
 
