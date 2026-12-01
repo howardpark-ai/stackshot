@@ -645,25 +645,6 @@ def cmd_board_rename(a: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_board_title(a: argparse.Namespace) -> int:
-    from stackshot.core import board_titles as bt
-    w = _address_world()
-    if w is None:
-        return 2
-    mf, boards, _other, _declared = w
-    try:
-        if a.title is None:
-            got = bt.read_strict(mf).get(a.board, "")
-            say(f"the board {a.board!r} has " + (f"the display name {got!r}" if got else "no display name (its header shows its address, else its id)"))
-            return 0
-        got = bt.set_title(mf, a.board, a.title, boards=boards)
-    except bt.TitleError as e:
-        say(f"board-title: {e}")
-        return 1
-    say((f"the board {a.board!r} shows as 'stackshot: {got}'" if got else f"the board {a.board!r} has no display name now") + f" ({bt.path_for(mf)}). It shows on the board's next page draw.")
-    return 0
-
-
 def cmd_board_addresses(a: argparse.Namespace) -> int:
     from stackshot.core import board_addresses as ba
     w = _address_world()
@@ -1379,14 +1360,6 @@ def setup_main(argv: list[str]) -> int:
     br.add_argument("board", help="the board's id")
     br.add_argument("address", help="the new address")
     br.set_defaults(fn=cmd_board_rename)
-
-    bt = sub.add_parser("board-title", help="show or set the display name of a board (the name after `stackshot: ` in its header and tab)",
-                        description="Set the display name of the board BOARD (its id) to TITLE: one line of at most 80 characters, shown as `stackshot: TITLE` in the board's header and browser tab. "
-                                    "An empty TITLE ('') clears it, and the board shows its address. Without TITLE the command prints the current one. The name is kept in board-titles.json "
-                                    "beside the members file and read at each page draw, so no restart is needed.")
-    bt.add_argument("board", help="the board's id")
-    bt.add_argument("title", nargs="?", default=None, help="the display name ('' clears it)")
-    bt.set_defaults(fn=cmd_board_title)
 
     ba = sub.add_parser("board-addresses", help="list each board's address; --yes gives the boards that have none one",
                         description="List each board with its address. A board with no address of its own would get one: the name of its one member as a slug, else its id when that "

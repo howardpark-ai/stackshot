@@ -169,18 +169,6 @@ stackshot board-addresses [--yes]           # list each board's address; --yes w
 
 `board-addresses` prints what each board would get and writes nothing without `--yes`; with `--yes` it writes every proposal in one rename. A board whose id cannot be an address (a `.` or `_` in it) and that has several members is reported, never guessed: give it an address with `board-rename`. `stackshot doctor` prints each board with its address and where it came from. A member renames only a board they are on (`board_addresses.rename` with the member's sign-in address; the page for it comes with the list at `/`). A board with an address set is served at `/<address>/...` ([A board at an address of its own](#a-board-at-an-address-of-its-own)), read at the board's start; the old root addresses redirect to it ([A board at an address of its own](#a-board-at-an-address-of-its-own)), and the links in tool texts still use the root address until they move with a later change.
 
-### Board display names
-
-The header at the top left of every board page, and the browser tab, read `stackshot: <name>`. The name is the board's **display name**: free text a person reads (`Acme Team`, one line of at most 80 characters), kept in `board-titles.json` (`{"<id>": "<display name>"}`) beside the members file, next to `board-addresses.json`, and read at each page draw (by stamp), so a change shows with no restart (the home page's kept draw is redrawn at once). A board shows, in this order: its display name, the `title` of its `[[frontdoor.backends]]` table, its address, its id. A board that reads no members file (no front door) has no record to read and keeps `[instance] title` of its own config. The installed app's name (the web manifest) stays `stackshot`.
-
-```
-stackshot board-title BOARD              # print the board's display name
-stackshot board-title BOARD "Acme Team"  # set it (shown as "stackshot: Acme Team")
-stackshot board-title BOARD ""           # clear it: the board shows its address
-```
-
-The command runs where the front door's config is, as `board-rename` does. The list at `/` shows the same name for each board (its display name, else its `title`, else its id). A file that cannot be read gives no display names (the boards show their addresses) and is never guessed from.
-
 ### What it answers
 
 `GET /verify` reads one thing of the request, the caller's `Authorization: Bearer <token>`. It sends that token to the board's [token check](#the-token-check-for-the-sign-in-service) with the signed header `x-stackshot-verify`, and answers by what the board says:
