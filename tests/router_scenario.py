@@ -320,6 +320,10 @@ hb2 = rec("projects/alpha", "board", "handed back by work-osprey-x: [home] item 
 hb3 = rec("projects/alpha", "board", "handed back by work-osprey-x: [home] item 1", label="hand-back a1", who="work-osprey-x", target="for nobody-here", handback=True, live=True)       # an owner the page does not list
 router.WATCH[("projects/gamma", "github:o/r#1")] = "work-gamma-main"
 wa = rec("projects/gamma", "anchor", "new comment on the watched issue", anchor="github:o/r#1", target="project-wide", to=G, who="octo")
+router.WATCH[("projects/alpha", "github:o/r#2")] = "work-retired-agent"; router.WATCH[("projects/alpha", "github:o/r#3")] = "work-osprey-main"; router.WATCH[("projects/alpha", "github:o/r#4")] = "work-osprey-lib"
+wg = rec("projects/alpha", "anchor", "new comment on the issue whose agent is gone", anchor="github:o/r#2", target="project-wide", to=A, who="octo")
+wf = rec("projects/alpha", "anchor", "new comment on the issue a front agent is named for", anchor="github:o/r#3", target="project-wide", to=A, who="octo")
+wl = rec("projects/alpha", "anchor", "new comment on the issue a live background agent is named for", anchor="github:o/r#4", target="project-wide", to=A, who="octo")
 router.QUIET["projects/alpha"] = "work-osprey-docs"
 q1 = rec("projects/alpha", "anchor", "doc changed again", anchor="drive:BBBBBBBBBBBBBBBBBBBBBBBBB", target="project-wide", who="Dee")
 q2 = rec("projects/alpha", "anchor", "URGENT: the vendor needs the deck now", anchor="drive:BBBBBBBBBBBBBBBBBBBBBBBBB", target="project-wide", who="Dee")
@@ -329,6 +333,7 @@ q6 = rec("projects/alpha", "anchor", "[for Oliver] sign off on the redone slide"
 q5 = rec("projects/alpha", "anchor", "a sheet cell changed", anchor="gmail:9999999999999999", target="for work-osprey-docs", who="Dee")
 fake("echo"); n0 = len(calls()); out = H.tick(); sh = shadow()
 router.QUIET.pop("projects/alpha"); router.WATCH.pop(("projects/gamma", "github:o/r#1"))
+for _k in ("#2", "#3", "#4"): router.WATCH.pop(("projects/alpha", "github:o/r" + _k))
 ln = lambda i: (sh[i]["source"], sh[i]["rule"], sh[i]["ruling"], sh[i]["target"], sh[i]["for_owner"]) if i in sh else None
 check("item work: a notice about a1-owned a6 goes to the project's builder, not to the front agent that owns the item", ln(m6) == ("code", "message-item", "passed", "work-osprey-x", False) and sh[m6]["item"] == "a6", sh.get(m6))
 check("item work: a background agent the item's needs name comes first", ln(m7) == ("code", "message-item", "passed", "work-osprey-lib", False), sh.get(m7))
@@ -390,11 +395,16 @@ check("close-words: a close notice with the owner's words on the item (recorded 
 check("hand-back: an item handed back to its owner alone (the mark) is passed to the owner, whatever the call would say; without the mark, and one for a session the page does not list, go to the call",
       ln(hb1) == ("code", "hand-back", "passed", "work-osprey-main", False) and sh[hb1]["item"] == "a1" and "work-osprey-main alone" in sh[hb1]["reason"] and sh[hb2]["source"] == "call" and sh[hb3]["source"] == "call", (sh.get(hb1), sh.get(hb2), sh.get(hb3)))
 check("watch: an anchor notice on a watched anchor is passed to the named agent, for Oliver", ln(wa) == ("code", "watch", "passed", "work-gamma-main", True), sh.get(wa))
+check("watch: a row whose agent is gone from the page goes to the page's lead (its builder), not a front agent, and not for Oliver; the reason says the agent is not on the page",
+      ln(wg) == ("code", "watch", "passed", "work-osprey-x", False) and "work-retired-agent is not on the page" in sh[wg]["reason"] and "lead" in sh[wg]["reason"], sh.get(wg))
+check("watch: a row that names a front agent goes to the lead too, and the reason says it is a front agent", ln(wf) == ("code", "watch", "passed", "work-osprey-x", False) and "work-osprey-main is a front agent" in sh[wf]["reason"], sh.get(wf))
+check("watch: a row that names a live background agent of the page is unchanged: that agent, for Oliver", ln(wl) == ("code", "watch", "passed", "work-osprey-lib", True), sh.get(wl))
+check("watch: a page with no lead keeps the old target, and the reason says so", "has no lead" in sh[wa]["reason"] and ln(wa) == ("code", "watch", "passed", "work-gamma-main", True), sh.get(wa))
 check("watch and quiet hour: none by default in code (the instance names its own in [[router.watch]] and [[router.quiet]])", router.WATCH == {} and router.QUIET == {} and router.watch_map() == {} and router.quiet_map() == {}, (router.WATCH, router.QUIET, router.watch_map(), router.quiet_map()))
 check("quiet hour: a non-urgent Drive anchor notice is archived for one digest, never for Oliver; a person's mail (q5) is never archived: the gate passes it to the background agent", ln(q1) == ("code", "quiet", "archived", "", False) and ln(q5) == ("code", "gate-person", "passed", "work-osprey-x", False), (sh.get(q1), sh.get(q5)))
 check("quiet hour: an urgent one, one marked [for Oliver] and a non-Drive one pass as normal (the call)", all(sh[i]["source"] == "call" for i in (q2, q6, q4)), [sh.get(i) for i in (q2, q6, q4)])
 check("quiet hour: a notice that only names Oliver (a weak signal) is archived for the digest, not passed", ln(q3) == ("code", "quiet", "archived", "", False) and sh[q3]["reason"].startswith("archived for the digest: "), sh.get(q3))
-check("these rules started no call of their own: one call for alpha's nine other notices, none for delta or gamma", len(calls()) - n0 == 1 and (out["coded"], out["called"], out["calls"]) == (26, 9, 1), (len(calls()) - n0, out))
+check("these rules started no call of their own: one call for alpha's nine other notices, none for delta or gamma", len(calls()) - n0 == 1 and (out["coded"], out["called"], out["calls"]) == (29, 9, 1), (len(calls()) - n0, out))
 
 # the call's rulings, governed: a front agent only for Oliver, a notice's text cannot talk it into a drop
 def many(project, kind, text, **kw): return rec(project, kind, text, **kw)

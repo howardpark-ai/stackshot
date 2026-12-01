@@ -337,6 +337,12 @@ class Context:
         """The project's background agent a message that is no need of the person goes to (anchors.background_agent: the builder first), skipping an agent that is gone (gone); "" when none is left."""
         return next((n for _c, _o, n in _anc.background_ranked(root, self.reg) if not self.gone(n)), "")
 
+    def lead(self, root: str) -> str:
+        """The page's lead: its keeper mark when that is a live background agent, else its first live background agent (live_background); "" when it has none. Where a raw anchor notice goes when no
+        background agent was named for it: the lead reads what changed and decides whether the owner needs it, so a front agent never gets one raw."""
+        mark = _anc.marked_for(root, self.reg)
+        return mark if mark and self.background(mark) and not self.gone(mark) else self.live_background(root)
+
     def reroute_background(self, root: str) -> str:
         """The background agent a reroute switch may send to (switch_background): "" when none can read a line."""
         if self._surface is None:
@@ -367,8 +373,7 @@ class Context:
         if (said or {}).get("for_owner") is True or strong_owner(full_text(n)) or _waits_his_decision(key, n, self):
             return self.contact(aroot), True
         to = self._live_front(aroot) if _anc.has_front(aroot, self.reg) else ""
-        mark = _anc.marked_for(aroot, self.reg)
-        to = to or (mark if mark and self.background(mark) and not self.gone(mark) else self.live_background(aroot))
+        to = to or self.lead(aroot)
         if not to:
             general = _anc.general_main(aroot, self.reg, back=True)[0]
             to = general if general and not self.gone(general) else self.contact(aroot)
@@ -1504,9 +1509,18 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
     watched = watch_map()
     if kind == "anchor" and (root, str(n.get("anchor") or "")) in watched:
         agent = watched[(root, str(n["anchor"]))]
-        target = cx.agent_of(agent, root) or cx.main_agent(root)
+        named = cx.agent_of(agent, root)
+        if named and named in cx.agents(root)[1]:      # a background agent of the page: the row's own pick
+            return _line(n, key, root, source="code", rule="watch", ruling="passed", target=named, for_owner=True,
+                         reason=f"the WATCH ({n['anchor']}): every notice on it goes to {named}, for {_cfg.owner()}")
+        why = f"{named} is a front agent" if named else f"{agent} is not on the page"
+        lead = cx.lead(_import_live().agent_root(root, cx.reg))
+        if lead:      # a raw anchor notice is the lead's to read first, never a front agent's
+            return _line(n, key, root, source="code", rule="watch", ruling="passed", target=lead,
+                         reason=f"the WATCH ({n['anchor']}): the row names {agent}, but {why}, so the notice goes to the page's lead {lead}, who reads it and decides whether {_cfg.owner()} needs it")
+        target = named or cx.main_agent(root)
         return _line(n, key, root, source="code", rule="watch", ruling="passed", target=target, for_owner=True,
-                     reason=f"the WATCH ({n['anchor']}): every notice on it goes to {target}, for {_cfg.owner()}")
+                     reason=f"the WATCH ({n['anchor']}): the row names {agent}, but {why} and the page has no lead, so every notice on it goes to {target}, for {_cfg.owner()}")
     if kind == "board" and n.get("words") and re.match(r"close\b", str(n.get("label") or ""), re.I) and re.match(r"closed\b", str(n.get("text") or ""), re.I):
         m = re.fullmatch(r"for (.+)", str(n.get("target") or ""))
         from stackshot.router import router_live as _live        # at call time: router_live imports this module

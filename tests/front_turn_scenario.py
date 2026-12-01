@@ -316,12 +316,12 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     check("3 a fallback pass to -main is gated like a plain pass of the same text (no exemption for the path): both archived, nothing delivered, nothing held", res["ruling"] == "archived" and res_pl["ruling"] == "archived"
           and not pushes_to("home-front", n_fb["id"]) and not pushes_to("home-front", n_pl["id"]) and held_row() == h0, (res, res_pl))
 
-    # a standing watch of the config is his explicit standing ask, recorded in the config: it goes to its agent with no presence and no entry in tell_him, delivered, marked
+    # a standing watch of the config that names a front agent: a raw anchor notice is the lead's first, so it goes to the page's lead, with no presence and no entry in tell_him
     n_w = anchor_notice("a fourth reply", "https://mail.google.com/w", "a fourth reply")
     _cfg.CFG["router"]["watch"] = [{"page": "projects/alpha", "anchor": n_w["anchor"], "agent": "home-front"}]
     p0 = len(pushes()); h0 = held_row(); live.tick(); settle()
-    check("3 a standing [[router.watch]] ruling to a front agent: delivered, marked, with no presence and no request, nothing held (his standing ask)", rule_of(n_w["id"])["ruling"] == "passed" and rule_of(n_w["id"])["ruled_to"] == "home-front"
-          and len(pushes_to("home-front", n_w["id"])) == 1 and pushes_to("home-front", n_w["id"])[0][1].startswith(MARK) and held_row() == h0, (rule_of(n_w["id"]), pushes()[p0:]))
+    check("3 a standing [[router.watch]] row that names a front agent: the raw anchor notice goes to the page's lead, never the front agent: delivered to it, nothing for home-front, nothing held", rule_of(n_w["id"])["ruling"] == "passed" and rule_of(n_w["id"])["ruled_to"] == "team-back"
+          and len(pushes_to("team-back", n_w["id"])) == 1 and not pushes_to("home-front", n_w["id"]) and held_row() == h0, (rule_of(n_w["id"]), pushes()[p0:]))
     check("3 …it is the watch rule that ruled it", routed(n_w["id"]).get("rule") == "watch", routed(n_w["id"]))
     cfg()      # the watch row away again
     # a wake for the front mover of an item that waits on his decision needs him: a turn only while he talks with that agent (case 1)

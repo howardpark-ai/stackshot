@@ -64,6 +64,8 @@ LINE_AGENT = "agent on no live session"
 LINE_ID = "item id names no project"
 LINE_KEY = "open items on a key no project owns"
 LINE_TWO = "two projects on one page"
+LINE_WATCH = "router.watch row names an agent not on the page"
+LINE_QUIET = "router.quiet row names an agent not on the page"
 LINE_KEEPER_NOT_LISTED = "keeper-not-listed"
 LINE_KEEPER_TWO = "keeper-two-marks"
 LINE_KEEPER_RETIRED = "keeper-retired"
@@ -244,6 +246,32 @@ def agents_not_live(ents: dict, reg: dict, pending: dict, sessions: tuple[set[st
     return found, ""
 
 
+def router_rows(ov: dict) -> list[dict[str, str]]:
+    """The [[router.watch]] and [[router.quiet]] rows whose agent is not an agent of its page (front or background; a page with no agent of its own reads its hub's, as the router does), one finding each. A row whose
+    page is not in the registry is the page checks' business, not this one's; an alias of an agent counts as the agent."""
+    from stackshot.router import router as _router  # noqa: PLC0415
+    from stackshot.router import router_live as _live  # noqa: PLC0415
+    try:
+        from stackshot.fleet import sessions_registry as _sr  # noqa: PLC0415
+    except Exception:  # noqa: BLE001
+        _sr = None
+    def listed(page: str, agent: str) -> bool:
+        pg = _live.agent_root(page, ov)
+        have = {str(k).strip().lower() for k in ({**((ov.get(pg) or {}).get("agents") or {}), **((ov.get(pg) or {}).get("back_agents") or {})})}
+        want = {agent.strip().lower()}
+        try:
+            want |= {str(a).strip().lower() for a in (_sr.names_of(agent) or [])} if _sr else set()
+        except Exception:  # noqa: BLE001
+            pass
+        return bool(want & have)
+    found: list[dict[str, str]] = []
+    rows = [(LINE_WATCH, "watch", pg, ag) for (pg, _a), ag in sorted(_router.watch_map().items())] + [(LINE_QUIET, "quiet", pg, ag) for pg, ag in sorted(_router.quiet_map().items())]
+    for line, kind, pg, ag in rows:
+        if pg in ov and not listed(pg, ag):
+            found.append(_f(pg, line, ag, f"{kind} row for {pg} names {ag}, which is not on the page: point the [[router.{kind}]] row at an agent the page lists, or drop it", ""))
+    return found
+
+
 def item_findings(ents: dict, items: Any, no_proj_pages: set[str], reg: dict) -> list[dict[str, str]]:
     """The two item checks, on open items: an id that is in neither the record's entries nor its id table (item_project.derive would read it as no project), and a key nothing owns."""
     from stackshot.model import item_project as ip  # noqa: PLC0415
@@ -319,6 +347,10 @@ def scan(*, ents: dict, reg: dict, sessions: tuple[set[str], set[str]] | None, i
     found += ag
     if why:
         notes.append(why)
+    try:
+        found += router_rows(ov or reg)
+    except Exception as ex:  # noqa: BLE001 — a check that fails is a check not made
+        notes.append(f"router rows not checked: {type(ex).__name__}")
     if items is not None:
         found += item_findings(ents, items, {f["page"] for f in npp}, reg)
     else:
