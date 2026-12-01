@@ -43,6 +43,7 @@ class Settings:
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     cache_seconds: float = DEFAULT_CACHE_SECONDS    # 0: no cache
     accept_portal_token: bool = False               # true: the board's own machine token is passed on as its person's sign-in (off: refused)
+    more_boards: tuple[tuple[str, str], ...] = ()   # (board name, that board's GET /frontdoor/verify): asked in this order for a token that board_verify_url's board refused
 
 
 def _text(v: Any) -> str:
@@ -124,11 +125,24 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
                    f"set identity_secret_file = \"<the file the front door's identity_secret_file names>\"")
     timeout = _number(t, "timeout_seconds", DEFAULT_TIMEOUT_SECONDS, True, MAX_TIMEOUT_SECONDS, out)
     cache = _number(t, "cache_seconds", DEFAULT_CACHE_SECONDS, False, MAX_CACHE_SECONDS, out)
+    more: list[tuple[str, str]] = []
+    bv = t.get("board_verify_urls")
+    if bv is not None and not isinstance(bv, dict):
+        out.append(f"[{TABLE}] board_verify_urls is not a table of board name = URL, so no other board's token is accepted")
+    for name, u in (bv.items() if isinstance(bv, dict) else ()):
+        if not _http_url(u):
+            out.append(f"[{TABLE}] board_verify_urls.{str(name)[:60]} is not an http(s) URL with a host (no user name, password or fragment in it), so that board's token is not accepted")
+            continue
+        host = (urlsplit(u.strip()).hostname or "").lower()
+        if host not in _LOOPBACK:
+            out.append(f"[{TABLE}] board_verify_urls.{str(name)[:60]} names {host!r}, which is not the loopback address: the caller's bearer token goes there with every check"
+                       f"{'' if u.strip().startswith('https') else ' in clear text'}; point it at the board on this machine")
+        more.append((str(name), u.strip()))
     portal = t.get("accept_portal_token", False)
     if not isinstance(portal, bool):
         out.append(f"[{TABLE}] accept_portal_token = {str(portal)[:60]!r} is not true or false, so the board's machine token is not accepted")
         portal = False
-    return Settings(True, port, verify_url, secret_file, members_file, identity_files, timeout, cache, portal), out
+    return Settings(True, port, verify_url, secret_file, members_file, identity_files, timeout, cache, portal, tuple(more)), out
 
 
 def blocking(settings: Settings) -> list[str]:
