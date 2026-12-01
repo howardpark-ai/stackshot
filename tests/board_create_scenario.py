@@ -431,6 +431,75 @@ def part_repeat():
     check("repeat: and a person on both boards has one entry on both", json.loads(MEMBERS.read_text())["alice@example.com"]["boards"] == ["lab", "lab-brain", "lab-two", "lab-two-brain"])
 
 
+def part_existing_member():
+    """board-create with an address an existing member holds: the board joins that member, who stays one member."""
+    PAT = {"boards": ["main"], "aliases": ["PJ"], "emails": ["pat@one.example", "pat@two.example", "pat@three.example"]}
+    OTHER = {"boards": ["main"], "emails": ["quinn@example.com"]}
+
+    def start(extra=None):
+        shutil.rmtree(BOARDS, ignore_errors=True)
+        MEMBERS.write_text(json.dumps({"pat": PAT, "quinn": OTHER, **(extra or {})}), encoding="utf-8"); MEMBERS.chmod(0o600)
+
+    def members():
+        return json.loads(MEMBERS.read_text())
+
+    def admins_of(name="lab"):
+        return tomllib.loads((BOARDS / name / "stackshot.toml").read_text())["invites"]["admins"]
+
+    # (a) one address of a three-address member
+    start(); fake = Fake()
+    plan = make(members=("pat@two.example",), fake=fake)
+    m = members()
+    check("existing (a): the board and its brain are added to the member", m["pat"]["boards"] == ["main", "lab", "lab-brain"], m["pat"])
+    check("existing (a): no new member, aliases and emails untouched", sorted(m) == ["pat", "quinn"] and m["pat"]["aliases"] == PAT["aliases"] and m["pat"]["emails"] == PAT["emails"], sorted(m))
+    check("existing (a): admins is the member name, not the address", admins_of() == ["pat"], admins_of())
+    check("existing (a): the file keeps its mode", stat.S_IMODE(MEMBERS.stat().st_mode) == 0o600)
+    check("existing (a): the plan recorded no new member", plan.new_members == () and plan.admin == "pat", (plan.new_members, plan.admin))
+    # (e) a rerun changes nothing and says so
+    before, snap = MEMBERS.read_bytes(), tree(BOARDS)
+    again = bc.make_plan(settings(), bc.Request("lab", ("pat@two.example",), 8051), fake, minter=MINT)
+    out = []
+    bc.apply(again, settings(), bc.Request("lab", ("pat@two.example",), 8051), fake, lambda p: ("", ""), pathlib.Path(STACK), out.append, MINT)
+    check("existing (e): a rerun is done, writes nothing and the file is the same bytes", again.done and MEMBERS.read_bytes() == before and tree(BOARDS) == snap and "already on the board" in bc.render_plan(again), (states(again), out))
+    # (b) all three addresses
+    start()
+    make(members=("pat@one.example", "pat@two.example", "pat@three.example"), fake=Fake())
+    m = members()
+    check("existing (b): three addresses of one member are still one member, the board listed once", sorted(m) == ["pat", "quinn"] and m["pat"]["boards"] == ["main", "lab", "lab-brain"], m)
+    check("existing (b): admins is the one name", admins_of() == ["pat"], admins_of())
+    # (c) a new address beside an existing member
+    start()
+    make(members=("pat@one.example", "new@example.com"), fake=Fake())
+    m = members()
+    check("existing (c): a new address is a new member as before", m["new@example.com"]["boards"] == ["lab", "lab-brain"] and m["new@example.com"]["emails"] == ["new@example.com"] and "invited" in m["new@example.com"], m.get("new@example.com"))
+    check("existing (c): and the existing member joined", m["pat"]["boards"] == ["main", "lab", "lab-brain"] and sorted(m) == ["new@example.com", "pat", "quinn"], sorted(m))
+    start()
+    make(members=("new@example.com", "pat@one.example"), fake=Fake())
+    check("existing (c): a new first address is its own admin by its name", admins_of() == ["new@example.com"], admins_of())
+    # (d) two different existing members
+    start()
+    make(members=("quinn@example.com", "pat@three.example", "pat@one.example"), fake=Fake())
+    m = members()
+    check("existing (d): each existing member gets the board once, no member is added", sorted(m) == ["pat", "quinn"] and m["pat"]["boards"] == ["main", "lab", "lab-brain"] and m["quinn"]["boards"] == ["main", "lab", "lab-brain"], m)
+    check("existing (d): admins is the first address's member", admins_of() == ["quinn"], admins_of())
+    # an older-form entry (a list of boards) joins too; a member only missing the brain backend gets just that
+    start({"old@example.com": ["main"], "half": {"boards": ["lab"], "emails": ["half@example.com"]}})
+    make(members=("old@example.com", "half@example.com"), fake=Fake())
+    m = members()
+    check("existing: a list-form entry and a half-listed member are completed", m["old@example.com"] == ["main", "lab", "lab-brain"] and m["half"]["boards"] == ["lab", "lab-brain"], (m["old@example.com"], m["half"]))
+    # (f) the plan text, per address, and a dry run writes nothing
+    start()
+    raw = MEMBERS.read_bytes()
+    text = bc.render_plan(bc.make_plan(settings(), bc.Request("lab", ("pat@two.example", "pat@one.example", "fresh@example.com"), 8051), Fake(), minter=MINT))
+    check("existing (f): the plan says per address which member it joins and which is new",
+          "pat@two.example: joins existing member pat" in text and "pat@one.example: joins existing member pat" in text and "fresh@example.com: new member" in text, text)
+    check("existing (f): planning wrote nothing", MEMBERS.read_bytes() == raw and not BOARDS.exists())
+    start(); make(members=("pat@one.example",), fake=Fake())
+    done = bc.render_plan(bc.make_plan(settings(), bc.Request("lab", ("pat@one.example",), 8051), Fake(), minter=MINT))
+    check("existing (f): a member already on the board is marked so", "pat@one.example: joins existing member pat (already on the board)" in done, done)
+    reset_members()
+
+
 def part_refusals():
     shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
     fake = Fake()
@@ -543,10 +612,10 @@ def part_failures():
     check("fail rerun: an existing board is not taken apart", isinstance(e, bc.CreateError) and "run it again" in str(e) and (BOARDS / "lab" / "stackshot.toml").exists() and fake.dbs, e)
     # a members entry that was written by hand
     shutil.rmtree(BOARDS, ignore_errors=True)
-    MEMBERS.write_text(json.dumps({"bob@example.com": ["main"]}))
+    MEMBERS.write_text(json.dumps({"bob@example.com": "main"}))
     fake = Fake()
     e = raised(make, fake=fake)
-    check("fail members: a hand-written entry is refused in the invite tool's words, the board stays made", isinstance(e, bc.CreateError) and "already written" in str(e) and "bob@example.com" in str(e)
+    check("fail members: a hand-written entry with no list of boards is refused by name, the board stays made", isinstance(e, bc.CreateError) and "no list of boards" in str(e) and "bob@example.com" in str(e)
           and (BOARDS / "lab" / "stackshot.toml").exists(), e)
 
 
@@ -919,7 +988,7 @@ def part_psql():
 
 
 try:
-    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_refusals, part_failures, part_cli, part_minter, part_socket, part_handover_text, part_psql):
+    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_refusals, part_failures, part_cli, part_minter, part_socket, part_handover_text, part_psql):
         try:
             part()
         except Exception:      # noqa: BLE001

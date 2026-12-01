@@ -23,7 +23,7 @@ A board lives in one folder, `<boards_dir>/<name>`:
     secrets/frontdoor-verify.key      the secret the sign-in service signs its token check with: random, 0600, named by the board's `[behind_frontdoor] verify_secret_file`; the sign-in service's own `verify_secret_file` holds the same value
     gbrain/                           the brain's GBRAIN_HOME (0700); `gbrain init` writes the admin's database address into its config, and this command removes that key again
 
-and its members are entries of the front door's members file, written by `invites.register`. Nothing else is written, and no mail is sent.
+and its members are entries of the front door's members file: an address no member holds is a new entry (`invites.register`), and an address an existing member holds adds the board to that member's `boards` (`invites.join`), so a person with several addresses stays one member. Nothing else is written, and no mail is sent.
 
 The database server sits behind `BrainServer` (stage 3 builds the real cluster; until then a test runs `PsqlServer` against a throwaway server). Its address is
 read from the owner's config, `[board_create.brain_server]`; nothing here names a machine or a port. gbrain's schema needs a superuser (the `vector` extension,
@@ -416,8 +416,10 @@ class Plan:
     address: str
     home_is_new: bool
     server_reached: bool
-    new_members: tuple[str, ...]
+    new_members: tuple[str, ...]     # the addresses no member holds yet: each becomes a new member
     web_address: str = ""            # the name in the board's web address
+    joins: tuple[tuple[str, tuple[str, ...]], ...] = ()    # (an existing member, the backend names it lacks) for each member that holds an address given
+    admin: str = ""                  # the board's admin as a member name (the key of the members file), what [invites] admins lists
 
     @property
     def done(self) -> bool:
@@ -450,19 +452,31 @@ def edge_text(name: str, port: int, home: Path, brain_port: int, address: str = 
             f'#   handle /{address or name}/* {{\n#       reverse_proxy 127.0.0.1:{port}\n#   }}\n')
 
 
-def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tuple[str, ...], str]:
-    """(the addresses not yet on the board and its brain backend in the members file, a problem or "")."""
+def _members_state(path: str, members: tuple[str, ...], name: str) -> tuple[tuple[str, ...], tuple[tuple[str, tuple[str, ...]], ...], str, str, tuple[str, ...]]:
+    """(the addresses no member holds, the existing members that lack the board or its brain backend with the names each lacks, the admin's member name, a problem or "", a line per address)."""
     from stackshot.core import frontdoor_files as files
     if not path:
-        return members, "no members file is named: set [board_create] members_file (or [frontdoor] members_file)"
+        return members, (), members[0], "no members file is named: set [board_create] members_file (or [frontdoor] members_file)", ()
     try:
         records = files.read_member_records(path)
     except files.FileError as e:
-        return members, str(e)
-    def on_board(address: str) -> bool:
-        who = files.member_of_address(records, address)
-        return bool(who) and name in records[who].boards and brain_backend_name(name) in records[who].boards
-    return tuple(a for a in members if not on_board(a)), ""
+        return members, (), members[0], str(e), ()
+    want = (name, brain_backend_name(name))
+    fresh: list[str] = []
+    joins: dict[str, tuple[str, ...]] = {}
+    said: list[str] = []
+    for a in members:
+        who = files.member_of_address(records, a)
+        if not who:
+            fresh.append(a)
+            said.append(f"{a}: new member")
+            continue
+        lack = tuple(n for n in want if n not in records[who].boards)
+        if lack:
+            joins[who] = lack
+        said.append(f"{a}: joins existing member {who}" + ("" if lack else " (already on the board)"))
+    admin = files.member_of_address(records, members[0]) or members[0]
+    return tuple(fresh), tuple(joins.items()), admin, "", tuple(said)
 
 
 def choose_address(s: Settings, req: Request) -> str:
@@ -600,15 +614,15 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
             address = f"(the database server was not reached: {e})"
     lines.append(Line("brain database", f"login and database {login}, comment {name!r}, connection rights taken from all others; {address}", db_state))
 
-    new_members, problem = _members_state(s.members_file, req.members, name)
-    where = f"{s.members_file or '(none)'}  (+ its .lock file): " + ", ".join(req.members) + f", each on {name!r} and {brain_backend_name(name)!r}"
-    lines.append(Line("members", where + (f"  [{problem}]" if problem else ""), UNKNOWN if problem else (NEW if new_members else PRESENT)))
+    new_members, joins, admin, problem, said = _members_state(s.members_file, req.members, name)
+    where = f"{s.members_file or '(none)'}  (+ its .lock file), each on {name!r} and {brain_backend_name(name)!r}: " + "; ".join(said or req.members)
+    lines.append(Line("members", where + (f"  [{problem}]" if problem else ""), UNKNOWN if problem else (NEW if new_members or joins else PRESENT)))
     web_address = choose_address(s, req)
     lines.append(Line("address", f"{web_address}  (the name in the board's web address; printed below as `address`, not written: the board's id {name!r} stays what calls and units use)", STUB))
     lines.append(Line("front door entry", "printed below, not written (add it to the front door's config by hand)", STUB))
     lines.append(Line("front door brain entry", f"printed below as the backend {brain_backend_name(name)!r}, not written: add it to the front door's config by hand", STUB))
     lines.append(Line("spend cap", "an unset key in the board's [brain_db]: set spend_cap_usd_per_day to turn the cap on; with no value the brain's model steps are refused", STUB))
-    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, web_address), address, not home.exists(), reached, new_members, web_address)
+    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, web_address), address, not home.exists(), reached, new_members, web_address, joins, admin)
 
 
 def render_plan(plan: Plan) -> str:
@@ -861,11 +875,17 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         if left:
             raise CreateError(f"{type(e).__name__}: {e}; {left}") from None
         raise
-    if plan.new_members:
+    if plan.new_members or plan.joins:
         from stackshot.core import invites
         st = invites.Settings(board=plan.name, members_file=s.members_file)
         brain_st = invites.Settings(board=brain_backend_name(plan.name), members_file=s.members_file)    # the front door lists a member on the brain backend by its name too
-        admin = req.members[0]
+        admin = plan.admin
+        for member, lack in plan.joins:
+            try:
+                invites.join(member, lack, s.members_file)
+            except invites.InviteError as e:
+                raise CreateError(f"member {member}: {e}; the board is made, run the command again once that is fixed") from None
+            say(f"  member {member}: the board is added to the member's boards")
         for address in plan.new_members:
             try:
                 by = admin if address != admin else "board-create"

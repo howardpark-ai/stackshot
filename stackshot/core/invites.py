@@ -397,6 +397,23 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
     return _change(s.members_file, add)
 
 
+def join(member: str, boards: tuple[str, ...], path: str) -> bool:
+    """Put each of `boards` not yet there on the boards of the entry `member` (its key in the members file `path`), as the file's lock and rename do for a registration. Nothing else of the entry
+    (aliases, emails, `invited`) is touched. Whether the file changed. InviteError when the file cannot be used or the entry has no list of boards."""
+    def add(doc: _Object) -> tuple[bool, bool]:
+        found = [v for k, v in doc.pairs if k == member]
+        if len(found) != 1:
+            raise InviteError(f"member {member} is not in the members file (once)")
+        value = found[0]
+        have = value.get("boards") if isinstance(value, dict) else value
+        if not isinstance(have, list):
+            raise InviteError(f"the entry of member {member} has no list of boards: change that entry in the file")
+        missing = [b for b in boards if b not in have]
+        have.extend(missing)
+        return bool(missing), bool(missing)
+    return _change(path, add)
+
+
 def _listed_on(value: Any, board: str) -> bool:
     boards = value.get("boards") if isinstance(value, dict) else value
     return isinstance(boards, list) and board in boards
