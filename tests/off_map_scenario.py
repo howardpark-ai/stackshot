@@ -106,7 +106,7 @@ check("create from a script label: no note", NOTE not in r, tail(r))
 r = mk(EX3_ENG, project="projects/example-three")
 g_ax1 = made(r)
 check("the moved page with no agents map: created, the note says so and names the -main agent the page falls to (the scope's general one)",
-      r.startswith("created") and tail(r) == f"(note: projects/example-three has no agents-map line for {EX3_ENG}. Its -main agent is {MAIN}: ask it to list you or to take this work.)", tail(r))
+      r.startswith("created") and tail(r) == f"(note: projects/example-three has no agents-map line for {EX3_ENG}. The page lists no front agent and no lead; the stand-in -main agent is {MAIN}: ask it to list you or to take this work.)", tail(r))
 g_ax2 = made(mk(EX3_ENG, project="projects/example-three", subject="[home] a second example-three item"))
 g_ax3 = made(mk(EX3_DOCS, project="projects/example-three", mover=EX3_ENG, subject="[home] a third example-three item"))
 g_x3_done = made(mk(EX3_DOCS, project="projects/example-three", subject="[home] a finished example-three item"))
