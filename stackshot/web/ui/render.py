@@ -3945,7 +3945,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         return bool(member and open_ask(r)) and member != _mgates.asked_member(r["metadata"])
     def home_step(self, r, member=""):
         """(the step as the row shows it, its form) for a your-step item of the owner's with no ask: the step itself, then an optional note box with TWO buttons: Done (the main one: the step is finished, the item goes to its
-        then-mover as after any Done, and a note written in the box goes along to it) and Send note (the step stays open, the note goes to the then-mover as his step-reply; greyed until the box has text), drawn hidden for the page
+        then-mover as after any Done; a Done pressed with a note in the box is taken as Send note by the server) and Send note (the step stays open, the note goes to the then-mover as his step-reply; greyed until the box has text), drawn hidden for the page
         script to show with a token, as the decision rows' forms are. The step is drawn as the item page's Your step block draws it (your_step_html): his open steps, numbered, each command with its Copy box. None for any other item.
         Drawn for `member` on a board of several members: only for a member with a part in the step (steps.takes_part), and none while a question asked of another member stands beside it (member_gates.held_for)."""
         if open_ask(r) or not _ip.step_block(r) or (member and (not _steps.takes_part(r["metadata"], member) or _mgates.held_for(r["metadata"]) not in ("", member))): return None

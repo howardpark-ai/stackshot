@@ -287,8 +287,8 @@ def _release_dropped(gid: str, drop: list[bool]) -> Iterator[None]:
 
 def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None) -> str:
     """Record one answer from the board → what happened, the code the page's notice reads: decision | comment | done (sent), closednote | stalenote (a note he wrote on a closed item, or on a question that changed, is kept as a comment), closed | stale (no note: nothing written), or empty | emptynote | toolong | nostep | nomover | notyours | askwaits (nothing written; `emptynote` is a Send note on a blank box, `notyours` a card another member was asked to pick, `askwaits` the Done of a member with a part in the step while a question on the item holds it back). A step form has two buttons and an optional note box.
-    Done (act=done) is his word that the step is finished (`done`: the item goes to its then-mover, recorded as his answer "Done"); a note in the box stays on that record (`text`) and goes with the Done to the then-mover,
-    which is told the step is done and shown the note (`donenote`: the same, and the notice says the note went along). `via` is where the answer came from: "board" for his click, "mail" when the server settles
+    Done (act=done) with nothing in the box is his word that the step is finished (`done`: the item goes to its then-mover, recorded as his answer "Done"). A Done pressed with words or files in the box (a Ctrl+Enter in it presses the first button) is not
+    that word: it is stored and handled as a note (act=note, below), because a note never closes the step by itself. `via` is where the answer came from: "board" for his click, "mail" when the server settles
     his send step because a mail he sent fits it (service/sent_match.py; the answer then reads Done by a mail, and is no word of his for a wait or a date). A mail tick passes `mail` = {"step": the step it was asked about, "since": the item's state clock then, "note": the server's
     own sentence} and no text: under the lock it is dropped, nothing written, unless the item is open, in your-step with that very step and clock (else `changed`, `closed`) and asks nothing beside it (an ask, options or a decision need: `beside`);
     the sentence is kept as `server_note`, never as his `text`; nobody is told it as his answer, a background agent is told plainly what the server did and a front agent nothing; no answer is left pending for escalation. Send note (act=note, text required) is his note on a step that stays open (`stepreply`: kind step-reply, and the item goes to its then-mover too, which judges whether the note finishes the step);
@@ -349,11 +349,11 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                     meta[_draft.ANSWERED] = True      # that ask offered this very text (decided when it was taken off): it stays readable for the session his pick reaches, as a pick made in time leaves it
             else:
                 kind = "decision"
-        elif act == "done":             # the Done button of a step form (his note in the box, if any, stays on the record as `text`). Only an item that stands in your-step with its step line has one: any other is refused, nothing written
+        elif act == "done" and not ((text or recs) and meta.get("state") == "your-step" and _states.clean(meta.get("step"))):      # the Done button of a step form with nothing written beside it. Only an item that stands in your-step with its step line has one: any other is refused, nothing written. Words or files beside a Done on a step are a note (the next branch): a note never closes the step, the session that takes the item judges it
             if meta.get("state") != "your-step" or not _states.clean(meta.get("step")):
                 return "nostep"
             kind, choice, stepped = "decision", "Done", True
-        elif act == "note":             # the Send note button of a step form: only with text (an empty box is no Done); his note on the step, handed to the then-mover to judge; an item that has no step any more: a comment
+        elif act in ("note", "done"):    # the Send note button of a step form, and a Done pressed (a Ctrl+Enter in the box) with words or files in it: only with text (an empty box is no Done); his note on the step, handed to the then-mover to judge; an item that has no step any more: a comment
             if not text and not recs:
                 return "emptynote"
             if meta.get("state") == "your-step" and _states.clean(meta.get("step")) and text:
@@ -517,7 +517,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                 _answers()._answers_save(st)
     if asks:
         kind = "comment"      # the page's notice and the log line: nothing was decided
-    kind =("stepreply" if kind == "step-reply" else "donenote" if text else "done") if stepped else kind      # Done with a note in the box says the note went along
+    kind =("stepreply" if kind == "step-reply" else "done") if stepped else kind      # a Done with words in the box is a step-reply by now (`donenote` is no code the server returns any more; the page keeps its notice for a link from an earlier version)
     if shared and not moved:      # the item is where it was: the notices that say it moved on do not fit
         kind = "partdone" if done else "comment"
     print(f"answer: {gid} {kind} from {'a sent mail' if via == 'mail' else 'the board'}" + (f", parked until {parked}" if parked else "") + f", told {', '.join(told) or 'nobody'}", file=sys.stderr, flush=True)

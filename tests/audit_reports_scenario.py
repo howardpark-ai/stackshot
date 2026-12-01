@@ -148,6 +148,15 @@ def part_next_report():
 
     check("N2 reads the real after links: an item whose `after` item is closed stands on him", rule(14) == ["N2"], by)
     check("N5: an open step of his on an item that does not wait on him", rule(6) == ["N5"], by)
+    # a note he sent on his step (kind step-reply) waits for the session that takes the item to judge it: his lines it leaves open are no step the item waits on him for, until a day passes or the item is written since
+    def noted(ts, updated, kind="step-reply"):
+        return {"id": "90", "subject": "[home] noted", "description": "- A thing, finished when it works", "status": "open", "updated": updated, "state_updated": ts, "confirmed": ts,
+                "metadata": {"owner": OWNER, "project": "projects/alpha", "needs": ["home-agent"], "mover": "home-agent", "next": "Oliver: also look at the page\nhome-agent: build it",
+                             "answers": [{"ts": ts, "kind": kind, "text": "not yet, which page?", "via": "board", "step": "Oliver: look at the page"}]}}
+    n5 = lambda it: [r for r, _w in NR.check_item(it) if r == "N5"]
+    check("N5 is quiet for a note he just sent on his step: the item waits for the receiver's judgment, his open line is not a step it waits on him for", n5(noted(now - 60, now - 60)) == [], NR.check_item(noted(now - 60, now - 60)))
+    check("…but speaks once the item was written after his note (the receiver acted and left his line open), when the note is more than a day old, and for a comment or a Done in its place",
+          n5(noted(now - 60, now - 5)) == ["N5"] and n5(noted(now - 2 * 86400, now - 2 * 86400)) == ["N5"] and n5(noted(now - 60, now - 60, "comment")) == ["N5"], (n5(noted(now - 60, now - 5)), n5(noted(now - 2 * 86400, now - 2 * 86400)), n5(noted(now - 60, now - 60, "comment"))))
     check("N6: an open item with no open step, and a held one with the parked-item words",
           rule(7) == ["N6"] and rule(8) == ["N6"] and rule(15) == ["N2"] and any(f["id"] == "board#8" and "wake" in f["detail"] for f in rep["findings"]) and any(f["id"] == "board#7" and "no open step" in f["detail"] for f in rep["findings"]), rep["findings"])
     check("N7: a step that reads as a report", "N7" in rule(9) and "N7" in rule(4), by)

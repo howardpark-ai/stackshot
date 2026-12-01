@@ -447,7 +447,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     post(49, ADA, act="note", text="which pen word")
     check("…as the answer of the member asked does", waiting().get("by") == "member-a" and "which pen word" in str(waiting().get("words")), waiting())
     held_back = waiting()
-    r = post(49, BEA, act="done", text="filed word")
+    r = post(49, BEA, act="done", text="done")
     check("another member's Done takes the place of no answer that still waits", code(r) == "partdone" and waiting() == held_back, (code(r), waiting()))
 
     where, line, mark = home_row(33, ADA)
@@ -577,7 +577,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
         st = _web_answers._answers_load()
         st[f"a{i}"] = {"ts": now - 10, "owner": "", "project": "projects/alpha", "told": [], "words": "OLDWORDS", **({"by": by} if by else {})}
         _web_answers._answers_save(st)
-        r = post(i, BEA, act="done", text="mine is filed")
+        r = post(i, BEA, act="done", text="done")
         words = _web_answers._answers_load().get(f"a{i}", {}).get("words", "")
         check(f"a waiting answer stored {'with no `by`' if not by else 'by the sender'}: another member's Done {'leaves its words' if not by else 'replaces them with the sender'}", code(r) == "partdone" and (words == "OLDWORDS") == (by is None), (code(r), words))
 
@@ -590,8 +590,12 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     item(45, needs=["alpha-build"], mover="alpha-build", next="alpha-build: build it", **{_askl.LEFT: {"ask": ASK_B}})
     settle(41, 42, 43, 44, 45)
     told.clear()
-    post(41, BEA, act="done", text="signed")
-    check("a Done: their step, with their note", "member-b did their step" in heard(41) and "with their note" in heard(41) and " his " not in heard(41), heard(41))
+    post(41, BEA, act="done", text="")
+    check("a Done: their step", "member-b did their step" in heard(41) and " his " not in heard(41), heard(41))
+    item(90, state="your-step", step="member-b: sign IBIS90", mover="member-b", then="alpha-build", next="member-b: sign IBIS90")
+    settle(90)
+    post(90, BEA, act="done", text="signed, I think")
+    check("a Done pressed with a note is a note: their note, to judge, and their step is not told as done", all(w in heard(90) for w in ("sent a note on their step", "with their note")) and "did their step" not in heard(90), heard(90))
     post(42, BEA, act="note", text="which pen should it be?")
     check("a note: their step and note, and what they will do", all(w in heard(42) for w in ("sent a note on their step", "with their note", "if it says they will do the step", "leave their step open")) and " his " not in heard(42), heard(42))
     answer_svc._answer("a43", "", "", "done", via="mail", mail={"step": "member-a: send IBIS43", "since": rd(43)["state_updated"], "note": "A sent mail fits the step."})

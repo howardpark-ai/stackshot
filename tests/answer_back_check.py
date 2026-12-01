@@ -11,7 +11,7 @@ told), signs a browser in with the board's cookie, and drives the real flow in C
   - without script the form is still the plain POST and its 303: the answer is recorded and Back shows the item page
     before the answer (one entry more), as it always did;
   - the step form of a your-step item (the note box with Done and Send note): Send note is greyed on a blank box with its hint as the
-    title and enabled once there is text; Ctrl+Enter in the box means Done and the notice says the note went along; after a refused post
+    title and enabled once there is text; Ctrl+Enter in a step form's box with text sends a note, never a Done (the notice says its next mover decides); after a refused post
     the form is put back as its box says (the page's resync), the text kept;
   - an item page restored from the back-forward cache reloads (a synthetic pageshow with persisted; and whether Chromium here
     restored it from that cache at all, reported, not required: headless Chromium may not use the cache for a no-store page).
@@ -176,7 +176,7 @@ try:
               [a.get("text") for a in a6] == ["first line\nsecond line"] and "Sent: your answer is on the item" in pg.text_content("p.isent.ok"), a6)
         ctx.close()
 
-        # 7. the step form (a your-step item): Send note is greyed on a blank box with its hint and Done is not; Ctrl+Enter means Done; a failed post puts Send note back as the box says
+        # 7. the step form (a your-step item): Send note is greyed on a blank box with its hint and Done is not; Ctrl+Enter with text sends a note; a failed post puts Send note back as the box says
         HINT = "Write a note to send it"
         ctx, pg = tab()
         pg.goto(BASE + "/items/a7")
@@ -191,10 +191,10 @@ try:
         pg.fill("#atext", "line one"); pg.wait_for_timeout(100)
         tt = pg.evaluate("document.querySelector('form.ianswer button[name=act]').title")
         check("step form: the first button of the form (Done) carries the key as its hover title", tt in ("Ctrl+Enter", "\u2318+Enter"), tt)
-        pg.keyboard.press("Control+Enter"); pg.wait_for_url(re.compile(r".*/items/a7\?sent=donenote.*"))
+        pg.keyboard.press("Control+Enter"); pg.wait_for_url(re.compile(r".*/items/a7\?sent=stepreply.*"))
         a7 = rd(7)["metadata"]
-        check("step form: Ctrl+Enter in the box means Done: the step is finished and the note goes along (notice: your note went along)",
-              "your note went along" in pg.text_content("p.isent.ok") and a7.get("state") != "your-step" and any(("line one" in json.dumps(a)) for a in a7.get("answers", [])), (pg.text_content("p.isent"), a7))
+        check("step form: Ctrl+Enter in the box with text is a note, never a Done: stored as a step-reply, the item goes to its next mover to judge (notice: it decides whether the step is done)",
+              "decides whether the step is done" in pg.text_content("p.isent.ok") and a7.get("state") != "your-step" and [(a.get("kind"), a.get("choice")) for a in a7.get("answers", []) if "line one" in json.dumps(a)] == [("step-reply", None)], (pg.text_content("p.isent"), a7))
         ctx.close()
 
         # a failed post (a stale token): the form comes back as the box says: blank, Send note greyed with its hint; with text, Send note enabled
