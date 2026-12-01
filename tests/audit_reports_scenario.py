@@ -176,6 +176,19 @@ def part_next_report():
     check("N5 is quiet for a note he just sent on his step: the item waits for the receiver's judgment, his open line is not a step it waits on him for", n5(noted(now - 60, now - 60)) == [], NR.check_item(noted(now - 60, now - 60)))
     check("…but speaks once the item was written after his note (the receiver acted and left his line open), when the note is more than a day old, and for a comment or a Done in its place",
           n5(noted(now - 60, now - 5)) == ["N5"] and n5(noted(now - 2 * 86400, now - 2 * 86400)) == ["N5"] and n5(noted(now - 60, now - 60, "comment")) == ["N5"], (n5(noted(now - 60, now - 5)), n5(noted(now - 2 * 86400, now - 2 * 86400)), n5(noted(now - 60, now - 60, "comment"))))
+    # a board of two members: only the owner's own step-reply quiets N5; another member's does not, and a note dated in the future is no quiet
+    saved_members = list(_cfg.CFG["members"])
+    try:
+        _cfg.CFG["members"] = [*saved_members, {"name": "Pat", "emails": ["pat@example.invalid"]}]
+        def noted_by(who, ts=now - 60):
+            it = noted(ts, ts)
+            it["metadata"]["answers"][0]["by"] = who
+            return it
+        check("N5 (two members): another member's step-reply does not quiet the owner's flag; the owner's own does; a note dated in the future does not",
+              n5(noted_by("Pat")) == ["N5"] and n5(noted_by("Oliver")) == [] and n5(noted_by("Oliver", now + 3600)) == ["N5"],
+              (n5(noted_by("Pat")), n5(noted_by("Oliver")), n5(noted_by("Oliver", now + 3600))))
+    finally:
+        _cfg.CFG["members"] = saved_members
     check("N6: an open item with no open step, and a held one with the parked-item words",
           rule(7) == ["N6"] and rule(8) == ["N6"] and rule(15) == ["N2"] and any(f["id"] == "board#8" and "wake" in f["detail"] for f in rep["findings"]) and any(f["id"] == "board#7" and "no open step" in f["detail"] for f in rep["findings"]), rep["findings"])
     check("N7: a step that reads as a report", "N7" in rule(9) and "N7" in rule(4), by)
