@@ -130,5 +130,46 @@ for ok in ("main", "team-high", "lab-dev"):
     s, notes = door_settings(ok)
     check(f"board_name {ok!r}: no note, name kept", s.board == ok and not any("board_name" in n for n in notes), (s.board, notes))
 
+# ---- 7. the owner's names: refused for every board but the first, and the first board's address opens under both
+check("the owner's names are howard and howardpark, nothing else", bn.OWNER_NAMES == ("howard", "howardpark") and bn.OWNER_BOARD == "main", (bn.OWNER_NAMES, bn.OWNER_BOARD))
+check("the owner's names are not in the route table's reserved set (they stay a board's address)", not set(bn.OWNER_NAMES) & bn.RESERVED)
+for nm in ("howard", "howardpark", "Howard", "HOWARDPARK"):
+    why = bn.owner_refusal(nm, "side")
+    check(f"{nm!r} is refused for another board with the owner's-board text", bool(why) and "reserved for the owner's board" in why, why)
+    check(f"{nm!r} is refused for a board named like it", bn.owner_refusal(nm, nm.lower()) is not None)
+    check(f"{nm!r} stays a usable address in form (the first board keeps it)", bn.valid(nm) is None and bn.owner_refusal(nm, "main") is None, bn.valid(nm))
+for nm in ("howard-2", "howardpar", "howards", "side", "main"):
+    check(f"{nm!r} is not an owner's name", bn.owner_refusal(nm, "side") is None, bn.owner_refusal(nm, "side"))
+check("the first board at howard also opens under howardpark", bn.aliases("howard", "main") == ("howardpark",), bn.aliases("howard", "main"))
+check("the first board at howardpark also opens under howard", bn.aliases("howardpark", "main") == ("howard",))
+check("another board at howard has no alias", bn.aliases("howard", "side") == ())
+check("the first board at another address has no alias", bn.aliases("pat", "main") == ())
+
+import asyncio
+from stackshot.web import app as webapp
+seen: list[str] = []
+async def inner(scope, receive, send):
+    seen.append(scope["path"])
+    await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/plain")]})
+    await send({"type": "http.response.body", "body": b"ok"})
+def call(wrapper, path):
+    status: list[int] = []
+    async def send(m):
+        if m["type"] == "http.response.start": status.append(m["status"])
+    async def receive(): return {"type": "http.request", "body": b"", "more_body": False}
+    scope = {"type": "http", "method": "GET", "path": path, "raw_path": path.encode(), "query_string": b"", "headers": [], "scheme": "http", "server": ("x", 80)}
+    seen.clear(); asyncio.run(wrapper(scope, receive, send))
+    return status[0], list(seen)
+first = webapp.BoardAddress(inner, "/howard", bn.aliases("howard", "main"))
+other = webapp.BoardAddress(inner, "/howard", bn.aliases("howard", "side"))
+check("the first board answers /howard/ items", call(first, "/howard/items/1") == (200, ["/items/1"]), call(first, "/howard/items/1"))
+check("the first board answers the same page at /howardpark/", call(first, "/howardpark/items/1") == (200, ["/items/1"]), call(first, "/howardpark/items/1"))
+check("the first board answers its home at /howardpark/", call(first, "/howardpark/") == (200, ["/"]), call(first, "/howardpark/"))
+check("an unknown name is still not found", call(first, "/nobody/items/1") == (404, []), call(first, "/nobody/items/1"))
+check("a tricked alias is not found", call(first, "/howardpark/../items/1")[0] == 404 and call(first, "/Howardpark/items/1")[0] == 404 and call(first, "//howardpark/items/1")[0] == 404)
+check("a machine route under the alias is not found", call(first, "/howardpark/mcp")[0] == 404, call(first, "/howardpark/mcp"))
+check("any other board does not open at howardpark", call(other, "/howardpark/items/1") == (404, []), call(other, "/howardpark/items/1"))
+check("a board with no alias does not open at a name that is not its own", call(webapp.BoardAddress(inner, "/side"), "/howardpark/items/1") == (404, []))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
