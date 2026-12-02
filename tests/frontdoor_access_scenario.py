@@ -58,7 +58,7 @@ async def main():
     team, other = fb.Brain("team").start(), fb.Brain("other").start()
     team.pages["notes/a"] = "SECRET-PAGE-BODY"
     stopped = fb.Brain("gone").start()
-    members = {"alice": ["team", "gone"], "bob": ["team", "other"], "carol": ["other"]}
+    members = {"alice": ["team", "gone"], "bob": ["team", "other"], "carol": ["other"], "dave@example.com": ["team"]}
     d = fb.Door(tmp, {"team": (team, "team"), "other": (other, "other"), "gone": (stopped, "gone")}, members)
     tokens = [team.token, other.token, stopped.token, "CALLER-alice", "CALLER-bob"]
     try:
@@ -125,6 +125,14 @@ async def main():
                   not any(a in FILE.read_text() + JOURNAL.getvalue() + ALL.getvalue() for a in ("nobody@example.com", "barred.person@example.com")),
                   [a for a in ("nobody@example.com", "barred.person@example.com") if a in FILE.read_text() + JOURNAL.getvalue()])
             check("the not_member line has no actor", all(x["actor"] == "" for x in lines() if x["reason"] == "not_member"), [x for x in lines() if x["reason"] == "not_member"])
+            async with d.client("dave@example.com") as cd:
+                await cd.list_tools()
+                n6c = len(lines())
+                await fb.refusal(cd, "no_such_tool_" + "x" * 200, {})
+                got = [x for x in lines()[n6c:] if x["event"] == "call"]
+                check("a tool that is not offered, asked by an identity that is an address, is one refusal with no actor and a short tool name",
+                      len(got) == 1 and got[0]["reason"] == "not_offered" and got[0]["actor"] == "" and 0 < len(got[0]["tool"]) <= 64, got)
+                check("that address is not in the file or the logger output", "dave@example.com" not in FILE.read_text() + JOURNAL.getvalue())
             CLOCK[0] += 3601
             n7 = len(lines())
             await fb.refusal(cb, "get_page", {"slug": "x", "board": "typed-name-xyz"})

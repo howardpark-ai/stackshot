@@ -105,7 +105,7 @@ class DoorMiddleware(Middleware):
             h = await d.backends.health(board, force=True)
             if not h["ok"]:
                 raise ToolError(did_not_answer("board", board, True, ""))
-        _access.refusal("call", reason="not_offered", actor=user or "", tool=name)
+        _access.refusal("call", reason="not_offered", actor=user if user and "@" not in user else "", tool=name[:64])      # a member's key only, and a typed name cut short
         raise ToolError(not_offered(name))
 
 

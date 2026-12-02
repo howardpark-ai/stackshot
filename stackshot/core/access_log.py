@@ -99,12 +99,15 @@ def once(key: str, seconds: float = 3600.0) -> bool:
 
 
 def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "", board: str = "", reason: str = "", changes: list[dict[str, Any]] | None = None,
-          tool: str = "", count: int = 0) -> None:
-    """Write one line. Never raises. `tool` (a tool or route name, never its arguments) and `count` (the calls a `call` line stands for) are in the line only when given."""
+          detail: dict[str, Any] | None = None, tool: str = "", count: int = 0) -> None:
+    """Write one line. Never raises. `detail` (names and numbers, never item text) is written as a `detail` object only when given: the item-move run and the unverified `said` use it.
+    `tool` (a tool or route name, never its arguments) and `count` (the calls a `call` line stands for) are in the line only when given."""
     try:
         ts = _now()
         rec: dict[str, Any] = {"ts": dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "event": name, "outcome": outcome,
                                "actor": actor, "account": account, "board": board, "reason": reason, "changes": changes or []}
+        if detail:
+            rec["detail"] = detail
         if tool:
             rec["tool"] = tool
         if count:

@@ -30,13 +30,16 @@ What a move does, per item:
 
 Dry run is the default. `--apply` writes, holding the item lock and the anchors lock of both boards, and then reads every copy back: the same steps, anchors and answers, the same wait, and the stub on the old
 number; it prints each item's counts before and after and the open, completed and stub counts of both boards. Exit 0 when everything asked was moved, skipped as moved already, or only a dry run; 1 when an item was
-refused or a check failed; 2 for a board or an argument that cannot be used."""
+refused or a check failed; 2 for a board or an argument that cannot be used.
+
+Each run writes a `move_start` and a `move_end` line to the access log (the ledger class at the end of this file; docs/access-log.md, *Item moves*)."""
 from __future__ import annotations
 
 import argparse
 import contextlib
 import copy
 import fcntl
+import getpass
 import json
 import os
 import re
@@ -688,7 +691,10 @@ def check_copy(src: Board, tgt: Board, job: Job, sa0: dict, ta: dict) -> list[st
 
 # ----------------------------------------------------------------------------- the run
 def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int | None, pages: dict[str, str], apply: bool, create_issues: bool = False, gh: Any = None,
-        out=print, now: float | None = None) -> int:
+        out=print, now: float | None = None, stats: dict[str, int] | None = None) -> int:
+    """`stats`, when given, is filled as the run goes (the run ledger reads it, also after a crash): items (stubbed), files (item files written), refused, failed (copies that did not read back)."""
+    stats = stats if stats is not None else {}
+    stats.update(items=0, files=0, refused=0, failed=0)
     now = time.time() if now is None else now
     if src.store.resolve() == tgt.store.resolve():
         raise MoveError("the two boards are one store")
@@ -712,12 +718,13 @@ def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int
     bad = 0
     if apply and todo:
         with locked([src, tgt]):
-            bad += _apply(src, tgt, jobs, mapping, pages, create_issues, gh, now, out)
+            bad += _apply(src, tgt, jobs, mapping, pages, create_issues, gh, now, out, stats)
     else:
         sa, ta = anchors_of(src), anchors_of(tgt)
         for j in jobs:
             _say(src, tgt, j, sa, out, dry=True, mapping=mapping)
-    bad += sum(j.kind == "refused" for j in jobs)
+    stats["refused"] = sum(j.kind == "refused" for j in jobs)
+    bad += stats["refused"]
     ao, ac, as_ = counts_of(src)
     bo, bc, bs = counts_of(tgt)
     out(f"counts   {src.name}: open {so} -> {ao}, completed {sc} -> {ac}, stubs {ss} -> {as_}   |   {tgt.name}: open {to} -> {bo}, completed {tc} -> {bc}, stubs {ts} -> {bs}")
@@ -743,7 +750,7 @@ def _say(src: Board, tgt: Board, j: Job, sa: dict, out, dry: bool, mapping: dict
     out(f"{head}: would become {new}{' (its copy is already there: only the stub is left)' if j.resumed else ' (a number an earlier run took is used again)' if j.reused else ''} | steps {t['steps']}, anchors {t['anchors']}, answers {t['answers']}, wait {wait}, page {m.get('project')}")
 
 
-def _apply(src: Board, tgt: Board, jobs: list[Job], mapping: dict[str, str], pages: dict[str, str], create_issues: bool, gh: Any, now: float, out) -> int:
+def _apply(src: Board, tgt: Board, jobs: list[Job], mapping: dict[str, str], pages: dict[str, str], create_issues: bool, gh: Any, now: float, out, stats: dict[str, int]) -> int:
     bad = 0
     todo = [j for j in jobs if j.kind == "move"]
     for j in todo:                                         # every number first, so a reference between the items of the run names the new one; each is written to the ledger as it is taken
@@ -766,9 +773,12 @@ def _apply(src: Board, tgt: Board, jobs: list[Job], mapping: dict[str, str], pag
             j.copy = build_copy(src, tgt, j, mapping, pages, now)
             tgt.item_file(j.new_gid).parent.mkdir(parents=True, exist_ok=True)
             _cstore._write_item(tgt.item_file(j.new_gid), j.copy)
+            stats["files"] += 1
         move_anchors(src, tgt, j, page, sa0, ta)
         save_anchors(tgt, ta)
         _cstore._write_item(src.item_file(j.gid), stub_of(src, tgt, j, now))
+        stats["files"] += 1
+        stats["items"] += 1
         release_anchors(j, sa)
         save_anchors(src, sa)
     ta_now = anchors_of(tgt)
@@ -779,6 +789,7 @@ def _apply(src: Board, tgt: Board, jobs: list[Job], mapping: dict[str, str], pag
         out(f"  {src.shown(j.gid)} -> {tgt.shown(j.new_gid)}: {'ok' if not problems else 'FAILED: ' + '; '.join(problems)}")
         out(f"      steps {before['steps']} -> {after['steps']}; anchors {before['anchors']} -> {after['anchors']}; answers {before['answers']} -> {after['answers']}; said {before['said']} -> {after['said']}")
         bad += bool(problems)
+        stats["failed"] += bool(problems)
     return bad
 
 
@@ -796,6 +807,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--dry-run", action="store_true", help="print what would move and write nothing (the default)")
     mode.add_argument("--apply", action="store_true", help="move them")
     a = ap.parse_args(argv)
+    stats: dict[str, int] = {}
+    ledger = _Ledger(a, stats)
     try:
         pages = {}
         for p in a.page:
@@ -804,10 +817,60 @@ def main(argv: list[str] | None = None) -> int:
                 raise MoveError(f"--page takes OLD=NEW, got {p!r}")
             pages[old.strip()] = new.strip()
         src, tgt = resolve_board(a.from_board, a.boards_dir), resolve_board(a.to_board, a.boards_dir)
-        return run(src, tgt, a.item, a.all_open, a.done_within_days, pages, a.apply, a.create_issues)
+        ledger.boards(src, tgt)
+        rc = run(src, tgt, a.item, a.all_open, a.done_within_days, pages, a.apply, a.create_issues, stats=stats)
+        ledger.end(("done" if not (stats.get("refused") or stats.get("failed")) else "failed" if stats.get("failed") else "refused") if rc in (0, 1) else "failed", rc)
+        return rc
     except MoveError as e:
         print(f"move_item: {e}", file=sys.stderr)
+        ledger.end("failed" if stats.get("files") else "refused", 2, error=e)
         return 2
+    except BaseException as e:      # a crash (also an interrupt): the start line is written already, this is its failed line
+        ledger.end("failed", 1, error=e)
+        raise
+
+
+class _Ledger:
+    """The run ledger: one `move_start` and one `move_end` line in the access log (core/access_log.py, docs/access-log.md) for each run of this tool, the dry run included. The start line holds who ran it (the
+    operating-system user), the two boards (a name, never a path), how many items were named (or that all open ones were) and whether it is a dry run; the end line holds the outcome (done, refused, failed),
+    the items stubbed and item files written, the exit code and, on a refusal or a failure, the class of the error. Never an item's text, never a path. A log that cannot be written never stops a move."""
+
+    def __init__(self, a: argparse.Namespace, stats: dict[str, int]):
+        self.stats, self.ended = stats, False
+        self.dry = not a.apply
+        self.src, self.tgt = self._label(a.from_board), self._label(a.to_board)
+        self.named = len(a.item)
+        self.all_open = bool(a.all_open)
+        try:
+            self.who = getpass.getuser()
+        except Exception:  # noqa: BLE001
+            self.who = os.environ.get("USER", "")
+        self._write("move_start", "ok", {"from": self.src, "to": self.tgt, "items_named": self.named, "all_open": self.all_open, "dry_run": self.dry})
+
+    @staticmethod
+    def _label(arg: str) -> str:
+        """A board as the line shows it: its name when the argument is one, else (a path) the folder's own name, never the path."""
+        return Path(str(arg).rstrip("/")).name if "/" in str(arg) and not str(arg).endswith(".toml") else ("(config file)" if str(arg).endswith(".toml") else str(arg))
+
+    def boards(self, src: Board, tgt: Board) -> None:
+        self.src, self.tgt = src.name, tgt.name
+
+    def _write(self, name: str, outcome: str, detail: dict[str, Any], reason: str = "") -> None:
+        try:
+            from stackshot.core import access_log
+            access_log.event(name, outcome, actor=self.who, board=self.src, reason=reason, detail=detail)
+        except BaseException:  # noqa: BLE001  — the move is never stopped by its record
+            pass
+
+    def end(self, outcome: str, rc: int, error: BaseException | None = None) -> None:
+        if self.ended:
+            return
+        self.ended = True
+        detail = {"from": self.src, "to": self.tgt, "dry_run": self.dry, "outcome": outcome, "exit": rc, "items_moved": self.stats.get("items", 0), "files_written": self.stats.get("files", 0),
+                  "items_refused": self.stats.get("refused", 0), "items_failed": self.stats.get("failed", 0)}
+        if error is not None:
+            detail["error_class"] = error.__class__.__name__
+        self._write("move_end", {"done": "ok", "refused": "refused", "failed": "error"}[outcome], detail, reason=outcome if outcome != "done" else "")
 
 
 if __name__ == "__main__":
