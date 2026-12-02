@@ -470,10 +470,11 @@ try:
         one_form = ['<li><a href="/x" href="/y">x</a></li>', '<li><a href="/x" onclick>x</a></li>', '<li><a href>x</a></li>', '<li><span hidden="">x</span></li>', '<li><span class="x" hidden="hidden">x</span></li>',
                     '<li><svg viewbox="0 0 24 24"></svg></li>', '<li><svg VIEWBOX="0 0 24 24"></svg></li>', '<li><svg view="0 0 24 24"></svg></li>', '<li><svg view Box="0 0 24 24"></svg></li>',
                     '<li><a class="x"href="/y">x</a></li>', '<li><a class="x" href="/y" >x</a></li>', '<li><span class="x" hidden >x</span></li>', '<li><br /></li>', '<li><div/></li>',
-                    '<li><a xlink:href="/y">x</a></li>', '<li><a-b class="x">x</a-b></li>', '<li><span class=" x">x</span ></li>']
+                    '<li><a xlink:href="/y">x</a></li>', '<li><a-b class="x">x</a-b></li>', '<li><span class=" x">x</span ></li>',
+                    '<li><textarea><b></b></textarea></li>', '<li><textarea><form action="/items/7/answer"></form></textarea></li>', '<li><textarea><br></textarea></li>']
         took = [x for x in one_form if _rows.valid(_row(x)) or _view.place(x, "zz", "", True)]
         check("one written form: a duplicate attribute, a bare one that is not a flag, a flag with a value, viewBox spelled any other way, two attributes with no space between, a space before `>` or `/>`, "
-              "`/>` on a tag that is not void, a name with `:` or a tag with `-`, are refused by the check and by place",
+              "`/>` on a tag that is not void, a name with `:` or a tag with `-`, a tag inside a textarea (a browser reads it as text), are refused by the check and by place",
               not took and all(_rows.valid(_row(x)) for x in ('<li><span class="x" hidden>x</span></li>', '<li><svg viewBox="0 0 24 24"><path d="M1 2"/></svg></li>', "<li><br/><br></li>")), took[:3])
         amp = ['<li><a href="/x&amp;y">x</a></li>', '<li><span id="a&#47;b">x</span></li>', '<li><span class="a&amp;b">x</span></li>', '<li><form method="post" action="/items/7&#47;answer"></form></li>',
                '<li><label for="a&#58;b">x</label></li>', '<li><ul><li>x</li></ul></li>']

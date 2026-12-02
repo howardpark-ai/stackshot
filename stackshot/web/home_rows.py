@@ -102,10 +102,10 @@ def _ok(toks: list[Token]) -> bool:
     stack: list[str] = []
     done = False
     for t in toks:
-        if done:
-            return False      # nothing after the row's own </li>
+        if done or (stack and stack[-1] == "textarea" and t != End("textarea")):
+            return False      # nothing after the row's own </li>, and nothing in a textarea, where a browser reads a tag as text
         if isinstance(t, str):
-            if not stack or stack[-1] == "textarea":
+            if not stack:
                 return False
         elif isinstance(t, End):
             if not stack or stack.pop() != t.tag:
