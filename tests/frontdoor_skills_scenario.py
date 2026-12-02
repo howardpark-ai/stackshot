@@ -238,6 +238,10 @@ async def main():
                 check(f"unclassified: {what} that carries a page under an area is refused", e and "frobnicate" in e and len(brain.calls) == n, e)
             r = await fb.call(c, "frobnicate", {"target": json.dumps(["notes/elsewhere"])})
             check("unclassified: a JSON text with no page under an area is served", r.startswith("frobnicated"), r)
+            r = await fb.call(c, "frobnicate", {"target": "x", "extra": {"a": "[1, 2"}})
+            check("unclassified: a malformed JSON text that is not deep is served", r.startswith("frobnicated"), r)
+            r = await fb.call(c, "frobnicate", {"target": "x", "extra": {"a": json.dumps({"k": "see " + "[" * 50})}})
+            check("unclassified: a JSON text with brackets only inside a quoted string is served", r.startswith("frobnicated"), r)
             def wrapped(x, n):
                 for _ in range(n): x = json.dumps([x])
                 return x

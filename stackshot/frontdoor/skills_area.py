@@ -114,6 +114,32 @@ class _Unsearchable(Exception):
     """A part of an unclassified tool's arguments that cannot be searched for a page: too deep, too long or too nested to read."""
 
 
+def _bracket_depth(t: str, limit: int) -> int:
+    """How deep the brackets of a JSON-looking text nest (brackets inside a quoted string do not count), counted without parsing; stops as soon as `limit` is passed.
+    The parser's own answer to a very deep text differs by Python version (a RecursionError, or a plain syntax error), so the depth is read here first."""
+    n = top = 0
+    quoted = escaped = False
+    for ch in t:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                quoted = False
+        elif ch == '"':
+            quoted = True
+        elif ch in "[{":
+            n += 1
+            if n > top:
+                top = n
+                if top > limit:
+                    return top
+        elif ch in "]}":
+            n -= 1
+    return top
+
+
 def _json_strings(v: Any, depth: int = 0) -> Iterable[str]:
     """Like `_strings`, and a text that starts with `{` or `[` and parses as JSON is searched inside too (to a depth of MAX_DEPTH, for a text of up to MAX_JSON_CHARS).
     What is left unsearched (a JSON-looking text past either limit, a container past the depth) raises `_Unsearchable`: the caller refuses, never lets it through."""
@@ -125,6 +151,8 @@ def _json_strings(v: Any, depth: int = 0) -> Iterable[str]:
                 raise _Unsearchable("depth")
             if len(v) > MAX_JSON_CHARS:
                 raise _Unsearchable("size")
+            if _bracket_depth(t, MAX_DEPTH - depth - 1) > MAX_DEPTH - depth - 1:
+                raise _Unsearchable("depth")
             try:
                 inner = json.loads(t)
             except RecursionError:
