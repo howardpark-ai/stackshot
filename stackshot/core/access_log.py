@@ -92,12 +92,15 @@ def once(key: str, seconds: float = 3600.0) -> bool:
         return True
 
 
-def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "", board: str = "", reason: str = "", changes: list[dict[str, Any]] | None = None) -> None:
-    """Write one line. Never raises."""
+def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "", board: str = "", reason: str = "", changes: list[dict[str, Any]] | None = None,
+          detail: dict[str, Any] | None = None) -> None:
+    """Write one line. Never raises. `detail` (names and numbers, never item text) is written as a `detail` object only when given: the item-move run and the unverified `said` use it."""
     try:
         ts = _now()
         rec: dict[str, Any] = {"ts": dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "event": name, "outcome": outcome,
                                "actor": actor, "account": account, "board": board, "reason": reason, "changes": changes or []}
+        if detail:
+            rec["detail"] = detail
         rec = {k: (_scrub(v) if k != "ts" else v) for k, v in rec.items()}
         line = json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
     except Exception as e:  # noqa: BLE001
