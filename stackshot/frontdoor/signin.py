@@ -326,6 +326,7 @@ class Service:
         from starlette.responses import JSONResponse
         try:
             _files.read_secret(self.s.verify_secret_file, "verify_secret_file")
+            _files.read_member_records(self.s.members_file)
             source, age = _files.members_source(self.s.members_file)
         except Exception as e:      # noqa: BLE001  (whatever a file holds or its reader raises, the answer is "degraded")
             log.error("healthz: %s", e if isinstance(e, _files.FileError) else type(e).__name__)
