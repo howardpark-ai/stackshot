@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import html
 import re
+from urllib.parse import quote
 
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
@@ -66,7 +67,7 @@ def switcher(title: str) -> str:
     title = _door_members.own_name() or title      # the row shows the board's name, as every other row does, never the page title (`stackshot: <name>`) the header is given
     return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.switch")}">&#9662;</summary>'
             f'<div class="bmenu" role="menu" title="{e("boards.tip")}">'
-            f'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="{html.escape(title, quote=True)}, {e("boards.current")}" href="{html.escape(_href(_door.settings().board), quote=True)}"><span class="bmn">{html.escape(title)}</span>'
+            f'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="{html.escape(title, quote=True)}, {e("boards.current")}" href="{html.escape(_scope_href(_door_members.own_address() or _door.settings().board), quote=True)}"><span class="bmn">{html.escape(title)}</span>'
             f'<span class="bmc" aria-hidden="true">&#10003;</span></a>' + signout_row() + '</div></details>' + _SWITCHER_JS)
 
 
@@ -85,7 +86,7 @@ def with_boards(page: str, who: str) -> str:
     if not any(a in mine for a, _t in boards):
         return page
     rows = "".join(m.group(0) if a in mine else
-                   f'<a class="bmi" role="menuitem" href="{html.escape(_href(a), quote=True)}"><span class="bmn">{html.escape(t)}</span></a>' for a, t in boards)
+                   f'<a class="bmi" role="menuitem" href="{html.escape(_scope_href(a), quote=True)}"><span class="bmn">{html.escape(t)}</span></a>' for a, t in boards)
     return page[:m.start()] + rows + page[m.end():]
 
 
@@ -167,12 +168,12 @@ def not_found() -> Response:
 
 def asked(request: Request, boards: tuple[tuple[str, str], ...]) -> tuple[str, ...] | None:
     """The boards `?board=a,b` names, in the file's order: () for no list (every board), None when one name is no board of the person's (a name that is none anywhere, and a board they are not on, alike).
-    A `sent` in the query makes `board` the marker of an answer sent from a row (the row's script writes `?sent=..&item=..&board=<name>`), not a scope."""
+    A `sent` in the query makes `board` the marker of an answer sent from a row (the row's script writes `?sent=..&item=..&board=<name>`), not a scope; the combination the answer was sent from is kept in `scope`, read as `board` is."""
     q = request.query_params
-    raw = q.get("board")
-    if not raw or "sent" in q:
+    values = q.getlist("scope" if "sent" in q else "board")      # `?board=a&board=b` is `?board=a,b`; with a `sent` the marker holds `board`, and the combination the page was sent from rides in `scope`
+    if not any(values):
         return ()
-    names = {n for n in raw.split(",")}
+    names = {n for n in ",".join(values).split(",")}
     return tuple(n for n, _t in boards if n in names) if names <= {n for n, _t in boards} else None
 
 
@@ -188,7 +189,8 @@ async def root(request: Request) -> Response:
     if not who or not _door_members.listed(who):      # no sign-in, or one whose address the file no longer lists on any board (struck out, or taken off the last board): the session has ended, as on every other page
         if not _signin._ui_is_navigation(request):
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
-        return RedirectResponse("/ui/login?next=" + (_ui.PREFIX + "/" if own else ROOT), status_code=302, headers=_HEADERS)
+        nxt = _ui.PREFIX + "/" if own else ROOT + ("?" + request.url.query if request.url.query else "")      # the query is kept: a combination survives sign-in (`_safe_next` lets only a path of this origin back)
+        return RedirectResponse("/ui/login?next=" + quote(nxt, safe="/"), status_code=302, headers=_HEADERS)
     boards = _door_members.boards_of(who) or ()
     member = bool(_signin._ui_email(request))
     if own:      # this board's page: this board only, asked in place and nothing else; the id is the one the file lists the person on, else the one answer of a board they are not on

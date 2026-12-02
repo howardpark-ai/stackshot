@@ -604,7 +604,7 @@ _forms = re.findall(r'<form class="hanswer".*?</form>', h, re.S)
 check("home answer: every answer form carries a hidden `back` field, empty in the markup (the script fills it with the page's own path and the row's anchor as the form is sent)",
       _forms and all(f.count('<input type="hidden" name="back" value="">') == 1 and 'action="/items/' in f for f in _forms), len(_forms))
 _hj = render._HOME_JS
-check("home answer: the script sets back to location.pathname alone when the form is sent: no row fragment (it scrolled home to the item's new place)", "f.matches('form.hanswer')" in _hj and "input[name=back]" in _hj and "b.value=location.pathname;" in _hj
+check("home answer: the script sets back to location.pathname alone when the form is sent: no row fragment (it scrolled home to the item's new place)", "f.matches('form.hanswer')" in _hj and "input[name=back]" in _hj and "b.value=location.pathname+pageScope('?board=');" in _hj
       and "'#'+li.id" not in _hj and "li.id" not in _hj and "closest&&f.closest('li[id]')" not in _hj, _hj)
 # the answer form's double-send guard, run in node over a stub (no browser): a second submit of the same form inside 8 seconds is cancelled, one after it goes through, a form with no token is cancelled,
 # and a form that is not an answer form is left alone. The handler is cut out of the page script by its own first and last text, so the check fails if the guard is taken out.
@@ -614,7 +614,7 @@ check("home answer: the submit handler is found in the page script", _h0 >= 0 an
 if _h0 >= 0 and shutil.which("node"):
     _guard_js = r"""
 const src = require('fs').readFileSync(0, 'utf8'); let now = 1000000; const out = []; let handler = null;
-const ctx = {SK: 'sk', JSON, Math, Date: {now: () => now}, window: {scrollY: 0}, location: {pathname: '/'}, sessionStorage: {setItem() {}},
+const ctx = {SK: 'sk', JSON, Math, Date: {now: () => now}, window: {scrollY: 0}, pageScope: () => '', location: {pathname: '/'}, sessionStorage: {setItem() {}},
   document: {addEventListener: (t, fn) => { if (t === 'submit') handler = fn }}};
 require('vm').runInNewContext(src, ctx);
 function form(token, answer) { const back = {value: ''};
@@ -650,7 +650,7 @@ const btn = el({name: 'act', value: 'answer', innerHTML: '<svg/>', textContent: 
 const card = el({});
 const form = el({action: '/items/g1/answer', matches: s => s === 'form.ianswer,form.hanswer', closest: s => s === '[id^="task-"]' ? card : null,
   querySelector: s => s === '.aerr' ? err : null, querySelectorAll: s => s === 'button' ? [btn, other] : [], getAttribute: k => k === 'action' ? '/items/g1/answer' : null});
-const ctx = {SST: (k, f) => (SSD[k] || k).replace(/\{(\w+)\}/g, (m, n) => f[n]), FormData: function () { this.append = () => {} }, URLSearchParams: function (d) { return {d} },
+const ctx = {pageScope: () => '', SST: (k, f) => (SSD[k] || k).replace(/\{(\w+)\}/g, (m, n) => f[n]), FormData: function () { this.append = () => {} }, URLSearchParams: function (d) { return {d} },
   fetch: (u, o) => { calls.push([u, o.headers.Accept]); return new Promise((a, b) => { resolve = a; reject = b }) },
   location: {replace: u => { replaced = u }}, window: {fetch: true, URLSearchParams: true}, document: {addEventListener: (t, fn) => { if (t === 'submit') handler = fn }}};
 ctx.window.fetch = ctx.fetch; require('vm').runInNewContext(src, ctx);
@@ -691,7 +691,7 @@ check("home answer: the page carries the item page's own notices (one text per ?
       set(_notes) == set(render.Board._SENT) and _notes["decision"][1] == render.Board._SENT["decision"][1] and "q.get('sent')" in _hj and "q.get('item')" in _hj and "q.get('name')" not in _hj and "get('name')" not in _hj
       and _notes["stale"][1] != render.Board._SENT["stale"][1] and "Read it again below" not in _notes["stale"][1] and "open the item to read it again" in _notes["stale"][1]
       and render.Board(str(T / "store")).sent_html({"sent": "stale"}).count("Read it again below") == 1
-      and "p.className='isent '+m[0]" in _hj and "textContent" in _hj and "history.replaceState(null,'',location.pathname+location.hash)" in _hj and "innerHTML" not in _hj, _notes.keys())
+      and "p.className='isent '+m[0]" in _hj and "textContent" in _hj and "history.replaceState(null,'',location.pathname+pageScope('?board=')+location.hash)" in _hj and "innerHTML" not in _hj, _notes.keys())
 check("home answer: the notice of a move from a row is one link to the item (built with DOM calls, a new tab with noopener, at the item page's own address), and a notice with no accepted id stays plain text",
       "if(lab){var a=document.createElement('a');a.className='isentl';a.setAttribute('href',bd?['',bd,'items',id].join('/'):'/items/'+id);a.setAttribute('target','_blank');a.setAttribute('rel','noopener');a.textContent=tx;p.appendChild(a)}else p.textContent=tx;" in _hj
       and _hj.index("if(id&&/^(?:[a-z]") < _hj.index("if(lab){var a=") and "innerHTML" not in _hj and render.id_href("g48") == "/items/48" and render.id_href("a5") == "/items/a5", _hj)

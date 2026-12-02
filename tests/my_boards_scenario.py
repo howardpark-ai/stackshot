@@ -302,7 +302,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         r = req("GET", path, ADA)
         menu = re.search(r'<div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
         mrows = re.findall(r'<a class="(bmi(?: cur)?)" role="menuitem"[^>]*href="([^"]*)"><span class="bmn">(.*?)</span>', menu.group(1) if menu else "")
-        check(f"{path}: the menu lists main (current, with its title) and side, in the file's order", [(c, h) for c, h, _n in mrows] == [("bmi cur", "/index.html"), ("bmi", "/side/")], mrows)
+        check(f"{path}: the menu lists main (current, with its title) and side, in the file's order", [(c, h) for c, h, _n in mrows] == [("bmi cur", "/index.html"), ("bmi", "/side")], mrows)      # each board at the scoped page's canonical address, never `/<name>/`; this board, with no prefix, is still its /index.html
     import html as _h
     for path in ("/index.html", "/items/a1"):
         r = req("GET", path, ADA)
@@ -313,7 +313,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the other rows read their board's name, no page title in any row", others == ["side"], others)
     r = req("GET", "/index.html", IAN)
     check("a board with an address and no title is a menu row and a list row under its address, never its id",
-          rows(req("GET", "/", IAN).text)[1:] == [("/north-aux", "north-aux")] and 'href="/north-aux/"><span class="bmn">north-aux</span>' in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
+          rows(req("GET", "/", IAN).text)[1:] == [("/north-aux", "north-aux")] and 'href="/north-aux"><span class="bmn">north-aux</span>' in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
     # the menu's rules, as the page carries them (the real-browser measure is tests/board_menu_check.py)
     r = req("GET", "/index.html", ADA)
     rules = {}
@@ -411,6 +411,21 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             check("... a member of side gets the one 404 at /main/", r.status_code == 404 and r.text == "not found", r.status_code)
     finally:
         _ui.PREFIX = ""
+
+    # ================================================================ a board whose id is not its address: the current row links the address
+    write_members({"ada": {"boards": ["dev", "side"], "emails": [ADA]}})
+    _own0, _ui.PREFIX = _door_members.own_address, "/dev"
+    _door_members.own_address = lambda cfg=None: "dev"      # the id of this board is "main"; it is served under the address "dev"
+    try:
+        cur = re.search(r'<a class="bmi cur"[^>]*href="([^"]*)"', _mb.switcher("x"))
+        chip = _mb._scope_href("dev")
+        check("a board whose id is not its address: the current row links /dev, the chip's link, never its id /main", bool(cur) and cur.group(1) == "/dev" == chip, (cur and cur.group(1), chip))
+        got = re.findall(r'<a class="bmi(?: cur)?" role="menuitem"(?: aria-current="true")?[^>]*?href="(/[^"]*)"><span class="bmn">([^<]*)', _mb.with_boards(_mb.switcher("x"), ADA))
+        got = [g for g in got if g[0] != _mb.LOGOUT]
+        check("... and with_boards keeps that row first and adds the other board", got == [("/dev", "dev"), ("/side", "side")], got)
+    finally:
+        _door_members.own_address, _ui.PREFIX = _own0, ""
+        write_members(BASE_MEMBERS)
 
     # ================================================================ no write
     before = tree()
