@@ -363,13 +363,13 @@ def allocate_local(store: Path | None = None) -> str:
         return f"{L}{last + 1}"
 
 
-id_names = _bn.id_names      # the words an item id may start with before the #: board, and this board's own name (core/board_names.py, so core/ reads them too)
-id_word = _bn.id_word        # id_names() as a regex group, (?:board|<name>)
+id_names = _bn.id_names      # the words an item id may start with before the #: board, this board's own name and its aliases (core/board_names.py, so core/ reads them too)
+id_word = _bn.id_word        # id_names() as a regex group, (?:board|<name>|<alias>...)
 
 
 def id_prefix() -> str:
     """The word an item id is written with: this board's name when it has one, else "board". Read at each call, like id_names()."""
-    return id_names()[-1]
+    return _bn.id_prefix()      # never an alias: those are read, not written
 
 
 class NamedRx:

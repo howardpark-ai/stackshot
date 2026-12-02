@@ -33,7 +33,7 @@ from fastmcp.server.providers import Provider
 from fastmcp.server.providers.proxy import ProxyTool
 from mcp.shared.exceptions import MCPError
 
-from stackshot.core import board_addresses as _addresses
+from stackshot.core import board_addresses as _addresses, board_names as _names
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core.frontdoor_config import Settings
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
@@ -45,7 +45,7 @@ LIST_CACHE_SECONDS = 60.0        # how long a caller's tool objects are reused b
 MISS_RECHECK_SECONDS = 5.0       # a call to a tool the caller's last listing did not have lists again only when that listing is older than this
 LIST_CACHE_MAX = 256             # callers kept; the oldest are dropped past it
 BOARD_PARAM = {"type": "string", "title": "Board",
-               "description": "The board this call is for, by its name (the name in its web address). Optional when you are on only one board; required when you are on several (the refusal names them)."}
+               "description": "The board this call is for, by its name (the name in its web address, or one of its aliases). Optional when you are on only one board; required when you are on several (the refusal names them)."}
 BRAIN_PARAM = {"type": "string", "title": "Board",
                "description": "The board whose brain this call is for, by its name (the name in its web address). Optional when you are on only one brain; required when you are on several (the refusal names them)."}
 
@@ -171,7 +171,19 @@ class Door:
         """The one of `ids` (board ids) a call's `board` names: the id itself, else its name (compared lower-case, as names are); None when it names none."""
         if board in ids:
             return board
-        return next((n for n in ids if self.name_of(n).lower() == board.lower()), None)
+        low = board.lower()
+        hit = next((n for n in ids if self.name_of(n).lower() == low), None)
+        if hit is not None:
+            return hit
+        return next((n for n in ids if low in self.aliases_of(n)), None)      # an alias of this machine's own board (`[board] aliases`) names it too
+
+    def aliases_of(self, backend: str) -> tuple[str, ...]:
+        """The aliases (`[board] aliases`, core/board_names.py) of the board `backend`: those of the config for the board backend that is this machine's own board, none for any other."""
+        b = self.backends.by_name.get(backend)
+        if b is None or b.kind != "board" or b not in _config.own_boards(self.settings):
+            return ()
+        name = self.name_of(backend)
+        return _names.aliases_of(name, own=name)
 
     def brains_of(self, user: str | None) -> list[str]:
         return [n for n in self.backends_of(user) if self.backends.by_name[n].kind == "brain"]

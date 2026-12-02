@@ -374,6 +374,8 @@ def settings_of(cfg: dict[str, Any]) -> Settings:
 def check_name(name: str) -> str:
     """The board's name, or CreateError. core/board_names.py is the one rule (the name's form, the reserved names and the owner's); its reason is the message."""
     reason = board_names.valid(name) or board_names.owner_refusal(name, name)
+    if not reason and (holder := board_names.alias_holder(name)):
+        reason = f"the name {name!r} is an alias of the board {holder!r} (`[board] aliases`), so no other board can have it"
     if reason:
         raise CreateError(reason)
     return name

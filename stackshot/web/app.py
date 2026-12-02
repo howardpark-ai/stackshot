@@ -253,7 +253,7 @@ class BoardAddress:
         return "%2f" in low or "%5c" in low or "%2e" in low or "%00" in low
 
     def _address(self, scope: dict[str, Any]) -> tuple[str, str]:
-        """("root", "") for a request this wrapper leaves alone, ("own", the path the routes see) for this board's address, ("none", "") for any other board's."""
+        """("root", "") for a request this wrapper leaves alone, ("own", the path the routes see) for this board's address, ("alias", the path after it) for one of the board's aliases, ("none", "") for any other board's."""
         path = str(scope.get("path") or "/")
         raw = bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
         if path == "/" or not path.startswith("/"):
@@ -261,13 +261,15 @@ class BoardAddress:
         if path.startswith("//"):
             return "none", ""
         first = path[1:].split("/", 1)[0]
-        own = first == self.prefix[1:] or first in self.aliases
+        from stackshot.core import board_names as _bn
+        alias = first != self.prefix[1:] and first in _bn.aliases_of(self.prefix[1:], own=self.prefix[1:])      # a configured alias (`[board] aliases`): read live, and sent on to the own address once the caller is known to be a member
+        own = first == self.prefix[1:] or first in self.aliases or alias
         if not own and self._root_segment(first) and not first.lower().startswith(self.prefix[1:] + "."):      # "<name>." is this board's name with a trick in it, no file's
             return "root", ""
         if not own or self._tricked(path, raw):
             return "none", ""
         rest = path[len(first) + 1:] or "/"
-        return ("none", "") if rest.split("/")[1] in _MACHINE_PATHS else ("own", rest)
+        return ("none", "") if rest.split("/")[1] in _MACHINE_PATHS else ("alias" if alias else "own", rest)
 
     @staticmethod
     async def _not_found(scope: dict[str, Any], receive: Any, send: Any) -> None:
@@ -330,6 +332,13 @@ class BoardAddress:
             return
         elif where == "none" or not _signin._ui_email(request):      # signed in, and no member of this board (or this is no board of this server's)
             await self._not_found(scope, receive, send)
+            return
+        if where == "alias":      # past the sign-in and member check above, so a non-member learns nothing of the board's name: a permanent redirect to the same path under the board's own name, query kept
+            from starlette.responses import RedirectResponse
+            raw = bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1") or str(scope.get("path") or "/")
+            tail = raw[len(raw.split("/", 2)[1]) + 1:] or "/"
+            query = bytes(scope.get("query_string") or b"").decode("latin-1")
+            await RedirectResponse(self.prefix + tail + ("?" + query if query else ""), status_code=308)(scope, receive, send)
             return
         if rest == "/index.html" and scope.get("method") in ("GET", "HEAD"):      # the home's clean address is `<prefix>/`: a 302 (not a 301, like the old root addresses, so it can be switched off)
             from starlette.responses import RedirectResponse
