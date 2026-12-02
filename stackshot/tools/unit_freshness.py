@@ -1,0 +1,240 @@
+"""unit_freshness.py: `python -m stackshot.tools.unit_freshness [--dry-run]`, the check that no server unit runs older code than the last release.
+Run every 10 minutes by units/stackshot-unit-freshness.timer on the server host.
+
+For stackshot.service and every `stackshot-board-*` unit that is active or failed, it reads the unit's age (ActiveEnterTimestampMonotonic) and the commit the
+running server reports at /healthz?format=json (`running_commit`, read once when the server started), and compares that with the last-good commit (the file
+<paths.state>/releases/last-good, the commit release.sh recorded as live). One line a unit, to the journal (stdout):
+
+    unit_stale unit=<name> running=<sha> live=<sha> since=<time>     running code that is not the live commit and is not ahead of it, for over 10 minutes
+    unit_unreachable unit=<name> why=<reason> since=<time>           the unit's /healthz did not answer (refused, timed out, redirected, not JSON), for over 10 minutes
+    unit_unchecked unit=<name> why=no_running_commit                 the unit answers but runs code from before this check (no running_commit): a journal line, once a day, no alarm, no message
+    unit_fresh n=<count>                                             every unit runs the live commit; at most once a day, and only then
+
+A unit younger than 10 minutes is left alone (a deploy's restart window). A running commit AHEAD of last-good (a deploy whose main run has not passed yet) is
+not stale. A stale or unreachable unit also sends one message that asks nothing to [release] report_to, the place release.sh reports to, once per unit and
+reason, again after 24 hours while it stays so. Exit 0 when every unit is fresh or in its window, 1 when one is stale or unreachable or last-good cannot be read.
+`--dry-run` prints the lines and sends and records nothing.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+WINDOW_S = 600                    # a unit younger than this is inside a deploy's restart window
+RESEND_S = 86400                  # a notice about the same unit and reason is sent again after a day
+MAIN_UNIT = "stackshot.service"
+SENDER = "unit freshness"
+
+
+@dataclass(frozen=True)
+class Unit:
+    name: str
+    age_s: float | None           # seconds since the unit entered "active"; None: never (or unreadable)
+    port: int | None              # the port of the config the unit runs; None: unreadable
+
+
+@dataclass(frozen=True)
+class Finding:
+    kind: str                     # "stale" | "unreachable"
+    unit: str
+    line: str
+
+
+def _since(age_s: float | None, now: float, tz: dt.tzinfo | None) -> str:
+    return "unknown" if age_s is None else dt.datetime.fromtimestamp(now - age_s, tz).isoformat(timespec="seconds")
+
+
+def judge(units: list[Unit], live: str, fetch: Callable[[Unit], str], ancestor: Callable[[str, str], bool | None], *, now: float, tz: dt.tzinfo | None = None,
+          unchecked: list[str] | None = None) -> tuple[list[Finding], int]:
+    """-> (what is wrong, how many units are fresh); the names of units that answer with no commit are appended to `unchecked`. `fetch(unit)` returns the commit the unit reports, "" when it
+    answers with none (older code), or raises OSError/ValueError (no answer: unreachable);
+    `ancestor(a, b)` says whether commit a is an ancestor of b (None: git cannot say)."""
+    out: list[Finding] = []
+    fresh = 0
+    unchecked = [] if unchecked is None else unchecked
+    for u in units:
+        young = u.age_s is not None and u.age_s < WINDOW_S
+        since = _since(u.age_s, now, tz)
+        try:
+            running = fetch(u)
+        except (OSError, ValueError) as e:
+            if not young:
+                why = re.sub(r"\s+", "_", str(e).strip())[:80] or e.__class__.__name__
+                out.append(Finding("unreachable", u.name, f"unit_unreachable unit={u.name} why={why} since={since}"))
+            continue
+        if not running:      # a live server of older code: it cannot say, and a restart (the deploy's) gives it the field; never an alarm
+            if not young:
+                unchecked.append(u.name)
+            continue
+        if live.startswith(running) or running.startswith(live):
+            fresh += 1
+            continue
+        if ancestor(live, running) is True:       # the unit runs a commit that has live in its history: ahead of last-good, not behind it
+            fresh += 1
+            continue
+        if not young:
+            out.append(Finding("stale", u.name, f"unit_stale unit={u.name} running={running[:12]} live={live[:12]} since={since}"))
+    return out, fresh
+
+
+# ----------------------------------------------------------------------------- the real world
+def _systemctl(*args: str) -> str:
+    try:
+        return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _uptime() -> float:
+    return float(Path("/proc/uptime").read_text().split()[0])
+
+
+def _port(config: str | None, name: str) -> int | None:
+    if not config:
+        config = str(Path.home() / ".config" / "stackshot" / "boards" / re.sub(r"^stackshot-board-|\.service$", "", name) / "stackshot.toml")
+    try:
+        return int(tomllib.loads(Path(config).read_text(encoding="utf-8"))["server"]["port"])
+    except (OSError, KeyError, ValueError, TypeError):
+        return None
+
+
+def real_units(main_port: int | None) -> list[Unit]:
+    names = [MAIN_UNIT] + [w for line in _systemctl("list-units", "--type=service", "--state=active,failed", "--plain", "--no-legend", "stackshot-board-*.service").splitlines()
+                           for w in line.split()[:1] if re.fullmatch(r"stackshot-board-.+\.service", w)]
+    out = []
+    for n in names:
+        props = dict(l.split("=", 1) for l in _systemctl("show", "-p", "ActiveEnterTimestampMonotonic", "-p", "Environment", n).splitlines() if "=" in l)
+        try:
+            mono = int(props.get("ActiveEnterTimestampMonotonic", "0"))
+        except ValueError:
+            mono = 0
+        age = max(0.0, _uptime() - mono / 1e6) if mono > 0 else None
+        cfg = next((w[len("STACKSHOT_CONFIG="):] for w in props.get("Environment", "").split() if w.startswith("STACKSHOT_CONFIG=")), None)
+        out.append(Unit(n, age, main_port if n == MAIN_UNIT and not cfg else _port(cfg, n)))
+    return out
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):      # follow nothing: the answer of the port asked is the answer
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def real_fetch(u: Unit) -> str:
+    if u.port is None:
+        raise ValueError("port_unreadable")
+    with _OPENER.open(f"http://127.0.0.1:{u.port}/healthz?format=json", timeout=5) as r:     # a 3xx is an HTTPError (an OSError): the unit did not answer as a server does
+        body = json.loads(r.read().decode("utf-8"))
+    if not isinstance(body, dict):
+        raise ValueError("not_a_healthz_answer")
+    return str(body.get("running_commit") or "")
+
+
+def real_ancestor(root: Path) -> Callable[[str, str], bool | None]:
+    def f(a: str, b: str) -> bool | None:
+        try:
+            rc = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", a, b], capture_output=True, timeout=20).returncode
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return True if rc == 0 else False if rc == 1 else None
+    return f
+
+
+# ----------------------------------------------------------------------------- the record of what was said
+def _load(p: Path) -> dict:
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(p: Path, d: dict) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def run(*, live: str, units: list[Unit], fetch: Callable[[Unit], str], ancestor: Callable[[str, str], bool | None], state: Path,
+        notify: Callable[[str], None], say: Callable[[str], None], now: float, tz: dt.tzinfo | None = None, dry: bool = False) -> int:
+    unchecked: list[str] = []
+    findings, fresh = judge(units, live, fetch, ancestor, now=now, tz=tz, unchecked=unchecked)
+    rec = _load(state)
+    sent: dict = rec.get("sent") if isinstance(rec.get("sent"), dict) else {}
+    for f in findings:
+        say(f.line)
+        key = f"{f.unit} {f.kind} {re.sub(r' since=.*$', '', f.line.split(' ', 2)[2])}"      # the unit, the reason and the commits, never the time
+        if dry or now - float(sent.get(key, 0) or 0) < RESEND_S:
+            continue
+        notify(f.line)
+        sent[key] = now
+    sent = {k: t for k, t in sent.items() if now - float(t or 0) < RESEND_S}      # an entry lives 24 hours whether or not the unit is wrong now: a unit that flaps is not told twice in a day
+    day = dt.datetime.fromtimestamp(now, tz).date().isoformat()
+    if unchecked and rec.get("unchecked_day") != day:
+        for n in unchecked:
+            say(f"unit_unchecked unit={n} why=no_running_commit")
+        rec["unchecked_day"] = day
+    if not findings and fresh and rec.get("fresh_day") != day:
+        say(f"unit_fresh n={fresh}")
+        rec["fresh_day"] = day
+    if not dry:
+        rec["sent"] = sent
+        _save(state, rec)
+    return 1 if findings else 0
+
+
+def read_live(rec: Path) -> str | None:
+    """The commit in the last-good record (one sha, a trailing newline allowed); None when the file is missing, empty or holds anything else."""
+    try:
+        words = rec.read_text(encoding="utf-8").split()
+    except (OSError, UnicodeError):
+        return None
+    return words[0] if len(words) == 1 and re.fullmatch(r"[0-9a-f]{7,40}", words[0]) else None
+
+
+def main(argv: list[str] | None = None, *, record: Path | None = None, notify: Callable[[str], None] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if any(a != "--dry-run" for a in args):
+        print("usage: python -m stackshot.tools.unit_freshness [--dry-run]", file=sys.stderr)
+        return 2
+    rec = record
+    if rec is None:
+        from stackshot.core import config as _cfg
+        rec = _cfg.state("releases", "last-good")
+    live = read_live(rec)
+    if live is None:      # no sound record: nothing to compare with, so nothing is judged and nothing is sent
+        print(f"unit_unchecked why=no_readable_last-good_record path={rec}")
+        return 1
+    from stackshot import paths as _paths
+    from stackshot.core import config as _cfg
+    if notify is None:
+        def notify(text: str) -> None:
+            from stackshot.fleet import client as _client
+            try:
+                status, _said = _client.message(_cfg.release_report_to(), text, SENDER, fyi=True)
+            except Exception as e:      # noqa: BLE001 — the journal line stands; a failed send never hides it. Only the class is written: a message's text can carry what it should not
+                print(f"unit_notice_failed class={e.__class__.__name__}")
+                return
+            if status != 200:
+                print(f"unit_notice_failed status={status}")
+
+    port = _cfg.get("server", "port")
+    return run(live=live, units=real_units(int(port) if port else None), fetch=real_fetch, ancestor=real_ancestor(_paths.ROOT),
+               state=_cfg.state("unit-freshness", "state.json"), notify=notify, say=lambda l: print(l, flush=True), now=time.time(), tz=_cfg.tz(), dry="--dry-run" in args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

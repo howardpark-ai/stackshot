@@ -55,8 +55,11 @@ def _head_commit() -> str | None:
     return _version.head_short(_HERE)
 
 
+_RUNNING_COMMIT = _version.head_short(_HERE)      # read once, when this module loads (the server's start): the code this process runs, unlike _head_commit, which follows the checkout as a deploy moves it
+
+
 def _healthz_json() -> dict:
-    return _ro.healthz_json(_store.STORE, _head_commit(), _version.read(_HERE))
+    return {**_ro.healthz_json(_store.STORE, _head_commit(), _version.read(_HERE)), "running_commit": _RUNNING_COMMIT}
 
 
 _SITE_DIR = _cfg.state("site")
