@@ -141,9 +141,9 @@ def tree():
 
 
 def rows(html_text):
-    """[(href, shown text)] of the list on the page, in order."""
+    """[(href, shown text)] of the board links on the page (the chips row under the header, bar its `all` chip), in order."""
     import html as _h
-    return [(h, _h.unescape(t)) for h, t in re.findall(r'<li><a href="([^"]*)">(.*?)</a></li>', html_text)]
+    return [(h, _h.unescape(t)) for h, t in re.findall(r'<a class="bchip" href="([^"]*)">(.*?)</a>', html_text)]
 
 
 def visible(t):
@@ -172,7 +172,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     r = req("GET", "/", ADA)
     check("a member's page is 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
     check("the member of three listed names sees main and side only: a brain and a reserved word are no board of the list", rows(r.text) == [("/index.html", TITLE), ("/side/", "side")], rows(r.text))
-    check("a `title` key does not make a second label: no text of it is in the page", "desk" not in r.text and "Shared brain" not in r.text and "Extra room" not in r.text, r.text[:300])
+    check("a `title` key does not make a second label: no text of it is in the page", "desk" not in visible(r.text) and "shared brain" not in visible(r.text) and "extra room" not in visible(r.text), r.text[:300])
     check("the page is in the shared shell: the header with the site title and the board switcher, the theme head, the side panel and the font and color rules",
           all(m in r.text for m in ('<header class="top">', 'class="site"', 'class="bsw"', '<main id="top">', "color-scheme", "--bg")) and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
     check("the shared shell's page rules (the board's own, the other pages' CSS) are the page's: it has no style of its own", "header.top{" in r.text)
@@ -235,8 +235,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the member's header carries the count cards", len(counts) >= 4, counts)
     for who, why in ((FAY, "a member of two other boards"), (GUS, "a member of a brain only")):
         r = req("GET", "/", who)
-        check(f"{why}: 200, and no marker of this board's header or panel", r.status_code == 200 and not [m for m in MARKERS if m in r.text], [m for m in MARKERS if m in r.text])
-        check(f"{why}: no board title, count card or search box in the page", site_title.lower() not in visible(r.text) and 'class="hcard' not in r.text and 'name="q"' not in r.text and "<nav" not in body_of(r.text), (site_title, 'class="hcard' in r.text, 'name="q"' in r.text, "<nav" in body_of(r.text)))
+        own = [m for m in MARKERS if m not in ('class="hcards"', 'class="hcard', 'id="counts"')]      # the count cards and the chips are the person's own boards', not this board's header
+        check(f"{why}: 200, and no marker of this board's header or panel", r.status_code == 200 and not [m for m in own if m in r.text], [m for m in own if m in r.text])
+        check(f"{why}: no board title or search box in the page, and no switcher", site_title.lower() not in visible(r.text) and 'name="q"' not in r.text and 'class="bsw"' not in r.text, (site_title, 'name="q"' in r.text))
         check(f"{why}: the shared look is kept (head, theme, styles)", "color-scheme" in r.text and "--bg" in r.text and "header.top{" in r.text and '<main id="top">' in r.text)
     fay = req("GET", "/", FAY).text
     check("a member of other boards sees their own boards in the list, with no header", rows(fay) == [("/side/", "side"), ("/extra/", "extra")] and "<header" not in fay, rows(fay))

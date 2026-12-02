@@ -465,7 +465,7 @@ def build(
     _tool_autonomy.register(mcp)      # the `autonomy` tool: a person's row of the autonomy profile, read only (web/tools/autonomy.py)
     _signin.register(mcp)
     _routes_door_verify.register(mcp)      # `GET /frontdoor/verify` for the sign-in service, only on a board whose [behind_frontdoor] names a verify_secret_file (web/routes/door_verify.py)
-    _routes_door_home.register(mcp)      # `GET /frontdoor/home-lists`: one board's home lists for one member, the read of the all-boards view at the address root (web/routes/door_home.py); only on a board that checks a front door's identity
+    _routes_door_home.register(mcp)      # `GET /frontdoor/home-rows`: one board's home rows for one member, the read of the all-boards view at the address root (web/routes/door_home.py); only on a board that checks a front door's identity
     _page_notes.register(mcp)      # `POST /frontdoor/page-written`: the front door says a brain write happened, the board commits that page (web/page_notes.py); door-internal, no tool
     _routes_client_api.register(mcp, client_get=client_get, recycle_wanted_tokens=recycle_wanted_tokens)
     _routes_answers.register(mcp, answer=answer)
