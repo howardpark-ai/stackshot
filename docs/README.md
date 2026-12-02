@@ -35,6 +35,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Hand-offs, the done check and front agents](handoffs.md): What a front agent may watch, the done check that closes an item when its proof is met, the shared PR-state reader, and when a front agent hears of its item.
 - [The minute runner and the filing passes](server-passes.md): The minute set runner, the filing and dates pass, the front-step rule and its write check, the four facts the server files itself, and the wait-end rule.
 - [The request log](request-log.md): The server's one-line-per-request log, its fields and 90-day retention, what is never written, and `stackshot requests summary`.
+- [The access log](access-log.md): The record of sign-ins, refusals and members-file changes: the monthly file, the journal lines, the fields, and how to read which account signed in to which board and when.
 - [The audit lines, the stall pass and the ladder](stall-and-ladder.md): The readings the audit passes share, the hourly audit line and the idle hand-over, the stall pass, the one ladder of nudges, and how the hand-off record follows the mover.
 
 ## Hooks and the audit

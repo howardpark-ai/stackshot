@@ -422,6 +422,13 @@ def part_repeat():
     out = []
     bc.apply(plan2, st, bc.Request("lab", ("alice@example.com", "bob@example.com", "carol@example.com"), 8051), fake, lambda p: ("", ""), pathlib.Path(STACK), out.append, MINT)
     check("repeat: the new member is written and the others are left", json.loads(MEMBERS.read_text())["carol@example.com"]["boards"] == ["lab", "lab-brain"] and [m for m in out if "member" in m] == ["  member carol@example.com: written"], out)
+    from stackshot.core import config as _acfg
+    alog = [json.loads(ln) for f in sorted(_acfg.state("access").glob("*.jsonl")) for ln in f.read_text().splitlines()]
+    bcl = [r for r in alog if r["event"] == "board_created" and r["board"] == "lab"]
+    check("repeat: a board made leaves one board_created line with its board and members, and a new member one invite_created line each for the board and its brain",
+          len(bcl) >= 1 and {c["member"] for c in bcl[0]["changes"]} >= {"alice@example.com", "bob@example.com"}
+          and len([r for r in alog if r["event"] == "invite_created" and r["account"] == "carol@example.com"]) == 2, [r["event"] for r in alog])
+    check("repeat: the access lines hold no secret file content", "BEGIN" not in json.dumps(alog) and "password" not in json.dumps(alog).lower())
     check("repeat: the board's own files stayed as they were", tree(BOARDS) == snap)
     benv = BOARDS / "lab" / "secrets" / "brain.env"
     placeholder = benv.read_text()

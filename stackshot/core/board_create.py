@@ -879,7 +879,7 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         admin = plan.admin
         for member, lack in plan.joins:
             try:
-                invites.join(member, lack, s.members_file)
+                invites.join(member, lack, s.members_file, plan.admin)
             except invites.InviteError as e:
                 raise CreateError(f"member {member}: {e}; the board is made, run the command again once that is fixed") from None
             say(f"  member {member}: the board is added to the member's boards")
@@ -891,3 +891,8 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
             except invites.InviteError as e:
                 raise CreateError(f"member {address}: {e}; the board is made, run the command again once that is fixed") from None
             say(f"  member {address}: written")
+    from stackshot.core import access_log
+    who = plan.admin or f"command:{os.environ.get('USER') or os.environ.get('LOGNAME') or 'unknown'}"
+    members = [*plan.new_members, *(m for m, _lack in plan.joins)]
+    access_log.event("board_created", "ok", actor=who, account=plan.admin, board=plan.name,
+                     changes=[{"member": m, "field": "boards", "before": None, "after": plan.name} for m in members])

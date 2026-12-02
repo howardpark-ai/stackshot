@@ -34,6 +34,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator
 
+from stackshot.core import access_log as _access
 from stackshot.core import behind_door_log as _log
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
@@ -260,8 +261,9 @@ def _write(real: str, doc: _Object) -> None:
             os.unlink(part)
 
 
-def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]]) -> Any:
-    """Run `edit` on the members file read under the lock: it returns (the answer, whether it changed the document). InviteError when the file cannot be read or written."""
+def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str = "member_change", actor: str = "", account: str = "", board: str = "") -> Any:
+    """Run `edit` on the members file read under the lock: it returns (the answer, whether it changed the document). InviteError when the file cannot be read or written.
+    A change that is written leaves one line in the access log (core/access_log.py): `event`, who made it, whose entry, and what changed field by field."""
     if _ro.is_read_only():
         raise InviteError(_ro.REFUSAL)
     real = os.path.realpath(os.path.expanduser(path))
@@ -270,9 +272,11 @@ def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]]) -> Any:
             doc = _document(real)
             if _twice(doc):
                 raise InviteError(f"the members file {real} writes a name twice, so changing it here would lose one: fix the file first")
+            before = json.loads(json.dumps(doc))
             answer, changed = edit(doc)
             if changed:
                 _write(real, doc)
+                _access.event(event, "ok", actor=actor, account=account, board=board, changes=_access.diff(before, doc))
             return answer
     except _files.FileError as e:
         raise InviteError(str(e)) from None
@@ -283,6 +287,20 @@ def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]]) -> Any:
 
 
 # ------------------------------------------------------------------------------------------------ the sign-in
+
+def _refusal(held: list[Any], account: str, verified: Any) -> str:
+    """The key of the refusal the invited entries `held` give a sign-in of `account`, "" when none."""
+    if account and any(account in _former(v) for v in held):
+        return OTHER_ACCOUNT
+    if not (verified is True or (isinstance(verified, str) and verified.lower() == "true")):      # Google's token check says it as text, and "false" is not empty
+        return UNVERIFIED
+    pins = [_pin_of(v) for v in held]
+    if not account or None in pins:
+        return UNREADABLE
+    if any(p and p != account for p in pins):
+        return OTHER_ACCOUNT
+    return ""
+
 
 def admit(email: Any, sub: Any, verified: Any) -> str:
     """Why the registrations refuse this Google sign-in (the address, the account's id and Google's `email_verified` of the token): a key of
@@ -300,15 +318,12 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
         return UNREADABLE
     if not held:
         return ""
-    if account and any(account in _former(v) for v in held):
-        return OTHER_ACCOUNT
-    if not (verified is True or (isinstance(verified, str) and verified.lower() == "true")):      # Google's token check says it as text, and "false" is not empty
-        return UNVERIFIED
+    why = _refusal(held, account, verified)
+    if why:
+        if _access.once(f"admit:{address}:{why}"):      # this runs at every call of a person's token: the refusal is written once an hour
+            _access.event("invite_refused", "refused", actor=address, account=address, board=_door.settings().board, reason=why)
+        return why
     pins = [_pin_of(v) for v in held]
-    if not account or None in pins:
-        return UNREADABLE
-    if any(p and p != account for p in pins):
-        return OTHER_ACCOUNT
     if all(pins):
         return ""
 
@@ -325,10 +340,13 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
                 changed = True
         return "", changed
     try:
-        return _change(path, pin)
+        got = _change(path, pin, "invite_accepted", address, address, _door.settings().board)
     except InviteError as e:
         _log._tell(f"a first sign-in was not recorded: {e}")
-        return UNRECORDED
+        got = UNRECORDED
+    if got and _access.once(f"admit:{address}:{got}"):
+        _access.event("invite_refused", "refused", actor=address, account=address, board=_door.settings().board, reason=got)
+    return got
 
 
 def invited(path: str, address: str) -> bool:
@@ -394,10 +412,10 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
             value[KEY][REMOVED] = [b for b in gone if b != s.board]
         value["boards"].append(s.board)
         return (True, joined), True
-    return _change(s.members_file, add)
+    return _change(s.members_file, add, "invite_created", by, address, s.board)
 
 
-def join(member: str, boards: tuple[str, ...], path: str) -> bool:
+def join(member: str, boards: tuple[str, ...], path: str, by: str = "") -> bool:
     """Put each of `boards` not yet there on the boards of the entry `member` (its key in the members file `path`), as the file's lock and rename do for a registration. Nothing else of the entry
     (aliases, emails, `invited`) is touched. Whether the file changed. InviteError when the file cannot be used or the entry has no list of boards."""
     def add(doc: _Object) -> tuple[bool, bool]:
@@ -411,7 +429,7 @@ def join(member: str, boards: tuple[str, ...], path: str) -> bool:
         missing = [b for b in boards if b not in have]
         have.extend(missing)
         return bool(missing), bool(missing)
-    return _change(path, add)
+    return _change(path, add, "member_boards", by, member, ",".join(boards))
 
 
 def _listed_on(value: Any, board: str) -> bool:
@@ -419,7 +437,7 @@ def _listed_on(value: Any, board: str) -> bool:
     return isinstance(boards, list) and board in boards
 
 
-def remove(address: str, s: Settings) -> tuple[tuple[str, ...], bool]:
+def remove(address: str, s: Settings, by: str = "") -> tuple[tuple[str, ...], bool]:
     """Take this board from the registration of `address`; an entry left on no board is deleted, unless an account joined with it: it then stays on no board, with that account's id in `former_subs`, which a later registration refuses. (the boards the registration is still on, whether an entry
     that was not registered this way still lists the address on this board)."""
     def take(doc: _Object) -> tuple[tuple[tuple[str, ...], bool], bool]:
@@ -449,4 +467,4 @@ def remove(address: str, s: Settings) -> tuple[tuple[str, ...], bool]:
                 del doc[key]
         listed = any(_listed_on(v, s.board) for _k, v in holders if not (isinstance(v, dict) and KEY in v))
         return (tuple(dict.fromkeys(left)), listed), True
-    return _change(s.members_file, take)
+    return _change(s.members_file, take, "invite_removed", by, address, s.board)

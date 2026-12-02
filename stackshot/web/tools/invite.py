@@ -75,8 +75,8 @@ def _registered(address: str, s: _invites.Settings, admin: str) -> str:
     ))
 
 
-def _removed(address: str, s: _invites.Settings) -> str:
-    left, listed = _invites.remove(address, s)
+def _removed(address: str, s: _invites.Settings, admin: str = "") -> str:
+    left, listed = _invites.remove(address, s, admin)
     out = [f"Removed the registration of {address} from board {_shown(s.board, s)}."]
     if listed:
         out.append("The address is still let in by another entry of the members file, which was not registered this way: change that entry in the file.")
@@ -98,7 +98,7 @@ def stackshot_invite(address: Annotated[str, Field(description=_T.param("address
     if not plain:
         raise ToolError(BAD_ADDRESS)
     try:
-        return _removed(plain, s) if remove else _registered(plain, s, admin)
+        return _removed(plain, s, admin) if remove else _registered(plain, s, admin)
     except _invites.InviteError as e:
         raise ToolError(f"Refused: {e}") from None
 
