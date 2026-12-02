@@ -27,6 +27,7 @@ from typing import Any, Callable
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import access_log as _access
 from stackshot.core import agentbox as _ab
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
@@ -2010,7 +2011,6 @@ def note_unverified_said(tool: str, gid: str, said_l: list[dict[str, Any]], call
         bad = [e for e in said_l if isinstance(e, dict) and not e.get("checked") and e.get("kind") != _said.ACTED]
         if not bad:
             return
-        from stackshot.core import access_log as _access
         who = str(caller or "").strip()
         _access.event("said_unverified", "ok", actor=_session_label(who) or who, board=str(_cfg.path_prefix() or "").strip("/"), reason="stored_unchecked",
                       detail={"tool": tool, "item": gid, "said_verified": False, "entries": len(bad), "said_len": sum(len(str(e.get("quote") or "")) for e in bad)})
