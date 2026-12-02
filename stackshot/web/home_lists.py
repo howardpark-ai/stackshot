@@ -10,6 +10,8 @@ import threading
 import time
 from typing import Any
 
+from stackshot.github import ghsync as _gh
+
 ROWS_MAX = 200               # rows kept of one list; its count is the whole list's
 CACHE_SECONDS = 5.0
 CACHE_MAX = 64
@@ -71,7 +73,7 @@ def valid(d: Any) -> bool:
             if type(n) is not int or n < 0 or not isinstance(rows, list) or len(rows) > min(n, ROWS_MAX):
                 return False
             for r in rows:
-                if not (isinstance(r, dict) and isinstance(r["id"], str) and isinstance(r["subject"], str) and isinstance(r["path"], str) and r["path"].startswith("/items/")
+                if not (isinstance(r, dict) and isinstance(r["id"], str) and isinstance(r["subject"], str) and isinstance(r["path"], str) and r["path"].startswith(_gh.item_page(""))
                         and type(r["since"]) is int):
                     return False
         return True
