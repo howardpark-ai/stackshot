@@ -30,7 +30,13 @@ _VOID = frozenset({"input", "br", "path"})      # path is written `<path .../>`
 _ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expanded", "aria-hidden", "aria-label", "aria-labelledby", "checked", "class", "d", "data-cards", "data-gid", "data-needs-text", "data-st",
                     "data-step", "data-tip", "data-ts", "data-xp", "disabled", "fill", "for", "height", "hidden", "href", "id", "maxlength", "method", "name", "rel", "role", "rows", "stroke", "stroke-linecap",
                     "stroke-linejoin", "stroke-width", "tabindex", "target", "title", "type", "value", "viewbox", "width"})      # not data-base, data-board: only the page that places a row writes those
-_START = re.compile(r'^<([A-Za-z][A-Za-z0-9]*)((?:\s+[A-Za-z][A-Za-z0-9:-]*(?:="[^"<>]*")?)*)\s*(/?)>$')      # a start tag as the board writes it: double-quoted values, nothing else
+# The one form of a start tag the board writes, and the only one this check and the page that places a row (all_boards_view.place) both read: lower case names (`viewBox` the one camel-case name), exactly one
+# space before each attribute, double-quoted values, `/>` with no space. Anything else (upper case, a tab or newline, two spaces, a single-quoted or bare value) is not a row of the board.
+_ATTR_S = r'[a-z][a-z0-9:-]*|viewBox'
+ATTR = re.compile(r' (' + _ATTR_S + r')(?:="([^"<>]*)")?')
+TAG = re.compile(r'<([a-z][a-z0-9]*)((?: (?:' + _ATTR_S + r')(?:="[^"<>]*")?)*)(/?)>')
+_START = TAG
+_END = re.compile(r"</[a-z][a-z0-9]*>")
 _PATH = re.compile(r"^/(?![/\\])[^\x00-\x20\"'<>\\`]*$")      # one slash, then not a slash or a backslash: an address on the same host
 _FRAG = re.compile(r"^#[^\x00-\x20\"'<>\\`]*$")
 _ABS = re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][^\x00-\x20\"'<>\\`]*)?$")      # a link in a row's text, on an <a> only
@@ -60,8 +66,8 @@ class _Scan(HTMLParser):
     def _start(self, tag: str, attrs: list, selfclose: bool) -> None:
         if self.done or tag not in _TAGS:
             return self._no()
-        m = _START.match(self.get_starttag_text() or "")
-        if not m or m.group(1).lower() != tag or (m.group(3) and tag not in _VOID):
+        m = _START.fullmatch(self.get_starttag_text() or "")
+        if not m or m.group(1) != tag or (m.group(3) and tag not in _VOID):
             return self._no()
         if not self.stack and tag != "li":
             return self._no()
@@ -73,8 +79,8 @@ class _Scan(HTMLParser):
             seen.add(k)
             v = "" if v is None else v
             if k == "href":
-                if not (_PATH.match(v) or _FRAG.match(v) or (tag == "a" and _ABS.match(v))):
-                    return self._no()
+                if not (_PATH.match(v) or _FRAG.match(v) or (tag == "a" and _ABS.match(v) and dict(attrs).get("target") == "_blank" and dict(attrs).get("rel") in ("noopener", "noopener noreferrer"))):
+                    return self._no()      # a link off this host opens a new tab with rel noopener, as the board writes it; without them it is refused
             elif k in _BY_NAME and not _BY_NAME[k].match(v):
                 return self._no()
         if tag == "form" and "action" not in seen:
@@ -122,6 +128,8 @@ class _Scan(HTMLParser):
 def _safe(markup: str) -> bool:
     if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", markup) or not markup.startswith("<li") or not markup.endswith("</li>"):
         return False
+    if re.search(r"</?[a-z0-9]*[A-Z]", markup) or any(not _END.fullmatch(t) for t in re.findall(r"</[^>]*>?", markup)) or len(TAG.findall(markup)) != len(re.findall(r"<[A-Za-z]", markup)):
+        return False      # a name in upper case, an end tag that is not `</name>`, or a start tag that is not in the written form
     p = _Scan()
     try:
         p.feed(markup)

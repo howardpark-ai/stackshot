@@ -379,6 +379,25 @@ try:
             '<li><a href=/x>x</a></li>', "<li><a href='/x'>x</a></li>", "<li>x", "<li>x</li><li>y</li>", "<li>x</li><script>1</script>"]
         still = [x for x in refused if _rows.valid(_row(x))]
         check("the shape check refuses every row that is not the board's own markup: a comment, noscript, xmp, plaintext, a foreign form or link address, a spoofed data-base, entity and tab variants, an iframe, object, base, meta, style, svg onload", not still, still)
+        form = '<li><form class="hanswer" data-gid="1" action="/items/7/answer"><input type="hidden" name="token" value=""></form><a href="/items/7">x</a></li>'
+        ws = ["\t", "\n", "\r", "\x0c", "  ", "/", "\x0b"]
+        hostile = ['<li><FORM class="hanswer" data-gid="1" ACTION="/items/7/answer"><input type="hidden" name="token" value=""></FORM></li>', form.replace("action=", "ACTION="), form.replace("action=", "Action="),
+                   form.replace('href=', "HREF="), form.replace("href=", "Href="), form.replace("<form ", "<Form "), form.replace("</form>", "</FORM>"), form.replace("</form>", "</form >"),
+                   form.replace("<form ", '<form DATA-BASE="/other" '), form.replace("<form ", '<form Data-Board="x" '), form.replace('class="hanswer"', "class='hanswer'"), form.replace('class="hanswer"', "class=hanswer"),
+                   form.replace("<li>", "<LI>"), form.replace("<a ", "<A "), form.replace('type="hidden"', 'TYPE="hidden"')]
+        hostile += [form.replace("<form ", "<form" + w) for w in ws] + [form.replace('" action', '"' + w + "action") for w in ws] + [form.replace("<a href", "<a" + w + "href") for w in ws] + [form.replace("</form>", "</form" + w + ">") for w in ws]
+        took = [x for x in hostile if _rows.valid(_row(x))]
+        check("the shape check holds a row to the one written form of a start tag: upper or mixed case, a tab, newline, return, form feed, two spaces, `<form/`, a single-quoted or bare value, in any tag or attribute name, are refused", not took, took[:3])
+        ext = '<li><a href="https://example.com/x" target="_blank" rel="noopener">x</a></li>'
+        check("... a link off this host is taken only with target _blank and rel noopener", _rows.valid(_row(ext)) and not _rows.valid(_row(ext.replace(' rel="noopener"', ""))) and not _rows.valid(_row(ext.replace(' target="_blank"', ""))) and not _rows.valid(_row(ext.replace('"noopener"', '"opener"'))), None)
+        corpus = [x for x in refused + hostile + [form, ext] if _rows.valid(_row(x))]
+        bad = []
+        for x in corpus:
+            y = _view.place(x, "zz", "", True)
+            forms = re.findall(r"<form\b[^>]*>", y)
+            bad += [t for t in forms if 'data-base="/zz"' not in t or not re.search(r'action="/zz/', t)]
+            bad += [t for t in re.findall(r"<a\b[^>]*>", y) if not re.search(r'href="(/zz/|#|https?://)', t)]
+        check("placing every row the check takes leaves each form told its board with an address under it, and each link under it too", len(corpus) >= 2 and not bad, bad[:3])
         real = [x for k in ALL5 for x in got["lists"][k]]
         check("... and takes every row the board's real renderer drew (decision cards, note box, step, Done chip)", len(real) >= 4 and all(_rows.valid(_row(x)) for x in real) and any("<textarea" in x for x in real), len(real))
         from starlette.applications import Starlette
