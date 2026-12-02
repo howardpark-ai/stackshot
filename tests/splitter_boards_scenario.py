@@ -104,6 +104,24 @@ before = cf.read_bytes() if cf.is_file() else b""
 rc, out = units(conf("bad2.toml", BAD["a url that is not loopback"]), H2)
 check("units with a refused board leaves the installed Caddyfile as it was, and says why", cf.read_bytes() == before and "second" in out, (rc, out[-500:]))
 
+# ---------------------------------------------------------------- the steps that read the registry run as the services do
+# The splitter's board routes read the board addresses, which can come from the registry database; the database's driver is in the server extra only, so a bare python3 would take the
+# last-good copy, then the files. A stand-in `uv` records its call and runs the real python for what follows `python`.
+(T / "uvbin").mkdir(); UVLOG = T / "uv.log"
+(T / "uvbin/uv").write_text(f'#!/bin/sh\necho "$*" >> {UVLOG}\nwhile [ $# -gt 0 ] && [ "$1" != python ]; do shift; done\nshift\nexec {shutil.which("python3")} "$@"\n'); (T / "uvbin/uv").chmod(0o755)
+UVENV = {**ENV, "PATH": f"{T}/uvbin:" + ENV["PATH"], "HOME": str(T / "uvhome")}
+def uv_calls(): return UVLOG.read_text().splitlines() if UVLOG.is_file() else []
+def render_uv(unit, cfg):
+    UVLOG.unlink(missing_ok=True)
+    r = subprocess.run([os.path.join(STACK, "install.sh"), "render", unit, "--config", cfg], capture_output=True, text=True, env=UVENV, timeout=120)
+    return r.returncode, r.stdout, uv_calls()
+want = f"run --project {STACK} --locked --extra server python"
+rc, out, calls = render_uv(CADDYUNIT, conf("uv-split.toml", board("second", 18040)))
+check("the splitter's Caddyfile renders, and the check of whether a splitter is allowed and its board routes both run through uv with the server extra",
+      rc == 0 and handles(out) == [("/second/*", "127.0.0.1:18040")] and len(calls) == 2 and all(c.startswith(want) for c in calls), (rc, calls))
+rc, out, calls = render_uv("stackshot.service", conf("uv-server.toml"))
+check("a unit that reads no registry renders with one uv call, the read of which front door units the config has, and no more", rc == 0 and len(calls) == 1 and calls[0].startswith(want), (rc, calls))
+
 # ---------------------------------------------------------------- a real Caddy, when there is one, validates the output
 if shutil.which("caddy"):
     f = T / "Caddyfile"; f.write_text(two, encoding="utf-8")
