@@ -146,6 +146,12 @@ def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[st
     """The boards the member whose sign-in address is `address` is on, each as (name, label), in the file's order; () when the file has no member with that address (or cannot be read); None when this
     board does not read its members from a front door's file. The file is read as `people` reads it (by stamp, at each call), so a member taken off a board is gone from the next call. The label is the name again: a board has no
     second name to show. A brain, and a name that cannot be an address, is not a board of the list."""
+    got = board_ids_of(address, cfg)
+    return None if got is None else tuple((shown, shown) for _i, shown in got)
+
+
+def board_ids_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
+    """`boards_of` with each board's id (the key machines use: the members file's, the backend's) beside its shown name: ((id, name), ...) in the file's order; the same () and None."""
     from stackshot.core import frontdoor_config as _fc
     s = _door.settings(cfg)
     if not s.members or not s.members_file:
@@ -161,6 +167,13 @@ def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[st
         b = known.get(name)
         if (b is not None and b.kind != "board") or _names.valid(name):
             continue
-        shown = _addresses.resolve(name, b.address if b is not None else "", file.get(name, ""))
-        out.append((shown, shown))
+        out.append((name, _addresses.resolve(name, b.address if b is not None else "", file.get(name, ""))))
     return tuple(out)
+
+
+def member_key_of(address: str, cfg: dict[str, Any] | None = None) -> str:
+    """The member's key in the members file for the sign-in address `address` ("" for none): the identity the front door signs for that member's calls."""
+    s = _door.settings(cfg)
+    if not s.members or not s.members_file:
+        return ""
+    return _files.member_of_address(_read_members(s.members_file), address) or ""

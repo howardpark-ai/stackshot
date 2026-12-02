@@ -1,6 +1,7 @@
 """my_boards.py (web/routes): the person's boards at `/`, and the switcher beside the board's name that every board page carries.
 
-`GET /`, signed in, on a board that reads its members from the front door's file: the list with each board's title, one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
+`GET /`, signed in, on a board that reads its members from the front door's file: the all-boards view (web/all_boards_view.py: the totals, the compact list of boards, one merged Your move, a section per board; what each board
+holds is read by web/all_boards.py, only for boards the file lists for the person), one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
 `GET /boards` is an alias that sends the browser to `/`.
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
@@ -21,7 +22,10 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
 from stackshot.web import i18n as _i18n
+from stackshot.web import all_boards as _all_boards
+from stackshot.web import all_boards_view as _view
 from stackshot.web import ui as _ui
+from stackshot.web.ui import explain as _xp
 from stackshot.web.auth import signin as _signin
 
 PATH = "/boards"      # the old address of the list: an alias of `/`, never under a board's prefix (core/board_names.py reserves the name)
@@ -95,16 +99,26 @@ def _row(name: str, title: str) -> str:
     return '<li><a href="' + html.escape(_href(name), quote=True) + '">' + html.escape(title) + "</a></li>"
 
 
-def page(boards: tuple[tuple[str, str], ...], member: bool = False) -> str:
+def _item_href(name: str, path: str) -> str:
+    """Where the item at `path` (`/items/<id>`) of the board `name` is: on this server's own board its address here (`under`), on any other `/<name>` + path, the board's own address."""
+    if name not in (_door.settings().board, _door_members.own_address()):
+        return "/" + name + path
+    return _ui.under(path)
+
+
+def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None) -> str:
     """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, counts, search) and its side panel are drawn only
     for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board."""
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.title"))
     head, board = _head(title)
-    body = "<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>"
+    if reads and boards:      # the all-boards view: what waits on the person on every board they are on (all_boards.py, all_boards_view.py); its compact list of boards keeps the rows of the list
+        body = _view.body(reads, _href, _item_href)
+    else:
+        body = "<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>"
     body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'      # under the list for a member and for a person with no board here alike: the latter's page has no header or menu
     if not member:
-        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top"><h1>{title}</h1>{body}</main></div>' + R._THEME_JS + R._BFCACHE_JS + '</body></html>'
+        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top"><h1>{title}</h1>{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + '</body></html>'
     return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header()}<h1>{title}</h1>{body}</main>' + board.panel_tail()
             + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
 
@@ -127,7 +141,7 @@ def _head(title: str):
     head = (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
             f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{html.escape(font_css)}">' if font_css else "")
-            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}</style></head>')
+            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_view.CSS}</style></head>')
     return head, board
 
 
@@ -142,7 +156,8 @@ async def root(request: Request) -> Response:
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
         return RedirectResponse("/ui/login?next=" + ROOT, status_code=302, headers=_HEADERS)
     boards = _door_members.boards_of(who) or ()
-    return HTMLResponse(page(boards, member=bool(_signin._ui_email(request))), headers=_HEADERS)
+    reads = await _all_boards.read_all(who) if boards else None      # every board the file lists the person on, read at once; a board that fails is its own grey section
+    return HTMLResponse(page(boards, member=bool(_signin._ui_email(request)), reads=reads), headers=_HEADERS)
 
 
 async def my_boards(request: Request) -> Response:
