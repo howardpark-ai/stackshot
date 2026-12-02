@@ -34,33 +34,51 @@ def page(title, body, timeline=(), facts=False):
     f = "<!-- gbrain:facts:begin -->\n| claim | value |\n|---|---|\n| a | 1 |\n| b | 2 |\n<!-- gbrain:facts:end -->\n" if facts else ""
     return f"---\ntype: project\nname: {title}\ntags:\n  - t1\n---\n# {title}\n\n{body}\n{f}\n<!-- timeline -->\n{t}"
 
+# The shapes below are the ones gbrain's own operations return (read from its source: list_pages and get_timeline answer with a BARE ARRAY, list_pages rows carry
+# source_id, put over an existing page needs the revision just read, delete_page needs expected_revision, a missing page is the code page_not_found).
+LIST_ROW = {"slug": "", "source_id": "default", "type": "project", "title": "Dummy", "updated_at": "2026-01-01 00:00:00+00", "updated_at_iso": "2026-01-01T00:00:00.000Z"}
+TIMELINE_ROW = {"id": 1, "slug": "", "date": "2026-01-01", "source": "src", "summary": "dummy", "detail": ""}
+NOTICE = "\nUPGRADE_AVAILABLE 0.1 0.2\ngbrain 0.1 -> 0.2 available.\n"
 class Brain:
     """One scripted brain: slug -> [content, revision]; every call is logged."""
-    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None
+    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None; self.sources = {}; self.calls = []; self.putargs = []; self.tl_extra = {}
     def rev(self): self.n += 1; return f"{self.name}-r{self.n}"
     def set(self, slug, content): self.pages[slug] = [content, self.rev()]
     def writes(self): return [x for x in self.log if x[0] in ("put", "delete")]
 
 SRC, DST = Brain("src"), Brain("dst")
+def err(code): return 1, json.dumps({"error": code, "code": code, "message": code})
 def fake_gb(side, args, stdin=None):
     b = SRC if side.name == "source" else DST
     if args[0] == "call":
-        tool, prm = args[1], json.loads(args[2])
+        tool, prm = args[1], json.loads(args[2]); b.calls.append((tool, prm))
         if tool == "get_page":
             s = prm["slug"]
-            if s not in b.pages: return 1, json.dumps({"error": {"code": "page_not_found", "message": "no such page"}})
-            return 0, json.dumps({"content": b.pages[s][0], "revision": b.pages[s][1]}) + "\nUPGRADE_AVAILABLE x y\n"
+            if s not in b.pages: return err("page_not_found")
+            return 0, json.dumps({"content": b.pages[s][0], "revision": b.pages[s][1]}) + NOTICE
         if tool == "list_pages":
-            keys = sorted(b.pages); o, l = prm.get("offset", 0), prm["limit"]
-            return 0, json.dumps({"pages": [{"slug": k} for k in keys[o:o + l]]})
+            keys = sorted(k for k in b.pages if k.startswith(prm.get("slug_prefix", "")))
+            rows = [{**LIST_ROW, "slug": k, "source_id": src} for k in keys for src in b.sources.get(k, ["default"])]
+            if prm.get("sort") != "slug": rows.reverse()       # the default order is updated_desc: a caller that does not sort gets unstable pages
+            o, l = prm.get("offset", 0), min(prm.get("limit", 50), 100)
+            return 0, json.dumps(rows[o:o + l], indent=2) + NOTICE
+        if tool == "get_timeline":
+            s = prm["slug"]
+            n = len(mp.DATED.findall(b.pages[s][0])) + b.tl_extra.get(s, 0) if s in b.pages else 0
+            return 0, json.dumps([{**TIMELINE_ROW, "slug": s, "id": i} for i in range(n)]) + NOTICE
         if tool == "delete_page":
-            b.log.append(("delete", prm["slug"])); b.pages.pop(prm["slug"], None); return 0, "{}"
-        return 1, json.dumps({"error": {"code": "unknown_tool"}})
+            s = prm["slug"]
+            if s not in b.pages: return err("page_not_found")
+            if prm.get("expected_revision") is None: return err("revision_required")
+            if prm["expected_revision"] != b.pages[s][1]: return err("revision_conflict")
+            b.log.append(("delete", s)); b.pages.pop(s); return 0, json.dumps({"status": "deleted", "slug": s})
+        return err("unknown_tool")
     if args[0] == "put":
-        s = args[1]
+        s = args[1]; b.putargs.append((s, list(args[2:])))
         if s in b.fail_put: return 1, '{"error": "boom"}'
-        if "--expected-revision" in args and b.pages.get(s, [None, None])[1] != args[args.index("--expected-revision") + 1]:
-            return 1, '{"error": "revision mismatch"}'
+        if s in b.pages:
+            if "--expected-revision" not in args: return err("revision_required")
+            if b.pages[s][1] != args[args.index("--expected-revision") + 1]: return err("revision_conflict")
         b.log.append(("put", s)); b.set(s, b.mangle(s, stdin) if b.mangle else stdin); return 0, "{}"
     return 1, "{}"
 REAL_GB = mp.gb
@@ -73,6 +91,7 @@ def run(*argv, expect=None):
 MAN = T / "run" / "manifest.json"; LED = T / "run" / "manifest.json.ledger.jsonl"
 def reset():
     SRC.pages.clear(); DST.pages.clear(); SRC.log.clear(); DST.log.clear(); SRC.fail_put.clear(); DST.fail_put.clear(); DST.mangle = None
+    for b in (SRC, DST): b.calls.clear(); b.putargs.clear(); b.sources.clear(); b.tl_extra.clear()
     for f in (MAN, LED):
         if f.exists(): f.unlink()
 def seed():
@@ -226,6 +245,58 @@ rc, out = run("--phase", "copy", "--apply")
 check("batches of 25: 34 pages go in two batches, each read back", rc == 0 and "batch 1: 25 of 25" in out and "batch 2: 9 of 9" in out and len(DST.pages) == 34, out)
 rc, out = run("--phase", "verify", "--apply")
 check("batches: verify of the whole set", rc == 0 and "pages 34" in out, out)
+
+# ---- the real gbrain shapes and rules (findings 1 to 7 of the first verification)
+seed()
+srcs = mp.list_slugs(mp.Side("source", "/h/src", ""), "projects/demo")
+check("1 list_pages: a bare array of rows is read (not just its first object), sorted by slug with a literal prefix", list(srcs) == sorted(srcs) and len(srcs) == 4 and srcs["projects/demo"] == ["default"]
+      and all(c[1].get("sort") == "slug" and c[1].get("slug_prefix") == "projects/demo" for c in SRC.calls if c[0] == "list_pages"), (srcs, SRC.calls[:1]))
+for i in range(230): SRC.set(f"projects/demo/bulk{i:03d}", page("B", "x"))
+SRC.calls.clear(); srcs = mp.list_slugs(mp.Side("source", "/h/src", ""), "projects/demo")
+check("1 list_pages: paging by limit 100 and offset reaches every page (234 in three calls)", len(srcs) == 234 and [c[1]["offset"] for c in SRC.calls] == [0, 100, 200], (len(srcs), [c[1] for c in SRC.calls]))
+seed(); run(*KEEP, "--phase", "copy", "--apply")
+check("3 the first copy of new pages sends no revision", len(DST.putargs) == 3 and all(a == [] for s, a in DST.putargs), DST.putargs)
+SRC.set("projects/demo/design", SRC.pages["projects/demo/design"][0] + "- **2026-02-01** | src - edit\n")
+DST.putargs.clear(); rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("3 a changed source is put again against the target's revision just read (the CLI refuses a put over a page without it)", rc == 0 and len(DST.putargs) == 1 and DST.putargs[0][1][:1] == ["--expected-revision"] and DST.pages["projects/demo/design"][0] == SRC.pages["projects/demo/design"][0], (out, DST.putargs))
+DST.calls.clear(); rc, out = run("--undo-copy", "--apply")
+dels = [c[1] for c in DST.calls if c[0] == "delete_page"]
+check("2 undo-copy sends the revision it just read to delete_page (the CLI refuses a delete without it)", rc == 0 and len(dels) == 3 and all(d.get("expected_revision") for d in dels) and not DST.pages, (out, dels))
+TS = mp.Side("target", "/h", "")
+check("2 the stand-in itself refuses a delete with no revision", fake_gb(TS, ["call", "delete_page", json.dumps({"slug": "projects/demo/x"})])[0] == 1)
+DST.set("projects/demo/x", "---\n---\nx\n")
+check("2 ...and a put over an existing page with none (revision_required)", mp._rp.error_code(fake_gb(TS, ["put", "projects/demo/x"], "y")[1]) == "revision_required")
+check("2 ...and a delete with none on a page that is there", mp._rp.error_code(fake_gb(TS, ["call", "delete_page", json.dumps({"slug": "projects/demo/x"})])[1]) == "revision_required")
+DST.pages.clear()
+def read_with(fn):
+    mp.gb = fn
+    try: return mp.read(mp.Side("source", "/h", ""), "projects/demo/x")
+    except mp.Unreadable: return "raised"
+    finally: mp.gb = fake_gb
+check("4 read: the exact code page_not_found is an absent page", read_with(lambda side, args, stdin=None: err("page_not_found")) is None)
+check("4 read: 'host not found', 'command not found' and source_not_found are failures, never an absent page",
+      [read_with(lambda side, args, stdin=None, o=o: (rc, o)) for rc, o in ((1, "ssh: could not resolve hostname: host not found"), (127, "bash: gbrain: command not found"),
+                                                                            (1, json.dumps({"code": "source_not_found", "error": "source not found"})))] == ["raised"] * 3)
+for k in ("GBRAIN_DATABASE_URL", "DATABASE_URL"):
+    seed(); os.environ[k] = "postgres://u:neverprintme@h/db"
+    try: rc, out = run("--phase", "plan")
+    finally: os.environ.pop(k)
+    check(f"5 {k} in the environment and no env file on a side: refused, nothing read, the value not printed", rc == 2 and k in out and "neverprintme" not in out and not SRC.calls and not DST.calls, out)
+efa, efb = T / "a.env", T / "b.env"; efa.write_text("DATABASE_URL=postgres://u:aaaaaa@h/a\n"); efb.write_text("DATABASE_URL=postgres://u:bbbbbb@h/b\n")
+seed(); os.environ["DATABASE_URL"] = "postgres://u:neverprintme@h/db"
+try: rc, out = run("--phase", "plan", "--from-env", str(efa), "--to-env", str(efb)); rc1, out1 = run("--phase", "plan", "--from-env", str(efa))
+finally: os.environ.pop("DATABASE_URL")
+check("5 each side with an env file that sets it: the run goes on; one side without: refused", rc == 0 and "plan projects/demo " in out and rc1 == 2 and "target" in out1, (out, out1))
+seed(); run(*KEEP, "--phase", "copy", "--apply")
+check("6 server_timeline reads a bare array, and [] for a page the brain does not have", mp.server_timeline(mp.Side("source", "/h", ""), "projects/demo") == 3 and mp.server_timeline(TS, "projects/demo/none") == 0)
+DST.tl_extra["projects/demo"] = 2
+rc, out = run(*KEEP, "--phase", "verify")
+check("6 verify compares the timeline rows the two brains hold", rc == 1 and "timeline rows held by the brains 3 vs 5" in out, out)
+seed(); SRC.sources["projects/demo/design"] = ["default", "extra"]
+rc, out = run(*KEEP, "--phase", "plan"); rc2, out2 = run(*KEEP, "--phase", "copy", "--apply")
+check("7 a slug in more than one source is refused, in plan and in copy, and nothing is put", rc == 1 and rc2 == 1 and "more than one source" in out and "projects/demo/design: default, extra" in out and not DST.writes() and not DST.pages, (out, out2))
+seed(); rc, out = run(*KEEP, "--phase", "plan")
+check("7 the plan prints the source ids it saw", "source ids seen on the source: default" in out, out)
 
 # ---- the env file is read into the CLI environment and never printed
 envf = T / "db.env"; envf.write_text("# c\nexport DATABASE_URL='postgres://u:secretvalue123@h/db'\nOTHER=plainvalue9\n")

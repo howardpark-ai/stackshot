@@ -85,36 +85,39 @@ def read(side, slug):
     d = _rp._json(out)
     if "content" in d and "revision" in d: return Page(_rp.page_text(d["content"], slug), str(d["revision"]))
     code = _rp.error_code(out)
-    if "not_found" in code or "not found" in out.lower(): return None
+    if code == "page_not_found": return None          # only this exact code is "no such page": "host not found", "command not found" and the like are failures
     raise Unreadable(f"{side.name}: {slug} unreadable ({(code or out.strip().replace(chr(10), ' '))[:160]})")
 
+def json_array(out):
+    """The JSON array in a CLI answer (`list_pages` and `get_timeline` answer with a bare array), text around it ignored; None when there is none."""
+    i = out.find("[")
+    try: d = json.JSONDecoder().raw_decode(out[i:])[0] if i >= 0 else None
+    except Exception: return None
+    return d if isinstance(d, list) else None
+
 def list_slugs(side, prefix):
-    """Every slug of the brain at or under `prefix`, paged (`list_pages` with limit and offset). Stops when a page adds nothing new, so a server that ignores the offset cannot loop."""
-    seen, offset, step = [], 0, 100
+    """({slug: sorted source ids}) of every page of the brain at or under `prefix`: `list_pages` answers with a bare array of {slug, source_id, ...}, sorted by slug and paged with limit and offset
+    (at most 100 rows a call). A short page ends the list; a page that adds nothing new also ends it, so a server that ignores the offset cannot loop."""
+    seen, offset, step = {}, 0, 100
     while True:
-        rc, out = _call(side, "list_pages", {"limit": step, "offset": offset})
-        d = _rp._json(out)
-        if not d and out.lstrip().startswith("["):
-            try: d = {"pages": json.loads(out[out.index("["):])}
-            except Exception: d = {}
-        rows = next((d[k] for k in ("pages", "results", "items") if isinstance(d.get(k), list)), None)
+        rc, out = _call(side, "list_pages", {"limit": step, "offset": offset, "sort": "slug", "slug_prefix": prefix})
+        rows = json_array(out)
         if rc != 0 or rows is None: raise Unreadable(f"{side.name}: the page list is unreadable ({out.strip()[:160]})")
-        new = [s for s in (str(r.get("slug") if isinstance(r, dict) else r) for r in rows) if s and s not in seen]
-        seen += new
-        if not rows or not new or len(rows) < step: break
+        grew = False
+        for r in rows:
+            s = str(r.get("slug") if isinstance(r, dict) else r or ""); src = str(r.get("source_id") or "default") if isinstance(r, dict) else "default"
+            if s and src not in seen.setdefault(s, set()): seen[s].add(src); grew = True
+        if len(rows) < step or not grew: break
         offset += len(rows)
-    return sorted(s for s in seen if in_set(s, prefix))
+    return {s: sorted(v) for s, v in sorted(seen.items()) if in_set(s, prefix)}
 
 def in_set(slug, prefix): return slug == prefix or slug.startswith(prefix.rstrip("/") + "/")
 
 def server_timeline(side, slug):
-    """The timeline row count the brain itself holds for a page (`get_timeline`), or None when its answer has no list."""
+    """The timeline row count the brain itself holds for a page (`get_timeline`: a bare array, `[]` for a page it does not have), or None when the answer has no array."""
     try:
         rc, out = _call(side, "get_timeline", {"slug": slug, "limit": 100000})
-        if rc != 0: return None
-        d = _rp._json(out)
-        if not d and out.lstrip().startswith("["): d = {"entries": json.loads(out[out.index("["):])}
-        rows = next((d[k] for k in ("entries", "timeline", "rows", "results") if isinstance(d.get(k), list)), None)
+        rows = json_array(out) if rc == 0 else None
         return len(rows) if rows is not None else None
     except Exception: return None
 
@@ -220,7 +223,10 @@ class Run:
 def select(run):
     """(whole set, the pages this run works on): the source list under the prefix, minus --keep; --only and --limit narrow the second."""
     a = run.a
-    listed = list_slugs(run.src, a.prefix)
+    srcs = list_slugs(run.src, a.prefix); listed = list(srcs); run.sources = srcs
+    many = {k: v for k, v in srcs.items() if len(v) > 1}
+    if many:       # get_page and put name no source: with one slug in two sources the tool cannot tell which page it moves
+        raise Unreadable("refused: a slug stands in more than one source of the source brain (" + "; ".join(f"{k}: {', '.join(v)}" for k, v in sorted(many.items())[:5]) + "); this tool moves a brain with one source per slug")
     whole = [s for s in listed if s not in set(a.keep)]
     work = [s for s in whole if not a.only or s in set(a.only)]
     for s in a.only or []:
@@ -278,14 +284,14 @@ def phase_copy(run, whole, work):
             if not (m.get("copied") and m.get("target_sha") == sha(t.content)):
                 run.fail(f"{s}: a different page already stands in the target and this run did not put it; not touched"); continue
             run.say(f"{s}: the source changed since the copy (revision {str(m.get('rev'))[:8]} -> {p.rev[:8]}): put again")
-        todo.append((s, p))
+        todo.append((s, p, t.rev if t is not None else None))
     if not run.apply:
-        for s, p in todo: run.say(f"dry run: would put {s} ({len(p.content.encode('utf-8'))} B)"); mirror_write(run, s, p.content)
+        for s, p, _tr in todo: run.say(f"dry run: would put {s} ({len(p.content.encode('utf-8'))} B)"); mirror_write(run, s, p.content)
         run.say(f"dry run: {len(todo)} page(s) would be put; nothing written (--apply)"); return
     for i in range(0, len(todo), BATCH):
         batch = todo[i:i + BATCH]; sent = []
-        for s, p in batch:
-            rc, res = gb(run.dst, ["put", s], stdin=p.content)
+        for s, p, trev in batch:
+            rc, res = gb(run.dst, ["put", s, *(["--expected-revision", trev] if trev else [])], stdin=p.content)   # a page already there (our earlier copy) is replaced only against the revision just read
             if rc != 0 or '"error"' in res: run.fail(f"put {s}: {res.strip()[:300]}"); continue
             run.ledger("put", s, sha=sha(p.content), rev=p.rev); sent.append((s, p))
         for s, p in sent:                               # the read-back of the batch
@@ -371,7 +377,7 @@ def undo_copy(run):
         if sha(t.content) not in (r.get("sha"), run.m["pages"].get(s, {}).get("target_sha")):
             run.fail(f"{s}: the target page changed since it was put; not deleted"); continue
         if not run.apply: run.say(f"dry run: would delete {s} from the target"); continue
-        rc, res = gb(run.dst, ["call", "delete_page", json.dumps({"slug": s})])
+        rc, res = gb(run.dst, ["call", "delete_page", json.dumps({"slug": s, "expected_revision": t.rev})])
         if rc != 0 or '"error"' in res: run.fail(f"delete {s} on the target: {res.strip()[:300]}"); continue
         run.ledger("undo", s)
         e = run.m["pages"].get(s)
@@ -402,12 +408,18 @@ def main(argv=None):
     src, dst = Side("source", a.from_home, a.from_env), Side("target", a.to_home, a.to_env)
     if (os.path.abspath(os.path.expanduser(a.from_home)), a.from_env) == (os.path.abspath(os.path.expanduser(a.to_home)), a.to_env):
         print("FAIL the source and the target are the same brain (same --from-home and --to-home, same env file)"); return 2
+    for side in (src, dst):     # a side with no env file gets the caller's environment: a database URL there would point both sides at one database
+        have = load_env(side.env_file) if side.env_file else {}
+        hit = [k for k in ("GBRAIN_DATABASE_URL", "DATABASE_URL") if os.environ.get(k) and k not in have]
+        if hit:
+            print(f"FAIL the {side.name} brain has no env file that sets {' / '.join(hit)}, and the environment sets it: both sides could reach one database. Give each side an env file (--from-env, --to-env) that sets it, or unset it"); return 2
     run = Run(a, src, dst)
     run.say(f"move_pages: {a.phase if not a.undo_copy else 'undo-copy'}, {'APPLY' if a.apply else 'dry run (nothing is written)'}")
     try:
         if a.undo_copy: undo_copy(run); return 1 if run.bad else 0
         listed, whole, work = select(run)
         if a.phase == "plan": record_report(run, listed)
+        if a.phase == "plan": run.say("source ids seen on the source: " + (", ".join(sorted({x for v in run.sources.values() for x in v})) or "none"))
         run.say(f"{len(listed)} page(s) under {a.prefix} on the source, {len(listed) - len(whole)} kept back, {len(work)} in this run")
         {"plan": phase_plan, "copy": phase_copy, "verify": phase_verify, "stub": phase_stub}[a.phase](run, whole, work)
     except Unreadable as e: run.fail(str(e))
