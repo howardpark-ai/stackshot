@@ -10,6 +10,9 @@ A FastMCP `Provider` lists the tools of the caller's own backends and hands out 
   * With several brains configured, a brain tool also takes the optional `board`, which names the board whose brain the call is for (a brain's `board` in the
     config, else its name). Left out, the call goes to the caller's only brain; a caller on several must name one. With one brain configured, brain tools
     are listed and called as they always were (no `board`).
+  * A personal brain (`personal = true`) has exactly one member in the members file and is reached by that member alone, whatever the file says of others: with two members listed,
+    nobody reaches it (and the front door does not start with the file so at its start). Every route to a brain is `Door.brain_for(caller, requested)`; a brain that is not the caller's gets
+    the answer a name that does not exist gets. A server-side call of a backend carries a caller (`Backends.client`); with none it reaches a shared brain only.
   * A tool that is not in the caller's list is not offered: a brain credential limited to read and write lists no admin tool, so the call is refused as one
     the connection does not have (`app.py` maps the NotFoundError FastMCP raises for it).
 
@@ -35,7 +38,7 @@ from stackshot.core import frontdoor_identity as _ident
 from stackshot.core.frontdoor_config import Settings
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
 from stackshot.frontdoor import config as _config, page_notice as _notice
-from stackshot.frontdoor.backend import Backends, log
+from stackshot.frontdoor.backend import Backends, NotMember, log
 from stackshot.frontdoor.skills_area import SkillsArea
 
 LIST_CACHE_SECONDS = 60.0        # how long a caller's tool objects are reused by the calls that follow a listing
@@ -103,6 +106,7 @@ class Door:
     def __init__(self, settings: Settings, backends: Backends | None = None):
         self.settings = settings
         self.backends = backends or Backends(settings)
+        self.backends.may_read = self.may_read
         self.skills = SkillsArea(settings)      # who writes the shared skills of a brain (skills_area.py); inert for a brain with no skills_owner or skills_editors
         self.backend: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_backend")
         self.caller_var: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_caller")
@@ -135,9 +139,21 @@ class Door:
             return {}
 
     def backends_of(self, user: str | None) -> list[str]:
-        """The backends `user` is a member of, in the order the config lists them; a name in the members file that no backend has is left out."""
-        mine = self.members().get(user, []) if user and not _ident.barred_of(user) else []
-        return [b.name for b in self.settings.backends if b.name in mine]
+        """The backends `user` is a member of, in the order the config lists them; a name in the members file that no backend has is left out. A personal brain is one of them only for the one
+        member the file lists for it: with none or two or more listed it is nobody's (said in the log), never everybody's."""
+        members = self.members()
+        mine = members.get(user, []) if user and not _ident.barred_of(user) else []
+        return [b.name for b in self.settings.backends if b.name in mine and (not b.personal or self._sole(b.name, user, members))]
+
+    def _sole(self, brain: str, user: str | None, members: dict[str, list[str]]) -> bool:
+        who = [m for m, names in members.items() if brain in names]
+        if len(who) != 1:
+            log.error("personal brain %s lists %d members (%s): it is served to nobody until the members file lists exactly one", brain, len(who), ", ".join(who) or "none")
+        return who == [user]
+
+    def may_read(self, backend: str, caller: str) -> bool:
+        """Whether a call made for `caller` may open `backend` (`Backends.client` asks for a personal brain): the caller is on it by the rules above."""
+        return backend in self.backends_of(caller)
 
     def boards_of(self, user: str | None) -> list[str]:
         return [n for n in self.backends_of(user) if self.backends.by_name[n].kind == "board"]
@@ -168,8 +184,11 @@ class Door:
         """True when the config has more than one brain: brain tools then carry the `board` argument."""
         return len(self.settings.brains()) > 1
 
-    def resolve_brain(self, user: str | None, board: Any, tool: str) -> str:
-        """The brain a call of the brain tool `tool` goes to when several brains are configured, or a ToolError whose text the client shows as it is."""
+    def brain_for(self, caller: str | None, requested: Any = None, tool: str = "") -> str:
+        """The one function every route to a brain goes through: the brain a call of the brain tool `tool` made for `caller` goes to (`requested` is the call's `board` argument, None for none),
+        or a ToolError whose text the client shows as it is. Only a brain the caller is a member of can come out: a brain that exists and is not the caller's gets the answer of a name
+        that does not exist, so nothing tells a caller that another person's brain is there."""
+        user, board = caller, requested
         mine = self.brains_of(user)
         if not mine:
             raise ToolError(not_a_member(user) if not self.backends_of(user) else not_offered(tool))
@@ -221,14 +240,14 @@ class DoorTool(ProxyTool):
         if self._brain is None:
             name = door.resolve(user, args.pop("board", None))
         elif self._routed:
-            name = door.resolve_brain(user, args.pop("board", None), self.name)
+            name = door.brain_for(user, args.pop("board", None), self.name)
         else:
-            name = self._brain
-            if name not in door.backends_of(user):
-                raise ToolError(not_a_member(user) if not door.backends_of(user) else not_offered(self.name))
+            name = door.brain_for(user, None, self.name)      # one brain is configured: it, or the refusal
         note = None
         if self._brain is not None:
             args, note = door.skills.gate(name, user, self.name, args)      # a refusal is a ToolError; an allowed write under the skills area is logged when it ends
+        if self._brain is not None and door.backends.by_name[name].personal:
+            log.info("personal brain call: caller=%s brain=%s tool=%s", user, name, self.name)      # every use of a personal brain leaves a line: a use by anyone but its person would show
         outcome = "failed"
         t_b, t_c = door.backend.set(name), door.caller_var.set(user or "")
         try:
@@ -239,6 +258,8 @@ class DoorTool(ProxyTool):
             return res
         except ToolError:
             raise
+        except NotMember:      # the members file changed between the check and the connection: the answer of a caller who is no member
+            raise ToolError(not_a_member(user)) from None
         except NotFoundError:
             raise ToolError(f"board '{door.name_of(name)}' has no tool '{self.name}'." if self._brain is None else not_offered(self.name)) from None
         except Exception as e:      # noqa: BLE001  (a backend's own tool error is a ToolError above: this is the transport, the credential or the backend failing)

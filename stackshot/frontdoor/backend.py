@@ -2,6 +2,8 @@
 
 A call to a board or a brain leaves the front door through a transport built here, and nothing of the caller's request goes with it:
 
+  * a personal brain (`personal = true`) is opened only for its one member: `client` refuses any other caller, and a call with no caller (a job that carries none), with `NotMember`;
+
   * the backend's headers are set by this transport and no other: the front door's own credential (`Authorization: Bearer <token_file>`, or an OAuth
     access token the SDK's client-credentials provider asks for with the two client files and the scopes) under the lower-case key `authorization`,
     and the caller's identity, signed (`identity.sign`), under `identity.HEADER`;
@@ -19,7 +21,7 @@ import time
 import ssl
 import urllib.parse
 from dataclasses import replace
-from typing import Any
+from typing import Any, Callable
 
 from fastmcp.client.auth import ClientCredentialsOAuthProvider
 from fastmcp.client.transports import StreamableHttpTransport
@@ -60,6 +62,10 @@ async def _status_of(url: str, timeout: float = HEALTH_TIMEOUT) -> int:
     return await asyncio.wait_for(get(), timeout)
 
 
+class NotMember(Exception):
+    """A call for a personal brain made for a caller who is not its one member, or for no caller at all (a job that carries none reads shared brains only)."""
+
+
 class BackendTransport(StreamableHttpTransport):
     """The transport of one connection to a backend: a new inner transport, with this backend's headers only."""
 
@@ -81,6 +87,7 @@ class Backends:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.by_name: dict[str, Backend] = {b.name: b for b in settings.backends}
+        self.may_read: Callable[[str, str], bool] | None = None      # (backend name, caller) -> whether the caller reaches that backend; set by the Door. A personal brain is refused while none is set
         self._oauth: dict[str, tuple[tuple[str, str, str], ClientCredentialsOAuthProvider]] = {}
         self._health: dict[str, tuple[float, dict[str, Any]]] = {}
 
@@ -100,7 +107,7 @@ class Backends:
             auth = have[1]
         else:
             hdr["authorization"] = "Bearer " + cred["token"]
-        if self.settings.identity_secret_file:
+        if self.settings.identity_secret_file and (caller or b.kind == "board"):      # a job with no caller has no identity to sign: it reaches a shared brain without one (a board still refuses it)
             secret = _config.read_secret(self.settings.identity_secret_file, "identity_secret_file")
             hdr[_identity.HEADER] = _identity.sign(secret.encode("utf-8"), caller)
         return hdr, auth
@@ -111,6 +118,8 @@ class Backends:
         `bound_handshake`: the connection and the initialize handshake give up after backend_timeout_seconds (a call of a tool is given no total limit, since
         a tool may run long and report progress; a caller that lists or reads instructions bounds the whole use with `asyncio.wait_for` instead)."""
         b = self.by_name[name]
+        if b.personal and not (caller and self.may_read is not None and self.may_read(name, caller)):
+            raise NotMember(f"{b.kind} '{name}' is not the caller's")      # every server-side call to a brain leaves through here: a personal brain is opened for its one member only
         hdr, auth = self._headers(b, caller)
         kw = {"init_timeout": self.settings.backend_timeout_seconds} if bound_handshake else {}
         return ProxyClient(BackendTransport(b, hdr, auth), mode="legacy", **kw)

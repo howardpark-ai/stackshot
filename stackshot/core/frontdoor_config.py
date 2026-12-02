@@ -56,6 +56,7 @@ class Backend:
     skills_owner: str = ""        # a brain's: the member who owns the shared skills area (the pages under `team-skills/`); "" = none named
     skills_editors: tuple[str, ...] = ()      # a brain's: the members who may change the skills area besides its owner
     skills: bool = False          # a brain's: the shared skills area is on (either key is set): only the owner and the editors write under `team-skills/`, a proposal goes under `skill-proposals/`
+    personal: bool = False        # a brain's: one person's own brain: only its one member reaches it (frontdoor/provider.py `brain_for`); the members file lists exactly one member for it, else the front door does not start
 
     @property
     def oauth(self) -> bool:
@@ -205,7 +206,15 @@ def _backend(i: int, raw: Any, seen: set[str]) -> tuple[Backend | None, list[str
                     editors = tuple(dict.fromkeys(x.strip() for x in ed))
                 else:
                     out.append(f"{label} skills_editors is not a list of member names, so the skills area has no editors: write skills_editors = [\"<identity>\", ...]")
-    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, belongs, address, owner, editors, skills), out
+    personal = False
+    if raw.get("personal") is not None:
+        if kind != "brain":
+            out.append(f"{label} personal is for a brain, not a board, so it is ignored")
+        elif raw.get("personal") is True:
+            personal = True
+        elif raw.get("personal") is not False:
+            return None, out + [f"{label} personal = {str(raw.get('personal'))[:40]!r} is not true or false, so it is left out: a brain that may be meant as one person's own is never served as a shared one"]
+    return Backend(name, kind, url.strip(), _text(health) or _default_health(url.strip()), token or "", cid, csec, scopes, belongs, address, owner, editors, skills, personal), out
 
 
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:

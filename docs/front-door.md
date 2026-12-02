@@ -519,6 +519,25 @@ skills_editors = ["edgar@example.org", "eva@example.org"]    # who else may chan
 - **Who changed a proposal page.** For `edit_page` and `append_page` on a page under `skill-proposals/` the door stamps nothing, so `edited_by` still shows the page's first author. For those two tools the log line (`carrier=log`) is the only record of who changed the page, and the board's owner sees the real author there.
 - **The instructions.** The front door adds a paragraph for a caller whose brain has the area on: a lesson that is the team's goes to a proposal page, a personal one stays in the person's own memory; an owner or editor is told the area is theirs to change.
 
+## Personal brains
+
+A brain backend with `personal = true` is one person's own brain. It is off until a backend sets the key; a brain without it is served exactly as before (shared by whoever the members file lists).
+
+```toml
+[[frontdoor.backends]]
+name = "olga-brain"
+kind = "brain"
+board = "olga-notes"
+# ...
+personal = true      # exactly one member in the members file: the person whose brain it is
+```
+
+- **Exactly one member.** The members file lists exactly one member for a personal brain. With two (or none) the front door does not start (`python -m stackshot.frontdoor` and `--check` exit 2 and name the brain and its members): it must fail loud and never serve. The file is read at each request, so the same fault under a running door (a second member added) serves the brain to nobody, with one log line that says why, until the file is right again. The key is `true` or `false`; any other value leaves the brain out with a config note, so a brain meant as one person's is never served as a shared one. On a board backend the key is a config note and is ignored.
+- **One function.** Every route to a brain goes through `Door.brain_for(caller, requested)`, which returns a backend only when the caller is a member of it. A brain that exists and is not the caller's gets the answer a name that does not exist gets (`board 'x' is not one of your boards. You are on: ...`, listing the caller's own), so nothing tells a person that another person's brain is there. This holds for every tool, the owner of the shared brain included: the owner reads another person's personal brain by no tool.
+- **Server-side calls carry a caller.** A call of a backend by the front door itself (`Backends.client`: a tool list, the instructions, a call) is made for a person, and a personal brain is opened for its one member only. A call with no caller reaches a shared brain only (it is sent with no identity), and a personal brain refuses it with `NotMember`. A health check reads the backend's open health route and no data of the brain.
+- **The log.** Every call to a personal brain is one line in the door's log (`personal brain call: caller=... brain=... tool=...`), so a use by anyone but its person would show.
+- **The limit.** This does not hide a personal brain from the person who runs the server: the brain's database and its token sit on a machine that person administers, and no code on that machine hides data from its administrator. The rule is that no tool of the product reads another person's brain, and that a use through the door leaves a line. The AI surface's own memory is outside the board.
+
 ## The home brain probe
 
 `tests/home_brain_probe.py` is a probe run by hand, not a suite (CI never runs it). One command prints PASS or FAIL for each point with the numbers:
@@ -568,6 +587,8 @@ Left for later, and printed as `stub`: the front door's own entry (the plan prin
 - A board with no `[behind_frontdoor]` table serves an unsigned call, ignores a header that looks like a signed identity and records no person.
 
 The other scenarios cover the pieces, in one process:
+
+`tests/frontdoor_caller_only_scenario.py` covers the personal brains: three members and three stand-in brains answering every tool of the classified catalog; each tool, in nine forms of naming another person's brain, shows no byte of it, is refused as a name that does not exist is and reaches no brain; the owner of the shared brain is refused the same; jobs with no caller and with a caller; the config check for a personal brain with two members or none; the same fault under a running door; concurrent calls of two people; a door with no `personal` key.
 
 `tests/frontdoor_board_scenario.py` covers the board's side: the settings and their notes, the check of one signed identity (every refusal, the window, a rotated secret), the members read from the front door's file (the format, a change on an open session, a file that is missing or wrong), the guard as a wrapper, the real board over HTTP and the front door's own transport against it, a board with no table, which is as it was, and a real board with sign-in on that offers the token check (the route's place among the app's routes, the header's name and the signed word as the service writes them, the portal's machine token, a token the board does not know, a bearer that `/mcp` refuses, a 401's `WWW-Authenticate` against `/mcp`'s own; Google's own check of a grant is called by no test). `tests/members_only_scenario.py` covers who is answered at all: members, the machine token, someone who is no member, a removed member, no token and auth off, over HTTP in both of the client's connect modes, on a board that signs people in itself, on a board behind a front door and through the front door. `tests/frontdoor_scenario.py` (stand-in boards and a stand-in brain on loopback ports) covers the schema diff against a single board, the routing and every refusal text above, concurrent calls of several sessions with no cross-talk, that the caller's bearer never reaches a backend, streaming, a backend that is down, a backend that accepts a connection and never answers (initialize, list, call and `/healthz` return within the bound), a health URL that answers a byte at a time (the list, `/healthz` and 40 lists at once return within the bound and the next member is not held), a member removed from the members file on an open session, the instructions text, the signed identity, the no-caller list and the config notes.
 
