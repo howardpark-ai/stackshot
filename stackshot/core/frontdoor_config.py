@@ -53,9 +53,9 @@ class Backend:
     scopes: str = ""              # the OAuth scopes, space separated ("" asks for none)
     board: str = ""               # a brain's: the board it belongs to (the value of a brain tool's `board` argument); "" = the brain's own name
     address: str = ""             # a board's: its name where that is not its id (core/board_addresses.py): the first board `main` has the owner's name. "" = its id. The one name of the board: its web address, its label, the `board` argument
-    skills_owner: str = ""        # a brain's: the member who owns the shared skills area (the pages under `skills/`); "" = none named
+    skills_owner: str = ""        # a brain's: the member who owns the shared skills area (the pages under `team-skills/`); "" = none named
     skills_editors: tuple[str, ...] = ()      # a brain's: the members who may change the skills area besides its owner
-    skills: bool = False          # a brain's: the shared skills area is on (either key is set): only the owner and the editors write under `skills/`, a proposal goes under `skill-proposals/`
+    skills: bool = False          # a brain's: the shared skills area is on (either key is set): only the owner and the editors write under `team-skills/`, a proposal goes under `skill-proposals/`
 
     @property
     def oauth(self) -> bool:

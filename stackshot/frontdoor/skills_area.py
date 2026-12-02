@@ -2,7 +2,7 @@
 
 A brain backend with `skills_owner` and/or `skills_editors` set has two page areas:
 
-  * `skills/<skill>[/...]`: the shared skills. Only the owner and the editors write there (a brain call that changes a page, with a slug or a page list under it).
+  * `team-skills/<skill>[/...]`: the shared skills. Only the owner and the editors write there (a brain call that changes a page, with a slug or a page list under it).
   * `skill-proposals/<skill>/<short name>`: any member writes there. A proposal is how a plain member asks for a change; the board's owner reads it and applies it.
 
 A brain with neither key is not touched by anything here: the call goes through exactly as it did.
@@ -14,7 +14,7 @@ there is replaced), and a `Note` whose `finish(outcome)` writes the one log line
 
 Every brain tool is classified: READS (never refused), WRITES (a tool that changes a page, with the names of its arguments that hold a slug) or OTHER_WRITES (a change that
 names no page). A tool in none of the three is refused for any call that names a page under either area, the owner's included, so a tool a brain adds later fails closed.
-A slug that is not written exactly (`Skills/x`, `skills/../x`, a leading or trailing slash, an encoded or look-alike slash) and that reads as a page under either area once
+A slug that is not written exactly (`Team-Skills/x`, `team-skills/../x`, a leading or trailing slash, an encoded or look-alike slash) and that reads as a page under either area once
 it is normalized is refused for everyone.
 
 The rights are read from the config at the time of the write (`config_source`, which looks at the config file's signature and parses it again only when it changed), so an
@@ -39,7 +39,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.core.frontdoor_config import Backend, Settings
 from stackshot.frontdoor.backend import log
 
-SKILLS = "skills"
+SKILLS = "team-skills"
 PROPOSALS = "skill-proposals"
 AREAS = (SKILLS, PROPOSALS)
 _SEG = r"[a-z0-9_][a-z0-9._-]*"

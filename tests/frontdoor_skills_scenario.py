@@ -5,10 +5,10 @@ ephemeral ports; the test plays the reverse proxy and the clients (an owner, an 
 
     tests/run-suite frontdoor_skills         -> exit 0 / 1
 
-Checked: the owner and an editor write under `skills/` and their name is set as `edited_by` by the door (whatever the caller wrote there is replaced) with one log line each; a plain
-member's write under `skills/` is refused with the sentence that names `skill-proposals/<skill>/<short name>` and reaches the brain not at all; the same member writes a proposal and
+Checked: the owner and an editor write under `team-skills/` and their name is set as `edited_by` by the door (whatever the caller wrote there is replaced) with one log line each; a plain
+member's write under `team-skills/` is refused with the sentence that names `skill-proposals/<skill>/<short name>` and reaches the brain not at all; the same member writes a proposal and
 the owner reads it and applies it; a slug that is not written exactly (case, `..`, a leading, trailing or look-alike slash, an encoded slash, a page list with one entry under
-`skills/`) is refused for everyone; a tool in no table is refused for a page under either area (the owner's too) and passes for any other; an editor removed from the config loses the
+`team-skills/`) is refused for everyone; a tool in no table is refused for a page under either area (the owner's too) and passes for any other; an editor removed from the config loses the
 right on the open session and one named gets it with no restart; a brain with no `skills_owner` and no `skills_editors` is served exactly as before (the brain receives the arguments
 as they were sent, nothing is logged); every tool of today's gbrain catalog is classified, and a tool that is not fails the check; the instructions text and the config notes.
 
@@ -62,7 +62,7 @@ class SkillsBrain:
         @m.tool
         def get_skill(name: str) -> str:
             """Read a skill."""
-            return pages.get("skills/" + name, "no such skill")
+            return pages.get("team-skills/" + name, "no such skill")
         @m.tool
         def search(query: str) -> str:
             """Search the pages."""
@@ -151,51 +151,51 @@ async def main():
 
         # owner and editor
         async with client(srv, OWNER) as c:
-            r = await fb.call(c, "put_page", {"slug": "skills/board-wording", "content": "---\ntitle: Wording\nedited_by: someone-else\n---\nUse short words."})
-            check("owner: a write under skills/ is allowed", r == "wrote skills/board-wording", r)
-            t = brain.pages["skills/board-wording"]
+            r = await fb.call(c, "put_page", {"slug": "team-skills/board-wording", "content": "---\ntitle: Wording\nedited_by: someone-else\n---\nUse short words."})
+            check("owner: a write under team-skills/ is allowed", r == "wrote team-skills/board-wording", r)
+            t = brain.pages["team-skills/board-wording"]
             check("owner: edited_by is the owner, set by the door in place of the caller's own", stamp_of(t) == json.dumps(OWNER) and t.count("edited_by") == 1 and "title: Wording" in t and t.endswith("Use short words."), t)
             check("owner: the next reader gets it with get_skill", await fb.call(c, "get_skill", {"name": "board-wording"}) == t)
             l = handler.skills()
-            check("owner: one log line names the owner, the tool, the slug and the carrier", len(l) == 1 and OWNER in l[0] and "put_page" in l[0] and "skills/board-wording" in l[0] and "result=written" in l[0] and "log+frontmatter" in l[0], l)
+            check("owner: one log line names the owner, the tool, the slug and the carrier", len(l) == 1 and OWNER in l[0] and "put_page" in l[0] and "team-skills/board-wording" in l[0] and "result=written" in l[0] and "log+frontmatter" in l[0], l)
         async with client(srv, EDITOR) as c:
-            r = await fb.call(c, "put_page", {"slug": "skills/board-wording", "content": "no frontmatter at all"})
-            check("editor: a write under skills/ is allowed", r == "wrote skills/board-wording", r)
-            check("editor: a page with no frontmatter gets one with the editor's name", brain.pages["skills/board-wording"] == f"---\nedited_by: {json.dumps(EDITOR)}\n---\nno frontmatter at all", brain.pages["skills/board-wording"])
-            r = await fb.call(c, "edit_page", {"slug": "skills/board-wording", "expected_revision": "r", "edits": [{"old_text": "a", "new_text": "b"}]})
-            check("editor: an edit in place is allowed and its log line says the carrier was the log", r == "edited skills/board-wording" and "carrier=log" in handler.skills()[-1] and "log+" not in handler.skills()[-1], handler.skills()[-1])
-            r = await fb.call(c, "put_pages", {"pages": [{"slug": "skills/a", "content": "A"}, {"slug": "notes/b", "content": "B"}]})
-            check("editor: a page list is allowed, edited_by is set on the skill and not on the other page", stamp_of(brain.pages["skills/a"]) == json.dumps(EDITOR) and brain.pages["notes/b"] == "B", brain.pages)
+            r = await fb.call(c, "put_page", {"slug": "team-skills/board-wording", "content": "no frontmatter at all"})
+            check("editor: a write under team-skills/ is allowed", r == "wrote team-skills/board-wording", r)
+            check("editor: a page with no frontmatter gets one with the editor's name", brain.pages["team-skills/board-wording"] == f"---\nedited_by: {json.dumps(EDITOR)}\n---\nno frontmatter at all", brain.pages["team-skills/board-wording"])
+            r = await fb.call(c, "edit_page", {"slug": "team-skills/board-wording", "expected_revision": "r", "edits": [{"old_text": "a", "new_text": "b"}]})
+            check("editor: an edit in place is allowed and its log line says the carrier was the log", r == "edited team-skills/board-wording" and "carrier=log" in handler.skills()[-1] and "log+" not in handler.skills()[-1], handler.skills()[-1])
+            r = await fb.call(c, "put_pages", {"pages": [{"slug": "team-skills/a", "content": "A"}, {"slug": "notes/b", "content": "B"}]})
+            check("editor: a page list is allowed, edited_by is set on the skill and not on the other page", stamp_of(brain.pages["team-skills/a"]) == json.dumps(EDITOR) and brain.pages["notes/b"] == "B", brain.pages)
 
         # a plain member
         before, n = dict(brain.pages), len(brain.calls)
         async with client(srv, MEMBER) as c:
-            e = await fb.refusal(c, "put_page", {"slug": "skills/board-wording", "content": "mine"})
-            check("member: a write under skills/ is refused with the proposal sentence", e and "skill-proposals/board-wording/<short name>" in e and "owner and its editors" in e, e)
+            e = await fb.refusal(c, "put_page", {"slug": "team-skills/board-wording", "content": "mine"})
+            check("member: a write under team-skills/ is refused with the proposal sentence", e and "skill-proposals/board-wording/<short name>" in e and "owner and its editors" in e, e)
             check("member: the refused write never reached the brain and the page is unchanged", len(brain.calls) == n and brain.pages == before, (len(brain.calls), n))
-            for tool, a in (("delete_page", {"slug": "skills/board-wording"}), ("edit_page", {"slug": "skills/board-wording", "expected_revision": "r", "edits": []})):
+            for tool, a in (("delete_page", {"slug": "team-skills/board-wording"}), ("edit_page", {"slug": "team-skills/board-wording", "expected_revision": "r", "edits": []})):
                 e = await fb.refusal(c, tool, a)
-                check(f"member: {tool} under skills/ is refused", e and "skill-proposals/" in e, e)
+                check(f"member: {tool} under team-skills/ is refused", e and "skill-proposals/" in e, e)
             check("member: the refusals are in the log, each naming the member", sum(MEMBER in l and "result=refused:not-editor" in l for l in handler.skills()) == 3, handler.skills())
             r = await fb.call(c, "put_page", {"slug": "skill-proposals/board-wording/shorter-intro", "content": "---\nedited_by: ola@example.org\n---\nShorter."})
             check("member: a proposal page is allowed", r == "wrote skill-proposals/board-wording/shorter-intro", r)
             check("member: the proposal carries the member's name, not the one the member wrote", stamp_of(brain.pages["skill-proposals/board-wording/shorter-intro"]) == json.dumps(MEMBER), brain.pages["skill-proposals/board-wording/shorter-intro"])
-            check("member: reads under skills/ and a search are served", await fb.call(c, "get_page", {"slug": "skills/board-wording"}) == before["skills/board-wording"] and "skills/a" in await fb.call(c, "search", {"query": "skills"}))
+            check("member: reads under team-skills/ and a search are served", await fb.call(c, "get_page", {"slug": "team-skills/board-wording"}) == before["team-skills/board-wording"] and "team-skills/a" in await fb.call(c, "search", {"query": "skills"}))
             e = await fb.refusal(c, "put_page", {"slug": "skill-proposals/board-wording", "content": "x"})
             check("member: a proposal page with no short name is refused with the shape", e and "skill-proposals/<skill>/<short name>" in e, e)
             r = await fb.call(c, "put_page", {"slug": "notes/mine", "content": "unchanged by the door"})
             check("member: a page elsewhere is written untouched", brain.pages["notes/mine"] == "unchanged by the door", brain.pages["notes/mine"])
         async with client(srv, OWNER) as c:
             check("owner: reads the proposal", "Shorter." in await fb.call(c, "get_page", {"slug": "skill-proposals/board-wording/shorter-intro"}))
-            await fb.call(c, "put_page", {"slug": "skills/board-wording", "content": "Shorter."})
-            check("owner: applies it", brain.pages["skills/board-wording"].endswith("Shorter."))
+            await fb.call(c, "put_page", {"slug": "team-skills/board-wording", "content": "Shorter."})
+            check("owner: applies it", brain.pages["team-skills/board-wording"].endswith("Shorter."))
             r = await fb.call(c, "delete_page", {"slug": "skill-proposals/board-wording/shorter-intro"})
             check("owner: clears the proposal", "skill-proposals/board-wording/shorter-intro" not in brain.pages, r)
 
         # path tricks: refused for a member and for the owner, nothing reaches the brain
         n = len(brain.calls)
-        tricks = ["Skills/x", "SKILLS/x", "skills/../x", "skills/../skills/x", "/skills/x", " skills/x", "skills/x/", "skills//x", "./skills/x", "skills/./x", "skills\\x",
-                  "skills∕x", "skills⁄x", "skills／x", "ｓkills/x", "skills%2Fx", "skills%252Fx", "skills/x\u0000", "skills\u200b/x", "skills", "skills/", "x/../skills/x",
+        tricks = ["Team-Skills/x", "TEAM-SKILLS/x", "team-skills/../x", "team-skills/../team-skills/x", "/team-skills/x", " team-skills/x", "team-skills/x/", "team-skills//x", "./team-skills/x", "team-skills/./x", "team-skills\\x",
+                  "team-skills∕x", "team-skills⁄x", "team-skills／x", "ｔeam-skills/x", "team-skills%2Fx", "team-skills%252Fx", "team-skills/x\u0000", "team\u200b-skills/x", "team-skills", "team-skills/", "x/../team-skills/x",
                   "Skill-Proposals/x/y", "skill-proposals/x/y/", "/skill-proposals/x/y"]
         for who in (MEMBER, OWNER):
             async with client(srv, who) as c:
@@ -204,34 +204,38 @@ async def main():
                     e = await fb.refusal(c, "put_page", {"slug": s, "content": "x"})
                     if not (e and "exact page address" in e): bad.append((s, e))
                 check(f"tricks: every one is refused for {who.split('@')[0]}", not bad, bad)
-                e = await fb.refusal(c, "put_pages", {"pages": [{"slug": "notes/ok", "content": "x"}, {"slug": "Skills/y", "content": "x"}]})
-                check(f"tricks: a page list with one entry under Skills/ is refused whole for {who.split('@')[0]}", e is not None and "notes/ok" not in brain.pages, e)
+                e = await fb.refusal(c, "put_pages", {"pages": [{"slug": "notes/ok", "content": "x"}, {"slug": "Team-Skills/y", "content": "x"}]})
+                check(f"tricks: a page list with one entry under Team-Skills/ is refused whole for {who.split('@')[0]}", e is not None and "notes/ok" not in brain.pages, e)
         check("tricks: nothing reached the brain", len(brain.calls) == n, brain.calls[n:])
         async with client(srv, MEMBER) as c:
-            e = await fb.refusal(c, "put_pages", {"pages": ["skills/x", {"slug": ["skills/x"], "content": "y"}]})
+            e = await fb.refusal(c, "put_pages", {"pages": ["team-skills/x", {"slug": ["team-skills/x"], "content": "y"}]})
             check("page list: a list with an entry that is not an object is refused", e and "list of objects" in e, e)
-            e = await fb.refusal(c, "put_pages", {"pages": [{"slug": ["skills/x"], "content": "y"}]})
+            e = await fb.refusal(c, "put_pages", {"pages": [{"slug": ["team-skills/x"], "content": "y"}]})
             check("page list: an entry whose slug is a list is still read for a path", e and "skill-proposals/" in e, e)
             n = len(brain.calls)
-            for what, pages in (("a JSON text that holds a list", json.dumps([{"slug": "skills/x", "content": "y"}])), ("a text", "skills/x"),
-                                ("a text inside the list", ["notes/ok"]), ("an object", {"slug": "skills/x", "content": "y"})):
+            for what, pages in (("a JSON text that holds a list", json.dumps([{"slug": "team-skills/x", "content": "y"}])), ("a text", "team-skills/x"),
+                                ("a text inside the list", ["notes/ok"]), ("an object", {"slug": "team-skills/x", "content": "y"})):
                 for who in (MEMBER, OWNER):
                     async with client(srv, who) as c2:
                         e = await fb.refusal(c2, "put_pages", {"pages": pages})
-                        check(f"page list: `pages` as {what} is refused for {who.split('@')[0]}", e and "list of objects" in e and "skills/x" not in brain.pages, e)
+                        check(f"page list: `pages` as {what} is refused for {who.split('@')[0]}", e and "list of objects" in e and "team-skills/x" not in brain.pages, e)
             check("page list: none of them reached the brain", len(brain.calls) == n, brain.calls[n:])
             r = await fb.call(c, "put_page", {"slug": "skills-notes/x", "content": "a"}); r2 = await fb.call(c, "put_page", {"slug": "notes/skills/x", "content": "a"})
             check("tricks: a page that only looks like it (skills-notes/x, notes/skills/x) is not in the area", r == "wrote skills-notes/x" and r2 == "wrote notes/skills/x", (r, r2))
-            e = await fb.refusal(c, "put_pages", {"pages": [{"slug": "notes/ok", "content": "x"}, {"slug": "skills/y", "content": "x"}]})
-            check("page list: one entry under skills/ refuses the whole list for a member", e and "skill-proposals/y/<short name>" in e and "notes/ok" not in brain.pages, e)
+            r = await fb.call(c, "put_page", {"slug": "skills/x", "content": "plain"})
+            check("area name: plain skills/x is an ordinary page the door leaves alone (the brain's own business), content untouched", r == "wrote skills/x" and brain.pages["skills/x"] == "plain", (r, brain.pages.get("skills/x")))
+            e = await fb.refusal(c, "put_page", {"slug": "team-skills/x", "content": "x"})
+            check("area name: a refusal for a member names team-skills/ and the proposal area", e and "team-skills/x" in e and "skill-proposals/x/<short name>" in e, e)
+            e = await fb.refusal(c, "put_pages", {"pages": [{"slug": "notes/ok", "content": "x"}, {"slug": "team-skills/y", "content": "x"}]})
+            check("page list: one entry under team-skills/ refuses the whole list for a member", e and "skill-proposals/y/<short name>" in e and "notes/ok" not in brain.pages, e)
 
         # a tool the door has not classified
         async with client(srv, OWNER) as c:
-            e = await fb.refusal(c, "frobnicate", {"target": "skills/x"})
-            check("unclassified: a tool in no table is refused for a page under skills/, the owner's too", e and "frobnicate" in e and "skills/x" not in brain.pages, e)
+            e = await fb.refusal(c, "frobnicate", {"target": "team-skills/x"})
+            check("unclassified: a tool in no table is refused for a page under team-skills/, the owner's too", e and "frobnicate" in e and "team-skills/x" not in brain.pages, e)
             e = await fb.refusal(c, "frobnicate", {"target": "x", "extra": {"deep": ["skill-proposals/a/b"]}})
             check("unclassified: a page under skill-proposals/ nested in an argument is found and refused", e and "x" not in brain.pages, e)
-            for what, a in (("a JSON object text", {"target": "x", "extra": {"p": json.dumps({"slug": "skills/x"})}}), ("a JSON list text", {"target": json.dumps(["skills/x"])}),
+            for what, a in (("a JSON object text", {"target": "x", "extra": {"p": json.dumps({"slug": "team-skills/x"})}}), ("a JSON list text", {"target": json.dumps(["team-skills/x"])}),
                             ("a JSON text inside a JSON text", {"target": json.dumps({"a": json.dumps(["skill-proposals/a/b"])})})):
                 n = len(brain.calls)
                 e = await fb.refusal(c, "frobnicate", a)
@@ -245,9 +249,9 @@ async def main():
             def wrapped(x, n):
                 for _ in range(n): x = json.dumps([x])
                 return x
-            deep_nested = "skills/x"
+            deep_nested = "team-skills/x"
             for _ in range(9): deep_nested = [deep_nested]
-            for what, a in (("a slug wrapped in JSON text five times", {"target": wrapped("skills/x", 5)}), ("a slug wrapped in JSON text ten times", {"target": wrapped("skills/x", 10)}),
+            for what, a in (("a slug wrapped in JSON text five times", {"target": wrapped("team-skills/x", 5)}), ("a slug wrapped in JSON text ten times", {"target": wrapped("team-skills/x", 10)}),
                             ("nine nested lists", {"target": "x", "extra": {"k": deep_nested}}), ("a JSON text of 100000 open brackets", {"target": "x", "extra": {"a": "[" * 100000}}),
                             ("a JSON object text nested 100000 times", {"target": "x", "extra": {"a": '{"a":' * 100000}}), ("a JSON text over the size cap", {"target": "x", "extra": {"a": "[" + '"notes/x",' * 120000 + '"notes/y"]'}})):
                 n = len(brain.calls)
@@ -263,25 +267,25 @@ async def main():
         d.skills.reread = lambda: fc.parse(live)[0]
         be = live["frontdoor"]["backends"][0]
         async with client(srv, EDITOR) as c:
-            r = await fb.call(c, "put_page", {"slug": "skills/live", "content": "one"})
+            r = await fb.call(c, "put_page", {"slug": "team-skills/live", "content": "one"})
             be["skills_editors"] = []
-            e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "two"})
-            check("editor removed: the right is gone on the open session", r == "wrote skills/live" and e and "skill-proposals/live/<short name>" in e and brain.pages["skills/live"].endswith("one"), (r, e))
+            e = await fb.refusal(c, "put_page", {"slug": "team-skills/live", "content": "two"})
+            check("editor removed: the right is gone on the open session", r == "wrote team-skills/live" and e and "skill-proposals/live/<short name>" in e and brain.pages["team-skills/live"].endswith("one"), (r, e))
             be["skills_editors"] = [EDITOR, MEMBER]
-            r = await fb.call(c, "put_page", {"slug": "skills/live", "content": "three"})
-            check("editor named again: the right is back with no restart", r == "wrote skills/live", r)
+            r = await fb.call(c, "put_page", {"slug": "team-skills/live", "content": "three"})
+            check("editor named again: the right is back with no restart", r == "wrote team-skills/live", r)
         async with client(srv, MEMBER) as c:
-            r = await fb.call(c, "put_page", {"slug": "skills/live", "content": "four"})
-            check("a member named an editor writes under skills/ at the next call", r == "wrote skills/live" and stamp_of(brain.pages["skills/live"]) == json.dumps(MEMBER), r)
+            r = await fb.call(c, "put_page", {"slug": "team-skills/live", "content": "four"})
+            check("a member named an editor writes under team-skills/ at the next call", r == "wrote team-skills/live" and stamp_of(brain.pages["team-skills/live"]) == json.dumps(MEMBER), r)
             be["skills_owner"] = OTHER; be["skills_editors"] = []
-            e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "five"})
+            e = await fb.refusal(c, "put_page", {"slug": "team-skills/live", "content": "five"})
             check("the owner changed in the config: the old editor is refused", e is not None, e)
         async with client(srv, OWNER) as c:
-            e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "six"})
+            e = await fb.refusal(c, "put_page", {"slug": "team-skills/live", "content": "six"})
             check("the owner changed in the config: the old owner is refused", e is not None, e)
             del be["skills_owner"], be["skills_editors"]
-            r = await fb.call(c, "put_page", {"slug": "skills/live", "content": "seven"})
-            check("both keys removed: the area is off and the write is served as before", r == "wrote skills/live" and brain.pages["skills/live"] == "seven", r)
+            r = await fb.call(c, "put_page", {"slug": "team-skills/live", "content": "seven"})
+            check("both keys removed: the area is off and the write is served as before", r == "wrote team-skills/live" and brain.pages["team-skills/live"] == "seven", r)
         d.skills.reread = None
 
         # the rights read from a real config file, parsed again only when it changed
@@ -312,30 +316,30 @@ skills_editors = ["%s"]
             seen = len(handler.lines)
             def reads(): return [l for l in handler.lines[seen:] if "could not be read again" in l or "no skills keys" in l]
             async with client(srv, EDITOR) as c:
-                e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "nine"})
-                check("config file: the editor the file removed is refused", e is not None and brain.pages["skills/live"] == "seven", e)
+                e = await fb.refusal(c, "put_page", {"slug": "team-skills/live", "content": "nine"})
+                check("config file: the editor the file removed is refused", e is not None and brain.pages["team-skills/live"] == "seven", e)
                 good = cf.read_text()
                 cf.write_text(good + "\nthis is [not toml\n")
                 for i in range(3):
-                    e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "ten"})
-                    check(f"config file: a file that does not parse keeps the removed editor out (call {i + 1})", e is not None and brain.pages["skills/live"] == "seven", e)
+                    e = await fb.refusal(c, "put_page", {"slug": "team-skills/live", "content": "ten"})
+                    check(f"config file: a file that does not parse keeps the removed editor out (call {i + 1})", e is not None and brain.pages["team-skills/live"] == "seven", e)
                 check("config file: a file that does not parse is logged once, not at each call", len(reads()) == 1, reads())
                 cf.write_text("[frontdoor]\n")
-                e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "eleven"})
-                check("config file: a file that parses with no skills keys keeps the removed editor out and the area on", e is not None and brain.pages["skills/live"] == "seven", e)
+                e = await fb.refusal(c, "put_page", {"slug": "team-skills/live", "content": "eleven"})
+                check("config file: a file that parses with no skills keys keeps the removed editor out and the area on", e is not None and brain.pages["team-skills/live"] == "seven", e)
                 check("config file: that is logged once too", len(reads()) == 2, reads())
-                await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "eleven"})
+                await fb.refusal(c, "put_page", {"slug": "team-skills/live", "content": "eleven"})
                 check("config file: and not again at the next call", len(reads()) == 2, reads())
             async with client(srv, MEMBER) as c:
-                r = await fb.call(c, "put_page", {"slug": "skills/live", "content": "twelve"})
-                check("config file: the editor of the last good reading still writes", r == "wrote skills/live", r)
+                r = await fb.call(c, "put_page", {"slug": "team-skills/live", "content": "twelve"})
+                check("config file: the editor of the last good reading still writes", r == "wrote team-skills/live", r)
             cf.write_text(good.replace(f'skills_editors = ["{MEMBER}"]', f'skills_editors = ["{EDITOR}"]'))
             async with client(srv, EDITOR) as c:
-                r = await fb.call(c, "put_page", {"slug": "skills/live", "content": "thirteen"})
-                check("config file: a fixed file is read again and its editor writes", r == "wrote skills/live", r)
+                r = await fb.call(c, "put_page", {"slug": "team-skills/live", "content": "thirteen"})
+                check("config file: a fixed file is read again and its editor writes", r == "wrote team-skills/live", r)
             async with client(srv, MEMBER) as c:
-                e = await fb.refusal(c, "put_page", {"slug": "skills/live", "content": "fourteen"})
-                check("config file: and the editor it no longer names is refused", e is not None and brain.pages["skills/live"].endswith("thirteen"), e)
+                e = await fb.refusal(c, "put_page", {"slug": "team-skills/live", "content": "fourteen"})
+                check("config file: and the editor it no longer names is refused", e is not None and brain.pages["team-skills/live"].endswith("thirteen"), e)
             d.skills.reread = None
         finally:
             cfgmod.PATH = old
@@ -345,12 +349,12 @@ skills_editors = ["%s"]
         n, lines = len(brain.calls), len(handler.skills())
         async with client(off, MEMBER) as c:
             content = "---\nedited_by: mia\n---\nraw"
-            r = await fb.call(c, "put_page", {"slug": "skills/free", "content": content})
-            await fb.call(c, "put_page", {"slug": "Skills/Odd", "content": content}); await fb.call(c, "frobnicate", {"target": "skills/z"})
-            await fb.call(c, "put_pages", {"pages": [{"slug": "skills/p", "content": content}]})
-            check("off: no setting means a member's write under skills/ goes through", r == "wrote skills/free", r)
-            check("off: the brain received exactly the arguments that were sent", brain.calls[n] == ("put_page", {"slug": "skills/free", "content": content}) and brain.pages["skills/free"] == content and brain.pages["skills/p"] == content and brain.pages["Skills/Odd"] == content, brain.calls[n:])
-            check("off: tricks and an unclassified tool are served as before, and nothing is logged", brain.pages.get("skills/z") == "frobnicated" and len(handler.skills()) == lines, handler.skills()[lines:])
+            r = await fb.call(c, "put_page", {"slug": "team-skills/free", "content": content})
+            await fb.call(c, "put_page", {"slug": "Team-Skills/Odd", "content": content}); await fb.call(c, "frobnicate", {"target": "team-skills/z"})
+            await fb.call(c, "put_pages", {"pages": [{"slug": "team-skills/p", "content": content}]})
+            check("off: no setting means a member's write under team-skills/ goes through", r == "wrote team-skills/free", r)
+            check("off: the brain received exactly the arguments that were sent", brain.calls[n] == ("put_page", {"slug": "team-skills/free", "content": content}) and brain.pages["team-skills/free"] == content and brain.pages["team-skills/p"] == content and brain.pages["Team-Skills/Odd"] == content, brain.calls[n:])
+            check("off: tricks and an unclassified tool are served as before, and nothing is logged", brain.pages.get("team-skills/z") == "frobnicated" and len(handler.skills()) == lines, handler.skills()[lines:])
             check("off: the instructions text has no skills paragraph", "SHARED SKILLS" not in (c.initialize_result.instructions or ""), c.initialize_result.instructions)
 
         # the instructions
@@ -360,6 +364,7 @@ skills_editors = ["%s"]
             t2 = c.initialize_result.instructions or ""
         check("instructions: a member is told to propose and where, and that a personal lesson stays personal", "SHARED SKILLS" in t and "skill-proposals/<skill>/<short name>" in t and "own memory" in t and "You may change them" not in t, t)
         check("instructions: the owner is told the area is theirs to change", "SHARED SKILLS" in t2 and "You may change them" in t2, t2)
+        check("instructions: both texts name team-skills/ and not a bare skills/ page area", "under team-skills/" in t and "under team-skills/" in t2 and " skills/" not in t + t2, (t, t2))
 
         # the catalog
         check("catalog: every tool of today's brain catalog is classified", sa.unclassified(CATALOG) == [], sa.unclassified(CATALOG))
