@@ -59,14 +59,14 @@ def _t(key: str, **kw: object) -> str:
 
 # ----------------------------------------------------------------------------- placing a board's rows
 _RID = re.compile(r'(<span class="ir-id">)(#?)')
-_SHARED = re.compile(r"/(?:(?:favicon|manifest|apple-touch)(?:[.-][^/?#]*)?(?:[/?#]|$)|(?:fonts|icons)/)")      # the files every board serves at the root address (a whole first segment: /favicon.svg, never /faviconX); a row names none of them today
+_SHARED = re.compile(r"/(?:(?:favicon\.(?:svg|ico)|manifest\.webmanifest|apple-touch-icon\.png|icon-(?:192|512|maskable-512)\.png|robots\.txt)|fonts/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)(?:[?#]|$)")      # the files every board serves at the root address, each by its whole path (web/auth/signin.py _UI_PUBLIC); a row names none of them today. A bare word first segment (/favicon/x, /icons/items/1) can be a board's name, so it is never one of them
 
 
-def _address(value: str, name: str, prefix: str) -> str:
+def _address(value: str, name: str, prefix: str, link: bool = True) -> str:
     """`value`, an address a board's row carries, as it is here: `/<name>` + the address the board drew without its own prefix. A page-local `#x` is the caller's; a protocol-relative `//host` never comes here (home_rows.parse refuses its row)."""
     if prefix and (value == prefix or value.startswith((prefix + "/", prefix + "?", prefix + "#"))):
         value = value[len(prefix):] or "/"
-    return value if _SHARED.match(value) else "/" + name + value
+    return value if link and _SHARED.match(value) else "/" + name + value      # a form action is always the board's own, never a shared file
 
 
 def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
@@ -105,7 +105,7 @@ def _start(t: _rows.Start, name: str, prefix: str) -> str:
     parts = [f' data-base="/{name}" data-board="{name}"'] if t.tag == "form" else []
     for k, v in t.attrs:
         if v is not None and k in ("href", "action"):
-            v = f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix) if v.startswith("/") else v
+            v = f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix, k == "href") if v.startswith("/") else v
         elif v is not None and k in _IDREF:
             v = f"{name}--{v}"
         parts.append(f" {k}" if v is None else f' {k}="{v}"')

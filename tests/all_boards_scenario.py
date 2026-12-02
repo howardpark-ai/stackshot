@@ -487,9 +487,18 @@ try:
               all(_rows.parse(dot_row(h)) is None and not _rows.valid(_row(dot_row(h))) and _view.place(dot_row(h), "zz", "", True) == "" for h in dots), [h for h in dots if _rows.parse(dot_row(h)) is not None or _view.place(dot_row(h), "zz", "", True)])
         check("the same links with plain segments (and dots only in a query, a fragment or a longer name) are accepted and placed under the board",
               all(_rows.parse(dot_row(h)) is not None and _rows.valid(_row(dot_row(h))) and f'href="/zz{h}"' in _view.place(dot_row(h), "zz", "", True) for h in plain), [h for h in plain if _rows.parse(dot_row(h)) is None])
-        check("a shared file is left unprefixed by whole segment: /favicon.svg, /favicon/x and /manifest.webmanifest are, /faviconX/y and /fontsX/y are placed under the board",
-              all(f'href="{h}"' in _view.place(dot_row(h), "zz", "", True) for h in ("/favicon", "/favicon.svg", "/favicon/x", "/manifest.webmanifest", "/apple-touch-icon.png", "/fonts/a.woff2", "/icons/a.png"))
-              and all(f'href="/zz{h}"' in _view.place(dot_row(h), "zz", "", True) for h in ("/faviconX/y", "/fontsX/y", "/manifestX", "/icons")), None)
+        check("a shared file is left unprefixed by its whole path: /favicon.svg, /manifest.webmanifest, /apple-touch-icon.png, /fonts/x.woff2 are; /faviconX/y, /fontsX/y, /manifestX and /fonts/a/b.woff2 are placed under the board",
+              all(f'href="{h}"' in _view.place(dot_row(h), "zz", "", True) for h in ("/favicon.svg", "/favicon.svg?v=1", "/manifest.webmanifest", "/apple-touch-icon.png", "/fonts/x.woff2", "/fonts/D2Coding-Regular.woff2?v=3"))
+              and all(f'href="/zz{h}"' in _view.place(dot_row(h), "zz", "", True) for h in ("/faviconX/y", "/fontsX/y", "/manifestX", "/fonts/a/b.woff2", "/favicon.svgx/y")), None)
+        names = ("icons", "favicon", "manifest", "apple-touch", "favicon-x", "manifest-x", "apple-touch-x", "icons-x")
+        from stackshot.core import board_names as _bn
+        bad_links = ["/favicon/x", "/favicon-x/items/1", "/manifest-x/items/1", "/apple-touch-x/items/1", "/icons/x", "/icons/items/1", "/icons-x/items/1", "/manifest/items/1"]
+        got = {h: _view.place(dot_row(h), "zz", "", True) for h in bad_links}
+        check("a link whose first segment is a legal board name (icons, favicon-x, ...) is placed under the board or refused, never unprefixed", all(_bn.valid(n) is None for n in names) and all(f'href="/zz{h}"' in g or g == "" for h, g in got.items()), got)
+        acts = ["/icons/items/1/answer", "/favicon-x/items/1/answer", "/manifest/items/1/answer", "/favicon.svg", "/fonts/x.woff2"]
+        form_row = lambda a: f'<li><form class="hanswer" method="post" action="{a}"><textarea id="atext-1"></textarea></form></li>'
+        gotf = {a: _view.place(form_row(a), "zz", "", True) for a in acts}
+        check("a form action is refused or placed under the board, whatever its path (a shared file is never one)", all(f'action="{a}"' not in g for a, g in gotf.items()), gotf)
         # A property: rows made by changing real rows (and the ones above) a few characters at a time, mostly inside a tag. Whenever the check takes one, an HTML reader reads the row's tags as the
         # check's tokens, and reads place's output as those tokens moved to the board; whenever it refuses one, place writes nothing.
         rng = random.Random(809)
