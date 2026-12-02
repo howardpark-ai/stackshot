@@ -297,7 +297,7 @@ list the tools; a route is no tool. Now (R2):
 SUITEMAP_ROUTE_RULE=R1 (R2 by default; any other value is an error, checked when a command starts) gives the old selection: a custom_route binds
 "<enumerate>" and ROUTE_ATTRS adds nothing. `audit` applies the same rule on both maps.
 
-Class attributes (Thu Nov 12th 2026). A line inside a class body (`Board._SENT = {...}` in stackshot/web/render.py) is module-level code, so an
+Class attributes (Thu Nov 12th 2026). A line inside a class body (`Board.COMPLETED_PAGE = 25` in stackshot/web/ui/render.py) is module-level code, so an
 edit of one bound the whole class name, and the `own` rule then selected every suite that ran ANY scope of the class (183 suites for web/render.py alone,
 most of them running other methods of Board). Now (C2):
   * A changed line that lies only inside direct class-body assignments (`x = <literal>`, plain names, the value `ast.literal_eval`-able) of a plain
@@ -615,8 +615,8 @@ ENUMERATE_R = "<enumerate-routes>"
 # itself (routes; _additional_http_routes and its getter) and the calls that build the app and serve it (run_async, run_http_async: a suite that starts the server
 # as a process and asks it for a page reads every route). Each of them reads BOTH keys (the app and the server serve the tools too, so a tool edit reaches them as well)
 ROUTE_ATTRS = {"http_app", "routes", "streamable_http_app", "sse_app", "_additional_http_routes", "_get_additional_http_routes", "run_async", "run_http_async"}
-# Class attributes (see *Class attributes*). An edit of `_SENT = {...}` in a class body binds the key (module, "._SENT") instead of the class; a read of it is
-# the key ("*", "._SENT"): an attribute access `.x`, a string that names it. ATTR_ANY reads every attribute: a dynamic access by a name that is a value.
+# Class attributes (see *Class attributes*). An edit of `COMPLETED_PAGE = 25` in a class body binds the key (module, ".COMPLETED_PAGE") instead of the class; a read of it is
+# the key ("*", ".COMPLETED_PAGE"): an attribute access `.x`, a string that names it. ATTR_ANY reads every attribute: a dynamic access by a name that is a value.
 ATTR_ANY = ("*", ".*")
 # a class that defines one of these is never narrowed: the interpreter or a framework reads its attributes without naming them
 ATTR_NEVER = {"__getattr__", "__getattribute__", "__init_subclass__", "__set_name__", "__class_getitem__", "__slots__"}
