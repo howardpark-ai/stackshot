@@ -1,18 +1,21 @@
-"""All-boards view check (a browser; run by .github/workflows/all-boards.yml, not in the suite loop). The markup and the numbers of the view at `/` (web/all_boards_view.py, routes/my_boards.py) are pinned in
-tests/all_boards_scenario.py; this is what only a browser shows. The page is drawn for made-up boards (one with long lists, one with a long name, one empty, one that did not answer) into a temporary
-folder (no live store, no network) and the browser opens the file. At 390 px (touch) and 1280 px, light and dark, it checks that:
+"""All-boards page check (a browser; run by .github/workflows/all-boards.yml, not in the suite loop). The markup and the numbers of the page at `/` (web/all_boards_view.py, routes/my_boards.py) are pinned in
+tests/all_boards_scenario.py; this is what only a browser shows. The rows are the real ones: this check draws them with the board's own renderer (web/home_rows.py) from made-up items in a temporary
+folder (no live store, no network), places them as boards the server does not serve (`all_boards_view.place`), and serves the page, and the two read routes the page's script asks (`/answer-tokens`, `/<board>/answer-tokens`)
+and the answer's post, from a loopback server of its own, which records every address it is asked. At 390 px (touch) and 1280 px, light and dark, it checks that:
 
-  - the page does not scroll sideways, and every row, section and the board strip lies inside the window;
-  - the merged Your move list is the first list under the totals, a row's board tag is on its own line over its title, and no row is taller than its words need by more than a wrapped title;
-  - a list longer than five rows shows five, and a tap on "Show N more" shows the rest;
-  - a grey section shows its name and reason, and no count;
-  - every "?" opens its explanation on a click or tap, the explanation lies inside the window, and Escape closes it;
-  - a fold opens and closes on a tap of its summary;
+  - the page does not scroll sideways, and every row, section, header card and chip lies inside the window;
+  - the header cards come first, then the board chips, then the boards in the file's order; a card opens its list on every board and brings the first one with rows into view;
+  - a board's header stays at the top while its rows scroll under it, and shows the board's name and its counts; an empty board's header is muted;
+  - the forms of this server's own board ask this server for their token, a form of another board asks that board's address (`/side/answer-tokens`), and each then shows its note box;
+  - a note sent from a row of another board is posted to `/side/items/<id>/answer` and to no other address, and the page returns with the notice linking that board's item;
+  - the step's Done chip posts act=done to its own board the same way;
+  - a list longer than ten rows shows ten and a tap on "Show N more" shows the rest; a grey section shows its name and reason and no count;
+  - every "?" opens its explanation on a click or tap, inside the window, and Escape closes it; a fold opens and closes on a tap of its summary;
   - the light and dark grounds differ, and there is no script error.
 
     tests/run-suite all_boards_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
-    ALL_BOARDS_SHOTS=<folder> also saves a screenshot of each page there."""
+    ALL_BOARDS_SHOTS=<folder> also saves a screenshot of each page there, and the page itself (all.html, and shot.html with the tokens filled in, for a screenshot with no server)."""
 import json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch
@@ -28,11 +31,29 @@ toml, _n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]', toml); asse
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "brain/projects", "pages"): (T / d).mkdir(parents=True)
+now = time.time(); H = 3600; D = 86400
+LONG = "acme-with-a-rather-long-board-name-that-must-not-push-the-page-sideways"
+
+
+def item(i, subject, age, **meta):
+    meta = {"owner": "alpha-build", "project": "projects/alpha", **meta}
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "- A fixture item.", "status": "open", "updated": now - age, "state_updated": now - age,
+                                                    "confirmed": now - age, "metadata": meta}))
+
+
+ASK = "Decide: {q}? · Recommend: yes · Stakes: low, a title long enough to wrap on a phone screen when it is shown · By: Mon"
+item(1, "[work] main agent job with a title long enough to wrap on a phone screen when it is shown", 3 * H, mover="alpha-build", next="alpha-build: build it")
+item(2, "[work] main decision with a title long enough to wrap on a phone screen when it is shown", 6 * D, needs=["decision"], ask=ASK.format(q="ship the main thing"), next="ada: decide")
+item(3, "[work] main second decision", 1 * H, needs=["decision"], ask=ASK.format(q="ship the second thing"), next="ada: decide")
+item(4, "[work] main blocked", 2 * D, after=["a1"], next="alpha-build: continue once a1 is done")
+(T / "store/a/7.json").write_text(json.dumps({"id": "7", "subject": "[work] main shipped", "description": "- A fixture item.", "status": "completed", "updated": now - 2 * D, "state_updated": now - 2 * D,
+                                              "confirmed": now - 2 * D, "metadata": {"owner": "alpha-build", "project": "projects/alpha", "outcome": "done", "reason": "the thing shipped", "needs": []}}))
+item(6, "[work] main step", 5 * H, state="your-step", step="run the deploy command", owner_step="run the deploy command", next="run the deploy command")
 (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
-from stackshot.web import all_boards as _ab
+from stackshot.web import all_boards as _ab, all_boards_view as _view, home_rows as _rows
 from stackshot.web.routes import my_boards as _mb
 
 fails = []; ran = []
@@ -43,33 +64,70 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
 
 
-now = time.time(); H = 3600; D = 86400
-LONG = "acme-with-a-rather-long-board-name-that-must-not-push-the-page-sideways"
+def board_rows(name, agents=0, waiting=0):
+    """The rows this board draws, as another board's server would draw them (its own words in them); `agents` and `waiting`: that many rows of the kind, a long list."""
+    d = json.loads(json.dumps(_rows.read("")).replace("main ", name + " "))
+    for k, n in (("agents", agents), ("waiting", waiting)):
+        if n:
+            d["lists"][k] = (d["lists"][k] * n)[:n]; d["counts"][k] = n
+    return d
 
 
-def rows(n, tag, age=H):
-    return [{"id": f"#{i}", "path": f"/items/{i}", "subject": f"{tag} item number {i} with a title long enough to wrap on a phone screen when it is shown", "since": int(now - age * (i + 1))} for i in range(n)]
-
-
-def data(move, agents, waiting, cut=0):
-    return {"v": 1, "counts": {"your-move": len(move) + cut, "agents": len(agents), "waiting": len(waiting)}, "lists": {"your-move": move, "agents": agents, "waiting": waiting}}
-
-
-READS = [_ab.Read("main", "main", "ok", data(rows(3, "main", D), rows(1, "main"), rows(2, "main"))),
-         _ab.Read("acme", "acme", "ok", data(rows(2, "acme", 2 * H), rows(8, "acme"), rows(7, "acme", D), cut=0)),
-         _ab.Read(LONG, LONG, "ok", data([], [], [])),
+EMPTY = {"v": _rows.VERSION, "prefix": "", "new": 0, "counts": {k: 0 for k in _rows.LISTS + (_rows.CLOSED,)}, "lists": {k: [] for k in _rows.LISTS + (_rows.CLOSED,)}}
+READS = [_ab.Read("main", "main", "ok", board_rows("main")),
+         _ab.Read("side", "side", "ok", board_rows("side", agents=12, waiting=3)),
+         _ab.Read(LONG, LONG, "ok", EMPTY),
          _ab.Read("slow", "slow", _ab.SLOW), _ab.Read("away", "away", _ab.AWAY)]
-page = _mb.page(tuple((r.id, r.name) for r in READS), member=False, reads=READS)
-FILE = T / "pages" / "all.html"; FILE.write_text(page, encoding="utf-8")
+OWN = {"main"}
+_mb._own = lambda name: name in OWN      # this check's server is the board "main": the rest are placed as boards it does not serve
+_mb._href = lambda name: "/index.html" if name in OWN else "/" + name + "/"
+page = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS)
 check("the page is drawn for the made-up boards (a section each, the grey ones included)", all(f'id="board-{r.name}"' in page for r in READS))
+check("the rows are the board's own: decision cards, a step with its Done, in this board and in the other", page.count('class="hanswer" data-cards') >= 4 and page.count("hanswer hstep") >= 2, page.count("hanswer"))
+SHOTS_DIR = pathlib.Path(SHOTS) if SHOTS else None
+if SHOTS_DIR:
+    SHOTS_DIR.mkdir(parents=True, exist_ok=True)
+    (SHOTS_DIR / "all.html").write_text(page, encoding="utf-8")
+    (SHOTS_DIR / "shot.html").write_text(page.replace('name="token" value=""', 'name="token" value="shot"'), encoding="utf-8")
+
+# the server the browser opens: the page, the token routes of this board and of the other, the answer's post
+import http.server, threading
+ASKED = []      # (method, path) of every request but the page and its icons
+
+
+class H1(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def _send(self, code, body, ctype="application/json"):
+        data = body.encode("utf-8"); self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path.endswith("/answer-tokens"):
+            ASKED.append(("GET", self.path))
+            ids = [x for x in (re.search(r"ids=([^&]*)", self.path) or [0, ""])[1].replace("%2C", ",").split(",") if x]
+            return self._send(200, json.dumps({g: "tok-" + g for g in ids}))
+        if path == "/":
+            return self._send(200, page, "text/html; charset=utf-8")
+        self._send(404, "")
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0); body = self.rfile.read(n).decode("utf-8")
+        ASKED.append(("POST", self.path, body))
+        self._send(200, json.dumps({"sent": "done" if "act=done" in body else "decision"}))
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H1)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = f"http://127.0.0.1:{srv.server_address[1]}/"
 
 GEOM = r"""() => { const vw = document.documentElement.clientWidth, out = [];
-  for (const e of document.querySelectorAll('.irow, section.bsec, .bstrip, p.btot')) { const r = e.getBoundingClientRect(); if (r.width && (r.left < -0.5 || r.right > vw + 0.5)) out.push(e.className + ':' + Math.round(r.left) + '-' + Math.round(r.right)); }
-  const first = document.querySelector('section#your-move'), tot = document.querySelector('p.btot');
-  return {vw, sw: document.documentElement.scrollWidth, outside: out, moveAfterTotals: !!(tot && first && (tot.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)),
-    bg: getComputedStyle(document.body).backgroundColor}; }"""
-SIDE = r"""() => { const s = document.getElementById('board-acme'), more = s.querySelectorAll('details.more');
-  return {more: more.length, openRows: [...s.querySelectorAll('details.fold.sub')].map(d => d.querySelectorAll(':scope > ul > li.irow').length), summaries: [...more].map(m => m.querySelector('summary').textContent.trim())}; }"""
+  for (const e of document.querySelectorAll('.irow, section.bsec, .bchips, nav.hcards, .bhead')) { const r = e.getBoundingClientRect(); if (r.width && (r.left < -0.5 || r.right > vw + 0.5)) out.push(e.className + ':' + Math.round(r.left) + '-' + Math.round(r.right)); }
+  const cards = document.querySelector('nav.hcards'), chips = document.querySelector('nav.bchips'), first = document.querySelector('section.bsec');
+  const after = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+  return {vw, sw: document.documentElement.scrollWidth, outside: out, order: after(cards, chips) && after(chips, first) || (!!cards && after(cards, first)), bg: getComputedStyle(document.body).backgroundColor}; }"""
+SIDE = r"""() => { const s = document.getElementById('board-side'), more = s.querySelectorAll('details.more');
+  return {more: more.length, summaries: [...more].map(m => m.querySelector('summary').textContent.trim()), shown: [...s.querySelectorAll('details.fold.sub')].map(d => d.querySelectorAll(':scope > ul > li.irow').length)}; }"""
 OFF = r"""() => [...document.querySelectorAll('section.bsec.off')].map(s => ({id: s.id, count: s.querySelectorAll('.count').length, rows: s.querySelectorAll('li').length, why: (s.querySelector('p.why') || {}).textContent || ''}))"""
 grounds = {}
 
@@ -82,36 +140,75 @@ with sync_playwright() as p:
         for width, phone in ((390, True), (1280, False)):
             tag = f"{width} px, {scheme}"
             ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page(); errs = []
-            pg.on("pageerror", lambda e, errs=errs: errs.append(str(e))); pg.goto(FILE.as_uri()); pg.wait_for_timeout(150)
+            pg.on("pageerror", lambda e, errs=errs: errs.append(str(e))); ASKED.clear(); pg.goto(URL); pg.wait_for_timeout(500)
             g = pg.evaluate(GEOM)
             check(f"{tag}: the page does not scroll sideways", g["sw"] <= g["vw"] + 0.5, (g["sw"], g["vw"]))
-            check(f"{tag}: every row, section and the board strip lies inside the window", not g["outside"], g["outside"][:5])
-            check(f"{tag}: the merged Your move list follows the totals", g["moveAfterTotals"])
+            check(f"{tag}: every row, section, header card and chip lies inside the window", not g["outside"], g["outside"][:5])
+            check(f"{tag}: the header cards come first, then the boards", g["order"])
             grounds.setdefault(scheme, set()).add(g["bg"])
-            tops = pg.evaluate("() => [...document.querySelectorAll('#your-move li.irow')].map(li => { const t = li.querySelector('.ir-proj'), n = li.querySelector('.ir-top'); return t && n ? t.getBoundingClientRect().bottom <= n.getBoundingClientRect().top + 1 : false; })")
-            check(f"{tag}: in the merged list a row's board tag lies over its title", len(tops) == 5 and all(tops), tops)
+            chip = pg.evaluate("() => [...document.querySelectorAll('nav.bchips a')].map(a => [a.getAttribute('href'), a.textContent, a.hasAttribute('aria-current')])")
+            check(f"{tag}: the chips are links, all first and marked", chip[0] == ["/", "all", True] and [c[0] for c in chip[1:3]] == ["/index.html", "/side/"] and sum(1 for c in chip if c[2]) == 1, chip)
+            # the tokens: this board's forms ask this server, another board's ask its own address
+            asked = [a[1] for a in ASKED if a[0] == "GET"]
+            check(f"{tag}: the forms of this board ask /answer-tokens and the forms of side ask /side/answer-tokens", any(a.startswith("/answer-tokens") for a in asked) and any(a.startswith("/side/answer-tokens") for a in asked) and not any(a.startswith("/main/") for a in asked), asked)
+            shown = pg.evaluate("() => ({main: document.querySelectorAll('#board-main form.hanswer:not([hidden])').length, side: document.querySelectorAll('#board-side form.hanswer:not([hidden])').length, hidden: document.querySelectorAll('form.hanswer[hidden]').length})")
+            check(f"{tag}: every form is shown once its board's token came (no form stays hidden)", shown["main"] >= 3 and shown["side"] >= 3 and shown["hidden"] == 0, shown)
+            head = pg.evaluate("() => { const h = document.querySelector('#board-side .bhead'); return h ? {name: h.querySelector('h2').textContent, counts: [...h.querySelectorAll('.bcs b')].map(b => b.textContent)} : null }")
+            check(f"{tag}: a board's header shows its name and its five counts", bool(head) and head["name"] == "side" and len(head["counts"]) == 5 and head["counts"][1] == "12", head)
+            cl = pg.evaluate("() => { const c = [...document.querySelectorAll('nav.hcards a.hcard')]; const k = c[4]; return {n: c.length, href: k && k.getAttribute('href'), text: k && k.textContent} }")
+            check(f"{tag}: five header cards, the fifth Closed: it counts every board and opens the Closed lists", cl["n"] == 5 and cl["href"] == "#closed-list" and cl["text"].startswith("2"), cl)
+            # sticky: scroll into side, its header stays at the top
+            pg.evaluate("() => { const s = document.getElementById('board-side'); window.scrollTo(0, s.getBoundingClientRect().top + window.scrollY + 300) }"); pg.wait_for_timeout(100)
+            top = pg.evaluate("() => { const h = document.querySelector('#board-side .bhead'), r = h.getBoundingClientRect(), hd = document.querySelector('header.top'), hh = hd && getComputedStyle(hd).position === 'sticky' ? hd.getBoundingClientRect().bottom : 0; return {top: r.top, hh, vis: r.bottom > 0} }")
+            check(f"{tag}: scrolled down inside a board, its header stays at the top", top["vis"] and abs(top["top"] - top["hh"]) <= 2, top)
+            pg.evaluate("() => window.scrollTo(0, 0)")
+            em = pg.evaluate(f"() => {{ const h = document.querySelector('section.bsec.empty .bhead h2 a'); return h ? [h.textContent, getComputedStyle(h).color, getComputedStyle(document.querySelector('#board-side .bhead h2 a')).color] : null }}")
+            check(f"{tag}: an empty board keeps its header, muted (its name's color differs from a board with rows)", bool(em) and em[0] == LONG and em[1] != em[2], em)
+            # a card opens its list on every board
+            pg.click("nav.hcards a[href='#your-move']", force=True); pg.wait_for_timeout(150)
+            op = pg.evaluate("() => { const all = [...document.querySelectorAll('details.fold[data-list=your-move]')], f = all.filter(d => d.querySelector('li.irow'))[0], r = f.getBoundingClientRect(); return {open: all.every(d => d.open), top: r.top, n: all.length} }")
+            check(f"{tag}: a card opens its list on every board and brings the first with rows to the top of the window", op["open"] and op["n"] == 2 and -2 <= op["top"] <= 400, op)
             s = pg.evaluate(SIDE)
-            check(f"{tag}: acme's long lists show five rows and a 'Show N more' fold (3 and 2)", s["more"] == 2 and sorted(s["summaries"]) == ["Show 2 more", "Show 3 more"] and s["openRows"] == [5, 5], s)
-            pg.evaluate("() => document.querySelectorAll('#board-acme details.fold.sub').forEach(d => d.open = true)")
-            pg.click("#board-acme details.more > summary", force=True); pg.wait_for_timeout(60)
-            check(f"{tag}: a tap on 'Show N more' shows the rest", pg.evaluate("() => document.querySelectorAll('#board-acme details.more[open] li.irow').length") >= 2)
+            check(f"{tag}: side's long On agent list shows ten rows and a 'Show N more' fold (2)", "Show 2 more" in s["summaries"] and 10 in s["shown"], s)
+            pg.evaluate("() => document.querySelectorAll('#board-side details.fold.sub').forEach(d => d.open = true)")
+            pg.click("#board-side details.more > summary", force=True); pg.wait_for_timeout(60)
+            check(f"{tag}: a tap on 'Show N more' shows the rest", pg.evaluate("() => document.querySelectorAll('#board-side details.more[open] li.irow').length") >= 2)
             off = pg.evaluate(OFF)
             check(f"{tag}: a grey section shows its name and a reason, and no count or row", len(off) == 2 and all(o["count"] == 0 and o["rows"] == 0 and o["why"] for o in off), off)
-            fold = "section#board-acme details.fold.sub"
+            fold = "section#board-side details.fold.sub[data-list=waiting-list]"
             was = pg.evaluate(f"() => document.querySelector('{fold}').open")
             pg.click(f"{fold} > summary", force=True); pg.wait_for_timeout(60)
             check(f"{tag}: a tap on a fold's summary toggles it", pg.evaluate(f"() => document.querySelector('{fold}').open") != was)
             pg.click(f"{fold} > summary", force=True); pg.wait_for_timeout(60)
-            btns = pg.query_selector_all("button.xp-b")
-            check(f"{tag}: every section has its '?' control (merged list, totals, each board)", len(btns) >= 7, len(btns))
+            btns = [b for b in pg.query_selector_all("button.xp-b") if b.is_visible()]
+            check(f"{tag}: the page has its '?' controls (the cards' note, each grey board, the rows')", len(btns) >= 3, len(btns))
             for b in btns[:3] + btns[-1:]:
                 b.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})"); b.click(force=True); pg.wait_for_timeout(60)
-                pop = pg.evaluate("() => { const b = document.querySelector('button.xp-b[aria-expanded=true]'); if (!b) return null; const p = document.getElementById(b.getAttribute('aria-controls')), r = p.getBoundingClientRect(); return {hidden: p.hidden, left: r.left, right: r.right, w: r.width, vw: document.documentElement.clientWidth}; }")
+                pop = pg.evaluate("() => { const b = document.querySelector('button.xp-b[aria-expanded=true]'); if (!b) return null; const p = document.getElementById(b.getAttribute('aria-controls')), r = p.getBoundingClientRect(); return {hidden: p.hidden, w: r.width, left: r.left, right: r.right, vw: document.documentElement.clientWidth} }")
                 check(f"{tag}: a click on '?' opens its explanation, inside the window", bool(pop) and not pop["hidden"] and pop["w"] > 0 and pop["left"] >= -0.5 and pop["right"] <= pop["vw"] + 0.5, pop)
                 pg.keyboard.press("Escape"); pg.wait_for_timeout(60)
                 check(f"{tag}: Escape closes the explanation", pg.evaluate("() => !document.querySelector('button.xp-b[aria-expanded=true]')"))
             if SHOTS:
-                os.makedirs(SHOTS, exist_ok=True); pg.screenshot(path=os.path.join(SHOTS, f"all-boards-{width}-{scheme}.png"), full_page=True)
+                pg.evaluate("() => window.scrollTo(0, 0)"); pg.screenshot(path=os.path.join(SHOTS, f"all-boards-{width}-{scheme}.png"), full_page=True)
+            # an action on a row of another board: a note typed in the box of side's decision goes to /side/..., to nobody else
+            ASKED.clear()
+            fsel = "#board-side form.hanswer[data-cards]"
+            pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", fsel)
+            pg.fill(fsel + " textarea", "a note for side"); pg.wait_for_timeout(100)
+            check(f"{tag}: the Send of a row of another board takes the typed note", pg.evaluate("(s) => !document.querySelector(s + ' button.sendbtn').disabled", fsel))
+            pg.click(fsel + " button.sendbtn", force=True); pg.wait_for_timeout(700)
+            posts = [a for a in ASKED if a[0] == "POST"]
+            check(f"{tag}: the note is posted once, to /side/items/<id>/answer and no other address, with the note and the board's token", len(posts) == 1 and re.fullmatch(r"/side/items/a\d+/answer", posts[0][1]) and "a+note+for+side" in posts[0][2] and "token=tok-a" in posts[0][2], posts)
+            note = pg.evaluate("() => { const a = document.querySelector('a.isentl'); return a ? [a.getAttribute('href'), a.textContent] : null }")
+            check(f"{tag}: the page returns with the notice naming the board's item and linking it at /side/items/<id>", bool(note) and re.fullmatch(r"/side/items/a\d+", note[0]) and note[1].startswith("side#a"), (note, pg.url, pg.evaluate("() => (document.querySelector('p.isent') || {}).outerHTML || (document.getElementById('sent-notes') ? 'notes-present' : 'no-notes')")))
+            # the step's Done chip of this board posts to this board
+            ASKED.clear()
+            pg.goto(URL); pg.wait_for_timeout(500)
+            dsel = "#board-main form.hstep button[value=done]"
+            pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", dsel)
+            pg.click(dsel, force=True); pg.wait_for_timeout(700)
+            posts = [a for a in ASKED if a[0] == "POST"]
+            check(f"{tag}: the Done chip of this board's step posts act=done to /items/<id>/answer", len(posts) == 1 and re.fullmatch(r"/items/a\d+/answer", posts[0][1]) and "act=done" in posts[0][2], posts)
             check(f"{tag}: no script error", not errs, errs)
             ctx.close()
     br.close()

@@ -1,20 +1,18 @@
-"""Scenario test for the all-boards view at `/` (stackshot/web/all_boards.py, all_boards_view.py, home_lists.py, routes/door_home.py, routes/my_boards.py) — made-up boards and people, a temp folder,
-the page through Starlette's test client, the other boards as stand-in servers on the loopback that answer the read the real board answers (`GET /frontdoor/home-lists`, checked here under the same
+"""Scenario test for the all-boards view at `/` (stackshot/web/all_boards.py, all_boards_view.py, home_rows.py, routes/door_home.py, routes/my_boards.py) — made-up boards and people, a temp folder,
+the page through Starlette's test client, the other boards as stand-in servers on the loopback that answer the read the real board answers (`GET /frontdoor/home-rows`, checked here under the same
 two checks: the front door's credential and the member's signed identity). No network beyond the loopback.
 
 Covers:
-  * a person on several boards: one merged Your move list (oldest first, every row tagged with its board and linking to the item on that board's own address), one section per board in the members
-    file's order with its On agent and Waiting counts and lists, the totals as the sums of what each board answered;
-  * a board that is slow, errors, refuses, is closed, or cannot be asked from here is its own grey section with a short reason and no count or row: the page is 200 and the other sections are as read,
-    and the totals add nothing for it;
+  * a person on several boards: one section per board in the members file's order under a sticky header with the board's name and four counts, each row the board's own (decision cards, note box with
+    Send, Done chip, item link), the header cards the sums of what each board counted, the chips row of plain links, the logo to `/`;
+  * an action on a row of another board posts to that board's own address and names its board; ids are the board's own; this server's own board keeps its addresses;
+  * a board that is slow, errors, refuses, is closed, or cannot be asked from here is its own grey section with a short reason and no count or row, and the cards add nothing for it;
   * a board the person is not on is never asked (no request reaches its stand-in) and never named;
-  * one request holds each board's own credential and the member's identity (not another board's token, not another member's key), and no secret value is in the page;
-  * the boards are read at once with a short limit: a board that never answers does not hold the page past the limit; a second load inside the cache time asks nobody again;
-  * a person on one board: one section, the merged list is that board's Your move; the empty case says so; the list of boards keeps its links;
-  * the page's structure: sections, tags, grey state, folds, click-to-open explanations (no hover-only text), collapsed past LIST_OPEN rows;
-  * the route a board answers with (`/frontdoor/home-lists`): no identity or a wrong one is 403, a signed identity of a person the board does not list is 403, a member gets the lists in the shape
-    `home_lists.valid` says, read only;
-  * the answers make no write.
+  * one request holds each board's own credential and the member's identity, and no secret value is in the page;
+  * the boards are read at once with a short limit; a second load inside the cache time asks nobody again;
+  * the empty board keeps a muted header; a person on one board gets that board alone;
+  * the route a board answers with (`/frontdoor/home-rows`): no identity or a wrong one is 403, a person the board does not list is 403, a member gets rows in the shape `home_rows.valid` says, which refuses
+    a row that carries script; the answers make no write.
 
     tests/run-suite all_boards        → exit 0 / 1"""
 import asyncio, json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
@@ -96,10 +94,13 @@ def item(i, subject, age, **meta):
 
 
 item(1, "[work] main agent job", 3 * H, mover="alpha-build", next="alpha-build: build it")
-item(2, "[work] main decision", 6 * D, needs=["decision"], next="ada: decide the main thing")
-item(3, "[work] main second decision", 1 * H, needs=["decision"], next="ada: decide the second thing")
+item(2, "[work] main decision", 6 * D, needs=["decision"], ask="Decide: decide the main thing? · Recommend: yes · Stakes: low · By: Mon", next="ada: decide the main thing")
+item(3, "[work] main second decision", 1 * H, needs=["decision"], ask="Decide: decide the second thing? · Recommend: no · Stakes: low · By: Tue", next="ada: decide the second thing")
 item(4, "[work] main blocked", 2 * D, after=["a1"], next="alpha-build: continue once a1 is done")
-item(5, "[work] main dee decision", 4 * H, needs=["decision"], next="dee: decide the fifth thing")
+item(5, "[work] main dee decision", 4 * H, needs=["decision"], ask="Decide: decide the fifth thing? · Recommend: yes · Stakes: low · By: Mon", next="dee: decide the fifth thing")
+item(6, "[work] main step", 5 * H, state="your-step", step="ada: run the deploy command", owner_step="ada: run the deploy command", next="ada: run the deploy command")
+(T / "store/a/7.json").write_text(json.dumps({"id": "7", "subject": "[work] main shipped", "description": "- A fixture item.", "status": "completed", "updated": now - 2 * D, "state_updated": now - 2 * D,
+                                              "confirmed": now - 2 * D, "metadata": {"owner": BUILD_S, "project": "projects/alpha", "outcome": "done", "reason": "the thing shipped", "needs": []}}))
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
@@ -119,7 +120,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 import uvicorn
 
-from stackshot.web import server, all_boards as _ab, all_boards_view as _view, home_lists as _lists, i18n as _i18n, publish as _web_publish
+from stackshot.web import server, all_boards as _ab, all_boards_view as _view, home_rows as _rows, i18n as _i18n, publish as _web_publish
 from stackshot.core import behind_door_members as _dm, frontdoor_identity as _ident
 from stackshot.service import store as _svcstore, writes as _writes
 from stackshot.web.auth import signin as _signin
@@ -129,22 +130,26 @@ _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"
 with _writes.ITEM_LOCK:
-    for k in ("1", "2", "3", "4", "5"):
+    for k in ("1", "2", "3", "4", "5", "6", "7"):
         _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
 
 
-def rowdata(i, subject, age, path_id=None):
-    return {"id": f"#{i}", "path": f"/items/{path_id or i}", "subject": subject, "since": int(now - age)}
+def real_rows(viewer):
+    """The rows this board draws for `viewer`, copied: what the real route answers, which the stand-ins answer as another board's."""
+    return json.loads(json.dumps(_rows.read(viewer)))
 
 
-# what each stand-in answers: the shape home_lists.read gives, counts that are the whole lists' (side's Your move is cut at two rows of three)
-DATA = {
-    "side": {"v": 1, "counts": {"your-move": 3, "agents": 7, "waiting": 1},
-             "lists": {"your-move": [rowdata(11, "side oldest decision", 9 * D), rowdata(12, "side newer decision", 5 * H)],
-                       "agents": [rowdata(20 + k, f"side agent job {k}", (k + 1) * H) for k in range(7)], "waiting": [rowdata(30, "side wait", 2 * D)]}},
-    "quiet": {"v": 1, "counts": {"your-move": 0, "agents": 0, "waiting": 0}, "lists": {"your-move": [], "agents": [], "waiting": []}},
-    "hidden": {"v": 1, "counts": {"your-move": 1, "agents": 0, "waiting": 0}, "lists": {"your-move": [rowdata(90, "the hidden board's secret item", H)], "agents": [], "waiting": []}},
-}
+def as_board(name, agents=0, subject=None):
+    """The rows as another board's server draws them: the same renderer, its own words in the rows (`agents` > 0: that many On agent rows, a long list)."""
+    text = json.dumps(real_rows(_rows.viewer_of(ADA))).replace("main decision", subject or name + " decision").replace("main ", name + " ")
+    d = json.loads(text)
+    if agents:
+        d["lists"]["agents"] = (d["lists"]["agents"] * agents)[:agents]; d["counts"]["agents"] = agents
+    return d
+
+
+DATA = {"side": lambda: as_board("side", agents=12), "quiet": lambda: {"v": 2, "prefix": "", "new": 0, "counts": {k: 0 for k in _rows.LISTS + (_rows.CLOSED,)}, "lists": {k: [] for k in _rows.LISTS + (_rows.CLOSED,)}},
+        "hidden": lambda: as_board("hidden", subject="the hidden board's secret item")}
 MODE = {"side": "ok", "lag": "slow", "bad": "error", "nope": "refuse", "quiet": "ok", "hidden": "ok"}
 HITS = {n: [] for n in STAND}      # per stand-in: one (member the identity names or None, whether the bearer is this board's own token) for each request
 
@@ -162,8 +167,8 @@ def stand_in(name):
             return PlainTextResponse("boom", status_code=500)
         if mode == "refuse":
             return JSONResponse({"error": "not_member"}, status_code=403)
-        return JSONResponse(DATA[name])
-    return Starlette(routes=[Route("/frontdoor/home-lists", lists)])
+        return JSONResponse(DATA[name]())
+    return Starlette(routes=[Route("/frontdoor/home-rows", lists)])
 
 
 class Stand:
@@ -203,13 +208,16 @@ def section(page, name):
     return m.group(0) if m else ""
 
 
-def tot(page):
-    return [int(n) for n in re.findall(r'<a class="btc[^"]*" href="#[a-z-]+"><b>(\d+)</b>', page)]
+def cards(page):
+    return [int(n) for n in re.findall(r'<a class="hcard[^"]*" href="#[a-z-]+"[^>]*><b>(\d+)</b>', page)]
 
 
-def merged(page):
-    m = re.search(r'<section id="your-move" class="bsec">.*?</section>', page, re.S)
-    return m.group(0) if m else ""
+def forms(markup):
+    return re.findall(r'<form [^>]*class="hanswer[^>]*>|<form class="hanswer[^>]*>', markup)
+
+
+def actions(markup):
+    return re.findall(r'<form [^>]*?action="([^"]*)"', markup)
 
 
 try:
@@ -223,48 +231,65 @@ try:
             return sum(len(HITS[n]) for n in names)
 
         # ============================================================ a person on seven boards
-        _ab.clear()
+        _ab.clear(); _rows.clear()
+        MAIN = real_rows(_rows.viewer_of(ADA))["counts"]      # what the board counts for ada: the numbers every check below is made of
+        SIDE = {**MAIN, "agents": 12}
+        KEYS = ("your-move", "agents", "release", "waiting", "closed")
+        SUM = [MAIN[k] + SIDE[k] for k in KEYS]
+        DEE_C = real_rows(_rows.viewer_of(DEE))["counts"]
+        check("the fixture has a decision, a step, an agent's item and a waiting one for ada", MAIN["your-move"] == 3 and MAIN["agents"] >= 1 and MAIN["waiting"] >= 1 and MAIN["release"] == 0, MAIN)
         t0 = time.monotonic()
         r = req("/", ADA)
         took = time.monotonic() - t0
         page = r.text
         check("the page is 200 html and never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
         check("all boards are read at once: the slow one does not hold the page past the limit (1 s here)", took < 4.0, took)
-        links = re.findall(r'<li><a href="([^"]*)">(.*?)</a></li>', page)
-        check("the list of boards keeps its links, in the file's order, the board of this server at its home", links == [("/index.html", "main"), ("/side/", "side"), ("/lag/", "lag"), ("/bad/", "bad"), ("/nope/", "nope"), ("/gone/", "gone"), ("/ghost/", "ghost")], links)
-        mv = merged(page)
-        rowsm = re.findall(r'<li class="irow hrow"[^>]*>.*?</li>', mv, re.S)
-        order = [re.search(r'class="ir-link"[^>]*>.*?</a>', x, re.S).group(0) for x in rowsm]
-        subjects = [re.sub(r"<[^>]*>", "", re.search(r'<span class="hgoal">(.*?)</span>', x, re.S).group(1)) for x in rowsm]
-        check("the merged Your move list holds this board's two decisions and the other board's two, oldest first across boards", subjects == ["side oldest decision", "main decision", "side newer decision", "main second decision"], subjects)
-        h2_at, tip_at, last_row = mv.find("</h2>"), mv.find('class="xp"'), mv.rfind("</li>")
-        check("the merged Your move's '?' sits on the heading's line, right after the heading and before the first row, not after the last row",
-              mv.count('class="xp"') == 1 and mv.startswith('<section id="your-move" class="bsec"><div class="bhead-line"><h2>') and 0 < h2_at < tip_at < mv.find("<li") and tip_at < last_row and "<summary>" not in mv[:tip_at], mv[:400])
-        hrefs = re.findall(r'<a class="ir-link" href="([^"]*)"', mv)
-        check("each row links to the item on its own board's address: another board's at /<board>/items/<id>, this server's own board's at /items/<id>",
-              sorted(hrefs) == sorted(["/side/items/11", "/side/items/12", "/items/a2", "/items/a3"]), hrefs)
-        tags = re.findall(r'<div class="ir-proj"><a class="pjl" href="([^"]*)">(.*?)</a></div>', mv)
-        check("each row is tagged with its board's name, a link to the board's home", sorted(tags) == sorted([("/side/", "side"), ("/side/", "side"), ("/index.html", "main"), ("/index.html", "main")]), tags)
-        check("the merged heading's count is the sum of the boards' own Your move counts (side says 3 and shows 2 rows: the count is its own, never the rows')",
-              re.search(r'<h2>Your move <span class="count">5</span></h2>', mv) is not None and _i18n.t("boards.cut", n=1) in mv, mv[:400])
-        check("the totals are the sums of what the answering boards report: Your move 5, On agent 8, Waiting 3", tot(page) == [5, 8, 3], tot(page))
-        main_s = section(page, "main")
-        check("this server's own board is read in place: its On agent 1 and Waiting 1 are its own", re.search(r'On agent <span class="count">1</span>', main_s) and re.search(r'Waiting <span class="count">2</span>', main_s), main_s[:600])
-        side_s = section(page, "side")
-        check("a board's section holds its On agent and Waiting folds with their counts", re.search(r'On agent <span class="count">7</span>', side_s) and re.search(r'Waiting <span class="count">1</span>', side_s), side_s[:500])
-        check("a list longer than five rows shows five and the rest behind a 'Show 2 more' fold, a click away", side_s.count('<li class="irow hrow"') == 8 and "Show 2 more" in side_s and side_s.count('<details class="more">') == 1, side_s.count("<li"))
-        check("a list of up to five rows is open, the long one starts closed", re.search(r'<details class="fold sub" data-fold="board-side-waiting" open>', side_s) is not None and re.search(r'<details class="fold sub" data-fold="board-side-agents">', side_s) is not None)
+        chips = re.search(r'<nav class="bchips".*?</nav>', page, re.S).group(0)
+        links = re.findall(r'<a class="bchip" href="([^"]*)"(?: aria-current="page")?>(.*?)</a>', chips)
+        check("the chips are plain links: an all chip to / (the current scope), then each board in the file's order, this server's own at its home",
+              links == [("/", "all"), ("/index.html", "main"), ("/side/", "side"), ("/lag/", "lag"), ("/bad/", "bad"), ("/nope/", "nope"), ("/gone/", "gone"), ("/ghost/", "ghost")] and 'href="/" aria-current="page">all' in chips and chips.count("aria-current") == 1, chips[:500])
+        check("the chips row is not a form or a button", "<button" not in chips and "<form" not in chips and "data-" not in chips)
+        check("the stackshot logo links to /", re.search(r'<a href="/"><img class="logo"', page) is not None, re.findall(r'<a href="[^"]*"><img class="logo"', page))
+        order = re.findall(r'<section id="(board-[^"]*)"', page)
+        check("one section per board, in the file's order (the board's group is the top-level grouping)", order == ["board-main", "board-side", "board-lag", "board-bad", "board-nope", "board-gone", "board-ghost"], order)
+        main_s, side_s = section(page, "main"), section(page, "side")
+        heads = re.findall(r'<div class="bhead"><h2 class="bname"><a href="([^"]*)">(.*?)</a></h2><span class="bcs">(.*?)</span></div>', page)
+        check("each answering board has a sticky header with its name (a link to its home) and its four counts", [h[:2] for h in heads] == [("/index.html", "main"), ("/side/", "side")] and "bhead" in _view.CSS and "position:sticky" in _view.CSS, heads)
+        check("main's header counts are main's own (five, the Closed one last)", re.findall(r"<b>(\d+)</b>", heads[0][2]) == [str(MAIN[k]) for k in KEYS], heads[0][2])
+        check("the header cards add up every board that answered (main and side) and open their list on this page", cards(page) == SUM and 'href="#your-move"' in page and 'href="#queued-release"' in page, cards(page))
+        check("the fifth card is Closed: it counts the closes of every board, shows the new ones, and opens the Closed lists of the boards on this page", MAIN["closed"] == 1 and cards(page)[4] == SUM[4] == 1 + 1 and 'href="#closed-list"' in page and "main shipped" in main_s and 'data-list="closed-list"' in main_s, cards(page))
+        folds = re.findall(r'<details class="fold sub" id="board-main-([a-z-]+)" data-list="([a-z-]+)"', main_s)
+        check("a board's four lists carry the home page's own section ids, which the cards open", folds == [("your-move", "your-move"), ("agents", "agents-at-work"), ("release", "queued-release"), ("waiting", "waiting-list"), ("closed", "closed-list")], folds)
+        # each row kind, drawn by the board
+        check("a decision row is drawn by the board's own renderer: decision cards, a note box with Send, the question",
+              'class="hanswer" data-cards' in main_s and 'class="abox"' in main_s and 'name="act" value="answer"' in main_s and "decide the main thing" in main_s, main_s[:300])
+        check("a step row carries the note box with its Send and the Done chip", 'class="hanswer hstep"' in main_s and 'name="act" value="done"' in main_s and 'name="act" value="note"' in main_s, "hstep" in main_s)
+        check("an On agent row and a Waiting row are drawn (their words are the board's)", "main agent job" in main_s and "main blocked" in main_s and 'data-st="agent"' in main_s and 'data-st="wait"' in main_s, None)
+        # the row keeps its board's own addresses on this server
+        check("this server's own board: its rows keep their addresses (/items/<id>), no data-base, and the id reads main#<n>",
+              'action="/items/a2/answer"' in main_s and 'href="/items/a2"' in main_s and "data-base" not in main_s and 'class="ir-id">main#a2<' in main_s, re.findall(r'action="[^"]*"', main_s))
+        # a row of another board: addresses at /side/...
+        check("another board's rows: the item link is /side/items/<id>, the id reads side#<n>", 'href="/side/items/a2"' in side_s and 'class="ir-id">side#a2<' in side_s and 'href="/items/' not in side_s, re.findall(r'href="[^"]*"', side_s)[:6])
+        sa = actions(side_s)
+        check("an action on a row of another board posts to its own board: every form's address is /side/items/<id>/answer and names its board, none is this server's",
+              sa and all(re.fullmatch(r"/side/items/a\d+/answer", x) for x in sa) and forms(side_s) and all('data-base="/side"' in f and 'data-board="side"' in f for f in forms(side_s)) and all("data-base" not in f for f in forms(main_s)), (sa, forms(side_s)[:1]))
+        check("... and no form of the other boards' sections, and none of the page, posts anywhere but its own board",
+              all(a.startswith("/side/") for a in sa) and not any(a.startswith("/side/") for a in actions(main_s)) and all(a.startswith("/items/") for a in actions(main_s)), (actions(main_s), sa))
+        check("... the ids of another board's row are its own (side--...): a row of main and a row of side with the same number never share an id", 'id="side--' in side_s and 'id="atext-' not in side_s and 'id="atext-' in main_s, None)
+        ids = re.findall(r'(?<![\w-])id="([^"]*)"', page)
+        dup = {i for i in ids if ids.count(i) > 1 and not i.startswith("side--")}
+        check("... no id is on the page twice except a board's own copies (side's long list repeats one row)", not dup, sorted(dup)[:6])
+        check("a long On agent list shows ten rows and the rest behind a 'Show 2 more' fold; Your move shows every row",
+              side_s.count('<details class="more">') == 1 and "Show 2 more" in side_s and re.search(r'<summary>On agent <span class="count">12</span></summary>', side_s) is not None, side_s.count("<li"))
+        check("an explanation is a click-to-open '?', never inline", 'class="xp-b"' in page and "<summary>" in page)
         # the boards that did not answer
         for name, why in (("lag", "did not answer in time"), ("bad", "could not be read"), ("nope", "did not accept this read"), ("gone", "is not reachable"), ("ghost", "cannot be asked from here")):
             s = section(page, name)
-            check(f"{name}: a grey section with its reason ({why}), no count, no row, no fold", 'class="bsec off"' in s and why in s and 'class="count"' not in s and "<li" not in s.replace('<li class="irow', "X") and "<details" not in s, s[:400])
+            check(f"{name}: a grey section with its reason ({why}), no count, no row, no fold", 'class="bsec off"' in s and why in s and 'class="count"' not in s and "<li" not in s and "<details" not in s and "<form" not in s, s[:400])
         check("the page still renders the boards that answered while others failed", main_s and side_s and 'bsec off' in page)
-        check("the list of boards is not a list of sections: the strip is a plain group of links", 'class="bstrip"' in page and "<nav" not in page.split("<main", 1)[-1].replace("</nav", "").replace('<nav class="hcards"', ""), None)
-        # structure of the explanations: click-to-open, none inline, none hover only
-        body = re.sub(r"(?is)<(style|script)\b.*?</\1>", " ", page.split("<main", 1)[-1])
-        check("every explanation is a click-to-open '?' control (button, popup hidden until opened)", len(re.findall(r'<button type="button" class="xp-b"', body)) >= 9 and 'class="xp-pop"' in body and "hidden" in body, len(re.findall("xp-b", body)))
-        check("the explanation text is not in a title attribute and not inline in the sections", 'title="' not in section(page, "side") + merged(page) + "".join(section(page, n) for n in ("lag", "bad", "nope", "gone", "ghost")), None)
-        check("the explanation script is on the page", "xp-pop" in page and "<script>" in page)
+        # the scripts a row needs on this page
+        check("the row scripts are on the page: the answer, the cards, the note box, the Done, the token fetch by board", all(x in page for x in ("answer-tokens", "ssCards", "form.hanswer", "data-base", "stackshot:swapped")), None)
+        check("the answer's return keeps the person on this page: a board's form is sent back to /", "bb&&m2?location.pathname" in page, None)
         # the secrets and the other boards' answers
         for n, v in TOKENS.items():
             check(f"the token of {n} is nowhere in the page", v not in page)
@@ -276,11 +301,11 @@ try:
         # ============================================================ the cache: a second load asks nobody
         before = hits(*STAND)
         t1 = time.monotonic(); r2 = req("/", ADA); t2 = time.monotonic() - t1
-        check("a second load inside the cache time asks no board again and shows the same totals", hits(*STAND) == before and tot(r2.text) == [5, 8, 3], (hits(*STAND), before))
+        check("a second load inside the cache time asks no board again and shows the same cards", hits(*STAND) == before and cards(r2.text) == SUM, (hits(*STAND), before))
         check("... and is quick, the slow board's grey state kept with it", t2 < 2.0 and "did not answer in time" in r2.text, t2)
         _ab.clear()
         req("/", ADA)
-        check("with the cache gone every board is asked again", hits("side") > len(HITS["side"]) - 1 and len(HITS["side"]) == 2, len(HITS["side"]))
+        check("with the cache gone every board is asked again", len(HITS["side"]) == 2, len(HITS["side"]))
 
         # ============================================================ one board, the person's own boards only
         for n in STAND: HITS[n].clear()
@@ -288,31 +313,29 @@ try:
         r = req("/", BEA)
         page = r.text
         check("a person on one board (not this server's): one section, no request to any board they are not on", r.status_code == 200 and re.findall(r'<section id="(board-[^"]*)"', page) == ["board-side"] and hits("lag", "bad", "nope", "quiet", "hidden") == 0, re.findall(r'<section id="([^"]*)"', page))
-        check("... the merged list is that board's Your move, 2 rows, the heading count that board's own 3", len(re.findall(r'<li class="irow hrow"', merged(page))) == 2 and 'count">3</span></h2>' in merged(page), merged(page)[:300])
+        check("... its rows post to /side, and the cards count that board alone", all(a.startswith("/side/") for a in actions(page)) and actions(page) and cards(page) == [SIDE[k] for k in KEYS], (actions(page)[:2], cards(page)))
         for n in ("main", "lag", "ghost", "nope", "gone", "bad"):
-            check(f"... and {n} is not named on their page", f"/{n}/" not in page and f'board-{n}' not in page and "/index.html" not in page, n)
-        check("... the list of boards keeps its one link", re.findall(r'<li><a href="([^"]*)">(.*?)</a></li>', page) == [("/side/", "side")])
+            check(f"... and {n} is not named on their page", f"/{n}/" not in page and f'board-{n}' not in page and "/index.html" not in page and f">{n}<" not in page, n)
+        check("... the chips row has all and their one board", re.findall(r'<a class="bchip" href="([^"]*)"', page) == ["/", "/side/"])
         _ab.clear()
         for n in STAND: HITS[n].clear()
         r = req("/", DEE)
         page = r.text
-        mv = merged(page)
         check("a person on this server's own board only: one section, read in place, no outgoing request", re.findall(r'<section id="(board-[^"]*)"', page) == ["board-main"] and hits(*STAND) == 0, {n: HITS[n] for n in STAND})
-        subj = [re.sub(r"<[^>]*>", "", re.search(r'<span class="hgoal">(.*?)</span>', x, re.S).group(1)) for x in re.findall(r'<li class="irow hrow"[^>]*>.*?</li>', mv, re.S)]
-        check("... the merged list equals that board's Your move (oldest first)", subj == ["main dee decision"] and tot(page) == [1, 1, 3], (subj, tot(page)))
-        check("... the board's own header (its count cards) is kept as every page of the board has it", 'class="hcards"' in page and '<header class="top">' in page)
+        check("... the cards are that board's, and the board's own header is kept as every page of the board has it", cards(page) == [DEE_C[k] for k in KEYS] and 'class="hcards"' in page and '<header class="top">' in page, cards(page))
+        check("... its Your move row is dee's decision, drawn with its form", "decide the fifth thing" in page and 'action="/items/a5/answer"' in page, None)
 
         # ============================================================ the empty case
         _ab.clear()
         r = req("/", FOX)
         page = r.text
-        check("a person whose boards have nothing waiting: the empty sentence and zero totals, sections with their empty lines",
-              _i18n.t("home.empty.your_move") in merged(page) and tot(page) == [0, 0, 0] and _i18n.t("home.empty.agents") in section(page, "quiet") and _i18n.t("home.empty.waiting") in section(page, "quiet"), tot(page))
+        q = section(page, "quiet")
+        check("a person whose board has nothing open: the cards are zero and the board keeps its muted header with the empty sentence", cards(page) == [0, 0, 0, 0, 0] and 'class="bsec empty"' in q and "bhead" in q and _i18n.t("boards.empty") in q and "<li" not in q, q[:400])
         r = req("/", ZED)
-        check("a person on another board never sees a name or row of the boards of others", not re.search(r"/(side|lag|bad|nope|main|gone)/|board-(side|lag|main)", r.text) and "decision" not in r.text and "secret item" in r.text, re.findall(r'<section id="([^"]*)"', r.text))
+        check("a person on another board never sees a name or row of the boards of others", not re.search(r"/(side|lag|bad|nope|main|gone)/|board-(side|lag|main)", r.text) and "side decision" not in r.text and "main decision" not in r.text and "secret item" in r.text, re.findall(r'<section id="([^"]*)"', r.text))
 
         # ============================================================ the route a board answers with
-        P = "/frontdoor/home-lists"
+        P = "/frontdoor/home-rows"
         sign = lambda who, secret=SECRET: {_ident.HEADER: _ident.sign(secret.encode(), who)}
         r = c.get(P)
         check("the board's route: no identity is 403", r.status_code == 403 and r.headers["cache-control"] == "no-store", r.status_code)
@@ -322,11 +345,204 @@ try:
         check("... an identity the board's members file does not list is 403 not_member, and holds nothing of the board", r.status_code == 403 and r.json() == {"error": "not_member"} and "decision" not in r.text, r.text[:200])
         r = c.get(P, headers=sign("ada"))
         got = r.json() if r.status_code == 200 else {}
-        check("... a member gets the lists in the shape the reader checks", r.status_code == 200 and _lists.valid(got) and got["counts"] == {"your-move": 2, "agents": 1, "waiting": 2}, r.text[:300])
-        check("... Your move holds the member's items oldest first, each with its path on this board", [x["subject"] for x in got["lists"]["your-move"]] == ["main decision", "main second decision"] and got["lists"]["your-move"][0]["path"].startswith("/items/"), got)
+        check("... a member gets the rows in the shape the reader checks, the counts the board's own", r.status_code == 200 and _rows.valid(got) and got["counts"] == MAIN, r.text[:300])
+        check("... Your move holds the member's two decisions and a step, oldest first, drawn with their forms, with the board's prefix told", "decide the main thing" in got["lists"]["your-move"][0] and "decide the second thing" in got["lists"]["your-move"][2] and 'hstep' in got["lists"]["your-move"][1] and len(got["lists"]["your-move"]) == 3 and all('class="hanswer' in y for y in got["lists"]["your-move"]) and got["prefix"] == "", got["lists"]["your-move"][:1])
+        check("... the Closed list is the board's closed rows, the count the whole list's, and the number of new closes is told", got["counts"]["closed"] == 1 and len(got["lists"]["closed"]) == 1 and "main shipped" in got["lists"]["closed"][0] and type(got["new"]) is int, got.get("counts"))
         check("... the route is read only: POST is not allowed", c.post(P, headers=sign("ada")).status_code in (404, 405))
-        check("the shape check refuses a count that is smaller than its rows, a wrong version and junk",
-              not _lists.valid({**got, "v": 2}) and not _lists.valid({"v": 1, "counts": {"your-move": 0, "agents": 0, "waiting": 0}, "lists": {"your-move": [got["lists"]["your-move"][0]], "agents": [], "waiting": []}}) and not _lists.valid("x") and not _lists.valid(None))
+        ALL5 = _rows.LISTS + (_rows.CLOSED,)
+        good = {"v": 2, "prefix": "", "new": 0, "counts": {k: 0 for k in ALL5}, "lists": {k: [] for k in ALL5}}
+        one = {**good, "counts": {**good["counts"], "waiting": 1}}
+        check("the shape check takes a plain row and refuses a wrong version, a count smaller than its rows, a script, an event attribute, a javascript address and junk",
+              _rows.valid({**one, "lists": {**one["lists"], "waiting": ["<li>ok</li>"]}}) and not _rows.valid({**got, "v": 1}) and not _rows.valid({**good, "lists": {**good["lists"], "waiting": ["<li>x</li>"]}})
+              and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ["<li><script>1</script></li>"]}}) and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ['<li onclick="x()">x</li>']}})
+              and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ['<li><a href=" JavaScript:x()">x</a></li>']}}) and not _rows.valid({**one, "prefix": "http://x"}) and not _rows.valid("x") and not _rows.valid(None))
+        # a board's markup is placed, never trusted whole
+        placed = _view.place('<li><a class="ir-link" href="/items/7"><span class="ir-id">#7</span></a><form class="hanswer" method="post" action="/items/7/answer"><textarea id="atext-7"></textarea></form><a href="#task-7">x</a></li>', "zz", "", True)
+        check("place: a foreign row's item link, form and anchors name its board, with unique ids", 'href="/zz/items/7"' in placed and 'action="/zz/items/7/answer"' in placed and 'id="zz--atext-7"' in placed and 'href="#zz--task-7"' in placed and "zz#7" in placed and 'data-base="/zz"' in placed, placed)
+        placed = _view.place('<li><a href="/zz/items/7">x</a></li>', "zz", "/zz", True) + _view.place('<li><a href="//evil.invalid/x">y</a></li>', "zz", "/zz", True)
+        check("place: a prefixed board's own prefix is not doubled, and a row with a protocol-relative address is not placed", 'href="/zz/items/7"' in placed and "//evil" not in placed and "y</a>" not in placed, placed)
+        placed = _view.place('<li><form class="hanswer" action="/items/1/answer"></form><form action="/items/2/answer"></form></li>', "zz", "", True)
+        check("place: every form is told its board by the server, ahead of whatever a row said, and a row that says one itself is not placed",
+              placed.count('<form data-base="/zz" data-board="zz" ') == 2 and _view.place('<li><form data-base="/other" class="hanswer" action="/items/1/answer"></form></li>', "zz", "", True) == "", placed)
+
+        # ============================================================ a row is checked against what the board's own renderer writes
+        def _row(inner): return {**one, "lists": {**one["lists"], "waiting": [inner]}}
+        refused = [
+            "<li><!--><script>1</script>--></li>", '<li><noscript><p title="</noscript><img src=x onerror=alert(1)>"></li>', "<li><xmp><img src=x onerror=1></li>", "<li><plaintext><script>1</li>",
+            "<li><textarea></textarea><title>x</title></li>", "<li><template><img src=x></template></li>", "<li><![CDATA[x]]></li>", "<!doctype html><li>x</li>", "<li><?php x ?></li>",
+            '<li><form class="hanswer" action="//evil.example/x" data-gid="1"></form></li>', '<li><form data-base="/other" class="hanswer" action="/items/1/answer"></form></li>',
+            '<li><form data-board="x" action="/items/1/answer"></form></li>', '<li><form action="https://evil.example/x"></form></li>', '<li><form action="/\\evil/items/1/answer"></form></li>',
+            '<li><button formaction="//evil.example/x">x</button></li>', '<li><a href="//evil.example/x">x</a></li>', '<li><a href="/\\evil.example">x</a></li>', '<li><a href="&#47;/evil.example">x</a></li>',
+            '<li><a href="&#106;avascript:x()">x</a></li>', '<li><a href="jav&#x09;ascript:x()">x</a></li>', '<li><a href="java\tscript:x()">x</a></li>', '<li><a href="java\x00script:x()">x</a></li>',
+            '<li><a href="data:text/html,x">x</a></li>', '<li><a href="&#100;ata:text/html,x">x</a></li>', '<li><img src="//evil.example/x"></li>', '<li><img src="/x"></li>',
+            '<li><span style="background:url(//evil.example/x)">x</span></li>', '<li><iframe src="/x"></iframe></li>', '<li><object data="/x"></object></li>', '<li><base href="//evil.example/"></li>',
+            '<li><meta http-equiv="refresh" content="0;url=//evil.example"></li>', '<li><style>x{}</style></li>', '<li><svg onload="x()"></svg></li>', '<li><svg><script>1</script></svg></li>',
+            '<li><a href=/x>x</a></li>', "<li><a href='/x'>x</a></li>", "<li>x", "<li>x</li><li>y</li>", "<li>x</li><script>1</script>"]
+        still = [x for x in refused if _rows.valid(_row(x))]
+        check("the shape check refuses every row that is not the board's own markup: a comment, noscript, xmp, plaintext, a foreign form or link address, a spoofed data-base, entity and tab variants, an iframe, object, base, meta, style, svg onload", not still, still)
+        form = '<li><form class="hanswer" data-gid="1" action="/items/7/answer"><input type="hidden" name="token" value=""></form><a href="/items/7">x</a></li>'
+        ws = ["\t", "\n", "\r", "\x0c", "  ", "/", "\x0b"]
+        hostile = ['<li><FORM class="hanswer" data-gid="1" ACTION="/items/7/answer"><input type="hidden" name="token" value=""></FORM></li>', form.replace("action=", "ACTION="), form.replace("action=", "Action="),
+                   form.replace('href=', "HREF="), form.replace("href=", "Href="), form.replace("<form ", "<Form "), form.replace("</form>", "</FORM>"), form.replace("</form>", "</form >"),
+                   form.replace("<form ", '<form DATA-BASE="/other" '), form.replace("<form ", '<form Data-Board="x" '), form.replace('class="hanswer"', "class='hanswer'"), form.replace('class="hanswer"', "class=hanswer"),
+                   form.replace("<li>", "<LI>"), form.replace("<a ", "<A "), form.replace('type="hidden"', 'TYPE="hidden"')]
+        hostile += [form.replace("<form ", "<form" + w) for w in ws] + [form.replace('" action', '"' + w + "action") for w in ws] + [form.replace("<a href", "<a" + w + "href") for w in ws] + [form.replace("</form>", "</form" + w + ">") for w in ws]
+        ents = ["&#47;", "&#x2f;", "&#X2F;", "&sol;", "&#47", "&#x2f", "&sol", "&amp;#47;", "&amp;sol;", "&#0047;", "&#35;", "&num;", "&Tab;", "&NewLine;", "&colon;", "&#58;", "&#x3a;", "&#9;", "&#10;", "&#38;", "&amp;"]
+        for e in ents:
+            hostile += [form.replace('action="/items', f'action="{e}items').replace('href="/items', 'href="/items'), form.replace('href="/items', f'href="{e}items'), form.replace('action="/items', f'action="/{e}items'),
+                        form.replace('class="hanswer"', f'class="h{e}answer"'), form.replace('<a href', f'<a id="a{e}1" href'), form.replace('data-gid="1"', f'data-gid="{e}1"'), form.replace('href="/items/7"', f'href="{e}/items/7"')]
+        for e in ents:
+            hostile += [form.replace("<form ", f'<form data-base="{e}other" '), form.replace("<form ", f'<form data-board="{e}other" '), form.replace("<form ", f'<form id="f{e}1" ')]
+        hostile += ["<li><li></li></li>", "<li>x<li>y</li></li>"]
+        took = [x for x in hostile if _rows.valid(_row(x))]
+        check("the shape check holds a row to the one written form of a start tag: upper or mixed case, a tab, newline, return, form feed, two spaces, `<form/`, a single-quoted or bare value, in any tag or attribute name, are refused", not took, took[:3])
+        ext = '<li><a href="https://example.com/x" target="_blank" rel="noopener">x</a></li>'
+        check("... a link off this host is taken only with target _blank and rel noopener", _rows.valid(_row(ext)) and not _rows.valid(_row(ext.replace(' rel="noopener"', ""))) and not _rows.valid(_row(ext.replace(' target="_blank"', ""))) and not _rows.valid(_row(ext.replace('"noopener"', '"opener"'))), None)
+        corpus = [x for x in refused + hostile + [form, ext] if _rows.valid(_row(x))]
+        check("an entity in free text (a title) is still taken, and one in an address or a name is not", _rows.valid(_row('<li><span title="a &amp; b">x &amp; y</span></li>')) and not _rows.valid(_row('<li><a href="&#47;items/7">x</a></li>')), None)
+        from html.parser import HTMLParser as _HP
+        class _Dec(_HP):
+            def __init__(s): super().__init__(convert_charrefs=True); s.t = []
+            def handle_starttag(s, tag, attrs): s.t.append((tag, dict(attrs)))
+        def _decoded(h):
+            d = _Dec(); d.feed(h); return d.t
+        bad = []
+        for x in corpus:
+            y = _view.place(x, "zz", "", True)
+            for tg, at in _decoded(y):      # what a browser reads of the placed row, entities undone
+                if tg == "form" and not (at.get("data-base") == "/zz" and at.get("action", "").startswith("/zz/") and not at["action"].startswith("//")):
+                    bad.append((tg, at))
+                if tg == "a" and not re.match(r"(/zz/|#|https?://)", at.get("href", "")):
+                    bad.append((tg, at))
+            forms = re.findall(r"<form\b[^>]*>", y)
+            bad += [t for t in forms if 'data-base="/zz"' not in t or not re.search(r'action="/zz/', t)]
+            bad += [t for t in re.findall(r"<a\b[^>]*>", y) if not re.search(r'href="(/zz/|#|https?://)', t)]
+        check("placing every row the check takes leaves each form told its board with an address under it, and each link under it too", len(corpus) >= 2 and not bad, bad[:3])
+        real = [x for k in ALL5 for x in got["lists"][k]]
+        check("... and takes every row the board's real renderer drew (decision cards, note box, step, Done chip)", len(real) >= 4 and all(_rows.valid(_row(x)) for x in real) and any("<textarea" in x for x in real), len(real))
+
+        # ============================================================ the check and place read a row once (home_rows.parse), and an HTML reader reads the tags they read
+        import html as _html, random
+        from stackshot.web.ui import render as _R
+        class _Tags(_HP):      # another reader of HTML: each start tag and its attributes as an HTML tokenizer reads them (names in lower case, values decoded)
+            def __init__(s): super().__init__(convert_charrefs=True); s.t = []
+            def handle_starttag(s, tag, attrs): s.t.append((tag, _srt(attrs)))
+        def _srt(at): return sorted(at, key=lambda a: (a[0], a[1] is None, a[1] or ""))
+        def read_tags(h):
+            d = _Tags(); d.feed(h); d.close(); return d.t
+        def as_read(toks):      # the tokens the check passed, as that reader has them
+            return [(t.tag.lower(), _srt([(k.lower(), None if v is None else _html.unescape(v)) for k, v in t.attrs])) for t in toks if isinstance(t, _rows.Start)]
+        IDREF = ("id", "for", "aria-controls", "aria-describedby", "aria-labelledby", "data-xp")
+        def moved(tags, nm="zz"):      # the tags as place writes them for a board this server does not serve (prefix ""): forms told their board, addresses under /zz, ids under zz--
+            out = []
+            for tg, at in tags:
+                new = [("data-base", "/" + nm), ("data-board", nm)] if tg == "form" else []
+                for k, v in at:
+                    if v is not None and k in ("href", "action") and v[:1] == "#": v = f"#{nm}--{v[1:]}"
+                    elif v is not None and k in ("href", "action") and v[:1] == "/" and not _view._SHARED.match(v): v = f"/{nm}{v}"
+                    elif v is not None and k in IDREF: v = f"{nm}--{v}"
+                    new.append((k, v))
+                out.append((tg, _srt(new)))
+            return out
+        icon_rows = [x for x in real if _R._SEND_ICON in x]
+        placed = [_view.place(x, "zz", "", True) for x in icon_rows]
+        check("a real row with the home page's Send icon is placed with the icon byte for byte, its viewBox=\"0 0 24 24\" kept",
+              icon_rows and 'viewBox="0 0 24 24"' in _R._SEND_ICON and all(p.count(_R._SEND_ICON) == x.count(_R._SEND_ICON) for x, p in zip(icon_rows, placed)), [re.findall(r"<svg[^>]*>", p)[:1] for p in placed[:1]])
+        check("... and every real row is placed with the tags and attributes it was drawn with, moved to its board and nothing else", all(read_tags(_view.place(x, "zz", "", True)) == moved(read_tags(x)) for x in real), None)
+        evil = ['<li><a viewBox="0 0 href=" class="x" href="/ok">x</a></li>', '<li><form viewBox="0 action=" method="post" class="hanswer" action="/items/7/answer"></form></li>',
+                '<li><a viewBox="0 0 onclick onfocus=" id="x" href="/ok">x</a></li>', '<li><span viewBox="0 0 onclick=" class="x">x</span></li>',
+                '<li><button viewBox="0 formaction=" type="submit" name="n">x</button></li>', '<li><svg viewBox="&#47;&#47;x"></svg></li>',
+                '<li><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 20V4"/></svg></li>']
+        wrong = []
+        for x in evil:
+            toks, y = _rows.parse(x), _view.place(x, "zz", "", True)
+            names = {k for _, at in read_tags(y) for k, _ in at}
+            if not (toks is None and y == "" and not _rows.valid(_row(x)) or toks is not None and _rows.valid(_row(x)) and as_read(toks) == read_tags(x) and read_tags(y) == moved(as_read(toks))
+                    and not names & {"onclick", "onfocus", "formaction", "view"} and all(v.startswith(("/zz/", "#zz--")) for _, at in read_tags(y) for k, v in at if k in ("href", "action"))):
+                wrong.append((x, y))
+        check("a value that holds attribute-like words (viewBox=\"0 0 href=\", \"0 action=\", \"0 0 onclick onfocus=\", \"0 formaction=\") is one value to the check, to place and to an HTML reader: "
+              "no attribute is added, none taken from inside it, and every address still moves to its board", not wrong, wrong[:2])
+        check("... and an entity in such a value (viewBox=\"&#47;&#47;x\") is refused, by the check and by place", not _rows.valid(_row(evil[5])) and _view.place(evil[5], "zz", "", True) == "" and _rows.parse(evil[-1]) is not None)
+        nl = ['<li><a href="/x\n">x</a></li>', '<li><form method="post\n" action="/items/7/answer"></form></li>', '<li><input type="hidden\n" name="n" value=""></li>',
+              '<li><form method="post" action="/items/7/answer\n"></form></li>', '<li><span id="x\n">x</span></li>', '<li><span data-ts="12\n">x</span></li>']
+        check("a value held to a pattern is held whole: one that ends in a newline is refused, and the same row without the newline taken",
+              not any(_rows.valid(_row(x)) for x in nl) and all(_rows.valid(_row(x.replace("\n", ""))) for x in nl), [x for x in nl if _rows.valid(_row(x))])
+        one_form = ['<li><a href="/x" href="/y">x</a></li>', '<li><a href="/x" onclick>x</a></li>', '<li><a href>x</a></li>', '<li><span hidden="">x</span></li>', '<li><span class="x" hidden="hidden">x</span></li>',
+                    '<li><svg viewbox="0 0 24 24"></svg></li>', '<li><svg VIEWBOX="0 0 24 24"></svg></li>', '<li><svg view="0 0 24 24"></svg></li>', '<li><svg view Box="0 0 24 24"></svg></li>',
+                    '<li><a class="x"href="/y">x</a></li>', '<li><a class="x" href="/y" >x</a></li>', '<li><span class="x" hidden >x</span></li>', '<li><br /></li>', '<li><div/></li>',
+                    '<li><a xlink:href="/y">x</a></li>', '<li><a-b class="x">x</a-b></li>', '<li><span class=" x">x</span ></li>',
+                    '<li><textarea><b></b></textarea></li>', '<li><textarea><form action="/items/7/answer"></form></textarea></li>', '<li><textarea><br></textarea></li>']
+        took = [x for x in one_form if _rows.valid(_row(x)) or _view.place(x, "zz", "", True)]
+        check("one written form: a duplicate attribute, a bare one that is not a flag, a flag with a value, viewBox spelled any other way, two attributes with no space between, a space before `>` or `/>`, "
+              "`/>` on a tag that is not void, a name with `:` or a tag with `-`, a tag inside a textarea (a browser reads it as text), are refused by the check and by place",
+              not took and all(_rows.valid(_row(x)) for x in ('<li><span class="x" hidden>x</span></li>', '<li><svg viewBox="0 0 24 24"><path d="M1 2"/></svg></li>', "<li><br/><br></li>")), took[:3])
+        amp = ['<li><a href="/x&amp;y">x</a></li>', '<li><span id="a&#47;b">x</span></li>', '<li><span class="a&amp;b">x</span></li>', '<li><form method="post" action="/items/7&#47;answer"></form></li>',
+               '<li><label for="a&#58;b">x</label></li>', '<li><ul><li>x</li></ul></li>']
+        check("place writes no row with an entity in an address, an id or a class, nor one with a nested <li>; an entity in free text is placed as written",
+              all(_view.place(x, "zz", "", True) == "" for x in amp) and 'title="a &amp; b"' in _view.place('<li><span title="a &amp; b">x &amp; y</span></li>', "zz", "", True), [x for x in amp if _view.place(x, "zz", "", True)])
+        dots = ["/../x", "/%2e%2e/x", "/favicon/../logout", "/./x", "/a/%2E/x", "/a/.%2e/x", "/a/%2e./x", "/a/%2E%2e", "/a/..?q=1", "/a/..#f", "/a%2Fb", "/a%5cb", "/a/%2f../b"]
+        plain = ["/x", "/..x/y", "/a.b/c", "/.well-known/x", "/a/b..c", "/a?next=/../x", "/a#/../x", "/a/...", "/%2ex"]
+        dot_row = lambda h: f'<li><a href="{h}">x</a></li>'
+        check("a link whose path has a . or .. segment (plain or percent-encoded) or an encoded slash refuses the whole row, in parse, valid and place",
+              all(_rows.parse(dot_row(h)) is None and not _rows.valid(_row(dot_row(h))) and _view.place(dot_row(h), "zz", "", True) == "" for h in dots), [h for h in dots if _rows.parse(dot_row(h)) is not None or _view.place(dot_row(h), "zz", "", True)])
+        check("the same links with plain segments (and dots only in a query, a fragment or a longer name) are accepted and placed under the board",
+              all(_rows.parse(dot_row(h)) is not None and _rows.valid(_row(dot_row(h))) and f'href="/zz{h}"' in _view.place(dot_row(h), "zz", "", True) for h in plain), [h for h in plain if _rows.parse(dot_row(h)) is None])
+        check("a shared file is left unprefixed by its whole path: /favicon.svg, /manifest.webmanifest, /apple-touch-icon.png, /fonts/x.woff2 are; /faviconX/y, /fontsX/y, /manifestX and /fonts/a/b.woff2 are placed under the board",
+              all(f'href="{h}"' in _view.place(dot_row(h), "zz", "", True) for h in ("/favicon.svg", "/favicon.svg?v=1", "/manifest.webmanifest", "/apple-touch-icon.png", "/fonts/x.woff2", "/fonts/D2Coding-Regular.woff2?v=3"))
+              and all(f'href="/zz{h}"' in _view.place(dot_row(h), "zz", "", True) for h in ("/faviconX/y", "/fontsX/y", "/manifestX", "/fonts/a/b.woff2", "/favicon.svgx/y")), None)
+        names = ("icons", "favicon", "manifest", "apple-touch", "favicon-x", "manifest-x", "apple-touch-x", "icons-x")
+        from stackshot.core import board_names as _bn
+        bad_links = ["/favicon/x", "/favicon-x/items/1", "/manifest-x/items/1", "/apple-touch-x/items/1", "/icons/x", "/icons/items/1", "/icons-x/items/1", "/manifest/items/1"]
+        got = {h: _view.place(dot_row(h), "zz", "", True) for h in bad_links}
+        check("a link whose first segment is a legal board name (icons, favicon-x, ...) is placed under the board or refused, never unprefixed", all(_bn.valid(n) is None for n in names) and all(f'href="/zz{h}"' in g or g == "" for h, g in got.items()), got)
+        acts = ["/icons/items/1/answer", "/favicon-x/items/1/answer", "/manifest/items/1/answer", "/favicon.svg", "/fonts/x.woff2"]
+        form_row = lambda a: f'<li><form class="hanswer" method="post" action="{a}"><textarea id="atext-1"></textarea></form></li>'
+        gotf = {a: _view.place(form_row(a), "zz", "", True) for a in acts}
+        check("a form action is refused or placed under the board, whatever its path (a shared file is never one)", all(f'action="{a}"' not in g for a, g in gotf.items()), gotf)
+        # A property: rows made by changing real rows (and the ones above) a few characters at a time, mostly inside a tag. Whenever the check takes one, an HTML reader reads the row's tags as the
+        # check's tokens, and reads place's output as those tokens moved to the board; whenever it refuses one, place writes nothing.
+        rng = random.Random(809)
+        PIECES = ('"', "'", "<", ">", " ", "/", "=", "&", "#", ";", "&#47;", "&#x2f;", "&amp;", "&quot;", "&lt;", "&gt;", "href", "action", "formaction", "onclick", "id", "class", "viewBox", "view", "Box",
+                  "data-base", "hidden", "disabled", "value", ' x="', '="', '" ', "</", "/>", "<a ", "<li>", "\n", "\t", "A", "/../", "/./", "%2e%2e", "%2E", "%2f", "/..")
+        seeds = real + [x for x in evil if _rows.parse(x)] + [form, ext]
+        def mutate(x):
+            for _ in range(rng.randint(1, 3)):
+                spans = [m.span() for m in re.finditer(r"<[^<>]*>", x)]
+                if spans and rng.random() < 0.7:
+                    a, b = rng.choice(spans); i = rng.randrange(a, b + 1)
+                else:
+                    i = rng.randrange(len(x) + 1)
+                op = rng.randrange(3)
+                x = x[:i] + rng.choice(PIECES) + x[i:] if op == 0 else x[:i] + x[i + rng.randint(1, 4):] if op == 1 else x[:i] + rng.choice(PIECES) + x[i + 1:]
+            return x
+        took_n, new_tags, wrong, t0 = 0, 0, [], time.monotonic()
+        for _ in range(N := 50000):
+            seed = rng.choice(seeds)
+            x = mutate(seed)
+            toks, y = _rows.parse(x), _view.place(x, "zz", "", True)
+            if _rows.valid(_row(x)) != (toks is not None):
+                wrong.append(("valid and parse disagree", x))
+            elif toks is None:
+                if y != "": wrong.append(("a refused row placed", x))
+            else:
+                took_n += 1
+                new_tags += as_read(toks) != as_read(_rows.parse(seed))
+                if as_read(toks) != read_tags(x) or read_tags(y) != moved(as_read(toks)):
+                    wrong.append(("a taken row read or placed another way", x))
+        print(f"property: {N} rows, {took_n} taken ({new_tags} with a tag or attribute changed), {N - took_n} refused, {time.monotonic() - t0:.1f}s", flush=True)
+        check("for 50,000 rows changed from real ones (seed 809), the check, place and an HTML reader agree on every tag and attribute of every row the check takes, and place writes nothing for a row it refuses",
+              not wrong and took_n >= 2500 and new_tags >= 500, (took_n, new_tags, wrong[:2]))
+        from starlette.applications import Starlette
+        from starlette.routing import Route
+        from stackshot.web.routes import door_home as _dh
+        class _NoAuth:
+            async def verify_token(self, token): return None
+        class _Mcp: auth = _NoAuth()
+        with TestClient(Starlette(routes=[Route(P, _dh.make(_Mcp()))])) as c2:
+            r = c2.get(P, headers=sign("ada"))
+            check("the board's route with a sign-in on: no bearer is 401 invalid_token and holds nothing of the board", r.status_code == 401 and r.json() == {"error": "invalid_token"} and "decision" not in r.text, r.text[:200])
+            r = c2.get(P, headers={**sign("ada"), "Authorization": "Bearer not-a-token"})
+            check("... a bearer the board does not take is 401 too", r.status_code == 401, r.status_code)
 
         # ============================================================ a member taken off a board while the cache holds it
         MEMBERS.write_text(json.dumps({**json.loads(MEMBERS.read_text()), "ada": {"boards": ["main"], "emails": [ADA]}}), encoding="utf-8")

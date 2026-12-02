@@ -915,6 +915,11 @@ _SST_HEAD = ("<script>window.SSD=" + json.dumps(_i18n.js_table("en")).replace("<
 # How long ago, in script: the same forms as i18n.fmt_age ("just now", "12m ago", "3h ago" to 48 h, "5d ago"; q: the ">21h ago" mark of a silence's start), from the table's age.* keys.
 _AGE_FN = ("function fa(s,q){var m=Math.floor(Math.max(s,0)/60),k=m<60?'age.min':m<2880?'age.hour':'age.day',n=m<60?m:m<2880?Math.floor(m/60):Math.floor(m/1440);"
            "return q?'>'+SST(k,{n:n}):s<60?SST('age.now'):SST(k,{n:n})}")
+# The ages kept current in script: every [data-ts] (epoch seconds) is redrawn every 30 s, and the "rendered" line of the home page goes grey when its stamp is older than its limit. The home page and the all-boards page run it the same.
+_TICK_JS = ("function dur(s){var m=Math.floor(Math.max(s,0)/60);return m<60?m+'m':m<2880?Math.floor(m/60)+'h':Math.floor(m/1440)+'d'}" + _AGE_FN +
+            "\nfunction tick(){var n=Date.now()/1000;document.querySelectorAll('[data-ts]').forEach(function(e){var s=n-(+e.getAttribute('data-ts'));e.textContent=fa(s,e.hasAttribute('data-q'))});\n\n"
+            "var g=document.getElementById('rendered'),gs=g&&g.querySelector('[data-ts]');if(gs)g.classList.toggle('old',n-(+gs.getAttribute('data-ts'))>+g.getAttribute('data-stale'))}\n"
+            "tick();setInterval(tick,30000);")
 # The last activity of an On agent row, kept current in script: every [data-at] (epoch seconds of the activity) is redrawn every 30 s. The age (.ir-age) says it as i18n.fmt_span does ("<1m", "46m", "1h 44m", "2d 3h", the age.span_* keys), the
 # pill (.ir-pill) as the band says (its data-w-ok, data-w-warn and data-w-bad, the words in the person's language: they are on the element, not in the string table every page carries), and both take the band in data-b: ok under 45 minutes, warn from 45 up to and including 60, bad only past 60 minutes
 # (model/last_activity.py BAND_* and band(); keep them in step: the script bands the age in seconds, as the model does, so that exactly an hour is amber and one second more is red). data-at is whole seconds, the same value the server banded by. A time ahead of the page's clock by more than
@@ -1033,9 +1038,13 @@ def _viewer_is_admin() -> bool:
     """Whether the page being drawn is the admin's (core/members.py is_admin_viewer): Machines, Runners, Anchor hub and Audit are drawn for the admin only."""
     from stackshot.web.board_home import viewer as _viewer
     return _members.is_admin_viewer(_viewer())
+def _landing() -> str:
+    """Where the logo goes: `/`, the page of every board the person is on, on a server that offers one (routes/my_boards.py enabled); else this board's own home."""
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    return "/" if _mb.enabled() else under("/")
 def _site_title(title: str, src: str, h1: bool = False) -> str:
     tag = "h1" if h1 else "p"
-    return f'<{tag} class="site"><a href="{under("/")}"><img class="logo" src="{src}" alt="" aria-hidden="true">{esc(title)}</a></{tag}>'
+    return f'<{tag} class="site"><a href="{_landing()}"><img class="logo" src="{src}" alt="" aria-hidden="true">{esc(title)}</a></{tag}>'
 # The "rendered … ago" line, drawn once for every page with the header (page_header) and kept beside the site title: grey while the page is current, warn-coloured past the stale threshold
 # (_stale_s: 1.5 publish periods). `stamp_html` is the stamp span (Board.stamp); the home page's shell fingerprint passes "" (the per-render value taken out). The text of the span and the
 # warn colour are kept current by the home page's tick and live update, and on every other page by _STAMP_JS (panel_tail). Under 600 px the word "rendered" is left off (.rw), the age stays.
@@ -1346,7 +1355,7 @@ btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','
 function fail(t){if(window.ssDecided){var m=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||'');if(m)ssDecided(m[1],false)}btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
 fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
 return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}
-if(r.ok&&j&&typeof j.sent==='string'){var to=typeof j.to==='string'?j.to:F.getAttribute('action').replace(/\/answer$/,'')+'?sent='+encodeURIComponent(j.sent);if(/^\/(?!\/)/.test(to)){location.replace(to);return}}
+if(r.ok&&j&&typeof j.sent==='string'){var bb=F.getAttribute('data-board'),m2=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||''),to=bb&&m2?location.pathname+'?sent='+encodeURIComponent(j.sent)+'&item='+encodeURIComponent(m2[1])+'&board='+encodeURIComponent(bb):typeof j.to==='string'?j.to:F.getAttribute('action').replace(/\/answer$/,'')+'?sent='+encodeURIComponent(j.sent);if(/^\/(?!\/)/.test(to)){location.replace(to);return}}
 t=String(t||'').replace(/\s+/g,' ').trim();if(!r.ok&&t&&t.length<400&&!/^</.test(t))return fail(t);
 fail(SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status}))})
 },function(){fail(SST('js.answer.no_answer'))})})})();</script>"""
@@ -1531,24 +1540,26 @@ var t=e.target;if(!t||!t.matches||!t.matches(Q))return;var f=t.form;if(!f)return
 if(!mod&&(e.shiftKey||e.altKey||touch()))return;
 e.preventDefault();if(e.repeat)return;var b=f.querySelector('button[name=act]');if(!b||b.disabled)return;if(f.requestSubmit)f.requestSubmit(b);else b.click()})})();</script>"""
 _HOME_JS = r"""(function(){var T={},SK='ss-home-scroll';
+function bs(f){var b=f.getAttribute('data-base');return b?[b,'answer-tokens'].join('/'):'@ROOT@/answer-tokens'}
+function kf(f){return bs(f)+'|'+f.getAttribute('data-gid')}
 function run(){var F=[].slice.call(document.querySelectorAll('form.hanswer[data-gid]'));if(!F.length)return;if(!window.fetch){F.forEach(function(f){f.hidden=true});return}
-var need=F.map(function(f){return f.getAttribute('data-gid')}).filter(function(g,i,a){return !(g in T)&&a.indexOf(g)===i});
-function show(){F.forEach(function(f){var t=T[f.getAttribute('data-gid')],i=f.querySelector('input[name=token]');if(t&&i){i.value=t;f.hidden=false;[].forEach.call(f.querySelectorAll('button[disabled]:not([data-spent])'),function(b){b.disabled=false});if(window.ssCards)ssCards.sync(f)}});if(window.ssAttach)ssAttach.all()}
+var need={};F.forEach(function(f){var b=bs(f),g=f.getAttribute('data-gid');if(!(kf(f) in T)){var a=need[b]=need[b]||[];if(a.indexOf(g)<0)a.push(g)}});
+function show(){F.forEach(function(f){var t=T[kf(f)],i=f.querySelector('input[name=token]');if(t&&i){i.value=t;f.hidden=false;[].forEach.call(f.querySelectorAll('button[disabled]:not([data-spent])'),function(b){b.disabled=false});if(window.ssCards)ssCards.sync(f)}});if(window.ssAttach)ssAttach.all()}
 function giveup(){F.forEach(function(f){var i=f.querySelector('input[name=token]');if(!(i&&i.value))f.hidden=true})}
-if(!need.length){show();giveup();return}
-fetch('@ROOT@/answer-tokens?ids='+encodeURIComponent(need.join(',')),{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
-.then(function(r){return r.ok&&!r.redirected?r.json():null}).then(function(d){if(d)need.forEach(function(g){if(d[g])T[g]=d[g]});show();giveup()}).catch(giveup)}
+var bases=Object.keys(need);if(!bases.length){show();giveup();return}
+Promise.all(bases.map(function(b){return fetch(b+'?ids='+encodeURIComponent(need[b].join(',')),{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
+.then(function(r){return r.ok&&!r.redirected?r.json():null}).then(function(d){if(d)need[b].forEach(function(g){if(d[g])T[b+'|'+g]=d[g]})}).catch(function(){})})).then(function(){show();giveup()})}
 run();document.addEventListener('stackshot:swapped',run);
-document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.hanswer'))return;var tk=f.querySelector('input[name=token]');if(!tk||!tk.value){ev.preventDefault();return}var tn=Date.now();if(f._sent&&tn-f._sent<8000){ev.preventDefault();return}f._sent=tn;var b=f.querySelector('input[name=back]');if(!b)return;
+document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.hanswer'))return;var tk=f.querySelector('input[name=token]');if(!tk||!tk.value){ev.preventDefault();return}var tn=Date.now();if(f._sent&&tn-f._sent<8000){ev.preventDefault();return}f._sent=tn;var b=f.querySelector('input[name=back]');if(!b||(f.hasAttribute&&f.hasAttribute('data-base')))return;
 b.value=location.pathname;try{sessionStorage.setItem(SK,JSON.stringify({y:Math.round(window.scrollY||0),t:Date.now(),p:location.pathname}))}catch(e){}},true);
 (function(){var q=new URLSearchParams(location.search),k=q.get('sent'),N=document.getElementById('sent-notes');if(!k||!N)return;var m;try{m=JSON.parse(N.getAttribute('data-notes'))[k]}catch(e){}
 var S=null,h0=document.documentElement.scrollHeight,np=null,Y=0;try{S=JSON.parse(sessionStorage.getItem(SK));sessionStorage.removeItem(SK)}catch(e){}
-if(m){var p=document.createElement('p');p.className='isent '+m[0];p.setAttribute('role','status');var id=q.get('item'),nm='',lab='';
-if(id&&/^(?:[a-z]\d+|[1-9]\d*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9]\d*)$/.test(id)){lab=/^\d+$/.test(id)?(N.getAttribute('data-hash')||'')+id:id;var d=id.match(/^([a-z])(\d+)$/),rw=document.getElementById(d?'task-'+d[1]+'-'+d[2]:/^\d+$/.test(id)?'task-g-'+id:''),g=rw&&rw.querySelector('.hgoal');nm=g?g.textContent:''}
+if(m){var p=document.createElement('p');p.className='isent '+m[0];p.setAttribute('role','status');var id=q.get('item'),nm='',lab='',bd=q.get('board');bd=bd&&/^[a-z0-9][a-z0-9-]*$/.test(bd)?bd:'';
+if(id&&/^(?:[a-z]\d+|[1-9]\d*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9]\d*)$/.test(id)){lab=bd?bd+'#'+id:/^\d+$/.test(id)?(N.getAttribute('data-hash')||'')+id:id;var d=id.match(/^([a-z])(\d+)$/),rw=bd?null:document.getElementById(d?'task-'+d[1]+'-'+d[2]:/^\d+$/.test(id)?'task-g-'+id:''),g=rw&&rw.querySelector('.hgoal');nm=g?g.textContent:''}
 var th=q.get('then'),ms=m[1],sk=k==='done'||k==='donenote'||k==='stepreply';if(sk&&th&&th.length<=80&&[].some.call(document.querySelectorAll('.hwho'),function(x){return x.textContent===th}))ms=SST(k==='done'?'js.sent_done':k==='donenote'?'js.sent_done_note':'js.sent_note',{who:th});
 if(sk&&rw)[].forEach.call(rw.querySelectorAll('form.hstep button[name=act]'),function(b){b.disabled=true;b.setAttribute('data-spent','1')});
 var tx=(nm?nm+' ('+lab+')':lab)+(nm||lab?' — ':'')+ms;
-if(lab){var a=document.createElement('a');a.className='isentl';a.setAttribute('href','@ROOT@/items/'+id);a.setAttribute('target','_blank');a.setAttribute('rel','noopener');a.textContent=tx;p.appendChild(a)}else p.textContent=tx;
+if(lab){var a=document.createElement('a');a.className='isentl';a.setAttribute('href',bd?['',bd,'items',id].join('/'):'@ROOT@/items/'+id);a.setAttribute('target','_blank');a.setAttribute('rel','noopener');a.textContent=tx;p.appendChild(a)}else p.textContent=tx;
 var c=document.querySelector('header.top')||document.getElementById('counts')||N;if(c&&c.parentNode){c.parentNode.insertBefore(p,c.nextSibling);np=p}}
 if(S&&S.y>0&&S.p===location.pathname&&!location.hash&&Date.now()-S.t>=0&&Date.now()-S.t<15000){Y=S.y+(document.documentElement.scrollHeight-h0);window.scrollTo(0,Y);
 if(np){np.style.cssText='position:sticky;top:calc(var(--hdr,0px) + 8px);z-index:8';setTimeout(function(){np.style.cssText=''},8000)}
@@ -1734,6 +1745,13 @@ document.addEventListener('stackshot:poll',refresh)})();"""
 # The scripts above are written with @ROOT@ where an address starts, filled in once here.
 _AUDIT_JS = _AUDIT_JS.replace("@GK@", json.dumps(_AUDIT_GROUPS)).replace("@NK@", json.dumps(_AUDIT_NOTES))     # the English names of the audit groups and the card's notes, to the keys the script asks the table for
 _ANSWER_JS, _HOME_JS, _LANDED_JS, _LIVE_JS, _AUDIT_JS = (x.replace("@ROOTR@", PREFIX.replace("/", "\\/")).replace("@ROOT@", PREFIX) for x in (_ANSWER_JS, _HOME_JS, _LANDED_JS, _LIVE_JS, _AUDIT_JS))
+
+
+def row_scripts() -> str:
+    """The scripts a page needs to draw and use the home's rows (their answer forms, cards, note box, Done chip, Copy boxes, ages), the set the home page ends with, for a page that draws rows without the home's chrome (the all-boards page at `/`):
+    the form's token is fetched from the board the form's `data-base` names (this server's when it has none), and the answer is sent to the form's own action."""
+    return (_CARDS_JS + _attach.bundle() + f"<script>{_HOME_JS}</script>" + _ANSWER_JS + f"<script>{_ABOX_JS}</script>" + _SENDKEY_JS + _COPY_JS
+            + f"<script>(function(){{{_TICK_JS}\n{_LACT_JS}}})();</script>")
 
 
 # The in-place update's fingerprints: the stackshot-blocks meta lists each top-level block of the board by its id with
@@ -4204,16 +4222,17 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         if not pairs: return _top_fold(sid, f'<h2>{esc(title)} <span class="count">0</span></h2>', f'<p class="empty">{esc(empty)}</p>', is_open=(which in (_home.YOUR_MOVE, RELEASE_LIST)), aside=aside)
         body = self.scope_sections(f"home.{sid}", pairs, lambda p: self.home_row(p[0], p[1], which, named=True), row=lambda p: p[0])
         return _top_fold(sid, f'<h2>{esc(title)} <span class="count">{len(pairs)}</span></h2>', body, is_open=(which in (_home.YOUR_MOVE, RELEASE_LIST)), aside=aside)
-    def home_counts(self, lists=None, off_home=False):
+    def home_counts(self, lists=None, off_home=False, totals=None):
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):
         one card per count, the number over its label, each a link: Your move, On agent, Queued for release and Waiting to their lists, Closed to the Closed page (/closed, the Landed page renamed).
         Closed: the number is the items closed in the last 14 days, done, dropped and superseded alike (len(self.done), the Last 14 days section's count), and on the label line, right after the word "Closed", the count
         "N new" as green text (the number stands alone above it where the line has room; where the label line is too narrow for it, "N new" moves up beside the number, never clipped), N the closes of agents that he has not cleared (landed_count, the New section's count, which reaches back over all the days landed.py keeps a close, not only the 14); no count at 0. The card look is the board's old state tiles (.stat). Closed is drawn at 0 too, number muted: the row keeps one shape.
         Every card is 60 px tall at every width (a label never wraps; Queued for release says "Queued" where the column is narrow); the count is part of that. The column is the same with the side panel closed as with it pinned (the CSS caps the column to the pinned one's in every state),
         so the cards' size and that wording never follow the panel.
+        `totals` (the all-boards page at `/`: {your-move, agents, release, waiting, closed, new} -> the count over every board the person is on) draws the five cards from those numbers (plus `closed` and `new`), each linking to its own list on that page.
         `lists` is home_lists() (default: drawn here, so a page that is not home gets the same four counts home shows from the same code). `off_home=True` (every page but home): the four list cards link to home
         with that list open (`/#your-move` and so on: home opens the section a hash names, _FOLD_JS), where on home itself they are the bare `#your-move` that filters in place."""
-        lists = self.home_lists() if lists is None else lists
+        lists = self.home_lists() if lists is None and totals is None else lists
         at = under("/") if off_home else ""
         def card(href, cls, label, n, tip="", short="", new=0):
             t = f' title="{esc(tip)}"' if tip else ""
@@ -4222,6 +4241,13 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
             nk, bk = _hnew_parts(n, new)
             need = f' style="--need:{_hnew_need(n, new)};--nk:{nk:g};--bk:{bk:g}"' if new else ""      # the number line's width in px with the count beside the number, for the narrow rules (_hnew_css)
             return f'<a class="hcard{cls}" href="{href}"{t}{need}><b>{n}</b><span>{label}{badge}</span></a>'
+        if totals is not None:
+            return (f'<nav class="hcards" id="counts" aria-label="{esc(_t("home.counts"))}">'
+                    + card("#your-move", " call", _ui.title(_ui.YOUR_MOVE), totals[_home.YOUR_MOVE])
+                    + card("#agents-at-work", "", _ui.title(_ui.AGENT), totals[_home.AGENTS])
+                    + card("#queued-release", "", _ui.title(_ui.RELEASE), totals[RELEASE_LIST], _t("home.queued_tip"), short=_t("home.queued_short"))
+                    + card("#waiting-list", "", _ui.title(_ui.WAITING), totals[_home.WAITING])
+                    + card("#closed-list", "" if totals["closed"] else " zero", _ui.word(_ui.CLOSED), totals["closed"], _t("home.closed_tip") + (_t("home.closed_tip_new", n=totals["new"]) if totals["new"] else ""), new=totals["new"]) + '</nav>')
         nl = self.landed_count()        # the closes of agents that he has not cleared: exactly the lines of the New section of the Closed page
         nd = len(self.done)             # the items closed in the last 14 days, done, dropped and superseded alike: exactly the rows of the Last 14 days section
         return (f'<nav class="hcards" id="counts" aria-label="{esc(_t("home.counts"))}">'
@@ -4423,16 +4449,16 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                 f'{runs_head}{runs}{note}</main>'
                 + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + '</body></html>')
 
-    def page_header(self, q: str = "", counts: str | None = None, h1: bool = False, conn: str = "", rstamp: str | None = None, search_page: bool = False) -> str:
+    def page_header(self, q: str = "", counts: str | None = None, h1: bool = False, conn: str = "", rstamp: str | None = None, search_page: bool = False, chips: str = "") -> str:
         """The header every page of the board starts with, the home page's own: the theme and summary-panel buttons, the site title (a link to "/") with the rendered line beside it (_rendered_line), the five count cards (home_counts) and the search box.
         Home passes its parts in (`counts`: the live block it swaps in place; `h1`: the title is its h1; `conn`: the connection notice; `rstamp`: the rendered line's stamp, "" for the shell fingerprint); every
         other page calls it bare and gets the cards drawn by the same code from the same Board (home_counts with off_home: the four list cards link to home with that list open, Closed to /closed),
-        the title a <p> because those pages have their own h1. The panel button is drawn for an open panel, as every page is (apply_panel_open changes it for a person whose panel is stored closed); `q` is the search box's text (the Search page); `search_page=True` (the Search page) makes the box search in place, where every other page's box opens its results in a new tab (_search.box). Cost: one
+        the title a <p> because those pages have their own h1. The panel button is drawn for an open panel, as every page is (apply_panel_open changes it for a person whose panel is stored closed); `q` is the search box's text (the Search page); `chips` (the all-boards page at `/`) is the row of board links drawn under the search box; `search_page=True` (the Search page) makes the box search in place, where every other page's box opens its results in a new tab (_search.box). Cost: one
         classification of the open rows, which the Board holds (home_lists) and the page's own lists may share, and the Closed numbers the Board already computed; no store read, no GitHub call of its own."""
         counts = self.home_counts(off_home=True) if counts is None else counts
         rl = (_rendered_line(self.stamp(self.now), _t("home.drawn_tip", when=self.when(self.now))) if rstamp is None
               else _rendered_line(rstamp))         # a page drawn per request says when it was drawn; home's line is about the published board
-        return (f'<header class="top">\n{_theme_btn()}{_panel_btn()}\n{conn}<div class="hbar">{_site_title(self.title, icon_href("favicon.svg"), h1=h1)}{_board_switcher(self.title)}{rl}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n</header>')
+        return (f'<header class="top">\n{_theme_btn()}{_panel_btn()}\n{conn}<div class="hbar">{_site_title(self.title, icon_href("favicon.svg"), h1=h1)}{_board_switcher(self.title)}{rl}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n{chips}</header>')
 
     def panel_tail(self) -> str:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same
@@ -4782,11 +4808,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
 {_TOTOP_JS}
 <script>
 {_HDR_JS}
-(function(){{function dur(s){{var m=Math.floor(Math.max(s,0)/60);return m<60?m+'m':m<2880?Math.floor(m/60)+'h':Math.floor(m/1440)+'d'}}{_AGE_FN}
-function tick(){{var n=Date.now()/1000;document.querySelectorAll('[data-ts]').forEach(function(e){{var s=n-(+e.getAttribute('data-ts'));e.textContent=fa(s,e.hasAttribute('data-q'))}});
-
-var g=document.getElementById('rendered'),gs=g&&g.querySelector('[data-ts]');if(gs)g.classList.toggle('old',n-(+gs.getAttribute('data-ts'))>+g.getAttribute('data-stale'))}}
-tick();setInterval(tick,30000);
+(function(){{{_TICK_JS}
 {_LACT_JS}
 var NET=new RegExp({json.dumps(_NET_ERR)},'i');
 var gone=false;document.addEventListener('stackshot:signedout',function(){{gone=true}});

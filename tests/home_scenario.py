@@ -377,7 +377,7 @@ r4 = row_of(YM, 4)
 check("ask: a step with a link and no command shows the link inline, in no code block", 'href="https://example.invalid/portal/setup"' in r4 and '<div class="cmd">' not in r4 and "<pre>" not in r4, r4)
 check("ask: Agents at work and Waiting rows carry no form", "hanswer" not in AW + WL and "<textarea" not in AW + WL)
 check("ask: nothing on the lists pushes or sends: the only forms are the Your move answer forms (the owner submits them), no script sits in a row", all(f.startswith('<form class="hanswer') for f in re.findall(r"<form[^>]*>", YM + AW + WL)) and "<script" not in YM + AW + WL)
-check("ask: the page script asks for tokens by GET and shows only the forms it gets one for", "fetch('/answer-tokens?ids='" in h and "f.hidden=false" in h and "stackshot:swapped" in h and "button.copy" in h)
+check("ask: the page script asks for tokens by GET and shows only the forms it gets one for", "'/answer-tokens'" in h and "'?ids='" in h and "f.hidden=false" in h and "stackshot:swapped" in h and "button.copy" in h)
 
 # ---- Agents at work ----
 check("Agents at work: oldest first by the age the row shows (the mover's name does not sort; a bare confirm does not move a row; items of one age keep the board's id order)",
@@ -693,7 +693,7 @@ check("home answer: the page carries the item page's own notices (one text per ?
       and render.Board(str(T / "store")).sent_html({"sent": "stale"}).count("Read it again below") == 1
       and "p.className='isent '+m[0]" in _hj and "textContent" in _hj and "history.replaceState(null,'',location.pathname+location.hash)" in _hj and "innerHTML" not in _hj, _notes.keys())
 check("home answer: the notice of a move from a row is one link to the item (built with DOM calls, a new tab with noopener, at the item page's own address), and a notice with no accepted id stays plain text",
-      "if(lab){var a=document.createElement('a');a.className='isentl';a.setAttribute('href','/items/'+id);a.setAttribute('target','_blank');a.setAttribute('rel','noopener');a.textContent=tx;p.appendChild(a)}else p.textContent=tx;" in _hj
+      "if(lab){var a=document.createElement('a');a.className='isentl';a.setAttribute('href',bd?['',bd,'items',id].join('/'):'/items/'+id);a.setAttribute('target','_blank');a.setAttribute('rel','noopener');a.textContent=tx;p.appendChild(a)}else p.textContent=tx;" in _hj
       and _hj.index("if(id&&/^(?:[a-z]") < _hj.index("if(lab){var a=") and "innerHTML" not in _hj and render.id_href("g48") == "/items/48" and render.id_href("a5") == "/items/a5", _hj)
 check("home answer: the notice's link keeps the notice's colors, takes a pointer and the board's hover underline, and fills the notice's padding; the item page's own notice stays plain text",
       ".isent a.isentl{display:block;margin:-6px -10px;padding:6px 10px;border-radius:6px;color:inherit;cursor:pointer}.isent a.isentl:hover,.isent a.isentl:focus-visible{text-decoration:underline}" in h
