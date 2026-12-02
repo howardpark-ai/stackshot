@@ -58,4 +58,4 @@ def register(mcp: Any) -> None:
     """Add the route when this board checks a front door's identity; any other board has no such route."""
     if not _door_settings.settings().identity:
         return
-    mcp.custom_route("/frontdoor/home-lists", methods=["GET"])(make(mcp))      # the literal address: the read-only suite reads each route's methods from its decorator (PATH is the same text)
+    mcp.custom_route(PATH, methods=["GET"])(make(mcp))      # GET only; as door_verify's, a route a normal start has not (the read-only suite's sweep reads literal addresses)
