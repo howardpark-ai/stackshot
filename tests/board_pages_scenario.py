@@ -246,7 +246,13 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     # the small routes at the root
     r = get("/render-stamp"); check("/render-stamp: the render time of the home", r.status_code == 200 and isinstance(r.json().get("ts"), int) and r.json()["ts"] > 1.7e9, r.text)
-    r = get("/receivers.json"); check("/receivers.json answers (503 unavailable without a status file, else the receivers)", r.status_code in (200, 503), r.status_code)
+    _st = T / "state/anchor-hub/status.json"
+    r = get("/receivers.json"); check("/receivers.json: a board with no anchor hub status file answers 200 with {} (no data), no-store", not _st.exists() and r.status_code == 200 and r.json() == {} and r.headers.get("cache-control") == "no-store", (r.status_code, r.text[:80]))
+    _st.write_text("{not json")
+    r = get("/receivers.json"); check("/receivers.json: a garbled status file still answers 503", r.status_code == 503, (r.status_code, r.text[:80]))
+    _st.unlink(); _st.mkdir()
+    r = get("/receivers.json"); check("/receivers.json: a status file that cannot be read (a directory) still answers 503", r.status_code == 503, (r.status_code, r.text[:80]))
+    _st.rmdir()
     import datetime as _dt, zoneinfo as _zi
     _zn = _dt.datetime.now(_zi.ZoneInfo("Asia/Dubai")); _fmt = lambda secs: (_zn - _dt.timedelta(seconds=secs)).strftime("%Y-%m-%d %H:%M:%S")
     (T / "state/anchor-hub/status.json").write_text(json.dumps({"started": "x", "anchors": {}, "receivers": {
