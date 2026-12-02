@@ -439,7 +439,7 @@ try:
                 new = [("data-base", "/" + nm), ("data-board", nm)] if tg == "form" else []
                 for k, v in at:
                     if v is not None and k in ("href", "action") and v[:1] == "#": v = f"#{nm}--{v[1:]}"
-                    elif v is not None and k in ("href", "action") and v[:1] == "/" and not v.startswith(_view._SHARED): v = f"/{nm}{v}"
+                    elif v is not None and k in ("href", "action") and v[:1] == "/" and not _view._SHARED.match(v): v = f"/{nm}{v}"
                     elif v is not None and k in IDREF: v = f"{nm}--{v}"
                     new.append((k, v))
                 out.append((tg, _srt(new)))
@@ -480,11 +480,21 @@ try:
                '<li><label for="a&#58;b">x</label></li>', '<li><ul><li>x</li></ul></li>']
         check("place writes no row with an entity in an address, an id or a class, nor one with a nested <li>; an entity in free text is placed as written",
               all(_view.place(x, "zz", "", True) == "" for x in amp) and 'title="a &amp; b"' in _view.place('<li><span title="a &amp; b">x &amp; y</span></li>', "zz", "", True), [x for x in amp if _view.place(x, "zz", "", True)])
+        dots = ["/../x", "/%2e%2e/x", "/favicon/../logout", "/./x", "/a/%2E/x", "/a/.%2e/x", "/a/%2e./x", "/a/%2E%2e", "/a/..?q=1", "/a/..#f", "/a%2Fb", "/a%5cb", "/a/%2f../b"]
+        plain = ["/x", "/..x/y", "/a.b/c", "/.well-known/x", "/a/b..c", "/a?next=/../x", "/a#/../x", "/a/...", "/%2ex"]
+        dot_row = lambda h: f'<li><a href="{h}">x</a></li>'
+        check("a link whose path has a . or .. segment (plain or percent-encoded) or an encoded slash refuses the whole row, in parse, valid and place",
+              all(_rows.parse(dot_row(h)) is None and not _rows.valid(_row(dot_row(h))) and _view.place(dot_row(h), "zz", "", True) == "" for h in dots), [h for h in dots if _rows.parse(dot_row(h)) is not None or _view.place(dot_row(h), "zz", "", True)])
+        check("the same links with plain segments (and dots only in a query, a fragment or a longer name) are accepted and placed under the board",
+              all(_rows.parse(dot_row(h)) is not None and _rows.valid(_row(dot_row(h))) and f'href="/zz{h}"' in _view.place(dot_row(h), "zz", "", True) for h in plain), [h for h in plain if _rows.parse(dot_row(h)) is None])
+        check("a shared file is left unprefixed by whole segment: /favicon.svg, /favicon/x and /manifest.webmanifest are, /faviconX/y and /fontsX/y are placed under the board",
+              all(f'href="{h}"' in _view.place(dot_row(h), "zz", "", True) for h in ("/favicon", "/favicon.svg", "/favicon/x", "/manifest.webmanifest", "/apple-touch-icon.png", "/fonts/a.woff2", "/icons/a.png"))
+              and all(f'href="/zz{h}"' in _view.place(dot_row(h), "zz", "", True) for h in ("/faviconX/y", "/fontsX/y", "/manifestX", "/icons")), None)
         # A property: rows made by changing real rows (and the ones above) a few characters at a time, mostly inside a tag. Whenever the check takes one, an HTML reader reads the row's tags as the
         # check's tokens, and reads place's output as those tokens moved to the board; whenever it refuses one, place writes nothing.
         rng = random.Random(809)
         PIECES = ('"', "'", "<", ">", " ", "/", "=", "&", "#", ";", "&#47;", "&#x2f;", "&amp;", "&quot;", "&lt;", "&gt;", "href", "action", "formaction", "onclick", "id", "class", "viewBox", "view", "Box",
-                  "data-base", "hidden", "disabled", "value", ' x="', '="', '" ', "</", "/>", "<a ", "<li>", "\n", "\t", "A")
+                  "data-base", "hidden", "disabled", "value", ' x="', '="', '" ', "</", "/>", "<a ", "<li>", "\n", "\t", "A", "/../", "/./", "%2e%2e", "%2E", "%2f", "/..")
         seeds = real + [x for x in evil if _rows.parse(x)] + [form, ext]
         def mutate(x):
             for _ in range(rng.randint(1, 3)):

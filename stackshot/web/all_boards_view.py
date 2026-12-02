@@ -59,14 +59,14 @@ def _t(key: str, **kw: object) -> str:
 
 # ----------------------------------------------------------------------------- placing a board's rows
 _RID = re.compile(r'(<span class="ir-id">)(#?)')
-_SHARED = ("/favicon", "/fonts/", "/manifest", "/apple-touch", "/icons/")      # the files every board serves at the root address; a row names none of them today
+_SHARED = re.compile(r"/(?:(?:favicon|manifest|apple-touch)(?:[.-][^/?#]*)?(?:[/?#]|$)|(?:fonts|icons)/)")      # the files every board serves at the root address (a whole first segment: /favicon.svg, never /faviconX); a row names none of them today
 
 
 def _address(value: str, name: str, prefix: str) -> str:
     """`value`, an address a board's row carries, as it is here: `/<name>` + the address the board drew without its own prefix. A page-local `#x` is the caller's; a protocol-relative `//host` never comes here (home_rows.parse refuses its row)."""
     if prefix and (value == prefix or value.startswith((prefix + "/", prefix + "?", prefix + "#"))):
         value = value[len(prefix):] or "/"
-    return value if value.startswith(_SHARED) else "/" + name + value
+    return value if _SHARED.match(value) else "/" + name + value
 
 
 def place(markup: str, name: str, prefix: str, foreign: bool) -> str:

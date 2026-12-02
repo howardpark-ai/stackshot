@@ -33,6 +33,7 @@ _ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expande
 _BARE = frozenset({"checked", "data-cards", "data-needs-text", "data-step", "disabled", "hidden"})      # the flags, which the board writes with no value and only so; every other attribute has one
 _TEXT_ATTRS = frozenset({"title", "aria-label", "data-tip", "value"})      # free text a person reads: the one place a row may hold an entity
 _PATH = re.compile(r"/(?![/\\])[^\x00-\x20\"'<>\\`]*")      # one slash, then not a slash or a backslash: an address on the same host
+_BAD_SEG = re.compile(r"(?:^|/)(?:\.|%2e){1,2}(?:/|$)|%2f|%5c", re.I)      # a `.` or `..` segment, in the letters or percent-encoded, or an encoded slash or backslash: a path that can leave the board
 _FRAG = re.compile(r"#[^\x00-\x20\"'<>\\`]*")
 _ABS = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][^\x00-\x20\"'<>\\`]*)?")      # a link in a row's text, on an <a> only
 _ACTION = re.compile(r"(?:/[a-z0-9][a-z0-9-]*)?/" + "items" + r"/[A-Za-z0-9._-]+/answer")      # the answer form's address, spelled so the address scans see no item page literal
@@ -119,6 +120,11 @@ def _ok(toks: list[Token]) -> bool:
     return done
 
 
+def _local(v: str) -> bool:
+    """`v` is a path on this host that stays under the board: the path part (before `?` or `#`) has no `.` or `..` segment, plain or percent-encoded, and no encoded slash."""
+    return bool(_PATH.fullmatch(v)) and not _BAD_SEG.search(re.split(r"[?#]", v, 1)[0])
+
+
 def _start_ok(t: Start) -> bool:
     """One start tag's attributes: each listed, once, a flag bare and the rest with a value; an entity (`&`) only in free text; every address a path on this host, a `#fragment`, or on an <a> an http(s) link
     that opens a new tab with rel noopener, as the board writes it; the other values held to their pattern whole. A form names its action."""
@@ -133,7 +139,7 @@ def _start_ok(t: Start) -> bool:
         if "&" in v and k not in _TEXT_ATTRS:
             return False      # an entity in an address, an id, a class or any value the page reads: refused, never decoded and rewritten
         if k == "href":
-            if not (_PATH.fullmatch(v) or _FRAG.fullmatch(v) or (t.tag == "a" and _ABS.fullmatch(v) and at.get("target") == "_blank" and at.get("rel") in ("noopener", "noopener noreferrer"))):
+            if not (_local(v) or _FRAG.fullmatch(v) or (t.tag == "a" and _ABS.fullmatch(v) and at.get("target") == "_blank" and at.get("rel") in ("noopener", "noopener noreferrer"))):
                 return False
         elif k in _BY_NAME and not _BY_NAME[k].fullmatch(v):
             return False
