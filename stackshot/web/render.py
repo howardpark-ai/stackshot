@@ -797,6 +797,32 @@ def font_href() -> str:
     return f"/fonts/{FONT_FILE}?v={v}" if v else f"/fonts/{FONT_FILE}"
 
 
+# The Board's class-level constants live here, at module level, and the class names them back (`Board.NAME is NAME`), so an edit of one binds that name
+# and not the class (tests/suitemap.py picks the suites that read it, not every suite that ran a Board scope). Board's own methods read the module name.
+NO_AGENT = "no agent"      # D7: the group of an open item that sits under no agent (it is the owner's and its `then` names none)
+WATCH = {"bad": ("broken", "needs a person"), "wait": ("waiting", "a notice is waiting for its ruling"), "ok": ("ok", "all heard"),
+         "none": ("—", "nothing watched")}
+HISTORY_CAP = 50
+HIST_NEXT_CLIP = 160
+_SENT = {"decision": ("ok", "Sent: your answer is on the item, it has left your queue, and the agent on it has been told."),
+         "comment": ("ok", "Sent: your comment is on the item and the agent on it has been told."),
+         "empty": ("warn", "Nothing sent: write something in the box, or pick an option."),
+         "emptynote": ("warn", "Nothing sent: write a note to send it."),
+         "toolong": ("warn", "Nothing sent: the text is too long."),
+         "stale": ("warn", "Nothing sent: the item no longer asks this (its question, options or needs changed). Read it again below.",
+                   "Nothing sent: the ask changed before your answer arrived; open the item to read it again."),
+         "stalenote": ("ok", "Sent as a comment: the item no longer asks this, so your note is on it as a comment. Read the item again below.",
+                       "Sent as a comment: the ask changed before your answer arrived, so your note is on the item as a comment; open the item to read it again."),
+         "closednote": ("ok", "Sent as a comment: the item is closed, and your note is on it."),
+         "closed": ("warn", "Nothing sent: the item is closed."),
+         "done": ("ok", "Done: the item goes on to its next mover."),
+         "donenote": ("ok", "Done: the item goes on to its next mover, and your note went along."),
+         "stepreply": ("ok", "Sent: your note is on the item and its next mover has it. It decides whether the step is done, and hands the item back to you if it was a question."),      # the item page names who: sent_html(taken_by=)
+         "nomover": ("warn", "Nobody is set to take this item next, so nothing was recorded. Write a comment instead."),
+         "nostep": ("warn", "Nothing sent: the item has no step for you any more. Read it again below.",
+                    "Nothing sent: the item has no step for you any more; open the item to read it again.")}
+
+
 class Board:
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
 
@@ -986,7 +1012,7 @@ class Board:
     def md_line(self, text, own=""):
         """One line (a Next step) → inline HTML (md_inline), mentions linked."""
         return self.mentions(md_inline(text), own)
-    NO_AGENT = "no agent"      # D7: the group of an open item that sits under no agent (it is the owner's and its `then` names none)
+    NO_AGENT = NO_AGENT
     def _sess_obj(self, r): return self.sess_of(*self.mover_ref(r))
     def mover_ref(self, r):
         """The agent an item sits under on the board, as a (session ref, display name) pair: the session that moves it now (alive: its mover; waiting: the one who picks it up when the wait ends);
@@ -1005,7 +1031,7 @@ class Board:
         """The agent label an item is drawn under ("machine/name"); the no-agent group's name for an open item that sits under none; "" for a closed item with no session
         (a closed item has no mover, so there is nothing to name: the store letter "g" it used to return drew as a stray letter on the Completed rows)."""
         x = self.sess_of(*self.mover_ref(r))
-        if not x: return self.NO_AGENT if r.get("status") != "completed" else ""
+        if not x: return NO_AGENT if r.get("status") != "completed" else ""
         return f"{x.get('machine') or r['L']}/{x.get('name') or x.get('id')}"
     def url(self, r):
         x = self._sess_obj(r); return (x or {}).get("url") or None
@@ -1069,7 +1095,7 @@ class Board:
         rest, seen = [], set()
         for l, (u, g, short) in others.items():
             name = l.split("/", 1)[-1]; seen.add(name)
-            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and l != self.NO_AGENT else "", decl.get(name, "")))
+            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and l != NO_AGENT else "", decl.get(name, "")))
         for name, what in decl.items():                 # a listed agent with no open item still has its line
             if name in seen or name == sname: continue
             x = self.sess.get("name:" + name)
@@ -1201,8 +1227,7 @@ class Board:
     def routing_counts(self, k):
         """The row's last 24 hours from the routing log, over every page that rolls up to it."""
         return _routing.counts(self.group.get(k) or [k], now=self.now.timestamp(), wait=60.0 * float(_cfg.get("pilot", "waiting_minutes") or 60))
-    WATCH = {"bad": ("broken", "needs a person"), "wait": ("waiting", "a notice is waiting for its ruling"), "ok": ("ok", "all heard"),
-             "none": ("—", "nothing watched")}
+    WATCH = WATCH
     def watch(self, k):
         """The row's watch state (a green / yellow / red icon showing status health;
         mapping by my-main), or None for the no-project row. → (state, the detail lines). Precedence bad > wait > ok > none:
@@ -1270,7 +1295,7 @@ class Board:
                     f'<span class="smeta">pasted in {sess}{when} · {chk} · proof of a step, not his words</span></div></details>')
         return (f'<details class="said" id="{e(_said.anchor(n))}">{summary}<div class="sbody"><blockquote>{e(ent["quote"])}</blockquote>'
                 f'<span class="smeta">{e(_OWNER)} in {sess}{when} · {chk}</span></div></details>')
-    HISTORY_CAP = 50
+    HISTORY_CAP = HISTORY_CAP
     def item_versions(self, r):
         """The item's json at every commit of the store's git that touched its file, oldest first, then the file on disk when
         it differs from the last commit (the server commits on a debounce, so the newest write may not be in git yet).
@@ -1306,7 +1331,7 @@ class Board:
         if isinstance(cur, dict) and (not out or out[-1][1] != cur):
             out.append((_vtime(cur) or os.path.getmtime(r["_path"]), cur))
         return out
-    HIST_NEXT_CLIP = 160
+    HIST_NEXT_CLIP = HIST_NEXT_CLIP
     def hist_field(self, r, field, text, suffix=""):
         """One text field's change as a History bullet and its fold (item model section 8, the field named, never the whole field re-dumped) → (bullet html, fold html).
         next: the new text's first line, clipped to HIST_NEXT_CLIP characters (markdown as the Next list reads it), with a closed fold for the rest when there is any; ask, options,
@@ -1316,7 +1341,7 @@ class Board:
             return f"{field} cleared" + esc(suffix), ""
         if field == "next":
             lines = [ln for ln in t.splitlines() if ln.strip()]
-            shown = _ip.clip_md(lines[0], self.HIST_NEXT_CLIP)
+            shown = _ip.clip_md(lines[0], HIST_NEXT_CLIP)
             bullet = "next: " + self.md_line(shown, r["gid"]) + esc(suffix)
             more = len(lines) > 1 or shown != _ip.clean(lines[0])
             title = "the whole next"
@@ -1428,7 +1453,7 @@ class Board:
                     ev.append(("project", e(rl) if rl else f"project: {e(proj(prev))} → <b>{e(proj(v))}</b>"))
                 if prev.get("subject") != v.get("subject"): ev.append(("edit", f"subject edited (was “{e(_tl.bare(prev.get('subject')))}”)"))
                 for word, line in _steps.changes(pm, m, s_ == "completed"):     # a step checked or dropped, one line each
-                    ev.append(("step", f"step {word}: " + self.md_line(_ip.clip_md(line, self.HIST_NEXT_CLIP), r["gid"])))
+                    ev.append(("step", f"step {word}: " + self.md_line(_ip.clip_md(line, HIST_NEXT_CLIP), r["gid"])))
                 if (pm.get("next") or "") != (m.get("next") or ""): ev.append(fev("next", m.get("next")))
                 pa, a_ = str(pm.get("ask") or "").strip(), str(m.get("ask") or "").strip()
                 if pa != a_: ev.append(fev("ask", a_))
@@ -1467,24 +1492,8 @@ class Board:
                     out.append((vi, j + 1, {"ts": (x[2] if len(x) > 2 and x[2] else ts), "kind": "comment", "html": self.hist_bullets([(x[1], "")]), "who": x[3] if len(x) > 3 and x[3] else _OWNER, "what": _ip.plain(x[1]), "comment": True}))
             prev = v
         out.sort(key=lambda x: (-x[0], x[1]))
-        return [x for _vi, _j, x in out[:self.HISTORY_CAP]], max(len(out) - self.HISTORY_CAP, 0)
-    _SENT = {"decision": ("ok", "Sent: your answer is on the item, it has left your queue, and the agent on it has been told."),
-             "comment": ("ok", "Sent: your comment is on the item and the agent on it has been told."),
-             "empty": ("warn", "Nothing sent: write something in the box, or pick an option."),
-             "emptynote": ("warn", "Nothing sent: write a note to send it."),
-             "toolong": ("warn", "Nothing sent: the text is too long."),
-             "stale": ("warn", "Nothing sent: the item no longer asks this (its question, options or needs changed). Read it again below.",
-                       "Nothing sent: the ask changed before your answer arrived; open the item to read it again."),
-             "stalenote": ("ok", "Sent as a comment: the item no longer asks this, so your note is on it as a comment. Read the item again below.",
-                           "Sent as a comment: the ask changed before your answer arrived, so your note is on the item as a comment; open the item to read it again."),
-             "closednote": ("ok", "Sent as a comment: the item is closed, and your note is on it."),
-             "closed": ("warn", "Nothing sent: the item is closed."),
-             "done": ("ok", "Done: the item goes on to its next mover."),
-             "donenote": ("ok", "Done: the item goes on to its next mover, and your note went along."),
-             "stepreply": ("ok", "Sent: your note is on the item and its next mover has it. It decides whether the step is done, and hands the item back to you if it was a question."),      # the item page names who: sent_html(taken_by=)
-             "nomover": ("warn", "Nobody is set to take this item next, so nothing was recorded. Write a comment instead."),
-             "nostep": ("warn", "Nothing sent: the item has no step for you any more. Read it again below.",
-                        "Nothing sent: the item has no step for you any more; open the item to read it again.")}
+        return [x for _vi, _j, x in out[:HISTORY_CAP]], max(len(out) - HISTORY_CAP, 0)
+    _SENT = _SENT
 
 
     # ---------------- the emitters ----------------
@@ -1693,7 +1702,7 @@ class Board:
                     rs = by_proj[k]; u = proj_mirror(k); t = proj_title(k)
                     pl = f"[{t}]({u})" if u else (t if k else "_no project_")
                     ref = lambda l, u: f"`{l}` · [open](<{u}>)" if u else f"`{l}`"
-                    _w = self.watch(k); ach = self.WATCH[_w[0]][0] if _w else ""      # the watch column as a word: ok · waiting · broken · —
+                    _w = self.watch(k); ach = WATCH[_w[0]][0] if _w else ""      # the watch column as a word: ok · waiting · broken · —
                     for i, (l, lu, short, is_agent, lrs, flag, _tip) in enumerate(lines(k, rs)):      # the keeper's line carries the project, its anchors and the total
                         sess = ("" if short or not is_agent else "+ ") + ref(short or l, lu) + (f" ({flag})" if flag else "")
                         head = f"| {pl} | {sess} | {ach or '—'} | {len(rs)} |" if i == 0 else f"|  | {sess} |  |  |"

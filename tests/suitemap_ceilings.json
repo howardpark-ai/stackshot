@@ -11,7 +11,7 @@
  "stackshot/paths.py": 331,
  "stackshot/projects/project_registry.py": 297,
  "stackshot/projects/projects.py": 329,
- "stackshot/web/render.py": 317,
+ "stackshot/web/render.py": 307,
  "tests/_instance.py": 309,
  "tests/_scratch.py": 385
 }
