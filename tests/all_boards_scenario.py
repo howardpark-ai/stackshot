@@ -237,6 +237,9 @@ try:
         order = [re.search(r'class="ir-link"[^>]*>.*?</a>', x, re.S).group(0) for x in rowsm]
         subjects = [re.sub(r"<[^>]*>", "", re.search(r'<span class="hgoal">(.*?)</span>', x, re.S).group(1)) for x in rowsm]
         check("the merged Your move list holds this board's two decisions and the other board's two, oldest first across boards", subjects == ["side oldest decision", "main decision", "side newer decision", "main second decision"], subjects)
+        h2_at, tip_at, last_row = mv.find("</h2>"), mv.find('class="xp"'), mv.rfind("</li>")
+        check("the merged Your move's '?' sits on the heading's line, right after the heading and before the first row, not after the last row",
+              mv.count('class="xp"') == 1 and mv.startswith('<section id="your-move" class="bsec"><div class="bhead-line"><h2>') and 0 < h2_at < tip_at < mv.find("<li") and tip_at < last_row and "<summary>" not in mv[:tip_at], mv[:400])
         hrefs = re.findall(r'<a class="ir-link" href="([^"]*)"', mv)
         check("each row links to the item on its own board's address: another board's at /<board>/items/<id>, this server's own board's at /items/<id>",
               sorted(hrefs) == sorted(["/side/items/11", "/side/items/12", "/items/a2", "/items/a3"]), hrefs)

@@ -97,7 +97,7 @@ with sync_playwright() as p:
             check(f"{tag}: a tap on 'Show N more' shows the rest", pg.evaluate("() => document.querySelectorAll('#board-acme details.more[open] li.irow').length") >= 2)
             off = pg.evaluate(OFF)
             check(f"{tag}: a grey section shows its name and a reason, and no count or row", len(off) == 2 and all(o["count"] == 0 and o["rows"] == 0 and o["why"] for o in off), off)
-            fold = "section#your-move details.fold"
+            fold = "section#board-acme details.fold.sub"
             was = pg.evaluate(f"() => document.querySelector('{fold}').open")
             pg.click(f"{fold} > summary", force=True); pg.wait_for_timeout(60)
             check(f"{tag}: a tap on a fold's summary toggles it", pg.evaluate(f"() => document.querySelector('{fold}').open") != was)

@@ -73,11 +73,6 @@ def _more(rows: list[str]) -> str:
     return (_kit.rows(rows[:LIST_OPEN]) + f'<details class="more"><summary>{_e(_t("boards.more", n=rest))}</summary>' + _kit.rows(rows[LIST_OPEN:]) + "</details>")
 
 
-def _fold(sid: str, h2: str, body: str, is_open: bool, aside: str = "", cls: str = "") -> str:
-    return (f'<section id="{_e(sid, quote=True)}" class="bsec{" " + cls if cls else ""}"><details class="fold" data-fold="{_e(sid, quote=True)}"{" open" if is_open else ""}>'
-            f'<summary>{h2}</summary>{body}</details>{aside}</section>')
-
-
 def totals_line(totals: dict[str, int]) -> str:
     """The three totals as three links to their lists on this page, each a number and the list's own word (the count cards of the home page are the board's own header's, and show this board's counts)."""
     def one(href: str, cls: str, kind: str, n: int) -> str:
@@ -99,7 +94,7 @@ def merged_your_move(reads: list[_ab.Read], href_of: Callable[[str], str], item_
         left = totals["your-move"] - len(pairs)
         if left > 0:
             body += f'<p class="empty">{_e(_t("boards.cut", n=left))}</p>'
-    return _fold("your-move", h2, body, True, aside=tip)
+    return f'<section id="your-move" class="bsec"><div class="bhead-line">{h2}{tip}</div>{body}</section>'
 
 
 def board_section(rd: _ab.Read, href_of: Callable[[str], str], item_of: Callable[[str, str], str], now: float) -> str:
