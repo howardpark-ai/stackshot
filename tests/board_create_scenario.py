@@ -252,6 +252,10 @@ def part_run():
           and "allowed_emails" not in cfg["auth"] and "owner" not in cfg["instance"] and "owner_aliases" not in cfg["instance"] and "members" not in cfg, cfg.get("server"))
     check("run: it is behind the front door as this board", cfg["behind_frontdoor"]["board_name"] == "lab" and cfg["behind_frontdoor"]["members_file"] == str(MEMBERS)
           and cfg["behind_frontdoor"]["identity_secret_file"] == f"{T}/identity.key" and cfg["invites"]["admins"] == ["alice@example.com"], cfg.get("behind_frontdoor"))
+    check("run: the board's config names its own brain, the one name the members file lists that is no board", cfg["behind_frontdoor"]["brains"] == ["lab-brain"], cfg.get("behind_frontdoor"))
+    own = tomllib.loads(OWNER_CFG.read_text()); own["frontdoor"]["backends"] = [{"name": "team-brain", "kind": "brain", "url": "http://127.0.0.1:8099/mcp", "token_file": f"{T}/tb", "board": "main"}]
+    text, _rules = cli.board_files(plan, bc.Request("lab", ("alice@example.com",), 8051, "", 0), own, str(MEMBERS))
+    check("run: the front door's other brains are named too, from its one backend list", tomllib.loads(text)["behind_frontdoor"]["brains"] == ["lab-brain", "team-brain"], text[-900:])
     check("run: the brain's address has no password and the cap is unset", cfg["brain_db"]["url"] == fake.address(login, login) and pw not in (home / "stackshot.toml").read_text()
           and "spend_cap_usd_per_day" not in cfg["brain_db"] and "# spend_cap_usd_per_day" in (home / "stackshot.toml").read_text(), cfg["brain_db"])
     git = subprocess.run(["git", "-C", str(home / "data"), "log", "--format=%s"], capture_output=True, text=True)

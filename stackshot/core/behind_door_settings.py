@@ -30,6 +30,7 @@ class Settings:
     board: str = ""
     verify: bool = False            # offer the token check to the sign-in service (the key verify_secret_file is present, whatever its value)
     verify_file: str = ""
+    brains: frozenset[str] = frozenset()    # the ids of the front door's brain backends (`brains`): names in the members file that are no board (a board has no backend list of its own to say so)
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,12 @@ def parse(cfg: dict[str, Any] | None = None, files: bool = False) -> tuple[Setti
                        f"single-person keys of [instance] and [auth] name nobody to sign in either)")
     elif "board_name" in t:
         out.append(f"[{TABLE}] board_name is used only with members_file, which is not set")
-    return Settings(identity, secret_file, float(age), members, members_file, board, verify, verify_file), out
+    raw = t.get("brains")
+    if raw is not None and not (isinstance(raw, list) and all(isinstance(x, str) for x in raw)):
+        out.append(f"[{TABLE}] brains is not a list of names, so it is read as empty: a brain the members file lists would show as a board until it is fixed")
+        raw = None
+    brains = frozenset(x.strip() for x in raw or () if x.strip())
+    return Settings(identity, secret_file, float(age), members, members_file, board, verify, verify_file, brains), out
 
 
 def settings(cfg: dict[str, Any] | None = None) -> Settings:
