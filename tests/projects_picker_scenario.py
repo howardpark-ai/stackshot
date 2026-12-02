@@ -192,7 +192,7 @@ check("list: scope home without a search → the listed projects of home only, e
       and set(d["projects"][0]) == {"id", "key", "title", "name", "type", "hub", "scope", "listed", "hidden", "listed_by", "keeper", "main", "agents", "items_30d", "status", "retired"}, (st, [r["key"] for r in d["projects"]]))
 a = d["projects"][0]
 check("list: a row is the record: id, title, scope, listed true / hidden false, keeper, main agent, agents with front / role / mandate_line", ID.match(a["id"]) and a["title"] == "Alpha" and a["scope"] == "home"
-      and a["listed"] is True and a["hidden"] is False and a["keeper"] == "home-sparrow" and a["main"] == "home-sparrow-main"
+      and a["listed"] is True and a["hidden"] is False and a["keeper"] == "" and a["main"] == "home-sparrow-main"
       and a["agents"]["home-sparrow-docs"] == {"front": True, "role": "docs", "mandate_line": "keeps the docs"}, a)
 check("list: scope ops → gadget only; scope work → epsilon only (a hidden work page is not shown); no sub-page anywhere",
       keys("ops") == ["ops/gadget", "projects/noname"] and keys("work") == ["projects/epsilon"] and not any(k in keys("all") for k in ("projects/alpha/sub", "projects/subonly/notes")), (keys("ops"), keys("work")))
@@ -248,7 +248,7 @@ check("new project: the frontmatter holds type, title, org (the scope), name, st
       and "display-name: work-new-one" in fm and "steward:" not in fm and "agents" not in fm and "tags" not in fm and re.search(r"created: \"\d{4}-\d\d-\d\dT[\d:.]+Z\"", fm), fm)
 check("new project: the template links the rulebook and the template page the way pages do ([[slug]] then its GitHub link)", "[[projects/example]] ([GitHub](" in rest and "RULES_EXAMPLE.md" in rest)
 check("new project: the record is listed on purpose in the scope asked, with the title, the id, a keeper as keeper, no agents", r["key"] == "projects/new-one" and ID.match(r["id"]) and r["scope"] == "work" and r["scope_set"] is True
-      and r["listed"] is True and r["listed_by"] == "on_purpose" and r["title"] == "New one" and r["keeper"] == "work-new-one" and r["agents"] == {} and r["sub_page"] is False, r)
+      and r["listed"] is True and r["listed_by"] == "on_purpose" and r["title"] == "New one" and r["keeper"] == "" and r["name"] == "work-new-one" and r["agents"] == {} and r["sub_page"] is False, r)
 NEW = r["id"]
 check("new project: the id file holds the id, the key and the marks (scope, on_purpose, who, what was made); nothing else changed", idfile()["ids"][NEW] == "projects/new-one"
       and idfile()["marks"][NEW]["scope"] == "work" and idfile()["marks"][NEW]["by"] == "fleet-web" and idfile()["marks"][NEW]["on_purpose"].endswith("Z") and idfile()["marks"][NEW]["made"]["display_name"] == "work-new-one", idfile()["marks"].get(NEW))
@@ -259,7 +259,7 @@ check("new project: the lookup by id, key and bare slug finds it", rec(NEW)["key
 # the registry's own reader on the page written, the way the publisher will read it after gbrain's mirror has it
 (T / "brain/projects/new-one.md").write_text(body, encoding="utf-8"); p.cmd_registry(quiet=True)
 e = reg()["projects/new-one"]
-check("new project: the registry's reader parses the page: title, org work, keeper as keeper, status active, the same id", e["title"] == "New one" and e["org"] == "work" and e["session"] == "work-new-one" and e["role"] == "name"
+check("new project: the registry's reader parses the page: title, org work, keeper as keeper, status active, the same id", e["title"] == "New one" and e["org"] == "work" and e["session"] == "" and e["name_line"] == "work-new-one" and "role" not in e
       and e["status"] == "active" and e["id"] == NEW and not e.get("agents"), e)
 check("new project: once the registry has the page there is one record, not two, with the same id; the scope set stays", [r["key"] for r in lst("all")[1]["projects"]].count("projects/new-one") == 1
       and rec("projects/new-one")["id"] == NEW and rec(NEW)["listed_by"] == "on_purpose" and rec(NEW)["scope_set"] is True)
@@ -436,28 +436,26 @@ check("project-agent: a mark older than an hour is refused (61 minutes), the lab
 fresh_t = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=59)).strftime("%Y-%m-%dT%H:%M:%SZ"); prj.set_mark(K2, at=fresh_t)
 check("project-agent: …59 minutes is still inside the window", pa("projects/older-edge", "home-older-edge-main", "fleet-web")[0] == 200)
 relist("projects/live-keeper", sender="fleet-web"); st, out = pa("projects/live-keeper", "home-fresh-main", "fleet-web")
-check("project-agent: an agentless project whose keeper IS a present session (home-fresh) refuses the label exception, however fresh the list: the keeper's own id may", st == 403 and "home-fresh-main" not in rec("projects/live-keeper")["agents"]
-      and pa("projects/live-keeper", "home-fresh-main", U["home-fresh"])[0] == 200, (st, out))
+check("project-agent: an agentless project whose page has only a name line (home-fresh, a present session) has no keeper to guard: the label that listed it gets the agent, and the name-line session's own id may not", st == 200 and "home-fresh-main" in rec("projects/live-keeper")["agents"]
+      and pa("projects/live-keeper", "home-fresh-main", U["home-fresh"])[0] == 403, (st, out))
 check("project-agent: the keeper's liveness is the fleet's present-only lookup: kappa's keeper home-kappa is a retired session in the fleet's identity records (its name is in names(), but by_name has no present holder), and the label still got in above",
       "home-kappa" in set(_anc.names().values()) and "home-kappa" not in _anc.names().by_name and "home-fresh" in _anc.names().by_name)
 st, out = pa("projects/delta", "home-delta-main", "fleet-web")
 check("project-agent: a hidden project never listed (delta) still refuses a label; its keeper's session may list one, which lists the project by agents",
       st == 403 and rec("projects/delta")["listed"] is False, (st, out))
 st, out = pa("ops/tool", "ops-tool-main", U["ops-tool"])
-check("project-agent: the keeper's session id lists an agent on a hidden project (ops/tool): the project becomes listed, by agents", st == 200 and rec("ops/tool")["listed_by"] == "agents" and "ops/tool" in keys("ops"), (st, out))
-check("project-agent: the agent is in the published file with no page line owed, and the registry file the pages wrote does not hold it", "page_owed" not in pj()["projects"][rec("ops/tool")["id"]]["agents"]["ops-tool-main"] and "agents" not in reg()["ops/tool"])
+check("project-agent: a session that only a name line names is no keeper: it may not list an agent on a hidden project (ops/tool), which stays hidden", st == 403 and rec("ops/tool")["listed"] is False, (st, out))
 pverbs.agent_add = real_add
 page("ops/tool.md", "type: project\ntitle: A tool box\ndisplay-name: ops-tool\nagents:\n  ops-tool-other: a page edit"); p.cmd_registry(quiet=True)
 _projects_registry._projects_sync(now=NOW + 1, force=True)
-check("project-agent: …a page edit made after the project has its entry is not read: the record's agents stay (the entry wins), the page's own line is not an agent", list(rec("ops/tool")["agents"]) == ["ops-tool-main"] and rec("ops/tool")["listed_by"] == "agents", rec("ops/tool")["agents"])
 
 # ---- 6c. post project-agent-mandate: the keeper or a front agent changes a listed agent's mandate line; the record first, the page from it, and the page cannot undo it
 st, out = mk("projects/mand", "home")
 MD = out.get("project", {}).get("id", "")
 OLD_B = "builds, via subagents"
 NEW_B = "builds the server; reviews each change; releases for every builder"
-st1, _o = pa("projects/mand", "home-mand-main", U["home-mand"])
-st2, _o = pa("projects/mand", "home-mand-builder", U["home-mand"], role="builder", front=False, mandate=OLD_B)
+st1, _o = pa("projects/mand", "home-mand-main", "fleet-web")
+st2, _o = pa("projects/mand", "home-mand-builder", U["home-mand-main"], role="builder", front=False, mandate=OLD_B)
 def pam(project, name, sender, mandate=NEW_B): return _rt_client._client_post("box-c", "project-agent-mandate", {"project": project, "name": name, "mandate": mandate, "sender": sender})
 check("agent mandate: (setup) a project with a front agent and a background builder, both on the page", st == 200 and st1 == 200 and st2 == 200 and page_agents("projects/mand") == ({"home-mand-main": "the main agent", "home-mand-builder": OLD_B}, {"home-mand-builder": OLD_B}), page_agents("projects/mand"))
 st, out = pam("projects/mand", "home-mand-builder", "home-mand-main")
@@ -465,12 +463,12 @@ check("agent mandate: a name as sender proves nothing -> 403, the old line stays
 st, out = pam("projects/mand", "home-mand-builder", U["home-outsider"])
 check("agent mandate: a session that is neither the keeper nor a front agent -> 403 naming the rule, the old line stays", st == 403 and "keeper" in out["error"] and "front agent" in out["error"] and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == OLD_B and page_agents("projects/mand")[1]["home-mand-builder"] == OLD_B, (st, out))
 st0, out0 = pam("projects/mand", "home-mand-builder", U["home-mand"])
-check("agent mandate: the project's old name-line session is no keeper once its first agent carries the mark -> 403 naming the marked agent, the old line stays", st0 == 403 and "marked keeper: home-mand-main" in out0["error"] and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == OLD_B, (st0, out0))
+check("agent mandate: the project's name-line session is no keeper -> 403 naming the rule, the old line stays", st0 == 403 and "front agent" in out0["error"] and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == OLD_B, (st0, out0))
 st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"])
 check("agent mandate: the keeper's session id changes the line -> 200; the record holds it, the side and role stay, the answer carries the previous line", st == 200 and rec(MD)["agents"]["home-mand-builder"] == {"front": False, "role": "builder", "mandate_line": NEW_B}
       and out["previous"] == OLD_B and out["agent"] == {"home-mand-builder": {"front": False, "role": "builder", "mandate_line": NEW_B}}, (st, out))
 check("agent mandate: ...the page's agents block was written from the record (the new line under background:, the front agent's line untouched)", out["mirror"]["state"] == "written" and page_agents("projects/mand") == ({"home-mand-main": "the main agent", "home-mand-builder": NEW_B}, {"home-mand-builder": NEW_B}), (out["mirror"], page_agents("projects/mand")))
-st3, _o = pa("projects/mand", "home-mand-extra", U["home-mand"], role="extra", front=False, mandate="another")
+st3, _o = pa("projects/mand", "home-mand-extra", U["home-mand-main"], role="extra", front=False, mandate="another")
 check("agent mandate: a later mirror write (the next agent added) does not undo it", st3 == 200 and page_agents("projects/mand")[1]["home-mand-builder"] == NEW_B and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == NEW_B, (st3, page_agents("projects/mand")))
 n_puts = len(gio.puts)
 st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"])
@@ -489,10 +487,10 @@ check("agent mandate: an id that is no session of the fleet -> 403 saying it nam
 st, out = pam("projects/mand", "home-mand-ghost", U["home-mand-main"])
 check("agent mandate: an agent that is not listed -> 404 naming it and pointing at agent_add; nothing written", st == 404 and "home-mand-ghost is not listed" in out["error"] and "agent_add" in out["error"] and "home-mand-ghost" not in rec(MD)["agents"], (st, out))
 for bad_ in ("", "   ", "a\nb", "x" * 601):
-    st, out = pam("projects/mand", "home-mand-builder", U["home-mand"], mandate=bad_)
+    st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"], mandate=bad_)
     check(f"agent mandate: a bad line ({bad_[:8]!r}) -> 400 with a text that says what to change; the line stays", st == 400 and ("empty" in out["error"] or "one line" in out["error"]) and rec(MD)["agents"]["home-mand-builder"]["mandate_line"] == NEW_B, (st, out))
 check("agent mandate: no such project -> 404; a missing sender -> 400", pam("projects/nowhere", "home-x-main", U["home-mand"])[0] == 404 and _rt_client._client_post("box-c", "project-agent-mandate", {"project": "projects/mand", "name": "home-mand-builder", "mandate": NEW_B})[0] == 400)
-st, out = pa("projects/mand", "home-mand-builder", U["home-mand"], role="builder", front=False, mandate="something else")
+st, out = pa("projects/mand", "home-mand-builder", U["home-mand-main"], role="builder", front=False, mandate="something else")
 check("agent mandate: project-agent with another line for a listed name is still a 409, and the text now names project-agent-mandate", st == 409 and "project-agent-mandate" in out["error"], (st, out))
 
 # ---- 6a. the form call: a trusted label AND a trusted machine (the token's, never the body's) may add a pending agent to any LISTED project
@@ -996,7 +994,7 @@ st, out = rn("projects/nonm", "team-nonm-lead", "stray-lead")
 check("name prefix: …a rename to an unrelated name is refused as ever (400, nothing renamed)", st == 400 and "team-nonm-<role>" in out["error"] and "team-nonm-lead" in rec("projects/nonm")["agents"], (st, out))
 st, out = fpa("box-a", "projects/ren", "ren-helper", "fleet-web")
 check("name prefix: a page with a name line is as it was: only that name (the page's slug does not become a name of it), and the list is that name alone", st == 400 and "home-ren-<role>" in out["error"] and "ren-helper" not in rec("projects/ren")["agents"]
-      and pverbs.prj.agent_prefixes("projects/ren", {"session": "home-ren", "role": "name"}, {}, rec("projects/ren")["agents"]) == ["home-ren"], (st, out))
+      and pverbs.prj.agent_prefixes("projects/ren", {"session": "", "name_line": "home-ren"}, {}, rec("projects/ren")["agents"]) == ["home-ren"], (st, out))
 _psvc.PAGE_IO = gio
 
 # ---- 6e. post project-agent-retire: sala retired a session; the record drops the agent, the page's agents block follows with a timeline line there (or a leftover pending entry is dropped)
@@ -1394,8 +1392,8 @@ st, out = fpa("box-a", "projects/ark", "home-ark-helper", "fleet-web"); st2, out
 check("retired: a form call (fleet-web, box-a token) adding an agent to an archived project, and to a retired one that has agents → 403 retired, before any write", st == 403 and st2 == 403
       and "retired (page status: archived)" in out["error"] and "retired (page status: retired)" in out2["error"] and "home-ark-helper" not in rec("projects/ark")["agents"] and "home-ret-agents-helper" not in rec("projects/ret-agents")["agents"]
       and json.dumps(idfile().get("pending_agents", {}), sort_keys=True) == PEND_R and (T / "state/projects.json").read_bytes() == PJR, (st, out, st2, out2))
-st, out = pa("projects/ret-keeper", "home-fresh-retired-main", U["home-fresh"], role="retired-main")   # not home-fresh-main: that name is live-keeper's (a name belongs to one project)
-check("retired: the keeper's own session id still lists an agent on a retired project, as today", st == 200 and "home-fresh-retired-main" in rec("projects/ret-keeper")["agents"], (st, out))
+st, out = pa("projects/ret-keeper", "home-fresh-retired-main", "fleet-web", role="retired-main")   # not home-fresh-main: that name is live-keeper's (a name belongs to one project)
+check("retired: a retired project whose page has only a name line has no keeper: its present name-line session lists nothing on it", pa("projects/ret-keeper", "home-fresh-retired-main", U["home-fresh"], role="retired-main")[0] == 403 and "home-fresh-retired-main" not in rec("projects/ret-keeper")["agents"], (st, out))
 # the config's set
 cfgps = prj._cfg.CFG.setdefault("project_scopes", {}); had = cfgps.get("retired_statuses", "absent")
 check("retired: the default set is archived, retired, closed, done, dropped, completed, merged (in code and in stackshot.example.toml)", prj.retired_statuses() == {"archived", "retired", "closed", "done", "dropped", "completed", "merged"} == set(prj._RETIRED)
@@ -1721,7 +1719,7 @@ ALPHA_FM = "type: project\ntitle: Alpha\norg: home\ndisplay-name: home-sparrow\n
 def alpha_row():
     st, d = lst("all"); return next(r for r in d["projects"] if r["key"] == "projects/alpha")
 before_row = alpha_row()
-check("keeper mark: no mark, the picker row keeps its name-line keeper and its agents carry no flag", before_row["keeper"] == "home-sparrow" and not any("keeper" in a for a in before_row["agents"].values()), before_row)
+check("keeper mark: no mark, the picker row has no keeper (a name line keeps no one) and its agents carry no flag", before_row["keeper"] == "" and not any("keeper" in a for a in before_row["agents"].values()), before_row)
 page("projects/alpha.md", ALPHA_FM.replace("agents:", "keeper: home-sparrow-docs\nagents:", 1)); p.cmd_registry(quiet=True)
 marked_row = alpha_row()
 check("keeper mark: a `keeper:` line on the page: the picker row's keeper is the marked agent and that agent's entry is flagged, nothing else in the row moves",

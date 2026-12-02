@@ -156,7 +156,6 @@ check("a project with a slack agent and a builder only: the front agents of its 
 
 # ---- 4b. a page line never makes a slack agent the keeper (the page's `keeper:` line, a sub-page's `agent:` line, a sub-page mark in the record)
 from stackshot.tools import registry_report as rreport
-from stackshot.projects import keeper_subpages as ksub
 check("page keeper: setup: the slack agent is listed through the verb", pv.agent_add(WM, "wm-chat", True, "answers", surface="slack", io=IO)["changed"] and entry(WM)["agents"]["wm-chat"]["surface"] == "slack")
 pt = text("projects/wm"); page("projects/wm.md", pt.split("---\n")[1].rstrip("\n") + "\nkeeper: wm-chat", pt.split("---\n", 2)[2].lstrip("\n"))
 pr.update(lambda e: [a.pop("keeper", None) for a in e[WM]["agents"].values()])       # the page's line alone names the keeper: no flag in the record
@@ -172,8 +171,7 @@ check("page keeper: roles.json never gives the slack agent keeper true, and it s
 check("page keeper: the published record does not name it as the keeper either", prec("projects/wm")["keeper"] != "wm-chat" and not prec("projects/wm")["agents"]["wm-chat"].get("keeper"), prec("projects/wm")["keeper"])
 check("page keeper: the registry check's debts say so in the line the existing skip uses (keeper-not-listed)", any(k == "keeper-not-listed" and "wm-chat" in t for k, t in _kp.problems_of(entry(WM)["agents"], WRAW)), _kp.problems_of(entry(WM)["agents"], WRAW))
 SUBK = "projects/wm/notes"
-dec = [r for r in ksub.build(pr.entries(), prj.registry_raw(), live=set(), renames={})[1] if r["key"] == SUBK]
-check("sub-page agent line: the page's `agent:` line names the slack agent, and the pass decides it as it decides a name no project lists: the page follows the keeper above", prj.registry_raw()[SUBK].get("session") == "wm-chat" and dec and dec[0]["action"] == "inherit", dec)
+check("sub-page agent line: a page's `agent:` line is no longer read, so it never makes the slack agent a keeper", anchors.registry()[SUBK].get("session") != "wm-chat" and anchors.registry()[SUBK].get("role") != "agent", {k: v for k, v in anchors.registry()[SUBK].items() if k in ("session", "role", "keeper_agent", "keeper_source")})
 pr.update(lambda e: e[WM].setdefault(_kp.PAGES, {}).update({"projects/wm/log": "wm-chat"}))
 LG = anchors.registry()["projects/wm/log"]
 check("sub-page mark: a page_keepers mark naming the slack agent is ignored and said on the project's row; the sub-page's keeper is not the slack agent", LG.get("session") != "wm-chat" and not LG.get(_kp.PAGE_MARK)
@@ -191,8 +189,8 @@ _hub = _item_read._hub_sessions("projects/demo")
 check("hub sessions: an item's front agents leave out the slack agent and keep the sala ones", "demo-chat" not in _hub[3] and "demo-main" in _hub[3] and "demo-builder" in _hub[2], _hub)
 check("projects.main_of: a slack agent is skipped, the project's -main agent is the answer", prj.main_of({"demo-a-main": {"front": True, "surface": "slack"}, "demo-main": {"front": True}}) == "demo-main"
       and prj.main_of({"demo-a-main": {"front": True, "surface": "slack"}}) == "", prj.main_of({"demo-a-main": {"front": True, "surface": "slack"}, "demo-main": {"front": True}}))
-ONLY = {"projects/solo": {"session": "solo", "role": "name", "status": "active", "agents": {"solo-chat": "answers"}, "back_agents": {}, "surface_agents": {"solo-chat": "slack"}}}
-check("roles file: a page whose only listed front agent is a slack agent has no user-facing agent, so its name-line session is the one session of a one-session project (front)", anchors.file_roles(ONLY, set()).get("solo", {}).get("role") == "front", anchors.file_roles(ONLY, set()).get("solo"))
+ONLY = {"projects/solo": {"session": "", "role": "inherited", "status": "active", "agents": {"solo-chat": "answers"}, "back_agents": {}, "surface_agents": {"solo-chat": "slack"}}}
+check("roles file: a page whose only listed front agent is a slack agent has no user-facing agent, and its name line makes no session of the roles file", "solo" not in anchors.file_roles(ONLY, set()), anchors.file_roles(ONLY, set()))
 PL = pv.create("demo-pl", "home", by="demo-form", io=IO)["project"]
 pv.agent_add(PL, "demo-pl-main", True, "the project's agent", io=IO)
 check("page-less project: pageless_rec keeps the surface of a slack agent and no other agent has one", pv.agent_add(PL, "demo-pl-chat", True, "answers", surface="slack", io=IO)["changed"] and pv.pageless_rec(PL)["agents"]["demo-pl-chat"].get("surface") == "slack"

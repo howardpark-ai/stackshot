@@ -959,9 +959,9 @@ check("recipient(): background -> itself; front, keeper, retired, outside, nobod
       and AR.recipient("alpha-main", "projects/alpha", env()) == ("projects/alpha", False) and AR.recipient("-", "alpha", env()) == ("projects/alpha", False)
       and AR.recipient("an outside party", "projects/alpha", env()) == ("projects/alpha", False) and AR.recipient("home-agent", "", env()) == ("home-agent", False)
       and AR.recipient("alpha-main", "", env()) == ("alpha-main", True) and AR.recipient("Oliver", "projects/alpha", env(), "home-agent") == ("home-agent", False))
-ROLES["gone-agent"] = {"role": "background", "retired": True}; ROLES["page-keeper"] = {"role": "keeper"}
-check("…a retired session and a page's name-line session are not reached directly either", AR.recipient("gone-agent", "projects/alpha", env()) == ("projects/alpha", False) and AR.recipient("page-keeper", "projects/alpha", env()) == ("projects/alpha", False))
-ROLES.pop("gone-agent"); ROLES.pop("page-keeper"); ROLES.pop("beta-main")
+ROLES["gone-agent"] = {"role": "background", "retired": True}
+check("…a retired session is not reached directly either", AR.recipient("gone-agent", "projects/alpha", env()) == ("projects/alpha", False))
+ROLES.pop("gone-agent"); ROLES.pop("beta-main")
 rec_clear()
 
 # ---- 25d. a finding already sent, with its item not written since, is not sent again

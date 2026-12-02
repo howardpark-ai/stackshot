@@ -31,8 +31,7 @@ its board onto a page of that brain: every page-store write for one of its slugs
 a new page, the copy of a project's lines) is refused with a line that names the mark (`brains.shared_refusal`; `page_debt.BrainIO` makes the refusal for every writer, before the gbrain CLI
 is called), and a page of it owes no page update to a session (pages owed charges nothing there, and drops a debt charged before the mark was set). Reads are unchanged, and a project
 verb still writes the project record: its answer says `mirror.state` = `retired` and gives the reason. A project verb that moves a page (`move-page`, which runs `rename_page.py`) is refused with 403 when the old or the new key is in a shared brain, before any step runs,
-a dry run included; the router's timeline note on such a page is skipped (no `note_error`, the ruling is unchanged). `rename_page.py` run by hand and `page_keeper.py` (the one-time pass that renames a
-page's `session:` line) are an operator's tools, not board writes, and are not refused. Only a boolean `true` marks a brain; `config.notes` names any other value, and the page-store check itself
+a dry run included; the router's timeline note on such a page is skipped (no `note_error`, the ruling is unchanged). `rename_page.py` run by hand is an operator's tool, not a board write, and is not refused. Only a boolean `true` marks a brain; `config.notes` names any other value, and the page-store check itself
 never blocks a write because the brain list could not be read. A brain is marked by its `slugs`, `prefixes` and `new_prefixes` only: a shared subset inside the same gbrain home as the default
 brain (a source id, not a separate home) cannot be marked yet.
 

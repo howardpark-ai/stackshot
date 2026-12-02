@@ -50,16 +50,16 @@ now0 = time.time()
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
 def proj(session, agents, back):
-    return {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": session, "status": "active", "board": [], "board_open": 0, "agents": agents, "back_agents": back}
+    return {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": session, "role": "mark", "status": "active", "board": [], "board_open": 0, "agents": agents, "back_agents": back}
 # alpha: front home-front; background home-docs (listed first) and team-back (builds); beta: a front agent and no background agent (nobody to build)
-ALPHA = {"home-front": "the front", "home-docs": "keeps the pages", "team-back": "builds, merges and releases the code"}
+ALPHA = {"home-front": "the front", "home-docs": "keeps the pages", "team-back": "builds, merges and releases the code", "home-stew": "keeps the page"}      # home-stew: the marked keeper, last of the background agents
 (T / "store/projects.json").write_text(json.dumps({"pages": {
-    "projects/alpha": proj("home-stew", ALPHA, {k: ALPHA[k] for k in ("home-docs", "team-back")}),
-    "projects/beta": proj("home-beta-stew", {"home-beta-front": "the front"}, {})}}))
-for key, name, agents in (("alpha", "home-stew", ALPHA), ("beta", "home-beta-stew", {"home-beta-front": "the front"})):
-    back = [k for k in agents if k in ("home-docs", "team-back")]
+    "projects/alpha": proj("home-stew", ALPHA, {k: ALPHA[k] for k in ("home-docs", "team-back", "home-stew")}),
+    "projects/beta": proj("home-beta-stew", {"home-beta-front": "the front", "home-beta-stew": "keeps the page"}, {"home-beta-stew": "keeps the page"})}}))
+for key, name, agents in (("alpha", "home-stew", ALPHA), ("beta", "home-beta-stew", {"home-beta-front": "the front", "home-beta-stew": "keeps the page"})):
+    back = [k for k in agents if k in ("home-docs", "team-back", "home-stew", "home-beta-stew")]
     front = [k for k in agents if k not in back]
-    (T / f"brain/projects/{key}.md").write_text(f"---\ntitle: {key}\ndisplay-name: {name}\nagents:\n" + "".join(f"  {k}: {agents[k]}\n" for k in front)
+    (T / f"brain/projects/{key}.md").write_text(f"---\ntitle: {key}\ndisplay-name: {name}\nkeeper: {name}\nagents:\n" + "".join(f"  {k}: {agents[k]}\n" for k in front)
                                                  + ("  background:\n" + "".join(f"    {k}: {agents[k]}\n" for k in back) if back else "") + f"---\n\n# {key}\n\n## Current state\n\nSTATE-OF-{key.upper()}: the vendor call is open.\n\n<!-- timeline -->\n")
 (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
 DESC = "- A thing\n- It lives here\n- Done when done"
@@ -156,8 +156,8 @@ check("2 pick: …a session that is no front agent is as given", telling.no_fron
 check("2 auto mover: front -> builder; builderless keeps its own (the item model's default); non-front as given",
       telling.auto_mover("home-front", "projects/alpha") == "team-back" and telling.auto_mover("home-beta-front", "projects/beta") == "home-beta-front" and telling.auto_mover("home-send", "projects/alpha") == "home-send")
 names = [a["name"] for a in hcold_svc.handoff_agents("projects/alpha")]
-check("2 cold call: the agents it may hand to are the background ones; the front agent is not offered", sorted(names) == ["home-docs", "team-back"], names)
-check("2 cold call: a project with no background agent offers none", hcold_svc.handoff_agents("projects/beta") == [], hcold_svc.handoff_agents("projects/beta"))
+check("2 cold call: the agents it may hand to are the background ones; the front agent is not offered", sorted(names) == ["home-docs", "home-stew", "team-back"], names)
+check("2 cold call: a project with only its keeper in the background offers just that one", [a["name"] for a in hcold_svc.handoff_agents("projects/beta")] == ["home-beta-stew"], hcold_svc.handoff_agents("projects/beta"))
 
 # ================================================================ 3. an explicit front mover is left as written
 item(60, mover="home-front", writer="home-send")

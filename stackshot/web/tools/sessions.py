@@ -33,7 +33,7 @@ def stackshot_sessions(name: str = "") -> str:
     return _sessions_listing(name.strip().lower())
 
 
-_ROLE_LABEL = {_anc.NAME_ROLE: "keeper", "front": "front agent", "back": "background agent"}
+_ROLE_LABEL = {"front": "front agent", "back": "background agent"}
 
 
 def _sessions_listing(q: str = "", now: float | None = None) -> str:

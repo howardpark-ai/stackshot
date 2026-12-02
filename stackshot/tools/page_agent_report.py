@@ -1,12 +1,12 @@
 """tools/page_agent_report.py — the daily audit's page agent lines check: which names on a project page's agent lines does sala no longer know, and which project page has items and no lead.
 
-A project page names sessions in three places: the `agents:` map (user-facing and `background:` entries), a sub-page's `agent:` line and the page's `display-name:` line. Sessions get renamed and retired; the page does not follow
+A project page names sessions in three places: the `agents:` map (user-facing and `background:` entries), a sub-page's own keeper mark and the page's `display-name:` line. Sessions get renamed and retired; the page does not follow
 on its own, so a line goes on naming a session that is gone and a notice or a message to it goes nowhere. This lists those lines, each with the agent it is to go to (the page's -main agent, else the parent page's, the hub's and the
 scope's general one: the router's own fallback, `anchors.fallback_main`), so the audit sends it there and that agent fixes the line or retires the name. Read only: it changes no page and sends nothing. Stdlib plus the repo's
 modules, Python 3.11+. Beside tools/board_report.py, which it is modeled on.
 
 What counts as a leftover (a page that is retired, done or moved is skipped; so is a line that holds an id and no name):
-  agents line      a name of the `agents:` map (user-facing or background) or a sub-page's `agent:` that is neither a live sala session nor an alias of one (an alias is the name a live session had before a rename:
+  agents line      a name of the `agents:` map (user-facing or background) or a sub-page's own keeper mark that is neither a live sala session nor an alias of one (an alias is the name a live session had before a rename:
                    it folds into the live one, so the line still reaches it)
   display-name     the `display-name:` line names the project, and its agents are named `<display-name>-<suffix>`. It is a leftover when no live session is named exactly that and no live session's own name
                    starts with `<display-name>-`. An alias does not excuse it: `<display-name>-` as the start of an alias only says the old name of a session outlives the project's own name (the page was not
@@ -73,7 +73,7 @@ def active(entry: dict[str, Any]) -> bool:
 
 
 def is_display_name(entry: dict[str, Any]) -> bool:
-    return entry.get("role") == "name" and bool(str(entry.get("session") or "").strip())
+    return bool(_prj.name_line(entry))
 
 
 def display_ok(name: str, names: set[str], aliases: set[str]) -> bool:
@@ -194,14 +194,12 @@ def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict
                 read_names.add(n)
             if n and not _ID_RX.match(n) and n not in known:
                 found.append({"page": key, "line": LINE_AGENTS, "name": n, "fix": FIX_AGENTS})
-        s = str(e.get("session") or "").strip()
-        if s and not _ID_RX.match(s) and (e.get("role") == "agent" or is_display_name(e)):
+        s = _prj.name_line(e)                                     # the page's `display-name:` line
+        if s and not _ID_RX.match(s):
             read_names.add(s)
-        line = s if e.get("role") == "agent" else ""            # the name of the page's `agent:` line; a page handed back to the keeper above it (role inherited) still carries it as `legacy_session`
-        if e.get("role") == "inherited" and e.get("legacy_role") == "agent":
-            line = str(e.get("legacy_session") or "").strip()
-            if line and not _ID_RX.match(line):
-                read_names.add(line)
+        line = str(e.get("session") or "").strip() if e.get("page_mark") else ""       # the sub-page's own keeper mark
+        if line and not _ID_RX.match(line):
+            read_names.add(line)
         if line and not _ID_RX.match(line) and line not in known and not any(f["page"] == key and f["name"] == line for f in found):   # a name the page's map already flagged is told once
             found.append({"page": key, "line": LINE_AGENT, "name": line, "fix": FIX_AGENTS})
         if is_display_name(e) and not _ID_RX.match(s) and not display_ok(s, names, aliases):

@@ -4,8 +4,7 @@ An anchor is an external thing anchor-hub watches — a Slack channel or DM, a D
 gmail:q: query (optionally scoped to mailboxes: gmail:q@<mailbox>:; its terms: gmail_query.py), a Notion page or database, a GitHub issue/PR or a repo's releases feed. It belongs to a project (the gbrain page,
 `projects/<slug>` or `infra/<slug>`), which keeps it, and carries a scope: project-wide, or a list of the items it is about. An anchor counts
 for a scoped item from whichever project's page holds it (anchor_scope.py is the one reader of that: the server, the board and the model guards use it).
-Sessions are derived, never stored on the anchor: the project's name-line session (the page's `display-name:`; pages.py reads it with
-`agent:` and the older `session:` into the registry's `session`) plus the movers of the open items in scope. Completing
+Sessions are derived, never stored on the anchor: the project's keeper (notice_name: its mark, else the agent its notices fall to) plus the movers of the open items in scope. Completing
 an item changes that set, and an anchor scoped to items with none of them open any more is removed (anchor_sweep.py, which also ends
 the anchors of merged or closed GitHub issues and pull requests after 14 days without activity, of archived or deleted repositories and of
 closed or archived pages: each removal is logged with the call that puts it back).
@@ -42,7 +41,6 @@ from stackshot.core import passmemo as _pm  # noqa: E402  (what one pass works o
 from stackshot.anchors import gmail_query as _gq  # noqa: E402  (the terms of a Gmail query anchor: the grammar an add checks)
 from stackshot.projects import project_registry as _pr  # noqa: E402  (the project record's entries: read first, the page lines are the fallback)
 from stackshot.projects import keeper as _kp  # noqa: E402  (the keeper as a mark on one agent: a marked page keeps its name line for the roles)
-from stackshot.projects import keeper_reads as _reads  # noqa: E402  (the count of reads that still answer from an old keeper form)
 from stackshot.model import item_project as _iproj  # noqa: E402  (an item's project by its permanent id: the page key it reads through the id)
 from stackshot.core import readonly as _ro  # noqa: E402  (a warm standby copy writes nothing)
 from stackshot.core import xlock as _xlock  # noqa: E402  (the lock that keeps a second process's read-change-save of the store apart from this one's)
@@ -118,7 +116,7 @@ def canonical(session: str, nm: dict[str, str] | None = None) -> str:
     session's permanent id (step B of the permanent-id work): a rename, a fresh start or a name reused later changes no stored
     value. What the registry cannot tell (no registry, a name two sessions carry, an unknown id) falls to the rule that held before it:
     a pane name that exactly one live session carries becomes that session's transcript uuid.
-    The server stores item owners as uuids while a page names its name-line session; without this a pane that is both
+    The server stores item owners as uuids while a page marks its keeper by name; without this a pane that is both
     that session and owner was two sessions to the hub and every notice on its project arrived twice.
     cse_ ids, uuids and names no live session carries pass through (a retired session's name included: its identity
     record names the owner of its old items, it binds nothing new)."""
@@ -423,13 +421,10 @@ def project_of(t: dict[str, Any]) -> str:
     return v if not v or "/" in v or _pr.is_id(v) else _cfg.page_dirs()[0] + "/" + v   # a bare slug names a page in the first [pages] dir; a project's id (a project with no page) is no slug
 
 
-def name_line(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
+def keeper_session(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
+    """The agent a page's own registry row names as its keeper (the mark on it, or the one it inherits or follows; keeper.fields): "" when the row has none. The `display-name:` line is not read here: it names the project."""
     reg = registry() if reg is None else reg
-    row = reg.get(project) or {}
-    s = str(row.get("session") or "")
-    if s and row.get("keeper_source") == "legacy":      # an old form is what names this row's keeper (no mark on the row or its project): counted; a mark that answers is not
-        _reads.note("old form as the keeper", project)
-    return s
+    return str((reg.get(project) or {}).get("session") or "")
 
 
 def hub_of(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
@@ -538,8 +533,8 @@ def notice_title(it: dict[str, Any], sc: tuple[dict, dict, dict] | None = None) 
 
 
 def session_hubs(name: str, reg: dict[str, dict[str, Any]] | None = None, nm: dict[str, str] | None = None) -> list[str]:
-    """The hubs a session belongs to: hub_of() of every page that names it as its keeper (`display-name:`, `agent:`) or lists it
-    under `agents:`. A session is matched by name or by id (canonical)."""
+    """The hubs a session belongs to: hub_of() of every page that names it as its keeper (a mark) or lists it
+    under `agents:`. The session a page's row names as its keeper is matched by name or by id (canonical); an `agents:` entry is matched by name only (the map lists names), so an agent given by id resolves through a mark alone."""
     reg = registry() if reg is None else reg
     nm = names() if nm is None else nm
     me = canonical(name, nm)
@@ -547,15 +542,13 @@ def session_hubs(name: str, reg: dict[str, dict[str, Any]] | None = None, nm: di
     for k, e in reg.items():
         s = str(e.get("session") or "")
         if (s and (s == name or canonical(s, nm) == me)) or name in (e.get("agents") or {}):
-            if s and (s == name or canonical(s, nm) == me) and name not in (e.get("agents") or {}) and e.get("keeper_source") == "legacy":
-                _reads.note("old form as the keeper", k)        # matched by the page's own old form alone, and nothing else names its keeper
             out.add(hub_of(k, reg))
     return sorted(out)
 
 
 def off_map(session: str, project: str, reg: dict[str, dict[str, Any]] | None = None, nm: dict[str, str] | None = None, live: set[str] | None = None) -> str:
     """The session's name when it is a session the project's agents map has no line for, else "": one rule for the note a write carries (web/tools/notes.py) and the audit's finding (tools/page_agent_report.py).
-    A session is off the map of `project` when no page of that project's hub (`session_hubs`: the page, its parent and the `hub:` page; `agents:` entries of both kinds, a `display-name:` or `agent:` line) lists it AND
+    A session is off the map of `project` when no page of that project's hub (`session_hubs`: the page, its parent and the `hub:` page; `agents:` entries of both kinds, a mark) lists it AND
     it is either listed on no page at all (a session nobody knows the project of) or named for this project (`<project>-<role>`: it belongs here, the map forgot it). A session listed on another project's map is a
     visitor and is left alone. Never off the map: the owner, a server or audit label (`stackshot…`), a cloud session, and a label that is no session the fleet knows (a script). `live` = the names sala lists now
     (None: a session the fleet tool's registry or the fleet view holds counts as one)."""
@@ -584,11 +577,7 @@ def off_map(session: str, project: str, reg: dict[str, dict[str, Any]] | None = 
     return name if _prj.named_for(name, _prj._own_names(root, reg.get(root) or {}, reg, name)) else ""
 
 
-# The role roles.json carries for the session a page's `display-name:` line names. The value is a contract with readers outside this
-# repo (an instance's own scripts); nothing in this repo branches on the word except through
-# this constant.
-NAME_ROLE = "keeper"
-_ROLE_RANK = {"front": 0, "back": 1, NAME_ROLE: 2}
+_ROLE_RANK = {"front": 0, "back": 1}
 
 
 SALA_TIMEOUT = 4.0      # s: how long one read of `sala sessions --json` may take; a slower or failing read leaves the roles without the `live` field
@@ -674,19 +663,13 @@ def _roles_stamp() -> Any:
     return (_fc.stamp(REGISTRY), _fc.stamp(_pr.record_path()), _fc.stamp(_prj.record_path()), tuple(_cfg.page_dirs()), frozenset(_prj.retired_statuses()))
 
 
-def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None, promote: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
     """Every named session's role (a front agent is given a turn only by what needs the person, a message marked [for <owner>] on its first line, so the
-    server and every box must know who is front) → {name: {"role": NAME_ROLE | "front" | "back", "project": <hub key>}}, plus
-    `"surface": "slack"` on a front agent the project's record lists as a Slack agent (it stays `front`; no field = a sala session), plus
-    `"retired": True` on the name-line session of a page that has user-facing agents, its own or its hub's (those panes are gone
-    and the router rules their notices; the router rules every project), and on the name-line session of a finished page (its
-    own `status` among projects.retired_statuses: nothing is left to keep). The name-line session of an active page that lists none is the
-    one session of a one-session project, the session the owner talks to: it stays unretired (file_roles makes it front). The entry itself stays and keeps NAME_ROLE: an instance's guard script finds the project of a front agent it must guard
-    through that entry, and other scripts read the role field; a reader that sends to a session
-    checks `retired` first (the server's gates do).
-    NAME_ROLE = a page's `display-name:` (the registry's `session`, not an `agent:` keeper nor an inherited one); front = an `agents:`
+    server and every box must know who is front) → {name: {"role": "front" | "back", "project": <hub key>}}, plus
+    `"surface": "slack"` on a front agent the project's record lists as a Slack agent (it stays `front`; no field = a sala session), plus `"keeper": True` on an agent a page or the project record marks as its keeper (its best role may be on another project); no entry is retired by a name line now: a name line holds no role.
+    front = an `agents:`
     entry outside `background:`; back = a `background:` entry (`back_agents`). A name held in several places keeps the more
-    restricted role, front over back over the name line, and `project` is the page where that role is held; among equal roles, a
+    restricted role, front over back, and `project` is the page where that role is held; among equal roles, a
     page that is not finished (a page whose status retires it never outranks an active one), then a page with an `agents:` map, then one with no `hub:` line, then the shallower key, then a page in the first [pages] dir
     (projects/ before infra/, as pages.py places an agent's line), then the key.
     An agent only the project record holds (made through sala's New session form, its page line still owed)
@@ -697,18 +680,17 @@ def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] |
     sala lists that name as a session, or as an alias of one. None (not given, or sala could not be read) adds no field, never a false for everyone.
     `renames` = {old name: the name the session has now} (renamed_agents.renames_of): an entry whose name is such an old name also carries `"renamed_to": <new name>`, so a
     reader that draws agents (the Projects page) can leave it out although `live` is true for it (an alias reads live). Additive: omitted when not given or empty.
-    `promote(name, entry)` = a caller's change to an entry (file_roles' front promotion), applied to the copy a renamed session's new name takes from the old name's entry, so both end with the same role.
     Called with no argument inside a pass (core/passmemo.py) the roles are worked out once for the pass and each caller gets its own copy; the memo is stamped with the files the roles read (the page registry and
     the project record) and the settings that shape them, so a file written in the middle of the pass is read at the next call."""
-    if reg is None and live is None and renames is None and promote is None and _pm.active():
+    if reg is None and live is None and renames is None and _pm.active():
         got = _pm.once("session_roles", lambda: _session_roles_body(_pending_registry(), None, None), _roles_stamp)
         return {n: dict(r) for n, r in got.items()}
     from stackshot.projects import projects as _prj
     reg = _pending_registry() if reg is None else _prj.with_pending(reg, made=True)
-    return _session_roles_body(reg, live, renames, promote)
+    return _session_roles_body(reg, live, renames)
 
 
-def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, renames: dict[str, str] | None, promote: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, renames: dict[str, str] | None) -> dict[str, dict[str, Any]]:
     """The body of session_roles once `reg` already carries with_pending(made=True); split out so the public function builds that once per pass (_pending_registry) and this never does it again."""
     from stackshot.projects import projects as _prj
     ren = {str(k).casefold(): v for k, v in (renames or {}).items()}      # old names compare case-folded
@@ -728,16 +710,11 @@ def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, r
         owed = {str(x) for x in (e.get("owed_agents") or {})}
         for n in [str(x) for x in (e.get("agents") or {})] + sorted(back):
             offer(n, "back" if n in back else "front", key, e, n in owed)
-        if e.get("role") == _kp.MARK:            # a marked page: the keeper is an agent of its map (front or back below), and the project's name line is no session, so it offers no role
+        if e.get("role") == _kp.MARK:            # a marked page: the keeper is an agent of its map (front or back above)
             marked.add(str(e.get("session") or ""))
-            continue
-        s, rl = _kp.name_line(e)                 # the page's own name line
-        if s and rl not in ("agent", "inherited"):
-            offer(s, NAME_ROLE, key, e)
     owed_won = {n for n, c in claims.items() if n not in best or dead(best[n][2])}
     best.update({n: claims[n] for n in owed_won})
-    served = lambda k: any(front_agents(reg.get(x) or {}) for x in dict.fromkeys(["/".join(k.split("/")[:2]), hub_of(k, reg)]) if x)
-    out = {n: ({"role": r, "project": k, "retired": True} if r == NAME_ROLE and (served(k) or dead(k)) else {"role": r, "project": k})
+    out = {n: {"role": r, "project": k}
                | ({"keeper": True} if n in marked else {})
                | ({"surface": surface_agents(reg.get(k) or {})[n]} if r == "front" and n in surface_agents(reg.get(k) or {}) else {})
                | ({"page_owed": True} if n in owed_won else {})
@@ -748,7 +725,7 @@ def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, r
     for old, e in sorted(out.items()):          # a session renamed by hand: the page or record still lists the old name, so the new name gets the old entry's role (never over an entry of its own)
         new = renamed_final(old, ren)
         if new and new.casefold() not in have:
-            out[new] = {k: v for k, v in (promote(old, e) if promote else e).items() if k != "renamed_to"} | ({"live": new in live} if live is not None else {})
+            out[new] = {k: v for k, v in e.items() if k != "renamed_to"} | ({"live": new in live} if live is not None else {})
             have.add(new.casefold())
     return out
 
@@ -775,32 +752,10 @@ def keeper_pages(name: str, reg: dict[str, dict[str, Any]] | None = None) -> lis
 
 
 def file_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
-    """The roles as roles.json carries them: session_roles(), except that a pane-named name-line session of an active page, and of no
-    page with user-facing agents (an `agents:` entry outside `background:`), is "front", on the same project. The only session of a one-session project is a session he talks to directly, so it is a front session; it
-    stays front until its project gets a page that lists user-facing agents. While `[front] agent` is set (sole_front) no session is made front this way: the configured front serves every project that lists none,
-    and a name-line session of such a project keeps its name-line role. A cloud session (a cse_ id)
-    and a name-line session of inactive pages only (pages._active) keep NAME_ROLE. Only the
-    file reads this: who a notice goes to, the needs and message gates and the board keep session_roles(), where such a
-    session is still its page's name-line session. A session of a project the router is live for keeps NAME_ROLE here and gains
-    `"retired": true` (session_roles): the file is read by an instance's own scripts, which rely on
-    the role field, and nothing may send to a retired session. `live` and `renames`: as in session_roles (sala_live's set; the fields are additive)."""
-    from stackshot.projects import pages as _pages                          # its _active is the board's own test of a page still in play
+    """The roles as roles.json carries them: session_roles() on the registry with the project record's owed agents laid in (an owed agent is a user-facing agent of its page too).
+    Only the file reads this. `live` and `renames`: as in session_roles (sala_live's set; the fields are additive)."""
     from stackshot.projects import projects as _prj
-    reg = _prj.with_pending(registry() if reg is None else reg, made=True)   # an owed agent is a user-facing agent of its page too (session_roles)
-    real, active = set(), set()                      # name-line sessions with user-facing agents on their page; name-line sessions of an active page
-    for e in reg.values():
-        s, rl = _kp.name_line(e)
-        if not s or rl in ("agent", "inherited"):
-            continue
-        if front_agents(e):
-            real.add(s)
-        if _pages._active(e):
-            active.add(s)
-    want = str(_cfg.get("front", "agent") or "").strip()                   # with one configured front (sole_front's rule, stopping at the first page that lists it), a project that lists none is served by it: no name-line session is made front
-    one = bool(want) and (bool(sole_front(reg)) if "/" in want else any(want in front_agents(e) for e in reg.values()))
-    sole = lambda n, r: not one and r["role"] == NAME_ROLE and not r.get("retired") and n not in real and n in active and not is_id(n)   # a retired entry keeps its role
-    up = lambda n, r: {**r, "role": "front"} if sole(n, r) else r                                         # the copy a renamed session's new name gets is promoted as its old name is
-    return {n: up(n, r) for n, r in session_roles(reg, live, renames, up).items()}
+    return session_roles(_prj.with_pending(registry() if reg is None else reg, made=True), live, renames)
 
 
 # ---------- the pilot ----------
@@ -844,25 +799,21 @@ def pilot_root(project: str, roots: list[str] | None = None) -> str:
 
 def marked_for(root: str, reg: dict[str, dict[str, Any]]) -> str:
     """The agent the project at pilot root `root` marks as its keeper, "" with no mark: the mark of the page whose agents serve the root (the root itself, or, for a root that lists no agent of its
-    own and names no keeper of its own (no `display-name:` line), the hub page its `hub:` line names when that lists agents: router_live.agent_root's rule). notice_name, stand_in and page_keeper all read the mark here."""
+    own, the hub page its `hub:` line names when that lists agents: router_live.agent_root's rule). notice_name, stand_in and page_keeper all read the mark here."""
     page = reg.get(root) or {}
     if page.get("agents"):
         return _kp.marked(root, reg)
-    if page.get("role") == "name" and str(page.get("session") or ""):      # its own `display-name:` line and no agents: the page names itself, as keeper.fields reads it, and the hub's mark does not take it over
-        return ""
     hub = hub_of(root, reg)
     return _kp.marked(hub, reg) if hub and hub != root and (reg.get(hub) or {}).get("agents") else ""
 
 
 def notice_name(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
-    """The name a project's notices are addressed to: the agent its top-level page marks as its keeper, else its `display-name:` line (the registry's `session`), else, for a page that names none, the session its notices fall to (fallback_main). The line stays on every page
-    and names the project; the router rules what is addressed to it (router_live.holds), so no one is sent
-    to it. "" for a key that names no page, or when no session can be named."""
+    """The name a project's notices are addressed to: the agent its top-level page marks as its keeper, else the session its notices fall to (fallback_main). The `display-name:` line names the project and keeps no one. "" for a key that names no page, or when no session can be named."""
     r = pilot_root(project, roots)
     if not r:
         return ""
     reg = registry() if reg is None else reg
-    return marked_for(r, reg) or name_line(r, reg) or fallback_main(r, reg)
+    return marked_for(r, reg) or fallback_main(r, reg)
 
 
 # ---------- the keeper of a page with no agents of its own ----------
@@ -952,15 +903,13 @@ def _general_value(scope: str) -> str:
 
 def _general_resolve(value: str, reg: dict[str, dict[str, Any]], back: bool = False) -> tuple[str, str]:
     """A general_<scope> value → (the agent, the page that lists it); ("", "") when no page lists such an agent. With `back`, an agent only listed as a background agent resolves too (a general_<scope> may name a project's lead: general_main); `[front] agent` never does. A page key whose page lists no
-    front agent but has a `display-name:` line is a one-session page (has_front, session_roles): its agent is that name-line session, the
-    same session the rest of this module treats as the one session of such a page."""
+    front agent resolves to nothing: a name line keeps no one."""
     if not value:
         return "", ""
     if "/" in value:
         value = value.strip("/")
         e = reg.get(value) or {}
-        one = name_line(value, reg) if e.get("role") not in ("agent", "inherited") else ""
-        main = main_of(e) or ("" if is_id(one) else one)
+        main = main_of(e)
         return (main, value) if main else ("", "")
     hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in front_agents(e))
     if not hits and back:
@@ -992,7 +941,7 @@ def front_pages(project: str, reg: dict[str, dict[str, Any]], roots: list[str] |
 
 def has_front(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bool:
     """Does the project's page, its top-level page or a hub of theirs list a user-facing agent? False for a one-session page (a name line and no agents map) and for a
-    page with background agents only: its keeper stays its name-line session, and only the router's passes use the general -main agent."""
+    page with background agents only: only the router's passes use the general -main agent."""
     reg = registry() if reg is None else reg
     return any(main_of(reg.get(k) or {}) for k in front_pages(project, reg))
 
@@ -1058,10 +1007,10 @@ def counts_for(entry: dict[str, Any], project: str, t: dict[str, Any]) -> bool:
 
 
 def sessions_for(project: str, entry: dict[str, Any], all_items: list[dict[str, Any]], reg: dict[str, dict[str, Any]], nm: dict[str, str] | None = None) -> set[str]:
-    """The name-line session plus the movers of the open items the anchor counts for (counts_for: the items in its scope, of any project; all of the page's project's
+    """The keeper session plus the movers of the open items the anchor counts for (counts_for: the items in its scope, of any project; all of the page's project's
     open items when it is project-wide), each pane under one identity (canonical)."""
     nm = names() if nm is None else nm
-    s = {canonical(x, nm) for x in [name_line(project, reg)] if x}
+    s = {canonical(x, nm) for x in [keeper_session(project, reg)] if x}
     for t in all_items:
         if t.get("status") == "completed" or not counts_for(entry, project, t):
             continue
@@ -1073,8 +1022,8 @@ def sessions_for(project: str, entry: dict[str, Any], all_items: list[dict[str, 
 
 def routes(store: dict | None = None, all_items: list | None = None, reg: dict | None = None) -> dict[str, list[dict[str, Any]]]:
     """anchor id → [{project, session, target, pilot, filter}]: who gets a notice on that anchor, and for which project (the page that holds it).
-    Outside the pilot: the page's name-line session plus the movers of the open items in scope, of any project (target ""). In the pilot: the
-    name-line session alone, and `target` says whom the notice is for — "for <agent>, …" when the anchor is scoped to items of the page's own project (their
+    Outside the pilot: the page's keeper session plus the movers of the open items in scope, of any project (target ""). In the pilot: the
+    keeper session alone, and `target` says whom the notice is for — "for <agent>, …" when the anchor is scoped to items of the page's own project (their
     movers), else "project-wide" (every notice goes to that session with its target noted); the movers of scoped items of other projects are not named there."""
     store = load() if store is None else store
     all_items = items() if all_items is None else all_items

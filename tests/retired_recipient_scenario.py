@@ -47,8 +47,8 @@ REG.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T0
     uid(110): reg_row(uid(110), "work-osprey-ret", state="retired", tr=[uid(210)])}}))                          # a retired session with no pane in any heartbeat
 page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}", **kw}
 (T / "store/projects.json").write_text(json.dumps({"pages": {
-    "projects/alpha": page("Alpha", "work-osprey", role="name", agents={"work-osprey-main": "the contact", "work-osprey-x": "builds, merges and releases the code"}, back_agents={"work-osprey-x": "builds, merges and releases the code"}),
-    "projects/solo": page("Solo", "work-solo", role="name", agents={"work-solo-main": "the contact"}),
+    "projects/alpha": page("Alpha", "", name_line="work-osprey", agents={"work-osprey-main": "the contact", "work-osprey-x": "builds, merges and releases the code"}, back_agents={"work-osprey-x": "builds, merges and releases the code"}),
+    "projects/solo": page("Solo", "", name_line="work-solo", agents={"work-solo-main": "the contact"}),
     "projects/beta": page("Beta", "home-beta")}}))
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)

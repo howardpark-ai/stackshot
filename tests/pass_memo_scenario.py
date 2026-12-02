@@ -225,10 +225,11 @@ with (PM.scope() if PM else contextlib.nullcontext()):
     if rec.exists(): rec.write_text(json.dumps({"schema": 1, "ids": {}, "pending_agents": {}})); age(rec, 25.0)
     check("3 key: and emptied, it is read again", "home-owed" not in _anc.session_roles(), list(_anc.session_roles()))
     was = _cfg.CFG.get("project_scopes")
-    REG.write_text(json.dumps(registry({"team-back": ALPHA["team-back"]}, status="paused"))); age(REG, 15.0)      # no user-facing agent: the name line is retired only by the page's status
-    base_status = _anc.session_roles()["home-lead"].get("retired")
+    two = registry({"team-back": ALPHA["team-back"]}, status="paused"); two["pages"]["projects/beta"] = {**two["pages"]["projects/alpha"], "title": "b", "name": "b", "status": "active"}
+    REG.write_text(json.dumps(two)); age(REG, 15.0)      # a listed agent that two pages list, one of them paused
+    base_project = _anc.session_roles()["team-back"].get("project")
     _cfg.CFG["project_scopes"] = {**(was or {}), "retired_statuses": ["paused"]}
-    check("3 key: a changed setting (the words that retire a page) is seen at the next call", _anc.session_roles()["home-lead"].get("retired") is True and not base_status, (base_status, _anc.session_roles()["home-lead"]))
+    check("3 key: a changed setting (the words that retire a page) is seen at the next call: the agent two pages list goes to the page that is not retired", base_project == "projects/alpha" and _anc.session_roles()["team-back"].get("project") == "projects/beta", (base_project, _anc.session_roles()["team-back"]))
     if was is None: _cfg.CFG.pop("project_scopes", None)
     else: _cfg.CFG["project_scopes"] = was
 REG.write_text(json.dumps(registry())); age(REG)

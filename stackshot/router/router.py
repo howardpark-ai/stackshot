@@ -392,9 +392,9 @@ class Context:
         s = str(session or "").strip()
         return str(self.names.get(_anc.canonical(s, self.names)) or self.names.get(s) or s)
 
-    def name_line(self, root: str) -> str:
-        # Check: a page's name line (display-name:) names the project; the router rules every page, and delivery is redirected in code.
-        return _anc.name_line(root, self.reg)
+    def keeper_session(self, root: str) -> str:
+        # Check: a page's row keeps what its mark names; the display-name: line names the project and keeps no one.
+        return _anc.keeper_session(root, self.reg)
 
     def items_named(self, text: str, root: str) -> list[dict[str, Any]]:
         """The distinct board items of this project's tree that a text names (by the id as shown, <board name>#N, or the store id)."""
@@ -704,7 +704,7 @@ def item_route(t: dict[str, Any], n: dict[str, Any], root: str, cx: Context) -> 
     before. An item moved by the name-line session (or by no one) is not a rule: the call takes it."""
     front, back = cx.agents(root)
     owner = cx.name_of(_anc.mover_of(t))
-    if not owner or owner == cx.name_of(cx.name_line(root)):
+    if not owner or owner == cx.name_of(cx.keeper_session(root)):
         return None
     shown = cx.shown(t["gid"])
 
@@ -854,7 +854,7 @@ def audit_rule(key: str, n: dict[str, Any], root: str, cx: Context) -> dict[str,
     p = audit_parse(body)
     if not body or not main or not p["findings"]:
         return None
-    named = cx.name_of(cx.name_line(root))
+    named = cx.name_of(cx.keeper_session(root))
     groups: dict[str, list[str]] = {}
     known = 0
     for tok, _ls in p["findings"]:
@@ -1607,7 +1607,7 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
             if len(open_items) == 1:
                 t = open_items[0]
                 owner = cx.name_of(_anc.mover_of(t))
-                if owner and owner == owners[0] and owner != cx.name_of(cx.name_line(root)):
+                if owner and owner == owners[0] and owner != cx.name_of(cx.keeper_session(root)):
                     bt = build_side_target(t, n, root, cx)
                     if bt:
                         rp = _same_anchor_repeat(n, peers)

@@ -52,7 +52,7 @@ for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "to
                                                       B: {"name": "home-beta", "machine": "a", "url": "", "seen": "x"}, X: {"name": "work-osprey-x", "machine": "a", "url": "", "seen": "x"},
                                                       G: {"name": "work-gamma", "machine": "a", "url": "", "seen": "x"}, D: {"name": "work-delta", "machine": "a", "url": "", "seen": "x"}}))
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
-page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}", **kw}
+page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": sess, "name_line": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}", **kw}
 ALPHA_AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-docs": "the documents", "work-osprey-x": "builds and releases", "work-osprey-lib": "keeps the pages", "work-osprey-maintainer": "merges and deploys the releases"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {
     "projects/alpha": page("Alpha", "work-osprey", agents=ALPHA_AGENTS, back_agents={"work-osprey-x": "builds and releases", "work-osprey-lib": "keeps the pages", "work-osprey-maintainer": "merges and deploys the releases"}),

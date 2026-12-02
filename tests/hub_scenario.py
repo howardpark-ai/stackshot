@@ -67,44 +67,33 @@ check("registry: a page without the line has no hub key", all("hub" not in R[k] 
 from stackshot.anchors import anchors as A
 check("hub_of: a folded page and everything under it", [A.hub_of(k, R) for k in ("ops/example-hub", "ops/example-hub/roster-notes", "ops/example-hub/roster-notes/x")] == ["projects/example"] * 3)
 check("hub_of: otherwise the top-level page", [A.hub_of(k, R) for k in ("projects/other", "projects/other/sub", "ops/missing", "projects/example/queue-notes")] == ["projects/other", "projects/other", "ops/missing", "projects/example"])
-check("session_hubs: a keeper of a hub and of a page folded into it belongs to one hub", A.session_hubs("falcon", R) == ["projects/example"], A.session_hubs("falcon", R))
-check("session_hubs: an agent, by name or id", A.session_hubs("falcon-main", R) == ["projects/example"] and A.session_hubs(U["falcon-main"], R) == ["projects/example"])
+check("session_hubs: a name line keeps no one: its name belongs to no hub", A.session_hubs("falcon", R) == [], A.session_hubs("falcon", R))
+check("session_hubs: an agent, by name", A.session_hubs("falcon-main", R) == ["projects/example"], A.session_hubs("falcon-main", R))
 check("session_hubs: a background agent too", A.session_hubs("falcon-maintainer", R) == ["projects/example"])
-check("session_hubs: harbor-ops", A.session_hubs("harbor-ops", R) == ["ops/ops-tool", "projects/ops"], A.session_hubs("harbor-ops", R))
+check("session_hubs: harbor-ops (a name line only)", A.session_hubs("harbor-ops", R) == [], A.session_hubs("harbor-ops", R))
 RL = A.session_roles(R)
-check("roles: keeper, front and background from the registry", (RL.get("falcon"), RL.get("falcon-main"), RL.get("falcon-maintainer"), RL.get("home-side"), RL.get("home-side-main"))
-      == ({"role": "keeper", "project": "projects/example", "retired": True}, {"role": "front", "project": "projects/example"}, {"role": "back", "project": "projects/example"},
-          {"role": "keeper", "project": "projects/side", "retired": True}, {"role": "front", "project": "projects/side"}), RL)   # a page with user-facing agents: its keeper is retired (the router rules every project), whether or not a pane runs under the name
+check("roles: front and background from the registry; a name line is no role", (RL.get("falcon"), RL.get("falcon-main"), RL.get("falcon-maintainer"), RL.get("home-side"), RL.get("home-side-main"))
+      == (None, {"role": "front", "project": "projects/example"}, {"role": "back", "project": "projects/example"},
+          None, {"role": "front", "project": "projects/side"}), RL)   # a page with user-facing agents: its keeper is retired (the router rules every project), whether or not a pane runs under the name
 check("roles: front over back — a front agent of one hub listed as background on another stays front, where it is front",
       RL.get("falcon-anchors") == {"role": "front", "project": "projects/example"}, RL.get("falcon-anchors"))
 check("roles: back over keeper — a keeper elsewhere listed as background is back, on that hub",
       RL.get("home-other") == {"role": "back", "project": "projects/side"}, RL.get("home-other"))
-check("roles: a keeper of several pages is placed on its projects/ page; a cloud keeper by its id; an `agent:` keeper alone has no role",
-      RL.get("harbor-ops") == {"role": "keeper", "project": "projects/ops"} and RL.get("cse_0123456789abcdef") == {"role": "keeper", "project": "projects/cloudy"}
-      and set(RL) == {"falcon", "falcon-main", "falcon-anchors", "falcon-maintainer", "home-other", "harbor-ops", "home-side", "home-side-main", "cse_0123456789abcdef"}, RL)
+check("roles: a name line is no role, whatever its session (a pane name, a cloud id); an `agent:` line alone has none",
+      "harbor-ops" not in RL and "cse_0123456789abcdef" not in RL
+      and set(RL) == {"falcon-main", "falcon-anchors", "falcon-maintainer", "home-other", "home-side-main"}, RL)
 FR = A.file_roles(R)
-check("roles file: the pane-named only session of an active one-session project is front there",
-      FR.get("harbor-ops") == {"role": "front", "project": "projects/ops"}, FR)
-check("roles file: a cloud keeper of an active one-session page stays keeper (a cse_ id is no pane)",
-      FR.get("cse_0123456789abcdef") == {"role": "keeper", "project": "projects/cloudy"}, FR)
-check("roles file: a keeper with user-facing agents keeps its role, though it also keepers a page with none; every other role unchanged",
-      FR.get("falcon") == {"role": "keeper", "project": "projects/example", "retired": True} and FR.get("home-side") == {"role": "keeper", "project": "projects/side", "retired": True}
-      and {n: r for n, r in FR.items() if n != "harbor-ops"} == {n: r for n, r in RL.items() if n != "harbor-ops"}, FR)
-_bg = {"projects/bg": {"session": "home-bg", "role": "name", "agents": {"home-bg-worker": "runs"}, "back_agents": {"home-bg-worker": "runs"}, "status": "active"},
-       "projects/solo": {"session": "home-solo", "role": "name", "status": "active"}, "projects/solo/sub": {"session": "home-solo-sub", "role": "agent"},
-       "projects/old": {"session": "home-old", "role": "name", "status": "archived"}, "projects/gone": {"session": "home-gone", "role": "name", "status": "done"},
-       "projects/chat": {"session": "cse_0123456789abcdeX", "role": "name", "status": "active"},
-       "projects/both": {"session": "home-both", "role": "name", "status": "merged"}, "ops/both-tool": {"session": "home-both", "role": "name", "status": "active"}}
-check("roles file: a keeper whose page lists only background agents is front too; an `agent:` keeper still has no role",
-      {n: A.file_roles(_bg).get(n) for n in ("home-bg", "home-bg-worker", "home-solo", "home-solo-sub")}
-      == {"home-bg": {"role": "front", "project": "projects/bg"}, "home-bg-worker": {"role": "back", "project": "projects/bg"},
-          "home-solo": {"role": "front", "project": "projects/solo"}, "home-solo-sub": None}, A.file_roles(_bg))
-check("roles file: a keeper of an inactive one-session page (archived, done) stays keeper, marked retired (a finished page); a cloud keeper of an active page too",
-      {n: A.file_roles(_bg).get(n) for n in ("home-old", "home-gone", "cse_0123456789abcdeX")}
-      == {"home-old": {"role": "keeper", "project": "projects/old", "retired": True}, "home-gone": {"role": "keeper", "project": "projects/gone", "retired": True},
-          "cse_0123456789abcdeX": {"role": "keeper", "project": "projects/chat"}}, A.file_roles(_bg))
-check("roles file: a keeper of an inactive page that also keepers an active one turns front",
-      A.file_roles(_bg).get("home-both", {}).get("role") == "front", A.file_roles(_bg).get("home-both"))
+check("roles file: a name line alone makes no role in the file",
+      "harbor-ops" not in FR, FR)
+check("roles file: …a cloud name line neither", "cse_0123456789abcdef" not in FR, FR)
+check("roles file: the file carries the same roles as the registry (agents only)",
+      "falcon" not in FR and "home-side" not in FR and FR == RL, FR)
+_bg = {"projects/bg": {"session": "", "name_line": "home-bg", "agents": {"home-bg-worker": "runs"}, "back_agents": {"home-bg-worker": "runs"}, "status": "active"},
+       "projects/solo": {"session": "", "name_line": "home-solo", "status": "active"}, "projects/solo/sub": {"session": "home-solo-sub", "role": "agent"},
+       "projects/old": {"session": "", "name_line": "home-old", "status": "archived"}, "projects/chat": {"session": "", "name_line": "cse_0123456789abcdeX", "status": "active"}}
+check("roles file: a name line is no role on any page (active, archived, a cloud id); an agent listed in the page keeps its role; an `agent:` line has none",
+      {n: A.file_roles(_bg).get(n) for n in ("home-bg", "home-bg-worker", "home-solo", "home-solo-sub", "home-old", "cse_0123456789abcdeX")}
+      == {"home-bg": None, "home-bg-worker": {"role": "back", "project": "projects/bg"}, "home-solo": None, "home-solo-sub": None, "home-old": None, "cse_0123456789abcdeX": None}, A.file_roles(_bg))
 
 # ---- 2. the server's note
 from stackshot.service import gates
@@ -135,15 +124,15 @@ r = create("ops/example-hub/roster-notes", "falcon-main"); fold2 = r.split()[1]
 check("create: the hub's -main agent, on a sub-page of a folded page: no note", "(note:" not in r, r)
 # nothing is "an item's keeper of record" any more, so no create is refused for who made it and no session gets a note about its creator
 r = create("ops/example-hub/roster-notes", "falcon"); keeper_out = r.split()[1]
-check("create: the keeper of a hub with agents may create an item (the creator is only a History fact)", r.startswith("created") and "(note:" not in r, r)
+check("create: a session that only the name line names may create an item (the creator is only a History fact); the note says the map has no line for it", r.startswith("created") and "no agents-map line for falcon" in r, r)
 r = create("ops/example-hub/roster-notes", "falcon-main"); stew_out = r.split()[1]
 check("get shows no creator check line, whoever made the item", "keeper of record" not in _wt_get.stackshot_get(stew_out), _wt_get.stackshot_get(stew_out))
 r = create("projects/example", "falcon-maintainer")
 check("create: a background agent may create an item (no refusal pointing at needs)", r.startswith("created") and "Refused" not in r and "(note:" not in r, r)
 r = create("projects/ops", "harbor-ops")
-check("create: a hub not yet converted (no agents:): no note", "(note:" not in r, r)
+check("create: a hub not yet converted (no agents:): created, with a note that the project names no lead", r.startswith("created") and "names no lead" in r, r)
 r = create("projects/example", "harbor-ops"); g_out = r.split()[1]
-check("create: a session from elsewhere gets no note naming its hub: the item was created", r.startswith("created") and "(note:" not in r and _service_store._path(g_out).exists(), r)
+check("create: a session from elsewhere: the item was created", r.startswith("created") and _service_store._path(g_out).exists(), r)
 check("get shows no check line for it either", "keeper of record" not in _wt_get.stackshot_get(g_out), _wt_get.stackshot_get(g_out))
 r = _update_svc._update(g_out, next="harbor-ops: carry on\nharbor-ops: a new step", sender="harbor-ops")
 check("update: a change that is not a re-filing stays quiet", "(note:" not in r, r)
@@ -181,12 +170,12 @@ check("a name the fleet does not know creates as before, with no note", r.starts
 r = create("projects/cloudy", "cse_0123456789abcdef", owner_name="A cloud chat")
 check("a cloud session may create an item", "(note:" not in r, r)
 r = create("projects/nobody", "harbor-ops")
-check("a hub that names nobody has nothing to check against", "(note:" not in r, r)
+check("a hub that names nobody has nothing to check against: created", r.startswith("created"), r)
 completed = create("projects/example", "harbor-ops").split()[1]; _update_svc._update(completed, status="completed", sender="harbor-ops", outcome="done", reason="the work landed", description="- Goal: The test item's work is in place")
 check("get on a completed item shows no creator line", "keeper of record" not in _wt_get.stackshot_get(completed))
 nm = A.names()
 check("keeper: a folded page with no keeper of its own is kept by the hub's keeper (its builder, not the retired name-line session)", telling.project_keeper("ops/bare", U["harbor-ops"]) == "falcon-maintainer", telling.project_keeper("ops/bare", U["harbor-ops"]))
-check("keeper: a page's own top-level keeper otherwise", telling.project_keeper("projects/other/x", U["harbor-ops"]) == "home-other")
+check("keeper: a page with only a name line has no keeper", telling.project_keeper("projects/other/x", U["harbor-ops"]) == U["harbor-ops"])   # no keeper: the mover itself
 
 # ---- 2b. roles.json, the `roles` read, the sessions tool's role
 import time as _t, inspect
@@ -195,7 +184,7 @@ _rep = []; _orig_replace = os.replace
 os.replace = lambda a, b: (_rep.append((str(a), str(b))), _orig_replace(a, b))[1]
 w1 = _projects_registry._roles_sync(now=t0); os.replace = _orig_replace
 j = json.loads(RJ.read_text())
-check("roles.json: written to the state dir with a UTC Z stamp and every role, as file_roles has them", w1 and _projects_registry.ROLES == RJ and j["sessions"] == FR and j["sessions"]["harbor-ops"]["role"] == "front" and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", j["generated"]), j)
+check("roles.json: written to the state dir with a UTC Z stamp and every role, as file_roles has them", w1 and _projects_registry.ROLES == RJ and j["sessions"] == FR and "harbor-ops" not in j["sessions"] and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", j["generated"]), j)
 check("roles.json: atomically, a temp file beside it replaced onto it, none left behind",
       [x for x in _rep if x[1] == str(RJ)] == [(str(T / "state/.roles.json.tmp"), str(RJ))] and not (T / "state/.roles.json.tmp").exists(), _rep)
 check("roles.json: unchanged and fresh → not rewritten", _projects_registry._roles_sync(now=t0 + 60) is False and json.loads(RJ.read_text()) == j)
@@ -215,18 +204,18 @@ st, ct, body = client_reads_svc._client_get("roles", {})
 check("client read `roles`: the file as written", (st, ct) == (200, "application/json") and body == RJ.read_text() and json.loads(body)["sessions"]["home-side-main"]["role"] == "front", (st, ct, body[:200]))
 from stackshot.fleet import client as _client
 check("client.py knows the read", "roles" in _client.READS)
-check("the server's own gates keep session_roles: a one-session project's keeper may be named in needs, takes messages unmarked, "
-      "and is no front agent for its notices", gates.gate_needs_session("harbor-ops", "projects/ops", "falcon-main") == "harbor-ops"
+def _refused(*a):
+    try: gates.gate_needs_session(*a); return False
+    except Exception as e: return "not a background agent" in str(e)
+check("the server's own gates: a name-line session is no keeper to name in needs; it takes messages unmarked, and is no front agent for its notices", _refused("harbor-ops", "projects/ops", "falcon-main")
       and telling.front_keeper("harbor-ops", "projects/ops") == (False, "") and _messaging._gate_front("harbor-ops", "a plain note", _fleet_sessions_registry._sessions_index()) is None)
 ls = _wt_sessions._sessions_listing("").split("\n")
 row = lambda n: next((l for l in ls if l.startswith(f"- {n} — ")), "")
 check("sessions tool: each session's role and project", row("falcon-anchors").endswith(" · testbox · front agent of projects/example")
-      and row("falcon").endswith(" · testbox · keeper of projects/example") and row("falcon-maintainer").endswith(" · testbox · background agent of projects/example")
+      and "keeper of" not in row("falcon") and row("falcon-maintainer").endswith(" · testbox · background agent of projects/example")
       and row("home-other").endswith(" · testbox · background agent of projects/side"), [l for l in ls if l.startswith("- ")])
-check("sessions tool: the only session of a one-session project reads front there, as roles.json has it; "
-      "a project's real keeper still reads keeper; session_roles, which the gates read, still holds it as keeper",
-      row("harbor-ops").endswith(" · testbox · front agent of projects/ops") and row("falcon").endswith(" · testbox · keeper of projects/example")
-      and A.session_roles().get("harbor-ops") == {"role": "keeper", "project": "projects/ops"}, [row("harbor-ops"), A.session_roles().get("harbor-ops")])
+check("sessions tool: a name-line session carries no role or project, in the tool or in session_roles",
+      "front agent" not in row("harbor-ops") and "keeper of" not in row("harbor-ops") and "harbor-ops" not in A.session_roles(), [row("harbor-ops"), A.session_roles().get("harbor-ops")])
 
 # ---- 3. the board
 from stackshot.web import render
@@ -240,7 +229,7 @@ check("board: an unnamed sub-page is labelled by its path below the row, never t
       [bd.proj_label(k) for k in ("ops/gen/sub", "ops/gen/sub/deep", "ops/gen/named", "ops/gen")] == ["ops/gen/sub", "ops/gen/sub/deep", "ops/gen/Named", "ops/gen"],
       [bd.proj_label(k) for k in ("ops/gen/sub", "ops/gen/sub/deep", "ops/gen/named", "ops/gen")])
 ls = {x[0].split("/", 1)[-1]: x for x in bd._lines("projects/example", bd.by_proj["projects/example"])[1]}
-check("board: the row's keeper and agents are the hub's, none flagged", ls.get("falcon", [""] * 6)[5] == "" and ls.get("falcon-anchors", [""] * 6)[5] == "" and bd.keeper_split("projects/example", [])[0][0].endswith("/falcon"), ls)
+check("board: the row has no keeper (a name line keeps no one); its agents are the hub's, none flagged", ls.get("falcon", [""] * 6)[5] == "" and ls.get("falcon-anchors", [""] * 6)[5] == "" and bd.keeper_split("projects/example", [])[0] is None, ls)
 check("board: a session from elsewhere is still \"unlisted\" on the row", ls.get("outsider-pane", [""] * 6)[5] == "unlisted", ls)
 check("board: the folded page's group sits in the hub's group (its anchors join the row)", "ops/example-hub" in bd.group.get("projects/example", []) and "ops/example-hub" not in bd.group, bd.group)
 

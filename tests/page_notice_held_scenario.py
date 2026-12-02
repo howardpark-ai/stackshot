@@ -44,8 +44,8 @@ def drop_registry(): SALA.unlink(missing_ok=True)      # what a reader sees whil
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 def page(rel, front):
     q = T / "brain" / rel; q.parent.mkdir(parents=True, exist_ok=True); q.write_text("---\n" + front + "\n---\n\n# x\n", encoding="utf-8")
-page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: alpha-main\nagents:\n  alpha-main: talks to the owner\n  background:\n    alpha-builder: builds and merges\nstatus: active")
-page("projects/beta.md", "type: project\ntitle: Beta\ndisplay-name: beta-main\nstatus: active")
+page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: alpha-main\nkeeper: alpha-main\nagents:\n  alpha-main: talks to the owner\n  background:\n    alpha-builder: builds and merges\nstatus: active")
+page("projects/beta.md", "type: project\ntitle: Beta\ndisplay-name: beta-main\nkeeper: beta-main\nagents:\n  beta-main: talks to the owner\nstatus: active")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -102,7 +102,7 @@ check("registry gone: another page's keeper is not this page's notice address", 
 
 # the page names another keeper than the one the routes were made for
 put_registry(); sr.reset(); live.holds("projects/alpha", PERM["main"])
-page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: beta-main\nstatus: active"); p.cmd_registry(quiet=True)
+page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: beta-main\nkeeper: beta-main\nagents:\n  beta-main: talks to the owner\n  background:\n    alpha-builder: builds and merges\nstatus: active"); p.cmd_registry(quiet=True)
 check("registry readable: a route made for the old keeper is no longer the notice address", A.notice_name("projects/alpha") == "beta-main" and live.holds("projects/alpha", PERM["main"]) is False)
 drop_registry(); sr.reset()
 check("registry gone: the same", live.holds("projects/alpha", PERM["main"]) is False and live.holds("projects/alpha", PERM["other"]) is True)

@@ -31,10 +31,10 @@ now0 = time.time(); DAY = 86400.0
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", **({"gone": "2026-01-01T00:00:00Z"} if n == "home-lost" else {})} for n, u in U.items()}))
 def proj(session, agents, back):
-    return {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": session, "status": "active", "board": [], "board_open": 0, "agents": agents, "back_agents": back}
+    return {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": session, **({"role": "mark"} if session else {}), "status": "active", "board": [], "board_open": 0, "agents": agents, "back_agents": back}
 (T / "store/projects.json").write_text(json.dumps({"pages": {
-    "projects/alpha": proj("home-stew", {"home-front": "the front", "team-back": "the back", "home-other": "the other"}, {"team-back": "the back", "home-other": "the other"})}}))
-(T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-other: the other\n---\n\n# Alpha\n")
+    "projects/alpha": proj("home-front", {"home-front": "the front", "team-back": "the back", "home-other": "the other"}, {"team-back": "the back", "home-other": "the other"})}}))
+(T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nkeeper: home-front\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n    home-other: the other\n---\n\n# Alpha\n")
 (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
 DESC = "- A thing\n- It lives here\n- Done when done"
 NEW = "- The thing works now\n- It lives here\n- Finished when it ships"
@@ -235,7 +235,7 @@ item(28, subject="[home] closed by home-peer", needs=[PEER]); item(9142, needs=[
 n6 = len(told)
 _update_svc._update("board#28", status="completed", outcome="done", reason="finished", description=NEW, sender="home-peer")
 c6 = close_told(n6)
-check("2 close: an item Oliver moves → the sessions its notices go to hear the close (the keeper of its page)", [(t[1], t[0]) for t in c6] == [(FRONT, "g9142")], c6)
+check("2 close: an item Oliver moves → the sessions its notices go to hear the close (the keeper of its page is a marked front agent: the router holds the notice, nothing is pushed)", [(t[1], t[0]) for t in c6] == [], c6)
 # a close with nobody naming it says nothing, a second close of the same item (reopen and close again) is a new close
 item(22, subject="[home] nobody names it")
 n1 = len(told)

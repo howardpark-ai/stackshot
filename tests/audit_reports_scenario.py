@@ -381,6 +381,8 @@ def part_page_agent_report():
     write_sessions(LIVE)
 
     def page(session="", role="name", status="active", agents=None, back=None, **kw):
+        if role == "agent": role, kw["page_mark"] = "mark", True          # a sub-page's own keeper mark
+        if role == "name": return {"session": "", "name_line": session, "role": "", "status": status, "agents": agents, "back_agents": back, "title": kw.pop("title", ""), **kw}
         return {"session": session, "role": role, "status": status, "agents": agents, "back_agents": back, "title": kw.pop("title", ""), **kw}
     REG = {
         "projects/acme": page("acme", agents={"acme-main": "x", "acme-builder": "y", "acme-gone": "an agent that was renamed", "acme-gone-builder": "a builder that was retired"}, back={"acme-builder": "y", "acme-gone-builder": "z"}),
@@ -426,13 +428,9 @@ def part_page_agent_report():
     check("the counts: live sessions and active pages read", res["sessions"] == len(LIVE) and res["pages"] == len(REG) - 2, (res["sessions"], res["pages"]))
     check("an alias keeps an agents: line alive (eta-main is an alias of eta-front)", ("projects/eta", "agents line", "eta-main") not in key(res), key(res))
     check("every finding says what fixes it", all(f["fix"] for f in res["findings"]), res["findings"])
-    HB = {**REG, "projects/zeta/handed": {**page("zeta-main", role="inherited"), "legacy_session": "zeta-gone-two", "legacy_role": "agent"},
-           "projects/zeta/handed-live": {**page("zeta-main", role="inherited"), "legacy_session": "zeta-main", "legacy_role": "agent"},
-           "projects/zeta/handed-name": {**page("zeta-main", role="inherited"), "legacy_session": "zeta-gone-three", "legacy_role": ""}}
+    HB = {**REG, "projects/zeta/handed": {**page("zeta-main", role="inherited"), "legacy_session": "zeta-gone-two", "legacy_role": "agent"}}
     hb = PAR.scan(HB, A.sala_sessions())
-    check("a page handed back to the keeper above it (role inherited) still has its old `agent:` line read: a name sala does not know is a finding, as it was before the hand-back",
-          key(hb) == sorted([*want, ("projects/zeta/handed", "agent line", "zeta-gone-two")]), key(hb))
-    check("... a handed-back page whose old line names a live session is no finding, and an inherited row whose old role was no `agent:` line is not read", not {"projects/zeta/handed-live", "projects/zeta/handed-name"} & {f["page"] for f in hb["findings"]}, key(hb))
+    check("an inherited row is no sub-page mark: a leftover old-line field on it is not read, so the findings are the same as without it", key(hb) == sorted(want), key(hb))
 
     # ---- 3. whom it goes to
     to = {(f["page"], f["name"]): f["to"] for f in res["findings"]}
@@ -557,7 +555,7 @@ def part_page_agent_report():
     rc, out, _ = run(audit_py, "page-agents")
     check("the listing shows the line with its page, kind, count and fix", rc == 0 and "projects/example-three · no agents map · 3 open items · its items have no lead" in out and out.splitlines()[-1].startswith("Page agent lines: 4 line(s) on 3 page(s)"), out)
     # ---- 10. a page is an agentless project when no front agent is listed for it, whatever its name line says (a one-session project lists its session as its one front agent)
-    def one(name, role="name", **kw): return {"session": name, "role": role, "status": kw.pop("status", "active"), "type": "project", "agents": kw.pop("agents", None), "back_agents": kw.pop("back", None), "title": kw.pop("title", "")}
+    def one(name, role="name", **kw): return {"session": name if role != "name" else "", "name_line": name if role == "name" else "", "role": role if role != "agent" else "mark", "page_mark": role == "agent", "status": kw.pop("status", "active"), "type": "project", "agents": kw.pop("agents", None), "back_agents": kw.pop("back", None), "title": kw.pop("title", "")}
     SREG = {
         "projects/harbor": one("harbor", agents={"harbor-main": "x", "harbor-builder": "y"}, back={"harbor-builder": "y"}),    # a project with its -main agent
         "projects/harbor/web": one("solo"),                                             # a sub-page is none

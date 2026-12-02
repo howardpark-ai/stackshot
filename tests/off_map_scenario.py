@@ -29,7 +29,7 @@ U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate((MAIN, B
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
 page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, **kw}
-REG = {"projects/delta": page(title="Delta", name="Delta", session="home-delta", role="name", agents={MAIN: "talks to the owner about the delta project", BUILD: "builds it"}, back_agents={BUILD: "builds it"}),
+REG = {"projects/delta": page(title="Delta", name="Delta", session="", name_line="home-delta", agents={MAIN: "talks to the owner about the delta project", BUILD: "builds it"}, back_agents={BUILD: "builds it"}),
        "projects/delta/sub": page(title="Delta sub", name="Delta sub", hub="projects/delta"),
        "projects/echo": page(title="Echo", name="Echo", agents={ECHO: "the echo front", GUEST: "helps the echo front"}),
        "projects/example-three": page(title="Example Three", name="Example Three", org="")}                       # the moved page: a project, items, and no agents map

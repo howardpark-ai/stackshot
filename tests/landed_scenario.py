@@ -44,7 +44,7 @@ A, X, B, Y = ("22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-3
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for u, n in
                                                       ((A, "work-osprey-main"), (X, "work-osprey-x"), (B, "home-beta"), (Y, "home-beta-x"))}))
-def page_entry(name, agents): return {"title": name.title(), "name": name.title(), "org": "home", "tags": [], "type": "project", "session": agents[0], "status": "active", "board": [], "board_row": False,
+def page_entry(name, agents): return {"title": name.title(), "name": name.title(), "org": "home", "tags": [], "type": "project", "session": "", "name_line": agents[0], "status": "active", "board": [], "board_row": False,
                                       "updated": 1, "mirror": "https://example.invalid/" + name, "agents": {a: "builds" for a in agents}}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page_entry("alpha", ["work-osprey-main", "work-osprey-x"]),
                                                               "projects/beta": page_entry("beta", ["home-beta", "home-beta-x"])}}))

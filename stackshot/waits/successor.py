@@ -46,8 +46,7 @@ class Pick(NamedTuple):
 
 def agents_of(entry: dict[str, Any] | None) -> list[tuple[str, str]]:
     """The agents a registry page lists as (name, kind), closest first: the -main agent ("main"), the other user-facing agents in the page's order ("front"), then the background agents, a builder before the rest
-    ("back"). A page that lists no user-facing agent but has a `display-name:` line (a one-session project) has that session as its front agent ("main"). A name-line session of a page that has user-facing
-    agents is retired and not listed."""
+    ("back"). A page's `display-name:` line names the project, not an agent: it adds none."""
     e = entry if isinstance(entry, dict) else {}
     front = _anc.front_agents(e)
     main = _anc.main_of(e)
@@ -55,9 +54,6 @@ def agents_of(entry: dict[str, Any] | None) -> list[tuple[str, str]]:
     mandate = lambda n: str((e.get("agents") or {}).get(n) or "")
     ranked = sorted(enumerate(back), key=lambda ib: (0 if _BUILD.search(mandate(ib[1])) else 1 if _MAINTAIN.search(mandate(ib[1])) else 2, ib[0]))
     out: list[tuple[str, str]] = ([(main, "main")] if main else []) + [(n, "front") for n in front if n != main] + [(ib[1], "back") for ib in ranked]
-    one = str(e.get("session") or "").strip() if e.get("role") in ("name", "steward") else ""
-    if not front and one and not _anc.is_id(one) and all(n != one for n, _k in out):
-        out.insert(0, (one, "main"))
     return out
 
 

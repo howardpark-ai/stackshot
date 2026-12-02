@@ -27,7 +27,7 @@ S, A, B = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-22222
 for d in ("store/a", "fleet/a", "state", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
 (T / "fleet/a/sessions.json").write_text(json.dumps({S: {"name": "work-osprey", "machine": "a"}, A: {"name": "work-osprey-main", "machine": "a"}, B: {"name": "home-beta", "machine": "a"}}))
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
-reg = lambda name, sess, status="active": {"title": name, "name": name, "session": sess, "status": status, "board": [], "updated": 1, "mirror": ""}
+reg = lambda name, sess, status="active": {"title": name, "name": name, "session": sess, "name_line": sess, "status": status, "board": [], "updated": 1, "mirror": ""}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": reg("Alpha", "work-osprey"), "projects/beta": reg("Beta", "home-beta"),
                                                              "projects/gamma": reg("Gamma", "work-osprey"), "projects/old": reg("Old", "work-osprey-main", "completed")}}))
 (T / "store/next-id").write_text("10")
@@ -87,17 +87,17 @@ fmpage("projects/dn-new/sub.md", "type: project\ntitle: Sub of dn-new")
 fmpage("projects/dn-quoted.md", "type: project\ntitle: Dn quoted\ndisplay-name: 'x-q'\nstatus: active")
 real_reg = p.REG; p.REG = str(T / "registry-test.json"); p.cmd_registry(quiet=True); R = json.loads(open(p.REG).read())["pages"]; p.REG = real_reg
 who = lambda k: (R[k].get("session"), R[k].get("role"))
-check("registry: display-name: on a hub", who("projects/hub") == ("s-hub", "name"), R.get("projects/hub"))
+check("registry: display-name: on a hub is its name line and keeps no one", R["projects/hub"].get("name_line") == "s-hub" and not R["projects/hub"].get("session"), R.get("projects/hub"))
 check("registry: a folded title and a list still parse beside the new keys", R["projects/hub"]["title"].startswith("Hub: a title with a colon") and R["projects/hub"]["tags"] == ["one", "two"], R["projects/hub"])
 check("registry: agents as a block map", R["projects/hub"].get("agents") == {"s-hub-main": "upgrades, the curator", "s-hub-docs": "writes the docs"}, R["projects/hub"].get("agents"))
-check("registry: agent: on a sub-page", who("projects/hub/work") == ("s-hub-main", "agent"))
-check("registry: a sub-page that names nobody is the hub's name-line session's", who("projects/hub/plain") == ("s-hub", "inherited"))
-check("registry: …also below an agent's page: the hub's, not the agent's", who("projects/hub/work/deep") == ("s-hub", "inherited"), who("projects/hub/work/deep"))
+check("registry: an `agent:` line on a sub-page is not read", not R["projects/hub/work"].get("session") and R["projects/hub/work"].get("role") != "agent", R["projects/hub/work"])
+check("registry: a sub-page that names nobody keeps no one when the hub has no mark", not R["projects/hub/plain"].get("session"), R["projects/hub/plain"])
+check("registry: …also below an agent's page", not R["projects/hub/work/deep"].get("session"), R["projects/hub/work/deep"])
 check("registry: an archive page is no page", "projects/hub/timeline-2026-q3" not in R)
-check("registry: the old session: key on a hub reads as its name", who("projects/legacy") == ("old-name", "name"))
+check("registry: the old session: key on a hub is not read", not R["projects/legacy"].get("session") and R["projects/legacy"].get("name_line") in (None, "old-name", ""), R["projects/legacy"])
 check("registry: agents as an inline map", R["projects/legacy"].get("agents") == {"a-one": "does x", "a-two": "does y, z"}, R["projects/legacy"].get("agents"))
-check("registry: the old key on a sub-page kept by someone else reads as an agent", who("projects/legacy/sub") == ("other", "agent"))
-check("registry: …and by the hub's own name-line session as the name", who("projects/legacy/same") == ("old-name", "name"))
+check("registry: the old key on a sub-page is not read", not R["projects/legacy/sub"].get("session"), R["projects/legacy/sub"])
+check("registry: …nor on a sub-page that repeats the hub's name", not R["projects/legacy/same"].get("session"), R["projects/legacy/same"])
 check("registry: a long mandate gbrain folded onto the next lines reads whole", R["projects/folded"].get("agents") == {"s-f-press": "drafts and ships the newsletters, keeps the mailing list, and answers the subscribers", "s-f-short": "one line", "s-f-wrap": "a plain value that simply wraps onto the next line"} and R["projects/folded"]["status"] == "active", R["projects/folded"])
 BG_ALL = {"s-bg-main": "talks to Oliver", "s-bg-docs": "the docs: content, prompts", "s-bg-sweep": "sweeps the inbox, Oliver's", "s-bg-watch": "watches the releases and files them", "s-bg-wrap": "a plain value that wraps", "s-bg-old": "Background: the legacy prefix, kept as written"}
 check("registry: a nested background: map → agents flat with every name, front and background, and no background key", R["projects/bg"].get("agents") == BG_ALL and R["projects/bg"]["status"] == "active", R["projects/bg"])
@@ -107,13 +107,11 @@ check("registry: a one-level agents: page is unchanged and has no back_agents", 
 check("split_agents: anything that is not a map is nothing", p.split_agents("") == ({}, {}) and p.split_agents(None) == ({}, {}) and p.split_agents({"background": ""}) == ({}, {}), p.split_agents({"background": ""}))
 fmpage("projects/quoted.md", "type: project\ntitle: Q\ndisplay-name: s-q\nagents:\n  s-q-main: 'chores and forms (a checklist); Oliver''s contact'\n  s-q-two: \"says \\\"hi\\\" twice\"\n  s-q-wrap: 'a quoted value, Oliver''s, that\n    wraps onto a second line'")
 real_reg2 = p.REG; p.REG = str(T / "registry-test2.json"); p.cmd_registry(quiet=True); R2 = json.loads(open(p.REG).read())["pages"]; p.REG = real_reg2
-check("registry: a page with only `display-name: x-proj` has that keeper; a page with only the old `steward: x-proj` line has none", who("projects/dn-new") == ("x-proj", "name") and who("projects/dn-old") == ("", None), (who("projects/dn-new"), who("projects/dn-old")))
+check("registry: a page with `display-name: x-proj` reads it as the name line and keeps no one; an old `steward: x-proj` line is nothing", R["projects/dn-new"].get("name_line") == "x-proj" and not R["projects/dn-new"].get("session") and not R["projects/dn-old"].get("name_line") and not R["projects/dn-old"].get("session"), (R["projects/dn-new"], R["projects/dn-old"]))
 check("registry: …the agents, back_agents and status are read as ever; no `display-name` key leaks into the entry", all(R["projects/dn-new"].get(k) == R["projects/dn-old"].get(k) for k in ("agents", "back_agents", "status")) and R["projects/dn-new"]["agents"] == {"x-proj-main": "talks", "x-proj-eng": "builds"} and "display-name" not in R["projects/dn-new"], R["projects/dn-new"])
-check("registry: a page carrying both keys prefers `display-name:`, whichever line comes first", who("projects/dn-both") == ("x-new", "name") and who("projects/dn-both2") == ("y-new", "name"), (who("projects/dn-both"), who("projects/dn-both2")))
-check("registry: a sub-page of a `display-name:` hub is inherited from it; a quoted value reads unquoted", who("projects/dn-new/sub") == ("x-proj", "inherited") and who("projects/dn-quoted") == ("x-q", "name"), (who("projects/dn-new/sub"), who("projects/dn-quoted")))
+check("registry: a page carrying both keys prefers `display-name:` as the name line, whichever line comes first", R["projects/dn-both"].get("name_line") == "x-new" and R["projects/dn-both2"].get("name_line") == "y-new", (R["projects/dn-both"].get("name_line"), R["projects/dn-both2"].get("name_line")))
+check("registry: a sub-page of a `display-name:` hub has no name line of its own and keeps no one; a quoted value reads unquoted", not R["projects/dn-new/sub"].get("session") and R["projects/dn-quoted"].get("name_line") == "x-q", (R["projects/dn-new/sub"], R["projects/dn-quoted"]))
 _fms = p.read_pages()[0]
-check("keeper_of: display-name only; a leftover `steward:` line names nobody", p.keeper_of("projects/dn-new", _fms) == ("x-proj", "name") and p.keeper_of("projects/dn-old", _fms) == ("", "")
-      and p.keeper_of("projects/dn-both", _fms) == ("x-new", "name") and p.keeper_of("projects/hub", _fms) == ("s-hub", "name"), p.keeper_of("projects/dn-both", _fms))
 check("frontmatter: a hyphenated key parses as a key, and a plain key after it still does", p.frontmatter(str(T / "brain/projects/dn-both.md")).get("display-name") == "x-new" and p.frontmatter(str(T / "brain/projects/dn-both.md")).get("status") == "active")
 check("registry: a quoted mandate reads without its quotes, a doubled apostrophe as one", R2["projects/quoted"].get("agents") == {"s-q-main": "chores and forms (a checklist); Oliver's contact", "s-q-two": 'says "hi" twice', "s-q-wrap": "a quoted value, Oliver's, that wraps onto a second line"}, R2["projects/quoted"].get("agents"))
 (T / "brain/projects/quoted.md").unlink()
@@ -170,7 +168,7 @@ check("agent-listed: an agent whose page line is still owed (the record's pendin
 check("agent-listed: with no agents anywhere, the line belongs on the project whose key the name ends in, a projects/ page before another", al("r-m-main")[0] == 3 and "of projects/rm " in al("r-m-main")[1] and "(the project named r-m)" in al("r-m-main")[1], al("r-m-main"))
 check("agent-listed: the line belongs on the project that already lists agents, before the one a projects/ key and its name would favor", al("r-q-new")[0] == 3 and "of ops/rq-lists " in al("r-q-new")[1] and al("r-q-main") == (0, "listed on ops/rq-lists: the one that lists"), (al("r-q-new"), al("r-q-main")))
 # a project the record has no entry for yet: the entry the register derives from its page's lines, beside the projects the record holds
-check("agent-listed: an unmigrated project's page lines answer (the old `session:` key names the project, an inline map counts)", fmpage("projects/legacy.md", "type: project\ntitle: Legacy\nsession: old-name\nagents: {old-name-one: \"does x\"}") or al("old-name-one") == (0, "listed on projects/legacy: does x"), al("old-name-one"))
+check("agent-listed: an unmigrated project's page lines answer (the old `session:` key names no project now: its names are checked against no page)", fmpage("projects/legacy.md", "type: project\ntitle: Legacy\nsession: old-name\nagents: {old-name-one: \"does x\"}") or al("old-name-one") == (0, "no project page for this name: nothing to check"), al("old-name-one"))
 check("agent-listed: an unmigrated project's unlisted name is refused, naming its page", al("s-hub-new")[0] == 3 and "of projects/hub " in al("s-hub-new")[1] and "(the project named s-hub)" in al("s-hub-new")[1] and al("s-bg-new")[0] == 3 and "back_agents" not in al("s-bg-new")[1], (al("s-hub-new"), al("s-bg-new")))
 check("agent-listed: a name an unmigrated page extends is no agent of it, and the longest prefix decides", al("s-hub-main-x")[0] == 0 and "the name of projects/deeper" in al("s-hub-main-x")[1] and al("s-hub-main-x-docs")[0] == 3 and "of projects/deeper " in al("s-hub-main-x-docs")[1], (al("s-hub-main-x"), al("s-hub-main-x-docs")))
 check("agent-listed: an unmigrated project's background agents pass, and the reserved key is no name", al("s-bg-sweep") == (0, "listed on projects/bg: sweeps the inbox, Oliver's") and al("s-bgi-night")[0] == 0 and al("s-bg-background")[0] == 3, (al("s-bg-sweep"), al("s-bgi-night"), al("s-bg-background")))
@@ -857,7 +855,7 @@ fmpage("areas/home.md", "type: project\ntitle: Home\ndisplay-name: s-home"); fmp
 fmpage("areas/home/sub.md", "type: project\ntitle: Sub")
 real_reg3 = p.REG; p.REG = str(T / "registry-test3.json"); p.cmd_registry(quiet=True); R3 = json.loads(open(p.REG).read())["pages"]; p.REG = real_reg3
 check("dirs: the registry holds the pages of the listed dirs, and only those", sorted(R3) == ["areas/home", "areas/home/sub", "systems/box"], sorted(R3))
-check("dirs: a page found there carries its keeper and its time", R3["areas/home"]["session"] == "s-home" and R3["areas/home"]["updated"] > 0, R3["areas/home"])
+check("dirs: a page found there carries its name line and its time", R3["areas/home"]["name_line"] == "s-home" and R3["areas/home"]["updated"] > 0, R3["areas/home"])
 check("dirs: suggestions list the first dir's slugs", p.suggestions(R3) == "home, home/sub", p.suggestions(R3))
 m = p.re.search(r"project:\s*(" + p._cfg.page_dirs_re() + r"/[A-Za-z0-9._/-]+)", "updated s3 [home] x\nproject: systems/box\n")
 check("dirs: the reply parser finds a key in a custom dir", m and m.group(1) == "systems/box", m)
@@ -1810,15 +1808,15 @@ fmpage("projects/mk-bad.md", "type: project\ntitle: Mk bad\ndisplay-name: m-bad\
 fmpage("projects/mk-none.md", "type: project\ntitle: Mk none\ndisplay-name: m-none\nagents:\n  m-none-main: talks\n  background:\n    m-none-eng: builds\nstatus: active")
 real_reg4 = p.REG; p.REG = str(T / "registry-test4.json"); p.cmd_registry(quiet=True); R4 = json.loads(open(p.REG).read())["pages"]; p.REG = real_reg4
 who4 = lambda k: (R4[k].get("session"), R4[k].get("role"))
-check("keeper line: a name on the page's map is the keeper, role mark, the name line kept as legacy_session", who4("projects/mk") == ("m-proj-docs", "mark") and R4["projects/mk"]["legacy_session"] == "m-proj" and R4["projects/mk"]["keeper_source"] == "mark", R4["projects/mk"])
-check("keeper line: a sub-page that names nobody inherits it; one with its own `agent:` line keeps that agent", who4("projects/mk/sub") == ("m-proj-docs", "inherited") and who4("projects/mk/own") == ("m-proj-main", "agent"), (who4("projects/mk/sub"), who4("projects/mk/own")))
-check("keeper line: a name that is no agent of the page is ignored and reported; the old name line answers", who4("projects/mk-bad") == ("m-bad", "name") and len(R4["projects/mk-bad"]["keeper_problems"]) == 1 and "legacy_session" not in R4["projects/mk-bad"], R4["projects/mk-bad"])
-check("no keeper line: the old fields answer and the derived keeper is the builder", who4("projects/mk-none") == ("m-none", "name") and R4["projects/mk-none"]["keeper_agent"] == "m-none-eng" and R4["projects/mk-none"]["keeper_source"] == "derived" and not ({"legacy_session", "keeper_problems"} & set(R4["projects/mk-none"])), R4["projects/mk-none"])
+check("keeper line: a name on the page's map is the keeper, role mark, the name line kept as the name line", who4("projects/mk") == ("m-proj-docs", "mark") and R4["projects/mk"]["name_line"] == "m-proj" and R4["projects/mk"]["keeper_source"] == "mark", R4["projects/mk"])
+check("keeper line: a sub-page inherits it; an `agent:` line on a sub-page is not read", who4("projects/mk/sub") == ("m-proj-docs", "inherited") and who4("projects/mk/own") == ("m-proj-docs", "inherited"), (who4("projects/mk/sub"), who4("projects/mk/own")))
+check("keeper line: a name that is no agent of the page is ignored and reported; the name line keeps no one", not R4["projects/mk-bad"].get("session") and R4["projects/mk-bad"]["name_line"] == "m-bad" and len(R4["projects/mk-bad"]["keeper_problems"]) == 1, R4["projects/mk-bad"])
+check("no keeper line: the name line keeps no one and the derived keeper is the builder", not R4["projects/mk-none"].get("session") and R4["projects/mk-none"]["name_line"] == "m-none" and R4["projects/mk-none"]["keeper_agent"] == "m-none-eng" and R4["projects/mk-none"]["keeper_source"] == "derived" and not ({"keeper_problems"} & set(R4["projects/mk-none"])), R4["projects/mk-none"])
 check("keeper line: every page without one reads as before (the same session and role as the old keys alone)", all((R4[k].get("session"), R4[k].get("role")) == (R[k].get("session"), R[k].get("role")) for k in R if k in R4 and k not in ("projects/mk", "projects/mk/sub")))
 p.cmd_registry(quiet=True)    # the registry file the keeper lookups read
-check("keeper_pages / keepers_any: the marked agent keeps its page and the page's sub-pages, the old name line still does, and a derived keeper keeps nothing by it",
-      p.keeper_pages(S, "m-proj-docs") == ["projects/mk", "projects/mk/sub"] and p.keeper_pages(S, "m-proj") == ["projects/mk", "projects/mk/sub"] and p.keeper_pages(S, "m-proj-main") == ["projects/mk/own"]
-      and p.keepers_any(["m-proj-docs"]) and p.keepers_any(["m-proj"]) and not p.keepers_any(["m-none-eng"]), (p.keeper_pages(S, "m-proj-docs"), p.keeper_pages(S, "m-proj"), p.keeper_pages(S, "m-proj-main")))
+check("keeper_pages / keepers_any: the marked agent keeps its page and the page's sub-pages, the name line keeps nothing, and a derived keeper keeps nothing by it",
+      p.keeper_pages(S, "m-proj-docs") == ["projects/mk", "projects/mk/own", "projects/mk/sub"] and p.keeper_pages(S, "m-proj") == [] and p.keeper_pages(S, "m-proj-main") == []
+      and p.keepers_any(["m-proj-docs"]) and not p.keepers_any(["m-proj"]) and not p.keepers_any(["m-none-eng"]), (p.keeper_pages(S, "m-proj-docs"), p.keeper_pages(S, "m-proj"), p.keeper_pages(S, "m-proj-main")))
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": page currency scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))

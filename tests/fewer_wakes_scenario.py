@@ -432,7 +432,7 @@ check("…and a GitHub one is the builder's", _router.build_side_target(cx.index
 from stackshot.anchors import anchors as _anc_y
 _reg0, _anc0 = (T / "store/projects.json").read_text(), (T / "store/anchors.json").read_text()
 try:
-    _pj = json.loads(_reg0); _pj["pages"]["projects/other"] = {**_pj["pages"]["projects/alpha"], "title": "Other", "name": "Other", "session": "work-other", "agents": {}, "back_agents": {}}
+    _pj = json.loads(_reg0); _pj["pages"]["projects/other"] = {**_pj["pages"]["projects/alpha"], "title": "Other", "name": "Other", "session": "work-other", "role": "mark", "agents": {"work-other": "keeper of that page"}, "back_agents": {}}
     (T / "store/projects.json").write_text(json.dumps(_pj))
     OTHER_URL = R_BASE + "25"
     (T / "store/anchors.json").write_text(json.dumps({**json.loads(_anc0), "projects/other": [{"url": OTHER_URL, "items": ["a40"], "added": 1}]}))
@@ -444,8 +444,8 @@ try:
     ln = _router.code_rule("projects/other", n_o, "projects/other", cx_o, [])
     check("…and the router does not pass that notice to alpha's front agent (not anchor-item's, not to osprey-main): it takes the path a project-wide anchor's notice takes",
           ln is None or (ln["rule"] != "anchor-item" and ln["target"] != "osprey-main"), ln)
-    ln = _router.code_rule("projects/other", {**n_o, "id": "y2", "target": "for osprey-main"}, "projects/other", cx_o, [])
-    check("…whereas the target the earlier code wrote ('for osprey-main') did reach anchor-item and the front agent (the guard this test stands for)", ln and ln["rule"] == "anchor-item" and ln["target"] == "osprey-main", ln)
+    ln = _router.code_rule("projects/other", {**n_o, "id": "y2", "target": "for osprey-main", "who": "anchor-hub", "ekind": ""}, "projects/other", cx_o, [])
+    check("…whereas the target the earlier code wrote ('for osprey-main', from the listener's own sender so the person gate is out of the way) did reach anchor-item and the front agent (the positive control this test stands for)", ln and ln["rule"] == "anchor-item" and ln["target"] == "osprey-main", ln)
 finally:
     (T / "store/projects.json").write_text(_reg0); (T / "store/anchors.json").write_text(_anc0)
 

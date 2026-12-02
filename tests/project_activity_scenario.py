@@ -195,7 +195,7 @@ try:
 finally: _cfg.state = _state
 check("3j: a stamp folder that exists but cannot be read raises Unreadable (never an empty answer)", r_deny and "stamp folder" in r_deny, r_deny)
 stamp("one-session", 20)
-check("3k: the only session of a one-session project (no agents map; session_roles calls it keeper) is its front chat: its stamp counts", prompts().get("projects/one") == at(20), prompts())
+check("3k: the only session of a one-session project (no agents map; session_roles calls it keeper) is no front chat any more (a name line keeps no one): its stamp does not count", "projects/one" not in prompts(), prompts())
 _roles = _anc.file_roles
 try:
     _anc.file_roles = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("roles broke"))

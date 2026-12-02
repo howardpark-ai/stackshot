@@ -230,9 +230,9 @@ check("endpoint retire: the page's line is removed (200) and the answer lists th
 check("endpoint retire: …to the project's -main agent; another contact and a closed item stay", ct(50) == MAIN and ct(51) == MAIN and ct(52) == MAIN and ct(53) == SIDE and SIDE not in _psvc.PAGE_IO.pages["projects/delta"], (rd(50)["metadata"], rd(53)["metadata"]))
 check("endpoint retire: nobody is told, and the filing write keeps both clocks", told == [] and rd(50)["state_updated"] == now0 - 60 and rd(50)["updated"] == now0 - 60, (told, rd(50)))
 put(54, contact=MAIN)
-st, out = _rt_client._client_post(RENAME_PASS, "project-agent-rename", {"project": "projects/delta", "old": MAIN, "new": "delta-lead", "sender": "fleet-web"})
+st, out = _rt_client._client_post(RENAME_PASS, "project-agent-rename", {"project": "projects/delta", "old": MAIN, "new": "home-delta-lead", "sender": "fleet-web"})
 check("endpoint rename: the page's key is renamed (200) and the answer lists the items that followed", st == 200 and out.get("result") == "renamed" and sh("a54") in out.get("contact_moved", []), (st, out))
-check("endpoint rename: the contact stored as the old plain name is the new name; nobody is told", rd(54)["metadata"]["contact"] == "delta-lead" and told == [], (rd(54)["metadata"], told))
+check("endpoint rename: the contact stored as the old plain name is the new name; nobody is told", rd(54)["metadata"]["contact"] == "home-delta-lead" and told == [], (rd(54)["metadata"], told))
 st, out = _rt_client._client_post(RETIRE_PASS, "project-agent-retire", {"project": "projects/delta", "name": "home-delta-nobody", "sender": "sala-retire"})
 check("endpoint retire: a name on no page → 200 'not listed', no contact_moved in the answer", st == 200 and out.get("result") == "not listed" and "contact_moved" not in out, (st, out))
 _psvc.PAGE_IO = None

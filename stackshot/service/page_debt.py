@@ -80,9 +80,9 @@ def page_debt_forget(key: str, moved: dict[str, dict[str, Any]], keeper: str = "
 
 
 def page_agent(key: str) -> str:
-    """The agent that keeps the page `key` as its own working document: the registry's entry for the page, when its frontmatter names an
-    `agent:` (pages.keeper_of: role "agent", the entry's `session`; anchors.registry), and that session is live (a heartbeat in the fleet's
-    sessions index, by name or id, not marked gone; project_keeper reads the same entry for the item notices). A project page names a `display-name:` and
+    """The agent that keeps the page `key` as its own working document: the registry's entry for the page, when the page's own keeper mark names
+    an agent (role "agent", the entry's `session`; anchors.registry), and that session is live (a heartbeat in the fleet's
+    sessions index, by name or id, not marked gone; project_keeper reads the same entry for the item notices). A project page names itself by a `display-name:` and
     a sub-page that names nobody belongs to its keeper, so neither has one → "" ."""
     try:
         e = _anc.registry().get(str(key or "").strip().strip("/")) or {}

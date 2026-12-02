@@ -46,8 +46,8 @@ dirs = ["projects"]                                 # the sub-directories that h
 flavor = "plain"                                    # how a session is told to update its page: plain = edit <paths.brain>/<key>.md, commit and push ·
                                                     # gbrain = through gbrain's tools (add_timeline_entry, get_page/edit_page/put_page)
                                                     # With plain, the server itself writes the pages as markdown files in paths.brain (a new project's page, the router's timeline
-                                                    # notes, the page-debt pass) and runs no git on them: committing and pushing that checkout is the instance's job. `stackshot/projects/rename_page.py` and
-                                                    # `stackshot/projects/page_keeper.py` are gbrain tools and refuse under plain with a message that says so.
+                                                    # notes, the page-debt pass) and runs no git on them: committing and pushing that checkout is the instance's job. `stackshot/projects/rename_page.py` is a gbrain tool and
+                                                    # refuses under plain with a message that says so.
 template_page = ""                                  # the page whose "Part 2" holds the project template a new project's page is made from (a key under the dirs, e.g. "projects/template"); "" = the short built-in page
 rules_line = ""                                     # the bullet a new project's page carries to link the rules, written as given; "" = "- Not written yet."
 timeline_source = "stackshot"                       # the source word on the timeline line a page move writes (stackshot/projects/rename_page.py; gbrain flavor)
@@ -480,7 +480,7 @@ switch_timeout_s = 90                               # one button press is given 
 # box-b = "box-b"
 
 [gbrain]
-bin = "gbrain"                                      # the gbrain command line, a name on PATH or a path (~ allowed): only a [pages] flavor = "gbrain" instance uses it (stackshot/projects/rename_page.py, stackshot/projects/page_keeper.py, the router's timeline notes). Read at start of those tools
+bin = "gbrain"                                      # the gbrain command line, a name on PATH or a path (~ allowed): only a [pages] flavor = "gbrain" instance uses it (stackshot/projects/rename_page.py, the router's timeline notes). Read at start of those tools
 mirror_url = "https://github.com/example/brain/blob/main/{key}.md"
 # home = ""                                         # GBRAIN_HOME for the default brain's gbrain CLI calls; unset = the CLI's own default (the environment is left as it is). With a [[brains]] entry (and flavor = "gbrain") it is required: with none the default brain's CLI calls are refused (the CLI would run on whichever brain its own home holds); home = "~" keeps the CLI's own default (GBRAIN_HOME is a parent folder, .gbrain is appended)
 # secret_file = "~/.config/stackshot/default-brain-secret.json"   # optional: the default brain's CLI is a thin client of a remote gbrain and needs its OAuth client secret. Same rules as a [[brains]] entry's secret_file below:

@@ -50,7 +50,6 @@ from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _GID, _item_url
 from stackshot.model.needs import _needs_kinds, _NEEDS_KINDS, _needs_list, _needs_of, _needs_sessions, _observers_of, _waits_decision
 from stackshot.model.said import _owner_words
-from stackshot.projects import keeper_reads as _reads
 from stackshot.router import router_live as _router_live, routing as _routing
 from stackshot.service import foryou as _fy, foryou_events as _fyev, front_turn as _front_turn, writes as _writes
 from stackshot.service.store import _load, _path
@@ -165,7 +164,7 @@ def tell_comment(gid: str, item: dict[str, Any], text: str, who: str = "") -> li
 
 def pilot_keeper(project: str) -> tuple[str, str]:
     """Who accounts for a board change on a pilot project: the agent that keeps the item's page when the item sits on a
-    sub-page with an `agent:` line (the keeper is neither charged nor told for a page an agent keeps),
+    sub-page that marks its own keeper (the keeper is neither charged nor told for a page an agent keeps),
     else the project's keeper. → (session name, "agent" | "name"); ("", "") outside the pilot or with nobody named."""
     try:
         if not _anc.pilot_root(project):
@@ -186,7 +185,7 @@ def pilot_charge(project: str, writer: str) -> tuple[str, str]:
     is the owner itself (the owner is never charged for what a script filed)."""
     h = _hooks()
     who, role = pilot_keeper(project)
-    if who and front_keeper(who, project)[0] and not _router_live.holds(project, who):    # a front agent keeper (a sub-page's `agent:`) is passed by: the writer owes it, the keeper past the grace; the general -main agent a nameless page's notices are addressed to is the router's, not passed by
+    if who and front_keeper(who, project)[0] and not _router_live.holds(project, who):    # a front agent keeper (a sub-page's own mark) is passed by: the writer owes it, the keeper past the grace; the general -main agent a nameless page's notices are addressed to is the router's, not passed by
         who, role = _anc.notice_name(project), "name"
     sid = h.session_id(who) if who else ""
     return (sid, role) if sid and sid != h.session_id(writer) else ("", "")
@@ -194,10 +193,10 @@ def pilot_charge(project: str, writer: str) -> tuple[str, str]:
 
 # Vocabulary of this file (the router rules every project, and the role the project sessions once had is
 # gone): the KEEPER of a project is the session its notices fall to (stand_in_keeper: its builder, else its -main agent; for a page with
-# no agent of its own its hub's, else the scope's general -main agent), and a notice that would have gone to the page's `display-name:`
-# session is held for the router (router_live.holds). Text a session or the owner reads says keeper, builder or router.
+# no agent of its own its hub's, else the scope's general -main agent), and a notice that would have gone to a session the project's mark does not name
+# is held for the router (router_live.holds). Text a session or the owner reads says keeper, builder or router.
 def stand_in_keeper(project: str, reg: dict[str, Any] | None = None) -> str:
-    """The keeper of a project, where the page's `display-name:` session used to be written to: its builder (a background agent whose mandate says build, maintain,
+    """The keeper of a project: its builder (a background agent whose mandate says build, maintain,
     merge or engineer), else its -main agent; for a page with no user-facing agent of its own, its hub's -main agent, else the general
     -main agent of its scope (router_live.stand_in, anchors.general_main). "" for a key that names no page."""
     return _router_live.stand_in(project, reg)
@@ -205,8 +204,8 @@ def stand_in_keeper(project: str, reg: dict[str, Any] | None = None) -> str:
 
 def page_keeper(project: str, reg: dict[str, Any] | None = None) -> str:
     """The keeper an item's project answers to. A project that marks its keeper: that agent. A project whose page or hub lists a user-facing agent: its stand-in (builder, else -main).
-    A one-session page (a name-line session, no agents map; none on its hub either): that session, as before, not the general -main agent,
-    which is for the router's passes alone (the owner); else the name line of its hub or top-level page. "" when the project has
+    A page with no agent of its own that carries a keeper on its row: that session, not the general -main agent,
+    which is for the router's passes alone (the owner). "" when the project has
     none (its mover then hears what a keeper would)."""
     try:
         reg = _anc.registry() if reg is None else reg
@@ -216,14 +215,14 @@ def page_keeper(project: str, reg: dict[str, Any] | None = None) -> str:
         if _anc.has_front(project, reg):
             return stand_in_keeper(project, reg)
         root = _anc.pilot_root(project)
-        return (_anc.name_line(root, reg) if root else "") or _anc.name_line(_anc.hub_of(project, reg), reg) or _anc.name_line("/".join(str(project).split("/")[:2]), reg) or ""
+        return _anc.keeper_session(root, reg) if root else ""
     except Exception:
         return ""
 
 
 def project_keeper(project: str, owner: str = "") -> str:
     """Who hears an item's notices when its needs names no session and nothing else names one (the whole board): the keeper of its page (a
-    sub-page's `agent:`, unless that is a front agent), else the keeper of its pilot root or of its hub, else the project's builder, else its
+    sub-page's own mark, unless that is a front agent), else the keeper of its pilot root or of its hub, else the project's builder, else its
     -main agent, else, for a mover that is a front agent, that mover's keeper, else the mover itself (`owner` here is the item's mover, never its creator). → a session name or id, "" when none is named."""
     try:
         reg = _anc.registry()
@@ -259,7 +258,7 @@ def fallback_mover(project: str) -> str:
     who = h.builder_for(key) or h.main_agent(key)
     if not who:
         try:
-            who = page_keeper(key)        # a page that lists no -main agent but names its keeper (`session:`, the -main agent of a page not yet converted)
+            who = page_keeper(key)        # a page that lists no -main agent but names its keeper
         except Exception:  # noqa: BLE001
             who = ""
     FALLBACK_CACHE[key] = (ver, now, who)
@@ -354,8 +353,7 @@ def keeper_words(project: str, keeper: str) -> str:
         r = {}
     if r.get("keeper"):                              # a marked agent keeps the project(s) that mark it, which may not be the project it has its best role on
         return f"the keeper of {' and '.join(_anc.keeper_pages(keeper) or [r.get('project') or project])}"
-    if r.get("role") == _anc.NAME_ROLE and not r.get("retired"): _reads.note("role keeper", str(r.get("project") or project), 1)
-    return f"the keeper of {r.get('project') or project}" if r.get("role") == _anc.NAME_ROLE else f"the keeper of its page ({project})"
+    return f"the keeper of its page ({project})"
 
 
 def notice_to(meta: dict[str, Any]) -> list[tuple[str, str]]:
@@ -391,12 +389,12 @@ def front_keeper(who: str, project: str = "", strict: bool = False, unread_front
         if strict:
             return True, ""        # the queue rule asks only whether the session is a front agent: the keeper of the project is one too
         root = _anc.pilot_root(project) if project else ""
-        own = (_anc.name_line(root) if root else _anc.name_line(project)) if project else ""      # the page's name line only (a sub-page's own `session:` is its agent: keeper, never the project's keeper): the fallback -main agent a nameless page's notices go to is no keeper, and it is front
+        own = (_anc.keeper_session(root) if root else _anc.keeper_session(project)) if project else ""      # the page's own keeper row only (a sub-page's own mark is its keeper, never the project's): the fallback -main agent a nameless page's notices go to is no keeper, and it is front
         mk = _router_live.marked_in(project, _anc.registry()) if project else ""        # the agent the project marks: a front agent of its own map though the page's name line answers it (a mark takes the line's place), so it is front and tells nobody about its own
         if own and h.session_id(own) == h.session_id(who) and not (mk and h.session_id(mk) == h.session_id(who)):     # the keeper of this item's project is its keeper here, front elsewhere or not
             return False, ""
         for p in (project, roles[name]["project"]):
-            stew = (page_keeper(p) or _anc.name_line(p)) if p else ""     # the page's keeper (page_keeper: the stand-in of a page that lists agents, a one-session page's own session), not the retired name-line session
+            stew = (page_keeper(p) or _anc.keeper_session(p)) if p else ""     # the page's keeper (page_keeper: the stand-in of a page that lists agents, a one-session page's own session), not the retired name-line session
             if stew and h.session_id(stew) == h.session_id(who):
                 return True, ""        # the stand-in is this front agent itself: it tells nobody about its own
             if stew:
@@ -1101,7 +1099,7 @@ def tell_owner_change(gid: str, item: dict[str, Any], before: dict[str, Any], wr
     key = project.strip().rstrip("/")
     try:
         reg = _anc.registry()
-        stew = (_anc.notice_name(key, reg) or _anc.name_line(key, reg)) if key in reg else ""
+        stew = (_anc.notice_name(key, reg) or _anc.keeper_session(key, reg)) if key in reg else ""
         kept = stand_in_keeper(key, reg) if key in reg else ""
         keepers = {h.session_id(x) for x in (stew, kept, page_keeper(key, reg), front_keeper(owner, key)[1], project_keeper(key)) if x}
     except Exception:  # noqa: BLE001

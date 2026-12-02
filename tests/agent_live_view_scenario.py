@@ -38,7 +38,7 @@ def check(name, cond, got=None):
 
 page("projects/live.md", "type: project\ntitle: Live proj\ndisplay-name: work-live\nagents:\n  work-live-main: talks to the owner\n  work-live-docs: keeps the docs\n  work-live-idle: has no session\n"
                          "  background:\n    work-live-bot: sweeps\n    work-live-gone: has no session either\nstatus: active")
-page("projects/solo.md", "type: project\ntitle: Solo proj\ndisplay-name: work-solo\nstatus: active")
+page("projects/solo.md", "type: project\ntitle: Solo proj\ndisplay-name: work-solo\nagents:\n  work-solo: the only session\nstatus: active")
 page("projects/done.md", "type: project\ntitle: Done proj\ndisplay-name: work-done\nagents:\n  work-done-main: was the contact\n  work-done-docs: kept the docs\nstatus: archived")
 from stackshot.projects import pages as p; from stackshot.anchors import anchors as _A; from stackshot.projects import projects as prj
 from stackshot.web.ui import render as ui_render

@@ -10,31 +10,27 @@ a separate name. Three places can mark it:
                             that project's map: any agent a project lists will do (a mark naming nobody listed is ignored and reported). An empty name hands the page back to the keeper above it
 
 With no mark, the keeper is derived by the rule the router already uses for a project's notices (router_live.stand_in): the project's builder (a background agent whose
-mandate says it builds), else its -main agent (anchors.fallback_main). A page that lists no agent of its own, or of its hub, has no derived keeper: the session its
-old fields name (a one-session page's name line, a sub-page's `agent:`) stays the keeper, as before. So does a page with a `display-name:` line of its own and no agents of
-its own (a sub-page or a hub-linked page that names itself): derivation reaches only the pages that name nobody or list agents themselves. A retired project (archived,
-done, closed ...) with no mark has no keeper at all: both fields are empty.
+mandate says it builds), else its -main agent (anchors.fallback_main). A page that lists no agent of its own, or of its hub, has no derived keeper, and so has none at all. The page's `display-name:` line
+names the project (`name_line`) and keeps no one. A retired project (archived, done, closed ...) with no mark has no keeper at all: both fields are empty.
 
 What a registry row gains (pages.cmd_registry; project_registry.apply lays the record over it):
 
-    keeper_agent      the keeper agent: the marked agent, else the derived one, else the session the old fields name ("" when none)
-    keeper_source     "mark" | "derived" | "legacy" | "split" ("" when there is no keeper): legacy = no mark, and the old fields (`display-name:`, `agent:`) name the keeper;
-                      split = a sub-page a split made, which follows the keeper of the page its `split_from:` line names (see below)
+    keeper_agent      the keeper agent: the marked agent, else the derived one ("" when none)
+    keeper_source     "mark" | "derived" | "split" ("" when there is no keeper): split = a sub-page a split made, which follows the keeper of the page its `split_from:` line names (see below)
     keeper_problems   (only when there are some) one line for each mark that was ignored
-    session, role     with a mark: the marked agent and the role "mark" (a sub-page under it: the same agent, role "inherited"); `legacy_session` and `legacy_role`
-                      then hold what they were. With no mark both keep exactly the value the page's old fields give
+    session, role     with a mark: the marked agent and the role "mark" (a sub-page under it: the same agent, role "inherited"); with none both are empty
+    name_line         the page's `display-name:`, the project's name: it names the project and keeps no one
 
-A sub-page a split made carries a `split_from: <page>` line (or a `parent: <page>` line) and no `agent:` line, no `display-name:` line, no mark and no agents of its own: it takes the keeper of
-the page that line names, whatever the page above it gives, a mark of that page included (a hub that is itself a sub-page with its own mark, or one an `agent:` line keeps, passes its keeper to the pages that were split off it).
-The row carries the page in `split_from`, and `keeper_source` says "split" (not "legacy": the gauge does not count it). The named page is followed through the registry, a chain of splits up to SPLIT_HOPS
+A sub-page a split made carries a `split_from: <page>` line (or a `parent: <page>` line) and no mark and no agents of its own: it takes the keeper of
+the page that line names, whatever the page above it gives, a mark of that page included (a hub that is itself a sub-page with its own mark passes its keeper to the pages that were split off it).
+The row carries the page in `split_from`, and `keeper_source` says "split". The named page is followed through the registry, a chain of splits up to SPLIT_HOPS
 hops; a line that names no page of the registry, a chain that loops or is longer than the bound, or a target that has no keeper, leaves the page to the rules below as if the line were not there.
 A value in another shape (another letter case than the page's key, a `#anchor`, a relative `../x`, a key without its pages dir that is not a bare slug, a YAML list) names no page and reads as no line, silently.
 A page with no line of its own under a page that follows another takes that keeper from above (`reads_split` says which pages a change of the target moves; the project record asks it of the rows before a change as well as after it, because a change can end the split page's own reading, a mark laid on it or a hand-back, and the pages under it then hold a keeper nothing refreshes).
-An unnamed sub-page inherits the keeper of the nearest page above it, as it always did. A sub-page with its own mark keeps the registry role it had ("agent": a page an agent keeps as its own working
-document, which is the role every reader of such a page reads) and its row says `page_mark: true`, so `fields` answers "mark" for it; the sub-pages under it do not inherit from it, as they never did
-from an `agent:` page.
+An unnamed sub-page inherits the keeper of the nearest page above it, as it always did. A sub-page with its own mark has the registry role "agent" (a page an agent keeps as its own working
+document) and its row says `page_mark: true`, so `fields` answers "mark" for it; the sub-pages under it do not inherit from it.
 
-The verbs (project_verbs.py) write the mark: `agent_add` marks a project's first agent, `agent_retire` and `agent_rename` move it, `keeper` moves it on purpose, and `page_keeper` sets or hands back the own mark of sub-pages. `successor` names the agent a
+The verbs (project_verbs.py) write the mark: `agent_add` marks a project's first agent, `agent_retire` and `agent_rename` move it, `keeper` moves it on purpose, and `page_keeper` sets or clears the own mark of sub-pages. `successor` names the agent a
 retired keeper's mark moves to, and `problems_of` reads what is wrong with a mark (registry_report.keeper_debts turns it into the four debts the registry check carries).
 
 Stdlib only at load; router_live and anchors (and projects, for the retired words) are imported lazily inside the functions that derive or read the status, never at load."""
@@ -45,13 +41,12 @@ import sys
 
 KEY = "keeper"                  # the page's flat line, and the record's flag on an agent entry
 PAGES = "page_keepers"          # the record entry's map of the sub-pages under it that carry a mark of their own: {sub-page key: agent name, or "" for "follows the keeper above"}
-PAGE_MARK = "page_mark"         # the registry row's flag: its keeper (`session`, role "agent") was named by such a mark, not by the page's `agent:` line
+PAGE_MARK = "page_mark"         # the registry row's flag: its keeper (`session`, role "agent") was named by such a mark
 MARK = "mark"                   # the registry role of a row whose `session` is the agent its page (or its record entry) marks
 SPLIT = "split"                 # keeper_source of a sub-page that follows the page its `split_from:` line names
 SPLIT_FROM = "split_from"       # the registry row's field: the page key a `split_from:` (or `parent:`) line names
 SPLIT_HOPS = 8                  # the most `split_from` hops one page follows (a chain of splits of splits); a longer chain is read as no line
-SOURCES = ("mark", "derived", "legacy", SPLIT)
-_UNMARKED = ("agent", "inherited")      # registry roles that are not a page's own name line
+SOURCES = ("mark", "derived", SPLIT)
 
 SALA = "sala"                  # the surface of an agent entry that names none (project_registry.SURFACES): a session of sala's list
 
@@ -120,24 +115,19 @@ def marked(key: str, reg: dict, _seen: tuple = ()) -> str:
 
 
 def names_of(row) -> set:
-    """Every session name a registry row counts as its keeper by an old or a new rule: the `session` (the mark, else the page's own name line or `agent:`), and the `legacy_session` a mark
-    took the place of. What a session keeps (pages.keeper_pages, keepers_any) is read from this."""
+    """Every session name a registry row counts as its keeper: the `session`, which is the mark (a name line and a derived keeper keep nothing). What a session keeps (pages.keeper_pages, keepers_any) is read from this."""
     if not isinstance(row, dict):
         return set()
-    return {s for s in (str(row.get("session") or ""), str(row.get("legacy_session") or "")) if s}
+    return {s for s in (str(row.get("session") or ""),) if s}
 
 
-def name_line(row) -> tuple[str, str]:
-    """(session, role) of a registry row as its old fields give them: with a mark on it, the `legacy_session` and `legacy_role` the mark took the place of; else the row's own two."""
-    if not isinstance(row, dict):
-        return "", ""
-    if "legacy_session" in row or "legacy_role" in row or row.get("role") == MARK:
-        return str(row.get("legacy_session") or ""), str(row.get("legacy_role") or "")
-    return str(row.get("session") or ""), str(row.get("role") or "")
+def name_line(row) -> str:
+    """The page's own `display-name:` line, as the registry row carries it ("" when none): the project's name, its agent-name prefix and its scope. It names the project and keeps no one."""
+    return str(row.get("name_line") or "").strip() if isinstance(row, dict) else ""
 
 
 def above(key: str, reg: dict) -> str:
-    """The page an unnamed sub-page `key` inherits its keeper from: the nearest page above it in `reg` with a keeper that is not an `agent:` line (pages._hub_keeper's rule, read from the registry's rows)."""
+    """The page an unnamed sub-page `key` inherits its keeper from: the nearest page above it in `reg` with a keeper that is not a sub-page's own mark (pages._mark_above's rule, read from the registry's rows)."""
     parts = key.split("/")
     for i in range(len(parts) - 1, 1, -1):
         p = "/".join(parts[:i])
@@ -189,7 +179,7 @@ def reads_split(key: str, reg: dict) -> bool:
 
 
 def _lists_agents(key: str, reg: dict) -> bool:
-    """Does the project's page, or its hub's, list an agent (router_live.agent_root: the page that serves this key)? A one-session page does not: its keeper is its name line."""
+    """Does the project's page, or its hub's, list an agent (router_live.agent_root: the page that serves this key)? A page that lists none has no derived keeper."""
     from stackshot.router import router_live as _rl
     root = "/".join(key.strip("/").split("/")[:2])
     r = reg.get(_rl.agent_root(root, reg)) or {}
@@ -198,7 +188,7 @@ def _lists_agents(key: str, reg: dict) -> bool:
 
 def derive(key: str, reg: dict) -> str:
     """The project's derived keeper: its builder, else its -main agent (router_live.stand_in_of, the rule the router and telling use for its notices); "" when the project lists no agent
-    (a one-session page) or when no session can be named. Never raises."""
+    or when no session can be named. Never raises."""
     try:
         if not _lists_agents(key, reg):
             return ""
@@ -223,12 +213,9 @@ def fields(key: str, reg: dict, _seen: tuple = ()) -> dict:
       1. a mark (the row's own, the one a sub-page inherits, or a sub-page's own mark of the record: `page_mark`): "mark";
       1b. a sub-page that follows another by a `split_from:` line (split_root) and has no mark of its own: the keeper of the page at the end of that chain, "split". In a retired project only a mark is
          followed; when that page has no keeper the line is ignored and the rules below read the page as if it had none;
-      2. a retired project with no mark: no keeper, two empty strings (it has no agent to derive and its name line is no keeper any more);
-      3. an unnamed sub-page: the keeper of the page above it; a sub-page an agent keeps (`agent:`): that agent, "legacy";
-      4. a page that has its own name line (`display-name:`) and lists no agent of its own (a sub-page or a hub-linked page that names itself): that name, "legacy". Such a page
-         is its own keeper by its old line, and the hub's builder does not take it over;
-      5. otherwise the derived keeper of a project that lists agents (its own, or its hub's): "derived";
-      6. otherwise the session the old fields name: "legacy". A row with none has two empty strings."""
+      2. a retired project with no mark: no keeper, two empty strings (it has no agent to derive);
+      3. an unnamed sub-page: the keeper of the page above it;
+      4. otherwise the derived keeper of a project that lists agents (its own, or its hub's): "derived". A row with none has two empty strings."""
     row = reg.get(key) if isinstance(reg.get(key), dict) else {}
     role = str(row.get("role") or ""); who = str(row.get("session") or "")
     if (role == MARK or row.get(PAGE_MARK) is True) and who:
@@ -246,15 +233,9 @@ def fields(key: str, reg: dict, _seen: tuple = ()) -> dict:
         return {"keeper_agent": "", "keeper_source": ""}
     if above_got:
         return above_got
-    if role == "agent" and who:                        # a sub-page an agent keeps as its own working document: that agent, as before
-        return {"keeper_agent": who, "keeper_source": "legacy"}
-    if role == "name" and who and not row.get("agents"):     # its own name line and no agents of its own: the old line stays (the page does not fall to its hub's builder)
-        return {"keeper_agent": who, "keeper_source": "legacy"}
     got = derive(key, reg)
     if got:
         return {"keeper_agent": got, "keeper_source": "derived"}
-    if who:
-        return {"keeper_agent": who, "keeper_source": "legacy"}
     return {"keeper_agent": "", "keeper_source": ""}
 
 
