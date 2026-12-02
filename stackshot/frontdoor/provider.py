@@ -33,7 +33,7 @@ from fastmcp.server.providers import Provider
 from fastmcp.server.providers.proxy import ProxyTool
 from mcp.shared.exceptions import MCPError
 
-from stackshot.core import board_addresses as _addresses, board_names as _names
+from stackshot.core import access_log as _access, board_addresses as _addresses, board_names as _names
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core.frontdoor_config import Settings
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
@@ -230,6 +230,20 @@ class Door:
             raise ToolError(not_your_board(str(board)[:60], [self.name_of(n) for n in mine]))
         return name
 
+    def refused_call(self, user: str | None, tool: str, asked: Any, brain: bool) -> None:
+        """One access-log line (rate-limited: `access_log.refusal`) for a call that named no board of the caller's: the member (or the address that signed in), the tool and the reason, never
+        the board text the caller typed."""
+        barred = _ident.barred_of(user)
+        who = user or ""
+        if barred:
+            who, reason = "", "not_admitted"      # the address that signed in is never written: this is a refusal of a person who is no member
+        else:
+            reason = ("not_member" if not self.backends_of(user) else "not_offered" if brain and not self.brains_of(user)
+                      else "unknown_board" if asked not in (None, "") else "board_required")
+        if "@" in who:
+            who = ""      # an identity that is an address, not a member's key: no actor
+        _access.refusal("call", reason=reason, actor=who, tool=tool)
+
     async def warn(self, msg: str) -> None:
         """Tell the client (a log message of the request in hand) and the log."""
         log.warning("%s", msg)
@@ -249,30 +263,51 @@ class DoorTool(ProxyTool):
         door: Door = self._door
         user = door.caller()
         args = dict(arguments)
-        if self._brain is None:
-            name = door.resolve(user, args.pop("board", None))
-        elif self._routed:
-            name = door.brain_for(user, args.pop("board", None), self.name)
-        else:
-            name = door.brain_for(user, None, self.name)      # one brain is configured: it, or the refusal
+        asked = args.get("board")
+        try:
+            if self._brain is None:
+                name = door.resolve(user, args.pop("board", None))
+            elif self._routed:
+                name = door.brain_for(user, args.pop("board", None), self.name)
+            else:
+                name = door.brain_for(user, None, self.name)      # one brain is configured: it, or the refusal
+        except ToolError:
+            door.refused_call(user, self.name, asked, self._brain is not None)
+            raise
         note = None
         if self._brain is not None:
-            args, note = door.skills.gate(name, user, self.name, args)      # a refusal is a ToolError; an allowed write under the skills area is logged when it ends
+            try:
+                args, note = door.skills.gate(name, user, self.name, args)      # a refusal is a ToolError; an allowed write under the skills area is logged when it ends
+            except ToolError:
+                _access.call(user if "@" not in (user or "@") else "", door.name_of(name), self.name, "refused", "skills_gate")
+                raise
         if self._brain is not None and door.backends.by_name[name].personal:
             log.info("personal brain call: caller=%s brain=%s tool=%s", user, name, self.name)      # every use of a personal brain leaves a line: a use by anyone but its person would show
         outcome = "failed"
+        seen = ("error", "backend_failed")      # what the access log says of this call unless a branch below says better
+        who = user if user and "@" not in user else ""      # a member's key; an identity that is an address is not written
+        done = False      # the backend answered: a later exception is not the call's
         t_b, t_c = door.backend.set(name), door.caller_var.set(user or "")
         try:
             res = await super().run(args, context)
+            done = True
             outcome = "brain-error" if getattr(res, "is_error", False) else "written"
+            seen = ("error", "tool_error") if getattr(res, "is_error", False) else ("ok", "")
             if self._brain is not None and not getattr(res, "is_error", False):      # a brain's error result passes through as it is: nothing was written
                 door.page_written(name, user, self.name, args)
             return res
         except ToolError:
+            if not done:
+                seen = ("error", "tool_error")      # the backend's own tool error, or a refusal inside it
+            raise
+        except asyncio.CancelledError:
+            seen = ("canceled", "")
             raise
         except NotMember:      # the members file changed between the check and the connection: the answer of a caller who is no member
+            seen = ("refused", "not_member")
             raise ToolError(not_a_member(user)) from None
         except NotFoundError:
+            seen = ("error", "no_such_tool")
             raise ToolError(f"board '{door.name_of(name)}' has no tool '{self.name}'." if self._brain is None else not_offered(self.name)) from None
         except Exception as e:      # noqa: BLE001  (a backend's own tool error is a ToolError above: this is the transport, the credential or the backend failing)
             h = await door.backends.health(name, force=True)
@@ -281,6 +316,7 @@ class DoorTool(ProxyTool):
         finally:
             door.backend.reset(t_b)
             door.caller_var.reset(t_c)
+            _access.call(who, door.name_of(name), self.name, *seen)
             if note is not None:
                 note.finish(outcome)
 
@@ -302,6 +338,7 @@ class DoorProvider(Provider):
             return {}
         mine = d.backends_of(user)
         if not mine:
+            d.refused_call(user, "", None, False)      # a caller on no board is refused at the listing and at the lookup of a tool alike
             raise ToolError(not_a_member(user))
 
         limit = d.settings.backend_timeout_seconds
