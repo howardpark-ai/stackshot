@@ -27,6 +27,7 @@ _ALL_SHOWN = ("your-move", "release")
 CSS = """
 nav.bchips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-block;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
 nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
+header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
 main .hcards{margin-top:0}div.bnote{display:flex;justify-content:flex-end;margin:2px 0 0}
 section.bsec{margin:0 0 8px}
 section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:24px 0 8px;padding:8px 0;background:var(--bg);border-bottom:1px solid var(--line)}
@@ -120,12 +121,14 @@ def _more(rows: list[str], which: str) -> str:
 
 
 # ----------------------------------------------------------------------------- the pieces
-def chips(reads: list[_ab.Read], href_of: Callable[[str], str], current: str = "") -> str:
-    """The row of board links under the header's search box: `all` (this page) and one plain link to each board's home, the one named `current` marked ("" is all)."""
-    def one(href: str, label: str, mark: bool) -> str:
-        return f'<a class="bchip" href="{_e(href, quote=True)}"{" aria-current=" + chr(34) + "page" + chr(34) if mark else ""}>{_e(label)}</a>'
-    return (f'<nav class="bchips" aria-label="{_e(_t("boards.title"), quote=True)}">' + one("/", _t("boards.all"), not current)
-            + "".join(one(href_of(r.name), r.name, r.name == current) for r in reads) + "</nav>")
+def chips(names: list[str], href_of: Callable[[str], str], current: tuple[str, ...] = ()) -> str:
+    """The row of board links under the header's search box: `all` (the page at `/`) and one plain link to each of the person's boards (`names`, the file's order), those in `current` marked (none is all;
+    one board is the page, several a combination). The links are the same on every page that draws the row, so a chip is one tap from any scope to any other."""
+    def one(href: str, label: str, mark: str) -> str:
+        return f'<a class="bchip" href="{_e(href, quote=True)}"{" aria-current=" + chr(34) + mark + chr(34) if mark else ""}>{_e(label)}</a>'
+    mark = "page" if len(current) == 1 else "true"
+    return (f'<nav class="bchips" aria-label="{_e(_t("boards.title"), quote=True)}">' + one("/", _t("boards.all"), "" if current else "page")
+            + "".join(one(href_of(n), n, mark if n in current else "") for n in names) + "</nav>")
 
 
 def totals(reads: list[_ab.Read]) -> dict[str, int]:
@@ -163,9 +166,10 @@ def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool) ->
     return f'<section id="{_e(sid, quote=True)}" class="bsec">{_head(rd, href_of)}{"".join(parts)}</section>'
 
 
-def body(reads: list[_ab.Read], href_of: Callable[[str], str], own_of: Callable[[str], bool]) -> str:
-    """The page's main content under the header, for the person's `reads` (all_boards.read_all): one section per board. `href_of(name)` is a board's home link, `own_of(name)` whether this server serves it."""
+def body(reads: list[_ab.Read], href_of: Callable[[str], str], own_of: Callable[[str], bool], heading: str = "") -> str:
+    """The page's main content under the header, for the `reads` (all_boards.read_all) of the page's scope, every board of the person's or the one or few it names: one section per board. `href_of(name)` is a board's
+    home link, `own_of(name)` whether this server serves it, `heading` the page's one h1 (the list's title unless the page is scoped)."""
     off = sum(1 for r in reads if not r.ok)
     note = _xp.explain("totals", _t("boards.tip_total") + (" " + _t("boards.total_off", n=off) if off else ""), _t("boards.title"))
-    return (f'<h1 class="sr">{_e(_t("boards.title"))}</h1><div class="bnote">{note}</div><div id="boards">'
+    return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div class="bnote">{note}</div><div id="boards">'
             + "".join(board_section(r, href_of, not own_of(r.name)) for r in reads) + "</div>" + JS)
