@@ -288,6 +288,25 @@ s = scenario("regen-cross", merge="ok", mergeable="CONFLICTING", cross="1", rege
 check("a cross-repository PR is never pushed to: the helper is not run, the failure is the old one", s["rc"] == 1 and "FAILED at mergeable: GitHub says CONFLICTING" in s["msg"] and not regen_calls(s) and "cross-repository True" in s["log"], (s["rc"], s["log"]))
 s = scenario("regen-nofetch", merge="ok", mergeable="CONFLICTING", prfetch_fail="1", regen=f"pushed {H1}", extra=RGX)
 check("the fetch of main and the PR head fails: the helper is not run, the failure is the old one", s["rc"] == 1 and "FAILED at mergeable: GitHub says CONFLICTING" in s["msg"] and not regen_calls(s) and "cannot fetch main and the PR head from origin" in s["log"], (s["rc"], s["log"]))
+# [snapshot_mend] enabled = false (release.toml, read through tools/release_config.py): the same conflict, with a helper that WOULD push, fails as any other conflict does: the words and the exit of a declined mend,
+# no helper run, no fetch, no mend line in the log or the trace. A file without the key keeps the mend on (today's behavior).
+import difflib
+MEND_LINES = ("fn regen_snapshot", "fn fetch_retry", "git fetch", "python3 snapshot_regen.py", "say start: the PR conflicts with main; looking for", "say start: the snapshot is not regenerated")
+s_dec = scenario("regen-declined-ref", merge="ok", mergeable="CONFLICTING", regen="declined: the conflict is not only the snapshot: src/server.py", extra=RGX)
+s = scenario("regen-off", merge="ok", mergeable="CONFLICTING", regen=f"pushed {H1}", snapshot_off=True, extra=RGX)
+check("[snapshot_mend] enabled = false and a conflict on the snapshot: FAILED at mergeable with a plain conflict's words and exit, nothing enqueued, no helper run, no wait, no mend line in the log",
+      s["rc"] == s_dec["rc"] == 1 and "PR #23 FAILED at mergeable: GitHub says CONFLICTING: the PR has a conflict with main" in s["msg"] and s["msg"].split(" · log ")[0] == s_dec["msg"].split(" · log ")[0] and not enqueues(s) and not regen_calls(s) and s["sleeps"] == [] and not s["deployed"]
+      and "snapshot" not in s["log"] and "regenerat" not in s["log"] and "FAILED at mergeable: GitHub says CONFLICTING: the PR has a conflict with main" in s["log"], (s["rc"], s["msg"], regen_calls(s), s["log"]))
+ops = difflib.SequenceMatcher(None, s_dec["trace"], s["trace"], autojunk=False).get_opcodes()
+gone = [l for t_, i1, i2, j1, j2 in ops if t_ != "equal" for l in s_dec["trace"][i1:i2]]
+check("[snapshot_mend] enabled = false: the trace is the declined conflict's with only the mend's lines removed (none added, none of them left, the failure line and everything after it unchanged)",
+      all(t_ in ("equal", "delete") for t_, *_ in ops) and gone and all(l.startswith(MEND_LINES) for l in gone) and not [l for l in s["trace"] if l.startswith(MEND_LINES)] and "say FAILED at mergeable: GitHub says CONFLICTING: the PR has a conflict with main" in s["trace"],
+      [(t_, s_dec["trace"][i1:i2], s["trace"][j1:j2]) for t_, i1, i2, j1, j2 in ops if t_ != "equal"][:5])
+s = scenario("regen-off-removed", merge="ok", gq="queued,open,open", gq_reason="a merge conflict with main", mergeable="MERGEABLE,CONFLICTING", regen=f"pushed {H1}", snapshot_off=True, extra=RGX)
+check("[snapshot_mend] enabled = false and the PR is removed from the queue for a conflict: the same failure as a conflict the helper declines (FAILED at merge queue, GitHub's reason, one enqueue), no helper run",
+      s["rc"] == 1 and not s["deployed"] and "FAILED at merge queue: removed from the merge queue: a merge conflict with main; GitHub says CONFLICTING: the PR has a conflict with main" in s["msg"] and len(enqueues(s)) == 1 and not regen_calls(s) and "snapshot" not in s["log"], (s["msg"], s["log"]))
+s = scenario("regen-nokey", merge="ok", mergeable="CONFLICTING,UNKNOWN,MERGEABLE", prheads=f"{HEADSHA},{H1},{H1}", regen=f"pushed {H1}", checks="pass,pending,pass", snapshot_nokey=True, extra=RGX)
+check("release.toml without [snapshot_mend] enabled: the mend runs as it did before the switch (the helper pushed, the PR was enqueued again on the new head, deployed)", s["rc"] == 0 and s["deployed"] and len(regen_calls(s)) == 1 and enqueues(s) == [ENQ_H1], (s["rc"], s["log"]))
 # removed from the queue for a conflict that is only the snapshot (main moved while the PR waited): mended, tests on the new head, enqueued again, and merged by the second round
 s = scenario("regen-removed", merge="ok", gq="queued,open,open,open,open,open,queued,merged", gq_reason="merge_conflict", mergeable="MERGEABLE,CONFLICTING,MERGEABLE", prheads=f"{HEADSHA},{HEADSHA},{H1}",
              regen=f"pushed {H1}", checks="pass,pass,pending,pass", extra=RGX)

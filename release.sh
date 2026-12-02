@@ -469,6 +469,14 @@ session_enabled() {   # [session] enabled of release.toml, read once through too
     fi
     [ "$SESSION_ON" != false ]
 }
+snapshot_mend_enabled() {   # [snapshot_mend] enabled of release.toml, read once through tools/release_config.py: 0 when on (a missing key and a file that cannot be read leave the mend on, as before the switch existed)
+    if [ -z "${MEND_ON:-}" ]; then
+        local out
+        if out="$(python3 -I "$HERE/tools/release_config.py" "$HERE" 2>&1)"; then MEND_ON="$(printf '%s\n' "$out" | sed -n 's/^snapshot_mend\.enabled=//p')"; MEND_ON="${MEND_ON:-true}"
+        else MEND_ON=true; say "release.toml could not be read ($(printf '%s' "$out" | tail -1 | cut -c1-160)): the snapshot mend runs as before"; fi
+    fi
+    [ "$MEND_ON" != false ]
+}
 idle_recycle() {  # ask the fleet tool for a recycle once the box is idle: [fleet] recycle_when_idle, the reason appended; 1 when none is set or it failed
     trace "fn idle_recycle"
     local -a cmd
@@ -2483,7 +2491,7 @@ run() {
         fi
         if [ "$1" = removed ] && [ "$state" = MERGED ]; then resumed=1; return 0; fi   # the PR shows merged only now, after it was read as removed from the queue: GitHub's answer came late; the caller carries on from the merge
         [ "$state" = OPEN ] || fail "pr state" "${why}the PR is $state"
-        if [ "$mergeable" = CONFLICTING ]; then   # 2a
+        if [ "$mergeable" = CONFLICTING ] && snapshot_mend_enabled; then   # 2a ([snapshot_mend] enabled = false: no mend, the conflict fails below like any other)
             oldh="$(view_head)"
             if regen_snapshot "$1"; then
                 regen_pushed=1   # the head is a new commit: its checks are waited on like a regenerated head's (the tests job must be among them and have passed), not as the quiet first wait
