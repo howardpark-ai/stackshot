@@ -1841,6 +1841,7 @@ def update_unlocked(
         item["confirmed"] = item["updated"]       # a state change confirms the item; a filing edit does not
     named = name_commit()                  # every gate has passed: the naming is stored as its own save, then this write's
     _writes.save(gid, item, writer=debtor, ctx=save_ctx, written=next if next_touch else "")
+    _gates.note_unverified_said("complete" if status == "completed" else "update", gid, said_l, sender.strip() or own_for)
     now_held = h.is_held(item)
     now_parked = now_held or h.date_parked(item)
     if wake or clear_wake or hold or clear_hold or item.get("status") != was or now_parked != was_parked:

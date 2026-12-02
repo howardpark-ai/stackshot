@@ -413,6 +413,7 @@ def create_item(
     item["confirmed"] = item["updated"]      # last confirmed true: a create, a state change or the confirm tool
     writer = by or owner
     _writes.save(gid, item, writer=writer)
+    _gates.note_unverified_said("create", gid, said_l, owner)
     if request_id:
         _remember_request(request_id, gid)
     stew, role = _telling.pilot_charge(meta.get("project", ""), writer)

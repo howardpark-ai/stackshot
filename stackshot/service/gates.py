@@ -27,6 +27,7 @@ from typing import Any, Callable
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import access_log as _access
 from stackshot.core import agentbox as _ab
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
@@ -2000,6 +2001,21 @@ def gate_said(said: Any, default_session: str, by: str, dry: bool = False, item:
     if faults:
         raise _faults.refusals(faults)         # one refusal for every entry that failed, each named by its place in the list
     return out
+
+
+def note_unverified_said(tool: str, gid: str, said_l: list[dict[str, Any]], caller: str) -> None:
+    """A write that stores a `said` entry no transcript or board answer vouched for (checked false) leaves one `said_unverified` line in the access log (core/access_log.py): the tool, the item's board and id, the caller,
+    `said_verified: false` and the length of those entries' quotes, never the words. Nothing is written for a verified entry, an entry of kind acted (proof of a step, never his words) or no `said`. It is called where the
+    write is stored, so a line stands for one stored item write (a refused write has none) and the lines cannot outgrow the writes the board keeps, which is why it is `event`, not the rate-limited `refusal`. Never raises."""
+    try:
+        bad = [e for e in said_l if isinstance(e, dict) and not e.get("checked") and e.get("kind") != _said.ACTED]
+        if not bad:
+            return
+        who = str(caller or "").strip()
+        _access.event("said_unverified", "ok", actor=_session_label(who) or who, board=str(_cfg.path_prefix() or "").strip("/"), reason="stored_unchecked",
+                      detail={"tool": tool, "item": gid, "said_verified": False, "entries": len(bad), "said_len": sum(len(str(e.get("quote") or "")) for e in bad)})
+    except Exception:  # noqa: BLE001  — a record that fails never fails the write
+        pass
 
 
 def gate_cap(item: dict[str, Any], said_l: list[dict[str, Any]], what: str, shown: str, when: float, basis: str = "") -> str:
