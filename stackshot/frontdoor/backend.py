@@ -124,6 +124,14 @@ class Backends:
         kw = {"init_timeout": self.settings.backend_timeout_seconds} if bound_handshake else {}
         return ProxyClient(BackendTransport(b, hdr, auth), mode="legacy", **kw)
 
+    def http_headers(self, name: str, caller: str) -> tuple[dict[str, str], Any]:
+        """The headers (and the OAuth provider or None) of a plain HTTP read of the board `name` made for `caller`: exactly what `client` puts on an MCP call, the front door's credential and the
+        caller's signed identity, so a board answers such a read under the same two checks. A brain, and a call with no caller, is refused with `NotMember`."""
+        b = self.by_name[name]
+        if b.kind != "board" or not caller:
+            raise NotMember(f"{b.kind} '{name}' is not read for this caller")
+        return self._headers(b, caller)
+
     # ------------------------------------------------------------------ health
 
     async def health(self, name: str, force: bool = False) -> dict[str, Any]:

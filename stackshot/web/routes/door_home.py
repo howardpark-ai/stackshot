@@ -1,0 +1,61 @@
+"""door_home.py (web/routes): this board's home lists for one person, `GET /frontdoor/home-lists`, the read the all-boards view at the address root makes of each board a person is on.
+
+It is the front door's own way in, for a read: a request carries the same two things a front door's call to the board's MCP endpoint carries (`frontdoor/backend.py`), and the board checks both here as it
+does there. The route exists only on a board that checks a front door's identity (`[behind_frontdoor] identity_secret_file`).
+  * the signed identity (`behind_door.check`, the same secret, window and refusal sentences as the guard of the MCP path): a request with none, or one that does not verify, is HTTP 403 and the sentence;
+  * the board's own bearer check (`mcp.auth.verify_token`, the check `/mcp` makes; none when the board's sign-in is off): a token the board does not take is 401 `invalid_token`;
+  * membership, as `oauth._who` asks it of a tool call: the identity must be a member this board's members file lists. A person it does not list is 403 `not_member` and nothing of the board.
+The answer is `home_lists.read` for that member (the home drawn for them): the counts and first rows of Your move, On agent and Waiting, JSON, `no-store`. It reads and writes nothing else, and no
+answer holds the token, the secret or the identity. A failure is 503 `unavailable`, with no detail."""
+from __future__ import annotations
+
+import sys
+from typing import Any
+
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import JSONResponse, PlainTextResponse, Response
+
+from stackshot.core import behind_door as _door
+from stackshot.core import behind_door_settings as _door_settings
+from stackshot.core import frontdoor_identity as _ident
+from stackshot.core import members as _members
+from stackshot.web import home_lists as _lists
+
+PATH = "/frontdoor/home-lists"
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+def _bearer(request: Request) -> str:
+    h = request.headers.get("authorization") or ""
+    return h[len("bearer "):] if h.lower().startswith("bearer ") else ""
+
+
+def make(mcp: Any):
+    async def home_lists(request: Request) -> Response:
+        res = _door.check(request.headers.get(_ident.HEADER))
+        if not res.who:
+            return PlainTextResponse(res.refusal, status_code=403, headers=_NO_STORE)
+        try:
+            auth = getattr(mcp, "auth", None)
+            if auth is not None:
+                token = _bearer(request)
+                at = await auth.verify_token(token) if token else None
+                if at is None:
+                    return JSONResponse({"error": "invalid_token"}, status_code=401, headers=_NO_STORE)
+            person = next((p for p in _members.members() if p.declared and p.name == res.who), None)      # the member's key, exactly, as a tool call asks it (oauth._who)
+            if person is None:
+                return JSONResponse({"error": "not_member"}, status_code=403, headers=_NO_STORE)
+            viewer = person.name if len(_members.members()) > 1 else ""
+            return JSONResponse(await run_in_threadpool(_lists.read, viewer), headers=_NO_STORE)
+        except Exception as e:  # noqa: BLE001  (a read that failed says so and nothing more)
+            print(f"home lists read failed: {e.__class__.__name__}", file=sys.stderr, flush=True)
+            return JSONResponse({"error": "unavailable"}, status_code=503, headers=_NO_STORE)
+    return home_lists
+
+
+def register(mcp: Any) -> None:
+    """Add the route when this board checks a front door's identity; any other board has no such route."""
+    if not _door_settings.settings().identity:
+        return
+    mcp.custom_route("/frontdoor/home-lists", methods=["GET"])(make(mcp))      # the literal address: the read-only suite reads each route's methods from its decorator (PATH is the same text)
