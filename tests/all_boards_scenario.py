@@ -359,10 +359,11 @@ try:
         # a board's markup is placed, never trusted whole
         placed = _view.place('<li><a class="ir-link" href="/items/7"><span class="ir-id">#7</span></a><form class="hanswer" method="post" action="/items/7/answer"><textarea id="atext-7"></textarea></form><a href="#task-7">x</a></li>', "zz", "", True)
         check("place: a foreign row's item link, form and anchors name its board, with unique ids", 'href="/zz/items/7"' in placed and 'action="/zz/items/7/answer"' in placed and 'id="zz--atext-7"' in placed and 'href="#zz--task-7"' in placed and "zz#7" in placed and 'data-base="/zz"' in placed, placed)
-        placed = _view.place('<a href="/zz/items/7">x</a><a href="//evil.invalid/x">y</a>', "zz", "/zz", True)
-        check("place: a prefixed board's own prefix is not doubled, and a protocol-relative address is never left as it is", 'href="/zz/items/7"' in placed and "//evil" not in placed, placed)
-        placed = _view.place('<form data-base="/other" class="hanswer" action="/items/1/answer"></form><form action="/items/2/answer"></form>', "zz", "", True)
-        check("place: every form is told its board by the server, ahead of whatever a row said", placed.count('<form data-base="/zz" data-board="zz" ') == 2, placed)
+        placed = _view.place('<li><a href="/zz/items/7">x</a></li>', "zz", "/zz", True) + _view.place('<li><a href="//evil.invalid/x">y</a></li>', "zz", "/zz", True)
+        check("place: a prefixed board's own prefix is not doubled, and a row with a protocol-relative address is not placed", 'href="/zz/items/7"' in placed and "//evil" not in placed and "y</a>" not in placed, placed)
+        placed = _view.place('<li><form class="hanswer" action="/items/1/answer"></form><form action="/items/2/answer"></form></li>', "zz", "", True)
+        check("place: every form is told its board by the server, ahead of whatever a row said, and a row that says one itself is not placed",
+              placed.count('<form data-base="/zz" data-board="zz" ') == 2 and _view.place('<li><form data-base="/other" class="hanswer" action="/items/1/answer"></form></li>', "zz", "", True) == "", placed)
 
         # ============================================================ a row is checked against what the board's own renderer writes
         def _row(inner): return {**one, "lists": {**one["lists"], "waiting": [inner]}}
@@ -419,6 +420,98 @@ try:
         check("placing every row the check takes leaves each form told its board with an address under it, and each link under it too", len(corpus) >= 2 and not bad, bad[:3])
         real = [x for k in ALL5 for x in got["lists"][k]]
         check("... and takes every row the board's real renderer drew (decision cards, note box, step, Done chip)", len(real) >= 4 and all(_rows.valid(_row(x)) for x in real) and any("<textarea" in x for x in real), len(real))
+
+        # ============================================================ the check and place read a row once (home_rows.parse), and an HTML reader reads the tags they read
+        import html as _html, random
+        from stackshot.web.ui import render as _R
+        class _Tags(_HP):      # another reader of HTML: each start tag and its attributes as an HTML tokenizer reads them (names in lower case, values decoded)
+            def __init__(s): super().__init__(convert_charrefs=True); s.t = []
+            def handle_starttag(s, tag, attrs): s.t.append((tag, _srt(attrs)))
+        def _srt(at): return sorted(at, key=lambda a: (a[0], a[1] is None, a[1] or ""))
+        def read_tags(h):
+            d = _Tags(); d.feed(h); d.close(); return d.t
+        def as_read(toks):      # the tokens the check passed, as that reader has them
+            return [(t.tag.lower(), _srt([(k.lower(), None if v is None else _html.unescape(v)) for k, v in t.attrs])) for t in toks if isinstance(t, _rows.Start)]
+        IDREF = ("id", "for", "aria-controls", "aria-describedby", "aria-labelledby", "data-xp")
+        def moved(tags, nm="zz"):      # the tags as place writes them for a board this server does not serve (prefix ""): forms told their board, addresses under /zz, ids under zz--
+            out = []
+            for tg, at in tags:
+                new = [("data-base", "/" + nm), ("data-board", nm)] if tg == "form" else []
+                for k, v in at:
+                    if v is not None and k in ("href", "action") and v[:1] == "#": v = f"#{nm}--{v[1:]}"
+                    elif v is not None and k in ("href", "action") and v[:1] == "/" and not v.startswith(_view._SHARED): v = f"/{nm}{v}"
+                    elif v is not None and k in IDREF: v = f"{nm}--{v}"
+                    new.append((k, v))
+                out.append((tg, _srt(new)))
+            return out
+        icon_rows = [x for x in real if _R._SEND_ICON in x]
+        placed = [_view.place(x, "zz", "", True) for x in icon_rows]
+        check("a real row with the home page's Send icon is placed with the icon byte for byte, its viewBox=\"0 0 24 24\" kept",
+              icon_rows and 'viewBox="0 0 24 24"' in _R._SEND_ICON and all(p.count(_R._SEND_ICON) == x.count(_R._SEND_ICON) for x, p in zip(icon_rows, placed)), [re.findall(r"<svg[^>]*>", p)[:1] for p in placed[:1]])
+        check("... and every real row is placed with the tags and attributes it was drawn with, moved to its board and nothing else", all(read_tags(_view.place(x, "zz", "", True)) == moved(read_tags(x)) for x in real), None)
+        evil = ['<li><a viewBox="0 0 href=" class="x" href="/ok">x</a></li>', '<li><form viewBox="0 action=" method="post" class="hanswer" action="/items/7/answer"></form></li>',
+                '<li><a viewBox="0 0 onclick onfocus=" id="x" href="/ok">x</a></li>', '<li><span viewBox="0 0 onclick=" class="x">x</span></li>',
+                '<li><button viewBox="0 formaction=" type="submit" name="n">x</button></li>', '<li><svg viewBox="&#47;&#47;x"></svg></li>',
+                '<li><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 20V4"/></svg></li>']
+        wrong = []
+        for x in evil:
+            toks, y = _rows.parse(x), _view.place(x, "zz", "", True)
+            names = {k for _, at in read_tags(y) for k, _ in at}
+            if not (toks is None and y == "" and not _rows.valid(_row(x)) or toks is not None and _rows.valid(_row(x)) and as_read(toks) == read_tags(x) and read_tags(y) == moved(as_read(toks))
+                    and not names & {"onclick", "onfocus", "formaction", "view"} and all(v.startswith(("/zz/", "#zz--")) for _, at in read_tags(y) for k, v in at if k in ("href", "action"))):
+                wrong.append((x, y))
+        check("a value that holds attribute-like words (viewBox=\"0 0 href=\", \"0 action=\", \"0 0 onclick onfocus=\", \"0 formaction=\") is one value to the check, to place and to an HTML reader: "
+              "no attribute is added, none taken from inside it, and every address still moves to its board", not wrong, wrong[:2])
+        check("... and an entity in such a value (viewBox=\"&#47;&#47;x\") is refused, by the check and by place", not _rows.valid(_row(evil[5])) and _view.place(evil[5], "zz", "", True) == "" and _rows.parse(evil[-1]) is not None)
+        nl = ['<li><a href="/x\n">x</a></li>', '<li><form method="post\n" action="/items/7/answer"></form></li>', '<li><input type="hidden\n" name="n" value=""></li>',
+              '<li><form method="post" action="/items/7/answer\n"></form></li>', '<li><span id="x\n">x</span></li>', '<li><span data-ts="12\n">x</span></li>']
+        check("a value held to a pattern is held whole: one that ends in a newline is refused, and the same row without the newline taken",
+              not any(_rows.valid(_row(x)) for x in nl) and all(_rows.valid(_row(x.replace("\n", ""))) for x in nl), [x for x in nl if _rows.valid(_row(x))])
+        one_form = ['<li><a href="/x" href="/y">x</a></li>', '<li><a href="/x" onclick>x</a></li>', '<li><a href>x</a></li>', '<li><span hidden="">x</span></li>', '<li><span class="x" hidden="hidden">x</span></li>',
+                    '<li><svg viewbox="0 0 24 24"></svg></li>', '<li><svg VIEWBOX="0 0 24 24"></svg></li>', '<li><svg view="0 0 24 24"></svg></li>', '<li><svg view Box="0 0 24 24"></svg></li>',
+                    '<li><a class="x"href="/y">x</a></li>', '<li><a class="x" href="/y" >x</a></li>', '<li><span class="x" hidden >x</span></li>', '<li><br /></li>', '<li><div/></li>',
+                    '<li><a xlink:href="/y">x</a></li>', '<li><a-b class="x">x</a-b></li>', '<li><span class=" x">x</span ></li>']
+        took = [x for x in one_form if _rows.valid(_row(x)) or _view.place(x, "zz", "", True)]
+        check("one written form: a duplicate attribute, a bare one that is not a flag, a flag with a value, viewBox spelled any other way, two attributes with no space between, a space before `>` or `/>`, "
+              "`/>` on a tag that is not void, a name with `:` or a tag with `-`, are refused by the check and by place",
+              not took and all(_rows.valid(_row(x)) for x in ('<li><span class="x" hidden>x</span></li>', '<li><svg viewBox="0 0 24 24"><path d="M1 2"/></svg></li>', "<li><br/><br></li>")), took[:3])
+        amp = ['<li><a href="/x&amp;y">x</a></li>', '<li><span id="a&#47;b">x</span></li>', '<li><span class="a&amp;b">x</span></li>', '<li><form method="post" action="/items/7&#47;answer"></form></li>',
+               '<li><label for="a&#58;b">x</label></li>', '<li><ul><li>x</li></ul></li>']
+        check("place writes no row with an entity in an address, an id or a class, nor one with a nested <li>; an entity in free text is placed as written",
+              all(_view.place(x, "zz", "", True) == "" for x in amp) and 'title="a &amp; b"' in _view.place('<li><span title="a &amp; b">x &amp; y</span></li>', "zz", "", True), [x for x in amp if _view.place(x, "zz", "", True)])
+        # A property: rows made by changing real rows (and the ones above) a few characters at a time, mostly inside a tag. Whenever the check takes one, an HTML reader reads the row's tags as the
+        # check's tokens, and reads place's output as those tokens moved to the board; whenever it refuses one, place writes nothing.
+        rng = random.Random(809)
+        PIECES = ('"', "'", "<", ">", " ", "/", "=", "&", "#", ";", "&#47;", "&#x2f;", "&amp;", "&quot;", "&lt;", "&gt;", "href", "action", "formaction", "onclick", "id", "class", "viewBox", "view", "Box",
+                  "data-base", "hidden", "disabled", "value", ' x="', '="', '" ', "</", "/>", "<a ", "<li>", "\n", "\t", "A")
+        seeds = real + [x for x in evil if _rows.parse(x)] + [form, ext]
+        def mutate(x):
+            for _ in range(rng.randint(1, 3)):
+                spans = [m.span() for m in re.finditer(r"<[^<>]*>", x)]
+                if spans and rng.random() < 0.7:
+                    a, b = rng.choice(spans); i = rng.randrange(a, b + 1)
+                else:
+                    i = rng.randrange(len(x) + 1)
+                op = rng.randrange(3)
+                x = x[:i] + rng.choice(PIECES) + x[i:] if op == 0 else x[:i] + x[i + rng.randint(1, 4):] if op == 1 else x[:i] + rng.choice(PIECES) + x[i + 1:]
+            return x
+        took_n, new_tags, wrong, t0 = 0, 0, [], time.monotonic()
+        for _ in range(N := 50000):
+            seed = rng.choice(seeds)
+            x = mutate(seed)
+            toks, y = _rows.parse(x), _view.place(x, "zz", "", True)
+            if _rows.valid(_row(x)) != (toks is not None):
+                wrong.append(("valid and parse disagree", x))
+            elif toks is None:
+                if y != "": wrong.append(("a refused row placed", x))
+            else:
+                took_n += 1
+                new_tags += as_read(toks) != as_read(_rows.parse(seed))
+                if as_read(toks) != read_tags(x) or read_tags(y) != moved(as_read(toks)):
+                    wrong.append(("a taken row read or placed another way", x))
+        print(f"property: {N} rows, {took_n} taken ({new_tags} with a tag or attribute changed), {N - took_n} refused, {time.monotonic() - t0:.1f}s", flush=True)
+        check("for 50,000 rows changed from real ones (seed 809), the check, place and an HTML reader agree on every tag and attribute of every row the check takes, and place writes nothing for a row it refuses",
+              not wrong and took_n >= 2500 and new_tags >= 500, (took_n, new_tags, wrong[:2]))
         from starlette.applications import Starlette
         from starlette.routing import Route
         from stackshot.web.routes import door_home as _dh
