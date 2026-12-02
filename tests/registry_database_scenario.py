@@ -4,7 +4,7 @@ Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in 
 Covers: `--dry-run` prints the statements, never the password, and connects to nothing; a password file with a group or other bit, a link, or a short password is refused (the
 message never holds the password), and so is an admin DSN with a password in it; provisioning makes the `registry` database and role (login, no superuser, no create-db, no create-role,
 no replication), the role owns that one database and nothing else, and a second run changes nothing (the role and database rows and the stored password hash are the same); the migration
-applies once, then changes nothing (`schema_migrations`); the tables are empty, `registry_state` is one row with `loaded` false and `schema_version` 1; a migration that fails leaves no
+applies once, then changes nothing (`schema_migrations`); the tables are empty, `registry_state` is one row with `loaded` false and `schema_version` 2 (the second migration adds `members.extra`); a migration that fails leaves no
 trace and records nothing; a migration applied under another name is refused; the registry role cannot read or make anything in another database, and no other role can connect to the registry
 database; a wrong password is refused; `uv sync --locked --extra server` brings in the driver.
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root).
@@ -141,7 +141,7 @@ try:
 
     # ---------------------------------------------------------------- the migration, twice
     m1 = provision("--migrate")
-    check("migrate applies version 1", m1.returncode == 0 and "migrations applied: 1" in m1.stdout and not leaks(m1.stdout, m1.stderr), (m1.returncode, m1.stdout, m1.stderr[-400:]))
+    check("migrate applies versions 1 and 2", m1.returncode == 0 and "migrations applied: 1, 2" in m1.stdout and not leaks(m1.stdout, m1.stderr), (m1.returncode, m1.stdout, m1.stderr[-400:]))
     TABLES = ("members", "member_emails", "member_aliases", "member_boards", "board_addresses")
     def state():
         with as_registry() as c:
@@ -152,10 +152,10 @@ try:
                     c.execute("SELECT string_agg(column_name, ',' ORDER BY table_name, ordinal_position) FROM information_schema.columns WHERE table_schema = 'public'").fetchone()[0],
                     c.execute("SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.relnamespace = 'public'::regnamespace AND r.rolname <> 'registry'").fetchone()[0])
     a = state()
-    check("one migration is recorded, under its file name", a[0] == [(1, "0001_registry.sql")], a[0])
+    check("both migrations are recorded, under their file names", a[0] == [(1, "0001_registry.sql"), (2, "0002_member_extra.sql")], a[0])
     check("the registry's tables exist", sorted(t for (t,) in a[1]) == sorted(TABLES + ("registry_state", "schema_migrations")), a[1])
     check("every registry table is empty", a[3] == [0] * len(TABLES), a[3])
-    check("registry_state is one row, not loaded, at schema version 1", len(a[2]) == 1 and a[2][0][1:] == (False, 1) and a[2][0][0] == 1, a[2])
+    check("registry_state is one row, not loaded, at schema version 2", len(a[2]) == 1 and a[2][0][1:] == (False, 2) and a[2][0][0] == 1, a[2])
     check("the tables are owned by the registry role", a[5] == 0, a[5])
     m2 = provision("--migrate")
     check("migrate (second run) says it is already current", m2.returncode == 0 and "migrations: already current" in m2.stdout, (m2.returncode, m2.stdout, m2.stderr[-300:]))
@@ -184,7 +184,7 @@ try:
         try: rdb.apply_migrations(c, d); refused = False
         except rdb.MigrationError: refused = True
         check("a migration applied under another name is refused", refused)
-        c.execute("DROP TABLE probe_one"); c.execute("DELETE FROM schema_migrations WHERE version = 2")
+        c.execute("DROP TABLE probe_one"); c.execute("DELETE FROM schema_migrations WHERE version = 2"); c.execute("INSERT INTO schema_migrations (version, name) VALUES (2, '0002_member_extra.sql')")
     check("the registry tables are still empty and not loaded after all that", state() == a)
 
     # ---------------------------------------------------------------- the driver, from the lock

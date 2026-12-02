@@ -33,6 +33,19 @@ def _c_has_aliases(cfg: dict[str, Any] | None) -> bool:
     return bool(_c.get("board", "aliases", default=None, cfg=cfg))
 
 
+def _registry_switch_notes(cfg: dict[str, Any] | None) -> list[str]:
+    """The two registry switches go on and off together. Reading the database while the writers write only the files lets a removed member keep signing in; writing the database while the readers read
+    only the files hides every new member from sign-in. Told at a start, a reload and in `doctor`, loudly: it is a mistake, never a mode."""
+    from stackshot.registry import connect as _rc
+    read, write = _rc.enabled(cfg), _rc.write_enabled(cfg)
+    if read == write:
+        return []
+    on, off = ("read_from_database", "write_to_database") if read else ("write_to_database", "read_from_database")
+    effect = ("the writers change only the files, so a member added or removed is not in the database sign-in reads"
+              if read else "sign-in and the board read the files, which a write reaches only by the export: a failed export leaves them behind")
+    return [f"[registry_database] {on} is true and {off} is not: ERROR, drift: {effect}. Set both keys the same, then restart"]
+
+
 def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """Settings problems that do not stop the start but change behaviour silently: one line each, [] when the file is fine. The config
     is exactly one file with no defaults merged in (see the head), so a [page_gate] without keeper_currency means the page rules
@@ -55,6 +68,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
         if isinstance(listed, list) and len(listed) > 1 and not any(isinstance(t, dict) and "agents" in t for t in listed):
             out.append('[[members]] names several members and none lists agents, so no row of Home says an agent acts for a person: add agents = ["<session name>"] to the member a session acts as '
                        "(agents = [] on a member says there is none)")
+    out += _registry_switch_notes(cfg)
     pg = _c.get("page_gate", cfg=cfg)
     pg = pg if isinstance(pg, dict) else {}
     if "keeper_currency" in pg:

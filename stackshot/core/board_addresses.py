@@ -15,7 +15,7 @@ by `rename`), then the `address` key of its `[[frontdoor.backends]]` table, then
 
 Every address is one `board_names.valid` accepts and is unique, compared lower-case, among the addresses of all boards and the ids of all backends (a board's own id is free to it).
 The file is `{"<board id>": "<address>"}`, read by its stamp (one stat per call), written under a lock as one rename, and never a part of it written. Nothing here runs at start-up:
-the file is made by the first `rename` or `apply_defaults`.
+the file is made by the first `rename` or `apply_defaults`. With `[registry_database] write_to_database` on the database is written first and the file is rewritten from it (`_under_database`).
 """
 from __future__ import annotations
 
@@ -33,6 +33,9 @@ from stackshot.core import board_names as _names
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import readonly as _ro
 from stackshot.core import registry_snapshot as _snapshot
+from stackshot.registry import connect as _regdb
+from stackshot.registry import exchange as _regexchange
+from stackshot.registry import store as _regstore
 
 FILE = "board-addresses.json"
 LOCK_SECONDS = 2.0
@@ -278,6 +281,8 @@ def _under_lock(members_file: str, edit: Any) -> Any:
     """Run `edit(current dict) -> (answer, new dict or None)` with the file read under the lock; a new dict is written. AddressError on a refusal or a file that cannot be read or written."""
     if _ro.is_read_only():
         raise AddressError(_ro.REFUSAL)
+    if _regdb.write_enabled():
+        return _under_database(members_file, edit)
     real = path_for(members_file)
     try:
         with _locked(real):
@@ -287,6 +292,24 @@ def _under_lock(members_file: str, edit: Any) -> Any:
             return answer
     except OSError as e:
         raise AddressError(f"{real} cannot be changed: {e.strerror or type(e).__name__}") from None
+
+
+def _under_database(members_file: str, edit: Any) -> Any:
+    """`_under_lock` with `[registry_database] write_to_database` on: `edit` runs on the addresses the registry database holds, under the lock of its state row, and the database is written first
+    (one transaction); both files are rewritten from it afterwards, and a file that cannot be written is logged by its class and does not fail the change. AddressError on a refusal, or when the
+    database cannot be read or written (naming its class)."""
+    try:
+        with _regstore.writing() as w:
+            answer, new = edit(w.read().addresses)
+            if new is not None:
+                w.put_addresses(new)
+    except AddressError:
+        raise
+    except Exception as e:      # noqa: BLE001  (the driver's errors, a password file, a database that is not loaded)
+        raise AddressError(f"the registry database cannot be changed ({_regstore.why(e)}): nothing was written") from None
+    if new is not None:
+        _regexchange.export_quietly(members_file)
+    return answer
 
 
 def _roster(boards: tuple[str, ...], other_ids: frozenset[str], declared: dict[str, str], file: dict[str, str]) -> Roster:

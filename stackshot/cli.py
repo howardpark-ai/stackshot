@@ -671,6 +671,24 @@ def cmd_board_addresses(a: argparse.Namespace) -> int:
     return 0 if len(props) == len(wrote) else 1
 
 
+def cmd_registry_import(a: argparse.Namespace) -> int:
+    from stackshot.core import frontdoor_config as fc
+    from stackshot.registry import exchange
+    cfg = default_config()
+    if not cfg.exists():
+        say(f"no config at {cfg}: this command runs where the front door's config is (run bin/stackshot setup first)")
+        return 2
+    owner_cfg = load_config(cfg)
+    mf = a.members_file or fc.parse(owner_cfg)[0].members_file or ""
+    if not mf:
+        say("no [frontdoor] members_file in the config (or --members-file): the registry files are beside it")
+        return 2
+    if a.replace and not a.write:
+        say("registry import: --replace goes with --write")
+        return 2
+    return exchange.import_(os.path.expanduser(mf), say, write=a.write, replace=a.replace, cfg=owner_cfg)
+
+
 # ---------------------------------------------------------------------------- doctor
 def unit_active(name: str, user: bool) -> str:
     cmd = ["systemctl"] + (["--user"] if user else []) + ["is-active", name]
@@ -1372,6 +1390,18 @@ def setup_main(argv: list[str]) -> int:
                                     "Without --yes nothing is written. With --yes the proposals are written to board-addresses.json beside the members file, in one rename.")
     ba.add_argument("--yes", action="store_true", help="write the proposed names")
     ba.set_defaults(fn=cmd_board_addresses)
+
+    rg = sub.add_parser("registry", help="the registry database: import the members and board addresses files into it",
+                        description="import: compare the members file and board-addresses.json with the registry database ([registry_database] of the config) and print one line per member and "
+                                    "per board (new, same, differs, only in the database; member keys and counts, never an address). Nothing is written without --write, which loads the database from the "
+                                    "files in one transaction and sets registry_state.loaded as its last statement; a second import changes nothing. A loaded database that differs from the files is "
+                                    "not overwritten without --replace.")
+    rgs = rg.add_subparsers(dest="rcmd", required=True)
+    ri = rgs.add_parser("import", help="dry run by default; --write loads the database from the files")
+    ri.add_argument("--write", action="store_true", help="load the database (one transaction)")
+    ri.add_argument("--replace", action="store_true", help="with --write: overwrite a loaded database that differs from the files")
+    ri.add_argument("--members-file", help="the members file (default: [frontdoor] members_file of the config); board-addresses.json is read beside it")
+    ri.set_defaults(fn=cmd_registry_import)
 
     c = sub.add_parser("client", help="this machine's client: install, or mint a token for another machine",
                        description="install: store a token, start the puller, add the hooks · mint NAME: a token for another machine")

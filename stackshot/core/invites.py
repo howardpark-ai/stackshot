@@ -19,7 +19,8 @@ and only on a board that can enforce the above: `[auth] mode = "google"` with an
 verify_secret_file (the board the sign-in service asks). `notes` says what is missing. Calling `invite` through the front door also needs [behind_frontdoor]
 identity_secret_file, which is not checked here: without it the board takes the call as the account of the door's own credential. See docs/front-door.md, *Inviting a person*.
 
-Every change of the members file is made under a lock, as one rename, and never one that loses part of the file (a name written twice) or makes it too large to read."""
+Every change of the members file is made under a lock, as one rename, and never one that loses part of the file (a name written twice) or makes it too large to read.
+With `[registry_database] write_to_database` on, the change is made in the registry database first and the file is rewritten from it afterwards (`_change_database`)."""
 from __future__ import annotations
 
 import contextlib
@@ -41,6 +42,9 @@ from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import readonly as _ro
 from stackshot.core.frontdoor_config import NAME
+from stackshot.registry import connect as _regdb
+from stackshot.registry import exchange as _regexchange
+from stackshot.registry import store as _regstore
 
 TABLE = "invites"
 KEY = "invited"                       # the key of a members entry the board wrote
@@ -266,6 +270,8 @@ def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str =
     A change that is written leaves one line in the access log (core/access_log.py): `event`, who made it, whose entry, and what changed field by field."""
     if _ro.is_read_only():
         raise InviteError(_ro.REFUSAL)
+    if _regdb.write_enabled():
+        return _change_database(path, edit, event, actor, account, board)
     real = os.path.realpath(os.path.expanduser(path))
     try:
         with _locked(real):
@@ -284,6 +290,27 @@ def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str =
         raise InviteError(f"the members file {real} holds text that cannot be written back, so it is not changed") from None
     except OSError as e:
         raise InviteError(f"the members file {real} cannot be changed: {e.strerror or type(e).__name__}") from None
+
+
+def _change_database(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str, actor: str, account: str, board: str) -> Any:
+    """`_change` with `[registry_database] write_to_database` on: `edit` runs on the members as the registry database holds them, under the lock of its state row, and the database is written first
+    (one transaction). Only then are both files rewritten from the database (`registry/exchange.py`): a file that cannot be written is logged by its class and does not fail the change. InviteError
+    when the database cannot be read or written (naming its class, never a password or a row)."""
+    try:
+        with _regstore.writing() as w:
+            doc = _Object(w.read().members)
+            before = json.loads(json.dumps(doc))
+            answer, changed = edit(doc)
+            if changed:
+                w.put_members(list(doc.items()))
+    except InviteError:
+        raise
+    except Exception as e:      # noqa: BLE001  (the driver's errors, a password file, a database that is not loaded)
+        raise InviteError(f"the registry database cannot be changed ({_regstore.why(e)}): nothing was written") from None
+    if changed:
+        _access.event(event, "ok", actor=actor, account=account, board=board, changes=_access.diff(before, doc))
+        _regexchange.export_quietly(path)
+    return answer
 
 
 # ------------------------------------------------------------------------------------------------ the sign-in

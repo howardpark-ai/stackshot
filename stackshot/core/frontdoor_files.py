@@ -124,10 +124,20 @@ def read_member_records(path: str, notes: list[str] | None = None) -> dict[str, 
     them, by its key or by its lists. Each thing dropped, a blank alias or address or one that is no text included, is a line appended to `notes`, when one is given; so is a key with a character outside
     printable ASCII (U+0020 to U+007E), which the front door's headers cannot carry (the member cannot sign in through it; the entry is read like any other).
     Read at each call. When the file is missing or cannot be used, the last good copy of it stands in (`core/registry_snapshot.py`, up to its maximum age). FileError when neither can be used: the caller treats that as no one being a member."""
+    return member_records(_members_object(path), notes)
+
+
+def file_pairs(path: str) -> list[tuple[str, object]]:
+    """The (key, value) pairs of the members FILE, as written and in its order: never the database and never the last-good copy (the import of the registry reads what the file says). FileError when it cannot be used."""
+    return _members_pairs(_read_text(path, "members_file"), path)
+
+
+def member_records(pairs: list[tuple[str, object]], notes: list[str] | None = None) -> dict[str, Member]:
+    """`read_member_records` over pairs already read: the same rules, the same `notes`."""
     said = notes if notes is not None else []
     parsed: list[tuple[str, Member]] = []
     keys: dict[str, str] = {}                           # folded key -> the key as written, of the member that has it
-    for key, v in _members_object(path):
+    for key, v in pairs:
         if _fold(key) in keys:
             said.append(f"members_file lists {key!r} and {keys[_fold(key)]!r}: they are one name (case and spacing aside), so only the first is a member")
             continue
