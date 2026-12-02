@@ -11,6 +11,7 @@ and the answer's post, from a loopback server of its own, which records every ad
   - the step's Done chip posts act=done to its own board the same way;
   - a list longer than ten rows shows ten and a tap on "Show N more" shows the rest; a grey section shows its name and reason and no count;
   - every "?" opens its explanation on a click or tap, inside the window, and Escape closes it; a fold opens and closes on a tap of its summary;
+  - `/main`, the same page scoped to one board (`scope-<width>-<scheme>.png`): no sideways scroll, the tab and the header share one title, the board's tag lies inside the window, one section, its chip marked;
   - the light and dark grounds differ, and there is no script error.
 
     tests/run-suite all_boards_check     -> exit 0 / 1
@@ -82,6 +83,7 @@ OWN = {"main"}
 _mb._own = lambda name: name in OWN      # this check's server is the board "main": the rest are placed as boards it does not serve
 _mb._href = lambda name: "/index.html" if name in OWN else "/" + name + "/"
 page = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS)
+page_one = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",), scoped=True)      # `/main`: the same renderer, one board
 check("the page is drawn for the made-up boards (a section each, the grey ones included)", all(f'id="board-{r.name}"' in page for r in READS))
 check("the rows are the board's own: decision cards, a step with its Done, in this board and in the other", page.count('class="hanswer" data-cards') >= 4 and page.count("hanswer hstep") >= 2, page.count("hanswer"))
 SHOTS_DIR = pathlib.Path(SHOTS) if SHOTS else None
@@ -109,6 +111,8 @@ class H1(http.server.BaseHTTPRequestHandler):
             return self._send(200, json.dumps({g: "tok-" + g for g in ids}))
         if path == "/":
             return self._send(200, page, "text/html; charset=utf-8")
+        if path == "/main":
+            return self._send(200, page_one, "text/html; charset=utf-8")
         self._send(404, "")
 
     def do_POST(self):
@@ -147,7 +151,7 @@ with sync_playwright() as p:
             check(f"{tag}: the header cards come first, then the boards", g["order"])
             grounds.setdefault(scheme, set()).add(g["bg"])
             chip = pg.evaluate("() => [...document.querySelectorAll('nav.bchips a')].map(a => [a.getAttribute('href'), a.textContent, a.hasAttribute('aria-current')])")
-            check(f"{tag}: the chips are links, all first and marked", chip[0] == ["/", "all", True] and [c[0] for c in chip[1:3]] == ["/index.html", "/side/"] and sum(1 for c in chip if c[2]) == 1, chip)
+            check(f"{tag}: the chips are links, all first and marked", chip[0] == ["/", "all", True] and [c[0] for c in chip[1:3]] == ["/index.html", "/side"] and sum(1 for c in chip if c[2]) == 1, chip)
             # the tokens: this board's forms ask this server, another board's ask its own address
             asked = [a[1] for a in ASKED if a[0] == "GET"]
             check(f"{tag}: the forms of this board ask /answer-tokens and the forms of side ask /side/answer-tokens", any(a.startswith("/answer-tokens") for a in asked) and any(a.startswith("/side/answer-tokens") for a in asked) and not any(a.startswith("/main/") for a in asked), asked)
@@ -209,6 +213,14 @@ with sync_playwright() as p:
             pg.click(dsel, force=True); pg.wait_for_timeout(700)
             posts = [a for a in ASKED if a[0] == "POST"]
             check(f"{tag}: the Done chip of this board's step posts act=done to /items/<id>/answer", len(posts) == 1 and re.fullmatch(r"/items/a\d+/answer", posts[0][1]) and "act=done" in posts[0][2], posts)
+            # the page scoped to one board, `/main`: the same renderer, drawn at this width
+            pg.goto(URL + "main"); pg.wait_for_timeout(500)
+            g1 = pg.evaluate(GEOM)
+            check(f"{tag}: /main does not scroll sideways and everything lies inside the window", g1["sw"] <= g1["vw"] + 0.5 and not g1["outside"], (g1["sw"], g1["vw"], g1["outside"][:5]))
+            one = pg.evaluate("() => { const t = document.querySelector('header.top .btag'), r = t && t.getBoundingClientRect(); return {title: document.title, site: (document.querySelector('header.top .site a') || {}).textContent || '', tag: t ? t.textContent : null, in: !!r && r.left >= 0 && r.right <= document.documentElement.clientWidth + 0.5, sections: [...document.querySelectorAll('section.bsec')].map(s => s.id), cur: [...document.querySelectorAll('nav.bchips a[aria-current]')].map(a => a.textContent), cards: document.querySelectorAll('nav.hcards a.hcard').length, tagBg: t ? getComputedStyle(t).color : ''} }")
+            check(f"{tag}: /main is one board's page: the tab and the header share one title, the board's tag is inside the window, one section, its chip marked, five cards", one["title"] == one["site"].strip() and one["tag"] == "main" and one["in"] and one["sections"] == ["board-main"] and one["cur"] == ["main"] and one["cards"] == 5, one)
+            if SHOTS:
+                pg.evaluate("() => window.scrollTo(0, 0)"); pg.screenshot(path=os.path.join(SHOTS, f"scope-{width}-{scheme}.png"), full_page=True)
             check(f"{tag}: no script error", not errs, errs)
             ctx.close()
     br.close()
