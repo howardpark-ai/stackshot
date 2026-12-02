@@ -1638,14 +1638,16 @@ _BFCACHE_JS = "<script>window.addEventListener('pageshow',function(e){if(e.persi
 # differs, or anything that throws falls back to the full reload (scroll position kept, the folds back to their defaults). A fetch that
 # still lands on the older copy (a cache in the way) does not loop: that stamp then only gets the banner; so does a fallback
 # reload that lands on it.
+# The guard of both live pages (the board home and the landing page, web/landing_live.py): busy(root) is true while a popover, a focused field, selected text or an answer form with a picked card or a typed note is in `root`.
+_BUSY_JS = r"""function typed(r){var l=r.querySelectorAll('form.hanswer textarea,form.hanswer input[type=text],form.hanswer input:not([type])');for(var i=0;i<l.length;i++)if(l[i].value)return true;return !!r.querySelector('form.hanswer input[name=choice]:checked')||!!r.querySelector('form.hanswer .attach-chips .chip')}
+function busy(r){r=r||document;var a=document.activeElement,g=window.getSelection?window.getSelection():null,s=g?String(g):'',pn=r===document||(r.closest&&r.closest('#panel'));return !!((a&&r.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||(pn&&document.querySelector('#panel[data-pbusy],#panel-menu:not([hidden])'))||(s&&(r===document||(g.anchorNode&&r.contains(g.anchorNode))||(g.focusNode&&r.contains(g.focusNode))))||typed(r))}"""
 def _every_m() -> float: return float(_cfg.get("publish", "every_minutes") or 10)   # read at each render: a reload is live
 def _stale_s() -> int: return int(_every_m() * 60 * 1.5)
 _LIVE_JS = r"""(function(){var M=document.querySelector('meta[name="stackshot-rendered"]'),R=M?+M.content:0,B=document.getElementById('conn');if(!B)return;
 var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.querySelector('meta[name="stackshot-blocks"]'),V=bl(document),KY='stackshot.reload.y',KF='stackshot.reload.for',down=false,newer=false,out=false,told=false,timer=null,last=0,tried=0,inflight=null,held=null,lastts=R;
 function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 var y=ss(KY);if(y!==null){ss(KY,null);window.addEventListener('load',function(){window.scrollTo(0,+y)})}
-function typed(r){var l=r.querySelectorAll('form.hanswer textarea,form.hanswer input[type=text],form.hanswer input:not([type])');for(var i=0;i<l.length;i++)if(l[i].value)return true;return !!r.querySelector('form.hanswer input[name=choice]:checked')||!!r.querySelector('form.hanswer .attach-chips .chip')}
-function busy(r){r=r||document;var a=document.activeElement,g=window.getSelection?window.getSelection():null,s=g?String(g):'',pn=r===document||(r.closest&&r.closest('#panel'));return !!((a&&r.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||(pn&&document.querySelector('#panel[data-pbusy],#panel-menu:not([hidden])'))||(s&&(r===document||(g.anchorNode&&r.contains(g.anchorNode))||(g.focusNode&&r.contains(g.focusNode))))||typed(r))}
+@BUSY@
 function draw(){var k=out?'out':down?'down':newer?'new':'';if(out&&!told){told=true;var a=B.querySelector('#conn-signin');if(a)a.setAttribute('href',location.pathname+location.search);document.dispatchEvent(new Event('stackshot:signedout'))}B.className='conn'+(k?' '+k:'');B.hidden=!k}
 function reload(){ss(KY,String(window.scrollY||0));location.reload()}
 function fallback(ts){if(window.ssBrief&&ssBrief.draft()){newer=true;return}if(ss(KF)!==String(ts)){ss(KF,String(ts));reload()}else newer=true}
@@ -1748,6 +1750,7 @@ B.forEach(function(b){b.addEventListener('click',function(){if(!b.disabled)cue()
 document.addEventListener('stackshot:poll',refresh)})();"""
 # The scripts above are written with @ROOT@ where an address starts, filled in once here.
 _AUDIT_JS = _AUDIT_JS.replace("@GK@", json.dumps(_AUDIT_GROUPS)).replace("@NK@", json.dumps(_AUDIT_NOTES))     # the English names of the audit groups and the card's notes, to the keys the script asks the table for
+_LIVE_JS = _LIVE_JS.replace("@BUSY@", _BUSY_JS)
 _ANSWER_JS, _HOME_JS, _LANDED_JS, _LIVE_JS, _AUDIT_JS = (x.replace("@ROOTR@", PREFIX.replace("/", "\\/")).replace("@ROOT@", PREFIX) for x in (_ANSWER_JS, _HOME_JS, _LANDED_JS, _LIVE_JS, _AUDIT_JS))
 
 

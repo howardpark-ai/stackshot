@@ -4,6 +4,7 @@
 holds is read by web/all_boards.py, only for boards the file lists for the person), one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
 The one renderer draws the page for any scope: `/` is every board the person is on, `/?board=a,b` a combination of their boards, and `/<name>` (also `/<name>/`) this server's own board alone, titled `stackshot: <name>` with the board's tag; the chips
 are plain links to `/<name>`. A board the person is not on and a board there is none of get the same 404 as BoardAddress gives (`not_found`). Every other address under `/<name>/` is as before.
+A page that shows boards keeps itself current (web/landing_live.py): it polls its own address and swaps what changed in place, or shows the home's "newer board" notice while the home's busy guard holds.
 `GET /boards` is an alias that sends the browser to `/`.
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
@@ -27,6 +28,7 @@ from stackshot.core import behind_door_members as _door_members
 from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
+from stackshot.web import landing_live as _live
 from stackshot.web import ui as _ui
 from stackshot.web.ui import explain as _xp
 from stackshot.web.auth import signin as _signin
@@ -121,20 +123,23 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     title = html.escape(_i18n.t("boards.title"))
     head, board = _head(None if scoped else title)
     top = ""
-    tail = ""
+    tail = live = conn = ""
     cards = chips = ""
     heading = board.title if scoped else ""
     if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
         cards, chips = board.home_counts(totals=_view.totals(reads)), _view.chips([n for n, _t in boards], _scope_href, scope)
         body = board.sent_notes_html() + _view.body(reads, _scope_href, _own, heading)
         tail = R.row_scripts()
+        conn = _live.banner(board.when(board.now))
     else:
         body = f"<h1>{title}</h1>" + ("<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>")
     body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'      # under the list for a member and for a person with no board here alike: the latter's page has no header or menu
+    if conn:      # the page that shows boards keeps itself current (web/landing_live.py)
+        live = _live.fingerprint(cards, chips, body) + _live.script()
     if not member:
-        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{cards}{chips}{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + '</body></html>'
-    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, board_tag=scope[0] if scoped and scope else "")}{body}</main>' + board.panel_tail()
-            + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + '</body></html>')
+        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
+    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=scope[0] if scoped and scope else "")}{body}</main>' + board.panel_tail()
+            + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>')
 
 
 def signed_out_page() -> str:

@@ -409,6 +409,72 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             check("... a member of side gets the list with the one row, /side/, the edge's address", r.status_code == 200 and rows(r.text) == [("/side", "side")], (r.status_code, dict(r.headers)))
             r = preq("/main/", BEA)
             check("... a member of side gets the one 404 at /main/", r.status_code == 404 and r.text == "not found", r.status_code)
+
+            # the landing page keeps itself current, as the board's old home did (web/landing_live.py)
+            def fp(t):
+                m = re.search(r'<meta name="stackshot-landing" content="(\w+)">', t)
+                return m.group(1) if m else None
+            def live(t):
+                return fp(t) is not None and t.count('id="conn"') == 1 and "@BUSY@" not in t and "@SWAPPED@" not in t and "fetch(location.pathname+location.search" in t and "function busy(" in t
+            r1, r2 = preq("/main/", ADA), preq("/main/", ADA)
+            check("the page at /main/ carries the fingerprint, the connection notice and the polling script, with the home's busy guard in it", live(r1.text), r1.text[-400:])
+            check("... a notice of three messages with the home's texts: can't reach, newer board with Reload, signed out", all(k in r1.text for k in ('class="c-down"', 'class="c-new"', 'id="conn-reload"', 'class="c-out"', 'id="conn-signin"')))
+            check("... it polls every 60 s, again on focus, visibility, online and a restored page, and a 401 ends it as the home's does", all(k in r1.text for k in ("setTimeout(poll,60000)", "addEventListener('focus',poll)", "addEventListener('online',poll)", "visibilitychange", "e.persisted", "r.status===401")))
+            check("... the same boards in the same state draw the same fingerprint", fp(r1.text) == fp(r2.text), (fp(r1.text), fp(r2.text)))
+            write_members({**BASE_MEMBERS, "ada": {"boards": ["main", "side", "brain", "items", "extra"], "emails": [ADA]}})
+            r3 = preq("/main/", ADA)
+            write_members(BASE_MEMBERS)
+            check("... a changed page (a board added to the person, so its chip) has another fingerprint, which the script swaps in", fp(r3.text) not in (None, fp(r1.text)), (fp(r1.text), fp(r3.text)))
+            check("... the fingerprint tells nothing of the page: 16 hex digits", re.fullmatch(r"[0-9a-f]{16}", fp(r1.text) or "") is not None, fp(r1.text))
+            r4 = preq("/main/", BEA)
+            check("... a board that is not the person's has no page and no script: the one 404", r4.status_code == 404 and r4.text == "not found" and fp(r4.text) is None)
+            r5 = req("GET", "/", ADA)
+            check("... `/` and `?board=a,b` carry it as well", live(r5.text) and live(req("GET", "/?board=main,side", ADA).text))
+            # a focus within 2 s of the last poll's start must leave the next 60 s poll armed (the throttle returns before the timer is cleared); run in node against a stub
+            import shutil
+            if not shutil.which("node"):
+                print("SKIP the landing script keeps its timer armed through a throttled focus (node is not installed)", flush=True)
+            else:
+                js = re.search(r"<script>(\(function\(\)\{var B=document\.getElementById\('conn'\).*?)</script>", r1.text, re.S)
+                harness = r"""
+var now=100000,seq=0,armed={},ls={},dls={};
+global.setTimeout=function(f,ms){var id=++seq;armed[id]=f;return id};
+global.clearTimeout=function(id){delete armed[id]};
+Date.now=function(){return now};
+var conn={className:'',hidden:true,querySelector:function(){return null}};
+var meta={content:'abc'};
+global.document={hidden:false,activeElement:null,getElementById:function(i){return i==='conn'?conn:{addEventListener:function(){}}},
+  querySelector:function(q){return /stackshot-landing/.test(q)?meta:null},querySelectorAll:function(){return []},dispatchEvent:function(){},
+  addEventListener:function(n,f){dls[n]=f}};
+global.window={addEventListener:function(n,f){ls[n]=f},getSelection:function(){return null},scrollY:0};
+global.location={pathname:'/main/',search:'',reload:function(){}};
+global.sessionStorage={getItem:function(){return null},setItem:function(){},removeItem:function(){}};
+global.Event=function(n){this.type=n};
+global.fetch=function(){return Promise.reject(new Error('down'))};
+eval(process.env.LANDING_JS);
+var n=function(){return Object.keys(armed).length};
+function settle(){return new Promise(function(r){setImmediate(r)})}
+(async function(){
+  if(n()!==1)throw new Error('start: '+n()+' timers');
+  ls.focus();await settle();
+  if(n()!==1)throw new Error('after poll A: '+n()+' timers');
+  now+=500;ls.focus();await settle();
+  if(n()!==1)throw new Error('after a throttled focus: '+n()+' timers');
+  now+=3000;ls.focus();await settle();
+  if(n()!==1)throw new Error('after a later focus: '+n()+' timers');
+  console.log('ok');
+})().catch(function(e){console.log('ERR '+e.message);process.exit(1)});
+"""
+                tdir = _scratch.mkdtemp(prefix="landing-live-")
+                try:
+                    hp = os.path.join(tdir, "h.js")
+                    pathlib.Path(hp).write_text(harness)
+                    pr = subprocess.run(["node", hp], capture_output=True, text=True, timeout=60, env={**os.environ, "LANDING_JS": js.group(1) if js else ""})
+                    check("... a focus 500 ms after a poll leaves exactly one 60 s poll armed (the 2 s throttle returns before the timer is cleared)", js is not None and pr.returncode == 0 and pr.stdout.strip() == "ok", (pr.stdout + pr.stderr)[-500:])
+                finally:
+                    shutil.rmtree(tdir, ignore_errors=True)
+            r6 = req("GET", "/", HAL)
+            check("... a person on no board has a page with none of it (nothing to keep current)", r6.status_code == 200 and fp(r6.text) is None and 'id="conn"' not in r6.text, r6.status_code)
     finally:
         _ui.PREFIX = ""
 
