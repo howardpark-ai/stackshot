@@ -380,6 +380,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
                     out.add(u + "?q=item")
         return sorted(out)
 
+    from stackshot.fleet import clients as _cl
+    _cl._git_out = lambda *a: (0, "a" * 40)      # a checkout whose HEAD is in origin/main, as on main (the suitemap refresh): a page then records the commit it advertises, whatever this checkout's git says
     urls = gets()
     check("GET: the board's GET routes are found", len(urls) >= 25 and {"/", "/ui/logout", "/ui/login", "/canvas/7", "/canvas/7/raw", "/items/a1/answer-frame", "/audit/now"} <= set(urls), urls)
     BROWSER = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "cross-site"}       # a canvas open as its own tab sending its window to a board address
@@ -396,7 +398,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
                 else:
                     check(f"GET from another origin: {u + q} does not drop the sign-in", not any(x.startswith(_signin._UI_COOKIE + "=") and ("Max-Age=0" in x or '=""' in x) for x in cookies), cookies)
     time.sleep(2)       # a draw or a refresh a GET started in a thread has finished
-    CACHES = re.compile(r"^state/(search/|runners-snapshot)")      # derived files, rebuilt from the board or its runners: no page, item, answer or setting
+    CACHES = re.compile(r"^state/(search/|runners-snapshot|clients/advertised-commit$)")      # derived files, rebuilt from the board, its runners or the checkout's git: no page, item, answer or setting
     moved = [k for k in changed(before, tree()) if not CACHES.match(k)]
     check("GET: no GET route changed the board's state", not moved, moved)
 
