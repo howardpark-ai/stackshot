@@ -11,6 +11,10 @@ written, no network, no server socket.
   6  a second run moves nothing, writes nothing and says moved already; an item already a stub is not copied again
   7  a run that stopped between the copy and the stub finishes the stub and makes no second copy
   8  --all-open takes every open item and, with --done-within-days, the recent completed ones; a test item stays
+  9  an anchor of a moved item that cannot be read (no url) is counted and printed without its secrets, in the dry run and in the apply; the readable anchor follows
+ 10  stubs are counted apart from the completed items, never as moved or done ones
+ 11  a move into an issue-numbered board that stops part way: the issues already made are found again by the next run (no second issue), also when the stop came
+     between the issue and the board's own record of it
 
     tests/run-suite move_item         -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, sys, time
@@ -27,8 +31,11 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
-def board_toml(name):
+def board_toml(name, issues=False):
     toml = _instance.apply(_instance.base_toml())
+    if issues:
+        toml, n = re.subn(r'(?m)^issue_ids = false', 'issue_ids = true', toml); assert n == 1
+        toml, n = re.subn(r'(?m)^issues_repo = ""', 'issues_repo = "example-owner/example-board"', toml); assert n == 1
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
     b = f"{BOARDS}/{name}"
     for key, val in (("repo", b), ("store", f"{b}/store"), ("markdown", f"{b}/board.md"), ("brain", f"{b}/brain"), ("state", f"{b}/state"), ("secrets", f"{b}/secrets"),
@@ -38,12 +45,13 @@ def board_toml(name):
     toml += f'\n[behind_frontdoor]\nboard_name = "{name}"\n' if "[behind_frontdoor]" not in toml else ""
     return toml
 
-for name in ("alpha", "beta"):
+for name in ("alpha", "beta", "gamma"):
     b = BOARDS / name
     for d in ("store/s", "state", "brain/projects", "secrets"): (b / d).mkdir(parents=True)
-    (b / "stackshot.toml").write_text(board_toml(name), encoding="utf-8")
+    (b / "stackshot.toml").write_text(board_toml(name, issues=(name == "gamma")), encoding="utf-8")
     (b / "store/anchors.json").write_text("{}")
     (b / "store/next-id").write_text("1" if name == "alpha" else "39")
+    if name == "gamma": (b / "store/g").mkdir()
     (b / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "status": "active", "board": [], "board_open": 0}}}))
 os.environ.update(STACKSHOT_CONFIG=str(BOARDS / "alpha/stackshot.toml"), STACKSHOT_AUTH="off"); os.environ.pop("STACKSHOT_URL", None)
 A, B = BOARDS / "alpha", BOARDS / "beta"
@@ -110,7 +118,7 @@ check("refused: nothing written by the refusals", snap(A) == before_a and snap(B
 rc, out = run(*FB, "--item", "1", "--item", "2", "--item", "3", "--item", "4", "--item", "5", "--item", "6", "--apply")
 check("apply: exit 0", rc == 0, out)
 check("apply: every item read back ok", out.count(": ok") == 6 and "FAILED" not in out, out)
-check("apply: before and after counts of both boards are printed", re.search(r"counts\s+alpha: open 7 -> 2, completed 2 -> 7\s+\|\s+beta: open 0 -> 5, completed 0 -> 1", out) is not None, out[-300:])
+check("apply: before and after counts of both boards are printed, the stubs apart from the completed items", re.search(r"counts\s+alpha: open 7 -> 2, completed 2 -> 1, stubs 0 -> 6\s+\|\s+beta: open 0 -> 5, completed 0 -> 1, stubs 0 -> 0", out) is not None, out[-300:])
 check("apply: the target counter gave the numbers in order", [p.stem for p in sorted((B / "store/s").glob("*.json"), key=lambda p: int(p.stem))] == [str(n) for n in range(40, 46)])
 check("apply: the target's counter moved on", (B / "store/next-id").read_text().strip() == "45", (B / "store/next-id").read_text())
 for old, new in ((1, 40), (2, 41), (3, 42), (4, 43), (5, 44), (6, 45)):
@@ -192,6 +200,81 @@ check("all-open dry: writes nothing", snap(A) == snap_a and snap(B) == snap_b)
 rc, out = run(*FB, "--all-open", "--apply")
 check("all-open apply: the open ones move, the completed ones stay", rc in (0, 1) and rd(A, 16)["metadata"].get("moved_to") and rd(A, 17)["metadata"].get("outcome") == "done", (rc, out))
 check("all-open apply: the test item stays", "moved_to" not in rd(A, 10)["metadata"])
+
+# ---- 9 anchors that cannot be read
+put(20)
+raw = json.loads((A / "store/anchors.json").read_text())
+raw.setdefault("projects/alpha", []).extend([
+    {"url": "https://example.com/pr/20", "items": ["s20"], "added": now0 - DAY, "by": "home-peer"},
+    {"items": ["s20"], "by": "home-peer", "note": "https://user:hunter2@example.com/x?token=hunter3#frag", "api_token": "hunter4"},
+    {"url": 5, "items": ["s20", "s1"], "by": "home-peer"}])
+raw["projects/alpha"].append("a stray string")
+(A / "store/anchors.json").write_text(json.dumps(raw))
+snap_a, snap_b = snap(A), snap(B)
+rc, out = run(*FB, "--item", "20")
+check("dry: the malformed anchors of the item are counted and printed", "dropped anchors: 2" in out and out.count("projects/alpha {") == 2, out)
+check("dry: the printed anchors carry no secret", not any(w in out for w in ("hunter2", "hunter3", "hunter4")), out)
+check("dry: nothing is written", snap(A) == snap_a and snap(B) == snap_b)
+rc, out = run(*FB, "--item", "20", "--apply")
+check("apply: the item moves, its readable anchor follows and the read-back says ok", rc == 0 and ": ok" in out and "FAILED" not in out, out)
+check("apply: the malformed anchors are counted and printed in the summary, without secrets", "dropped anchors: 2" in out and out.count("projects/alpha {") == 2 and not any(w in out for w in ("hunter2", "hunter3", "hunter4")), out)
+new20 = next(p for p in (B / "store/s").glob("*.json") if json.loads(p.read_text())["metadata"].get("moved_from", {}).get("gid") == "s20")
+tb = json.loads((B / "store/anchors.json").read_text())
+check("apply: only the readable anchor is on the target", [e["url"] for e in tb["projects/alpha"] if f"s{new20.stem}" in e["items"]] == ["https://example.com/pr/20"], tb)
+put(21)
+rc, out = run(*FB, "--item", "21")
+check("a run with no malformed anchor prints no dropped line", "dropped anchors" not in out, out)
+
+# ---- 10 stubs are not completed items
+cnt = M.counts_of(M.resolve_board("alpha", str(BOARDS)))
+check("stats: the stubs are counted apart; the completed items left are the two that never moved", cnt[1] == 2 and cnt[2] == 13, cnt)
+
+# ---- 11 a move into an issue-numbered board that stops part way
+class FakeGH:
+    """Stands in for ghsync.GitHub: create_issue answers with the shape of GitHub's REST answer to POST /repos/<repo>/issues."""
+    def __init__(self, first, crash_on=0):
+        self.next, self.crash_on, self.calls, self.made = first, crash_on, 0, []
+    def create_issue(self, title, body, max_wait=None):
+        self.calls += 1
+        if self.calls == self.crash_on: raise RuntimeError("the process stopped here")
+        n = self.next; self.next += 1; self.made.append(n)
+        return {"id": 9000 + n, "node_id": f"I_{n}", "number": n, "title": title, "body": body, "state": "open", "locked": False, "comments": 0, "labels": [], "assignees": [],
+                "user": {"login": "example-bot", "type": "Bot"}, "url": f"https://api.example.invalid/repos/example-owner/example-board/issues/{n}",
+                "html_url": f"https://example.invalid/example-owner/example-board/issues/{n}", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"}
+from stackshot.github import ghsync as GS
+def mv(gh, *ids):
+    buf = io.StringIO()
+    try: rc, err = M.run(M.resolve_board("alpha", str(BOARDS)), M.resolve_board("gamma", str(BOARDS)), [str(i) for i in ids], False, None, {}, True, True, gh=gh, out=lambda x="": buf.write(x + "\n")), None
+    except Exception as e: rc, err = None, e
+    return rc, err, buf.getvalue()
+GST = BOARDS / "gamma/store"
+def gcopies(): return {json.loads(p.read_text())["metadata"]["moved_from"]["gid"]: p.stem for p in (GST / "g").glob("*.json") if "moved_from" in json.loads(p.read_text())["metadata"]}
+def gmap(): return json.loads((GST / "github.json").read_text())["issues"] if (GST / "github.json").exists() else {}
+for i in (30, 31, 32): put(i)
+g1 = FakeGH(500, crash_on=3)
+rc, err, out = mv(g1, 30, 31, 32)
+check("issues: the first run stopped after two issues", rc is None and isinstance(err, RuntimeError) and g1.made == [500, 501], (rc, err, g1.made))
+g2 = FakeGH(502)
+rc, err, out = mv(g2, 30, 31, 32)
+check("issues: the next run makes only the missing issue", rc == 0 and g2.made == [502], (rc, err, g2.made, out))
+check("issues: each item has one copy, on the issue its first run made", gcopies() == {"s30": "500", "s31": "501", "s32": "502"}, gcopies())
+check("issues: the stubs name those numbers and the map holds the issues", all(rd(A, i)["metadata"]["moved_to"]["gid"] == f"g{500 + i - 30}" for i in (30, 31, 32)) and gmap() == {"g500": 500, "g501": 501, "g502": 502}, gmap())
+g3 = FakeGH(503)
+rc, err, out = mv(g3, 30, 31, 32)
+check("issues: a third run moves nothing and makes no issue", rc == 0 and g3.made == [] and out.count("already moved") == 3, (rc, err, out))
+for i in (33, 34): put(i)
+real_record = GS.record_issue; seen = []
+def stopping_record(gid, n, store=None, was=""):
+    seen.append(gid)
+    if len(seen) == 2: raise RuntimeError("the process stopped between the issue and its record")
+    return real_record(gid, n, store, was)
+GS.record_issue = stopping_record
+try: g5 = FakeGH(600); rc, err, out = mv(g5, 33, 34)
+finally: GS.record_issue = real_record
+check("issues: a stop between an issue and the board's record of it", rc is None and g5.made == [600, 601], (rc, err, g5.made))
+g6 = FakeGH(602); rc, err, out = mv(g6, 33, 34)
+check("issues: the issue made just before that stop is found again, no second issue", rc == 0 and g6.made == [] and gcopies().get("s33") == "600" and gcopies().get("s34") == "601", (rc, err, g6.made, gcopies()))
+check("issues: and the board's map holds it", gmap().get("g601") == 601, gmap())
 
 print(f"\n{len(ran)} checks, {len(fails)} failed")
 sys.exit(1 if fails else 0)
