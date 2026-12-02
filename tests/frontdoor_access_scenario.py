@@ -8,6 +8,7 @@ Covers:
   * a call that fails (the board is down) still writes one line, outcome `error`, and a second failure in the same minute does not write another;
   * a refusal (a member of no board, a board the member is not on, a tool that is not offered, no identity) goes through the rate-limited `refusal`: once per member and reason in an hour,
     at most 60 lines a reason, and never carries the typed board name;
+  * a tool name that is not name-shaped (an address, a sentence) is written as `?`; only [A-Za-z0-9_.-], at most 64 characters, is kept;
   * the sign-in service writes `token_refused` for a token the board refuses, a machine token and an address that is a key of the members file, with no token text in it;
   * no token (the caller's bearer, the board's token) is in the file or in what the logger printed; `/healthz` writes nothing.
 
@@ -128,10 +129,11 @@ async def main():
             async with d.client("dave@example.com") as cd:
                 await cd.list_tools()
                 n6c = len(lines())
-                await fb.refusal(cd, "no_such_tool_" + "x" * 200, {})
+                await fb.refusal(cd, "dave@example.com_" + "x" * 200, {})
                 got = [x for x in lines()[n6c:] if x["event"] == "call"]
                 check("a tool that is not offered, asked by an identity that is an address, is one refusal with no actor and a short tool name",
                       len(got) == 1 and got[0]["reason"] == "not_offered" and got[0]["actor"] == "" and 0 < len(got[0]["tool"]) <= 64, got)
+                check("a tool name typed as an address is written as a question mark, never as typed text", len(got) == 1 and got[0]["tool"] == "?", got)
                 check("that address is not in the file or the logger output", "dave@example.com" not in FILE.read_text() + JOURNAL.getvalue())
             CLOCK[0] += 3601
             n7 = len(lines())

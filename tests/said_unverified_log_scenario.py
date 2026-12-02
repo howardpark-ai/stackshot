@@ -75,6 +75,8 @@ check("update: an unchecked said is stored", out is not None and stored_checked(
 check("update: one said_unverified line", len(rows) == 1, rows)
 r = rows[0] if rows else {}; d = r.get("detail") or {}
 check("update: the line names the tool, the item, the caller and said_verified false", d.get("tool") == "update" and d.get("item") == "a1" and d.get("said_verified") is False and r.get("actor") == _session_label(AWAY), r)
+from stackshot.core.instance import NAME as _INSTANCE
+check("update: a single-board config's line names its board (the instance's name), not an empty field", bool(_INSTANCE) and r.get("board") == _INSTANCE, r)
 check("update: the line holds the length of the words, not the words", d.get("said_len") == len(UNKNOWN) and d.get("entries") == 1 and "Friday" not in json.dumps(r), r)
 
 put(2, ans()); n0 = len(LINES()); out, why = upd(2, "park it until Thursday 2pm", wake=day(3), wait_kind="time")
