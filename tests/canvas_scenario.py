@@ -76,7 +76,7 @@ def tree(*roots):
     out = {}
     for base in roots or ("state", "store", "secrets", "brain"):
         for p in sorted((T / base).rglob("*")):
-            if p.is_file() and not p.name.endswith(".lock") and not str(p.relative_to(T)).startswith("state/requests/"):
+            if p.is_file() and not p.name.endswith(".lock") and not str(p.relative_to(T)).startswith(("state/requests/", "state/access/")):
                 out[str(p.relative_to(T))] = hashlib.sha256(p.read_bytes()).hexdigest()
     return out
 

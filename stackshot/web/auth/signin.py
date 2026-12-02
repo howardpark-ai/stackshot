@@ -18,6 +18,8 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
 from stackshot import paths as _paths
+from stackshot.core import access_log as _access
+from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import invites as _invites
@@ -82,6 +84,14 @@ def _ui_unsign(value: str) -> str:
         return base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode()
     except Exception:
         return ""
+
+
+def _board() -> str:
+    """The board this server is: its name in the front door's members file, else the instance's name (what the access log writes as `board`)."""
+    try:
+        return _door.settings().board or NAME
+    except Exception:  # noqa: BLE001
+        return NAME
 
 
 def _ui_now() -> float:
@@ -169,8 +179,11 @@ def _ui_renewed(request: Request, resp):
         d = _ui_session(request)
         if d and float(d["exp"]) - _ui_now() <= 86400 * _ui_days() - _UI_RENEW_AFTER:
             _ui_set_session(resp, str(d["email"]), str(d.get("sub") or ""))
+            if _access.once("renew:" + str(d["email"])):      # a person's visits renew the session often: one line an hour
+                _access.event("session_renew", "ok", actor=str(d["email"]), account=str(d["email"]), board=_board())
     except Exception as e:  # noqa: BLE001
         print(f"sign-in not renewed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        _access.refusal("session_renew", "error", board=_board(), reason=e.__class__.__name__)
     return resp
 
 
@@ -302,6 +315,15 @@ async def ui_login(request: Request):
 
 
 async def ui_callback(request: Request):
+    """The sign-in's callback (`_ui_callback`); a failure that would answer 500 leaves one error line first (the exception's class name only)."""
+    try:
+        return await _ui_callback(request)
+    except Exception as e:  # noqa: BLE001
+        _access.refusal("signin", "error", board=_board(), reason=e.__class__.__name__)
+        raise
+
+
+async def _ui_callback(request: Request):
     """Finish the board's sign-in: the code this server's /authorize sent back becomes a signed session cookie."""
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import RedirectResponse
@@ -310,18 +332,24 @@ async def ui_callback(request: Request):
     except Exception:
         flow = {}
     code, state = str(request.query_params.get("code") or ""), str(request.query_params.get("state") or "")
-    if not code or not flow or state != flow.get("state") or float(flow.get("exp") or 0) < _ui_now():
+    bad = ("no_code" if not code else "no_flow" if not flow else "bad_state" if state != flow.get("state") else "flow_expired" if float(flow.get("exp") or 0) < _ui_now() else "")
+    if bad:
+        _access.refusal("signin", "refused", board=_board(), reason=bad)
         return PlainTextResponse("sign-in failed: this link is not part of a sign-in that started here (or it took longer than ten minutes). Open the board again.", status_code=400)
     email, sub, why = await run_in_threadpool(_ui_exchange, code, str(flow.get("verifier") or ""))
     if not email:       # the exchange gave no address (this server answered the code with a refusal, as it does for a code a restart cut off): nobody was refused
+        _access.refusal("signin", "error", board=_board(), reason="exchange_failed")
         return PlainTextResponse("sign-in was interrupted (the board restarted): open the board again to sign in: /ui/login", status_code=400, headers={"Cache-Control": "no-store"})
     if not _members.person_of_email(email):
+        _access.refusal("signin", "refused", actor=email, account=email, board=_board(), reason="not_member")
         return PlainTextResponse(f"{email} is not allowed on this board", status_code=403)
     if why:
+        _access.refusal("signin", "refused", actor=email, account=email, board=_board(), reason=why)
         return PlainTextResponse(f"{email} is not let in. {_ident.REFUSALS[why]}", status_code=403)
     r = RedirectResponse(_safe_next(flow.get("next")), status_code=302)
     _ui_set_session(r, email, _invites.session_account(email, sub))
     r.delete_cookie(_UI_FLOW, path="/ui")
+    _access.event("signin", "ok", actor=email, account=email, board=_board())
     return r
 
 
@@ -331,6 +359,9 @@ async def ui_logout(request: Request):
         return PlainTextResponse("not signed out: to sign out, type this address into the browser's address bar", status_code=403, headers={"Cache-Control": "no-store"})
     from starlette.responses import HTMLResponse
     from stackshot.web.routes import my_boards as _mb
+    who = _ui_signed_address(request) or str(_ui_session(request).get("email") or "")
+    if who:      # a visit with no session of ours signs nobody out: no line
+        _access.event("signout", "ok", actor=who, account=who, board=_board())
     r = HTMLResponse(_mb.signed_out_page(), headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
     r.delete_cookie(_UI_COOKIE, path="/")
     return r
