@@ -7,6 +7,7 @@ record is always the one that is right and the page is a copy stackshot writes f
     adopt        a project from a page that never had one: the page is read once, the entry is written from it (`how: adopted`, with the page revision read), and from then on the page is only a pointer
     rename       the project's name: the id stays, the old name goes to `former_names`, the pending agents under the old name are dropped
     move_page    the project's page moves to another key (rename_page.py does the page half): the old key goes to `former_keys`
+    set_page     points an existing project's entry at a page key (the entry's `page` and its id row only; no page is made or moved, no line written); another page already there needs `replace`, and the old key goes to `former_keys`
     archive      status archived, with who, when and how; reopen puts it back to active
     agent_add / agent_mandate / agent_background / agent_retire / agent_rename   the project's agents map, with its mandate lines (agent_mandate changes the line of an agent already listed;
                  agent_background turns a listed front agent into a background one, mark and status kept). The keeper is a mark
@@ -1335,6 +1336,75 @@ def keeper(project: str, agent: str, *, apply: bool = False, by: str = "", io: A
     res = _finish(out["pid"], ents, changed, not apply, io, warn=out.get("warning", ""), extra=extra, by=by, mirror_now=False)      # the record only: the mark is no mirrored line, so no page is read or written
     res["mirror"] = {"state": "skipped", "key": res["key"], "note": "the keeper verb writes the record only"}
     return res
+
+
+def set_page(project: str, page: str, *, replace: bool = False, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, run_dir: Any = None, pages: dict | None = None) -> dict:
+    """Point an EXISTING project's entry at the page `page` (a key of this instance's page store, `<dir>/<slug>`, one level): the entry's `page` and the id table's row for it, nothing else. No page is made,
+    copied or moved, and no page line is written (run `mirror` after if the page should carry the lines); `create` and `adopt` answer 409 on an existing project, `move-page` needs an old page, and `mirror`
+    reports `none` while no pointer exists, so this is the one way to give a project a pointer it never had (or, with `replace`, another one: the old key goes to `former_keys`, as in a move).
+    Refused (nothing written): 400 an empty key, a `.` or `..` segment, a backslash, a control character, a link, a key not under the board's page dirs or below another page, a sub-page's key as the project; 404 no such project; 409 the entry has another page and
+    `replace` is not set, or the key is the page (or a former page, or the reserved id row) of another project, compared without regard to letter case. The key the entry has already changes nothing. With no dry run an undo file is kept the way
+    `restore` keeps one (`restore --undo FILE --apply`), and the server's history commit of the record is a revision `restore --from-git` can read. → {project, key, changed, dry, entry, old, new, undo, lines}."""
+    key = _norm_key(page)
+    if not key:
+        raise VerbError(400, "set-page needs a page key: " + " or ".join(d + "/<slug>" for d in _cfg.page_dirs()))
+    top, _, slug = key.partition("/")
+    if "://" in key or re.search(r"\s", key) or top not in _cfg.page_dirs() or not slug or "/" in slug:
+        raise VerbError(400, f"page = {' or '.join(d + '/<slug>' for d in _cfg.page_dirs())}, one level (a key of this instance's page store, never a link or a page below another page): got {str(page)[:80]!r}")
+    if "\\" in key or any(ord(c) < 32 or ord(c) == 127 for c in str(page)) or any(s in (".", "..") for s in key.split("/")):
+        raise VerbError(400, f"a page key has no backslash, no control character and no `.` or `..` segment: got {str(page)[:80]!r}")
+    undo = {"pid": "", "run_dir": run_dir}
+
+    def work(ctx: Ctx) -> dict:
+        ctx.refuse_sub_key(project)
+        pid = ctx.pid_of(project)
+        if not pid:
+            raise VerbError(404, f"no project {project!r}: an id (prj_<8 hex>), a page key or a name")
+        undo["pid"] = pid
+        up = ctx.owner(key)
+        if up:
+            raise VerbError(400, f"{key} is a sub-page of {up}: a project's page is never a sub-page")
+        e = ctx.entry(pid)
+        raw_old = str(e.get("page") or "").strip()
+        old = pr.page_key(e)
+        if old == key:
+            return {"pid": pid, "old": raw_old, "same": True}
+        held = pr.by_page(ctx.ents).get(key)
+        if held and held != pid:
+            raise VerbError(409, f"{key} is already the page of project {held}: a page belongs to one project")
+        former = pr.by_former_key(ctx.ents).get(key)
+        if former and former != pid:
+            raise VerbError(409, f"{key} is a former page of project {former}: that project moved away from it")
+        reserved = next((i for i, k in sorted(ctx.d["ids"].items()) if k == key and i != pid), "")
+        if reserved:
+            raise VerbError(409, f"{key} is the page of project {reserved} in the id table: a page belongs to one project")
+        low = key.lower()
+        clash = next((i for k, i in sorted(pr.by_page(ctx.ents).items()) if k.lower() == low and k != key and i != pid), "") \
+            or next((i for k, i in sorted(pr.by_former_key(ctx.ents).items()) if k.lower() == low and k != key and i != pid), "") \
+            or next((i for i, k in sorted(ctx.d["ids"].items()) if _norm_key(k).lower() == low and _norm_key(k) != key and i != pid), "")
+        if clash:
+            raise VerbError(409, f"{key} differs only in letter case from a page or former page of project {clash}: a page belongs to one project")
+        if raw_old and not replace:
+            raise VerbError(409, f"{pid} has the page {raw_old} already: --replace points it at {key} instead (the old key goes to former_keys)")
+        e["page"] = key
+        fk = [k for k in e.get("former_keys") or [] if _norm_key(k) != key]
+        if old and old not in fk:
+            fk.append(old)
+        e["former_keys"] = fk
+        ctx.d["ids"][pid] = key
+        return {"pid": pid, "old": raw_old, "same": False}
+
+    pages = pages if pages is not None else preread(project, io)
+    out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages, undo=None if dry else undo)
+    pid, old = out["pid"], out["old"]
+    if out["same"]:
+        lines = [f"{pid} points at {key} already; nothing to change"]
+    else:
+        lines = [("dry run: " if dry else "") + f"page of {pid}: {old or '(none)'} -> {key}"]
+        lines.append("nothing written" if dry else (f"undo file {undo['file']}; to undo: project.py restore --undo {undo['file']} --apply" if undo.get("file") else "written"))
+    e = ents.get(pid) or {}
+    return {"project": pid, "key": key, "changed": changed, "dry": dry, "entry": copy.deepcopy(e), "old": old, "new": key, "undo": undo.get("file"), "lines": lines,
+            **({"warning": out["warning"]} if out.get("warning") else {})}
 
 
 def _page_holder(ctx: Ctx, key: str) -> str:
