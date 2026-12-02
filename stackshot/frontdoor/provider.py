@@ -301,7 +301,7 @@ class DoorTool(ProxyTool):
                 seen = ("error", "tool_error")      # the backend's own tool error, or a refusal inside it
             raise
         except asyncio.CancelledError:
-            seen = ("cancelled", "")
+            seen = ("canceled", "")
             raise
         except NotMember:      # the members file changed between the check and the connection: the answer of a caller who is no member
             seen = ("refused", "not_member")
