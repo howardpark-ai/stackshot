@@ -1844,6 +1844,33 @@ tr.scope{scroll-margin-top:calc(var(--hdr,0px) + 12px)}
 def _run_stale_s(): return 3 * max(float(_runners.conf("panel_refresh_s")), _every_m() * 60)   # a snapshot older than this carries a "last read at" note in the Runners panel: three times the larger of the panel refresh and the publish interval, so the note never flips between two publishes and the block holds still (younger ones say nothing)
 
 
+# The Board's class-level constants live here, at module level, and the class names them back (`Board.NAME is NAME`), so an edit of one binds that name
+# and not the class (tests/suitemap.py picks the suites that read it, not every suite that ran a Board scope). Board's own methods read the module name.
+NO_AGENT = "no agent"      # D7: the group of an open item that sits under no agent (it is the owner's and its `then` names none)
+WATCH = {"bad": ("broken", "needs a person"), "wait": ("waiting", "a notice is waiting for its ruling"), "ok": ("ok", "all heard"),
+         "none": ("—", "nothing watched")}
+HISTORY_CAP = 50
+HIST_NEXT_CLIP = 160
+_SENT_KEYS = {"decision": ("ok", "sent.decision"),      # ?sent=<code> → (the notice's class, its key on the item page, its key on the home page when that differs: it has no "below" and no box to press again in)
+              "comment": ("ok", "sent.comment"),
+              "empty": ("warn", "sent.empty"),
+              "emptynote": ("warn", "sent.emptynote"),      # the note arrow on a blank box (a decision form's blank Send is "empty": it asks for a note or an option)
+              "toolong": ("warn", "sent.toolong"),
+              "stale": ("warn", "sent.stale", "sent.stale_home"),
+              "stalenote": ("ok", "sent.stalenote", "sent.stalenote_home"),
+              "closednote": ("ok", "sent.closednote"),
+              "closed": ("warn", "sent.closed"),
+              "done": ("ok", "sent.done"),
+              "donenote": ("ok", "sent.donenote"),      # Done pressed with a note in the box: the note went along
+              "stepreply": ("ok", "sent.stepreply"),      # the item page names who: sent_html(taken_by=)
+              "nomover": ("warn", "sent.nomover"),
+              "nostep": ("warn", "sent.nostep", "sent.nostep_home")}
+_SENT = {k: (v[0], *[_i18n.EN[x] for x in v[1:]]) for k, v in _SENT_KEYS.items()}      # the English view of the table above (what the tests read)
+_SENT_SHARED = {"partdone": ("ok", "sent.partdone"),      # codes only a board of several members answers with, as above: left out of the home page's notices while the board has one member
+                "notyours": ("warn", "sent.notyours", "sent.notyours_home"),
+                "askwaits": ("warn", "sent.askwaits", "sent.askwaits_home")}
+
+
 class Board:
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
     PANEL_READS_LOG = False      # True reads the History for the brief panel as the page once did (tests/panel_history_check.py compares the two)
@@ -2062,7 +2089,7 @@ class Board:
         left = (d - self.now.date()).days
         cls = "due"   # one color for every due date (no traffic-light coloring)
         return badge(_t("item.due_today" if left == 0 else "item.due_overdue" if left < 0 else "item.due_in", n=abs(left), md=f"{_datewords.numeric_day(d, self.now)} {_t(f'date.wd.{d.weekday()}')}"), cls)
-    NO_AGENT = "no agent"      # D7: the group of an open item that sits under no agent (it is the owner's and its `then` names none)
+    NO_AGENT = NO_AGENT
     def _sess_obj(self, r): return self.sess_of(*self.mover_ref(r))
     def mover_ref(self, r):
         """The agent an item sits under on the board, as a (session ref, display name) pair: the session that moves it now (alive: its mover; waiting: the one who picks it up when the wait ends);
@@ -2081,7 +2108,7 @@ class Board:
         """The agent label an item is drawn under ("machine/name"); the no-agent group's name for an open item that sits under none; "" for a closed item with no session
         (a closed item has no mover, so there is nothing to name: the store letter "g" it used to return drew as a stray letter on the Completed rows)."""
         x = self.sess_of(*self.mover_ref(r))
-        if not x: return self.NO_AGENT if r.get("status") != "completed" else ""
+        if not x: return NO_AGENT if r.get("status") != "completed" else ""
         return f"{x.get('machine') or r['L']}/{x.get('name') or x.get('id')}"
     def url(self, r):
         x = self._sess_obj(r); return (x or {}).get("url") or None
@@ -2157,7 +2184,7 @@ class Board:
         rest, seen = [], set()
         for l, (u, g, short) in others.items():
             name = l.split("/", 1)[-1]; seen.add(name)
-            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and l != self.NO_AGENT else "", decl.get(name, "")))
+            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and l != NO_AGENT else "", decl.get(name, "")))
         for name, what in decl.items():                 # a listed agent with no open item still has its line
             if name in seen or name == sname: continue
             x = self.sess.get("name:" + name)
@@ -2304,8 +2331,7 @@ class Board:
     def routing_counts(self, k):
         """The row's last 24 hours from the routing log, over every page that rolls up to it."""
         return _routing.counts(self.group.get(k) or [k], now=self.now.timestamp(), wait=60.0 * float(_cfg.get("pilot", "waiting_minutes") or 60))
-    WATCH = {"bad": ("broken", "needs a person"), "wait": ("waiting", "a notice is waiting for its ruling"), "ok": ("ok", "all heard"),
-             "none": ("—", "nothing watched")}
+    WATCH = WATCH
     def watch(self, k):
         """The row's watch state (a green / yellow / red icon showing status health;
         mapping by the project's main agent), or None for the no-project row. → (state, the detail lines). Precedence bad > wait > ok > none:
@@ -2449,7 +2475,7 @@ class Board:
         r = next((r for r in self.rows if r["gid"] == str(gid)), None)
         if r is None: raise KeyError(gid)
         return r
-    HISTORY_CAP = 50
+    HISTORY_CAP = HISTORY_CAP
     def item_versions(self, r):
         """The item's json at every commit of the store's git that touched its file, oldest first, then the file on disk when
         it differs from the last commit (the server commits on a debounce, so the newest write may not be in git yet).
@@ -2485,7 +2511,7 @@ class Board:
         if isinstance(cur, dict) and (not out or out[-1][1] != cur):
             out.append((_vtime(cur) or os.path.getmtime(r["_path"]), cur))
         return out
-    HIST_NEXT_CLIP = 160
+    HIST_NEXT_CLIP = HIST_NEXT_CLIP
     def hist_field(self, r, field, text, suffix=""):
         """One text field's change as a History bullet and its fold (item model section 8, the field named, never the whole field re-dumped) → (bullet html, fold html).
         next: the new text's first line, clipped to HIST_NEXT_CLIP characters (markdown as the Next list reads it), with a closed fold for the rest when there is any; ask, options,
@@ -2497,7 +2523,7 @@ class Board:
             return _t("item.log.field_cleared", field=fw) + esc(suffix), ""
         if field == "next":
             lines = [ln for ln in t.splitlines() if ln.strip()]
-            shown = _ip.clip_md(lines[0], self.HIST_NEXT_CLIP)
+            shown = _ip.clip_md(lines[0], HIST_NEXT_CLIP)
             bullet = _t("item.log.next_line", line=self.md_line(shown, r["gid"])) + esc(suffix)
             more = len(lines) > 1 or shown != _ip.clean(lines[0])
             title = _t("item.log.fold_next")
@@ -2655,7 +2681,7 @@ class Board:
                         just_closed.add(g["step"])
                 for word, line in _steps.changes(pm, m, s_ == "completed"):     # a step checked or dropped, one line each (a step with status updates has the folded line instead)
                     if line in just_closed: continue
-                    ev.append(("step", _t("item.log.step_mark", mark=step_word(word), line=self.md_line(_ip.clip_md(_ww.step(line), self.HIST_NEXT_CLIP), r["gid"]))))
+                    ev.append(("step", _t("item.log.step_mark", mark=step_word(word), line=self.md_line(_ip.clip_md(_ww.step(line), HIST_NEXT_CLIP), r["gid"]))))
                 if (pm.get("next") or "") != (m.get("next") or ""): ev.append(fev("next", m.get("next") and _ww.steps(m["next"])))
                 pa, a_ = str(pm.get("ask") or "").strip(), str(m.get("ask") or "").strip()
                 if pa != a_: ev.append(fev("ask", _ww.one_line(a_)))
@@ -2700,7 +2726,7 @@ class Board:
             fold = ("".join(f'<li><span class="dim">{e(self.when(t_))}</span> {e(te["text"]) if not te["removed"] else _t("item.log.status_cleared", text=e(te["text"]))}'
                             + (f' <span class="dim">· {e(te["state"])}</span>' if te["state"] else "") + '</li>' for t_, te in g["ups"]))
             nstat = _t("item.log.status_one" if n == 1 else "item.log.status_many", n=n)
-            body = [((_t("item.log.step_mark", mark=step_word(g["mark"]), line="") if g["closed"] else _t("item.log.step_open", line="")) + self.md_line(_ip.clip_md(g["step"], self.HIST_NEXT_CLIP), r["gid"]),
+            body = [((_t("item.log.step_mark", mark=step_word(g["mark"]), line="") if g["closed"] else _t("item.log.step_open", line="")) + self.md_line(_ip.clip_md(g["step"], HIST_NEXT_CLIP), r["gid"]),
                      f'<details class="ehold"><summary class="more">{nstat}</summary><div class="body"><ul class="estat">{fold}</ul></div></details>')]
             ent = {"ts": g["last"], "ts_from": g["first"], "kind": "work", "html": self.hist_bullets(body), "who": g.get("who", ""),
                    "what": (_t("item.log.step_mark", mark=step_word(g["mark"]), line=g["step"]) if g["closed"] else _t("item.log.step_open", line=g["step"])) + f'; {nstat}: ' + "; ".join(te["text"] for _w, te in g["ups"]), "comment": False}
@@ -2710,32 +2736,17 @@ class Board:
             else:
                 out.append((g["vi"], 0.5, ent))
         out.sort(key=lambda x: (-x[0], x[1]))
-        return [x for _vi, _j, x in out[:self.HISTORY_CAP]], max(len(out) - self.HISTORY_CAP, 0)
-    _SENT_KEYS = {"decision": ("ok", "sent.decision"),      # ?sent=<code> → (the notice's class, its key on the item page, its key on the home page when that differs: it has no "below" and no box to press again in)
-                  "comment": ("ok", "sent.comment"),
-                  "empty": ("warn", "sent.empty"),
-                  "emptynote": ("warn", "sent.emptynote"),      # the note arrow on a blank box (a decision form's blank Send is "empty": it asks for a note or an option)
-                  "toolong": ("warn", "sent.toolong"),
-                  "stale": ("warn", "sent.stale", "sent.stale_home"),
-                  "stalenote": ("ok", "sent.stalenote", "sent.stalenote_home"),
-                  "closednote": ("ok", "sent.closednote"),
-                  "closed": ("warn", "sent.closed"),
-                  "done": ("ok", "sent.done"),
-                  "donenote": ("ok", "sent.donenote"),      # Done pressed with a note in the box: the note went along
-                  "stepreply": ("ok", "sent.stepreply"),      # the item page names who: sent_html(taken_by=)
-                  "nomover": ("warn", "sent.nomover"),
-                  "nostep": ("warn", "sent.nostep", "sent.nostep_home")}
-    _SENT = {k: (v[0], *[_i18n.EN[x] for x in v[1:]]) for k, v in _SENT_KEYS.items()}      # the English view of the table above (what the tests read)
-    _SENT_SHARED = {"partdone": ("ok", "sent.partdone"),      # codes only a board of several members answers with, as above: left out of the home page's notices while the board has one member
-                    "notyours": ("warn", "sent.notyours", "sent.notyours_home"),
-                    "askwaits": ("warn", "sent.askwaits", "sent.askwaits_home")}
+        return [x for _vi, _j, x in out[:HISTORY_CAP]], max(len(out) - HISTORY_CAP, 0)
+    _SENT_KEYS = _SENT_KEYS
+    _SENT = _SENT
+    _SENT_SHARED = _SENT_SHARED
     @staticmethod
     def words_key() -> str:
         """The heading over the words behind a wake (waiting.words_of): `His words`; with several members one that claims nobody's, since the source beside the words names whose they are."""
         return "wait.words_behind" if _mgates.many() else "wait.his_words"
     def sent_keys(self):
         """The ?sent= codes this board knows: _SENT_KEYS, and with several members the ones only such a board answers with."""
-        return {**self._SENT_KEYS, **(self._SENT_SHARED if len(_members.members()) > 1 else {})}
+        return {**_SENT_KEYS, **(_SENT_SHARED if len(_members.members()) > 1 else {})}
     def sent_msg(self, code, taken_by="") -> str:
         """The notice of a ?sent= code (a key of _SENT_KEYS) in the request's language, as plain text (not escaped): the item page's wording (the home page's own, where a code has one, is read by sent_notes_html).
         After Done or a note on the step, `taken_by` (who moves the item now) names them. "" for a code that is none."""
@@ -3390,7 +3401,7 @@ class Board:
                     rs = by_proj[k]; u = proj_mirror(k); t = proj_title(k)
                     pl = f"[{t}]({u})" if u else (t if k else "_no project_")
                     ref = lambda l, u: f"`{l}` · [open](<{u}>)" if u else f"`{l}`"
-                    _w = self.watch(k); ach = self.WATCH[_w[0]][0] if _w else ""      # the watch column as a word: ok · waiting · broken · —
+                    _w = self.watch(k); ach = WATCH[_w[0]][0] if _w else ""      # the watch column as a word: ok · waiting · broken · —
                     for i, (l, lu, short, is_agent, lrs, flag, _tip) in enumerate(lines(k, rs)):      # the keeper's line carries the project, its anchors and the total
                         sess = ("" if short or not is_agent else "+ ") + ref(short or l, lu) + (f" ({flag})" if flag else "")
                         head = f"| {pl} | {sess} | {ach or '—'} | {len(rs)} |" if i == 0 else f"|  | {sess} |  |  |"
