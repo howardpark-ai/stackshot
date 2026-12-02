@@ -91,6 +91,7 @@ if SHOTS_DIR:
     SHOTS_DIR.mkdir(parents=True, exist_ok=True)
     (SHOTS_DIR / "all.html").write_text(page, encoding="utf-8")
     (SHOTS_DIR / "shot.html").write_text(page.replace('name="token" value=""', 'name="token" value="shot"'), encoding="utf-8")
+    (SHOTS_DIR / "scope.html").write_text(page_one.replace('name="token" value=""', 'name="token" value="shot"'), encoding="utf-8")
 
 # the server the browser opens: the page, the token routes of this board and of the other, the answer's post
 import http.server, threading
@@ -151,7 +152,7 @@ with sync_playwright() as p:
             check(f"{tag}: the header cards come first, then the boards", g["order"])
             grounds.setdefault(scheme, set()).add(g["bg"])
             chip = pg.evaluate("() => [...document.querySelectorAll('nav.bchips a')].map(a => [a.getAttribute('href'), a.textContent, a.hasAttribute('aria-current')])")
-            check(f"{tag}: the chips are links, all first and marked", chip[0] == ["/", "all", True] and [c[0] for c in chip[1:3]] == ["/index.html", "/side"] and sum(1 for c in chip if c[2]) == 1, chip)
+            check(f"{tag}: the chips are links, all first and marked", chip[0] == ["/", "all", True] and [c[0] for c in chip[1:3]] == ["/main", "/side"] and sum(1 for c in chip if c[2]) == 1, chip)
             # the tokens: this board's forms ask this server, another board's ask its own address
             asked = [a[1] for a in ASKED if a[0] == "GET"]
             check(f"{tag}: the forms of this board ask /answer-tokens and the forms of side ask /side/answer-tokens", any(a.startswith("/answer-tokens") for a in asked) and any(a.startswith("/side/answer-tokens") for a in asked) and not any(a.startswith("/main/") for a in asked), asked)
