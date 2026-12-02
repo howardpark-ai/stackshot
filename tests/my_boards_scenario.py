@@ -412,6 +412,21 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     finally:
         _ui.PREFIX = ""
 
+    # ================================================================ a board whose id is not its address: the current row links the address
+    write_members({"ada": {"boards": ["dev", "side"], "emails": [ADA]}})
+    _own0, _ui.PREFIX = _door_members.own_address, "/dev"
+    _door_members.own_address = lambda cfg=None: "dev"      # the id of this board is "main"; it is served under the address "dev"
+    try:
+        cur = re.search(r'<a class="bmi cur"[^>]*href="([^"]*)"', _mb.switcher("x"))
+        chip = _mb._scope_href("dev")
+        check("a board whose id is not its address: the current row links /dev, the chip's link, never its id /main", bool(cur) and cur.group(1) == "/dev" == chip, (cur and cur.group(1), chip))
+        got = re.findall(r'<a class="bmi(?: cur)?" role="menuitem"(?: aria-current="true")?[^>]*?href="(/[^"]*)"><span class="bmn">([^<]*)', _mb.with_boards(_mb.switcher("x"), ADA))
+        got = [g for g in got if g[0] != _mb.LOGOUT]
+        check("... and with_boards keeps that row first and adds the other board", got == [("/dev", "dev"), ("/side", "side")], got)
+    finally:
+        _door_members.own_address, _ui.PREFIX = _own0, ""
+        write_members(BASE_MEMBERS)
+
     # ================================================================ no write
     before = tree()
     status0 = subprocess.run(["git", "-C", f"{tmp}/store", "status", "--porcelain"], capture_output=True, text=True).stdout

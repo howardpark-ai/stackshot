@@ -67,7 +67,7 @@ def switcher(title: str) -> str:
     title = _door_members.own_name() or title      # the row shows the board's name, as every other row does, never the page title (`stackshot: <name>`) the header is given
     return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.switch")}">&#9662;</summary>'
             f'<div class="bmenu" role="menu" title="{e("boards.tip")}">'
-            f'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="{html.escape(title, quote=True)}, {e("boards.current")}" href="{html.escape(_scope_href(_door.settings().board), quote=True)}"><span class="bmn">{html.escape(title)}</span>'
+            f'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="{html.escape(title, quote=True)}, {e("boards.current")}" href="{html.escape(_scope_href(_door_members.own_address() or _door.settings().board), quote=True)}"><span class="bmn">{html.escape(title)}</span>'
             f'<span class="bmc" aria-hidden="true">&#10003;</span></a>' + signout_row() + '</div></details>' + _SWITCHER_JS)
 
 
