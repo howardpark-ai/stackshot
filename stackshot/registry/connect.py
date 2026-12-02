@@ -1,6 +1,7 @@
 """connect.py: how a process connects to the registry database, the one way.
 
     read_password(path)   the password of a private regular file; PasswordError (naming the path and the reason, never the content)
+    enabled()             `read_from_database` is true;  write_enabled()  `write_to_database` is true (stage 4: the writers write the database first, `store.py`, `exchange.py`)
     settings()            the `[registry_database]` table as `Settings`, or None when the table is not set up (the password is read by `connect`, not here)
     connect(s, statement_timeout=None)
                           an open psycopg 3 connection (autocommit) as the role `registry`, with a server-side statement_timeout and lock_timeout (default: the connect timeout, in ms); the driver is imported here, so the base install needs none
@@ -77,25 +78,31 @@ def _number(v: Any, default: float, low: float) -> float:
     return float(v)
 
 
-def enabled() -> bool:
+def enabled(cfg: dict[str, Any] | None = None) -> bool:
     """`[registry_database] read_from_database`: true only when set to the boolean true. Default off: the registry files are read as before."""
-    return _cfg.get(TABLE, "read_from_database", default=False) is True
+    return _cfg.get(TABLE, "read_from_database", default=False, cfg=cfg) is True
 
 
-def settings() -> Settings | None:
-    """The table's settings, or None when `host` or `password_file` is missing or no text (a half-set table is no database). Never raises."""
-    host, pwf = _cfg.get(TABLE, "host"), _cfg.get(TABLE, "password_file")
+def write_enabled(cfg: dict[str, Any] | None = None) -> bool:
+    """`[registry_database] write_to_database`: true only when set to the boolean true. Default off: the registry files are the only thing a write changes. On: the database is written first and
+    both files are rewritten from it. The two switches go on and off together (`config_notes` says so when exactly one is on)."""
+    return _cfg.get(TABLE, "write_to_database", default=False, cfg=cfg) is True
+
+
+def settings(cfg: dict[str, Any] | None = None) -> Settings | None:
+    """The table's settings, or None when `host` or `password_file` is missing or no text (a half-set table is no database). Never raises. `cfg`: a parsed config (the running one when None)."""
+    host, pwf = _cfg.get(TABLE, "host", cfg=cfg), _cfg.get(TABLE, "password_file", cfg=cfg)
     if not isinstance(host, str) or not host.strip() or not isinstance(pwf, str) or not pwf.strip():
         return None
-    port = _cfg.get(TABLE, "port", default=5432)
+    port = _cfg.get(TABLE, "port", default=5432, cfg=cfg)
     if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
         return None
-    dbname, user = _cfg.get(TABLE, "dbname", default="registry"), _cfg.get(TABLE, "user", default="registry")
+    dbname, user = _cfg.get(TABLE, "dbname", default="registry", cfg=cfg), _cfg.get(TABLE, "user", default="registry", cfg=cfg)
     if not isinstance(dbname, str) or not dbname.strip() or not isinstance(user, str) or not user.strip():
         return None
     return Settings(os.path.expanduser(host.strip()), port, dbname.strip(), user.strip(), os.path.expanduser(pwf.strip()),
-                    _number(_cfg.get(TABLE, "connect_timeout_seconds"), DEFAULT_TIMEOUT, 0.1),
-                    _number(_cfg.get(TABLE, "cache_seconds"), DEFAULT_CACHE, 0.0))
+                    _number(_cfg.get(TABLE, "connect_timeout_seconds", cfg=cfg), DEFAULT_TIMEOUT, 0.1),
+                    _number(_cfg.get(TABLE, "cache_seconds", cfg=cfg), DEFAULT_CACHE, 0.0))
 
 
 def connect_seconds(s: Settings) -> int:
