@@ -572,7 +572,7 @@ try:
                 check("... and none for a board the person is not on", "/hidden" not in one and ">hidden<" not in one and "/quiet" not in one and ">quiet<" not in one)
                 check("... its item links and posts stay under /main/: an item at /main/items/<id>, a form posting to /main/items/<id>/answer, no data-base, nothing under another board",
                       'href="/main/items/a2"' in one and [a for a in actions(one) if "/items/" in a] and all(re.fullmatch(r"/main/items/a\d+/answer", a) for a in actions(one) if "/items/" in a) and 'data-base="/' not in one and not re.search(r'(?:href|action)="/(?:side|lag|bad|nope|gone|ghost)/items', one), actions(one)[:4])
-                check("... an answer from it comes back to this page (the row script returns to location.pathname)", "bb&&m2?location.pathname" in one and "answer-tokens" in one)
+                check("... an answer from it comes back to this page (the row script returns to location.pathname, and the combination it was showing)", "bb&&m2?location.pathname" in one and "pageScope(" in one and "answer-tokens" in one)
                 # the page of `/`, the same renderer
                 r = preq("/", ADA); allp = r.text
                 check("/ is the same page for every board: `My boards`, no tag, every board's section, the chips as plain links to /<board>",
@@ -591,6 +591,19 @@ try:
                 r = preq("/?board=side", ADA)
                 check("one board in ?board= is not a second address for its page: it goes to /<board>", r.status_code == 302 and r.headers["location"] == "/side" and preq("/?board=main,main", ADA).headers.get("location") == "/main", (r.status_code, dict(r.headers)))
                 check("... ?board= with nothing is every board, and the marker of a sent answer (`?sent=..&item=..&board=side`) is no scope", len(re.findall(r'<section id="board-', preq("/?board=", ADA).text)) == 7 and len(re.findall(r'<section id="board-', preq("/?sent=ok&item=a2&board=side", ADA).text)) == 7)
+                secs = lambda t: re.findall(r'<section id="(board-[^"]*)"', t)
+                check("?board=a&board=b (the key repeated) is the same combination as ?board=a,b: merged with comma lists, de-duplicated, in the file's order; an unknown name among them is the one 404",
+                      secs(preq("/?board=side&board=main", ADA).text) == secs(preq("/?board=side,main", ADA).text) == ["board-main", "board-side"]
+                      and secs(preq("/?board=side,main&board=main", ADA).text) == ["board-main", "board-side"] and preq("/?board=main&board=side", ADA).headers.get("location") is None
+                      and preq("/?board=main&board=main", ADA).headers.get("location") == "/main" and preq("/?board=main&board=hidden", ADA).status_code == 404, secs(preq("/?board=side&board=main", ADA).text))
+                nav = {"sec-fetch-mode": "navigate"}
+                check("a signed-out /?board=a,b keeps its query through sign-in (the way back is that path, and only a path of this origin comes back)",
+                      preq("/?board=side,main", None, headers=nav).headers.get("location") == "/ui/login?next=/%3Fboard%3Dside%2Cmain" and preq("/", None, headers=nav).headers.get("location") == "/ui/login?next=/"
+                      and _signin._safe_next("/?board=side,main") == "/?board=side,main" and _signin._safe_next("//evil.example/?board=a") == "/" and _signin._safe_next("/?board=a%0d%0ax") == "/" and _signin._safe_next("/\\evil.example") == "/",
+                      preq("/?board=side,main", None, headers=nav).headers.get("location"))
+                r = preq("/?sent=ok&item=a2&board=side&scope=side,main", ADA)
+                check("the page an answer is sent back to keeps its combination: `scope` beside the sent marker is the boards of the page, read as ?board= is",
+                      secs(r.text) == ["board-main", "board-side"] and preq("/?sent=ok&item=a2&scope=main,hidden", ADA).status_code == 404, secs(r.text))
                 # a board that is unknown and a board the person is not on: one answer, the one `/<name>` gives
                 for n in STAND: HITS[n].clear()
                 not_on = preq("/hidden", ADA)      # a board that exists, ada is not on it

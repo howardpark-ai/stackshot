@@ -1350,6 +1350,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&drag){e.pre
 # and reads Sending…, and the card around the form (the home row, else the form) carries data-sending, which dims it. The POST asks for JSON ({sent}, and for a home row {to}, the page the redirect would open);
 # on success the page opens there, on any failure the card, the label and the typed text come back as they were and the .aerr line says why.
 _ANSWER_JS = r"""<script>(function(){if(!window.fetch||!window.URLSearchParams)return;
+function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.disabled=!on})}
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
@@ -1357,7 +1358,7 @@ btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','
 function fail(t){if(window.ssDecided){var m=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||'');if(m)ssDecided(m[1],false)}btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
 fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
 return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}
-if(r.ok&&j&&typeof j.sent==='string'){var bb=F.getAttribute('data-board'),m2=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||''),to=bb&&m2?location.pathname+'?sent='+encodeURIComponent(j.sent)+'&item='+encodeURIComponent(m2[1])+'&board='+encodeURIComponent(bb):typeof j.to==='string'?j.to:F.getAttribute('action').replace(/\/answer$/,'')+'?sent='+encodeURIComponent(j.sent);if(/^\/(?!\/)/.test(to)){location.replace(to);return}}
+if(r.ok&&j&&typeof j.sent==='string'){var bb=F.getAttribute('data-board'),m2=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||''),to=bb&&m2?location.pathname+'?sent='+encodeURIComponent(j.sent)+'&item='+encodeURIComponent(m2[1])+'&board='+encodeURIComponent(bb)+pageScope('&scope='):typeof j.to==='string'?j.to:F.getAttribute('action').replace(/\/answer$/,'')+'?sent='+encodeURIComponent(j.sent);if(/^\/(?!\/)/.test(to)){location.replace(to);return}}
 t=String(t||'').replace(/\s+/g,' ').trim();if(!r.ok&&t&&t.length<400&&!/^</.test(t))return fail(t);
 fail(SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status}))})
 },function(){fail(SST('js.answer.no_answer'))})})})();</script>"""
@@ -1542,6 +1543,7 @@ var t=e.target;if(!t||!t.matches||!t.matches(Q))return;var f=t.form;if(!f)return
 if(!mod&&(e.shiftKey||e.altKey||touch()))return;
 e.preventDefault();if(e.repeat)return;var b=f.querySelector('button[name=act]');if(!b||b.disabled)return;if(f.requestSubmit)f.requestSubmit(b);else b.click()})})();</script>"""
 _HOME_JS = r"""(function(){var T={},SK='ss-home-scroll';
+function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function bs(f){var b=f.getAttribute('data-base');return b?[b,'answer-tokens'].join('/'):'@ROOT@/answer-tokens'}
 function kf(f){return bs(f)+'|'+f.getAttribute('data-gid')}
 function run(){var F=[].slice.call(document.querySelectorAll('form.hanswer[data-gid]'));if(!F.length)return;if(!window.fetch){F.forEach(function(f){f.hidden=true});return}
@@ -1553,7 +1555,7 @@ Promise.all(bases.map(function(b){return fetch(b+'?ids='+encodeURIComponent(need
 .then(function(r){return r.ok&&!r.redirected?r.json():null}).then(function(d){if(d)need[b].forEach(function(g){if(d[g])T[b+'|'+g]=d[g]})}).catch(function(){})})).then(function(){show();giveup()})}
 run();document.addEventListener('stackshot:swapped',run);
 document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.hanswer'))return;var tk=f.querySelector('input[name=token]');if(!tk||!tk.value){ev.preventDefault();return}var tn=Date.now();if(f._sent&&tn-f._sent<8000){ev.preventDefault();return}f._sent=tn;var b=f.querySelector('input[name=back]');if(!b||(f.hasAttribute&&f.hasAttribute('data-base')))return;
-b.value=location.pathname;try{sessionStorage.setItem(SK,JSON.stringify({y:Math.round(window.scrollY||0),t:Date.now(),p:location.pathname}))}catch(e){}},true);
+b.value=location.pathname+pageScope('?board=');try{sessionStorage.setItem(SK,JSON.stringify({y:Math.round(window.scrollY||0),t:Date.now(),p:location.pathname}))}catch(e){}},true);
 (function(){var q=new URLSearchParams(location.search),k=q.get('sent'),N=document.getElementById('sent-notes');if(!k||!N)return;var m;try{m=JSON.parse(N.getAttribute('data-notes'))[k]}catch(e){}
 var S=null,h0=document.documentElement.scrollHeight,np=null,Y=0;try{S=JSON.parse(sessionStorage.getItem(SK));sessionStorage.removeItem(SK)}catch(e){}
 if(m){var p=document.createElement('p');p.className='isent '+m[0];p.setAttribute('role','status');var id=q.get('item'),nm='',lab='',bd=q.get('board');bd=bd&&/^[a-z0-9][a-z0-9-]*$/.test(bd)?bd:'';
@@ -1567,7 +1569,7 @@ if(S&&S.y>0&&S.p===location.pathname&&!location.hash&&Date.now()-S.t>=0&&Date.no
 if(np){np.style.cssText='position:sticky;top:calc(var(--hdr,0px) + 8px);z-index:8';setTimeout(function(){np.style.cssText=''},8000)}
 var u=0;['wheel','touchstart','keydown','pointerdown'].forEach(function(n){window.addEventListener(n,function(){u=1},{once:true,passive:true})});
 window.addEventListener('load',function(){if(!u&&Math.abs(window.scrollY-Y)>2)window.scrollTo(0,Y)})}
-if(window.history&&history.replaceState)history.replaceState(null,'',location.pathname+location.hash)})()})();"""
+if(window.history&&history.replaceState)history.replaceState(null,'',location.pathname+pageScope('?board=')+location.hash)})()})();"""
 _FORYOU_JS = r"""(function(){document.addEventListener('submit',function(ev){var f=ev.target;
 if(!f||!f.matches||!f.matches('form.fy-seen')||!window.fetch||!window.URLSearchParams||ev.submitter===undefined)return;
 ev.preventDefault();var b=f.querySelector('button');if(b){b.disabled=true;b.setAttribute('aria-busy','true')}

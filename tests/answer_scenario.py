@@ -372,6 +372,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           rj.status_code == 200 and rj.json() == {"sent": "empty", "to": "/?sent=empty&item=a12#task-a-12"} and "location" not in rj.headers
           and rj0.status_code == 200 and rj0.json() == {"sent": "empty"} and "location" not in rj0.headers, (rj.text, rj0.text))
     check("home answer: the item page's own form (no back) behaves as before: 303 to its own page, ?sent only", b_(None).headers["location"] == "/items/a5?sent=empty", b_(None).headers["location"])
+    rs = post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": "/?board=side,main#task-a-12"}, headers={**SAME, "Accept": "application/json"})
+    rx = [post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": b}, headers={**SAME, "Accept": "application/json"}).json().get("to") for b in ("/?board=a,b&x=1", "/items/a12?board=a", "//evil.example/?board=a", "/?board=a%2Cb", "/?board=a,B")]
+    check("home answer: a send from /?board=a,b returns to that combination (`scope`), and a back with any other query, a combination on another page or an address of another origin is dropped",
+          rs.status_code == 200 and rs.json() == {"sent": "empty", "to": "/?sent=empty&item=a12&scope=side%2Cmain#task-a-12"} and rx == [None] * 5, (rs.text, rx))
     check("home answer: _answer_back keeps (path, anchor) for a known page and None for the rest", _rt_answers._answer_back("/#task-a-5") == ("/", "#task-a-5") and _rt_answers._answer_back("/projects/alpha/sub") == ("/projects/alpha/sub", "")
           and _rt_answers._answer_back("/index.html") == ("/index.html", "") and _rt_answers._answer_back(None) is None and _rt_answers._answer_back("//x") is None)
     c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
