@@ -2,5 +2,6 @@ __pycache__/
 *.pyc
 .venv/
 .suitemap/
+.suitemap-ci/
 stackshot/_version.txt
 .reldump/

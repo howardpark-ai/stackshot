@@ -1342,8 +1342,8 @@ def set_page(project: str, page: str, *, replace: bool = False, by: str = "", io
     """Point an EXISTING project's entry at the page `page` (a key of this instance's page store, `<dir>/<slug>`, one level): the entry's `page` and the id table's row for it, nothing else. No page is made,
     copied or moved, and no page line is written (run `mirror` after if the page should carry the lines); `create` and `adopt` answer 409 on an existing project, `move-page` needs an old page, and `mirror`
     reports `none` while no pointer exists, so this is the one way to give a project a pointer it never had (or, with `replace`, another one: the old key goes to `former_keys`, as in a move).
-    Refused (nothing written): 400 an empty key, a link, a key not under the board's page dirs or below another page, a sub-page's key as the project; 404 no such project; 409 the entry has another page and
-    `replace` is not set, or the key is the page (or a former page, or the reserved id row) of another project. The key the entry has already changes nothing. With no dry run an undo file is kept the way
+    Refused (nothing written): 400 an empty key, a `.` or `..` segment, a backslash, a control character, a link, a key not under the board's page dirs or below another page, a sub-page's key as the project; 404 no such project; 409 the entry has another page and
+    `replace` is not set, or the key is the page (or a former page, or the reserved id row) of another project, compared without regard to letter case. The key the entry has already changes nothing. With no dry run an undo file is kept the way
     `restore` keeps one (`restore --undo FILE --apply`), and the server's history commit of the record is a revision `restore --from-git` can read. → {project, key, changed, dry, entry, old, new, undo, lines}."""
     key = _norm_key(page)
     if not key:
@@ -1351,6 +1351,8 @@ def set_page(project: str, page: str, *, replace: bool = False, by: str = "", io
     top, _, slug = key.partition("/")
     if "://" in key or re.search(r"\s", key) or top not in _cfg.page_dirs() or not slug or "/" in slug:
         raise VerbError(400, f"page = {' or '.join(d + '/<slug>' for d in _cfg.page_dirs())}, one level (a key of this instance's page store, never a link or a page below another page): got {str(page)[:80]!r}")
+    if "\\" in key or any(ord(c) < 32 or ord(c) == 127 for c in str(page)) or any(s in (".", "..") for s in key.split("/")):
+        raise VerbError(400, f"a page key has no backslash, no control character and no `.` or `..` segment: got {str(page)[:80]!r}")
     undo = {"pid": "", "run_dir": run_dir}
 
     def work(ctx: Ctx) -> dict:
@@ -1376,6 +1378,12 @@ def set_page(project: str, page: str, *, replace: bool = False, by: str = "", io
         reserved = next((i for i, k in sorted(ctx.d["ids"].items()) if k == key and i != pid), "")
         if reserved:
             raise VerbError(409, f"{key} is the page of project {reserved} in the id table: a page belongs to one project")
+        low = key.lower()
+        clash = next((i for k, i in sorted(pr.by_page(ctx.ents).items()) if k.lower() == low and k != key and i != pid), "") \
+            or next((i for k, i in sorted(pr.by_former_key(ctx.ents).items()) if k.lower() == low and k != key and i != pid), "") \
+            or next((i for i, k in sorted(ctx.d["ids"].items()) if _norm_key(k).lower() == low and _norm_key(k) != key and i != pid), "")
+        if clash:
+            raise VerbError(409, f"{key} differs only in letter case from a page or former page of project {clash}: a page belongs to one project")
         if raw_old and not replace:
             raise VerbError(409, f"{pid} has the page {raw_old} already: --replace points it at {key} instead (the old key goes to former_keys)")
         e["page"] = key
