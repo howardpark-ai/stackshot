@@ -6,6 +6,8 @@ fake units and commits, a local HTTP server for the real healthz read; no system
                   sends no second notice; a unit that runs a commit ahead of last-good is fresh
   3  window       a unit younger than 10 minutes, behind or silent: no line, no notice
   4  unreachable  a unit that does not answer: `unit_unreachable`, never fresh; one that answers with no running_commit (older code): `unit_unchecked`, no alarm, no message; a flap is told once a day
+  7  restart rule a unit behind last-good is stale only when a file that differs between the two is one deploy.sh restarts it for (`deploy.sh --restarts-for`): a test-only diff is fresh, a code diff is stale, a
+                  board unit follows the same rule, and git or deploy.sh that cannot answer leaves the unit stale
   5  real read    the healthz read against a local server (running_commit read; a closed port or a redirect raises); 6 main() with a missing, empty or malformed last-good; the server module, the timer files and the installer
 
     tests/run-suite unit_freshness        -> exit 0 / 1"""
@@ -202,5 +204,61 @@ check("the timer is every 10 minutes and starts the service; the service runs th
       and re.search(r"(?m)^ExecStart=@UV@ run --project @CHECKOUT@ --locked python -m stackshot.tools.unit_freshness$", sv))
 ins = (pathlib.Path(STACK) / "install.sh").read_text(encoding="utf-8")
 check("install.sh lists both files and arms the timer", "stackshot-unit-freshness.service stackshot-unit-freshness.timer" in ins and "enable --now --quiet stackshot-unit-freshness.timer" in ins)
+
+# ---- 7. behind, but the release restarted nothing for the unit (deploy.sh's file rules, `deploy.sh --restarts-for`)
+import subprocess
+def go_r(units, reports, restarts, state):
+    said, sent = [], []
+    rc = UF.run(live=LIVE, units=units, fetch=lambda u: reports[u.name], ancestor=ancestor, state=state, notify=sent.append, say=said.append, now=NOW, tz=dt.timezone.utc, restarts=restarts)
+    return said, sent, rc
+
+
+calls = []
+def no_restart(unit, running, live): calls.append(unit); return False
+def needs_restart(unit, running, live): return True
+def cannot_say(unit, running, live): return None
+rep = {u.name: BEHIND[:12] for u in us}
+said, sent, rc = go_r(us, rep, no_restart, T / "s7a.json")
+check("behind with a diff that restarts nothing: every unit, a board unit too, is fresh; no alarm, no message", said == ["unit_fresh n=3"] and not sent and rc == 0 and sorted(calls) == sorted(u.name for u in us), (said, sent, rc, calls))
+said, sent, rc = go_r(us, rep, needs_restart, T / "s7b.json")
+check("behind with a diff that needs the restart: stale, one line per unit, unchanged text", len(said) == 3 and all(re.fullmatch(r"unit_stale unit=\S+ running=b{12} live=a{12} since=\S+", l) for l in said) and len(sent) == 3 and rc == 1, (said, sent))
+said, sent, rc = go_r(us, rep, cannot_say, T / "s7c.json")
+check("behind and the rule cannot say (None): stale, as before", len(said) == 3 and rc == 1, said)
+said, sent, rc = go_r(us, rep, None, T / "s7d.json")
+check("no restart rule given: stale, as before", len(said) == 3 and rc == 1, said)
+said, sent, rc = go_r([U("stackshot-board-a.service", YOUNG)], {"stackshot-board-a.service": BEHIND[:12]}, needs_restart, T / "s7e.json")
+check("inside the window the restart rule changes nothing", said == [] and rc == 0, said)
+# the real rule: a throwaway repo holding this tree's deploy.sh
+rt = T / "repo"; rt.mkdir()
+def g(*a):
+    return subprocess.run(["git", "-C", str(rt), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *a], capture_output=True, text=True, timeout=60)
+g("init", "-q")
+(rt / "deploy.sh").write_bytes((pathlib.Path(STACK) / "deploy.sh").read_bytes())
+for rel in ("tests/x.json", "docs/a.md", "stackshot/web/m.py", "stackshot/fleet/puller.py"):
+    (rt / rel).parent.mkdir(parents=True, exist_ok=True); (rt / rel).write_text("0\n")
+g("add", "-A"); g("commit", "-q", "-m", "base")
+base = g("rev-parse", "HEAD").stdout.strip()
+def commit_touching(*rels):
+    for rel in rels:
+        (rt / rel).write_text(((rt / rel).read_text() if (rt / rel).exists() else "") + "1\n")
+    g("add", "-A"); g("commit", "-q", "-m", "next")
+    return g("rev-parse", "HEAD").stdout.strip()
+c_test = commit_touching("tests/x.json", "docs/a.md")
+c_code = commit_touching("stackshot/web/m.py")
+c_pull = commit_touching("stackshot/fleet/puller.py")
+R = UF.real_restarts(rt)
+check("real rule: a test-and-docs diff restarts no server unit", R("stackshot.service", base, c_test) is False and R("stackshot-board-a.service", base, c_test) is False)
+check("real rule: a diff with a server module restarts the main unit and a board unit", R("stackshot.service", c_test, c_code) is True and R("stackshot-board-a.service", c_test, c_code) is True)
+check("real rule: a diff that spans a test file and a code file restarts", R("stackshot.service", base, c_code) is True)
+check("real rule: a puller-only diff restarts no server unit (the puller is not one)", R("stackshot.service", c_code, c_pull) is False)
+check("real rule: an unknown commit is None (git cannot diff it)", R("stackshot.service", "d" * 12, c_code) is None)
+check("real rule: a root without deploy.sh is None", UF.real_restarts(T / "nowhere")("stackshot.service", base, c_test) is None)
+(rt / "deploy.sh").write_text("#!/bin/bash\nexit 3\n")
+check("real rule: a deploy.sh that fails is None, never 'restarts nothing'", UF.real_restarts(rt)("stackshot.service", base, c_test) is None)
+dsh = pathlib.Path(STACK) / "deploy.sh"
+out = subprocess.run(["bash", str(dsh), "--restarts-for"], input=b"stackshot/web/m.py\nunits/stackshot-puller.service.in\n", capture_output=True, timeout=60)
+check("deploy.sh --restarts-for lists the units' flags, one per line, and exits 0", out.returncode == 0 and out.stdout.decode().split() == ["server", "minute", "puller", "door", "signin"], out)
+out = subprocess.run(["bash", str(dsh), "--restarts-for"], input=b"", capture_output=True, timeout=60)
+check("deploy.sh --restarts-for with no files prints nothing", out.returncode == 0 and out.stdout == b"", out)
 
 print(("ok" if not fails else "FAILED") + f": unit freshness scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

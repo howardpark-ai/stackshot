@@ -11,7 +11,9 @@ running server reports at /healthz?format=json (`running_commit`, read once when
     unit_fresh n=<count>                                             every unit runs the live commit; at most once a day, and only then
 
 A unit younger than 10 minutes is left alone (a deploy's restart window). A running commit AHEAD of last-good (a deploy whose main run has not passed yet) is
-not stale. A stale or unreachable unit also sends one message that asks nothing to [release] report_to, the place release.sh reports to, once per unit and
+not stale. A running commit BEHIND last-good is stale only if a file that differs between the two (`git diff --name-only <running> <last-good>`) is one deploy.sh restarts
+that unit for: `deploy.sh --restarts-for` (read-only; file names on stdin, the restart flags it sets on stdout) runs the deploy's own file rules, so a release of tests or docs, which
+deploy.sh deliberately restarts nothing for, leaves the unit fresh. When git or deploy.sh cannot answer, the unit is stale as before. A stale or unreachable unit also sends one message that asks nothing to [release] report_to, the place release.sh reports to, once per unit and
 reason, again after 24 hours while it stays so. Exit 0 when every unit is fresh or in its window, 1 when one is stale or unreachable or last-good cannot be read.
 `--dry-run` prints the lines and sends and records nothing.
 """
@@ -55,10 +57,11 @@ def _since(age_s: float | None, now: float, tz: dt.tzinfo | None) -> str:
 
 
 def judge(units: list[Unit], live: str, fetch: Callable[[Unit], str], ancestor: Callable[[str, str], bool | None], *, now: float, tz: dt.tzinfo | None = None,
-          unchecked: list[str] | None = None) -> tuple[list[Finding], int]:
+          unchecked: list[str] | None = None, restarts: Callable[[str, str, str], bool | None] | None = None) -> tuple[list[Finding], int]:
     """-> (what is wrong, how many units are fresh); the names of units that answer with no commit are appended to `unchecked`. `fetch(unit)` returns the commit the unit reports, "" when it
     answers with none (older code), or raises OSError/ValueError (no answer: unreachable);
-    `ancestor(a, b)` says whether commit a is an ancestor of b (None: git cannot say)."""
+    `ancestor(a, b)` says whether commit a is an ancestor of b (None: git cannot say). `restarts(unit, running, live)` says whether the files that differ between the two commits are
+    ones deploy.sh restarts that unit for (False: none, so the release deliberately left the unit alone and it is fresh; None: cannot say; no `restarts` given: always None)."""
     out: list[Finding] = []
     fresh = 0
     unchecked = [] if unchecked is None else unchecked
@@ -80,6 +83,9 @@ def judge(units: list[Unit], live: str, fetch: Callable[[Unit], str], ancestor: 
             fresh += 1
             continue
         if ancestor(live, running) is True:       # the unit runs a commit that has live in its history: ahead of last-good, not behind it
+            fresh += 1
+            continue
+        if restarts is not None and restarts(u.name, running, live) is False:      # behind, but the release restarted nothing for this unit (a test-only or docs-only change): the unit runs all the code that is live
             fresh += 1
             continue
         if not young:
@@ -152,6 +158,27 @@ def real_ancestor(root: Path) -> Callable[[str, str], bool | None]:
     return f
 
 
+def real_restarts(root: Path) -> Callable[[str, str, str], bool | None]:
+    """Whether the files that differ between two commits restart a unit, by deploy.sh's own rules (`deploy.sh --restarts-for`, file names on stdin; read-only). Every server unit
+    (stackshot.service, each stackshot-board-*) restarts for the `server` rules. None when git or deploy.sh cannot answer."""
+    cache: dict[tuple[str, str], frozenset[str] | None] = {}
+
+    def flags(running: str, live: str) -> frozenset[str] | None:
+        if (running, live) not in cache:
+            try:
+                d = subprocess.run(["git", "-C", str(root), "diff", "--name-only", running, live], capture_output=True, timeout=20)
+                r = subprocess.run(["bash", str(root / "deploy.sh"), "--restarts-for"], input=d.stdout, capture_output=True, timeout=20) if d.returncode == 0 else None
+                cache[(running, live)] = frozenset(r.stdout.decode("utf-8", "replace").split()) if r is not None and r.returncode == 0 else None
+            except (OSError, subprocess.SubprocessError):
+                cache[(running, live)] = None
+        return cache[(running, live)]
+
+    def f(unit: str, running: str, live: str) -> bool | None:
+        got = flags(running, live)
+        return None if got is None else "server" in got
+    return f
+
+
 # ----------------------------------------------------------------------------- the record of what was said
 def _load(p: Path) -> dict:
     try:
@@ -169,9 +196,10 @@ def _save(p: Path, d: dict) -> None:
 
 
 def run(*, live: str, units: list[Unit], fetch: Callable[[Unit], str], ancestor: Callable[[str, str], bool | None], state: Path,
-        notify: Callable[[str], None], say: Callable[[str], None], now: float, tz: dt.tzinfo | None = None, dry: bool = False) -> int:
+        notify: Callable[[str], None], say: Callable[[str], None], now: float, tz: dt.tzinfo | None = None, dry: bool = False,
+        restarts: Callable[[str, str, str], bool | None] | None = None) -> int:
     unchecked: list[str] = []
-    findings, fresh = judge(units, live, fetch, ancestor, now=now, tz=tz, unchecked=unchecked)
+    findings, fresh = judge(units, live, fetch, ancestor, now=now, tz=tz, unchecked=unchecked, restarts=restarts)
     rec = _load(state)
     sent: dict = rec.get("sent") if isinstance(rec.get("sent"), dict) else {}
     for f in findings:
@@ -232,7 +260,7 @@ def main(argv: list[str] | None = None, *, record: Path | None = None, notify: C
                 print(f"unit_notice_failed status={status}")
 
     port = _cfg.get("server", "port")
-    return run(live=live, units=real_units(int(port) if port else None), fetch=real_fetch, ancestor=real_ancestor(_paths.ROOT),
+    return run(live=live, units=real_units(int(port) if port else None), fetch=real_fetch, ancestor=real_ancestor(_paths.ROOT), restarts=real_restarts(_paths.ROOT),
                state=_cfg.state("unit-freshness", "state.json"), notify=notify, say=lambda l: print(l, flush=True), now=time.time(), tz=_cfg.tz(), dry="--dry-run" in args)
 
 
