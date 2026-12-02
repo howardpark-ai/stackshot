@@ -1,6 +1,6 @@
 {
  "stackshot.example.toml": 366,
- "stackshot/core/behind_door.py": 294,
+ "stackshot/core/behind_door.py": 41,
  "stackshot/core/config.py": 372,
  "stackshot/core/filecache.py": 301,
  "stackshot/core/members.py": 372,
