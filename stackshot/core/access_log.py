@@ -48,6 +48,10 @@ def _now() -> float:
     return time.time()
 
 
+def _mono() -> float:
+    return time.monotonic()      # the clock of `call`'s window: a step of the wall clock never holds a line back
+
+
 def tag(sub: Any) -> str:
     """A short tag of a Google account id (`sub:` and 8 hex digits), "" for none: enough to tell two accounts apart, no use to anyone else."""
     s = str(sub or "")
@@ -161,7 +165,7 @@ def call(member: str, board: str, tool: str, outcome: str = "ok", reason: str = 
     is written at most once in CALL_WINDOW seconds, and its `count` is the calls since the previous line of that key, this one included (a call that ends another way is another key, so
     a failure is written at once). The first call after a quiet spell is always written. Never raises."""
     try:
-        now = _now()
+        now = _mono()
         key = (member, board, tool, outcome, reason)
         with _lock:
             if len(_calls) > MAX_KEYS:

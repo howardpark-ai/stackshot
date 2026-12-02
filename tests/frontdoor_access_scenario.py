@@ -34,6 +34,8 @@ def check(name, cond, got=None):
 CLOCK = [1_800_000_000.0]
 FILE = T / "access" / "log.jsonl"
 access_log._now = lambda: CLOCK[0]
+access_log._mono = lambda: CLOCK[0]
+from stackshot.core import frontdoor_identity as ident
 access_log._file = lambda ts: FILE
 JOURNAL = io.StringIO()
 jh = logging.StreamHandler(JOURNAL); jh.setFormatter(logging.Formatter("%(message)s"))
@@ -112,6 +114,17 @@ async def main():
                 e = await fb.refusal(cn, "get_page", {"slug": "x"})
                 got = lines()[n6:]
                 check("a caller on no board is refused with a reason", e is not None and any(x["reason"] == "not_member" and x["outcome"] == "refused" for x in got), (e, got))
+            WHY = sorted(ident.REFUSALS)[0]
+            BARRED = ident.barred(WHY, "barred.person@example.com")
+            async with d.client(BARRED) as cbar:
+                n6b = len(lines())
+                await fb.refusal(cbar, "get_page", {"slug": "x"})
+                got = [x for x in lines()[n6b:] if x["event"] == "call"]
+                check("a barred sign-in is one refusal line, reason not_admitted, with no actor", len(got) == 1 and got[0]["reason"] == "not_admitted" and got[0]["actor"] == "", got)
+            check("no address of the caller on no board or a barred one is in the file or the logger output",
+                  not any(a in FILE.read_text() + JOURNAL.getvalue() + ALL.getvalue() for a in ("nobody@example.com", "barred.person@example.com")),
+                  [a for a in ("nobody@example.com", "barred.person@example.com") if a in FILE.read_text() + JOURNAL.getvalue()])
+            check("the not_member line has no actor", all(x["actor"] == "" for x in lines() if x["reason"] == "not_member"), [x for x in lines() if x["reason"] == "not_member"])
             CLOCK[0] += 3601
             n7 = len(lines())
             await fb.refusal(cb, "get_page", {"slug": "x", "board": "typed-name-xyz"})

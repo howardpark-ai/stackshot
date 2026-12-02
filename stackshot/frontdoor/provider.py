@@ -234,12 +234,14 @@ class Door:
         """One access-log line (rate-limited: `access_log.refusal`) for a call that named no board of the caller's: the member (or the address that signed in), the tool and the reason, never
         the board text the caller typed."""
         barred = _ident.barred_of(user)
+        who = user or ""
         if barred:
-            who, reason = barred[1], "not_admitted"
+            who, reason = "", "not_admitted"      # the address that signed in is never written: this is a refusal of a person who is no member
         else:
-            who = user or ""
             reason = ("not_member" if not self.backends_of(user) else "not_offered" if brain and not self.brains_of(user)
                       else "unknown_board" if asked not in (None, "") else "board_required")
+        if "@" in who:
+            who = ""      # an identity that is an address, not a member's key: no actor
         _access.refusal("call", reason=reason, actor=who, tool=tool)
 
     async def warn(self, msg: str) -> None:
@@ -274,21 +276,32 @@ class DoorTool(ProxyTool):
             raise
         note = None
         if self._brain is not None:
-            args, note = door.skills.gate(name, user, self.name, args)      # a refusal is a ToolError; an allowed write under the skills area is logged when it ends
+            try:
+                args, note = door.skills.gate(name, user, self.name, args)      # a refusal is a ToolError; an allowed write under the skills area is logged when it ends
+            except ToolError:
+                _access.call(user if "@" not in (user or "@") else "", door.name_of(name), self.name, "refused", "skills_gate")
+                raise
         if self._brain is not None and door.backends.by_name[name].personal:
             log.info("personal brain call: caller=%s brain=%s tool=%s", user, name, self.name)      # every use of a personal brain leaves a line: a use by anyone but its person would show
         outcome = "failed"
         seen = ("error", "backend_failed")      # what the access log says of this call unless a branch below says better
+        who = user if user and "@" not in user else ""      # a member's key; an identity that is an address is not written
+        done = False      # the backend answered: a later exception is not the call's
         t_b, t_c = door.backend.set(name), door.caller_var.set(user or "")
         try:
             res = await super().run(args, context)
+            done = True
             outcome = "brain-error" if getattr(res, "is_error", False) else "written"
             seen = ("error", "tool_error") if getattr(res, "is_error", False) else ("ok", "")
             if self._brain is not None and not getattr(res, "is_error", False):      # a brain's error result passes through as it is: nothing was written
                 door.page_written(name, user, self.name, args)
             return res
         except ToolError:
-            seen = ("error", "tool_error")      # the backend's own tool error, or a refusal inside it
+            if not done:
+                seen = ("error", "tool_error")      # the backend's own tool error, or a refusal inside it
+            raise
+        except asyncio.CancelledError:
+            seen = ("cancelled", "")
             raise
         except NotMember:      # the members file changed between the check and the connection: the answer of a caller who is no member
             seen = ("refused", "not_member")
@@ -303,7 +316,7 @@ class DoorTool(ProxyTool):
         finally:
             door.backend.reset(t_b)
             door.caller_var.reset(t_c)
-            _access.call(user or "", door.name_of(name), self.name, *seen)
+            _access.call(who, door.name_of(name), self.name, *seen)
             if note is not None:
                 note.finish(outcome)
 
