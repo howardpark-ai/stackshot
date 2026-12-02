@@ -115,7 +115,7 @@ invites.admit("new@example.com", "OTHER-SUB-999", True)
 check("... written once an hour, not at every call", len(new(n)) == 1)
 CLOCK[0] += 3700
 invites.admit("new@example.com", "OTHER-SUB-999", True)
-check("... and again in the next hour", len(new(n)) == 2)
+check("... and again in the next hour", len([g for g in new(n) if g["event"] != "suppressed"]) == 2)
 
 n = len(lines())
 invites.join("bob", ("side",), str(MEMBERS), "alice")
@@ -210,6 +210,52 @@ with TestClient(server.mcp.http_app()) as c:
     r = c.get("/ui/logout", cookies={"stackshot_ui": good}, headers=NAV, follow_redirects=False)
     got = new(n)
     check("signing out writes one signout line with the account", r.status_code == 200 and len(got) == 1 and (got[0]["event"], got[0]["account"], got[0]["board"]) == ("signout", "alice@example.com", "main"), (r.status_code, got))
+
+    n = len(lines())
+    r = c.get("/ui/logout", headers=NAV, follow_redirects=False)
+    check("a logout visit with no session of ours writes no line (no actor to name)", r.status_code == 200 and len(new(n)) == 0, new(n))
+
+    # what a caller who is not signed in can repeat is bounded
+    CLOCK[0] += 7200
+    n = len(lines())
+    for _ in range(5): callback(email="repeat@example.com")
+    got = new(n)
+    check("the same not_member address repeated 5 times writes one line", len(got) == 1 and got[0]["reason"] == "not_member" and got[0]["account"] == "repeat@example.com", got)
+    CLOCK[0] += 3700
+    callback(email="repeat@example.com")
+    check("... and one more an hour later", len([g for g in new(n) if g["event"] != "suppressed"]) == 2 and any(g["event"] == "suppressed" and g["changes"][0]["after"] == 4 for g in new(n)), new(n))
+    n = len(lines())
+    for i in range(500): callback(state=f"random-state-{i}")
+    got = new(n)
+    check("500 callbacks with a state that does not match write one line, not 500", len(got) == 1 and got[0]["reason"] == "bad_state", len(got))
+    n = len(lines())
+    for i in range(500): callback(email=f"nobody{i}@example.com")
+    got = new(n)
+    check("500 different addresses that are no member write at most the capped number of lines", 1 <= len(got) <= access_log.CAP and all(g["reason"] == "not_member" for g in got), len(got))
+    check("... the journal is held to the same count", JOURNAL.getvalue().count('"reason":"not_member"') <= access_log.CAP + 8, JOURNAL.getvalue().count('"reason":"not_member"'))
+    n = len(lines())
+    for _ in range(3): r = callback()
+    got = new(n)
+    check("a real sign-in is written every time, whatever was held back", r.status_code == 302 and [g["event"] for g in got] == ["signin"] * 3 and all(g["outcome"] == "ok" for g in got), got)
+    CLOCK[0] += 3700
+    n = len(lines())
+    callback(email="after-the-hour@example.com")
+    got = new(n)
+    check("the next window starts with one suppressed line that counts what was held back", len(got) == 2 and got[0]["event"] == "suppressed" and got[0]["reason"] == "not_member"
+          and got[0]["changes"][0]["after"] >= 400 and got[1]["account"] == "after-the-hour@example.com", got)
+    real_exchange = _signin._ui_exchange
+    def broken(code, verifier): raise RuntimeError("boom " + FAKE_CODE)
+    _signin._ui_exchange = broken
+    n = len(lines())
+    try:
+        c.get(f"/ui/callback?code={FAKE_CODE}&state={FAKE_STATE}", cookies={"stackshot_ui_flow": flow()}, follow_redirects=False)
+    except Exception:  # noqa: BLE001  — the test client raises what the server would answer with a 500
+        pass
+    _signin._ui_exchange = real_exchange
+    got = new(n)
+    check("a callback that fails with a 500 leaves one error line with the exception's class name and no text of it", len(got) == 1 and (got[0]["outcome"], got[0]["reason"]) == ("error", "RuntimeError") and FAKE_CODE not in json.dumps(got), got)
+    check("a malformed entry makes the diff name the failure instead of raising", access_log.diff(5, {})[0]["field"] == "(diff failed)")
+    check("the log folder is the owner's only (0700) and a file 0600", (DIR.stat().st_mode & 0o777) == 0o700 and (FILE.stat().st_mode & 0o777) == 0o600, (oct(DIR.stat().st_mode), oct(FILE.stat().st_mode)))
 
     # a log folder that cannot be written
     KEPT = FILE.read_text()

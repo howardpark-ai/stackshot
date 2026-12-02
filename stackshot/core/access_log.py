@@ -34,6 +34,11 @@ _SECRETISH = re.compile(r"token|cookie|secret|password|passwd|code|state|key|ver
 MAX_TEXT = 300
 _lock = threading.Lock()
 _last: dict[str, float] = {}                                  # event key -> when it was last written (`once`)
+_seen: dict[tuple[str, str, str], float] = {}                 # (event, reason, account) -> when `refusal` last wrote it
+_bucket: dict[str, list[float]] = {}                          # reason -> [window start, lines written, lines held back]
+WINDOW = 3600.0                                               # one line per (event, reason, account) in this many seconds
+CAP = 60                                                      # lines per reason in one window, whoever the accounts are
+MAX_KEYS = 2000
 _handler_ready = False
 
 
@@ -101,14 +106,46 @@ def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "",
     _journal("access " + line)
     try:
         p = _file(ts)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(p), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o640)
+        os.makedirs(p.parent, mode=0o700, exist_ok=True)      # the lines hold full addresses: the owner's eyes only
+        fd = os.open(str(p), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
             os.write(fd, (line + "\n").encode("utf-8"))
         finally:
             os.close(fd)
     except Exception as e:  # noqa: BLE001  — the journal line above is what is left
         _journal(f"access log: file not written ({e.__class__.__name__}); the journal line above is the record")
+
+
+def refusal(name: str, outcome: str = "refused", *, reason: str, account: str = "", **kw: Any) -> None:
+    """`event` for what a caller who is not signed in can repeat at will (a refused sign-in, an error): the same (event, reason, account) is written once in WINDOW seconds, and a reason
+    writes at most CAP lines in a window, whoever the accounts are; the first line of the window after one that held lines back is a `suppressed` line that counts them. The lines held
+    back are written nowhere (the journal included). A signed-in success and a change of who may do what never come here."""
+    now = _now()
+    note = 0
+    with _lock:
+        if len(_seen) > MAX_KEYS:
+            for k in [k for k, t in _seen.items() if now - t >= WINDOW]:
+                del _seen[k]
+            if len(_seen) > MAX_KEYS:
+                _seen.clear()
+        if len(_bucket) > MAX_KEYS:
+            _bucket.clear()
+        b = _bucket.get(reason)
+        if b is None or now - b[0] >= WINDOW:
+            note = int(b[2]) if b is not None else 0
+            b = _bucket[reason] = [now, 0.0, 0.0]
+        key = (name, reason, account)
+        if now - _seen.get(key, -1e18) < WINDOW or b[1] >= CAP:
+            b[2] += 1
+            write = False
+        else:
+            _seen[key] = now
+            b[1] += 1
+            write = True
+    if note:
+        event("suppressed", "ok", reason=reason, changes=[{"field": "held_back", "before": None, "after": note}])
+    if write:
+        event(name, outcome, reason=reason, account=account, **kw)
 
 
 def _fields(entry: Any) -> dict[str, Any]:
@@ -138,6 +175,13 @@ def _shown(field: str, v: Any) -> Any:
 
 def diff(before: Any, after: Any) -> list[dict[str, Any]]:
     """What a change of the members file's document changed, member by member and field by field (see the module's note on which values are shown)."""
+    try:
+        return _diff(before, after)
+    except Exception as e:  # noqa: BLE001  — a malformed entry is named, never raised into the caller that has written the file already
+        return [{"member": "", "field": "(diff failed)", "before": None, "after": e.__class__.__name__}]
+
+
+def _diff(before: Any, after: Any) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     b, a = dict(before or {}), dict(after or {})
     for member in list(dict.fromkeys([*b, *a])):

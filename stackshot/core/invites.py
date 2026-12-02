@@ -320,8 +320,7 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
         return ""
     why = _refusal(held, account, verified)
     if why:
-        if _access.once(f"admit:{address}:{why}"):      # this runs at every call of a person's token: the refusal is written once an hour
-            _access.event("invite_refused", "refused", actor=address, account=address, board=_door.settings().board, reason=why)
+        _access.refusal("invite_refused", "refused", actor=address, account=address, board=_door.settings().board, reason=why)      # this runs at every call of a person's token: written once an hour
         return why
     pins = [_pin_of(v) for v in held]
     if all(pins):
@@ -344,8 +343,8 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
     except InviteError as e:
         _log._tell(f"a first sign-in was not recorded: {e}")
         got = UNRECORDED
-    if got and _access.once(f"admit:{address}:{got}"):
-        _access.event("invite_refused", "refused", actor=address, account=address, board=_door.settings().board, reason=got)
+    if got:
+        _access.refusal("invite_refused", "refused", actor=address, account=address, board=_door.settings().board, reason=got)
     return got
 
 
