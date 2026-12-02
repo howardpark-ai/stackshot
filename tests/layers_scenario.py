@@ -35,7 +35,7 @@ def check(name, ok, detail=""):
 LAYERS = [("surface", ("web",)),
           ("service", ("service",)),
           ("domain", ("model", "waits", "projects", "router", "anchors", "fleet", "github", "notify")),
-          ("core", ("core",))]
+          ("core", ("core", "registry"))]
 RANK = {area: len(LAYERS) - i for i, (_, areas) in enumerate(LAYERS) for area in areas}      # higher number = higher layer
 LAYER = {area: name for name, areas in LAYERS for area in areas}
 UNLAYERED = ("audit", "frontdoor", "tools")   # reports, the front door (its own program) and tools that read the package; with the command line they sit outside the layers
