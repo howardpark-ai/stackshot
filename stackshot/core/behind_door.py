@@ -14,6 +14,7 @@ The `[behind_frontdoor]` table of the config:
     identity_secret_file      the secret the front door signs with. Set: the board takes calls to /mcp through the front door only. Unset: no call is checked (the board as it was)
     identity_max_age_seconds  the replay window: how old a signed identity may be (1 to 3600, default 300)
     members_file              the front door's members file ({"alice": ["main", "side"]}, member -> the backends the member is on). Set: this file is the board's list of members
+    brains                    the front door's brain backends (a list of names): a name in the members file listed here is no board of the menu, the / list or the all-boards view (a board has no backend list to say so)
     board_name                the name this board has in the front door's [[frontdoor.backends]] and in that file (required with members_file; it must pass core/board_names.py: lower-case letters, digits and hyphens, a letter first, not a reserved word)
     verify_secret_file        the secret the sign-in service signs a token check with. Set: the board answers `GET /frontdoor/verify` (web/routes/door_verify.py) for a request that carries that signed
                               header and a bearer token: who the board's own sign-in says the token is for. Unset: the route does not exist. Independent of the other keys (a board can offer the check before it

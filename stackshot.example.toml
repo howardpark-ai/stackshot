@@ -773,6 +773,7 @@ to_background_senders = []                          # the front agents that send
 # identity_max_age_seconds = 300                    # how old a signed identity may be (a number from 1 to 3600; anything else reads as 300); raise it for tools that run longer than this
 # members_file = "~/.config/stackshot/frontdoor-members.json"   # the front door's members file: set = this board's members are the ones it lists for board_name, read at each call ([[members]] is then not read)
 # board_name = "main"                               # this board's name in the front door's [[frontdoor.backends]] (required with members_file)
+# brains = []                                      # the front door's brain backends (names): never shown as a board of the menu, the / list or the all-boards view; `stackshot board-create` writes it
 # verify_secret_file = "~/.config/stackshot/frontdoor-verify.key"   # the secret the sign-in service signs a token check with (private to the owner, mode 600): set = the board answers GET /frontdoor/verify for a request carrying that signed header and a bearer token (who the board's own sign-in says the token is for); unset = no such route. Works alone
 
 # [frontdoor_signin]                                # the sign-in service the proxy's forward_auth asks (python -m stackshot.frontdoor.signin; docs/front-door.md, "The sign-in service"). A separate program on 127.0.0.1. Restart-only

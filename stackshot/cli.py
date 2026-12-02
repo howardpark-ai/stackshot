@@ -557,6 +557,9 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
               f"verify_secret_file = {toml_str(str(plan.home / 'secrets' / _bc.VERIFY_KEY))}"]
     if door.get("identity_secret_file"):
         behind.insert(0, f"identity_secret_file = {toml_str(str(door['identity_secret_file']))}")
+    from stackshot.core import frontdoor_config as _fc
+    brains = sorted({b.name for b in _fc.parse(owner_cfg)[0].brains()} | {_bc.brain_backend_name(plan.name)})      # this board has no backend list: it learns which names in the members file are brains from here
+    behind.append(f"brains = {toml_list(brains)}                    # the front door's brain backends: never a board of the menu, the list or the all-boards view")
     t += ("\n# --- written by `stackshot board-create` ---\n[behind_frontdoor]\n" + "\n".join(behind) + "\n"
           f"\n[invites]\nadmins = {toml_list([plan.admin or req.members[0]])}\n"
           "\n[brain_db]                                        # this board's brain database (the server's own settings are [board_create.brain_server] in the front door's config)\n"

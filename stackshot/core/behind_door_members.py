@@ -165,7 +165,7 @@ def board_ids_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple
     out = []
     for name in records[who].boards:
         b = known.get(name)
-        if (b is not None and b.kind != "board") or _names.valid(name):
+        if (b is not None and b.kind != "board") or name in s.brains or _names.valid(name):
             continue
         out.append((name, _addresses.resolve(name, b.address if b is not None else "", file.get(name, ""))))
     return tuple(out)

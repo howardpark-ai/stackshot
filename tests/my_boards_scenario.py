@@ -436,5 +436,18 @@ for given in ("  Team   room  ", "", "x" * 81, 5, ["a"]):
 check("boards_of is None on a board that reads no front door's file", _door_members.boards_of(ADA, {}) is None)
 check("boards_of finds an address without regard to case", [n for n, _t in _door_members.boards_of("ADA@Example.Invalid") or ()] == ["main", "side"], _door_members.boards_of("ADA@Example.Invalid"))
 
+# ================================================================ a board with no [[frontdoor.backends]]: one definition of a board
+# A board's own server (made by board-create) has no backend list, so the members file's brain names are told apart by `[behind_frontdoor] brains`, the front door's brain backends.
+PB = T / "per-board-members.json"
+PB.write_text(json.dumps({"ada": {"boards": ["main", "dev", "dev-brain"], "emails": [ADA]}}), encoding="utf-8")
+per_board = lambda **kw: {"behind_frontdoor": {"members_file": str(PB), "board_name": "dev", **kw}}
+check("a board with no backend list and no `brains` cannot tell a brain name from a board", [n for n, _t in _door_members.boards_of(ADA, per_board()) or ()] == ["main", "dev", "dev-brain"])
+got = [n for n, _t in _door_members.boards_of(ADA, per_board(brains=["dev-brain"])) or ()]
+check("a board with no backend list lists no brain named in its `brains`, in the menu", got == ["main", "dev"], got)
+got = [i for i, _n in _door_members.board_ids_of(ADA, per_board(brains=["dev-brain"])) or ()]
+check("the all-boards view reads the same ids", got == ["main", "dev"], got)
+check("a malformed `brains` is read as none, not as a crash", [n for n, _t in _door_members.boards_of(ADA, per_board(brains="dev-brain")) or ()] == ["main", "dev", "dev-brain"])
+check("the front door's own brain stays out of its list as before", "brain" not in [n for n, _t in _door_members.boards_of(ADA) or ()])
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
