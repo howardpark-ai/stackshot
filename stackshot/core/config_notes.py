@@ -21,8 +21,7 @@ def _alias_notes(cfg: dict[str, Any] | None) -> list[str]:
     if not _bn._own_name() and _c_has_aliases(cfg):
         try:
             from stackshot.core import board_addresses as _ba, frontdoor_config as _fc
-            from stackshot.frontdoor import config as _fd
-            mine = _fd.own_boards(_fc.parse(cfg)[0], cfg)
+            mine = _fc.own_boards(_fc.parse(cfg)[0], cfg)
             own = _ba.resolve(mine[0].name, mine[0].address) if len(mine) == 1 else ""
         except Exception:
             own = ""

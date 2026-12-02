@@ -232,6 +232,7 @@ try:
     check("alias: a name that is neither the name nor an alias keeps its answer (not found)", redirect(acme, "/zed/items/7")[0] == 404 and redirect(acme, "/ac2/items/7")[0] == 404)
     with_aliases("acme", ["items", "side-b", "ac"]); _cfg.CFG["board"]["aliases"] = ["items", "ac"]
     check("alias: a reserved word in the list is no alias, the others stand, and the notes say why", bn.aliases_of("acme") == ("ac",) and any("reserved" in n for n in bn.alias_notes()), bn.alias_notes())
+    check("alias: the config notes (start, reload) carry the same line, and the front door's own_boards is the core one", any("reserved" in n for n in _cfg.notes()) and fdconf.own_boards is fc.own_boards)
     with_aliases("acme", ["acme", "ac"])
     check("alias: the board's own name in the list is no alias", bn.aliases_of("acme") == ("ac",) and any("own name" in n for n in bn.alias_notes()))
     with_aliases("acme", None)

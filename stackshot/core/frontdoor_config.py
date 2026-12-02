@@ -91,6 +91,21 @@ class Settings:
         return tuple(b for b in self.backends if b.kind == "brain")
 
 
+def is_own_board(url: str, cfg: dict[str, Any] | None = None) -> bool:
+    """Whether `url` is the board of this config: on the loopback address, on the port `[server] port` names."""
+    try:
+        port = int(_cfg.get("server", "port", cfg=cfg))
+        u = urlsplit(url)
+        return (u.hostname or "").lower() in _LOOPBACK and (u.port or (443 if u.scheme == "https" else 80)) == port
+    except (TypeError, ValueError):
+        return False
+
+
+def own_boards(settings: Settings, cfg: dict[str, Any] | None = None) -> list[Backend]:
+    """The board backends that are this machine's own board (`is_own_board`), in the config's order."""
+    return [b for b in settings.boards() if is_own_board(b.url, cfg)]
+
+
 def _table(cfg: dict[str, Any] | None) -> Any:
     return _cfg.get("frontdoor", cfg=cfg)
 
