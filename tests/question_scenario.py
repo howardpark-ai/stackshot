@@ -37,7 +37,7 @@ U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 def page(rel, front):
     q = T / "brain" / rel; q.parent.mkdir(parents=True, exist_ok=True); q.write_text("---\n" + front + "\n---\n\n# x\n", encoding="utf-8")
-page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: home-sparrow\nagents:\n  home-sparrow-docs: keeps the docs\n  home-sparrow-main: talks to Oliver\n"
+page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: home-sparrow\nkeeper: home-sparrow-docs\nagents:\n  home-sparrow-docs: keeps the docs\n  home-sparrow-main: talks to Oliver\n"
                           "  background:\n    home-sparrow-engineer: builds and merges\nstatus: active")
 page("projects/alpha/sub.md", "type: project\ntitle: Sub")
 page("projects/beta.md", "type: project\ntitle: Beta\ndisplay-name: home-beta\nstatus: active")
@@ -205,7 +205,7 @@ pilot_toml(["projects/alpha"])
 try:
     st, out = q()
     pend = _pdebts._owed_load()
-    STEW = _pdebts._session_id("home-sparrow")
+    STEW = _pdebts._session_id("home-sparrow-docs")
     check("in a pilot project the script's filing is charged to the page's keeper, not to the owner", st == 200 and owes(OWNER_ID) == {} and "projects/alpha" in pend and STEW in pend["projects/alpha"] and OWNER_ID not in pend["projects/alpha"], (st, pend))
 finally:
     pilot_toml([]); _pdebts._owed_save({})

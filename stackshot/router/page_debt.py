@@ -225,7 +225,7 @@ def read_mirror(key: str) -> str | None:
 
 
 class GbrainIO:
-    """The server box's one way to write a gbrain page: the gbrain CLI, as rename_page.py and page_keeper.py already use it (`gbrain call
+    """The server box's one way to write a gbrain page: the gbrain CLI, as rename_page.py already uses it (`gbrain call
     get_page` for the content and its revision, `gbrain put <slug> --expected-revision <rev>` with the whole page on stdin, run from the
     home directory, never inside the pages checkout). A put whose revision is no longer the page's is refused by gbrain. Nothing here
     holds a credential: the CLI reads its own configuration as the user the server runs as, from the home folder of the brain that holds

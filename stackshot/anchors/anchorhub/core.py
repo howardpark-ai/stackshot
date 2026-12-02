@@ -404,7 +404,7 @@ class Hub:
             ent = next((e for e in store.get(project, []) if _anc.anchor_id(_anc.split_fragment(e.get("url", ""))[0]) == anchor), None)
             url = ent.get("url") if ent else anchor
             tail = f". If it stays unreadable for {_anc.unreadable_days()} days it is removed from {project}; the call that puts it back: {_restore_call(project, url, ent)}" if removal else ""
-            stew = _anc.canonical(_anc.name_line(project) or "")
+            stew = _anc.canonical(_anc.keeper_session(project) or "")
             for s in ([stew] if stew else sorted({r["session"] for r in rs})):
                 r = next((x for x in rs if x["session"] == s), rs[0])
                 line = f"[anchor] {_anc.kind_of(anchor)} anchor of {project}: {text}{tail} → {url}"

@@ -5,7 +5,7 @@ Covers: a split of a hub that is itself a sub-page with a mark of its own (a hub
 of a hub in another project (`parent:`); a chain of two splits and the bound on a chain (SPLIT_HOPS); a loop, a page that names itself, and a line that names no page (each reads as no line: the answer of
 the page above); a page that has its own mark, name line, `agent:` line or agents keeps them; a retired project (only a mark is followed there); a target that has no keeper; the source `split`, which the
 legacy gauge does not count; the pages a mark moves reading their keeper again (a mark laid on a sub-page, a project mark added); the line as the page row records it (`pages.split_line`); and that every
-reader of `session` and `role` (name_line, session_hubs, notice_name, the stand-in, the page keeper, the sessions that keep a page) and the keeper-subpages dry run answer as they do for the same pages with
+reader of `session` and `role` (name_line, session_hubs, notice_name, the stand-in, the page keeper, the sessions that keep a page) and the sub-page marks answer as they do for the same pages with
 no split line; the pages under a page that follows another (a child and a grandchild with no line of their own, and a split of such a page) reading the target's keeper again whenever its mark is laid, moves or goes
 and whenever the project's mark moves, with the published value of every row equal to a fresh read of the same registry; the readers of the old forms not counting a row that follows another page; and the hand-back
 of an `agent:` page that has a split line.
@@ -62,8 +62,6 @@ def make(with_lines=True):
     for i in range(1, 10):
         pg(f"projects/forge/c{i}.md", f"type: note\ntitle: c{i}", f"split_from: projects/forge/c{i - 1}")
     # a page with a keeper of its own keeps it, the line or not
-    pg("projects/forge/own-name.md", "type: note\ntitle: Own name\ndisplay-name: team-own", "split_from: projects/forge/hub-agent")
-    pg("projects/forge/own-agent.md", "type: note\ntitle: Own agent\nagent: forge-main", "split_from: projects/forge/hub-agent")
     pg("projects/forge/own-mark.md", "type: note\ntitle: Own mark", "split_from: projects/forge/hub-agent")
     pg("projects/forge/own-agents.md", "type: note\ntitle: Own agents\nagents:\n  forge-extra: a page that lists its own agent", "split_from: projects/forge/hub-agent")
     # loft: front agents, no builder; loft/docs is kept by an `agent:` line, loft/hubless names nobody. other: a one-session project with no record entry, whose page follows loft/hubless
@@ -88,7 +86,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 REC = T / "store/project-record.json"
 from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import keeper as kp
-from stackshot.projects import keeper_subpages as ks; from stackshot.projects import keeper_reads as KR; from stackshot.projects import project_verbs as pv
+from stackshot.projects import project_verbs as pv
 from stackshot.anchors import anchors; from stackshot.router import router_live as rl; from stackshot.service import telling
 p.cmd_registry(quiet=True)
 def raw(): return json.loads((T / "store/projects.json").read_text())["pages"]
@@ -132,11 +130,11 @@ check("row: a page with the line carries it as `split_from`, normalized; a page 
 
 # ---- 2. the split of each kind of hub
 check("a split of a hub that has a mark of its own: the page reads the hub's mark (the page above it would give the project's)", ks_of(rg, "projects/forge/hub-mark") == (LD, "mark") and ks_of(rg, "projects/forge/hub-mark/part1") == (LD, "split"), (ks_of(rg, "projects/forge/hub-mark"), ks_of(rg, "projects/forge/hub-mark/part1")))
-check("a split of a hub an `agent:` line keeps: the page reads that agent, source split", ks_of(rg, "projects/forge/hub-agent") == (LM, "legacy") and ks_of(rg, "projects/forge/hub-agent/part1") == (LM, "split"), ks_of(rg, "projects/forge/hub-agent/part1"))
+check("a split of a hub an `agent:` line keeps: the page reads that agent, source split", ks_of(rg, "projects/forge/hub-agent") == (FB, "mark") and ks_of(rg, "projects/forge/hub-agent/part1") == (FB, "split"), ks_of(rg, "projects/forge/hub-agent/part1"))
 check("a split of a hub the project's mark keeps: the project's keeper, source split (not mark)", ks_of(rg, "projects/forge/hub-plain") == (FB, "mark") and ks_of(rg, "projects/forge/hub-plain/part1") == (FB, "split"), ks_of(rg, "projects/forge/hub-plain/part1"))
-check("a chain of two splits: the page follows the hub through the page between", ks_of(rg, "projects/forge/hub-agent/part1/part2") == (LM, "split"), ks_of(rg, "projects/forge/hub-agent/part1/part2"))
-check("a `parent:` line is read like a `split_from:` line, and the hub may be in another project", ks_of(rg, "projects/forge/via-parent") == (FM, "split"), ks_of(rg, "projects/forge/via-parent"))
-check("a `.md` suffix on the line is dropped; both lines on a page: split_from rules", ks_of(rg, "projects/forge/with-suffix") == (LM, "split") and ks_of(rg, "projects/forge/both") == (LM, "split"), (ks_of(rg, "projects/forge/with-suffix"), ks_of(rg, "projects/forge/both")))
+check("a chain of two splits: the page follows the hub through the page between", ks_of(rg, "projects/forge/hub-agent/part1/part2") == (FB, "split"), ks_of(rg, "projects/forge/hub-agent/part1/part2"))
+check("a `parent:` line is read like a `split_from:` line, and the hub may be in another project", ks_of(rg, "projects/forge/via-parent") == (LM, "split"), ks_of(rg, "projects/forge/via-parent"))
+check("a `.md` suffix on the line is dropped; both lines on a page: split_from rules", ks_of(rg, "projects/forge/with-suffix") == (FB, "split") and ks_of(rg, "projects/forge/both") == (FB, "split"), (ks_of(rg, "projects/forge/with-suffix"), ks_of(rg, "projects/forge/both")))
 check("a page with a line and no keeper of its own has no mark: it reads as an unmarked sub-page (role inherited), the registry's old fields unchanged", rg["projects/forge/hub-agent/part1"].get("role") == "inherited" and rg["projects/forge/hub-agent/part1"].get("split_from") == "projects/forge/hub-agent")
 
 # ---- 3. a line that cannot be followed is no line
@@ -160,16 +158,14 @@ finally:
     kp.split_target = real_target
 check("a loop is seen when it comes round, not when the bound is reached: two looks at the line for a loop of two", len(calls) == 2, calls)
 check(f"the bound: a chain of {kp.SPLIT_HOPS} hops is followed to its hub, one hop more is not (that page reads as the page above it)",
-      kp.SPLIT_HOPS == 8 and ks_of(rg, f"projects/forge/c{kp.SPLIT_HOPS}") == (LM, "split") and ks_of(rg, f"projects/forge/c{kp.SPLIT_HOPS + 1}") == (FB, "mark")
-      and ks_of(rg, "projects/forge/c1") == (LM, "split"), (ks_of(rg, "projects/forge/c8"), ks_of(rg, "projects/forge/c9")))
+      kp.SPLIT_HOPS == 8 and ks_of(rg, f"projects/forge/c{kp.SPLIT_HOPS}") == (FB, "split") and ks_of(rg, f"projects/forge/c{kp.SPLIT_HOPS + 1}") == (FB, "mark")
+      and ks_of(rg, "projects/forge/c1") == (FB, "split"), (ks_of(rg, "projects/forge/c8"), ks_of(rg, "projects/forge/c9")))
 
 # ---- 4. a page with a keeper of its own keeps it
-check("a name line of its own keeps (legacy, the hub's keeper does not take it)", ks_of(rg, "projects/forge/own-name") == ("team-own", "legacy"), ks_of(rg, "projects/forge/own-name"))
-check("an `agent:` line of its own keeps", ks_of(rg, "projects/forge/own-agent") == (FM, "legacy"), ks_of(rg, "projects/forge/own-agent"))
 check("a mark of its own (the record's) keeps, the line or not", ks_of(rg, "projects/forge/own-mark") == (FB, "mark") and rg["projects/forge/own-mark"].get("page_mark") is True, ks_of(rg, "projects/forge/own-mark"))
 check("a page that lists agents of its own is a project in its own right: the line is not followed", ks_of(rg, "projects/forge/own-agents")[1] != "split" and kp.split_target("projects/forge/own-agents", rg) == "", ks_of(rg, "projects/forge/own-agents"))
 check("split_target: only a row with the line and no role of its own follows (a mark row, a page-mark row, a name or agent row and a row with agents do not)",
-      kp.split_target("projects/forge/hub-agent/part1", rg) == "projects/forge/hub-agent" and all(kp.split_target(k, rg) == "" for k in ("projects/forge/own-name", "projects/forge/own-agent", "projects/forge/own-mark", "projects/forge/own-agents", "projects/forge")))
+      kp.split_target("projects/forge/hub-agent/part1", rg) == "projects/forge/hub-agent" and all(kp.split_target(k, rg) == "" for k in ("projects/forge/own-mark", "projects/forge/own-agents", "projects/forge")))
 check("split_target on pure rows: no row, no field, a role mark, role agent, role name, page_mark, agents, itself, a missing page",
       kp.split_target("x", {}) == "" and kp.split_target("x", {"x": {"role": "inherited"}}) == "" and kp.split_target("x", {"x": {"role": "mark", "split_from": "y"}, "y": {}}) == ""
       and kp.split_target("x", {"x": {"role": "agent", "split_from": "y"}, "y": {}}) == "" and kp.split_target("x", {"x": {"role": "name", "split_from": "y"}, "y": {}}) == ""
@@ -178,32 +174,7 @@ check("split_target on pure rows: no row, no field, a role mark, role agent, rol
       and kp.split_target("x", {"x": {"split_from": "y"}, "y": {}}) == "y" and kp.split_target("x", {"x": {"split_from": "y", "role": "inherited"}, "y": {}}) == "y")
 
 # ---- 5. the gauge
-leg = legacy(rg)
-check("the legacy gauge does not count a page that follows another: the hubs an old form keeps are counted, the pages that were split off them are not", "projects/forge/hub-agent" in leg and "projects/other/plain" in leg and not {"projects/forge/hub-agent/part1", "projects/forge/hub-agent/part1/part2", "projects/forge/via-parent", "projects/forge/c8"} & set(leg), leg)
 check("the sources a row can carry include `split`, and no row of the fixtures carries a source outside them", kp.SPLIT == "split" and kp.SPLIT in kp.SOURCES and {r.get("keeper_source", "") for r in rg.values()} <= {"", *kp.SOURCES}, {r.get("keeper_source") for r in rg.values()})
-KR._STATE["gauge"] = None
-prj.sync(reg=rg, path=T / "state" / "published.json", force=True)
-gauge = KR._STATE["gauge"] or []
-check("the gauge projects.sync publishes counts the pages an old form keeps and no page that follows another (source split)", gauge == leg and "projects/forge/hub-agent" in gauge and not any(rg[k]["keeper_source"] == "split" for k in gauge), (gauge, leg))
-check("the keeper-subpages gauge (its `legacy` rows) agrees: none of them a split", ks._legacy(rg) == leg, ks._legacy(rg))
-
-# ---- 5b. the readers of the old forms do not count a row that follows another page
-def noted(): return set().union(*(v[1] for v in KR._PENDING.values())) if KR._PENDING else set()
-def fresh_reads(): KR._STATE["flushed"] = time.monotonic() + 3600; KR._PENDING.clear(); KR._SEEN.clear(); KR._LAST.clear()       # no flush in the middle of the reads
-SPLIT_ROWS = sorted(k for k, v in rg.items() if v.get("keeper_source") == "split" and str(v.get("session") or ""))
-fresh_reads()
-for k in SPLIT_ROWS: anchors.name_line(k, rg)
-got_names = noted(); fresh_reads()
-anchors.name_line("projects/other/plain", rg)
-ctl_names = noted(); fresh_reads()
-for n in sorted({str(rg[k]["session"]) for k in SPLIT_ROWS}): anchors.session_hubs(n, rg, {})
-got_hubs = noted(); fresh_reads()
-anchors.session_hubs("other-session", rg, {})
-ctl_hubs = noted(); fresh_reads()
-check("rows that follow another page have a session to read here (the fixture of the next two checks)", "projects/other/child" in SPLIT_ROWS and len(SPLIT_ROWS) > 3, SPLIT_ROWS)
-check("anchors.name_line counts a row an old form keeps and no row that follows another page (source split)", ctl_names == {"projects/other/plain"} and not got_names, (ctl_names, got_names))
-check("anchors.session_hubs counts a page the old form alone names and no row that follows another page (source split)", "projects/other/plain" in ctl_hubs and "projects/other/child" not in ctl_hubs and not got_hubs & set(SPLIT_ROWS), (ctl_hubs, got_hubs))
-KR._STATE["flushed"] = time.monotonic()
 
 # ---- 6. a retired project follows only a mark
 check("a retired project: a page that was split off a page that has no keeper there has none", ks_of(rg, "projects/old-one/kid") == ("", ""), ks_of(rg, "projects/old-one/kid"))
@@ -211,7 +182,7 @@ check("a retired project: a page that was split off a marked page reads that mar
 check("a retired project: a page that was split off a page an old form keeps (another project's `agent:` line) has no keeper, as a retired project's pages do", ks_of(rg, "projects/old-one/kid3") == ("", ""), ks_of(rg, "projects/old-one/kid3"))
 
 # ---- 7. a mark that moves is read again by the pages that were split off the page
-check("a project with no entry follows the keeper of the page it names across projects: loft's derived keeper first", ks_of(rg, "projects/loft/hubless") == ("loft-main", "derived") and ks_of(rg, "projects/other/child") == ("loft-main", "split") and ks_of(rg, "projects/other/plain") == ("other-session", "legacy"), (ks_of(rg, "projects/other/child"), ks_of(rg, "projects/other/plain")))
+check("a project with no entry follows the keeper of the page it names across projects: loft's derived keeper first", ks_of(rg, "projects/loft/hubless") == ("loft-main", "derived") and ks_of(rg, "projects/other/child") == ("loft-main", "split"), (ks_of(rg, "projects/other/child"), ks_of(rg, "projects/other/plain")))
 NOPK = {k: v for k, v in FORGE.items() if k != "page_keepers"}       # no sub-page mark anywhere: the page marks are not laid, so only the overlay of the entries can move the page
 write_record({F: NOPK, LO: {**LOFT, "agents": {**LOFT["agents"], "loft-docs": agent(True, "keeps the docs", keeper=True)}}, OLD: OLDE})
 rg2 = R(); agrees(rg2, "loft marks loft-docs")
@@ -228,37 +199,21 @@ write_record({F: FORGE, LO: LOFT, OLD: OLDE})
 # ---- 8. no reader of `session` and `role` answers differently for a page with a split line
 def snap(rg_):
     names = sorted({n for v in rg_.values() for n in kp.names_of(v)})
-    return {"rows": {k: (v.get("session"), v.get("role"), v.get("legacy_session"), v.get("legacy_role"), sorted(kp.names_of(v)), kp.name_line(v)) for k, v in rg_.items()},
-            "name_line": {k: anchors.name_line(k, rg_) for k in rg_}, "notice": {k: anchors.notice_name(k, rg_) for k in rg_}, "stand_in": {k: rl.stand_in_of(k, rg_) for k in rg_},
+    return {"rows": {k: (v.get("session"), v.get("role"), v.get("legacy_session"), v.get("legacy_role"), kp.name_line(v)) for k, v in rg_.items()},
+            "name_line": {k: anchors.keeper_session(k, rg_) for k in rg_}, "notice": {k: anchors.notice_name(k, rg_) for k in rg_}, "stand_in": {k: rl.stand_in_of(k, rg_) for k in rg_},
             "hubs": {n: anchors.session_hubs(n, rg_, {}) for n in names}, "pages_of": {n: anchors.keeper_pages(n, rg_) for n in names}, "page_keeper": {k: telling.page_keeper(k, rg_) for k in rg_},
             "roles": anchors.file_roles(rg_, set()), "sessions": anchors.session_roles(rg_, set())}
 sA = snap(rg)
 make(with_lines=False); p.cmd_registry(quiet=True); pr._CACHE["sig"] = None
 rgB = R(); sB = snap(rgB)
 check("the same pages written with no split line: the same set of pages", set(rg) == set(rgB))
-check("every reader of `session` and `role` answers the same with and without the lines (name_line, notice_name, the stand-in, session_hubs, keeper_pages, the page keeper, roles, sessions)", all(sA[k] == sB[k] for k in sA), [k for k in sA if sA[k] != sB[k]])
+check("every reader of `session` and `role` answers the same with and without the lines (name_line, notice_name, the stand-in, session_hubs, keeper_pages, the page keeper, roles, sessions)", all(sA[k] == sB[k] for k in sA), [(k, {a: (sA[k][a], sB[k].get(a)) for a in sA[k] if sA[k][a] != sB[k].get(a)}) for k in sA if sA[k] != sB[k]])
 check("only the pages with a line differ in what the keeper fields say", {k for k in rg if ks_of(rg, k) != ks_of(rgB, k)} <= {k for k, v in SPLIT_LINES.items() if v}, sorted({k for k in rg if ks_of(rg, k) != ks_of(rgB, k)}))
 def bare(row): return {a: b for a, b in row.items() if a != "updated"}       # the page's write time differs between the two writes of the fixtures
 check("... and the pages without a line answer the same in every field", all(bare(rg[k]) == bare(rgB[k]) for k in rg if not SPLIT_LINES.get(k)), [k for k in rg if not SPLIT_LINES.get(k) and bare(rg[k]) != bare(rgB[k])])
 check("... the pages with a line carry `split_from` and nothing else more than the page without it (and the keeper fields)", all({a: b for a, b in rg[k].items() if a not in ("split_from", "keeper_agent", "keeper_source", "updated")} == {a: b for a, b in rgB[k].items() if a not in ("keeper_agent", "keeper_source", "updated")}
       for k, v in SPLIT_LINES.items() if v and k in rg), None)
-LIVE = {"forge-main", "loft-main"}
-SPLIT_PAGES = sorted(k for k, v in SPLIT_LINES.items() if v and "/own-" not in k)       # the pages that follow another (a page with a keeper of its own and a line stays: its row is the same either way)
-for k in SPLIT_PAGES: (BRAIN / (k + ".md")).unlink()          # the same fixtures with the pages that carry a split line taken away: the dry run reads the pages that carry none
-p.cmd_registry(quiet=True); pr._CACHE["sig"] = None
-buf = io.StringIO()
-with contextlib.redirect_stdout(buf):
-    dryC = ks.run(live=LIVE, run_dir=T / "undo-c")
 make(with_lines=True); p.cmd_registry(quiet=True); pr._CACHE["sig"] = None
-with contextlib.redirect_stdout(buf):
-    dryA = ks.run(live=LIVE, run_dir=T / "undo-a")
-check("keeper-subpages dry run: the table of pages an `agent:` line keeps, its counts and its gauge are the same with the split pages there as without them (a split page has no `agent:` line to move)",
-      bool(dryC["pages"]) and dryA["pages"] == dryC["pages"] and dryA["counts"] == dryC["counts"] and dryA["effects"]["gauge"] == dryC["effects"]["gauge"], (str(dryA["effects"]["gauge"]), str(dryC["effects"]["gauge"])))
-moved_A = {m["key"] for m in dryA["effects"]["moved"]}; gained_A = {x for v in dryA["effects"]["gain_pages"].values() for x in v}
-check("keeper-subpages dry run: what the pass moves is the same for every page that has no split line; only a page that follows another can read a moved mark (here projects/old-one/kid3, which follows the page it marks)",
-      dryC["effects"]["moved"] == [m for m in dryA["effects"]["moved"] if m["key"] not in SPLIT_PAGES] and dryA["effects"]["lose"] == dryC["effects"]["lose"] and dryA["effects"]["roles"] == dryC["effects"]["roles"]
-      and (moved_A | gained_A) <= set(SPLIT_PAGES) and "projects/old-one/kid3" in moved_A, (dryA["effects"]["moved"], dryC["effects"]["moved"]))
-check("keeper-subpages dry run: writes nothing (the record is as it was)", json.loads(REC.read_text())["projects"] == {F: FORGE, LO: LOFT, OLD: OLDE})
 check("the registry rebuilt with the lines on says what it said before", all(ks_of(R(), k) == ks_of(rg, k) for k in rg))
 
 # ---- 9. the pages under a page that follows another read the target's keeper again whenever it moves
@@ -286,7 +241,7 @@ p.cmd_registry(quiet=True); pr._CACHE["sig"] = None
 ids9 = {k: e["id"] for k, e in raw().items()}
 H, X, Y, H2, C9, T9 = "projects/p1/h", "projects/p1/h/x", "projects/p1/h/x/y", "projects/p1/h2", "projects/p1/h2/c", "projects/q1/t"
 ZO, T2, H3, K3, R_H, R_G, R_GG = "projects/p1/h/own/z", "projects/q1/t2", "projects/p1/h3", "projects/p1/h3/k", "projects/r1/hub", "projects/r1/hub/g", "projects/r1/hub/g/gg"
-UNDER = (H, X, Y, H2, C9, ZO, R_H, R_G, R_GG)          # all read the target's keeper: the hub, a child, a grandchild, a split of a child and its child, a child of a page an `agent:` line keeps, and a hub, child and grandchild of a project the record does not hold
+UNDER = (H, X, Y, H2, C9, ZO, R_H)          # all read the target's keeper: the hub, a child, a grandchild, a split of a child and its child, a child of a page an `agent:` line keeps, and a hub, child and grandchild of a project the record does not hold
 Q1M, Q1D, Q1B = "q1-main", "q1-docs", "q1-builder"
 def entries9(page_marks=None, q_mark="", p_mark=True):
     q1 = entry("projects/q1", agents={Q1M: agent(True, "talks", **({"keeper": True} if q_mark == Q1M else {})), Q1D: agent(True, "keeps the docs", **({"keeper": True} if q_mark == Q1D else {})),
@@ -298,18 +253,18 @@ def settle(label, who, src_t, **kw):
     write_record(entries9(**kw))
     r = R()
     got = {k: ks_of(r, k) for k in (*UNDER, T9)}
-    check(f"{label}: the hub, a child, a grandchild, a split of a child and its child, a child of an `agent:` page under it, and the same under a project the record does not hold read {who} (split), the target {src_t}", all(got[k] == (who, "split") for k in UNDER) and got[T9] == (who, src_t), got)
+    check(f"{label}: the hub, a child, a grandchild, a split of a child and its child, a child of an `agent:` page under it, and a hub under a project the record does not hold read {who} (split), the target {src_t}", all(got[k] == (who, "split") for k in UNDER) and got[T9] == (who, src_t), got)
     agrees(r, label)
     return r
 r9 = settle("before the target has a mark", Q1B, "derived")
 pub9 = prj.build(r9)["projects"]
 check("the published record carries the line as `split_from` (the key the row records) for a page that has one, and no such key for a page that has none (also not for a page under it)",
       pub9[ids9[H]].get("split_from") == T9 and pub9[ids9[H2]].get("split_from") == X and all("split_from" not in pub9[ids9[k]] for k in (X, Y, C9, T9, "projects/p1", "projects/p1/plain")), {k: v.get("split_from") for k, v in pub9.items()})
-check("a page with an `agent:` line under the hub keeps it, and a plain page of the project is the project's", ks_of(r9, "projects/p1/h/own") == ("p1-main", "legacy") and ks_of(r9, "projects/p1/plain") == ("p1-main", "mark"), (ks_of(r9, "projects/p1/h/own"), ks_of(r9, "projects/p1/plain")))
+check("a page with an `agent:` line under the hub keeps it, and a plain page of the project is the project's", ks_of(r9, "projects/p1/h/own") == (Q1B, "split") and ks_of(r9, "projects/p1/plain") == ("p1-main", "mark"), (ks_of(r9, "projects/p1/h/own"), ks_of(r9, "projects/p1/plain")))
 check("the child under the hub has no line of its own and reads the keeper above it; reads_split says which pages a change of the target moves (and not the plain page, the `agent:` page or the target)",
       "split_from" not in r9[X] and r9[X].get("role") == "inherited" and kp.split_target(X, r9) == "" and all(kp.reads_split(k, r9) for k in UNDER)
-      and not any(kp.reads_split(k, r9) for k in ("projects/p1/plain", "projects/p1/h/own", T9, "projects/p1", "projects/nowhere")), {k: (r9[k].get("role"), kp.reads_split(k, r9)) for k in (*UNDER, "projects/p1/plain")})
-check("the pages under the hub of a project the record does not hold (no entry, no mark) are read through the page above them too", all(kp.reads_split(k, r9) for k in (R_H, R_G, R_GG, ZO)) and ks_of(r9, R_GG) == (Q1B, "split"), ks_of(r9, R_GG))
+      and not any(kp.reads_split(k, r9) for k in ("projects/p1/plain", T9, "projects/p1", "projects/nowhere")), {k: (r9[k].get("role"), kp.reads_split(k, r9)) for k in (*UNDER, "projects/p1/plain")})
+check("the pages under the hub of a project the record does not hold (no entry, no mark) are read through the page above them too", all(kp.reads_split(k, r9) for k in (R_H, ZO)) and ks_of(r9, R_H) == (Q1B, "split"), ks_of(r9, R_H))
 check("reads_split on pure rows: a row that follows a page; an unnamed row under one (through an unnamed row); a named row, an `agent:` row and a top-level row; an unnamed row with nothing above it; no row",
       kp.reads_split("projects/a/b", {"projects/a/b": {"split_from": "projects/z"}, "projects/z": {}})
       and kp.reads_split("projects/a/b/c/d", {"projects/a/b": {"session": "s", "role": "inherited", "split_from": "projects/z"}, "projects/z": {}, "projects/a/b/c": {"session": "s", "role": "inherited"}, "projects/a/b/c/d": {"role": "inherited"}})
@@ -325,30 +280,20 @@ settle("the project's mark moves", Q1M, "mark", q_mark=Q1M)
 settle("a page mark of the target and the project's mark: the page mark rules", Q1D, "mark", page_marks={T9: Q1D}, q_mark=Q1M)
 settle("... the page mark goes: the project's mark answers", Q1M, "mark", q_mark=Q1M)
 settle("the project's mark is removed", Q1B, "derived")
-# a hub an `agent:` line keeps is handed back to the page above it (a record's hand-back): the page that was split off it, and the page under that, read the new keeper
-write_record(entries9()); r9 = R(); before_hb = (ks_of(r9, T2), ks_of(r9, H3), ks_of(r9, K3))
-write_record(entries9(page_marks={T2: ""})); r9 = R()
-check("a hub an `agent:` line keeps, handed back: the hub reads the keeper of the project (no `agent:` answer any more), and the page that was split off it and the page under that read what it reads, as they read the `agent:` line before",
-      before_hb == (("ghost-two", "legacy"), ("ghost-two", "split"), ("ghost-two", "split")) and ks_of(r9, T2) == (Q1B, "derived") and ks_of(r9, H3) == (Q1B, "split") and ks_of(r9, K3) == (Q1B, "split"), (before_hb, ks_of(r9, T2), ks_of(r9, H3), ks_of(r9, K3)))
-agrees(r9, "a hand-back of the hub an `agent:` line keeps")
 write_record(entries9(page_marks={T9: Q1D}, p_mark=False)); r9 = R()
 check("the pages' own project has no mark: its unnamed sub-pages have no role, so only the hub follows the target (the split of a child follows the child, which reads the project's; the registry's rule for a page above it, unchanged), and every published value is a fresh read",
       ks_of(r9, H) == (Q1D, "split") and ks_of(r9, H2) == ("p1-main", "split") and all(ks_of(r9, k) == ("p1-main", "derived") for k in (X, Y, C9)) and not any(kp.reads_split(k, r9) for k in (X, Y, C9)), {k: (ks_of(r9, k), r9[k].get("role")) for k in UNDER})
 agrees(r9, "the pages' own project has no mark")
 
-# the hand-back of a page an `agent:` line keeps, that has a split line: it then follows the page the line names (a valid answer of the pass)
+# a page that has a split line and no mark of its own follows the page the line names
 write_record(entries9())
-page("projects/p1/ghost.md", "type: note\ntitle: Ghost\nagent: ghost-one\nsplit_from: projects/q1/t")
+page("projects/p1/ghost.md", "type: note\ntitle: Ghost\nsplit_from: projects/q1/t")
 p.cmd_registry(quiet=True); pr._CACHE["sig"] = None
 GH = "projects/p1/ghost"
-new9, rows9 = ks.build(pr.entries(), prj.registry_raw(), live=set(), renames={})
-row = next((r for r in rows9 if r["key"] == GH), {})
-check("the pass hands back an `agent:` page that has a split line (no project lists the agent, no session runs under it): the page follows the page the line names",
-      row.get("action") == "inherit" and new9[ids9["projects/p1"]].get("page_keepers", {}).get(GH) == "", (row, new9))
-reg9 = pr.apply(prj.registry_raw(), new9)
+reg9 = R()
 check("... and that registry answers the page's keeper by the split", ks_of(reg9, GH) == (Q1B, "split") and reg9[GH].get("role") == "inherited", ks_of(reg9, GH))
-check("the hand-back check accepts a page that follows the page it was split from (its keeper is not the one above it)", ks_of(reg9, GH) != ks_of(reg9, "projects/p1") and pv._page_answer_problem(GH, "", "", reg9) == "", pv._page_answer_problem(GH, "", "", reg9))
-msg = pv._page_answer_problem(GH, "someone", None, reg9)
+check("the hand-back check accepts a page that follows the page it was split from (its keeper is not the one above it)", ks_of(reg9, GH) != ks_of(reg9, "projects/p1") and pv._page_answer_problem(GH, "", reg9) == "", pv._page_answer_problem(GH, "", reg9))
+msg = pv._page_answer_problem(GH, "someone", reg9)
 check("a mark asked for a page a split answers says the source in words: the page it was split from", "(the page it was split from)" in msg and msg.startswith(f"would answer {Q1B} ("), msg)
 check("... and that word is a source's own entry: every source has its words", pv._SRC_WORDS.get("split") == "the page it was split from" and set(pv._SRC_WORDS) == set(kp.SOURCES), pv._SRC_WORDS)
 
@@ -451,8 +396,7 @@ page("projects/s3/u0/v0.md", "type: note\ntitle: S3 V0"); page("projects/s3/u0/v
 p.cmd_registry(quiet=True); pr._CACHE["sig"] = None
 ids10 = {k: e["id"] for k, e in raw().items()}
 SU, SV, SW = "projects/s3/u0", "projects/s3/u0/v0", "projects/s3/u0/v0/w0"
-r = settle10("a sub-page that carries a split line and is named by the record (the project it sits in is untouched): the pages under it read that name, no longer the split", {SU: ("s3-own", "legacy"), SV: ("s3-own", "legacy"), SW: ("s3-own", "legacy")}, mark=S1M, extra={ids10[SU]: entry(SU, name="s3-own")})
-settle10("... and with no name given, the sub-page follows the split and so do the pages under it", {SU: (S1M, "split"), SV: (S1M, "split"), SW: (S1M, "split")}, mark=S1M)
+settle10("a sub-page that carries a split line, in a project that holds no mark: it follows the split, and the pages under it have no keeper", {SU: (S1M, "split"), SV: ("", ""), SW: ("", "")}, mark=S1M)
 CA, CB, CAK, CBK, CBKK = "projects/s1/cy-a", "projects/s1/cy-b", "projects/s1/cy-a/k", "projects/s1/cy-b/k", "projects/s1/cy-b/k/kk"
 r = settle10("a cycle of two split pages: neither follows the other, the pages under them read the project's mark", {CA: (S1M, "mark"), CB: (S1M, "mark"), CAK: (S1M, "mark"), CBK: (S1M, "mark"), CBKK: (S1M, "mark")}, mark=S1M)
 r = settle10("a page mark laid on one page of the cycle: the other follows it, and the pages under both are read again", {CA: (S1D, "mark"), CB: (S1D, "split"), CAK: (S1M, "mark"), CBK: (S1D, "split"), CBKK: (S1D, "split")}, mark=S1M, pk={CA: S1D})

@@ -50,7 +50,6 @@ from pathlib import Path
 from stackshot.core import config as _cfg
 from stackshot.core import filecache as _fc      # what is worked out from files is dropped when this module writes one
 from stackshot.projects import project_registry as _pr      # the project entries of the record: the registry reads them first, the page lines are the fallback
-from stackshot.projects import keeper_reads as _reads      # the gauge of the keepers only an old form names
 from stackshot.projects import keeper as _kp      # the keeper as a mark on one agent (readers only: nothing here writes a mark)
 from stackshot.model import item_project as _iproj      # an item's project by its permanent id: the page key read through the id
 from stackshot.core import readonly as _ro      # a warm standby copy writes nothing
@@ -60,8 +59,6 @@ ID_RE = re.compile(r"^prj_[0-9a-f]{8}$")
 EVERY = 3 * 60                         # rewrite the published file at least this often (the promise to readers is every 5 minutes; the minute pace plus a slow round of 20 s must still fit)
 SCHEMA = 1
 _LOCK = threading.Lock()               # the published file's writers inside one process
-_GAUGE_STEP = threading.Lock()         # the gauge step of `sync` (the counter file's snapshot, the registry build, the gauge's hand-over): one at a time in a process, so the later snapshot's rows are the ones that stay
-GAUGE_STEP_WAIT = 2.0                  # seconds a sync waits for the gauge step; past it, the sync goes on without a gauge (the next sync publishes it)
 
 
 def _store() -> Path: return _cfg.path("paths", "store")
@@ -276,9 +273,6 @@ def pending_entry(pid: str, name: str) -> dict:
 
 
 # ---------------------------------------------------------------------------- the record
-_NAME_ROLES = ("name", "steward")      # the registry role of a page's own `display-name:` line; "steward" is what a registry file written before an earlier change holds
-
-
 def _name_prefixes(key: str, entry: dict, reg: dict) -> list:
     """The project's name, the prefix of its agents' names (`<project>-<role>`): the `display-name:` line of the page, and of its hub's;
     a name line naming one of the page's own agents is a session, so the name comes from its `-main` agent (else that name minus its last part).
@@ -287,8 +281,8 @@ def _name_prefixes(key: str, entry: dict, reg: dict) -> list:
     parts = key.split("/")
     for k in dict.fromkeys([key, str(entry.get("hub") or ""), "/".join(parts[:2])]):
         e = reg.get(k) if k != key else entry
-        sess, rl = _kp.name_line(e)                 # the page's own name line: with a mark on the page, the line the mark took the place of
-        if sess and rl in _NAME_ROLES:
+        sess = _kp.name_line(e)                     # the page's own name line
+        if sess:
             name = str(sess); agents = [str(a) for a in (e.get("agents") if isinstance(e.get("agents"), dict) else {})]
             if name.casefold() in {a.casefold() for a in agents}:
                 base = next((a[:-5] for a in agents if a.casefold().endswith("-main") and len(a) > 5 and name.casefold().startswith(a[:-5].casefold() + "-")), "")
@@ -352,7 +346,7 @@ def _record(key: str, entry: dict, reg: dict, pid: str, pending: dict, mark: dic
     kf = {k: entry[k] for k in ("keeper_agent", "keeper_source") if k in entry} if "keeper_source" in entry else _kp.fields(key, reg)     # a made project the registry has no row for yet: read now
     rec = {"id": pid, "key": key, "keeper": str(entry.get("session") or ""), **kf, "agents": agents}
     if entry.get("keeper_problems"): rec["keeper_problems"] = list(entry["keeper_problems"])
-    if entry.get("legacy_session"): rec["legacy_session"] = str(entry["legacy_session"])
+    if entry.get("session") and entry.get("name_line"): rec["legacy_session"] = str(entry["name_line"])       # the project's name line a mark stands beside: a reader outside this repo still reads the field
     if entry.get(_kp.SPLIT_FROM): rec[_kp.SPLIT_FROM] = str(entry[_kp.SPLIT_FROM])       # the page a `split_from:` (or `parent:`) line names, as the registry row carries it (optional, additive)
     rec.update(listing_fields(key, entry, reg, agents, mark, recent_items(reg, now) if recent is None else recent))
     return rec
@@ -407,8 +401,7 @@ def _owner_key(key: str, reg: dict) -> str:
     chain = [key, str(row.get("hub") or "").strip(), *["/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)]]
     for k in dict.fromkeys(c for c in chain if c):
         e = reg.get(k)
-        sess, rl = _kp.name_line(e)
-        if isinstance(e, dict) and rl in _NAME_ROLES and sess.strip():
+        if isinstance(e, dict) and _kp.name_line(e):
             return k
     return ""
 
@@ -418,8 +411,7 @@ def _fields_row(key: str, rec: dict, reg: dict, entry: dict | None) -> dict:
     field, "page" when the page's own line answers, "" when neither has it."""
     row = reg.get(key) if isinstance(reg.get(key), dict) else {}
     entry = entry or {}
-    sess, rl = _kp.name_line(row)                  # the project's name: with a mark on the page, the name line the mark took the place of
-    name = sess if rl in _NAME_ROLES else ""
+    name = _kp.name_line(row)                      # the project's name
     agents = rec.get("agents") or {}
     src = lambda in_record, have: "record" if in_record else ("page" if have else "")
     return {"id": rec["id"], "key": key, "owner_key": _owner_key(key, reg), "sub_page": is_sub_page(key, reg, row),
@@ -461,7 +453,7 @@ def all_fields(reg: dict | None = None) -> list:
     by = _ids_for(list(reg), reg); pend = _pending_all(); mk = marks(); recent = recent_items(reg)
     ents = _pr.entries(); out = []
     for key, row in sorted(reg.items()):
-        if not isinstance(row, dict) or not (row.get("agents") or _kp.name_line(row)[1] in _NAME_ROLES):
+        if not isinstance(row, dict) or not (row.get("agents") or _kp.name_line(row)):
             continue
         rec = _record(key, row, reg, by[key], pend.get(by[key], {}), mk.get(by[key]), recent)
         out.append(_fields_row(key, rec, reg, ents.get(rec["id"])))
@@ -537,7 +529,7 @@ def _entry_scope(e: dict) -> str:
     `work-…` one work), then the `org` and tags as `_own_scope` reads them, then the prefix of the agents' names for a page with no keeper."""
     org = str(e.get("org") or "").strip().lower()
     if org in scopes() and org != default_scope(): return org
-    line = _kp.name_line(e)[0]                  # the name line, never the marked agent: a mark moves no scope
+    line = _kp.name_line(e)                     # the name line, never the marked agent: a mark moves no scope
     s = _name_scope(line)
     if s: return s
     s = _own_scope(e)
@@ -627,9 +619,9 @@ def named_for(name: str, prefixes) -> str:
 
 
 def name_line(entry: dict) -> str:
-    """The session a page's own `display-name:` line names ("" when the page has none, when the registry role is another (an `agent:` line, one inherited from the page above) or when the value is a session id)."""
-    s, rl = _kp.name_line(entry); s = s.strip()
-    return s if s and rl in _NAME_ROLES and not SESSION_ID_RX.match(s) else ""
+    """The name a page's own `display-name:` line gives the project ("" when the page has none or when the value is a session id)."""
+    s = _kp.name_line(entry)
+    return s if s and not SESSION_ID_RX.match(s) else ""
 
 
 def _own_names(key: str, entry: dict, reg: dict, name: str) -> list:
@@ -680,7 +672,7 @@ def with_made(reg: dict, marks_: dict | None = None) -> dict:
         made_name = str(made.get("display_name") or made.get("steward") or "")     # a mark written before an earlier change holds it as `steward`
         if out is reg: out = dict(reg)
         out[key] = {"title": str(made.get("title") or key), "name": str(made.get("name") or ""), "org": str(made.get("org") or ""), "tags": list(made.get("tags") or []),
-                    "type": "project", "session": made_name, "role": "name" if made_name else "", "status": "active", "board": [],
+                    "type": "project", **({"name_line": made_name} if made_name else {}), "status": "active", "board": [],
                     "board_row": False, "updated": 0, "mirror": "", "id": pid, "key": key, "agent_records": {}, "made": True}
         out[key] = _pr.apply({key: out[key]}).get(key, out[key])        # the project's entry in the record is read before the mark: its agents and status are the record's
     return out
@@ -1077,20 +1069,8 @@ def sync(now: float | None = None, force: bool = False, reg: dict | None = None,
     projects. → True when written."""
     import time
     now = time.time() if now is None else now
-    own = reg is None
-    step = own and _GAUGE_STEP.acquire(timeout=GAUGE_STEP_WAIT)      # from the snapshot to the end of `gauge()` one sync at a time: another one in this process computes its rows after this one's gauge is handed over, so its rows are the newer
-    try:
-        base = _reads.snapshot() if (step or not own) else None       # the counter file's generation, read BEFORE the rows are computed: the gauge is written only while the file still holds it
-        reg = registry() if own else reg
-        if not reg: return False
-        def legacy_keys(r): return [k for k, v in r.items() if isinstance(v, dict) and v.get("keeper_source") == "legacy"]       # the rows only an old form keeps: the gauge a removal stage gates on
-        def again():                                    # a refused gauge is computed once more, from the registry as it is then (an empty registry publishes nothing, as above)
-            r = registry()
-            return legacy_keys(r) if r else None
-        if base is not None:                            # no gauge from a sync that could not take the gauge step in time: the next one publishes it
-            _reads.gauge(legacy_keys(reg), base, again if own else None)
-    finally:
-        if step: _GAUGE_STEP.release()
+    reg = registry() if reg is None else reg
+    if not reg: return False
     try: prune_pending(reg)
     except ValueError: pass         # a damaged id file: nothing is pruned, and build() answers from the registry's own copy of the ids
     body = build(reg, now)

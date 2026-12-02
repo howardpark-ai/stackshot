@@ -625,7 +625,7 @@ def carried(prev_judged: dict[str, Any], items: dict[str, dict[str, Any]], picke
 
 
 # ---------- reporting ----------
-FRONT_ROLES = ("front", "keeper")     # anchors.session_roles: a user-facing agent, and a page's name-line session (the one the owner talks to)
+FRONT_ROLES = ("front",)     # anchors.session_roles: a user-facing agent
 
 
 def _norm_name(v: Any) -> str:

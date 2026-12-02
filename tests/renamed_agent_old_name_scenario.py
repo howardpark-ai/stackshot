@@ -74,7 +74,7 @@ from stackshot.projects import project_registry as _projects_registry
 from stackshot.web.ui import render as ui_render
 page("projects/hand.md", "type: project\ntitle: Hand proj\ndisplay-name: home-hand-page\nagents:\n  home-hand-main: talks to the owner\nstatus: active")
 page("projects/plain.md", "type: project\ntitle: Plain proj\ndisplay-name: home-plain-page\nagents:\n  home-plain-main: stays as it is\nstatus: active")
-page("projects/line.md", "type: project\ntitle: Line proj\ndisplay-name: home-line-main\nstatus: active")
+page("projects/line.md", "type: project\ntitle: Line proj\ndisplay-name: home-line-main\nkeeper: home-line-main\nagents:\n  home-line-main: talks to the owner\nstatus: active")
 p.cmd_registry(quiet=True)
 text = lambda h: re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", h))
 def pid(key): return prj.ref(key)["id"]

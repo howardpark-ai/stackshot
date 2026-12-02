@@ -182,14 +182,14 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
             if mach_rm:
                 _ma.remove(mstore, key, mach_rm)
             _ma.save(mstore)
-    keeper = _anc.name_line(key)
+    keeper = _anc.keeper_session(key)
     stew = _anc.notice_name(key) or keeper           # a sub-page's notices go to the root's name, not its keeper
     kept = f"; kept by {keeper}" if keeper and keeper != stew else ""
     try:
         hub = json.load(open(_cfg.state("anchor-hub", "status.json"), encoding="utf-8")).get("anchors") or {}
     except Exception:
         hub = {}
-    kp = _telling.page_keeper(key)                               # its keeper, not the retired name-line session
+    kp = _telling.page_keeper(key)                               # its keeper
     who_gets = f"router: rules this project; keeper: {kp or 'none: no page, hub or scope general agent lists a -main agent'}{kept}"
     out = f"{key} anchors ({who_gets}):\n" + (_anc.fmt(store.get(key, []), hub, boxes) if store.get(key) or not mstore.get(key) else "") + _machine_listing(mstore.get(key, []))
     for u in add or []:

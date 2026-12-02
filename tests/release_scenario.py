@@ -1412,7 +1412,7 @@ for what, files, want in (("pyproject.toml alone", ("pyproject.toml",), {S_, H_}
                           ("stackshot/fleet/fleet.py: the server and the hub", ("stackshot/fleet/fleet.py",), {S_, H_}), ("stackshot/fleet/liveness.py: the server and the hub", ("stackshot/fleet/liveness.py",), {S_, H_}),
                           ("stackshot/router/routing.py: the server and the hub", ("stackshot/router/routing.py",), {S_, H_}), ("stackshot/fleet/inbox.py: the server and the hub", ("stackshot/fleet/inbox.py",), {S_, H_}),
                           ("stackshot/fleet/sessions_registry.py: the server and the hub", ("stackshot/fleet/sessions_registry.py",), {S_, H_}), ("stackshot/core/interp.py: the server and the hub", ("stackshot/core/interp.py",), {S_, H_}),
-                          ("stackshot/projects/page_keeper.py: nothing (a one-off script)", ("stackshot/projects/page_keeper.py",), set()), ("stackshot/anchors/anchor_hub_google_auth.py: nothing (a one-off script)", ("stackshot/anchors/anchor_hub_google_auth.py",), set())):
+                          ("stackshot/projects/rename_page.py: nothing (a one-off script)", ("stackshot/projects/rename_page.py",), set()), ("stackshot/anchors/anchor_hub_google_auth.py: nothing (a one-off script)", ("stackshot/anchors/anchor_hub_google_auth.py",), set())):
     rc, got, out = plan(*files)
     units = got[0].split()[1:] if got and got[0] != "restarts: none" else []
     check(f"deploy.sh plan: {what} restarts exactly {sorted(want) or 'nothing'}, the server first", rc == 0 and len(got) == 1 and set(units) == want and len(units) == len(want) and (not units or S_ not in units or units[0] == S_), (rc, got, out[-300:]))
@@ -1434,7 +1434,7 @@ for what, files, want in (("stackshot/web/minute.py", ("stackshot/web/minute.py"
                           ("units/stackshot-reload.path: the server only", ("units/stackshot-reload.path",), [S_]), ("units/stackshot-reload.service.in: the server only", ("units/stackshot-reload.service.in",), [S_]),
                           ("units/anchor-hub.service.in: the hub only", ("units/anchor-hub.service.in",), [H_]), ("units/stackshot-puller.service.in: the puller only", ("units/stackshot-puller.service.in",), [P_]),
                           ("stackshot/fleet/puller.py: the puller only", ("stackshot/fleet/puller.py",), [P_]), ("stackshot/anchors/anchor_hub.py: the hub only", ("stackshot/anchors/anchor_hub.py",), [H_]),
-                          ("a suite (tests/x_scenario.py)", ("tests/x_scenario.py",), []), ("a doc only", ("docs/notes.md",), []), ("a one-off script (stackshot/projects/page_keeper.py)", ("stackshot/projects/page_keeper.py",), [])):
+                          ("a suite (tests/x_scenario.py)", ("tests/x_scenario.py",), []), ("a doc only", ("docs/notes.md",), []), ("a one-off script (stackshot/projects/rename_page.py)", ("stackshot/projects/rename_page.py",), [])):
     rc, units_, got, out = plan_units(*files, home=HOME_MIN)
     check(f"deploy.sh plan, minute unit installed: {what} restarts exactly {want or 'nothing'}, in that order (the minute unit right after the server)", rc == 0 and len(got) == 1 and units_ == want, (rc, got, out[-300:]))
     rc, units_, got, out = plan_units(*files, home=HOME_NONE)

@@ -140,7 +140,7 @@ check("the item page lists the anchors scoped to this item and no other", PR not
 import time, threading
 from stackshot.anchors import anchors as ANC; from stackshot.router import routing
 (T / "store/a/1.json").unlink()
-PAGE = lambda sess: {"title": "p", "name": "p", "org": "home", "tags": [], "type": "project", "session": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": "https://example.invalid/p"}
+PAGE = lambda sess: {"title": "p", "name": "p", "org": "home", "tags": [], "type": "project", "session": sess, **({"role": "mark", "agents": {sess: "keeps it"}} if sess else {}), "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": "https://example.invalid/p"}
 REG = {"pages": {A: PAGE("keep-alpha"), B: PAGE(""), C: PAGE("keep-gamma")}}
 (T / "store/projects.json").write_text(json.dumps(REG))
 def item2(i, project, status="open", mover="mv-alpha", **meta):

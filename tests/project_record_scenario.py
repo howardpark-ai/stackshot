@@ -56,7 +56,7 @@ from stackshot.projects import pages as p; from stackshot.projects import projec
 p.cmd_registry(quiet=True); R = reg()
 check("registry: every page has an id of the form prj_<8 hex>, all different", all(ID.match(e.get("id", "")) for e in R.values()) and len({e["id"] for e in R.values()}) == len(R) == 6, {k: e.get("id") for k, e in R.items()})
 check("registry: every page carries its key as a field", all(e.get("key") == k for k, e in R.items()))
-check("registry: the old fields are all still there (session, role, agents, back_agents, hub, status)", R["projects/alpha"]["session"] == "home-sparrow" and R["projects/alpha"]["role"] == "name"
+check("registry: the old fields are all still there (name_line, agents, back_agents, hub, status; the old session and role of a name line are gone)", R["projects/alpha"]["session"] == "" and R["projects/alpha"]["name_line"] == "home-sparrow" and "role" not in R["projects/alpha"]
       and R["projects/alpha"]["agents"] == {"home-sparrow-main": "talks to Oliver", "home-sparrow-docs": "keeps the docs", "home-sparrow-engineer": "builds and merges"}
       and R["projects/alpha"]["back_agents"] == {"home-sparrow-engineer": "builds and merges"} and R["ops/alpha-tool"]["hub"] == "projects/alpha" and R["projects/alpha"]["status"] == "active", R["projects/alpha"])
 ids0 = {k: e["id"] for k, e in R.items()}
@@ -109,7 +109,7 @@ A_ID, B_ID, G_ID, SUB_ID, TOOL_ID = (ids0[k] for k in ("projects/alpha", "projec
 
 # ---- 2. lookup: one function, id or key
 rec = prj.ref(A_ID)
-check("ref(id) → the record {id, key, keeper, keeper_agent, keeper_source, agents} plus the scope and listing fields", rec and set(rec) == RECORD_FIELDS and rec["key"] == "projects/alpha" and rec["id"] == A_ID and rec["keeper"] == "home-sparrow", rec)
+check("ref(id) → the record {id, key, keeper, keeper_agent, keeper_source, agents} plus the scope and listing fields", rec and set(rec) == RECORD_FIELDS and rec["key"] == "projects/alpha" and rec["id"] == A_ID and rec["keeper"] == "", rec)
 check("ref(full key) → the same record", prj.ref("projects/alpha") == rec)
 check("ref(bare slug) → the same record (a bare slug names a page in the first dir)", prj.ref("alpha") == rec)
 check("project_ref is the name the design gives the lookup, in the module and in the save steps' module", prj.project_ref(A_ID) == rec and _mover_steps.project_ref("alpha") == rec and _mover_steps.project_ref(A_ID) == rec and _mover_steps.project_ref("nope") is None)
@@ -129,7 +129,7 @@ check("agents: {name: {front, role, mandate_line}} — a top-level entry is fron
     "home-sparrow-docs": {"front": True, "role": "docs", "mandate_line": "keeps the docs"},
     "home-sparrow-engineer": {"front": False, "role": "engineer", "mandate_line": "builds and merges"}}, ag)
 check("agents: a name that does not start with the project's name gets its last dash part as the role", prj.ref("gamma")["agents"] == {"odd-name-review": {"front": True, "role": "review", "mandate_line": "reviews"}}, prj.ref("gamma"))
-check("agents: a page with no agents map has none; its keeper is still named", prj.ref("beta")["agents"] == {} and prj.ref("beta")["keeper"] == "home-beta")
+check("agents: a page with no agents map has none; it has no keeper until one is marked", prj.ref("beta")["agents"] == {} and prj.ref("beta")["keeper"] == "")
 check("agents: the registry holds the same records beside the old flat map", reg()["projects/alpha"]["agent_records"] == ag, reg()["projects/alpha"].get("agent_records"))
 
 # ---- 4. the published file
@@ -148,7 +148,7 @@ check("projects.json: generated is a UTC stamp of the write (ISO, Z)", re.fullma
 check("projects.json: one record per page keyed by id, each exactly {id, key, keeper, keeper_agent, keeper_source, agents} plus the scope and listing fields", set(J["projects"]) == set(ids0.values()) and all(set(r) == RECORD_FIELDS and J["projects"][r["id"]] is r for r in J["projects"].values())
       and all(i == r["id"] for i, r in J["projects"].items()), list(J["projects"].values())[:1])
 check("projects.json: by_key maps every page key to its id", J["by_key"] == {k: i for k, i in ids0.items() if k in {r["key"] for r in J["projects"].values()}} and J["by_key"]["projects/alpha"] == A_ID, J["by_key"])
-check("projects.json: the agents are the records (front, role, mandate_line)", J["projects"][A_ID]["agents"] == ag and J["projects"][A_ID]["keeper"] == "home-sparrow" and J["projects"][B_ID]["agents"] == {})
+check("projects.json: the agents are the records (front, role, mandate_line)", J["projects"][A_ID]["agents"] == ag and J["projects"][A_ID]["keeper"] == "" and J["projects"][B_ID]["agents"] == {})
 check("projects.json: the same content as the lookup", all(prj.ref(i) == r for i, r in J["projects"].items()))
 mt = PJ.stat().st_mtime_ns
 check("fresh and unchanged: not rewritten (150 s later)", _projects_registry._projects_sync(now=t0 + 150) is False and PJ.stat().st_mtime_ns == mt and pj()["generated"] == J["generated"])
@@ -187,20 +187,20 @@ def post(project, name, sender, role="triage", front=True, mandate="sorts the in
     """sender: a session's name from the fixtures is sent as its transcript id (what $CLAUDE_CODE_SESSION_ID holds); raw=True sends it as written."""
     return _rt_client._client_post("box-c", "project-agent", {"project": project, "name": name, "role": role, "front": front, "mandate": mandate, "sender": sender if raw else U.get(sender, sender)})
 def agents_of(pid): return prj.ref(pid)["agents"]
-st, out = post(A_ID, "home-sparrow-triage", "home-sparrow")
-check("the keeper may list an agent (project by id, the keeper by its transcript id): 200, listed in the record (nothing owed: the page's agents block is written from it)", st == 200 and out["page_owed"] is False and out["key"] == "projects/alpha" and out["project"] == A_ID
+st, out = post(A_ID, "home-sparrow-triage", "home-sparrow-main")
+check("a front agent of the project may list an agent (project by id, the agent by its transcript id): 200, listed in the record (nothing owed: the page's agents block is written from it)", st == 200 and out["page_owed"] is False and out["key"] == "projects/alpha" and out["project"] == A_ID
       and out["agent"] == {"home-sparrow-triage": {"front": True, "role": "triage", "mandate_line": "sorts the incoming"}}, (st, out))
 check("…the reply says the record has it and the page follows", "in the project record" in out["note"] and out["mirror"]["state"] == "written", out.get("note"))
 check("…the record has it (no page_owed), and the page now holds its line, written from the record", agents_of(A_ID)["home-sparrow-triage"] == {"front": True, "role": "triage", "mandate_line": "sorts the incoming"}
       and "home-sparrow-triage: sorts the incoming" in (T / "brain/projects/alpha.md").read_text(), agents_of(A_ID))
 check("…and the published file shows it at once, with no page_owed", "page_owed" not in pj()["projects"][A_ID]["agents"]["home-sparrow-triage"] and "home-sparrow-triage" in pj()["projects"][A_ID]["agents"])
 from stackshot.projects import project_registry as _prr
-check("…and the entry keeps who asked and when, in the record only (no pending entry is made)", _prr.entries()[A_ID]["agents"]["home-sparrow-triage"]["by"] == U["home-sparrow"] and "at" in _prr.entries()[A_ID]["agents"]["home-sparrow-triage"]
+check("…and the entry keeps who asked and when, in the record only (no pending entry is made)", _prr.entries()[A_ID]["agents"]["home-sparrow-triage"]["by"] == U["home-sparrow-main"] and "at" in _prr.entries()[A_ID]["agents"]["home-sparrow-triage"]
       and "by" not in pj()["projects"][A_ID]["agents"]["home-sparrow-triage"] and "home-sparrow-triage" not in idfile()["pending_agents"].get(A_ID, {}))
 st, out = post("projects/alpha", "home-sparrow-scribe", U["home-sparrow-docs"], role="scribe", front=False, mandate="writes it down")
 check("a front agent may list one (by key, sender by transcript id); a background one lands under background: on the page", st == 200 and agents_of(A_ID)["home-sparrow-scribe"]["front"] is False
       and "home-sparrow-scribe" in p.split_agents(p.frontmatter_text((T / "brain/projects/alpha.md").read_text()).get("agents"))[1], (st, out))
-st, out = post("alpha", "home-sparrow-late", U["home-sparrow"], role="late", mandate="by bare slug, keeper by id")
+st, out = post("alpha", "home-sparrow-late", U["home-sparrow-main"], role="late", mandate="by bare slug, keeper by id")
 check("a bare slug works, and the keeper by transcript id", st == 200 and "home-sparrow-late" in agents_of(A_ID), (st, out))
 st, out = post(A_ID, "home-sparrow-x", "home-sparrow-engineer")
 check("a background agent may not: 403, naming the keeper and the front agents", st == 403 and "home-sparrow" in out["error"] and "home-sparrow-main" in out["error"] and "home-sparrow-docs" in out["error"] and "home-sparrow-x" not in agents_of(A_ID), (st, out))
@@ -210,14 +210,14 @@ st, out = post(A_ID, "home-sparrow-ok", "home-sparrow-triage")
 check("an agent the record lists is a listed agent like the page's own: a front one may list others (200)", st == 200 and "home-sparrow-ok" in agents_of(A_ID), (st, out))
 st, out = post(A_ID, "home-sparrow-x", U["home-outsider"]); check("a stranger by transcript id: 403", st == 403)
 st, out = post(A_ID, "home-sparrow-x", "no-such-session"); check("an unknown sender: 403", st == 403)
-st, out = post(A_ID, "home-sparrow-x", "home-sparrow", raw=True)
+st, out = post(A_ID, "home-sparrow-x", "home-sparrow-main", raw=True)
 check("the keeper's bare NAME is refused: a name proves nothing, the reason says to send the session id", st == 403 and "a name proves nothing" in out["error"] and "CLAUDE_CODE_SESSION_ID" in out["error"] and "home-sparrow-x" not in agents_of(A_ID), (st, out))
 st, out = post(A_ID, "home-sparrow-x", "home-sparrow-docs", raw=True); check("a front agent's bare name is refused too", st == 403 and "a name proves nothing" in out["error"], (st, out))
 st, out = post(A_ID, "home-sparrow-x", "00000000-0000-4000-8000-0000000000ff")
 check("a transcript id the fleet does not know names nobody: 403 with that reason", st == 403 and "not a session in the fleet" in out["error"] and "home-sparrow-x" not in agents_of(A_ID), (st, out))
-st, out = post(A_ID, "alpha-x", "home-sparrow"); check("a name with the project's slug but not its keeper name is refused when the name line exists", st == 400, (st, out))
+st, out = post(A_ID, "alpha-x", "home-sparrow-main"); check("a name with the project's slug but not its keeper name is refused when the name line exists", st == 400, (st, out))
 st, out = post(A_ID, "home-sparrow-x", ""); check("no sender: 400", st == 400, (st, out))
-st, out = post(B_ID, "home-beta-x", "home-sparrow"); check("the keeper of another project may not: 403", st == 403, (st, out))
+st, out = post(B_ID, "home-beta-x", "home-sparrow-main"); check("the keeper of another project may not: 403", st == 403, (st, out))
 # the first agent of a project with no entry yet: its page is read BEFORE _PROJECT_LOCK and the record's lock, so a slow page store holds up nobody else
 import threading
 from stackshot.router import page_debt as _pdb
@@ -228,7 +228,8 @@ class SlowRead:
 NAPS = 1.5
 assert B_ID not in _prr.entries(), "setup: beta has no entry yet"
 _psvc.PAGE_IO = SlowRead(_pdb.page_io(), NAPS); box = {}
-th = threading.Thread(target=lambda: box.update(r=post(B_ID, "home-beta-main", "home-beta", role="main", mandate="talks")))
+_rt_client._client_post("box-c", "project-list", {"key": "projects/beta", "sender": "fleet-web"})      # a project with only a name line has no keeper: its first agent comes from the label that listed it
+th = threading.Thread(target=lambda: box.update(r=post(B_ID, "home-beta-main", "fleet-web", role="main", mandate="talks")))
 th.start(); time.sleep(0.2); held_up = 0.0
 while th.is_alive():                                     # a second writer tries both locks all through the call: none of its page reads may sit inside either
     t1 = time.monotonic()
@@ -237,23 +238,23 @@ while th.is_alive():                                     # a second writer tries
 th.join(); _psvc.PAGE_IO = None
 check("server project-agent: the page of a project with no entry is read before _PROJECT_LOCK and the record's lock: a second writer takes both at once while the slow read runs (it waited far under the read's sleep)",
       held_up < NAPS / 3 and box["r"][0] == 200 and "home-beta-main" in prj.ref(B_ID)["agents"], (held_up, box))
-st, out = post(B_ID, "home-beta-main", "home-beta", role="main", mandate="talks")
-check("a project with no agents yet: its keeper lists the first one", st == 200 and prj.ref(B_ID)["agents"]["home-beta-main"]["role"] == "main", (st, out))
+st, out = post(B_ID, "home-beta-main", "fleet-web", role="main", mandate="talks")
+check("a project with no agents yet: the label that listed it lists the first one (a name line is no keeper)", st == 200 and prj.ref(B_ID)["agents"]["home-beta-main"]["role"] == "main", (st, out))
 st, out = post("beta", "home-beta-z", "home-beta"); check("an ambiguous bare slug (projects/beta and ops/beta) is refused, asking for the key or the id", st == 400 and "ambiguous" in out["error"], (st, out))
-st, out = post("projects/nowhere", "home-x", "home-sparrow"); check("an unknown project: 404", st == 404, (st, out))
-st, out = post(SUB_ID, "home-sparrow-y", "home-sparrow"); check("a sub-page is refused, naming its hub page", st == 400 and "projects/alpha" in out["error"] and "hub page" in out["error"], (st, out))
-st, out = post(TOOL_ID, "home-sparrow-y", "home-sparrow"); check("a page with a hub: line is refused, naming the hub", st == 400 and "projects/alpha" in out["error"], (st, out))
-st, out = post(A_ID, "other-name", "home-sparrow"); check("a name that does not start with the project's name is refused (agents are <project>-<role>)", st == 400 and "home-sparrow-<role>" in out["error"], (st, out))
-st, out = post(A_ID, "home alpha bad", "home-sparrow"); check("a name with spaces is refused", st == 400, (st, out))
-st, out = post(A_ID, "home-sparrow-n", "home-sparrow", mandate="two\nlines"); check("a mandate with a line break is refused", st == 400, (st, out))
-st, out = post(A_ID, "home-sparrow-n", "home-sparrow", role="bad role"); check("a role with a space is refused", st == 400, (st, out))
-st, out = post(A_ID, "home-sparrow-n", "home-sparrow", mandate=""); check("an empty mandate is refused", st == 400, (st, out))
-st, out = _rt_client._client_post("box-c", "project-agent", {"project": A_ID, "name": "home-sparrow-n", "role": "n", "mandate": "m", "sender": U["home-sparrow"]}); check("front missing: 400", st == 400, (st, out))
-st, out = post(A_ID, "home-sparrow-main", "home-sparrow", role="main", mandate="talks to Oliver")
+st, out = post("projects/nowhere", "home-x", "home-sparrow-main"); check("an unknown project: 404", st == 404, (st, out))
+st, out = post(SUB_ID, "home-sparrow-y", "home-sparrow-main"); check("a sub-page is refused, naming its hub page", st == 400 and "projects/alpha" in out["error"] and "hub page" in out["error"], (st, out))
+st, out = post(TOOL_ID, "home-sparrow-y", "home-sparrow-main"); check("a page with a hub: line is refused, naming the hub", st == 400 and "projects/alpha" in out["error"], (st, out))
+st, out = post(A_ID, "other-name", "home-sparrow-main"); check("a name that does not start with the project's name is refused (agents are <project>-<role>)", st == 400 and "home-sparrow-<role>" in out["error"], (st, out))
+st, out = post(A_ID, "home alpha bad", "home-sparrow-main"); check("a name with spaces is refused", st == 400, (st, out))
+st, out = post(A_ID, "home-sparrow-n", "home-sparrow-main", mandate="two\nlines"); check("a mandate with a line break is refused", st == 400, (st, out))
+st, out = post(A_ID, "home-sparrow-n", "home-sparrow-main", role="bad role"); check("a role with a space is refused", st == 400, (st, out))
+st, out = post(A_ID, "home-sparrow-n", "home-sparrow-main", mandate=""); check("an empty mandate is refused", st == 400, (st, out))
+st, out = _rt_client._client_post("box-c", "project-agent", {"project": A_ID, "name": "home-sparrow-n", "role": "n", "mandate": "m", "sender": U["home-sparrow-main"]}); check("front missing: 400", st == 400, (st, out))
+st, out = post(A_ID, "home-sparrow-main", "home-sparrow-main", role="main", mandate="talks to Oliver")
 check("a name the page lists, said again as it is: 200, nothing owed, nothing changed", st == 200 and out["page_owed"] is False and "nothing changed" in out["note"] and "page_owed" not in agents_of(A_ID)["home-sparrow-main"], (st, out))
-st, out = post(A_ID, "home-sparrow-main", "home-sparrow", role="main", mandate="something else")
+st, out = post(A_ID, "home-sparrow-main", "home-sparrow-main", role="main", mandate="something else")
 check("a name the project lists, said differently: 409 (retire it or rename it first)", st == 409 and "already listed" in out["error"] and agents_of(A_ID)["home-sparrow-main"]["mandate_line"] == "talks to Oliver", (st, out))
-st, out = post(A_ID, "home-sparrow-triage", "home-sparrow", mandate="sorts everything", role="triage")
+st, out = post(A_ID, "home-sparrow-triage", "home-sparrow-main", mandate="sorts everything", role="triage")
 check("a listed agent said again with another mandate is the 409 (retire it or rename it first); the record keeps the old line", st == 409 and agents_of(A_ID)["home-sparrow-triage"]["mandate_line"] == "sorts the incoming", (st, out))
 # a page edit after the agent was listed is not read: the record is the authority, and the next mirror write restores the page
 (T / "brain/projects/alpha.md").write_text((T / "brain/projects/alpha.md").read_text().replace("home-sparrow-triage: sorts the incoming", "home-sparrow-triage: edited on the page")); p.cmd_registry(quiet=True)
@@ -278,9 +279,9 @@ with TestClient(app) as c:
     r = c.get("/client/project", headers=H); check("http: GET project with no key → 400", r.status_code == 400, r.text)
     r = c.get("/client/page-ts", params={"key": A_ID}, headers=H); check("http: page-ts takes the project's id too", r.status_code == 200 and r.json()["key"] == "projects/alpha" and r.json()["ts"], r.text)
     r = c.get("/client/registry", headers=H); check("http: the registry served carries each page's id and key", r.json()["pages"]["projects/alpha"]["id"] == A_ID and r.json()["pages"]["projects/alpha"]["key"] == "projects/alpha")
-    r = c.post("/client/project-agent", json={"project": A_ID, "name": "home-sparrow-http", "role": "http", "front": True, "mandate": "over http", "sender": U["home-sparrow"]})
+    r = c.post("/client/project-agent", json={"project": A_ID, "name": "home-sparrow-http", "role": "http", "front": True, "mandate": "over http", "sender": U["home-sparrow-main"]})
     check("http: project-agent without a token → 401", r.status_code == 401 and "home-sparrow-http" not in agents_of(A_ID), r.status_code)
-    r = c.post("/client/project-agent", json={"project": A_ID, "name": "home-sparrow-http", "role": "http", "front": True, "mandate": "over http", "sender": U["home-sparrow"]}, headers=H)
+    r = c.post("/client/project-agent", json={"project": A_ID, "name": "home-sparrow-http", "role": "http", "front": True, "mandate": "over http", "sender": U["home-sparrow-main"]}, headers=H)
     check("http: project-agent with a machine token → 200 and the note", r.status_code == 200 and r.json()["page_owed"] is False and "home-sparrow-http" in agents_of(A_ID), r.text)
     r = c.post("/client/project-agent", json={"project": A_ID, "name": "home-sparrow-http2", "role": "http", "front": True, "mandate": "no", "sender": U["home-outsider"]}, headers=H)
     check("http: a refusal is 403 with the reason", r.status_code == 403 and "neither the keeper" in r.json()["error"], r.text)
@@ -306,11 +307,11 @@ with TestClient(app) as c:
     rc, o = run("get", "project", "alpha"); check("client.py get project <bare slug>", rc == 0 and json.loads(o)["id"] == A_ID, (rc, o[:200]))
     rc, o = run("get", "project", "projects/nowhere"); check("client.py get project, unknown: exit 1 with the status", rc == 1 and o.startswith("[404]"), (rc, o))
     st, body = client.get("page-ts", A_ID); check("client.get page-ts passes a project id", st == 200 and json.loads(body)["key"] == "projects/alpha", (st, body))
-    rc, o = run("post", "project-agent", A_ID, "home-sparrow-cli", "--role", "cli", "--front", "--mandate", "added by the client", "--sender", U["home-sparrow"])
+    rc, o = run("post", "project-agent", A_ID, "home-sparrow-cli", "--role", "cli", "--front", "--mandate", "added by the client", "--sender", U["home-sparrow-main"])
     check("client.py post project-agent: exit 0, the note printed, recorded", rc == 0 and "in the project record" in o and agents_of(A_ID)["home-sparrow-cli"] == {"front": True, "role": "cli", "mandate_line": "added by the client"}, (rc, o, agents_of(A_ID).get("home-sparrow-cli")))
     rc, o = run("post", "project-agent", "alpha", "home-sparrow-cli2", "--role", "cli", "--back", "--mandate", "background", "--sender", U["home-sparrow-docs"])
     check("client.py post project-agent --back: a background agent, the sender by transcript id", rc == 0 and agents_of(A_ID)["home-sparrow-cli2"]["front"] is False, (rc, o))
-    os.environ["CLAUDE_CODE_SESSION_ID"] = U["home-sparrow"]
+    os.environ["CLAUDE_CODE_SESSION_ID"] = U["home-sparrow-main"]
     rc, o = run("post", "project-agent", A_ID, "home-sparrow-env", "--role", "env", "--front", "--mandate", "sender from the environment")
     check("client.py post project-agent: with no --sender, the session is $CLAUDE_CODE_SESSION_ID", rc == 0 and "home-sparrow-env" in agents_of(A_ID), (rc, o))
     os.environ["CLAUDE_CODE_SESSION_ID"] = U["home-outsider"]
@@ -319,8 +320,8 @@ with TestClient(app) as c:
     os.environ.pop("CLAUDE_CODE_SESSION_ID")
     rc, o = run("post", "project-agent", A_ID, "home-sparrow-env3", "--role", "env", "--front", "--mandate", "nobody asks")
     check("client.py post project-agent: no sender at all is refused before any call", rc == 1 and "--sender" in o and "home-sparrow-env3" not in agents_of(A_ID), (rc, o))
-    for bad in (["post", "project-agent", A_ID, "home-sparrow-e", "--role", "e", "--mandate", "m"], ["post", "project-agent", A_ID, "home-sparrow-e", "--role", "e", "--front", "--back", "--mandate", "m", "--sender", U["home-sparrow"]],
-                ["post", "project-agent", A_ID, "--role", "e", "--front", "--mandate", "m", "--sender", U["home-sparrow"]], ["post", "project-agent", A_ID, "home-sparrow-e", "--front", "--mandate", "m", "--sender", U["home-sparrow"]]):
+    for bad in (["post", "project-agent", A_ID, "home-sparrow-e", "--role", "e", "--mandate", "m"], ["post", "project-agent", A_ID, "home-sparrow-e", "--role", "e", "--front", "--back", "--mandate", "m", "--sender", U["home-sparrow-main"]],
+                ["post", "project-agent", A_ID, "--role", "e", "--front", "--mandate", "m", "--sender", U["home-sparrow-main"]], ["post", "project-agent", A_ID, "home-sparrow-e", "--front", "--mandate", "m", "--sender", U["home-sparrow-main"]]):
         rc, o = run(*bad); check(f"client.py post project-agent misuse → usage, exit 1 ({' '.join(bad[3:])[:40]})", rc == 1 and "usage: client.py post project-agent" in o, (rc, o))
 
 # ---- 7. every entry that takes a project takes its id
@@ -393,7 +394,7 @@ for label, bad in (("truncated (torn) JSON", good[: len(good) // 2]), ("not JSON
 REC.write_bytes(good[: len(good) // 2])
 check("a damaged id file: add_pending, rename and prune raise too, and write nothing", all(raises(f, *a) for f, a in ((prj.add_pending, (A_ID, "home-sparrow-zz", {"front": True, "role": "z", "mandate_line": "m"})), (prj.rename, ("projects/beta", "projects/beta2")), (prj.prune_pending, (reg(),))))
       and REC.read_bytes() == good[: len(good) // 2])
-st, out = post(A_ID, "home-sparrow-zz", "home-sparrow")
+st, out = post(A_ID, "home-sparrow-zz", "home-sparrow-main")
 check("a damaged id file: post project-agent is not accepted (nothing recorded), the server stays up", st in (400, 403, 500, 503) and REC.read_bytes() == good[: len(good) // 2], (st, out))
 check("a damaged id file: the lookup still answers from the registry's own copy of the ids (key and id)", prj.ref("projects/alpha")["id"] == A_ID and prj.ref(A_ID)["key"] == "projects/alpha" and prj.to_key(B_ID) == "projects/beta")
 check("a damaged id file: the published file is still written, with the same ids", _projects_registry._projects_sync(now=time.time() + 5000, force=True) is True and pj()["by_key"]["projects/alpha"] == A_ID and set(pj()["projects"]) == set(ids_now.values()))
@@ -414,9 +415,9 @@ check("…and the file is written again with every old id in it", {i: k for k, i
 REC.unlink(); p.cmd_registry(quiet=True)
 check("a lost id file, then the registry rebuild: every page keeps its id", {k: e["id"] for k, e in reg().items()} == ids_now)
 # pending agents survive a rewrite, and unknown top-level fields are kept
-doc = json.loads(REC.read_text()); doc["note"] = "kept by a newer writer"; doc["pending_agents"] = {A_ID: {"home-sparrow-keep": {"front": True, "role": "keep", "mandate_line": "stays", "by": U["home-sparrow"]}}}
+doc = json.loads(REC.read_text()); doc["note"] = "kept by a newer writer"; doc["pending_agents"] = {A_ID: {"home-sparrow-keep": {"front": True, "role": "keep", "mandate_line": "stays", "by": U["home-sparrow-main"]}}}
 REC.write_text(json.dumps(doc)); prj.ensure_ids(["projects/fresh-one"])
-check("a rewrite keeps the unknown top-level fields and the pending agents as they were", idfile().get("note") == "kept by a newer writer" and idfile()["pending_agents"][A_ID]["home-sparrow-keep"]["by"] == U["home-sparrow"], idfile())
+check("a rewrite keeps the unknown top-level fields and the pending agents as they were", idfile().get("note") == "kept by a newer writer" and idfile()["pending_agents"][A_ID]["home-sparrow-keep"]["by"] == U["home-sparrow-main"], idfile())
 
 # ---- 9. the id follows a page rename
 pend_before = {"home-sparrow-keep"}
@@ -495,11 +496,11 @@ st, out = _rt_client._client_post("box-c", "project-agent", {"project": NS, "nam
 check("a page with no name line still requires <slug>-<role> (here noname-<role>)", st == 400 and "noname-<role>" in out["error"], (st, out))
 st, out = _rt_client._client_post("box-c", "project-agent", {"project": NS, "name": "noname-docs", "role": "docs", "front": True, "mandate": "keeps docs", "sender": NSM})
 check("…and a name that follows the slug is accepted", st == 200 and out["page_owed"] is False, (st, out))
-st, out = post(A_ID, "home-sparrow-claimed", "home-sparrow", role="one", mandate="first claim")
+st, out = post(A_ID, "home-sparrow-claimed", "home-sparrow-main", role="one", mandate="first claim")
 st2, out2 = post(A_ID, "home-sparrow-claimed", "home-sparrow-docs", role="two", mandate="a different claim")
 check("another session's entry is not overwritten with different values: 409 (it is already listed), the record keeps the first claim", st == 200 and st2 == 409 and "already listed" in out2["error"] and agents_of(A_ID)["home-sparrow-claimed"]["mandate_line"] == "first claim", (st2, out2))
 st3, out3 = post(A_ID, "home-sparrow-claimed", "home-sparrow-docs", role="one", mandate="first claim")
-check("…the same values from another session are accepted as they stand (the first claimant stays on record); another mandate is a 409 even from the first claimant", st3 == 200 and _prr.entries()[A_ID]["agents"]["home-sparrow-claimed"]["by"] == U["home-sparrow"] and post(A_ID, "home-sparrow-claimed", "home-sparrow", role="one", mandate="first claim, reworded")[0] == 409
+check("…the same values from another session are accepted as they stand (the first claimant stays on record); another mandate is a 409 even from the first claimant", st3 == 200 and _prr.entries()[A_ID]["agents"]["home-sparrow-claimed"]["by"] == U["home-sparrow-main"] and post(A_ID, "home-sparrow-claimed", "home-sparrow-main", role="one", mandate="first claim, reworded")[0] == 409
       and agents_of(A_ID)["home-sparrow-claimed"]["mandate_line"] == "first claim", (st3, out3))
 check("an agent listed through project-agent is published with front as asked and no page_owed; the docstring still says readers must check page_owed (a leftover pending agent carries it)", all("page_owed" not in a for n, a in agents_of(A_ID).items() if n in ("home-sparrow-claimed", "home-sparrow-scribe"))
       and agents_of(A_ID)["home-sparrow-scribe"]["front"] is False and "MUST check `page_owed`" in prj.__doc__, agents_of(A_ID).get("home-sparrow-scribe"))
@@ -598,10 +599,10 @@ RL = _A.session_roles()
 check("roles: a record-only front agent is its project's front agent, marked page_owed", RL.get("home-omega-scribe") == {"role": "front", "project": "projects/omega", "page_owed": True}, RL.get("home-omega-scribe"))
 check("roles: a record-only background agent is back, marked page_owed", RL.get("home-omega-bot") == {"role": "back", "project": "projects/omega", "page_owed": True}, RL.get("home-omega-bot"))
 check("roles: a name on the page and in the record is the page's, once, with no page_owed", RL.get("home-omega-main") == {"role": "front", "project": "projects/omega"}, RL.get("home-omega-main"))
-check("roles: a retired project's record agent is not listed (its keeper still is)", "home-psi-main" not in RL and RL.get("home-psi", {}).get("role") == "keeper", (RL.get("home-psi-main"), RL.get("home-psi")))
+check("roles: a retired project's record agent is not listed (the name line is no role)", "home-psi-main" not in RL and "home-psi" not in RL, (RL.get("home-psi-main"), RL.get("home-psi")))
 check("roles: a page's own agents carry no page_owed key (the shape is additive)", all("page_owed" not in r for n, r in RL.items() if n in ("home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer", "home-omega", "home-omega-main")), {n: RL.get(n) for n in ("home-sparrow-main", "home-omega")})
 FR = _A.file_roles()
-check("roles.json: the owed agent is there too, and its project's keeper stays a keeper (a user-facing agent is listed), as for a page's agent", FR.get("home-chi-main", {}).get("page_owed") is True and FR["home-chi"]["role"] == "keeper" and FR["home-omega-scribe"]["role"] == "front", (FR.get("home-chi"), FR.get("home-chi-main")))
+check("roles.json: the owed agent is there too, and the name line of its project is no role", FR.get("home-chi-main", {}).get("page_owed") is True and "home-chi" not in FR and FR["home-omega-scribe"]["role"] == "front", (FR.get("home-chi"), FR.get("home-chi-main")))
 R0 = reg(); merged = prj.with_pending(R0)
 check("with_pending: the registry it was given is not changed; the copy has the owed agents, flagged in owed_agents", "owed_agents" not in R0["projects/omega"] and "home-omega-scribe" not in R0["projects/omega"]["agents"]
       and merged["projects/omega"]["owed_agents"]["home-omega-scribe"] == "scribe" and prj.with_pending(merged) == merged and "home-omega-main" not in merged["projects/omega"]["owed_agents"], merged["projects/omega"])
@@ -626,13 +627,13 @@ page("projects/rho.md", "type: project\ntitle: Rho\ndisplay-name: home-rho\nagen
 prj.add_pending(OM, "home-rho-old", {"front": False, "role": "old", "mandate_line": "moved to omega"})
 RL3 = _A.session_roles()
 check("roles: a listing on a RETIRED project's page loses to an owed claim on a live project (it is attributed to the live one)", RL3.get("home-rho-old") == {"role": "back", "project": "projects/omega", "page_owed": True}, RL3.get("home-rho-old"))
-check("…and the retired project's other names are untouched", RL3.get("home-rho", {}).get("role") == "keeper" and "home-psi-main" not in RL3)
+check("…and the retired project's other names are untouched", "home-rho" not in RL3 and "home-psi-main" not in RL3)
 MU = prj.ensure_ids(["projects/mu"])["projects/mu"]; prj.set_mark(MU, made={"title": "Mu", "name": "mu", "org": "home", "steward": "home-mu"})
 check("with_made / roles: a made project (page not read yet) with no owed agent never appears in roles, though other projects have pending agents", "projects/mu" in prj.with_made(reg()) and "projects/mu" not in prj.with_pending(reg(), made=True)
       and "home-mu" not in _A.session_roles() and "home-mu" not in _A.file_roles(), {n: r for n, r in _A.session_roles().items() if r["project"] == "projects/mu"})
 prj.add_pending(MU, "home-mu-main", {"front": True, "role": "main", "mandate_line": "front agent of mu"})
-check("…and once it has an owed agent the agent is registered at once under it (page_owed), with its keeper", _A.session_roles().get("home-mu-main") == {"role": "front", "project": "projects/mu", "page_owed": True}
-      and _A.session_roles().get("home-mu", {}).get("project") == "projects/mu", _A.session_roles().get("home-mu-main"))
+check("…and once it has an owed agent the agent is registered at once under it (page_owed); the name line is no role", _A.session_roles().get("home-mu-main") == {"role": "front", "project": "projects/mu", "page_owed": True}
+      and "home-mu" not in _A.session_roles(), _A.session_roles().get("home-mu-main"))
 page("projects/omega.md", "type: project\ntitle: Omega\ndisplay-name: home-omega\nagents:\n  home-omega-main: talks to Oliver\n  home-omega-scribe: writes it up\nstatus: active"); p.cmd_registry(quiet=True)
 check("once the page lists the name, the pending claim is pruned and roles read it as the page's (no page_owed)", prj.prune_pending(reg()) >= 1 and "page_owed" not in _A.session_roles()["home-omega-scribe"], _A.session_roles().get("home-omega-scribe"))
 
@@ -649,7 +650,7 @@ check("with_pending: the record path replaced by a directory (OSError) → sessi
 check("…and the record is back and the owed agents with it", _A.session_roles().get("home-mu-main", {}).get("page_owed") is True)
 
 # ---- a name line that names one of the page's own agents is a session, not the project's name (ops/general: keeper ops-commons-engineer)
-GU = {"t-gen-engineer": "00000000-0000-4000-8000-0000000000a1", "t-gen-main": "00000000-0000-4000-8000-0000000000a2", "t-norm": "00000000-0000-4000-8000-0000000000a3"}
+GU = {"t-gen-engineer": "00000000-0000-4000-8000-0000000000a1", "t-gen-main": "00000000-0000-4000-8000-0000000000a2", "t-norm": "00000000-0000-4000-8000-0000000000a3", "t-norm-main": "00000000-0000-4000-8000-0000000000a4"}
 U.update(GU); sess = json.loads((T / "fleet/a/sessions.json").read_text()); sess.update({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in GU.items()})
 (T / "fleet/a/sessions.json").write_text(json.dumps(sess))
 page("projects/gen.md", "type: project\ntitle: Gen\ndisplay-name: t-gen-engineer\nagents:\n  t-gen-main: talks to Oliver\n  background:\n    t-gen-engineer: builds\nstatus: active")
@@ -665,18 +666,18 @@ check("…a keeper that is the -main agent itself gives the project's name too",
 check("…a name line that is not one of the page's agents stays as written (the normal case)", pre("projects/norm") == ["t-norm"] and pre("projects/alpha") == ["home-sparrow"], (pre("projects/norm"), pre("projects/alpha")))
 check("role_of: t-gen-engineer is the engineer of the page whose name line names it, and t-gen-main the main", prj.role_of("t-gen-engineer", pre("projects/gen")) == "engineer" and prj.role_of("t-gen-main", pre("projects/gen")) == "main")
 check("agents: the records of that page carry those roles", {n: a["role"] for n, a in prj.ref(GEN)["agents"].items()} == {"t-gen-main": "main", "t-gen-engineer": "engineer"}, prj.ref(GEN)["agents"])
-check("…and the keeper is still the name line", prj.ref(GEN)["keeper"] == "t-gen-engineer")
-st, out = post(GEN, "t-gen-01", "t-gen-engineer", role="01", mandate="a numbered worker")
+check("…and the name line keeps no one", prj.ref(GEN)["keeper"] == "")
+st, out = post(GEN, "t-gen-01", "t-gen-main", role="01", mandate="a numbered worker")
 check("post project-agent: t-gen-01 is accepted on a page whose name line is the session t-gen-engineer", st == 200 and "t-gen-01" in agents_of(GEN) and agents_of(GEN)["t-gen-01"]["role"] == "01", (st, out))
-st, out = post(GEN, "other-name", "t-gen-engineer")
+st, out = post(GEN, "other-name", "t-gen-main")
 check("…a bad name is refused naming t-gen-<role>, not t-gen-engineer-<role>", st == 400 and "t-gen-<role>" in out["error"] and "t-gen-engineer-<role>" not in out["error"], (st, out))
 st, out = post(GEN, "t-gen-02", "t-gen-main", role="02", mandate="by the front agent")
 check("…its -main agent may list one too", st == 200 and "t-gen-02" in agents_of(GEN), (st, out))
-st, out = post(NORM, "t-norm-01", "t-norm", role="01", mandate="x")
+st, out = post(NORM, "t-norm-01", "t-norm-main", role="01", mandate="x")
 check("a normal page (name line not an agent): the keeper lists t-norm-01 as before", st == 200 and "t-norm-01" in agents_of(NORM), (st, out))
-st, out = post(NORM, "other-name", "t-norm")
+st, out = post(NORM, "other-name", "t-norm-main")
 check("…and the refusal still names the name line, t-norm-<role>", st == 400 and "t-norm-<role>" in out["error"], (st, out))
-st, out = post(GEN, "t-norm-01", "t-gen-engineer", role="01", mandate="x")
+st, out = post(GEN, "t-norm-01", "t-gen-main", role="01", mandate="x")
 check("a name of another project is refused on this page (400, t-gen-<role>)", st == 400 and "t-gen-<role>" in out["error"], (st, out))
 
 # ---- the page's `display-name:` line replaced `steward:` (a leftover `steward:` line is no longer read; the registry's fields keep their names)
@@ -685,25 +686,25 @@ page("projects/dnold.md", "type: project\ntitle: Dn old\nsteward: x-proj\nagents
 page("projects/dnboth.md", "type: project\ntitle: Dn both\nsteward: x-old\ndisplay-name: x-new\nagents:\n  x-new-main: talks to Oliver\nstatus: active")
 p.cmd_registry(quiet=True)
 DN = {k: reg()[k] for k in ("projects/dnnew", "projects/dnold", "projects/dnboth")}
-check("display-name: the registry entries keep their field names (session, role name); a leftover `steward:` line names nobody", DN["projects/dnnew"]["role"] == DN["projects/dnboth"]["role"] == "name" and all("display-name" not in e and "display_name" not in e for e in DN.values())
-      and DN["projects/dnnew"]["session"] == "x-proj" and DN["projects/dnold"]["session"] == "" and "role" not in DN["projects/dnold"], DN)
+check("display-name: the registry entries keep their field names (session, role name); a leftover `steward:` line names nobody", all("role" not in e for e in DN.values()) and all("display-name" not in e and "display_name" not in e for e in DN.values())
+      and DN["projects/dnnew"]["name_line"] == "x-proj" and not DN["projects/dnold"].get("name_line") and DN["projects/dnnew"]["session"] == "", DN)
 pre = lambda k: prj._name_prefixes(k, reg()[k], reg())
 check("display-name: a page with only `display-name: x-proj` gives the name prefix x-proj; one with only `steward: x-proj` gives none", pre("projects/dnnew") == ["x-proj"] and pre("projects/dnold") == [], (pre("projects/dnnew"), pre("projects/dnold")))
-check("display-name: …the keeper in the record", prj.ref(DN["projects/dnnew"]["id"])["keeper"] == "x-proj" and prj.ref(DN["projects/dnold"]["id"])["keeper"] == "")
+check("display-name: …the name line keeps no one in the record", prj.ref(DN["projects/dnnew"]["id"])["keeper"] == "" and prj.ref(DN["projects/dnold"]["id"])["keeper"] == "")
 check("display-name: …and role_of for its agents", [prj.role_of(n, pre("projects/dnnew")) for n in ("x-proj-main", "x-proj-engineer")] == ["main", "engineer"])
 check("display-name: …and the agent records", {n: a["role"] for n, a in prj.ref(DN["projects/dnnew"]["id"])["agents"].items()} == {"x-proj-main": "main", "x-proj-engineer": "engineer"})
-check("display-name: a page carrying both keys prefers `display-name:` (keeper and name prefix)", DN["projects/dnboth"]["session"] == "x-new" and pre("projects/dnboth") == ["x-new"] and prj.role_of("x-new-main", pre("projects/dnboth")) == "main", (DN["projects/dnboth"]["session"], pre("projects/dnboth")))
+check("display-name: a page carrying both keys prefers `display-name:` (keeper and name prefix)", DN["projects/dnboth"]["name_line"] == "x-new" and pre("projects/dnboth") == ["x-new"] and prj.role_of("x-new-main", pre("projects/dnboth")) == "main", (DN["projects/dnboth"]["session"], pre("projects/dnboth")))
 nf = prj.page_front("projects/dn-made", "Dn made", "home"); nm = prj.new_page("projects/dn-made", "Dn made", "home"); nfm = nm.split("\n---\n", 1)[0]
 check("display-name: page_front carries it, and no `steward` key", nf["display_name"] == "home-dn-made" and "steward" not in nf, nf)
 check("display-name: new_page writes `display-name: <value>` and no `steward:` line", "\ndisplay-name: home-dn-made" in nfm and not re.search(r"(?m)^steward:", nm), nfm)
 page("projects/dn-made.md", nfm.removeprefix("---\n")); p.cmd_registry(quiet=True)
-check("display-name: the page new_page wrote reads back as the project's keeper (role name)", (reg()["projects/dn-made"]["session"], reg()["projects/dn-made"]["role"]) == ("home-dn-made", "name"), reg()["projects/dn-made"])
+check("display-name: the page new_page wrote reads back with that name line (no keeper)", (reg()["projects/dn-made"]["name_line"], reg()["projects/dn-made"]["session"]) == ("home-dn-made", ""), reg()["projects/dn-made"])
 
 # ---- 10. the keeper as a mark (readers only): the record answers keeper_agent / keeper_source, and the page's `keeper:` line or the record's flag moves `keeper`
 page("projects/alpha.md", ALPHA); p.cmd_registry(quiet=True)
 ra = prj.ref(A_ID)
-check("keeper mark: no mark, a project with a builder: `keeper` is the name line as before, keeper_agent is the builder (derived), no flag on any agent",
-      ra["keeper"] == "home-sparrow" and ra["keeper_agent"] == "home-sparrow-engineer" and ra["keeper_source"] == "derived" and not any("keeper" in a for a in ra["agents"].values()) and "legacy_session" not in ra, ra)
+check("keeper mark: no mark, a project with a builder: `keeper` is empty (the name line keeps no one), keeper_agent is the builder (derived), no flag on any agent",
+      ra["keeper"] == "" and ra["keeper_agent"] == "home-sparrow-engineer" and ra["keeper_source"] == "derived" and not any("keeper" in a for a in ra["agents"].values()) and "legacy_session" not in ra, ra)
 page("projects/alpha.md", ALPHA.replace("agents:", "keeper: home-sparrow-docs\nagents:", 1)); p.cmd_registry(quiet=True)
 ra = prj.ref(A_ID)
 check("keeper mark: a `keeper:` line on the page: `keeper` and keeper_agent are the marked agent, source mark, the agent's record is flagged and the old name is kept as legacy_session",
@@ -714,6 +715,6 @@ check("keeper mark: the project's name stays what its agents' names start with (
 _projects_registry._projects_sync(now=time.time() + 9000, force=True)
 check("keeper mark: the published projects.json carries the same fields as the lookup", pj()["projects"][A_ID]["keeper"] == "home-sparrow-docs" and pj()["projects"][A_ID]["keeper_source"] == "mark" and pj()["projects"][A_ID]["agents"]["home-sparrow-docs"].get("keeper") is True)
 page("projects/alpha.md", ALPHA); p.cmd_registry(quiet=True)
-check("keeper mark: the line removed, everything reads as before the mark", prj.ref(A_ID)["keeper"] == "home-sparrow" and prj.ref(A_ID)["keeper_source"] == "derived" and "legacy_session" not in prj.ref(A_ID))
+check("keeper mark: the line removed, everything reads as before the mark", prj.ref(A_ID)["keeper"] == "" and prj.ref(A_ID)["keeper_source"] == "derived" and "legacy_session" not in prj.ref(A_ID))
 
 print(("ok" if not fails else "FAILED") + f": project record scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -41,12 +41,12 @@ for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "to
                                                       B: {"name": "home-beta", "machine": "a", "url": "", "seen": "x"}, X: {"name": "work-osprey-x", "machine": "a", "url": "", "seen": "x"},
                                                       G: {"name": "work-gamma", "machine": "a", "url": "", "seen": "x"}}))
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
-page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}", **kw}
+page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": sess, "role": "mark", "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}", **kw}
 ALPHA_AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-x": "releases and deploys"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {
-    "projects/alpha": page("Alpha", "work-osprey", agents=ALPHA_AGENTS, back_agents={"work-osprey-x": "releases and deploys"}),
-    "projects/gamma": page("Gamma", "work-gamma", agents={"work-gamma-main": "the contact"}),
-    # sub-pages that name an `agent:` as their keeper (pages.keeper_of: role "agent"): a background agent, a front one, and one no session carries
+    "projects/alpha": page("Alpha", "", name_line="work-osprey", agents=ALPHA_AGENTS, back_agents={"work-osprey-x": "releases and deploys"}),
+    "projects/gamma": page("Gamma", "", name_line="work-gamma", agents={"work-gamma-main": "the contact"}),
+    # sub-pages that name an `agent:` as their keeper (role "agent", a page's own mark): a background agent, a front one, and one no session carries
     "projects/alpha/vendor": page("Vendor", "work-osprey-x", role="agent"), "projects/alpha/ops": page("Ops", "work-osprey-main", role="agent"),
     "projects/alpha/old": page("Old", "work-osprey-gone", role="agent"),
     # a project with no agents at all: only its keeper
@@ -54,7 +54,7 @@ ALPHA_AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-x"
     # a page with no agent of its own, served by its hub's -main agent
     "projects/epsilon": page("Epsilon", "work-epsilon", hub="projects/gamma"),
     # a project with a background agent that is no builder (its mandate has no build word) and no front agent
-    "projects/theta": page("Theta", "work-theta", agents={"work-theta-docs": "writes the chapters"}, back_agents={"work-theta-docs": "writes the chapters"})}}))
+    "projects/theta": page("Theta", "", name_line="work-theta", agents={"work-theta-docs": "writes the chapters"}, back_agents={"work-theta-docs": "writes the chapters"})}}))
 FM = "---\ntitle: Alpha\ntype: project\n---\n"
 def alpha_page(vendor="- Vendor: the call is open, waiting on the quote."):
     return (FM + "# Alpha\n\n## Current state\n\n" + vendor + "\n- Docs: the draft is with Dana.\n- Docs: the draft is with Dana, second reading.\n\n"
@@ -121,7 +121,7 @@ def rcfg(**kw): _cfg.CFG["router"] = {"command": [sys.executable, str(T / "fake_
 def brain(k): return (T / f"brain/{k}.md").read_bytes()
 def routing_bytes(): return {p.name: p.read_bytes() for p in sorted(routing.DIR.glob("*.jsonl"))}
 def reset(): _pdebts._owed_save({}); page_debt.write_days({})
-def owe(key, writer, gid, what, settle="ct", moves="work-osprey"):
+def owe(key, writer, gid, what, settle="ct", moves="work-osprey-main"):
     d = _pdebts._owed_load(); d.setdefault(key, {})[writer] = {"ts": time.time() - 31 * 60, "item": gid, "settle": settle, "moves": moves, "what": what}; _pdebts._owed_save(d)
 def dlog(): return page_debt.read_log()
 
@@ -162,15 +162,15 @@ check("page_debt on with the audit off, or in agent mode, is told (the audit run
 
 # ---- 2. today's move to the keeper, now marked: the relay text is the one it was (page_debt off)
 rcfg(); fake("good", EDIT_A)
-owe("projects/alpha", A, "a1", "changed (description)"); owe("projects/alpha", X, "a2", "changed (next)", settle="any"); owe("projects/gamma", B, "a3", "closed (done)", moves="work-gamma")
+owe("projects/alpha", A, "a1", "changed (description)"); owe("projects/alpha", X, "a2", "changed (next)", settle="any"); owe("projects/gamma", B, "a3", "closed (done)", moves="work-gamma-main")
 n0 = len(pushes()); k = pdebt_svc._pilot_fallback_tick(); p = wait_push(n0 + 2)[n0:]
 lv_a = [n for n in routing.read("projects/alpha") if n.get("kind") == "board" and n.get("live")]; lv_g = [n for n in routing.read("projects/gamma") if n.get("kind") == "board" and n.get("live")]; lv = lv_a + lv_g
 check("off: three debts past the grace move; every project is the router's, so they are recorded for the router, one notice each, and pushed to no keeper",
       k == 3 and not p and len(lv) == 3 and all(not n.get("to") for n in lv) and len(lv_a) == 2 and len(lv_g) == 1, (p, lv))
 led = _pdebts._owed_load()
 check("the moved entries are marked (moved), with each debt's item, what changed and its writer",
-      led["projects/alpha"]["work-osprey"].get("moved") is True and [(x["item"], x["what"], x["writer"]) for x in led["projects/alpha"]["work-osprey"]["debts"]] == [("a1", "changed (description)", A), ("a2", "changed (next)", X)]
-      and led["projects/alpha"]["work-osprey"]["settle"] == "ct" and "moves" not in led["projects/alpha"]["work-osprey"], led["projects/alpha"])
+      led["projects/alpha"]["work-osprey-main"].get("moved") is True and [(x["item"], x["what"], x["writer"]) for x in led["projects/alpha"]["work-osprey-main"]["debts"]] == [("a1", "changed (description)", A), ("a2", "changed (next)", X)]
+      and led["projects/alpha"]["work-osprey-main"]["settle"] == "ct" and "moves" not in led["projects/alpha"]["work-osprey-main"], led["projects/alpha"])
 check("off: the pass runs nothing and returns {}", pdebt_svc.page_debt_pass(now=DAY(10)) == {} and not calls() and not (T / "state/router/page_debt.jsonl").exists())
 
 # ---- 3. shadow: one call per page for an audit run, once per run
@@ -218,7 +218,7 @@ _cfg.CFG["router"].update(page_debt_shadow=False)
 check("page_debt_shadow = false is live", page_debt.live() and page_debt.mode() == "live")
 reset(); owe("projects/alpha", A, "a1", "changed (description)"); owe("projects/alpha", X, "a2", "changed (next)", settle="any")
 n0 = len(pushes()); pdebt_svc._pilot_fallback_tick(); time.sleep(0.5)
-check("live: the 30-minute move marks the debt and tells the keeper nothing", len(pushes()) == n0 and _pdebts._owed_load()["projects/alpha"]["work-osprey"].get("moved") is True, pushes()[n0:])
+check("live: the 30-minute move marks the debt and tells the keeper nothing", len(pushes()) == n0 and _pdebts._owed_load()["projects/alpha"]["work-osprey-main"].get("moved") is True, pushes()[n0:])
 io = FakeIO(**{"projects/alpha": alpha_page()}); fake("good", EDIT_A); nc = len(calls()); n0 = len(pushes()); r0 = routing_bytes()
 out = pdebt_svc.page_debt_pass(now=DAY(9, 30), io=io)
 want = alpha_page("- Vendor: the quote came in; signing is next.")
@@ -233,7 +233,7 @@ check("live: the pages checkout is untouched by the pass (the coordinator owns i
 # ---- 6. live: whatever cannot be applied goes to -main, in today's words, never dropped
 def fallback_case(name, mode, text, why_has, *, io_mode="", timeout=20, page=None, key="projects/alpha", writer=A, gid="a1", main="work-osprey-main", writes=False, no_call=False):
     reset(); rcfg(page_debt=True, page_debt_shadow=False, timeout_seconds=timeout)
-    owe(key, writer, gid, "changed (description)", moves="work-osprey" if key.endswith("alpha") else "work-gamma"); pdebt_svc._pilot_fallback_tick(); time.sleep(0.4)
+    owe(key, writer, gid, "changed (description)", moves="work-osprey-main" if key.endswith("alpha") else "work-gamma-main"); pdebt_svc._pilot_fallback_tick(); time.sleep(0.4)
     io = FakeIO(**{"projects/alpha": page or alpha_page(), "projects/gamma": GAMMA}); io.mode = io_mode
     fake(mode, text); n0, nc = len(pushes()), len(calls())
     out = pdebt_svc.page_debt_pass(now=DAY(9, 40), io=io); p = wait_push(n0 + 1)[n0:]
@@ -272,7 +272,7 @@ fallback_case("gamma, whose -main agent is its own", "good", CANNOT, "the items 
 
 # ---- 6b. who a fallback goes to: the page's own agent (its frontmatter `agent:`, when live), else the -main agent, else the keeper; the
 #          never a [for Oliver] mark, to a front agent or any other
-def route_case(name, key, to, marked, *, moves="work-osprey", mode="good", text=CANNOT, io_mode="", ruled=True):
+def route_case(name, key, to, marked, *, moves="work-osprey-main", mode="good", text=CANNOT, io_mode="", ruled=True):
     reset(); rcfg(page_debt=True, page_debt_shadow=False)
     owe(key, A, "a1", "changed (description)", moves=moves); pdebt_svc._pilot_fallback_tick(); time.sleep(0.4)
     io = FakeIO(**{key: alpha_page()}); io.mode = io_mode
@@ -295,7 +295,7 @@ route_case("a page whose agent is not a live session: the -main agent", "project
 route_case("a page with no agent: the -main agent", "projects/alpha", "work-osprey-main", True)
 route_case("a page with no agent of its own: its hub's -main agent", "projects/epsilon", "work-gamma-main", True, moves="work-epsilon")
 # a project whose page lists only a background agent that is no builder: that agent keeps the page, and the ruling says so (it said "the builder"); a project with a front agent is as before; a retired lead falls to the -main agent
-p, _io, _l = route_case("a project with a background agent and no front: its lead keeps the page", "projects/theta", "work-theta-docs", False, moves="work-theta")
+p, _io, _l = route_case("a project with a background agent and no front: its lead keeps the page", "projects/theta", "work-theta-docs", False, moves="work-theta-docs")
 _n = next((x for x in routing.read("projects/theta") if x["id"] == re.search(r"notice ([0-9a-f]{6})", p[0][1]).group(1)), {})
 check("…the ruling names the project's background agent, not a builder", "the project's background agent" in str(_n.get("reason")) and "builder" not in str(_n.get("reason")), _n)
 route_case("a project with a front agent keeps the -main agent, builder or not", "projects/alpha", "work-osprey-main", True)
@@ -305,7 +305,7 @@ _anc.session_roles = lambda *a, **k: {n: ({**r, "retired": True} if n == "work-t
 try:
     _main_t = pdebt_svc._hooks().main_agent("projects/theta")
     reset(); rcfg(page_debt=True, page_debt_shadow=False)
-    owe("projects/theta", A, "a1", "changed (description)", moves="work-theta"); pdebt_svc._pilot_fallback_tick(); time.sleep(0.4)
+    owe("projects/theta", A, "a1", "changed (description)", moves="work-theta-docs"); pdebt_svc._pilot_fallback_tick(); time.sleep(0.4)
     io = FakeIO(**{"projects/theta": alpha_page()}); fake("good", CANNOT); n0 = len(pushes())
     out = pdebt_svc.page_debt_pass(now=DAY(9, 46), io=io); time.sleep(0.4); last = dlog()[-1]
     check("a retired lead is skipped: no lead, and the debt goes where it went before the change (here nobody: no -main agent exists), never to the retired agent",
@@ -373,7 +373,7 @@ nc = len(calls()); out = pdebt_svc.page_debt_pass(now=DAY(14, d=18))
 check("a debt whose page changed meanwhile is settled by the ledger and costs no call", out == {"pages": 0} and len(calls()) == nc and "projects/alpha" not in _pdebts._owed_load(), (out, _pdebts._owed_load()))
 _pdebts._page_ts = lambda key: 0.0; _pg.ct_changed_since = lambda key, ts: False
 reset(); owe("projects/alpha", A, "a1", "changed (description)"); pdebt_svc._pilot_fallback_tick(); time.sleep(0.3)
-d = _pdebts._owed_load(); d["projects/gamma"] = {"work-gamma": {"ts": time.time(), "item": "a3"}}; _pdebts._owed_save(d)
+d = _pdebts._owed_load(); d["projects/gamma"] = {"work-gamma-main": {"ts": time.time(), "item": "a3"}}; _pdebts._owed_save(d)
 nc = len(calls()); out = pdebt_svc.page_debt_pass(now=DAY(14, d=19), io=FakeIO(**{"projects/alpha": alpha_page()}))
 check("only moved debts are called for: the keeper's own debt is not", out == {"pages": 1, "applied": 1} and "projects/gamma" in _pdebts._owed_load(), (out, _pdebts._owed_load()))
 
@@ -388,7 +388,7 @@ class BoomIO(FakeIO):
         if slug == "projects/alpha": raise RuntimeError("boom")
         return super().get(slug)
 def two_debts():
-    reset(); owe("projects/alpha", A, "a1", "changed (description)"); owe("projects/gamma", B, "a3", "closed (done)", moves="work-gamma"); pdebt_svc._pilot_fallback_tick(); time.sleep(0.4)
+    reset(); owe("projects/alpha", A, "a1", "changed (description)"); owe("projects/gamma", B, "a3", "closed (done)", moves="work-gamma-main"); pdebt_svc._pilot_fallback_tick(); time.sleep(0.4)
 rcfg(page_debt=True, page_debt_shadow=False); fake("good", EDIT_A); two_debts()
 nc = len(calls()); out = pdebt_svc.page_debt_pass(now=DAY(5), run="r-late", deadline=time.time() - 1, io=FakeIO(**{"projects/alpha": alpha_page()}))
 check("a deadline already past: no page is begun, both are counted as left, no call and no mark", out == {"pages": 0, "left": 2} and len(calls()) == nc and page_debt.read_days() == {}, (out, page_debt.read_days()))

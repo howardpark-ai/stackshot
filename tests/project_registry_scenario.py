@@ -76,7 +76,7 @@ def snap():
     lay = lambda reg_: {k: ({f: e.get(f) for f in FIELDS}, list(e.get("agents") or {}), list(e.get("back_agents") or {})) for k, e in reg_.items()}
     client = json.loads(client_reads_svc._client_get("registry", {})[2])["pages"]
     return {"projects": lay(R), "anchors": lay(AR), "pages": lay(p.load_registry()), "server": lay(pr._registry("projects")), "client": lay(client),
-            "name_lines": {k: (anchors.name_line(k, AR), anchors.hub_of(k, AR), anchors.main_of(e), anchors.front_agents(e)) for k, e in AR.items()},
+            "name_lines": {k: (anchors.keeper_session(k, AR), anchors.hub_of(k, AR), anchors.main_of(e), anchors.front_agents(e)) for k, e in AR.items()},
             "roles": anchors.session_roles(AR, set()), "file_roles": anchors.file_roles(AR, set()), "with_pending": lay(prj.with_pending(prj.registry())),
             "agent_gap": {k: prj.agent_gap(k, e, R) for k, e in R.items()}, "build": prj.build(), "list": prj.list_projects(), "hidden": prj.list_projects(q="a"),
             "refs": {i: prj.ref(i) for i in ids.values()}}
@@ -119,7 +119,7 @@ check("migration, dry run with --keep-pending: both pending agents are listed as
 rc, outh, errh = tool("--help")
 check("migration, --help: names --keep-pending as the opt-out, and no longer says to wait for the writers", "--keep-pending" in outh and "--clear-pending" not in outh and "DO NOT RUN" not in outh, outh)
 check("migration, dry run: the copy and the store are byte for byte as they were, the copy's state dir is empty of anything but the read counter", {f.name: sha(f.read_bytes()) for f in (T / "copy-store").iterdir() if f.is_file()} == copy_before
-      and REC.read_bytes() == before and not [f for f in (T / "copy-state").iterdir() if not f.name.startswith(("keeper-reads.json", ".keeper-reads.json"))])      # the read counter (keeper_reads.py) is the one file a read may leave in a state dir
+      and REC.read_bytes() == before and not list((T / "copy-state").iterdir()))
 rc, out2, err2 = tool("--store", str(T / "copy-store"), "--state", str(T / "copy-state"), "--brain", str(T / "brain"), "--apply", "--keep-pending", "--run-dir", str(T / "copy-runs"))
 cp = json.loads((T / "copy-store/project-record.json").read_text())
 check("migration, apply on a copy: the copy gets the entries, the store the test uses does not", rc == 0 and len(cp["projects"]) == 3 and cp["projects_schema"] == 1 and "projects" not in recfile() and REC.read_bytes() == before, (rc, err2))
@@ -215,14 +215,14 @@ SCOPE2 = prj.scopes()[-1]
 upd(entry_set(A, name="home-renamed", title="Alpha, from the record", scope=SCOPE2, hub="projects/zeta",
               agents={"home-sparrow-docs": {"front": False, "mandate_line": "docs, now background"}, "home-sparrow-main": {"front": True, "mandate_line": "main, from the record"}}))
 R = prj.registry(); a = R["projects/alpha"]
-check("record first: title, name (as the keeper, role name), hub, agents and the background map are the entry's", a["title"] == "Alpha, from the record" and a["session"] == "home-renamed" and a["role"] == "name" and a["hub"] == "projects/zeta"
+check("record first: title, name (the name line, which keeps no one), hub, agents and the background map are the entry's", a["title"] == "Alpha, from the record" and a["name_line"] == "home-renamed" and not a.get("session") and a["hub"] == "projects/zeta"
       and a["agents"] == {"home-sparrow-docs": "docs, now background", "home-sparrow-main": "main, from the record"} and a["back_agents"] == {"home-sparrow-docs": "docs, now background"}, a)
 check("record first: the agents keep the entry's order (docs before main), though sorted order is the other way", list(a["agents"]) == ["home-sparrow-docs", "home-sparrow-main"])
-check("record first: the page registry file itself still says what the page says", reg()["projects/alpha"]["title"] == "Alpha" and reg()["projects/alpha"]["session"] == "home-sparrow")
+check("record first: the page registry file itself still says what the page says", reg()["projects/alpha"]["title"] == "Alpha" and reg()["projects/alpha"]["name_line"] == "home-sparrow")
 rec = prj.ref(A)
-check("record first: the project record (ref) — keeper, title, scope, hub, agents with their roles cut from the entry's name", rec["keeper"] == "home-renamed" and rec["title"] == "Alpha, from the record" and rec["scope"] == SCOPE2
+check("record first: the project record (ref) — keeper, title, scope, hub, agents with their roles cut from the entry's name", rec["keeper"] == "" and rec["title"] == "Alpha, from the record" and rec["scope"] == SCOPE2
       and rec["hub"] == "projects/zeta" and rec["agents"]["home-sparrow-docs"]["front"] is False and rec["agents"]["home-sparrow-main"]["mandate_line"] == "main, from the record", rec)
-check("record first: every module's reader sees it — anchors, pages, the server's registry, the client API", anchors.registry()["projects/alpha"]["session"] == "home-renamed" and p.load_registry()["projects/alpha"]["title"] == "Alpha, from the record"
+check("record first: every module's reader sees it — anchors, pages, the server's registry, the client API", anchors.registry()["projects/alpha"]["name_line"] == "home-renamed" and p.load_registry()["projects/alpha"]["title"] == "Alpha, from the record"
       and pr._registry("projects")["projects/alpha"]["hub"] == "projects/zeta" and json.loads(client_reads_svc._client_get("registry", {})[2])["pages"]["projects/alpha"]["back_agents"] == {"home-sparrow-docs": "docs, now background"}
       and anchors.hub_of("projects/alpha") == "projects/zeta" and anchors.front_agents(anchors.registry()["projects/alpha"]) == ["home-sparrow-main"])
 check("record first: a field the entry does not hold is the page's — the status and type of alpha", a["status"] == "active" and a["type"] == "project" and a["org"] == "" and a["updated"] == reg()["projects/alpha"]["updated"])
@@ -231,7 +231,7 @@ a = prj.registry()["projects/alpha"]
 check("page fallback, field by field: no title in the entry → the page's title; no agents in the entry → the page's agents and background map", a["title"] == "Alpha" and list(a["agents"]) == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer"]
       and a["back_agents"] == {"home-sparrow-engineer": "builds and merges"}, a)
 upd(lambda e: e.pop(A))
-check("page fallback, no entry: the project reads from its page lines, exactly as before", prj.registry()["projects/alpha"] == prj.registry_raw()["projects/alpha"] and prj.ref(A)["keeper"] == "home-sparrow")
+check("page fallback, no entry: the project reads from its page lines, exactly as before", prj.registry()["projects/alpha"] == prj.registry_raw()["projects/alpha"] and prj.ref(A)["keeper"] == "" and prj.registry()["projects/alpha"]["name_line"] == "home-sparrow")
 upd(lambda e: e.update({A: json.loads(json.dumps(E[A]))}))
 upd(entry_set(A, status="archived", retired={"at": "2026-11-05T00:00:00Z", "by": "home-sparrow-main", "how": "made"}))
 check("status: an archived entry retires the project though its page says active; the word is the canonical one", prj.registry()["projects/alpha"]["status"] == "archived" and prj.ref(A)["retired"] is True and prj.ref(A)["status"] == "archived")
@@ -346,6 +346,6 @@ check("client API: a registry file that does not parse is served as it always wa
 REGF.rename(T / "store/projects.gone"); code, ctype, body = client_reads_svc._client_get("registry", {}); (T / "store/projects.gone").rename(REGF)
 check("client API: no registry file gives 503 as before", code == 503 and "no registry" in body, (code, body))
 REGF.write_bytes(reg_good)
-check("…a repaired file reads again", pr.entries() != {} and prj.registry()["projects/alpha"]["session"] == "home-sparrow")
+check("…a repaired file reads again", pr.entries() != {} and prj.registry()["projects/alpha"]["name_line"] == "home-sparrow")
 
 print(("ok" if not fails else "FAILED") + f": project registry scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -46,7 +46,7 @@ now = time.time()
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({OWNER: {"name": "home-here", "machine": "a", "seen": now}, AGENT: {"name": "home-agent", "machine": "a", "seen": now}, OTHER: {"name": "home-other", "machine": "a", "seen": now}}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
-                                                                                "session": "home-agent", "status": "active", "board": [], "board_open": 0}}}))
+                                                                                "session": "home-agent", "role": "mark", "agents": {"home-agent": "does the work"}, "back_agents": {"home-agent": "does the work"}, "status": "active", "board": [], "board_open": 0}}}))
 DESC = "- Goal: A thing, finished when it works"
 ASK = "Decide: whether to ship it now · Recommend: ship · Stakes: a day either way · By: no date"
 OPTS = [{"label": "Wait", "line": "Wait for the next release", "recommended": False}, {"label": "Ship", "line": "Ship it now as it is", "recommended": True}]

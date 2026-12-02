@@ -14,7 +14,7 @@ record is always the one that is right and the page is a copy stackshot writes f
                  on one agent of the map (keeper.py): agent_add marks a project's first agent, agent_retire moves the mark of the agent that leaves (to the builder, else the -main agent, else nobody, said in
                  the answer), agent_rename makes it follow the new name
     keeper       moves the mark to another listed agent: a dry run unless asked to apply, and the apply keeps an undo file (project_restore.py's, taken back with `restore --undo`)
-    page_keeper  sets the own mark of sub-pages (`page_keepers` on the entry of the project above each page), or hands them back to the keeper above: the same dry run, undo file and record-only write as `keeper`
+    page_keeper  sets the own mark of sub-pages (`page_keepers` on the entry of the project above each page), or clears them so they follow the keeper above: the same dry run, undo file and record-only write as `keeper`
     restore      the record, or one project of it, put back from a past revision of the store's history in its repository (project_restore.py): a dry run unless asked to apply, with an undo file
 
 Each verb is one atomic change of the record under the record's own lock (projects.locked: the same flock every writer of the file takes), then a write of the page mirror if
@@ -93,8 +93,8 @@ def derive_entry(pid: str, key: str, row: dict, reg: dict, mark: dict | None, no
                  "hub": str(row.get("hub") or ""), "former_keys": list(former), "former_names": [], "made": {"at": now, "by": by, "how": how}}
     if row.get("agents"):
         ent["agents"] = seed_agents(row)
-    nl, nr = _kp.name_line(row)                         # the page's own name line: for a marked page, the line the mark took the place of (the mark names an agent, never the project)
-    if nr in prj._NAME_ROLES and nl:
+    nl = _kp.name_line(row)                             # the page's own name line (the mark names an agent, never the project)
+    if nl:
         ent["name"] = nl
     if archived:
         ent["retired"] = {"at": now, "by": by, "how": how}
@@ -222,8 +222,8 @@ class Ctx:
         if back:
             row["back_agents"] = back
         row["status"] = fm.get("status") or ""
-        if row.get("role") in prj._NAME_ROLES and str(fm.get("display-name") or "").strip():
-            row["session"] = str(fm["display-name"]).strip()
+        if str(fm.get("display-name") or "").strip():
+            row["name_line"] = str(fm["display-name"]).strip()
         return row
 
     def entry(self, pid: str) -> dict:
@@ -625,7 +625,7 @@ def _name_taken(ctx: Ctx, name: str, pid: str, own: str = "") -> str:
         if p2 != pid and (str(e2.get("name") or "").casefold() == fold or any(str(x).casefold() == fold for x in e2.get("former_names") or [])):
             return f"{name} is the name of project {p2}"
     for k2, row in ctx.raw.items():
-        if isinstance(row, dict) and _kp.name_line(row)[1] in prj._NAME_ROLES and _kp.name_line(row)[0].casefold() == fold and row.get("id") != pid and k2 not in ctx.ents:
+        if isinstance(row, dict) and _kp.name_line(row).casefold() == fold and row.get("id") != pid and k2 not in ctx.ents:
             if own and (k2 == own or ctx.owner(k2) == own):
                 continue
             return f"{name} is the name line of {k2}"
@@ -776,7 +776,7 @@ def adopt(page: str, *, name: str = "", scope: str = "", by: str = "", io: Any =
     agents, back = _pg.split_agents(fm.get("agents"))
     base = {"title": str(fm.get("title") or key), "type": "project", "status": str(fm.get("status") or ""), "org": str(fm.get("org") or ""), "tags": fm.get("tags") or []}
     if own:
-        base.update(session=own, role="name")
+        base.update(name_line=own)
     if agents:
         base["agents"] = agents
     if back:
@@ -976,7 +976,7 @@ def _set_mark(ag: dict, name: str | None) -> None:
         ag[n] = a
 
 
-_SRC_WORDS = {"mark": "the mark", "derived": "derived", "legacy": "the name line", "split": "the page it was split from"}
+_SRC_WORDS = {"mark": "the mark", "derived": "derived", "split": "the page it was split from"}
 
 
 def _keeper_fields(ctx: Ctx, e: dict, ents: dict) -> dict:
@@ -997,7 +997,7 @@ def _retired_line(key: str) -> str:
 
 
 def _demoted_note(key: str, old: str, old_src: str, new: str, roles: list[dict]) -> str:
-    """What a session loses when the mark takes the keeper's place over it (the project's name line, the first agent being added): said in the answer of the verb that does it."""
+    """What a session loses when the mark takes the keeper's place over it (the derived keeper, the first agent being added): said in the answer of the verb that does it."""
     mine = next((m for m in roles if m["session"] == old), None)
     entry = (f"its roles.json entry goes from {mine['from']} to {mine['to'] or 'nothing'}" if mine else "its roles.json entry does not change")
     return (f"{old} stops being the keeper of {key} ({_SRC_WORDS.get(old_src, old_src)} was the keeper): {entry}; notices for the project are addressed to {new} from now on, not held for {old}; "
@@ -1198,14 +1198,14 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
                 page_marks = {"moved": named, "to": to_p}
             else:
                 pr.clear_page_marks(ctx.ents, have)
-                page_marks = {"cleared": named, "problem": f"{have} kept {len(named)} sub-page(s) by a mark and no agent is left to take them: the marks are removed, and each page is read from its own `agent:` line again"}
+                page_marks = {"cleared": named, "problem": f"{have} kept {len(named)} sub-page(s) by a mark and no agent is left to take them: the marks are removed, and each page follows the keeper above it again"}
         if moving:
             f1 = _keeper_fields(ctx, e, ctx.ents)
             lines = _move_lines(pid, f0.get("keeper_agent", ""), f0.get("keeper_source", ""), f1.get("keeper_agent", ""), f1.get("keeper_source", ""), _roles_moved(ctx.raw, before, ctx.ents))
             if not to:
                 back = f1.get("keeper_agent", "")
                 keeper["problem"] = (f"{have} was the keeper and no agent is left to take the mark (no builder and no front agent): "
-                                     + (f"the project's name line {back} is its keeper again (the old rule), until an agent is listed and marked (`project keeper`)" if back
+                                     + (f"{back} is its keeper again by derivation, until an agent is listed and marked (`project keeper`)" if back
                                         else "the project has no keeper agent until one is listed and marked (`project keeper`)"))
         return {"pid": pid, "result": "line removed", "name": have, "front": front, "left": len(ag), "own": False, **({"keeper": keeper} if keeper else {}), **({"lines": lines} if lines else {}), **({"page_marks": page_marks} if page_marks else {})}
 
@@ -1419,7 +1419,7 @@ def _page_holder(ctx: Ctx, key: str) -> str:
 
 def _page_target(ctx: Ctx, key: str) -> str:
     """The id of the project that holds the mark of the sub-page `key`, after the refusals that say why `key` cannot be marked: 400 a project's own page (its mark moves with `keeper`) and a page
-    the layer would not read a mark for (a name line of its own, a `keeper:` line of its own, a page reached only through `hub:`), 404 a key that is no page under any project."""
+    the layer would not read a mark for (a `keeper:` line of its own, a page reached only through `hub:`), 404 a key that is no page under any project."""
     up = ctx.owner(key) if key else ""
     if not up:
         if key and ctx.pid_of(key):
@@ -1431,17 +1431,14 @@ def _page_target(ctx: Ctx, key: str) -> str:
     pid = _page_holder(ctx, key)
     if not pid:
         raise VerbError(400, f"{key} reaches {up} through a `hub:` line, not by its place in the key tree; a sub-page's mark is held for a page placed below its project's page, so it cannot be marked")
-    if row.get("role") == "name":
-        raise VerbError(400, f"{key} has a project name line (`display-name:`) of its own, which a keeper mark does not replace")
     if row.get("role") == _kp.MARK:
         raise VerbError(400, f"{key} has a `keeper:` line of its own, which rules; edit the page to change it")
     return pid
 
 
-def _page_answer_problem(k: str, name: str, want: str | None, reg1: dict) -> str:
+def _page_answer_problem(k: str, name: str, reg1: dict) -> str:
     """"" when the registry `reg1` (the page rows with the entries laid over them) answers for the sub-page `k` what the call asked for, else what it answers instead. A set asks for `name` as the page's
-    keeper by its own mark; a hand-back asks that the page reads no mark of its own: a page an `agent:` line keeps (`want` "") follows the keeper above it (role `inherited`, that keeper's answer), any other
-    page is not marked."""
+    keeper by its own mark; a hand-back asks that the page reads no mark of its own."""
     row = reg1.get(k) if isinstance(reg1.get(k), dict) else {}
     f1 = _kp.fields(k, reg1)
     who, src = f1.get("keeper_agent", ""), f1.get("keeper_source", "")
@@ -1450,11 +1447,6 @@ def _page_answer_problem(k: str, name: str, want: str | None, reg1: dict) -> str
         return "" if who == name and src == "mark" else f"would answer {shown} for it, not {name} (the mark)"
     if row.get(_kp.PAGE_MARK) is True:
         return f"would still read a mark of its own on it ({shown})"
-    if want == "":
-        up = _kp.above(k, reg1)
-        f_up = _kp.fields(up, reg1) if up else {}
-        if row.get("role") != "inherited" or (up and (who, src) != (f_up.get("keeper_agent", ""), f_up.get("keeper_source", "")) and src != _kp.SPLIT):      # a page that follows the page it was split from answers that page's keeper, not the one above
-            return f"would answer {shown} for it, not the keeper above it"
     return ""
 
 
@@ -1468,11 +1460,10 @@ def _page_why(reg1: dict, top: str, k: str) -> str:
 
 def page_keeper(page_keys: list[str], agent: str, *, apply: bool = False, by: str = "", io: Any = None, now: str | None = None, run_dir: Any = None, pages: dict | None = None) -> dict:
     """Set the own keeper mark of each sub-page in `page_keys` to the agent `agent`: `page_keepers[<page key>] = <agent>` on the record entry of the project the page sits under (keeper.py,
-    project_registry._lay_page_keepers). The agent is one some project lists as a sala session (its own map or another project's), spelled as it is listed; an empty `agent` hands each page back to the
-    keeper above it. A dry run unless `apply`: nothing is written, and the answer says each page's old and new keeper. With `apply` the record is written in one change, and an undo file is kept the way
+    project_registry._lay_page_keepers). The agent is one some project lists as a sala session (its own map or another project's), spelled as it is listed; an empty `agent` clears each page's own mark, so it follows the keeper above it. A dry run unless `apply`: nothing is written, and the answer says each page's old and new keeper. With `apply` the record is written in one change, and an undo file is kept the way
     `restore` keeps one (`restore --undo FILE --apply` takes the change back). The record only: no page is read or written, so `mirror` answers state "skipped".
     The stored keys of an entry's marks are read the way the registry reads them (a key with a slash at its end, or `.md`, is the page it names): every stored key of a page is replaced by one under the page's key.
-    All the keys are read before anything is written, and one bad key refuses the whole call: 400 a project's own page (`keeper` moves its mark), a page that has a name line or a `keeper:` line of
+    All the keys are read before anything is written, and one bad key refuses the whole call: 400 a project's own page (`keeper` moves its mark), a page that has a `keeper:` line of
     its own, or one reached only through a `hub:` line; 404 a key that is no page under a project, or an agent no project lists as a sala session; 400 an agent that is not a sala session; 409 a
     retired project. The new record is read back before anything is written: when the registry would not answer for a page what the call asked (a mark it ignores, as when the page of the entry that holds the
     mark is not in the registry), the whole call is refused with 400 naming the page and what the registry would answer instead. A page that has the mark asked for, under its own key, changes nothing, and a
@@ -1511,14 +1502,13 @@ def page_keeper(page_keys: list[str], agent: str, *, apply: bool = False, by: st
                 raise VerbError(404, f"{agent} is not an agent any project lists: the mark of a page goes on an agent the record lists ({', '.join(shown[:30]) or 'none listed'}{f', and {len(shown) - 30} more' if len(shown) > 30 else ''})")
         before = copy.deepcopy(ctx.ents)
         reg0 = pr.apply(ctx.raw, before)
-        rows, f0, wants = [], {k: _kp.fields(k, reg0) for k in keys}, {}
+        rows, f0 = [], {k: _kp.fields(k, reg0) for k in keys}
         for k in keys:
             e = ctx.ents[held[k]]
             marks = e.get(_kp.PAGES) if isinstance(e.get(_kp.PAGES), dict) else {}
             stored = sorted(sk for sk in marks if _norm_key(sk) == k)         # the registry reads every stored key as the page it names: all of them are this page's
             was = marks[stored[0]] if stored else None                          # the first of them rules (the keys are read in order, and a second mark of a page is ignored)
-            want = name if name else ("" if ctx.raw[k].get("role") == "agent" else None)      # a page that follows the keeper above it already has nothing to hand back: its mark goes
-            wants[k] = want
+            want = name if name else None                                       # no name: the page's own mark goes, and it follows the keeper above it
             same = [marks[sk] for sk in stored] == ([] if want is None else [want]) and stored in ([], [k])
             if not same:
                 marks = dict(marks)
@@ -1539,7 +1529,7 @@ def page_keeper(page_keys: list[str], agent: str, *, apply: bool = False, by: st
             k = r["key"]
             f1 = _kp.fields(k, reg1)
             r.update(old=f0[k].get("keeper_agent", ""), old_source=f0[k].get("keeper_source", ""), new=f1.get("keeper_agent", ""), new_source=f1.get("keeper_source", ""))
-            bad = _page_answer_problem(k, name, wants[k], reg1)
+            bad = _page_answer_problem(k, name, reg1)
             if bad:
                 why = _page_why(reg1, r["holder"], k)
                 raise VerbError(400, f"{k}: the registry {bad}{f'; {why}' if why else ''}; nothing was changed")

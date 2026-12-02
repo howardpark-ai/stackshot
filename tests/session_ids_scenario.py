@@ -408,7 +408,7 @@ RJ = T / "state/roles.json"
 _projects_registry._roles_sync(now=time.time())
 j = json.loads(RJ.read_text())
 check("roles.json: `sessions` is keyed by name as before; `ids` is the extra key with the sala id of each name the registry resolves",
-      "home-sparrow-main" in j["sessions"] and j["ids"].get("home-sparrow-main") == S["main"] and j["ids"].get("site-builder") == S["eng"] and "home-sparrow" in j["ids"] and set(j) == {"generated", "sessions", "ids"}, j)
+      "home-sparrow-main" in j["sessions"] and j["ids"].get("home-sparrow-main") == S["main"] and j["ids"].get("site-builder") == S["eng"] and "home-sparrow" not in j["ids"] and set(j) == {"generated", "sessions", "ids"}, j)
 
 # ---- 8. the migration: a read-only dry run on the command line; the apply and the rollback run inside the server, from a request file
 import threading; from stackshot.fleet import session_ids as sid

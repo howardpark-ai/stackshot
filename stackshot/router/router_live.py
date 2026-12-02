@@ -47,10 +47,10 @@ A notice that cannot be judged twice (or an exception) is passed to the -main ag
 page, its hub and the scope's general agent list none) it is archived, with the reason. A delivery that fails is retried at the next ticks, three times, then
 goes to the -main agent. Every action is a line in <state>/router/live.jsonl.
 
-STAND-IN. stand_in(project) is where delivery goes where a page's name-line session used to be written to: the project's builder, a background agent whose
+STAND-IN. stand_in(project) is where delivery goes for a project with no mark: the project's builder, a background agent whose
 mandate says build, maintain, merge or engineer, else its -main agent. A page with no user-facing agent of its own falls to (1) its hub
 page's agents (`hub:` line: agent_root), else (2) the general -main agent of its scope (anchors.general_main): the scope's
-[router] general_<scope> (an agent name, or a page key whose -main agent is used; a page that lists no front agent but has a `display-name:` line gives its name-line session), else the default scope's. Router.Context.agents gives such a page that one agent, nobody else of the general page.
+[router] general_<scope> (an agent name, or a page key whose -main agent is used), else the default scope's. Router.Context.agents gives such a page that one agent, nobody else of the general page.
 A page's `display-name:` line is only its name now: it decides nothing.
 
 DIGEST. The router archives what no agent should be interrupted for (the page pass, a page's quiet hours, machine news, a bare laugh or ack, an image it could not read; never a

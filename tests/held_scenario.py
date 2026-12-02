@@ -57,8 +57,8 @@ S, A, X, B, D = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-822
                                                       ((S, "work-osprey"), (A, "work-osprey-main"), (X, "work-osprey-x"), (B, "home-beta"), (D, "work-osprey-docs"))}))
 AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-x": "builds, merges and releases the code", "work-osprey-docs": "keeps the pages"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {
-    "title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "work-osprey", "status": "active", "board": [], "board_row": False,
-    "updated": 1, "mirror": "https://example.invalid/alpha", "agents": AGENTS, "back_agents": {"work-osprey-x": AGENTS["work-osprey-x"], "work-osprey-docs": AGENTS["work-osprey-docs"]}}}}))
+    "title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "work-osprey", "role": "mark", "name_line": "work-osprey", "status": "active", "board": [], "board_row": False,
+    "updated": 1, "mirror": "https://example.invalid/alpha", "agents": {**AGENTS, "work-osprey": "keeps the page"}, "back_agents": {"work-osprey-x": AGENTS["work-osprey-x"], "work-osprey-docs": AGENTS["work-osprey-docs"]}}}}))
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 DESC = "- A thing\n- It lives here\n- Finished when it works"
 now0 = time.time()
@@ -571,11 +571,11 @@ rows_["55555555-5555-4555-8555-555555555555"] = {"name": "work-osprey-old", "mac
 FJ.write_text(json.dumps(rows_)); MJ.write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": datetime.datetime.fromtimestamp(time.time() - 48, datetime.timezone.utc).isoformat().replace("+00:00", "Z")}}))      # its machine is online: a pane gone for two hours is gone
 try:
     fresh(); n0 = len(pushes()); out = why(lambda: _messaging._message("work-osprey-old", "the PR is merged", "home-beta", fyi=True))
-    check("6r: an fyi to a retired name is refused as before, nothing held or pushed", out.startswith("Refused: 'work-osprey-old' cannot receive this") and pushes()[n0:] == [] and held.count(A) == 0 and held.count(X) == 0, out)
+    check("6r: an fyi to a retired name goes to its project (the page marks a keeper), where the router rules it: nothing held or pushed", out == "" and pushes()[n0:] == [] and held.count(A) == 0 and held.count(X) == 0, (out, pushes()[n0:]))
     out = why(lambda: _messaging._message("work-osprey-ghost", "the PR is merged", "home-beta", fyi=True))
     check("6s: an fyi to an unknown name is refused as before", out.startswith("Refused: no session 'work-osprey-ghost'") and pushes()[n0:] == [] and held.count(A) == 0, out)
     out = why(lambda: _messaging._message("work-osprey-old", "the PR is merged", "home-beta", origin=MACH, fyi=True))
-    check("6s2: a script's fyi to a retired name is refused as before, nothing held or pushed", out.startswith("Refused: 'work-osprey-old' cannot receive this") and pushes()[n0:] == [] and held.count(A) == 0 and held.count(X) == 0, out)
+    check("6s2: a script's fyi to a retired name goes to its project too: nothing held or pushed", out == "" and pushes()[n0:] == [] and held.count(A) == 0 and held.count(X) == 0, out)
 finally:
     FJ.write_text(FJ0); MJ.write_text(MJ0)
 fresh(); n0 = len(pushes()); out = _messaging._message(KEY, "the release is live", "home-beta", fyi=True)
@@ -828,7 +828,7 @@ fresh(); n0 = len(pushes()); n = rec(long_m, hold="page-owed"); res = act(n, "wo
 check("6z3: a page-owed notice passed to a background agent is held as one line cut at LINE_MAX (only an fyi is held whole)", res["ruling"] == "held" and held.count(D) == 1 and row_p.get("kind") == "page-owed" and one_row(row_p), (res, row_p))
 fresh(); n0 = len(pushes()); n = rec(long_m, hold="closed"); res = act(n, "work-osprey-main", rule="message-item"); row_c = last_row(X)
 check("6z4: the same notice with another hold kind (closed), passed to a front agent that hands it to the project's background agent, is held there as one line cut at LINE_MAX", res["ruling"] == "held" and res.get("held_for") == "work-osprey-x" and held.count(X) == 1 and row_c.get("kind") == "closed" and one_row(row_c), (res, row_c))
-fresh(); n0 = len(pushes()); n = rec("a8 is done:\n" + long_m, hold="closed"); res = act(n, "", rule="message-item"); row_g = last_row(X)
+item(8, after=["a9"], owner=X, mover="work-osprey-x"); cx = _router.Context(); fresh(); n0 = len(pushes()); n = rec("a8 is done:\n" + long_m, hold="closed");  res = act(n, "", rule="message-item"); row_g = last_row(X)
 check("6z4b: …and when the front agent takes it as the fallback (no target of its own) and hands it on to the background agent whose item it names, it is held there as one line too", res["ruling"] == "held" and res.get("held_for") == "work-osprey-x" and held.count(X) == 1 and row_g.get("kind") == "closed" and one_row(row_g), (res, row_g))
 fresh(); n0 = len(pushes()); filed_ = _messaging.digest_fyi("work-osprey-main", [long_m]); settle(); row_d = last_row(A)
 check("6z5: a line of a digest filed for a front agent (a human message queued while the pane was away) arrives whole: every line and its line breaks, nothing cut", filed_ == [0] and row_d.get("text") == long_m and whole_in(held.take(A, "work-osprey-main")), (filed_, row_d.get("text", "")[-120:]))

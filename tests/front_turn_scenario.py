@@ -73,9 +73,9 @@ def part_front_turn():
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     AGENTS = {"home-front": "Oliver's point of contact", "team-back": "builds, merges and releases the code"}
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {
-        "title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-name", "status": "active", "board": [], "board_row": False, "updated": 1,
+        "title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-front", "role": "mark", "name_line": "home-name", "status": "active", "board": [], "board_row": False, "updated": 1,
         "mirror": "https://example.invalid/alpha", "agents": AGENTS, "back_agents": {"team-back": AGENTS["team-back"]}},
-        "projects/solo": {"title": "Solo", "name": "Solo", "org": "home", "tags": [], "type": "project", "session": "home-name", "status": "active", "board": [], "board_row": False, "updated": 1,
+        "projects/solo": {"title": "Solo", "name": "Solo", "org": "home", "tags": [], "type": "project", "session": "", "name_line": "home-name", "status": "active", "board": [], "board_row": False, "updated": 1,
         "mirror": "https://example.invalid/solo", "agents": {"solo-front": "Oliver's point of contact"}, "back_agents": {}}}}))      # a front-only project: its keeper is the front agent itself
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nThe vendor call is open.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
     def item(i, status="open", mover="team-back", **meta):
@@ -151,7 +151,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
         return routing.read("projects/alpha")[-1]
     cfg(); fake("[]")
     hub = core.Hub(); hub.deliver = lambda anchor, session, text: None; hub.write_status = lambda: None
-    core._ROUTES.clear(); core._ROUTES["gmail:1111111111111111"] = [{"project": "projects/alpha", "session": "home-name", "target": "for home-front", "pilot": True, "filter": ""}]
+    core._ROUTES.clear(); core._ROUTES["gmail:1111111111111111"] = [{"project": "projects/alpha", "session": "home-front", "target": "for home-front", "pilot": True, "filter": ""}]
     ev = lambda label="Gmail anchor", who="Vee", url="https://u/1": types.SimpleNamespace(label=label, who=who, url=url)
     MARK = "[for Oliver]"
 
@@ -236,14 +236,14 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     unstamp("home-front")
     # a person's reply on an anchor scoped to two items that wait on his decision: the read-first gate places it before any call (the call's answer here is never read), for the page's background agent: never dropped, never archived, no front turn
     def anchor_notice(text, url, gist):
-        hub.send("gmail:1111111111111111", "home-name", f"[anchor] Gmail thread: {text} → {url}", ev(url=url), gist)
+        hub.send("gmail:1111111111111111", "home-front", f"[anchor] Gmail thread: {text} → {url}", ev(url=url), gist)
         return routing.read("projects/alpha")[-1]
     n_anc = anchor_notice("new reply", "https://mail.google.com/x", "new reply")
     fake(answer([(n_anc["id"], "dropped", "", False)]))
     p0 = len(pushes()); h0 = held_row(); live.tick(); settle()
     ra = rule_of(n_anc["id"]); la = routed(n_anc["id"])
     check("2 a person's reply on an anchor scoped to two items that wait on his decision, he is not there: no drop, no archive, no turn: the gate passes it to the page's background agent team-back, nothing delivered to home-front, not held for it",
-          not [x for x in pushes()[p0:] if x[0] in ("home-front", F)] and held_row() == h0 and ra["ruling"] == "passed" and ra.get("ruled_to") == "team-back" and la.get("rule") == "gate-person",
+          not [x for x in pushes()[p0:] if x[0] in ("home-front", F)] and held_row() == h0 and ra.get("ruling") == "passed" and ra.get("ruled_to") == "team-back" and la.get("rule") == "gate-person",
           (ra, la, pushes()[p0:]))
     stamp("home-front", 60)
     n_anc2 = anchor_notice("another reply", "https://mail.google.com/y", "another reply")
@@ -640,7 +640,7 @@ def part_front_digest():
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     AGENTS = {"home-front": "Oliver's point of contact", "home-lone": "a second point of contact", "team-back": "builds, merges and releases the code"}
     (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {
-        "title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-front", "status": "active", "board": [], "board_row": False, "updated": 1,
+        "title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "", "name_line": "home-front", "status": "active", "board": [], "board_row": False, "updated": 1,
         "mirror": "https://example.invalid/alpha", "agents": AGENTS, "back_agents": {"team-back": AGENTS["team-back"]}}}}))
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nThe vendor call is open.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
     def item(i, **meta):

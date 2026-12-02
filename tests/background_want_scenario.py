@@ -624,7 +624,7 @@ check("10d: …and after the agent was lost a new message to the new key wants o
 _prj.rename(NEW, SOLO_KEY); publish()
 
 # a line of the endpoint is three plain words: a project whose name prefix has a space, or whose front agent's name holds a newline, is left out
-reset(); publish(**{"projects/spaced": page(["spaced-main"], session="has space", role="name"), "projects/forged": page(["forged-main\nprojects/other other other-main"], session="forged")})
+reset(); publish(**{"projects/spaced": page(["spaced-main"], name_line="has space"), "projects/forged": page(["forged-main\nprojects/other other other-main"], name_line="forged")})
 ID_SPACED, ID_FORGED = prj_id("projects/spaced"), prj_id("projects/forged")
 check("10e: a project whose display name has a space records no want", bw.want_background("projects/spaced", "message", now=t0) is False and wants() == {}, wants())
 check("10f: a project whose front agent's name holds a newline records no want", bw.want_background("projects/forged", "message", now=t0) is False and wants() == {}, wants())
@@ -698,7 +698,7 @@ _prj.drop_pending(PEND, "pendonly-main"); publish()
 # ---- 11. the name prefix: the page's name line, else the front agent's name (the -main one without -main), else the page's slug
 from stackshot.projects import project_verbs as _pverbs
 NOTE = {"projects/app": (["team-app-main"], {}), "projects/desk": (["desk-lead"], {}), "projects/multi": (["multi-a", "multi-b"], {}), "projects/awkward": (["bad name-main"], {})}
-reset(); publish(**{k: page(f, b) for k, (f, b) in NOTE.items()}, **{"projects/styled": page(["styled-main"], session="styled-pre", role="name"),
+reset(); publish(**{k: page(f, b) for k, (f, b) in NOTE.items()}, **{"projects/styled": page(["styled-main"], name_line="styled-pre"),
                                                                     "projects/slacky": page(["slacky-main"], session="", surface_agents={"slacky-main": "slack"})})
 def want_row(key):
     reset(); ok = bw.want_background(key, "message", now=t0); rows = bw.wanted(now=t0 + 1); return ok, rows
@@ -719,7 +719,7 @@ check("11g: a front agent that is no session of the fleet makes no want, however
 AP = lambda agents, entry=None: _prj.agent_prefixes("projects/demo-page", entry or {}, {}, agents)
 check("11h: the list is the front agent's name first and the page's slug last; the slug alone with nothing to take a name from", AP({"team-x-main": {"front": True}}) == ["team-x", "demo-page"] and AP({}) == ["demo-page"] and AP(None) == ["demo-page"]
       and AP({"a-main": {"front": False}}) == ["demo-page"], (AP({"team-x-main": {"front": True}}), AP({}), AP(None)))
-check("11i: a name line stands alone, as before (no front stem, no slug)", AP({"team-x-main": {"front": True}}, {"session": "line-name", "role": "name"}) == ["line-name"], AP({"team-x-main": {"front": True}}, {"session": "line-name", "role": "name"}))
+check("11i: a name line stands alone, as before (no front stem, no slug)", AP({"team-x-main": {"front": True}}, {"name_line": "line-name"}) == ["line-name"], AP({"team-x-main": {"front": True}}, {"name_line": "line-name"}))
 check("11j: an agent only the record holds (its page line owed) and a surface agent give no name; the -main one is the one named when there are several", AP({"p-main": {"front": True, "page_owed": True}}) == ["demo-page"]
       and AP({"s-main": {"front": True, "surface": "slack"}}) == ["demo-page"] and AP({"b-desk": {"front": True}, "c-main": {"front": True}}) == ["c", "demo-page"] and AP({"only-desk": {"front": True}}) == ["only-desk", "demo-page"])
 check("11k: the project verbs take the same list (the want's prefix is its first element) and a page with no agents keeps the slug",

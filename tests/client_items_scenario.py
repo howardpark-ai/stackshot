@@ -1078,7 +1078,7 @@ def part_your_move():
     reg0 = (T / "store/projects.json").read_text()
     reg = json.loads(reg0)
     reg["pages"].update({"projects/w": page(org="work"), "projects/w/sub": page(), "projects/w/own": page(board_row=True, org="", tags=["ops"]), "ops/box": page(org="work"), "ops/hubbed": page(hub="projects/w"),
-                         "projects/named": page(session="ops-keeper", role="name"), "projects/tagged": page(org="", tags=["ops"]), "projects/recorded": page(org="work", scope="ops"), "projects/marked": page(org="work")})
+                         "projects/named": page(name_line="ops-keeper"), "projects/tagged": page(org="", tags=["ops"]), "projects/recorded": page(org="work", scope="ops"), "projects/marked": page(org="work")})
     CASES = {200: ("projects/w", "work", "a page's org"), 201: ("projects/w/sub", "work", "a sub-page with no row of its own follows the row above it, not its own org"),
              202: ("projects/w/own", "ops", "a sub-page that is a row keeps its own: its tag"), 203: ("ops/box", "ops", "the key prefix beats the page's org"),
              204: ("ops/hubbed", "work", "a hub: page follows its hub's row, not its own key prefix"), 205: ("projects/named", "ops", "the prefix of the page's name line"),

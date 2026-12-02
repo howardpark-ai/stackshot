@@ -138,7 +138,7 @@ def part_project_verbs():
     p.cmd_registry(quiet=True)
     page("projects/alpha.md", text("projects/alpha").split("---\n")[1].replace("display-name: home-sparrow", "display-name: home-renamed-on-page").replace("status: active", "status: archived").rstrip("\n"))
     p.cmd_registry(quiet=True)
-    check("page edit: a change to a mirrored line is not read (the entry wins): the name and status stay the record's", prj.registry()["projects/alpha"]["session"] == "home-sparrow" and prj.registry()["projects/alpha"]["status"] == "active",
+    check("page edit: a change to a mirrored line is not read (the entry wins): the name and status stay the record's", prj.registry()["projects/alpha"]["name_line"] == "home-sparrow" and prj.registry()["projects/alpha"]["status"] == "active",
           {k: prj.registry()["projects/alpha"].get(k) for k in ("session", "status")})
     m = pv.mirror(A, IO)
     check("page edit: the next mirror write restores the page's lines from the record", m["state"] == "written" and "display-name: home-sparrow\n" in text("projects/alpha") and "status: archived" not in text("projects/alpha"), (m, text("projects/alpha")))
@@ -636,7 +636,7 @@ def part_project_verbs():
     check("off the server box: migrate_project_record --apply is refused, nothing written", rc == 1 and recsha() == rb and "ssh record-host 'python3 ~/stackshot/stackshot/tools/migrate_project_record.py --apply'" in err, (rc, out[:200], err[:500]))
     rc, out, err = tool_cfg(elsewhere, "stackshot/tools/migrate_project_record.py", "--store", f"{tmp}/store")
     check("off the server box: migrate_project_record --store DIR (a copy) is not refused for being off the server box", "not the server host" not in err, (rc, err[:300]))
-    for mod, name in (("stackshot/projects/keeper_mark.py", "keeper-mark"), ("stackshot/projects/keeper_subpages.py", "keeper-subpages")):
+    for mod, name in (("stackshot/projects/keeper_mark.py", "keeper-mark"),):
         rc, out, err = tool_cfg(elsewhere, mod, "--apply")
         check(f"off the server box: {name} --apply is refused with the bin/stackshot ssh form, nothing written", rc == 1 and recsha() == rb and f"ssh record-host '~/stackshot/bin/stackshot {name} --apply'" in err, (rc, out[:200], err[:500]))
     rc, out, err = tool_cfg(elsewhere, "stackshot/projects/projects.py", "rename", "projects/alpha", "projects/alpha-new")
@@ -706,7 +706,7 @@ def part_project_adopt():
     p.cmd_registry(quiet=True)
     page("projects/alpha.md", text("projects/alpha").split("---\n")[1].replace("display-name: home-sparrow", "display-name: home-edited").rstrip("\n"))
     p.cmd_registry(quiet=True)
-    check("after adopt: a page edit to a mirrored line is not read, the entry wins", prj.registry()["projects/alpha"]["session"] == "home-sparrow", prj.registry()["projects/alpha"].get("session"))
+    check("after adopt: a page edit to a mirrored line is not read, the entry wins", prj.registry()["projects/alpha"]["name_line"] == "home-sparrow", prj.registry()["projects/alpha"].get("name_line"))
 
     # ---- 3. a page that already says what the entry says is left byte for byte
     b1 = pagebytes("projects/gamma")

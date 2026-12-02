@@ -49,7 +49,7 @@ for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "to
                                                       G: {"name": "work-gamma", "machine": "a", "url": "", "seen": "x"}, D: {"name": "work-delta", "machine": "a", "url": "", "seen": "x"},
                                                       DOC: {"name": "work-osprey-docs", "machine": "a", "url": "", "seen": "x"}, AU: {"name": "falcon-audit", "machine": "a", "url": "", "seen": "x"}, ZS: {"name": "work-zeta", "machine": "a", "url": "", "seen": "x"}, EM: {"name": "home-eta-main", "machine": "a", "url": "", "seen": "x"}, PL: {"name": "work-example-site", "machine": "a", "url": "", "seen": "x"}}))
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
-page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}", **kw}
+page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": "", "name_line": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}", **kw}
 ALPHA_AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-docs": "keeps the pages and the documents", "work-osprey-x": "builds, merges and releases the code"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {
     "projects/alpha": page("Alpha", "work-osprey", agents=ALPHA_AGENTS, back_agents={"work-osprey-x": "builds, merges and releases the code", "work-osprey-docs": "keeps the pages and the documents"}),
@@ -62,7 +62,7 @@ ALPHA_AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-do
     "projects/zeta": page("Zeta", "work-zeta", agents={"work-zeta-main": "Oliver's point of contact", "work-zeta-news": "the news posts", "work-zeta-site": "the website content", "work-zeta-lib": "keeps the pages"}, back_agents={"work-zeta-lib": "keeps the pages"})}}))
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n# Alpha\n\n## Current state\n\nALPHA-STATE-MARK: the vendor call is open.\n\n<!-- timeline -->\n- 2026-10-01 | old\n")
 def item(i, proj, owner, status="open", **meta): (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": status, "metadata": {"owner": owner, **({} if {"needs", "mover", "then", "hold", "after"} & set(meta) else {"mover": owner}), "project": proj, **meta}, "updated": 1.0, "state_updated": 1.0}))
-item(1, "projects/alpha", A); item(2, "projects/alpha", X, mover=S); item(6, "projects/alpha", A, hold=True, mover=A); item(7, "projects/alpha", A, hold=True, mover=A)
+item(1, "projects/alpha", A); item(2, "projects/alpha", X, mover=A); item(6, "projects/alpha", A, hold=True, mover=A); item(7, "projects/alpha", A, hold=True, mover=A)
 (T / "store/next-id").write_text("10")
 URL_HOLD, URL_HOLD2 = "https://mail.google.com/mail/u/0/#all/6666666666666666", "https://mail.google.com/mail/u/0/#all/7777777777777777"
 (T / "store/anchors.json").write_text(json.dumps({
@@ -137,7 +137,7 @@ OLIVER_ROUTER = {"general_home": "home-commons-main", "general_ops": "heron-main
 def cfg(**kw): _cfg.CFG["router"] = {"command": CMD, "timeout_seconds": 20, **OLIVER_ROUTER, **kw}
 def rule_of(i, key="projects/alpha"): return next(n for n in routing.read(key) if n["id"] == i)
 def lines(): return router._read(live.live_path())
-def to_name_line(p, name="work-osprey"): return [x for x in p if x[0] == name]
+def to_name_line(p, name="work-osprey-main"): return [x for x in p if x[0] == name]
 def answer(rows): return json.dumps([{"id": i, "ruling": r, "target": t, "reason": f"canned {i}", "for_owner": fh} for i, r, t, fh in rows])
 
 # ---- 1. the router is not switched: it rules every project; the older "live off" section is gone
@@ -150,9 +150,9 @@ cfg(live=True)
 check("stand-in: alpha's builder (a background agent whose mandate says builds, merges), gamma's -main, a page with no agent and no hub (delta, beta) the scope's general -main", live.stand_in("projects/alpha") == "work-osprey-x" and live.stand_in("projects/gamma") == "work-gamma-main"
       and live.stand_in("projects/delta") == "home-commons-main" and live.stand_in("projects/beta") == "home-commons-main", [live.stand_in(k) for k in ("projects/alpha", "projects/gamma", "projects/delta")])
 check("a page that lists agents: the stand-in is what page_keeper answers; a one-session page (delta, a name line and no agents) keeps its own session as keeper, the general -main agent is only the router's pass target",
-      telling.page_keeper("projects/alpha") == "work-osprey-x" and telling.page_keeper("projects/gamma") == "work-gamma-main" and telling.page_keeper("projects/delta") == "work-delta"
+      telling.page_keeper("projects/alpha") == "work-osprey-x" and telling.page_keeper("projects/gamma") == "work-gamma-main" and telling.page_keeper("projects/delta") == ""
       and telling.stand_in_keeper("projects/delta") == "home-commons-main", (telling.page_keeper("projects/alpha"), telling.page_keeper("projects/delta")))
-check("the page's name line still names the project's notices", a.notice_name("projects/alpha") == "work-osprey" and a.pilot_root("projects/alpha") == "projects/alpha")
+check("with no mark, the project's notices go to its -main agent (the name line names the project)", a.notice_name("projects/alpha") == "work-osprey-main" and a.pilot_root("projects/alpha") == "projects/alpha")
 check("the item notices' keeper follows the stand-in, whatever session moves the item", telling.project_keeper("projects/alpha") == "work-osprey-x" and telling.project_keeper("projects/alpha", "home-other") == "work-osprey-x", (telling.project_keeper("projects/alpha"), telling.project_keeper("projects/alpha", "home-other")))
 check("a front agent is told nothing about its own project through its stand-in (the stand-in is itself)", telling.front_keeper("work-gamma-main", "projects/gamma") in ((True, ""), (False, "")), telling.front_keeper("work-gamma-main", "projects/gamma"))
 cfg()
@@ -184,23 +184,23 @@ check("live: the full message is kept for the router, framed as a message, with 
 
 hub = core.Hub(); hub_out = []
 hub.deliver = lambda anchor, session, text: hub_out.append((anchor, session, text)); hub.write_status = lambda: None
-core._ROUTES.clear(); core._ROUTES["slack:C0000000001"] = [{"project": "projects/alpha", "session": "work-osprey", "target": "project-wide", "pilot": True, "filter": ""}]
-core._ROUTES["gmail:6666666666666666"] = [{"project": "projects/alpha", "session": "work-osprey", "target": "for work-osprey-main", "pilot": True, "filter": ""}]
-core._ROUTES["gmail:7777777777777777"] = [{"project": "projects/alpha", "session": "work-osprey", "target": "for work-osprey-main", "pilot": True, "filter": ""}]
-core._ROUTES["slack:C0000000003"] = [{"project": "projects/gamma", "session": "work-gamma", "target": "project-wide", "pilot": True, "filter": ""}]
+core._ROUTES.clear(); core._ROUTES["slack:C0000000001"] = [{"project": "projects/alpha", "session": "work-osprey-main", "target": "project-wide", "pilot": True, "filter": ""}]
+core._ROUTES["gmail:6666666666666666"] = [{"project": "projects/alpha", "session": "work-osprey-main", "target": "for work-osprey-main", "pilot": True, "filter": ""}]
+core._ROUTES["gmail:7777777777777777"] = [{"project": "projects/alpha", "session": "work-osprey-main", "target": "for work-osprey-main", "pilot": True, "filter": ""}]
+core._ROUTES["slack:C0000000003"] = [{"project": "projects/gamma", "session": "work-gamma-main", "target": "project-wide", "pilot": True, "filter": ""}]
 core._ROUTES["slack:CAGENT"] = [{"project": "projects/alpha", "session": "work-osprey-x", "target": "", "pilot": False, "filter": ""}]
 ev = lambda label="Slack anchor", who="Dana", url="https://u/1": types.SimpleNamespace(label=label, who=who, url=url)
-hub.send("slack:C0000000001", "work-osprey", "[anchor] Slack #general: new message from Dana: can you move the call to Friday? → https://u/1", ev(), "new message from Dana: can you move the call to Friday?")
+hub.send("slack:C0000000001", "work-osprey-main", "[anchor] Slack #general: new message from Dana: can you move the call to Friday? → https://u/1", ev(), "new message from Dana: can you move the call to Friday?")
 n_hub = routing.read("projects/alpha")[-1]
 check("live: anchor-hub records the notice for the router and delivers it to nobody", hub_out == [] and n_hub["live"] is True and n_hub["to"] == "" and n_hub["kind"] == "anchor" and "Friday" in live.stashed(n_hub["id"]), (hub_out, n_hub))
 hub.send("slack:CAGENT", "work-osprey-x", "[anchor] something for the builder", ev(), "something")
 check("live: anchor-hub's other recipients (a session that is not the keeper) are delivered to as ever", [x[1] for x in hub_out] == ["work-osprey-x"], hub_out)
-hub_out.clear(); hub.send("slack:C0000000003", "work-gamma", "[anchor] gamma talk", ev(), "gamma talk")
+hub_out.clear(); hub.send("slack:C0000000003", "work-gamma-main", "[anchor] gamma talk", ev(), "gamma talk")
 check("live: …and so is every project (live for all): gamma's notice is held too", hub_out == [] and routing.read("projects/gamma")[-1]["live"] is True)
 cfg(live=True)
 
 item1 = _service_store._load("a1")
-telling.pilot_relay("projects/alpha", "a1", item1, "completed", "work-osprey-x", "work-osprey")
+telling.pilot_relay("projects/alpha", "a1", item1, "completed", "work-osprey-x", "work-osprey-main")
 n_board = routing.read("projects/alpha")[-1]
 check("live: a board relay to the keeper is held for the router, not pushed", n_board["kind"] == "board" and n_board["live"] is True and n_board["to"] == "" and len(pushes()) == p0 and "completed" in live.stashed(n_board["id"]), (n_board, pushes()[p0:]))
 telling.pilot_relay("projects/alpha", "a1", item1, "completed", "work-osprey-x", "work-osprey-docs", tail="a page keeper's relay"); settle()
@@ -208,9 +208,9 @@ check("live: a relay to a background agent that keeps the page (not the keeper) 
       [x[0] for x in pushes()[p0:]] == [] and held.count("work-osprey-docs") == 1 and routing.read("projects/alpha")[-1].get("ruling") == "held" and not routing.read("projects/alpha")[-1].get("live")
       and routing.read("projects/alpha")[-1].get("reason") == "held: asks nothing (page-owed)", (pushes()[p0:], routing.read("projects/alpha")[-1]))
 held.take("work-osprey-docs")
-nids = telling.pilot_relay_many("work-osprey", [("projects/alpha", "a1", item1, "completed", "work-osprey-x"), ("projects/alpha", "a2", _service_store._load("a2"), "changed", "work-osprey-x")])
+nids = telling.pilot_relay_many("work-osprey-main", [("projects/alpha", "a1", item1, "completed", "work-osprey-x"), ("projects/alpha", "a2", _service_store._load("a2"), "changed", "work-osprey-x")])
 check("live: several page debts moved to the keeper are held, one routing line each, nothing pushed", len(nids) == 2 and all(rule_of(i).get("live") for i in nids) and len(pushes()) == p0, (nids, pushes()[p0:]))
-wakes_svc.wake_tell(S, [("a2", _service_store._load("a2"), "woke", "as the keeper of its page", False)])
+wakes_svc.wake_tell(A, [("a2", _service_store._load("a2"), "woke", "as the keeper of its page", False)])
 n_wake = routing.read("projects/alpha")[-1]
 check("live: a wake meant for the keeper is held for the router", n_wake["label"].startswith("wake") and n_wake["live"] is True and len(pushes()) == p0, (n_wake, pushes()[p0:]))
 
@@ -239,9 +239,9 @@ all_live = [n for n in routing.read("projects/alpha") if n.get("live") and not n
 ids = {n["id"] for n in all_live}
 check("the unruled held notices are the ones above", {m_quote["id"], n_hub["id"], n_board["id"], n_wake["id"], *nids} <= ids, ids)
 # an anchor notice on the hold-item anchors (rule in code: the anchor is scoped to one open item, whose owner is -main)
-hub.send("gmail:6666666666666666", "work-osprey", "[anchor] Gmail thread: the vendor wrote back → https://mail.google.com/x", ev("Gmail anchor", "Vee", "https://mail.google.com/x"), "the vendor wrote back")
+hub.send("gmail:6666666666666666", "work-osprey-main", "[anchor] Gmail thread: the vendor wrote back → https://mail.google.com/x", ev("Gmail anchor", "Vee", "https://mail.google.com/x"), "the vendor wrote back")
 n_hold = routing.read("projects/alpha")[-1]
-hub.send("gmail:7777777777777777", "work-osprey", "[anchor] Gmail thread: out of office reply → https://mail.google.com/y", ev("Gmail anchor", "Vee", "https://mail.google.com/y"), "out of office reply")
+hub.send("gmail:7777777777777777", "work-osprey-main", "[anchor] Gmail thread: out of office reply → https://mail.google.com/y", ev("Gmail anchor", "Vee", "https://mail.google.com/y"), "out of office reply")
 n_hold2 = routing.read("projects/alpha")[-1]
 plan = [(m_quote["id"], "passed", "work-osprey-x", False), (n_board["id"], "passed", "work-osprey-docs", False),
         (nids[0], "dropped", "", False), (nids[1], "archived", "", False)]      # the wake notice is settled by a rule in code (the wake rule: a live wake for the item's mover passes to it)
@@ -281,12 +281,12 @@ check("live: a notice delivered at once to an agent (a relay to the page's agent
 # a dropped ruling does not release a hold (as a keeper's does not); a merged one does
 fake("good", answer([(n_hold2["id"], "dropped", "", False)]))
 # the rule in code settles n_hold2 (passed to its owner); force the call by recording the notice as a repeat-free board notice instead
-hub.send("slack:C0000000001", "work-osprey", "[anchor] Slack: bot chatter → https://u/9", ev("Slack anchor", "bot", "https://u/9"), "bot chatter")
+hub.send("slack:C0000000001", "work-osprey-main", "[anchor] Slack: bot chatter → https://u/9", ev("Slack anchor", "bot", "https://u/9"), "bot chatter")
 n_chat = routing.read("projects/alpha")[-1]
 fake("good", answer([(n_chat["id"], "dropped", "", False)])); live.tick()
 # gamma has no background agent, so PR A's clamp lets a front pass without for_owner stand: -main is the only fit, and the mark still goes on
 item(45, "projects/gamma", A, mover="work-gamma-main", needs=["decision"])      # waits on his decision: the notice that names it needs him, whatever for_owner says
-hub.send("slack:C0000000003", "work-gamma", "[anchor] Slack: a45, the vendor needs a yes → https://u/11", ev("Slack anchor", "Vee", "https://u/11"), "a45, the vendor needs a yes"); n_fr = routing.read("projects/gamma")[-1]
+hub.send("slack:C0000000003", "work-gamma-main", "[anchor] Slack: a45, the vendor needs a yes → https://u/11", ev("Slack anchor", "Vee", "https://u/11"), "a45, the vendor needs a yes"); n_fr = routing.read("projects/gamma")[-1]
 fake("good", answer([(n_fr["id"], "passed", "work-gamma-main", False)])); p0 = len(pushes()); live.tick(); settle()
 fl = next(l for l in lines() if l["id"] == n_fr["id"])
 check("a delivery to a front agent carries [for Oliver] whatever for_owner says (a front pass without it, in a project with no background agent)", [x for x in pushes()[p0:] if x[0] == "work-gamma-main" and n_fr["id"] in x[1]][0][1].startswith("[for Oliver]")
@@ -310,7 +310,7 @@ live.tick(); settle()
 pp = [x for x in pushes()[p0:] if "router: notice" in x[1] or x[0] == "work-osprey"]; ro = rule_of(n_odd["id"])
 check("a call that failed twice: the notice is passed to -main, ruled passed with the reason, marked [for Oliver]", len(pp) == 1 and pp[0][0] == "work-osprey-main" and pp[0][1].startswith("[for Oliver]")
       and ro["ruling"] == "passed" and ro["ruled_to"] == "work-osprey-main" and "call failed" in ro["reason"], (pp, ro))
-check("the keeper heard nothing of it", not to_name_line(pp))
+check("the keeper heard nothing of it", not to_name_line(pp, "work-osprey"))
 fake("good", "this is not JSON"); _messaging._message("projects/alpha", "another odd one", "home-beta"); n_odd2 = routing.read("projects/alpha")[-1]; p0 = len(pushes()); live.tick(); live.tick(); settle()
 check("an answer that does not parse is handled the same way (one retry, then -main)", [x[0] for x in pushes()[p0:] if n_odd2["id"] in x[1]] == ["work-osprey-main"] and rule_of(n_odd2["id"])["ruled_to"] == "work-osprey-main", pushes()[p0:])
 _orig = router.call_project
@@ -327,7 +327,7 @@ check("…and it is ruled passed by the router (not left to a keeper) and not ta
 
 # ---- 7b. a pilot root with no agent of its own (projects/example-portal, ops/example-hub) is served by its hub's agents
 _messaging._message("projects/epsilon", "epsilon wants something, see a45", "home-beta"); n_e = routing.read("projects/epsilon")[-1]
-check("a component page (hub: projects/gamma) is held for the router like any pilot root", n_e["live"] is True and live.holds("projects/epsilon", "work-gamma") and live.agent_root("projects/epsilon", a.registry()) == "projects/gamma")
+check("a component page (hub: projects/gamma) is held for the router like any pilot root", n_e["live"] is True and live.holds("projects/epsilon", "work-gamma-main") and live.agent_root("projects/epsilon", a.registry()) == "projects/gamma")
 check("…and its stand-in is its hub's", live.stand_in("projects/epsilon") == "work-gamma-main", live.stand_in("projects/epsilon"))
 fake("good", answer([(n_e["id"], "passed", "work-gamma-main", True)])); p0 = len(pushes()); live.tick(); settle()
 pe = [x for x in pushes()[p0:] if n_e["id"] in x[1]]
@@ -358,7 +358,7 @@ cfg(live=False, live_projects=["projects/nowhere"]); p0 = len(pushes())
 r2 = _messaging._message("projects/alpha", "after the rollback key was set", "home-beta"); last = routing.read("projects/alpha")[-1]
 res = live.tick()
 check("[router] live = false (and live_projects naming another page) is ignored: a message is still held for the router, delivered to no keeper, and the tick strands nothing", r2.startswith("held for the router") and last["to"] == "" and last.get("live") is True
-      and live.holds("projects/alpha", "work-osprey") and "stranded" not in res and not [x for x in pushes()[p0:] if x[0] == "work-osprey"], (r2, last, res, pushes()[p0:]))
+      and live.holds("projects/alpha", "work-osprey-main") and "stranded" not in res and not [x for x in pushes()[p0:] if x[0] in ("work-osprey", "work-osprey-main")], (r2, last, res, pushes()[p0:]))
 check("…and no function of the router delivers a notice to a keeper by name any more", not hasattr(live, "_to_steward_text") and not hasattr(live, "flush_stranded") and not hasattr(live, "enabled") and not hasattr(live, "scope"))
 cfg(live=True)
 
@@ -375,8 +375,8 @@ for k_ in routing.projects():          # what the sections above left unruled is
     for n_ in routing.read(k_):
         if n_.get("live") and n_.get("pilot") and not n_.get("ruling"): routing.rule(n_["id"], "dropped", by="test")
 PLU = "projects/example-site"
-core._ROUTES["drive:FILE1"] = [{"project": PLU, "session": "work-example-site", "target": "project-wide", "pilot": True, "filter": ""}]
-hub.send("drive:FILE1", "work-example-site", "[anchor] Drive: Plan.docx edited → https://drive.google.com/x", ev("Drive anchor", "Kim", "https://drive.google.com/x"), "Plan.docx edited")
+core._ROUTES["drive:FILE1"] = [{"project": PLU, "session": "work-example-site-main", "target": "project-wide", "pilot": True, "filter": ""}]
+hub.send("drive:FILE1", "work-example-site-main", "[anchor] Drive: Plan.docx edited → https://drive.google.com/x", ev("Drive anchor", "Kim", "https://drive.google.com/x"), "Plan.docx edited")
 n_q = routing.read(PLU)[-1]
 _messaging._message(PLU, "keeper: the plan page is stale", "nightly-job"); n_pp = routing.read(PLU)[-1]
 _messaging._message("projects/alpha", "keeper: the roadmap page is stale", "nightly-job"); n_ap = routing.read("projects/alpha")[-1]
@@ -563,22 +563,22 @@ live.SINCE_DAYS = 7
 from fastmcp.exceptions import ToolError
 cfg()
 rl = a.session_roles(); fr = a.file_roles()
-check("roles: a keeper of a page that lists a user-facing agent keeps role keeper and gains retired (the readers of the role field)",
-      rl["work-osprey"] == {"role": "keeper", "project": "projects/alpha", "retired": True} and fr["work-osprey"] == rl["work-osprey"]
-      and rl["work-osprey-main"] == {"role": "front", "project": "projects/alpha"} and rl["work-osprey-x"]["role"] == "back", (rl["work-osprey"], rl["work-osprey-main"]))
-check("roles: …the keeper of a page with no agent and no hub (delta: a one-session project) is not retired, and is front in the file", "retired" not in rl["work-delta"] and rl["work-delta"]["role"] == "keeper" and fr["work-delta"]["role"] == "front", (rl["work-delta"], fr["work-delta"]))
+check("roles: a name line is no role; the page's user-facing agent is front and its background agent back",
+      "work-osprey" not in rl and "work-osprey" not in fr
+      and rl["work-osprey-main"] == {"role": "front", "project": "projects/alpha"} and rl["work-osprey-x"]["role"] == "back", (rl.get("work-osprey"), rl["work-osprey-main"]))
+check("roles: …nor is the name line of a page with no agent and no hub (delta: a one-session project)", "work-delta" not in rl and "work-delta" not in fr, (rl.get("work-delta"), fr.get("work-delta")))
 cfg(live=False, live_projects=["projects/gamma"], shadow=True)
 check("roles: …[router] live, live_projects and shadow are no longer read: the same entries", a.session_roles() == rl and a.file_roles() == fr)
 cfg()
 try: gates.gate_needs_session("work-osprey", "projects/alpha", ""); e = ""
 except ToolError as x: e = str(x)
-check("needs: a retired name-line session is refused, naming who can act", "retired name-line session of projects/alpha" in e and "work-osprey-x" in e and "work-osprey-main" not in e.split("For projects/alpha:")[-1], e)
+check("needs: a name-line session is refused, naming who can act", "is not a background agent of any project" in e and "work-osprey-x" in e, e)
 check("needs: …a background agent is allowed", gates.gate_needs_session("work-osprey-x", "projects/alpha", "") == "work-osprey-x")
 check("_hub_sessions: no page offers a keeper any more", all(_item_read._hub_sessions(k)[1] == "" for k in ("projects/alpha", "projects/beta", "projects/delta", "projects/eta")), [_item_read._hub_sessions(k)[1] for k in ("projects/alpha", "projects/beta")])
 cfg(live=False)
 try: gates.gate_needs_session("work-osprey", "projects/alpha", ""); e = ""
 except ToolError as x: e = str(x)
-check("needs: [router] live = false does not open the keeper again (e)", "retired name-line session of projects/alpha" in e, e)
+check("needs: [router] live = false does not open the name line again (e)", "is not a background agent of any project" in e, e)
 cfg()
 check("builder: alpha's builder, none for gamma (-main only), none for a page with no agents (beta)", live.builder("projects/alpha") == "work-osprey-x" and live.builder("projects/gamma") == "" and live.builder("projects/beta") == ""
       and _agents._builder_agent("projects/alpha") == "work-osprey-x")
@@ -596,10 +596,6 @@ check("the page debt moves to the router (page call off), and says so, for every
 _pdl = _page_debt.live; _page_debt.live = lambda: True
 check("…or to the audit's page call while it is live", _web_page_debts._debt_mover("projects/alpha").startswith("the audit's page call"))
 _page_debt.live = _pdl
-_op = _cfg.CFG.setdefault("fleet", {}).get("operator_session")
-_cfg.CFG["fleet"]["operator_session"] = "work-osprey"
-check("fleet recovery: a retired name-line session named as the operator resolves to its project's keeper, never to itself", fleetev.fleet_builder() == "work-osprey-x", fleetev.fleet_builder())
-_cfg.CFG["fleet"]["operator_session"] = _op or ""
 p_f = len(pushes()); to_f = pdebt_svc.page_debt_fallback("projects/alpha", {S: {"ts": time.time(), "item": "a1", "moved": True}}, [("a1", "changed", "work-osprey-main")], "the call failed", time.time()); settle()
 check("page debt fallback: a project's page update goes to its builder, unmarked, not to the -main agent or the retired name-line session",
       to_f == "work-osprey-x" and [x[0] for x in pushes()[p_f:]] == ["work-osprey-x"] and "[for Oliver]" not in pushes()[p_f][1] and "yours to write" in pushes()[p_f][1], (to_f, pushes()[p_f:]))
@@ -622,8 +618,8 @@ check("(c) …with projects/work-commons in the registry a work page falls to it
       [a.fallback_main(k, reg2) for k in ("projects/work-solo", "ops/solo", "projects/home-solo")])
 # a general page that lists no agent but has a name line (a `display-name:` and no agents map) is a one-session page: the scope's general agent is its own session
 reg3 = {**a.registry(), "projects/work-commons": page("Work general", "work-commons"), "projects/work-solo": page("Work solo", "work-solo")}
-check("(c) a general page with a name line and no agents map: a work page with no agent falls to its session, end to end through fallback_main and general_main",
-      a.fallback_main("projects/work-solo", reg3) == "work-commons" and a.general_main("projects/work-solo", reg3) == ("work-commons", "projects/work-commons"),
+check("(c) a general page with a name line and no agents map names no agent: a work page with no agent falls to the default general, end to end through fallback_main and general_main",
+      a.fallback_main("projects/work-solo", reg3) == "home-commons-main" and a.general_main("projects/work-solo", reg3) == ("home-commons-main", "projects/example-general"),
       (a.fallback_main("projects/work-solo", reg3), a.general_main("projects/work-solo", reg3)))
 check("(c) …a page with agents of its own and a page under a hub are unchanged by it: the page's own -main, the hub's -main", a.fallback_main("projects/epsilon", reg3) == "work-gamma-main" and a.fallback_main("projects/gamma", reg3) == "work-gamma-main",
       (a.fallback_main("projects/epsilon", reg3), a.fallback_main("projects/gamma", reg3)))
@@ -631,7 +627,7 @@ reg3["projects/work-commons"] = page("Work general", "work-commons", agents={"wo
 check("(c) …a general page that lists an agent keeps its -main agent, not its name-line session", a.general_main("projects/work-solo", reg3) == ("work-commons-main", "projects/work-commons") and a.fallback_main("projects/work-solo", reg3) == "work-commons-main",
       a.general_main("projects/work-solo", reg3))
 reg3["projects/work-commons"] = page("Work general", "work-commons", agents={"work-commons-bg": "builds"}, back_agents={"work-commons-bg": "builds"})
-check("(c) …a general page that lists background agents only has no front agent: its name-line session", a.general_main("projects/work-solo", reg3) == ("work-commons", "projects/work-commons"), a.general_main("projects/work-solo", reg3))
+check("(c) …a general page that lists background agents only has no front agent: the scope falls to the default general", a.general_main("projects/work-solo", reg3) == ("home-commons-main", "projects/example-general"), a.general_main("projects/work-solo", reg3))
 cfg(general_work="work-commons-bg")
 check("(c) …a general_<scope> that names a background agent (a lead) resolves for a notice's last place (back=True, the lead step's own reading), and for nothing else: the -main chain stays front agents only",
       a.general_main("projects/work-solo", reg3, back=True) == ("work-commons-bg", "projects/work-commons")
@@ -675,38 +671,14 @@ except ToolError as x: e = str(x)
 check("…the refusal names projects/eta, not home-eta", e.startswith("Refused: home-eta-main is a front agent") and "to='projects/eta'" in e and "home-eta " not in e and "steward" not in e, e)
 SJ = T / "fleet/a/sessions.json"; SJ_SAVE = SJ.read_text()
 p_a = len(pushes())
-_n_eta2 = {x["id"] for x in routing.read("projects/eta")}
-try: e = _messaging._message("home-eta", "to the retired name-line session", "home-beta")
-except ToolError as x: e = "Refused: " + str(x)
-_new_eta2 = [x for x in routing.read("projects/eta") if x["id"] not in _n_eta2]
-check("retired-name: a message to the retired name-line session of projects/eta goes to the project, where the router rules it, and is not pushed to the retired name", e.startswith("'home-eta' is retired") and "so this went to its project 'projects/eta' instead" in e and len(pushes()) == p_a and len(_new_eta2) == 1, (e, pushes()[p_a:], _new_eta2))
-for _x in _new_eta2: routing.rule(_x["id"], "dropped", by="test")      # settled by hand, so the tick below has nothing of it to rule
-SJ.write_text(json.dumps({**json.loads(SJ_SAVE), "ffffffff-ffff-4fff-8fff-ffffffffffff": {"name": "home-eta", "machine": "a", "url": "", "seen": "x"}}))
-try: _messaging._message("home-eta", "to a keeper whose pane runs", "home-beta"); e = ""
-except ToolError as x: e = str(x)
-check("retired-name: …but a keeper whose pane is running under that name is a pane and is delivered to, as before", e == "" and [x[0] for x in pushes()[p_a:]] == ["home-eta"], (e, pushes()[p_a:]))
-_gone = (__import__("datetime").datetime.now(__import__("datetime").timezone.utc) - __import__("datetime").timedelta(hours=2)).isoformat().replace("+00:00", "Z")
-SJ.write_text(json.dumps({**json.loads(SJ_SAVE), "ffffffff-ffff-4fff-8fff-ffffffffffff": {"name": "home-eta", "machine": "a", "url": "", "seen": "x", "gone": _gone}}))
-p_a = len(pushes())
-_n_eta = {x["id"] for x in routing.read("projects/eta")}
-try: e = _messaging._message("home-eta", "to the retired name-line session, its row gone", "home-beta")
-except ToolError as x: e = "Refused: " + str(x)
-_new_eta = [x for x in routing.read("projects/eta") if x["id"] not in _n_eta]
-check("retired-name: a retired name-line session that has a gone row (the retired-and-not-running branch) is not refused: its message is recorded for projects/eta, where the router rules it, and the sender is told",
-      a.session_roles()["home-eta"].get("retired") and e.startswith("'home-eta' is retired (a retired name-line session") and "so this went to its project 'projects/eta' instead — held for the router" in e and len(pushes()) == p_a
-      and len(_new_eta) == 1 and _new_eta[0].get("live") and _new_eta[0].get("pilot"), (e, pushes()[p_a:], _new_eta))
-for _x in _new_eta: routing.rule(_x["id"], "dropped", by="test")      # settled by hand, so the tick below has nothing of it to rule
-SJ.write_text(SJ_SAVE)
-check("retired-name: a retired name-line session (the router is live for projects/alpha) whose pane is running is still delivered to: a running pane is a pane",
-      a.session_roles()["work-osprey"].get("retired") and _messaging._message("work-osprey", "to a running retired name-line session", "home-beta").startswith("delivered") and [x[0] for x in pushes()[p_a:]][-1:] == ["work-osprey"], pushes()[p_a:])
 check("the keeper of eta's items is its -main agent, of theta's the hub's; none is a retired name-line session", telling.project_keeper("projects/eta") == "home-eta-main" and telling.project_keeper("projects/theta") == "home-eta-main"
       and telling.page_keeper("projects/eta") == "home-eta-main", (telling.project_keeper("projects/eta"), telling.project_keeper("projects/theta")))
 # ---- 19. review of the one-session-keeper change: a one-session page keeps its own session as keeper; a nameless page's debts reach the general -main agent
-check("one-session page (beta: a name line, no agents map): the keeper of its items is that session, whoever owns the item; the general -main agent is not its keeper",
-      telling.project_keeper("projects/beta", "home-beta") == "home-beta" and telling.project_keeper("projects/beta", "home-other") == "home-beta" and telling.page_keeper("projects/beta") == "home-beta"
+check("one-session page (beta: a name line, no agents map): a name line keeps no one, so the keeper of its items is the general -main agent, whoever owns the item",
+      telling.project_keeper("projects/beta", "home-beta") == "home-commons-main" and telling.project_keeper("projects/beta", "home-other") == "home-commons-main" and telling.page_keeper("projects/beta") == ""
       and telling.stand_in_keeper("projects/beta") == "home-commons-main", (telling.project_keeper("projects/beta", "home-beta"), telling.project_keeper("projects/beta", "home-other")))
 check("one-session page: an item moved by the name-line pane on its own page has that pane as the session its notices go to (wake, done-check, completion anchor)",
-      telling.notice_to({"mover": "home-beta", "project": "projects/beta"}) == [(_web_page_debts._session_id("home-beta"), "as its mover")] and telling.project_keeper("projects/beta", "home-beta") == "home-beta"
+      telling.notice_to({"mover": "home-beta", "project": "projects/beta"}) == [(_web_page_debts._session_id("home-beta"), "as its mover")]
       and telling.notice_to({"mover": "home-other", "project": "projects/beta"}) == [(_web_page_debts._session_id("home-other"), "as its mover")], (telling.notice_to({"mover": "home-beta", "project": "projects/beta"}), telling.notice_to({"mover": "home-other", "project": "projects/beta"})))
 _pj_save = (T / "store/projects.json").read_text(); _pj = json.loads(_pj_save)
 _pj["pages"]["ops/general"] = page("Harbor general", "heron", agents={"heron-main": "the ops general contact"})
@@ -750,14 +722,11 @@ k_n = pdebt_svc._pilot_fallback_tick(time.time() + 31 * 60); settle()
 ln_ = routing.read("ops/note-x")[n_log:]
 check("30-minute move on a nameless page (page call not live): the debt that moved to the general -main agent is held for the router in one routing line, not dropped",
       k_n == 1 and len(ln_) == 1 and ln_[0].get("live") is True and ln_[0]["to"] == "" and live.stashed(ln_[0]["id"]) and len(pushes()) == p_n, (k_n, ln_, pushes()[p_n:]))
-check("a sub-page kept by a front agent (ops/note-x/kept, role agent, nameless root): the agent is front there, its `session:` is no keeper of the project",
-      telling.front_keeper("work-osprey-main", "ops/note-x/kept")[0] is True and telling.pilot_keeper("ops/note-x/kept") == ("work-osprey-main", "agent"), (telling.front_keeper("work-osprey-main", "ops/note-x/kept"), telling.pilot_keeper("ops/note-x/kept")))
+check("a sub-page with an `agent:` line (nameless root): the line is not read; the agent is front there and the page keeps the root's address",
+      telling.front_keeper("work-osprey-main", "ops/note-x/kept")[0] is True and telling.pilot_keeper("ops/note-x/kept") == ("heron-main", "name"), (telling.front_keeper("work-osprey-main", "ops/note-x/kept"), telling.pilot_keeper("ops/note-x/kept")))
 who_, role_ = telling.pilot_charge("ops/note-x/kept", "work-osprey-x")
 check("…a board change on it is charged to the router (the address of the project's notices), never to the front agent", who_ == _web_page_debts._session_id("heron-main") and role_ == "name", (who_, role_))
-k_, r_k = telling.pilot_keeper("ops/note-x/kept"); p_n = len(pushes())
-res_ = telling.pilot_relay("ops/note-x/kept", "a31", _service_store._load("a31"), "changed (next)", "work-osprey-x", k_, r_k); settle()
-check("…and the relay to the agent keeper pushes nothing unmarked to it", res_ == "" and len(pushes()) == p_n and not [x for x in pushes() if x[0] == "work-osprey-main" and "the page update is yours" in x[1]], (res_, pushes()[p_n:]))
-check("a front agent that owns an item on a one-session page (beta, name line home-beta): its keeper is the page's own session, not the general -main agent", telling.front_keeper("home-eta-main", "projects/beta") == (True, "home-beta"), telling.front_keeper("home-eta-main", "projects/beta"))
+check("a front agent that owns an item on a one-session page (beta, name line home-beta): a name line is no keeper: it has none", telling.front_keeper("home-eta-main", "projects/beta") == (True, ""), telling.front_keeper("home-eta-main", "projects/beta"))
 check("…a reminder for an item it moves goes to the mover itself (no keeper stands in for a front agent)", wakes_svc.reminder_to({"mover": "home-eta-main", "project": "projects/beta"})[:1] == [(_web_page_debts._session_id("home-eta-main"), "as its mover")], wakes_svc.reminder_to({"mover": "home-eta-main", "project": "projects/beta"}))
 _an = json.loads((T / "store/anchors.json").read_text()); _an["projects/beta"].append({"url": "https://x.slack.com/archives/C0000000009", "items": ["a40"], "added": 1, "by": "t"}); (T / "store/anchors.json").write_text(json.dumps(_an))
 item(40, "projects/beta", "home-other", status="completed")
@@ -771,7 +740,7 @@ got = _wt_get.stackshot_get("a21")
 check("get shows the -main agent as the mover of an item whose needs names no session and which has no mover stored (the creator is nothing), not the retired name-line session", "mover: home-eta-main" in got and "home-eta (" not in got and "mover: home-eta\n" not in got, got)
 try: gates.gate_needs_session("home-eta", "projects/eta", ""); e = ""
 except ToolError as x: e = str(x)
-check("…the gate refuses naming the retired name-line session", "retired name-line session of projects/eta" in e, e)
+check("…the gate refuses a name-line session: it is no background agent and no keeper", "is not a background agent of any project" in e, e)
 out = _wt_anchors._anchors("projects/eta", who="home-beta")
 check("anchors: the list names the keeper of the page, not the one-session name-line session", out.splitlines()[0].startswith("projects/eta anchors (router: rules this project; keeper: home-eta-main"), out.splitlines()[0])
 cfg()
@@ -1215,17 +1184,17 @@ check("18 hand-off: …the builder is told once (the sender, the page's keeper, 
 
 # ---- 19. the board item review: a notice for the item's own mover reaches the mover, though the mover is the project's notice-name session and the router holds the project
 cfg(live=True); fake("good", "[]")
-item(50, "projects/alpha", A, hold=True, wake="2020-01-01", hold_set={"by": "t", "at": 1.0}, mover=S)       # a hold whose wake has come; its mover is the -main notice session
-item(51, "projects/alpha", A, mover=S, next="work-osprey: go on once a52 is in")
+item(50, "projects/alpha", A, hold=True, wake="2020-01-01", hold_set={"by": "t", "at": 1.0}, mover=A)       # a hold whose wake has come; its mover is the -main notice session
+item(51, "projects/alpha", A, mover=A, next="work-osprey-main: go on once a52 is in")
 item(52, "projects/alpha", A, mover=A)
 p0 = len(pushes()); wakes_svc.wake_pass(); live.tick(); settle()
 w19 = [n for n in routing.read("projects/alpha") if str(n.get("label") or "").startswith("wake") and "a50" in str(n.get("label"))]
-check("19 a hold wakes on a live project whose mover is the notice-name session: the wake is ruled passed, not dropped, and the mover is told",
-      bool(w19) and rule_of(w19[-1]["id"]).get("ruling") == "passed" and rule_of(w19[-1]["id"]).get("ruled_to") == "work-osprey"
-      and any(x[0] == "work-osprey" and "a50" in x[1] and "woke" in x[1] for x in pushes()[p0:]), (w19[-1:], pushes()[p0:]))
+check("19 a hold wakes on a live project whose mover is the -main agent: the wake is ruled passed, not dropped, and goes to the project's background agent, not to the -main agent who moves it",
+      bool(w19) and rule_of(w19[-1]["id"]).get("ruling") == "passed" and rule_of(w19[-1]["id"]).get("ruled_to") == "work-osprey-x"
+      and any(x[0] in ("work-osprey-x", X) and "a50" in x[1] and "woke" in x[1] for x in pushes()[p0:]), (w19[-1:], pushes()[p0:]))
 p0 = len(pushes()); told19 = telling.tell_close_mentions("a52", "done", "it is in", "work-osprey-x"); live.tick(); settle()
-check("19 the close-mentions path: an open item that names the closed one, moved by the notice-name session, gets the notice through the router",
-      S in told19 and any(x[0] == "work-osprey" and "a52" in x[1] and "a51" in x[1] for x in pushes()[p0:]), (told19, pushes()[p0:]))
+check("19 the close-mentions path: an open item that names the closed one, moved by a listed front agent, is told through the router: the notice reaches the project's background agent and names both items",
+      bool(told19) and any(x[0] in ("work-osprey-x", X) and "a52" in x[1] and "a51" in x[1] for x in pushes()[p0:]), (told19, pushes()[p0:]))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

@@ -58,14 +58,15 @@ sala("ok", [])
 def page(rel, front):
     q = T / "brain" / rel; q.parent.mkdir(parents=True, exist_ok=True); q.write_text("---\n" + front + "\n---\n\n# x\n", encoding="utf-8")
 # a finished page and an active one-session page; a page with a front agent; a name held by several pages
-page("projects/fin.md", "type: project\ntitle: Fin\ndisplay-name: home-fin\nstatus: done")
-page("projects/act.md", "type: project\ntitle: Act\ndisplay-name: home-act\nstatus: active")
+page("projects/fin.md", "type: project\ntitle: Fin\ndisplay-name: home-fin\nagents:\n  home-fin: talks\nstatus: done")
+page("projects/act.md", "type: project\ntitle: Act\ndisplay-name: home-act\nagents:\n  home-act: talks\nstatus: active")
+page("projects/line-only.md", "type: project\ntitle: Line only\ndisplay-name: home-line-only\nstatus: active")
 page("projects/served.md", "type: project\ntitle: Served\ndisplay-name: home-served\nagents:\n  home-served-main: talks\n  background:\n    home-served-bg: builds\nstatus: active")
-page("projects/multi-old.md", "type: project\ntitle: Multi old\ndisplay-name: home-multi\nstatus: completed")
-page("ops/multi-new.md", "type: note\ntitle: Multi new\ndisplay-name: home-multi\nhub: projects/act\nstatus: active")
-page("projects/multi-note/sub.md", "type: project\ntitle: Multi sub\ndisplay-name: home-multi\nstatus: archived")
-page("projects/gone-a.md", "type: project\ntitle: Gone a\ndisplay-name: home-gone\nstatus: retired")
-page("ops/gone-b/deep.md", "type: note\ntitle: Gone b\ndisplay-name: home-gone\nstatus: closed")
+page("projects/multi-old.md", "type: project\ntitle: Multi old\ndisplay-name: home-multi\nagents:\n  home-multi: talks\nstatus: completed")
+page("ops/multi-new.md", "type: note\ntitle: Multi new\ndisplay-name: home-multi\nhub: projects/act\nagents:\n  home-multi: talks\nstatus: active")
+page("projects/multi-note/sub.md", "type: project\ntitle: Multi sub\ndisplay-name: home-multi\nagents:\n  home-multi: talks\nstatus: archived")
+page("projects/gone-a.md", "type: project\ntitle: Gone a\ndisplay-name: home-gone\nagents:\n  home-gone: talks\nstatus: retired")
+page("ops/gone-b/deep.md", "type: note\ntitle: Gone b\ndisplay-name: home-gone\nagents:\n  home-gone: talks\nstatus: closed")
 # a project that marks its keeper (a docs agent, not the builder); the same agent is also a front agent of a project that sorts first, so its best role is on the other project
 page("projects/marked.md", "type: project\ntitle: Marked\ndisplay-name: home-marked\nkeeper: home-marked-docs\nagents:\n  home-marked-main: talks\n  home-marked-docs: keeps the docs\n  background:\n    home-marked-bg: builds\nstatus: active")
 page("projects/aaa-other.md", "type: project\ntitle: Other\ndisplay-name: home-aaa\nagents:\n  home-marked-docs: also talks here\nstatus: active")
@@ -82,25 +83,23 @@ from stackshot.projects import project_registry as _projects_registry
 p.cmd_registry(quiet=True); R = json.loads((T / "store/projects.json").read_text())["pages"]
 check("(setup) the fixture registry lists the pages and their statuses", R["projects/fin"].get("status") == "done" and R["ops/multi-new"].get("hub") == "projects/act", {k: (v.get("status"), v.get("session")) for k, v in R.items()})
 
-# ---- 2. a finished page's name line is retired
+# ---- 2. a name line holds no role; a listed agent keeps its role on a finished page too
 RL = A.session_roles(R)
-check("2: the name line of a finished page is marked retired (role stays the name-line role, project stays the page)", RL.get("home-fin") == {"role": "keeper", "project": "projects/fin", "retired": True}, RL.get("home-fin"))
-check("2: …a page with a front agent still retires its name line", RL.get("home-served") == {"role": "keeper", "project": "projects/served", "retired": True}, RL.get("home-served"))
-check("2: …an active one-session page's name line is not retired (session_roles, and file_roles makes it front)", RL.get("home-act") == {"role": "keeper", "project": "projects/act"}
-      and A.file_roles(R).get("home-act") == {"role": "front", "project": "projects/act"}, (RL.get("home-act"), A.file_roles(R).get("home-act")))
-check("2: …a finished page's name line stays a keeper entry in file_roles (never front)", A.file_roles(R).get("home-fin") == {"role": "keeper", "project": "projects/fin", "retired": True}, A.file_roles(R).get("home-fin"))
+check("2: the display-name line of a page is no session: a one-session page, a finished page and a page with agents have no entry for it", not any(n in RL or n in A.file_roles(R) for n in ("home-line-only", "home-served")), (RL.get("home-line-only"), RL.get("home-served")))
+check("2: …an agent listed on a finished page keeps its front role, project the page, and is not retired", RL.get("home-fin") == {"role": "front", "project": "projects/fin"} and A.file_roles(R).get("home-fin") == RL.get("home-fin"), RL.get("home-fin"))
+check("2: …an agent of an active page is front in session_roles and in file_roles alike", RL.get("home-act") == {"role": "front", "project": "projects/act"} and A.file_roles(R).get("home-act") == RL.get("home-act"), RL.get("home-act"))
 check("2: …agents are unchanged: a front and a background agent of the served page", RL.get("home-served-main") == {"role": "front", "project": "projects/served"} and RL.get("home-served-bg") == {"role": "back", "project": "projects/served"},
       (RL.get("home-served-main"), RL.get("home-served-bg")))
 
 # ---- 3. the project of a name held by several pages
-check("3: a name line on a finished page, a finished sub-page and an active page is placed on the active one (it is not retired)", RL.get("home-multi") == {"role": "keeper", "project": "ops/multi-new"}, RL.get("home-multi"))
+check("3: a name listed on a finished page, a finished sub-page and an active page is placed on the active one", RL.get("home-multi") == {"role": "front", "project": "ops/multi-new"}, RL.get("home-multi"))
 check("3: …a finished page never outranks an active one, even when it has the shallower key and no hub (the active page has a hub line)", R["projects/multi-old"].get("status") == "completed" and "hub" not in R["projects/multi-old"]
       and RL["home-multi"]["project"] != "projects/multi-old", RL.get("home-multi"))
-check("3: …a name held only by finished pages still gets one project (the shallower key) and is retired", RL.get("home-gone") == {"role": "keeper", "project": "projects/gone-a", "retired": True}, RL.get("home-gone"))
+check("3: …a name held only by finished pages still gets one project (the shallower key)", RL.get("home-gone") == {"role": "front", "project": "projects/gone-a"}, RL.get("home-gone"))
 R2 = {k: dict(v) for k, v in R.items()}; R2["projects/multi-old"]["status"] = "active"
 check("3: …two active pages: the usual ranking (no hub, shallower key) still decides", A.session_roles(R2).get("home-multi", {}).get("project") == "projects/multi-old", A.session_roles(R2).get("home-multi"))
-R3 = {k: dict(v) for k, v in R.items()}; R3["projects/multi-old"] = dict(R3["projects/multi-old"], agents={"home-multi": "front"})
-check("3: …a front agent listed on a finished page still outranks a name line on an active one (the role order is unchanged)", A.session_roles(R3).get("home-multi", {}).get("role") == "front"
+R3 = {k: dict(v) for k, v in R.items()}; R3["ops/multi-new"] = dict(R3["ops/multi-new"], agents={}, back_agents={"home-multi": "builds"})
+check("3: …a front agent listed on a finished page still outranks a background listing on an active one (the role order is unchanged)", A.session_roles(R3).get("home-multi", {}).get("role") == "front"
       and A.session_roles(R3)["home-multi"]["project"] == "projects/multi-old", A.session_roles(R3).get("home-multi"))
 
 # ---- 4. the live flag
@@ -160,7 +159,7 @@ check("roles.json: written, with live on every entry; sala was read exactly once
 j = json.loads(RJ.read_text()); S = j["sessions"]
 check("roles.json: …each entry holds role, project and live; the live ones are the names sala lists", all({"role", "project", "live"} <= set(e) for e in S.values()) and {n for n, e in S.items() if e["live"]} == {"home-act", "home-served-main"},
       {n: e for n, e in S.items()})
-check("roles.json: …entries minus live are what file_roles gives (nothing dropped); the finished page's keeper is retired", {n: {k: v for k, v in e.items() if k != "live"} for n, e in S.items()} == A.file_roles(R) and S["home-fin"].get("retired") is True,
+check("roles.json: …entries minus live are what file_roles gives (nothing dropped)", {n: {k: v for k, v in e.items() if k != "live"} for n, e in S.items()} == A.file_roles(R) and "retired" not in S["home-fin"],
       S.get("home-fin"))
 check("roles.json: …unchanged and fresh → not rewritten", _projects_registry._roles_sync(now=t1 + 60) is False)
 sala("ok", ["home-act", "home-served-main", "home-served-bg"])

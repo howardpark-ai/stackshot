@@ -67,8 +67,8 @@ def item(i, status="open", wrote=None, **meta):
     if wrote is not None: d["written_at"] = wrote; d["written_by"] = "home-agent"
     return f"a{i}", d
 def doing(i, nxt, needs=("home-agent",), **kw): return item(i, wrote=now - H, state="doing", needs=list(needs), next=nxt, **kw)
-ROLES = {"home-agent": {"role": "background"}, "ops-other": {"role": "background"}, "alpha-main": {"role": "front"}, "alpha-keeper": {"role": "keeper"},
-         "old-front": {"role": "keeper", "retired": True}, "alpha-builder": {"role": "background"}}
+ROLES = {"home-agent": {"role": "background"}, "ops-other": {"role": "background"}, "alpha-main": {"role": "front"}, "alpha-keeper": {"role": "front"},
+         "old-front": {"role": "front", "retired": True}, "alpha-builder": {"role": "background"}}
 sent = []
 def deliver(to, text, fyi=False): sent.append((to, text, fyi)); return True, "[200] ok"
 def env(**kw):

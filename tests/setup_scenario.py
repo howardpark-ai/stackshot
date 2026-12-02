@@ -131,8 +131,8 @@ r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/page
 reg = json.loads((DATA / "board-data/projects.json").read_text(encoding="utf-8")).get("pages", {}) if r.returncode == 0 else {}
 check("pages.py registry lists projects/getting-started", r.returncode == 0 and list(reg) == ["projects/getting-started"], r.stdout + r.stderr)
 g = reg.get("projects/getting-started", {})
-check("the registry entry: title, keeper, active, a commit time, no mirror link", g.get("title") == "Getting started" and g.get("session") == "tester-getting-started"
-      and g.get("role") == "name" and g.get("status") == "active" and g.get("updated", 0) > 0 and g.get("mirror") == "", g)
+check("the registry entry: title, name line, active, a commit time, no mirror link", g.get("title") == "Getting started" and g.get("name_line") == "tester-getting-started"
+      and not g.get("session") and "role" not in g and g.get("status") == "active" and g.get("updated", 0) > 0 and g.get("mirror") == "", g)
 git("checkout", "--", "board-data/projects.json")
 
 # a page inside the data repo: the keeper's settle test reads its git history relative to the pages dir

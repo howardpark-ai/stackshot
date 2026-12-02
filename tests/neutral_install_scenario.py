@@ -11,8 +11,8 @@ Covers: the board's main pages (/, an item, a project page, /runners, /landed, a
 MCP tool list (every tool's description and parameters, the instructions, the resources) name none of the made-up names (the owner "Alex", the made-up boxes box-a to box-d,
 the made-up owner values below) and no fleet tool, and the tool text with `owner = "Alex"` is the tool text with the placeholder, "the owner", replaced; the example config
 names no personal value;
-a project is made on plain pages (the page file is written, a second make is a 409, not a 502); the gbrain-only tools (rename_page.py, page_keeper.py)
-refuse with a message that says why; the router's timeline note and the page-debt store work on the markdown file (PlainIO: a stale revision is
+a project is made on plain pages (the page file is written, a second make is a 409, not a 502); the gbrain-only tool (rename_page.py)
+refuses with a message that says why; the router's timeline note and the page-debt store work on the markdown file (PlainIO: a stale revision is
 refused, a path outside the checkout is refused, the same note twice is one line); the gbrain command line is a setting.
 
 Part `sala_absent` (formerly the suite sala_absent):
@@ -200,7 +200,7 @@ print(json.dumps(out))
     check("plain pages: create makes a file, a second create says exists, a put with the right revision writes", r.get("create") == "ok" and r.get("again") == "exists" and r.get("put") == "ok", r)
     check("plain pages: the router's timeline note is one line on the page however often it is sent, a missing page is a message not an error", r.get("note1") == "" and r.get("note2") == "" and r.get("lines") == 1 and r.get("has_timeline") and r.get("missing"), r)
     check("plain pages: no temporary file is left in the checkout", r.get("tmp_left") == [], r)
-    for name, args in (("stackshot/projects/rename_page.py", ["plan", "projects/alpha=projects/zeta"]), ("stackshot/projects/page_keeper.py", ["plan"])):
+    for name, args in (("stackshot/projects/rename_page.py", ["plan", "projects/alpha=projects/zeta"]),):
         rc, out, err = sh(sys.executable, os.path.join(STACK, name), *args, cwd=STACK, env=inst["env"])
         check(f"plain pages: {name} refuses with a message that says why, no traceback", rc == 1 and out.startswith("FAIL") and "plain" in out and "Traceback" not in err, (rc, out[:300], err[-300:]))
         check(f"plain pages: {name} prints exactly the refusal, one FAIL line and no note", len(out.strip().splitlines()) == 1 and "note:" not in out and not err.strip(), (rc, out[:400], err[-300:]))

@@ -29,7 +29,7 @@ the mark follow the new name, and agent-retire of the marked agent moves the mar
 it refuses (404) an agent the record does not list and (409) a retired project; it moves the one mark and never adds a second. Its --apply writes the record only (the page's mirror lines do not carry the mark), and prints the
 `restore --undo FILE --apply` command that takes the change back.
 `page-keeper` does the same for sub-pages: a sub-page has no entry of its own, so its mark (`page_keepers`, docs/projects.md) is written on the entry of the project above it, for every page named, in one atomic change of the
-record. It refuses (400) a project's own page (`keeper` moves that mark), a page that has a name line or a `keeper:` line of its own, and an agent that is not a sala session; (404) a key that is no page under a project and an agent no
+record. It refuses (400) a project's own page (`keeper` moves that mark), a page that has a `keeper:` line of its own, and an agent that is not a sala session; (404) a key that is no page under a project and an agent no
 project lists; (409) a retired project. The new record is read back before it is written: a mark the registry would not read (the page of the entry that holds it is not in the registry, say) refuses the whole call (400),
 naming the page and what the registry answers instead. A page that already has the mark asked for changes nothing, and a call that changes nothing writes no file. Nothing is written when any key is refused. `--agent` takes a name; an empty one
 is refused (exit 2): `--hand-back` is the way to hand pages back.

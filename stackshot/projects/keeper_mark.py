@@ -49,11 +49,10 @@ SHOW = 60                                                                       
 
 # ----------------------------------------------------------------------------- what one project gets
 def _name_line(e: dict, row: dict | None) -> str:
-    """The session the project's old name line names: the entry's `name`, else the page's own `display-name:` line ("" when none)."""
+    """The session the project's name line names: the entry's `name`, else the page's own `display-name:` line ("" when none)."""
     if str(e.get("name") or "").strip():
         return str(e["name"]).strip()
-    s, rl = _kp.name_line(row or {})
-    return str(s) if s and rl in prj._NAME_ROLES else ""
+    return _kp.name_line(row or {})
 
 
 def _stale(name: str, ag: dict, ents: dict, e: dict, key: str, row: dict | None, raw: dict | None = None) -> bool:
@@ -71,8 +70,8 @@ def _stale(name: str, ag: dict, ents: dict, e: dict, key: str, row: dict | None,
     for k2, o2 in (raw or {}).items():
         if k2 != key and isinstance(o2, dict) and (k2.startswith(key + "/") or pr._norm_key(o2.get("hub")) == key):
             return False
-    s, rl = _kp.name_line(row or {})
-    return not (s and rl in prj._NAME_ROLES and str(s).casefold() != n)
+    s = _kp.name_line(row or {})
+    return not (s and s.casefold() != n)
 
 
 def _decide(pid: str, e: dict, ents: dict, raw: dict, taken: set, by: str, now: str) -> dict:
@@ -158,7 +157,7 @@ def _class(key: str, reg: dict) -> str:
 
 def _recipient(key: str, reg: dict) -> str:
     """Who an item's notices fall to for the project, read from `reg`: the same walk the telling's page keeper makes (a marked agent; else the stand-in of a project that lists a user-facing agent; else the
-    name line of the pilot root, of the hub, of the top page), written here from the anchors and the router's own readers so this domain module imports nothing from the service layer."""
+    keeper its pilot root's row names, "" when none), written here from the anchors and the router's own readers so this domain module imports nothing from the service layer."""
     from stackshot.anchors import anchors as anc
     from stackshot.router import router_live as rl
     try:
@@ -168,7 +167,7 @@ def _recipient(key: str, reg: dict) -> str:
         if anc.has_front(key, reg):
             return str(rl.stand_in(key, reg) or "")
         root = anc.pilot_root(key)
-        return str((anc.name_line(root, reg) if root else "") or anc.name_line(anc.hub_of(key, reg), reg) or anc.name_line("/".join(str(key).split("/")[:2]), reg) or "")
+        return str(anc.keeper_session(root, reg) if root else "")
     except Exception:  # noqa: BLE001
         return rl.stand_in_of(key, reg)
 
@@ -195,7 +194,7 @@ def effects(raw: dict, before: dict, after: dict, rows: list[dict], live: set | 
         roles.append({"session": n, "from": _shown(a), "to": _shown(b), "sala_from": sa, "sala_to": sb, "lost": sa is not None and sb is None, "lane_changes": sa != sb})
     lose = [x["session"] for x in roles if x["lost"]]
     changed = [r for r in rows if r["action"] in ("mark", "promote")]
-    old_names = {s for s in ({str(e.get("session") or "") for e in reg0.values() if isinstance(e, dict)}) if s}
+    old_names = {s for s in ({_kp.name_line(e) for e in reg0.values() if isinstance(e, dict)}) if s}
     running = set(old_names) if live is None else {n for n in live if n}
     off = []
     for s in sorted(running):
@@ -223,14 +222,14 @@ def effects(raw: dict, before: dict, after: dict, rows: list[dict], live: set | 
 def sub_page_lines(raw: dict, rows: list[dict], after: dict | None = None) -> dict:
     """The sub-pages of the projects the pass marks whose own `display-name:` line still names the project's old name line (a session the mark replaced, and no agent of the project): the page lines that go
     stale. A session that is an agent of the project after the pass (`after`: page key → the agents map the pass leaves; the page's own map for a project that is not in it) is no stale line: the session a
-    promoted one-session project lists is not counted. A sub-page's `agent:` line is its own keeper, still true, and is not counted. Page lines are never written by this pass: they are listed so someone can edit them by hand, where it matters."""
-    old = {r["key"]: (r["name"] or _kp.name_line(raw.get(r["key"]) or {})[0]) for r in rows if r["action"] in ("mark", "promote")}
+    promoted one-session project lists is not counted. Page lines are never written by this pass: they are listed so someone can edit them by hand, where it matters."""
+    old = {r["key"]: (r["name"] or _kp.name_line(raw.get(r["key"]) or {})) for r in rows if r["action"] in ("mark", "promote")}
     own = []
     for k, row in sorted(raw.items()):
         t = "/".join(k.split("/")[:2])
         if t not in old or k == t or not isinstance(row, dict):
             continue
-        if row.get("role") == "name" and row.get("session") and row["session"] == old[t] and row["session"] not in ((after or {}).get(t) if t in (after or {}) else ((raw.get(t) or {}).get("agents") or {})):
+        if _kp.name_line(row) and _kp.name_line(row) == old[t] and old[t] not in ((after or {}).get(t) if t in (after or {}) else ((raw.get(t) or {}).get("agents") or {})):
             own.append(k)
     return {"count": len(own), "keys": own}
 

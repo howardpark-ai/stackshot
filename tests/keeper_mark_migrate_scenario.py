@@ -101,12 +101,12 @@ rg0 = R(); roles0 = anchors.file_roles(rg0, set()); sess0 = anchors.session_role
 A0 = {k: answers(k, rg0) for k in ("projects/forge", "projects/loft", "projects/lone-page", "projects/wing", "projects/orchard", "projects/ember", "projects/wren")}
 
 # ---- 0. the unmarked starting point the pass is measured from
-check("start: the keeper of a split project is derived (its builder), a -main-only one its -main agent, a one-session one its name line, a marked one its mark",
+check("start: the keeper of a split project is derived (its builder), a -main-only one its -main agent, a one-session one none (its name line keeps no one), a marked one its mark",
       all((rg0[k]["keeper_agent"], rg0[k]["keeper_source"]) == v for k, v in {"projects/forge": ("team-forge-builder", "derived"), "projects/loft": ("team-loft-main", "derived"),
-          "projects/lone-page": ("lone-session", "legacy"), "projects/wing": ("team-wing-builder", "derived"), "projects/orchard": ("team-orchard-docs", "mark"),
+          "projects/lone-page": ("", ""), "projects/wing": ("team-wing-builder", "derived"), "projects/orchard": ("team-orchard-docs", "mark"),
           "projects/ember": ("team-ember-docs", "mark"), "projects/wren": ("wren-main", "derived")}.items()), {k: (rg0[k].get("keeper_agent"), rg0[k].get("keeper_source")) for k in rg0})
-check("start: the name-line session of the project that lists only a background agent is its only front session (roles.json promotes it); a split project's name line is no front session",
-      roles0["team-wing"]["role"] == "front" and roles0["team-forge"]["role"] == "keeper", (roles0.get("team-wing"), roles0.get("team-forge")))
+check("start: a name line makes no session of the roles file, whatever the project lists",
+      "team-wing" not in roles0 and "team-forge" not in roles0 and "lone-session" not in roles0, (roles0.get("team-wing"), roles0.get("team-forge")))
 
 # ---- 1. the dry run: the default, writes nothing at all
 before = tree(*SPACE)
@@ -125,10 +125,10 @@ check("dry run: each project says the agent marked and why",
 check("dry run: the name cleared is wren's (it is no agent and no prefix of one) and no other; the forge keeps team-forge (its agents start with it), loft too",
       [r["key"] for r in dry["projects"] if r["cleared"]] == ["projects/wren"] and by["projects/wren"]["cleared"] == "team-wren", [(r["key"], r["cleared"]) for r in dry["projects"]])
 text = "\n".join(dry["lines"])
-for need in ("sessions that lose a role: 1 (team-wing)", "running old name-line sessions that would show off the map: 1 (team-forge)", "projects whose gating class flips: 1",
+for need in ("projects whose gating class flips: 1",
              "marked non-builders that get held notices later: 3", "nothing written (add --apply)"):
     check(f"dry run summary says: {need}", need in text, text)
-check("dry run summary lists the roles.json entry that moves and says sala stops counting it", "roles.json: team-wing: front" in text and "load_roles stops counting it" in text, text)
+check("dry run summary lists no roles.json entry for a name line (it was never a session of the roles file) and no session that loses a role", "sessions that lose a role: 0" in text and "roles.json: team-wing:" not in text, text)
 check("dry run summary names the marks per project", "projects/forge: mark team-forge-builder (builder" in text and "projects/lone-page: mark lone-session (one-session" in text and "name team-wren cleared" in text, text)
 check("the one-session promotion is the gating flip (one-session -> front agents), the only one", [(g["key"], g["from"], g["to"]) for g in dry["effects"]["gating"]] == [("projects/lone-page", "one-session", "front agents")], dry["effects"]["gating"])
 check("the marked non-builders are loft, wren and the promoted session", sorted((x["key"], x["agent"]) for x in dry["effects"]["non_builders"]) ==
@@ -139,16 +139,9 @@ check("the sub-page whose own line names the project's old name line is counted 
 check("with no sala to read (live None), every old name-line session counts as running, and the summary says so",
       "sala could not be read" in "\n".join(km.run(live=None, run_dir=RUN)["lines"]) and tree(*SPACE) == before, None)
 
-# ---- 2. --apply refuses while a session loses a role, and writes nothing
-refused = km.run(apply_=True, live={"team-forge"}, run_dir=RUN)
-check("apply without naming the session: refused, record and pages untouched, no undo file", refused["refused"].startswith("refused: 1 session(s) would lose a role: team-wing") and refused["written"] is False
-      and tree(*SPACE) == before and not RUN.exists(), refused["refused"])
-wrong = km.run(apply_=True, accept=("team-forge",), live={"team-forge"}, run_dir=RUN)
-check("apply naming another session: still refused", bool(wrong["refused"]) and wrong["written"] is False and recbytes() == ORIG, wrong["refused"])
-
 # ---- 3. --apply with the session named: the record only
 brain_before = tree(BRAIN)
-ok = km.run(apply_=True, accept=("team-wing",), live={"team-forge"}, run_dir=RUN, now="2026-11-01T00:00:00Z")
+ok = km.run(apply_=True, live={"team-forge"}, run_dir=RUN, now="2026-11-01T00:00:00Z")
 check("apply: written, an undo file named, nothing refused", ok["written"] is True and ok["refused"] == "" and ok["undo"] and pathlib.Path(ok["undo"]).is_file() and any("to undo: project.py restore --undo" in l for l in ok["lines"]), ok["lines"][-3:])
 check("apply writes the record only: the pages are byte for byte as they were", tree(BRAIN) == brain_before)
 new = json.loads(REC.read_text())["projects"]
@@ -175,29 +168,27 @@ MARKED = {"projects/forge": "team-forge-builder", "projects/loft": "team-loft-ma
 check("after: the marked agent is the keeper of every project (the registry's keeper_agent, source mark)", all((rg1[k]["keeper_agent"], rg1[k]["keeper_source"]) == (a, "mark") for k, a in MARKED.items()),
       {k: (rg1[k].get("keeper_agent"), rg1[k].get("keeper_source")) for k in MARKED})
 check("after: notice name, stand-in and the keeper telling answer are the marked agent for each project", all(A1[k] == {"notice": a, "stand_in": a, "page_keeper": a} for k, a in MARKED.items()), A1)
-check("after: no project with a front agent changes its stand-in or its keeper telling answer (the mark is what they derived); the notice address was the old name line and is the mark now",
-      all(A1[k]["stand_in"] == A0[k]["stand_in"] and A1[k]["page_keeper"] == A0[k]["page_keeper"] for k in ("projects/forge", "projects/loft", "projects/wren", "projects/orchard", "projects/ember"))
-      and [A0[k]["notice"] for k in ("projects/forge", "projects/loft", "projects/wren")] == ["team-forge", "team-loft", "team-wren"], (A0, A1))
-check("after: the back-only project's item keeper moves from its name-line session to its builder, and the one-session project gets a stand-in (its session): both said in the summary, no other project moves",
-      (A0["projects/wing"]["page_keeper"], A1["projects/wing"]["page_keeper"]) == ("team-wing", "team-wing-builder") and (A0["projects/lone-page"]["stand_in"], A1["projects/lone-page"]["stand_in"]) == ("", "lone-session")
-      and sorted(x["key"] for x in dry["effects"]["notices"] if x["hands"]) == ["projects/lone-page", "projects/wing"]
-      and sorted(x["key"] for x in dry["effects"]["notices"]) == ["projects/forge", "projects/loft", "projects/lone-page", "projects/wing", "projects/wren"], dry["effects"]["notices"])
+check("after: no project with a front agent changes its stand-in or its keeper telling answer (the mark is what they derived); the notice address is the mark",
+      all(A1[k]["stand_in"] == A0[k]["stand_in"] and A1[k]["page_keeper"] == A0[k]["page_keeper"] for k in ("projects/forge", "projects/loft", "projects/wren", "projects/orchard", "projects/ember")), (A0, A1))
+check("after: the one-session project gets a stand-in (its session): said in the summary, and only it and the background-only project hand notices over",
+      (A0["projects/lone-page"]["stand_in"], A1["projects/lone-page"]["stand_in"]) == ("", "lone-session") and A1["projects/wing"]["page_keeper"] == "team-wing-builder"
+      and sorted(x["key"] for x in dry["effects"]["notices"] if x["hands"]) == ["projects/lone-page", "projects/wing"], dry["effects"]["notices"])
 check("after: the marked agent carries the keeper flag in roles.json, with the role it had; the old name lines are no session of roles.json",
       all(roles1[a].get("keeper") is True for a in MARKED.values()) and roles1["team-forge-builder"]["role"] == "back" and roles1["team-loft-main"]["role"] == "front" and roles1["lone-session"]["role"] == "front"
       and "team-forge" not in roles1 and "team-wren" not in roles1, {a: roles1.get(a) for a in list(MARKED.values()) + ["team-forge", "team-loft"]})
 sala = lambda r: (r["role"], r["project"]) if r and r.get("role") in ("front", "back") and not r.get("retired") else None
 lost = sorted(n for n in roles0 if sala(roles0[n]) and not sala(roles1.get(n)))
 moved = sorted(n for n in set(roles0) | set(roles1) if sala(roles0.get(n)) != sala(roles1.get(n)))
-check("after: the only session that loses a role is the one the fixture meant to (the back-only project's name-line session), and nothing else changes in what sala counts", lost == ["team-wing"] and moved == ["team-wing"], (lost, moved))
+check("after: no session loses a role, and the only one that changes in what sala counts is the one-session project's, listed now as its front agent", lost == [] and moved == ["lone-session"], (lost, moved))
 check("the tool said the same: sessions that lose a role = the ones read back from roles.json before and after", dry["effects"]["lose"] == lost and [x["session"] for x in dry["effects"]["roles"] if x["lane_changes"]] == moved, (dry["effects"]["lose"], lost))
 check("the sessions that keep their entry keep it as it was (front stays front, back stays back, project stays)",
       all(C(roles1[n]).get("role") == C(roles0[n]).get("role") and C(roles1[n]).get("project") == C(roles0[n]).get("project") for n in roles0 if n in roles1 and sala(roles0[n])), None)
-check("after: the running old name-line session (team-forge) is off the map, as the summary said", anchors.session_hubs("team-forge", rg0, {}) == ["projects/forge"] and anchors.session_hubs("team-forge", rg1, {}) == []
-      and [x["session"] for x in dry["effects"]["off_map"]] == ["team-forge"], (anchors.session_hubs("team-forge", rg1, {}), dry["effects"]["off_map"]))
+check("after: a name line was never a session that keeps a page, so the running old name-line session (team-forge) was never on the map and no session leaves it", anchors.session_hubs("team-forge", rg0, {}) == [] and anchors.session_hubs("team-forge", rg1, {}) == []
+      and [x["session"] for x in dry["effects"]["off_map"]] == [], (anchors.session_hubs("team-forge", rg1, {}), dry["effects"]["off_map"]))
 
 # ---- 5. a second apply is a no-op
 mid = tree(*SPACE); undo_dirs = sorted(RUN.iterdir())
-again = km.run(apply_=True, accept=("team-wing",), live={"team-forge"}, run_dir=RUN)
+again = km.run(apply_=True, live={"team-forge"}, run_dir=RUN)
 check("a second apply writes nothing: the record, the pages and the state are as they were, no second undo file, and it says there is nothing to change",
       again["written"] is False and again["refused"] == "" and tree(*SPACE) == mid and sorted(RUN.iterdir()) == undo_dirs and again["counts"]["changed"] == 0 and any("nothing to change" in l for l in again["lines"]), again["lines"][-3:])
 check("a second dry run reports every live project as marked already, and nothing that would lose a role", km.run(live=set(), run_dir=RUN)["counts"]["marked"] == 7 and km.run(live=set(), run_dir=RUN)["effects"]["lose"] == [], None)
@@ -208,7 +199,7 @@ und = rs.restore_undo(ok["undo"], apply=False)
 check("undo, dry run: says it would put the record back and writes nothing", recbytes() == done and und.get("changed") is True and "dry run" in "\n".join(und["lines"]), und)
 und = rs.restore_undo(ok["undo"], apply=True)
 check("undo --apply: the record is byte for byte what it was before the pass", recbytes() == ORIG and und.get("changed") is True, und)
-check("... and the pass applies again on it with the same result (idempotent from the same start)", (lambda r: r["written"] and json.loads(REC.read_text())["projects"] == new)(km.run(apply_=True, accept=("team-wing",), live=set(), run_dir=RUN, now="2026-11-01T00:00:00Z")), None)
+check("... and the pass applies again on it with the same result (idempotent from the same start)", (lambda r: r["written"] and json.loads(REC.read_text())["projects"] == new)(km.run(apply_=True, live=set(), run_dir=RUN, now="2026-11-01T00:00:00Z")), None)
 REC.write_bytes(ORIG); pr._CACHE["sig"] = None
 d = json.loads(pathlib.Path(ok["undo"]).read_text())
 check("the undo file is the project_restore format of a whole-record change (mode record, the file as it was kept whole, no per-project parts)", d["mode"] == "record" and d["project"] == "" and "prior" not in d and "restored" not in d
@@ -216,13 +207,11 @@ check("the undo file is the project_restore format of a whole-record change (mod
 
 # ---- 7. the command line, in a child process
 rc, out, err = tool()
-check("cli, dry run: exit 0, the summary on stdout, nothing written", rc == 0 and "dry run: keeper marks on 8 project entries" in out and "sessions that lose a role: 1 (team-wing)" in out and recbytes() == ORIG, (rc, out[-400:], err[-300:]))
-rc, out, err = tool("--apply", "--run-dir", str(T / "undo-cli"))
-check("cli, --apply while a session would lose a role: exit 1, the refusal said, nothing written, no undo file", rc == 1 and "would lose a role: team-wing" in out and recbytes() == ORIG and not (T / "undo-cli").exists(), (rc, out[-400:], err[-300:]))
-rc, out, err = tool("--apply", "--accept-role-loss", "team-wing", "--run-dir", str(T / "undo-cli"), "--json")
+check("cli, dry run: exit 0, the summary on stdout, nothing written", rc == 0 and "dry run: keeper marks on 8 project entries" in out and "nothing written (add --apply)" in out and recbytes() == ORIG, (rc, out[-400:], err[-300:]))
+rc, out, err = tool("--apply", "--run-dir", str(T / "undo-cli"), "--json")
 got = json.loads(out) if out.strip().startswith("{") else {}
-check("cli, --apply --accept-role-loss team-wing: exit 0, written, an undo file", rc == 0 and got.get("written") is True and pathlib.Path(got.get("undo") or "/nope").is_file() and recbytes() != ORIG, (rc, out[-300:], err[-300:]))
-rc, out, err = tool("--apply", "--accept-role-loss", "team-wing", "--run-dir", str(T / "undo-cli"))
+check("cli, --apply: exit 0, written, an undo file", rc == 0 and got.get("written") is True and pathlib.Path(got.get("undo") or "/nope").is_file() and recbytes() != ORIG, (rc, out[-300:], err[-300:]))
+rc, out, err = tool("--apply", "--run-dir", str(T / "undo-cli"))
 check("cli, a second --apply: exit 0, nothing to change", rc == 0 and "nothing to change" in out, (rc, out[-300:]))
 check("cli: the program is listed (`stackshot keeper-mark`)", "keeper-mark" in cli.PROGRAMS and cli.PROGRAMS["keeper-mark"][0] == "stackshot.projects.keeper_mark", None)
 
@@ -295,7 +284,7 @@ def racing_plan(**kw):
     return out
 km.plan = racing_plan
 try:
-    rr13 = km.run(apply_=True, accept=("team-wing",), live=set(), run_dir=T / "undo-race", now=NOW9)
+    rr13 = km.run(apply_=True, live=set(), run_dir=T / "undo-race", now=NOW9)
 finally:
     km.plan = orig_plan
 text13 = "\n".join(rr13["lines"]); rec13 = json.loads(REC.read_text())["projects"]
@@ -305,59 +294,37 @@ check("... the printed lines and the returned counts are the plan that was writt
       rr13["counts"]["changed"] == 4 and "projects/forge: mark" not in text13 and "projects/wing: mark team-wing-builder" in text13 and "marked already" in text13, text13)
 check("... and the output says the plan changed under it, and the result says so too", rr13["replanned"] is True and "the record changed between the plan and the write" in text13 and "5 changes" in text13, text13)
 write_record(ENTRIES)
-r13 = km.run(apply_=True, accept=("team-wing",), live=set(), run_dir=T / "undo-calm", now=NOW9)
+r13 = km.run(apply_=True, live=set(), run_dir=T / "undo-calm", now=NOW9)
 check("an apply on a record nobody touched says nothing of the kind and is not marked replanned", r13["written"] is True and r13["replanned"] is False and "the record changed between" not in "\n".join(r13["lines"]), r13["lines"][-3:])
 write_record(ENTRIES)
 def racing_all(**kw):
     out = orig_plan(**kw); km.plan = orig_plan                                                                 # somebody applies the same pass after the plan was read
-    km.run(apply_=True, accept=("team-wing",), live=set(), run_dir=T / "undo-race2", now=NOW9)
+    km.run(apply_=True, live=set(), run_dir=T / "undo-race2", now=NOW9)
     return out
 km.plan = racing_all
 try:
-    z13 = km.run(apply_=True, accept=("team-wing",), live=set(), run_dir=T / "undo-race3", now=NOW9)
+    z13 = km.run(apply_=True, live=set(), run_dir=T / "undo-race3", now=NOW9)
 finally:
     km.plan = orig_plan
 tz13 = "\n".join(z13["lines"])
 check("an apply whose re-plan under the lock has nothing left to do says plainly that nothing needed writing, not `the plan that was written (0 changes)`",
       z13["written"] is False and z13["replanned"] is True and "nothing needed writing any more" in tz13 and "(0 changes)" not in tz13 and "nothing to change: nothing written" in tz13, tz13)
 
-# ---- 14. the plan made under the record's lock decides the role-loss refusal, not the plan read before it
-write_record(ENTRIES)
-def resolving_plan(**kw):
-    out = orig_plan(**kw); km.plan = orig_plan
-    d = json.loads(REC.read_text()); d["projects"][WI]["agents"]["team-wing"] = agent(True, "the session")       # another writer lists the session that would lose its role as a front agent
-    REC.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); pr._CACHE["sig"] = None
+# ---- 13b. the role-loss refusal, with a role loss faked (no name line makes a session now, so no real plan loses one): the apply refuses and writes nothing, unless the session is named
+write_record(ENTRIES); ORIG13B = recbytes()
+orig_summarize = km.summarize
+def losing_summarize(*a, **kw):
+    out = orig_summarize(*a, **kw); out["effects"] = {**out["effects"], "lose": ["gone-session"]}
     return out
-check("fixture: the plan read before the lock says team-wing would lose a role", orig_plan(live=set(), now=NOW9)["effects"]["lose"] == ["team-wing"])
-km.plan = resolving_plan
+km.summarize = losing_summarize
 try:
-    r14 = km.run(apply_=True, accept=(), live=set(), run_dir=T / "undo-resolved", now=NOW9)
+    rf = km.run(apply_=True, live=set(), run_dir=T / "undo-lose", now=NOW9)
+    rf_bytes = recbytes()
+    ra = km.run(apply_=True, accept=("gone-session",), live=set(), run_dir=T / "undo-lose2", now=NOW9)
 finally:
-    km.plan = orig_plan
-check("a role loss the plan before the lock saw and another writer resolved before it: the plan under the lock decides, so the apply is written, not refused",
-      r14["refused"] == "" and r14["written"] is True and r14["effects"]["lose"] == [], (r14["refused"], r14["written"], r14["effects"]["lose"]))
-check("... and what it wrote is marked on the wing's builder, with the session the other writer listed kept",
-      json.loads(REC.read_text())["projects"][WI]["agents"]["team-wing-builder"].get("keeper") is True and "team-wing" in json.loads(REC.read_text())["projects"][WI]["agents"], json.loads(REC.read_text())["projects"][WI]["agents"])
-write_record({**ENTRIES, WI: entry("projects/wing", name="team-wing", agents={"team-wing": agent(True, "the session"), "team-wing-builder": agent(False, "builds and merges")})})
-check("fixture: with the session listed as a front agent the plan before the lock loses no role", orig_plan(live=set(), now=NOW9)["effects"]["lose"] == [])
-def losing_plan(**kw):
-    out = orig_plan(**kw); km.plan = orig_plan
-    d = json.loads(REC.read_text()); d["projects"][WI]["agents"].pop("team-wing")                              # another writer takes the session off the list after the plan was read
-    REC.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); pr._CACHE["sig"] = None
-    return out
-km.plan = losing_plan
-try:
-    r14b = km.run(apply_=True, accept=(), live=set(), run_dir=T / "undo-lost", now=NOW9)
-    left14 = recbytes()
-finally:
-    km.plan = orig_plan
-check("a role loss that appears only under the lock is refused, nothing written, and no undo file", r14b["refused"].startswith("refused: 1 session(s) would lose a role: team-wing") and "nothing was written" in r14b["refused"]
-      and r14b["written"] is False and not (T / "undo-lost").exists() and "team-wing" not in json.loads(left14)["projects"][WI]["agents"] and not any(a.get("keeper") for a in json.loads(left14)["projects"][WI]["agents"].values()), (r14b["refused"], r14b["written"]))
-check("... and it is accepted when the session is named", (lambda r: r["written"] is True and r["refused"] == "")(km.run(apply_=True, accept=("team-wing",), live=set(), run_dir=T / "undo-accepted", now=NOW9)), None)
-check("a refusal caused by the plan under the lock says the plan changed under it: `replanned` is true, and the output says why, ahead of the refusal",
-      r14b["replanned"] is True and any("the record changed between the plan and the write" in l and "refuses" in l for l in r14b["lines"]) and r14b["lines"][-1] == r14b["refused"], (r14b["replanned"], r14b["lines"][-3:]))
-check("a refusal the plan read before the lock already had (nothing changed under it) is not marked replanned and carries no such line",
-      refused["replanned"] is False and not any("the record changed between" in l for l in refused["lines"]), (refused["replanned"], refused["lines"][-3:]))
+    km.summarize = orig_summarize
+check("a session that would lose a role refuses the apply: nothing written, the refusal names it and --accept-role-loss", rf["written"] is False and "gone-session" in rf["refused"] and "--accept-role-loss" in rf["refused"] and rf_bytes == ORIG13B, (rf["refused"], rf["written"]))
+check("...and naming it in accept lets the same apply write", ra["written"] is True and ra["refused"] == "", (ra["refused"], ra["written"]))
 
 # ---- 15. a record entry with no page (or no usable key) is never promoted, marked or cleared
 write_record(ENTRIES)
@@ -373,6 +340,19 @@ check("... also when the registry has a row filed under the empty key (an empty 
 s15 = km.summarize({**{k: v for k, v in ENTRIES.items() if k == WR}, **none15}, raw15, live=set(), now=NOW9)
 check("a pageless entry beside a real one changes nothing of the real one's plan: it is marked, its name cleared, and the pageless ones count as skipped",
       s15["counts"]["skip"] == 4 and s15["counts"]["mark"] == 1 and s15["counts"]["names_cleared"] == 1, s15["counts"])
+
+# the recipient the summary reports is the keeper telling.page_keeper answers, for a project with no mark and no front agent too (a name line is no keeper: nobody) and for one with agents
+reg16 = pr.apply(raw9, {DU: entry("projects/dune", name="lone-dune"), MA: entry("projects/marsh", name="team-marsh", agents={"marsh-main": agent(True, "talks")})})
+check("the pass's recipient for a project with no mark and no front agent is the page keeper's answer: nobody (a name line keeps no one), with no error swallowed on the way",
+      km._recipient("projects/dune", reg16) == telling.page_keeper("projects/dune", reg16) == "" and hasattr(anchors, "keeper_session") and not hasattr(anchors, "name_line"), (km._recipient("projects/dune", reg16), telling.page_keeper("projects/dune", reg16)))
+check("…and for a project that lists a front agent it is that agent, as telling.page_keeper answers", km._recipient("projects/marsh", reg16) == telling.page_keeper("projects/marsh", reg16) != "", (km._recipient("projects/marsh", reg16), telling.page_keeper("projects/marsh", reg16)))
+
+def _no_fallback(*_a, **_k): raise AssertionError("_recipient fell back to rl.stand_in_of")
+_real_fallback = rl.stand_in_of; rl.stand_in_of = _no_fallback
+try: direct = km._recipient("projects/dune", reg16); fell = None
+except Exception as e: direct, fell = None, e
+finally: rl.stand_in_of = _real_fallback
+check("the recipient of a project with no mark and no front agent is read through anchors.keeper_session, with no fall back to the router's stand-in (a swallowed error would hide a broken reader)", fell is None and direct == "", (direct, fell))
 
 if fails: print(f"FAILED: keeper mark migrate scenario, {len(ran)} checks, {len(fails)} failed"); sys.exit(1)
 print(f"ok: keeper mark migrate scenario, {len(ran)} checks")

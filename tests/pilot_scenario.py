@@ -37,9 +37,10 @@ for d in ("store/a", "fleet/a", "state/anchor-hub", "state/site", "secrets", "to
 (T / "fleet/a/sessions.json").write_text(json.dumps({S: {"name": "work-osprey", "machine": "a", "url": "", "seen": "x"}, A: {"name": "work-osprey-main", "machine": "a", "url": "", "seen": "x"},
                                                       B: {"name": "home-beta", "machine": "a", "url": "", "seen": "x"}, X: {"name": "work-osprey-x", "machine": "a", "url": "", "seen": "x"}}))
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
-page = lambda name, sess: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}"}
-(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page("Alpha", "work-osprey"), "projects/alpha/sub": page("Alpha sub", "work-osprey"), "projects/beta": page("Beta", "home-beta"),
-                                                              "projects/alpha/kept": {**page("Alpha kept", "work-osprey-x"), "role": "agent"}}}))
+page = lambda name, sess: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": "", "name_line": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}"}
+kept = lambda name, sess, role="mark": {**page(name, sess), "session": sess, "role": role, "agents": {sess: "keeps it"}, "back_agents": {sess: "keeps it"}}      # a page whose keeper is marked: the agent is listed, a background one
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": kept("Alpha", "work-osprey"), "projects/alpha/sub": {**page("Alpha sub", "work-osprey"), "session": "work-osprey", "role": "inherited"}, "projects/beta": kept("Beta", "home-beta"), "projects/solo": page("Solo", "home-solo"),
+                                                              "projects/alpha/kept": {**page("Alpha kept", "work-osprey-x"), "session": "work-osprey-x", "role": "agent", "page_mark": True}}}))
 def _mv(owner, needs=""): return {"then": owner} if needs == "decision" else {"mover": owner}      # the creator moves nothing; a decision is Oliver's, the agent is its `then`
 def item(i, proj, owner): (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": owner, "mover": owner, "project": proj}, "updated": 1.0}))
 item(1, "projects/alpha", A); item(2, "projects/alpha/sub", A); item(3, "projects/beta", B); item(4, "projects/alpha/kept", A)
@@ -115,6 +116,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import update as _update_svc
 from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
+_cfg.CFG.setdefault("pilot", {})["never_named"] = ["work-osprey", "home-beta"]      # the page keeper is a background agent of its page here; the server names no keeper in an item's needs on its own
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
@@ -203,7 +205,7 @@ check("…and the envelope the router will deliver is kept whole, with the page 
 res = msg("projects/alpha/sub", "about the sub-page", "home-beta"); p = wait_push(2)
 check("message to a sub-page → held for the router too (the root's)", res.startswith("held for the router") and len(p) == 2 and routing.read("projects/alpha/sub")[-1]["live"] is True, (res, p[2:]))
 res = msg("projects/beta", "hello beta", "work-osprey"); p = wait_push(2)
-check("a message to a page whose scope has no general -main agent and that lists none is refused, not sent to its keeper", refused(lambda: _messaging._message("projects/beta", "x", "work-osprey")) and len(wait_push(2)) == 2)
+check("a message to a page whose scope has no general -main agent and that lists none is refused, not sent to its keeper", refused(lambda: _messaging._message("projects/solo", "x", "work-osprey")) and len(wait_push(2)) == 2)
 check("message to a page with a single session (beta) → held for the router too, not delivered to the page's session", res.startswith("held for the router") and len(p) == 2 and routing.read("projects/beta")[-1]["live"] is True and routing.read("projects/beta")[-1]["to"] == "", (res, p[2:]))
 check("message to a page that does not exist is refused", refused(lambda: _messaging._message("projects/nope", "x", "home-beta")))
 check("message to an id no machine reports and no pane here ever had is refused, not queued", refused(lambda: _messaging._message("99999999-9999-4999-8999-999999999999", "x", "home-beta")))
@@ -232,13 +234,13 @@ rows["aaaaaaaa-0004-4aaa-8aaa-aaaaaaaaaaaa"] = {"name": "home-gamma", "machine":
 rows["aaaaaaaa-0005-4aaa-8aaa-aaaaaaaaaaaa"] = {"name": "home-gamma-dead", "machine": "a", "url": "", "seen": "x", "gone": gone_iso(7200)}
 FJ.write_text(json.dumps(rows))
 MJ.write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": gone_iso(48)}}))
-PJ = T / "store/projects.json"; PJ0 = PJ.read_text(); _pj = json.loads(PJ0); _pj["pages"]["projects/alpha"]["role"] = "name"      # as pages.py writes it: the name line gives the project its name (alpha-*)
+PJ = T / "store/projects.json"; PJ0 = PJ.read_text(); _pj = json.loads(PJ0); _pj["pages"]["projects/alpha"]["role"] = "mark"      # as pages.py writes it: the name line gives the project its name (alpha-*)
 _pj["pages"]["projects/alpha"]["agents"] = {"work-osprey-main": "front"}      # alpha lists its -main agent here: the page key reaches it (the router rules every page)
-_pj["pages"]["projects/zz"] = {**page("Zz", "zz-keeper"), "role": "name"}
+_pj["pages"]["projects/zz"] = page("Zz", "zz-keeper")
 # pages that share one display name (home-beta, home-gamma: the name line of each), as ops/example-hub, projects/example and others share ops-falcon
 for _k, _s, _ag in (("projects/aaa-none", "home-beta", {}), ("projects/mmm-two", "home-beta", {"home-beta-one": "x", "home-beta-two": "y"}), ("projects/zzz-one", "home-beta", {"home-beta-listed": "z"}),
                     ("projects/aaa-g", "home-gamma", {}), ("projects/gamma", "home-gamma", {"home-gamma-eng": "x"}), ("projects/gamma/sub", "home-gamma", {"home-gamma-a": "x", "home-gamma-b": "y", "home-gamma-c": "z"})):
-    _pj["pages"][_k] = {**page(_k, _s), "role": "name", **({"agents": _ag} if _ag else {})}
+    _pj["pages"][_k] = {**page(_k, _s), **({"agents": _ag} if _ag else {})}
 PJ.write_text(json.dumps(_pj))
 (T / "fleet/b").mkdir()
 (T / "fleet/b/machine.json").write_text(json.dumps({"letter": "b", "fleet": "laptop", "claude": "1.0.0", "online": {"ok": False, "since": gone_iso(99999)}}))      # asleep
@@ -349,6 +351,7 @@ check("a row with nothing watched and nothing in the log is none", not _q or bd.
 check("the no-project row has no watch state", bd.watch("") is None)
 check("a one-session page waits like any other: its unruled notices past an hour are waiting", later.routing_counts("projects/beta")["waiting"] == later.routing_counts("projects/beta")["pending"] > 0, later.routing_counts("projects/beta"))
 # ---- the page's agents: line, checked against the items and the live sessions
+bd.proj["projects/alpha"].pop("agents", None); bd.proj["projects/alpha"].pop("back_agents", None)      # the checks below put the page's agents: line together themselves
 rs_a = bd.by_proj["projects/alpha"]; base = bd.lines("projects/alpha", rs_a)
 check("no agents: line → lines as before, nothing flagged", [(x[0], x[5]) for x in base] == [("a/work-osprey", ""), ("a/work-osprey-main", "")], base)
 bd.proj["projects/alpha"]["agents"] = {"work-osprey-main": "does the work", "work-osprey-gone": "left last week", "home-beta": "lends a hand"}
@@ -537,6 +540,8 @@ check("phone width: Machines is a card per machine (name inside) that wraps; Anc
 # ---- the Projects page lists a hub's front agents (the -main agent first) and its running background agents, dimmed and tagged; the page's name line is an ordinary front agent, with no "steward" tag, group or tip
 # anywhere (the keepers were retired); the project page lists every session; the lines of a row (lines, index_lines) carry the items
 bs = ui_render.Board(f"{tmp}/store")
+for _k in ("projects/alpha", "projects/beta"):      # these checks read the page as one whose only session is on its name line: no agents map, no mark
+    for _f in ("agents", "back_agents", "role"): bs.proj[_k].pop(_f, None)
 def idx(b): return b.projects_table()
 def alpha_rows(b):
     i = idx(b); s0 = i.find(">" + b.proj_title("projects/alpha") + "</a>"); s1 = i.find('<td class="proj"', s0); return i[s0:s1 if s1 > 0 else len(i)]
@@ -594,7 +599,7 @@ _pm = bsm.routing_html("projects/alpha"); _sm = _pm[_pm.find("<h2>Sessions"):_pm
 check("…the project page lists it once under Agents, with no Steward group", _sm.count("work-osprey-main</span>") == 1 and _sm.find(">Agents</h3>") < _sm.find("work-osprey-main</span>") < _sm.find(">Background agents</h3>") and "steward" not in _sm.lower(), re.sub(r"<[^>]*>", "|", _sm))
 # ---- a hub page's keeper (its `display-name:` line) gets a line only while it owns an open item here or is a listed agent (retired name-line sessions stay off the index); a keeper with no live pane is flagged "no session"
 def keeper_board(agents, keeper_gone=True, keeper_items=False, session=S):
-    b = ui_render.Board(f"{tmp}/store"); b.proj["projects/alpha"]["agents"] = agents; b.proj["projects/alpha"]["session"] = session
+    b = ui_render.Board(f"{tmp}/store"); b.proj["projects/alpha"]["agents"] = agents; b.proj["projects/alpha"]["session"] = session; b.proj["projects/alpha"].pop("back_agents", None)
     if keeper_gone and session in b.sess:      # a private copy of the fleet view: the keeper's pane is gone past the grace, under both of its keys
         b.sess = {**b.sess}; gone = {**b.sess[session], "gone": GONE0}; b.sess[session] = gone
         if "name:" + str(gone.get("name")) in b.sess: b.sess["name:" + str(gone["name"])] = gone
@@ -665,14 +670,14 @@ check("…background agents from the registry's back_agents, with their mandates
       "work-osprey-x" in _g("Background agents") and "work-osprey-bg" in _g("Background agents") and "keeps the kept page" in sec and "background:" not in sec.lower().replace(">background agents<", ""), _g("Background agents"))
 _bp = ui_render.Board(f"{tmp}/store"); _bp.proj["projects/alpha"]["agents"] = {"work-osprey-main": "does the work", "work-osprey-y": "background: old style"}
 check("the old background: mandate prefix no longer marks an agent", "work-osprey-y" in _bp.agent_roles("projects/alpha")[0], _bp.agent_roles("projects/alpha"))
-bs.proj["projects/alpha"]["agents"] = {"work-osprey-docs": "writes"}; del bs.proj["projects/alpha"]["back_agents"]
+bs.proj["projects/alpha"]["agents"] = {"work-osprey-docs": "writes"}; bs.proj["projects/alpha"].pop("back_agents", None)
 ph = bs.routing_html("projects/alpha"); sec = ph[ph.find("<h2>Sessions"):ph.find("<h2>Anchors")]
 check("…an unlisted item owner goes under Agents, flagged", "work-osprey-main" in _g("Agents") and ">unlisted</span>" in _g("Agents") and ">Background agents<" not in sec, sec)
 ph = bs.routing_html("projects/beta"); sec = ph[ph.find("<h2>Sessions"):ph.find("<h2>Anchors")]
-check("project page, not a hub: one group 'Session' with the session on the name line, no keeper label", ">Session</h3>" in sec and "steward" not in sec.lower() and f'<span class="sn">{_sl("home-beta")}</span>' in sec, sec)
+check("project page, not a hub: one group of the page's marked agent, no keeper label", ">Background agents</h3>" in sec and "steward" not in sec.lower() and f'<span class="sn">{_sl("home-beta")}</span>' in sec, sec)
 check("Projects page: the agents column links a live session's name to sala, its name as the text",
       '<a class="sref" href="https://sala.example.org/#s=home-beta" target="_blank" rel="noopener" title="open this session in sala">home-beta</a>' in bs.projects_table(), re.findall(r'<td class="sess">.*?</td>', bs.projects_table()))
-check("Projects page, not a hub: no keeper label, group or tip on any row", "steward" not in " ".join(re.findall(r'<td class="sess">(.*?)</td>', idx(bs))).lower() and 'class="rtag"' not in idx(bs), re.findall(r'<td class="sess">(.*?)</td>', idx(bs)))
+check("Projects page, not a hub: no keeper label on any row", "steward" not in " ".join(re.findall(r'<td class="sess">(.*?)</td>', idx(bs))).lower() and 'rtag">keeper' not in idx(bs), re.findall(r'<td class="sess">(.*?)</td>', idx(bs)))
 sala_on(False)
 
 # ---- the project page's Items section, first on the page, and every section a fold like the board's
@@ -766,7 +771,7 @@ check("writer told the change is charged to the page's agent", "charged to the a
 owed = _web_page_debts._owed_load(); check("ledger: the agent owes the kept page, the keeper does not", list(owed.get("projects/alpha/kept", {})) == [X], owed)
 p = wait_push(n0 + 1); check("the agent is told, the keeper is not", len(p) == n0 + 1 and p[-1][0] == X and "the page update is yours as its agent" in p[-1][1], p[-1:])
 res = _update_svc._update("a4", next="the agent edits its own page's item", sender="work-osprey-x"); owed = _web_page_debts._owed_load()
-check("the agent's own write is not relayed and is its own debt", "charged" not in res and len(wait_push(n0 + 1)) == n0 + 1 and list(owed.get("projects/alpha/kept", {})) == [X], res)
+check("the agent's own write is not relayed and is its own debt", "charged" not in res and len(wait_push(n0 + 1)) == n0 + 1 and list(owed.get("projects/alpha/kept", {})) == [X], (res, len(wait_push(n0 + 1)), n0, owed))
 res = _update_svc._update("a2", next="a step on the keeper-less sub-page", sender="home-beta"); p = wait_push(n0 + 2)
 check("a keeper-less sub-page still charges the keeper", "charged to the keeper work-osprey" in res and p[-1][0] == S, res)
 
@@ -1869,7 +1874,7 @@ res = _wt_create.stackshot_create(subject="[home] linked test", description="- G
 check("needs: outside the pilot too (the whole board): the owner itself may be named", rd(gb)["metadata"].get("needs") == ["home-beta"] and "\nneeds: home-beta\n" in res, res)
 e = refusal(lambda: _wt_create.stackshot_create(subject="[home] linked test", description="- Goal: A thing\n- It lives here\n- Done when done", project="beta", owner="home-beta", needs=["nobody-here"]))
 check("needs: …and a session with no role is refused there too", e.startswith("Refused: nobody-here is not a background agent of any project"), e)
-e = refusal(lambda: _update_svc._update(gd, agent="work-osprey", sender="work-osprey")); check("needs: the retired name-line session is refused by update (agent=), nothing stored", "retired name-line session of projects/alpha" in e and "needs" not in rd(gd)["metadata"], e)
+e = refusal(lambda: _update_svc._update(gd, agent="zz-keeper", sender="work-osprey")); check("needs: a name-line session is no agent: refused by update (agent=), nothing stored", e.startswith("Refused: zz-keeper is not a background agent of any project") and "needs" not in rd(gd)["metadata"], e)
 res = _update_svc._update(gd, agent="work-osprey-y", sender="work-osprey"); check("needs: a background agent may be named by update (agent=)", rd(gd)["metadata"].get("needs") == ["work-osprey-y"], res)
 res = _update_svc._update(gd, agent="none", sender="work-osprey"); check("agent=\"none\" takes the sessions out; no keeper line is shown", "needs" not in rd(gd)["metadata"] and "\nkeeper:" not in res, res)
 # a cross-project doer, the keeper or a background agent of another project; a user-facing agent anywhere stays refused
@@ -1907,7 +1912,7 @@ time.sleep(0.5); n0 = len(wait_push(0)); wakes_svc.wake_pass(); time.sleep(0.5);
 wk = [m for m in p[n0:] if f" {gl} woke" in m[1]]
 check("needs: the wake goes to the session named (its mover); the creator and the keeper hear nothing", len(wk) == 1 and wk[0][0] == ya and "keeper of record" not in wk[0][1]
       and not [m for m in p[n0:] if m[0] in (A, S)], p[n0:])
-check("keeper: the page's builder, else the project's own keeper", telling.project_keeper("projects/alpha", A) == "work-osprey-bld" and telling.project_keeper("projects/beta", B) == "home-beta-ops")
+check("keeper: the page's marked agent, builder or not", telling.project_keeper("projects/alpha", A) == "work-osprey" and telling.project_keeper("projects/beta", B) == "home-beta", (telling.project_keeper("projects/alpha", A), telling.project_keeper("projects/beta", B)))
 # the board item D2: every notice about an item goes to its mover alone; the creator (here A, a front agent) is told nothing of a move to decision, a close or a reopen, and no reply names a keeper of record
 n0 = len(wait_push(0))
 res = _update_svc._update(gl, needs="decision", ask=ASKO, options=OPTS, sender="work-osprey-y"); time.sleep(0.7); p = wait_push(0)
@@ -1989,11 +1994,11 @@ else: _rp.write_text(_rp0)
 # a keeper that is a front agent on another page is still the keeper of its own project: charged, told and woken there
 _rg4 = json.loads((T / "store/projects.json").read_text()); _rg4["pages"]["projects/beta"]["agents"]["work-osprey"] = "front"
 (T / "store/projects.json").write_text(json.dumps(_rg4))
-check("session_roles ranks alpha's keeper front (for beta), yet it is not front for an alpha item", a.session_roles().get("work-osprey", {}).get("role") == "front"
-      and telling.front_keeper("work-osprey", "projects/alpha") == (False, "") and telling.front_keeper("work-osprey", "projects/beta")[0], a.session_roles().get("work-osprey"))
+check("session_roles ranks alpha's marked keeper front (for beta), and it is front for an alpha item too: a mark names a front agent of its own map", a.session_roles().get("work-osprey", {}).get("role") == "front"
+      and telling.front_keeper("work-osprey", "projects/alpha")[0] and telling.front_keeper("work-osprey", "projects/beta")[0], (a.session_roles().get("work-osprey"), telling.front_keeper("work-osprey", "projects/alpha"), telling.front_keeper("work-osprey", "projects/beta"), telling.pilot_charge("projects/alpha", B)))
 check("…so it is still charged as alpha's keeper", telling.pilot_charge("projects/alpha", B) == (S, "name"), telling.pilot_charge("projects/alpha", B))
 n0 = len(wait_push(0)); r_ = telling.pilot_relay("projects/alpha", "a1", rd("a1"), "changed (next)", B, S); pk = wait_push(n0 + 1)
-check("…and gets alpha's page-owed notice, unmarked", "charged to the keeper" in r_ and any(m[0] == S and m[1].startswith("[board] a1 ") for m in pk[n0:]), (r_, pk[n0:]))
+check("…so the writer owes alpha's page and the keeper is not told", "charged to the keeper" not in r_ and not any(m[0] == S and m[1].startswith("[board] a1 ") for m in pk[n0:]), (r_, pk[n0:]))
 item(49, "projects/alpha", A); it = rd("a49"); it["metadata"].update(hold=True, wake=D(-1)); (T / "store/a/49.json").write_text(json.dumps(it))
 n0 = len(wait_push(0)); wakes_svc.wake_pass(); pw = [m for m in wait_push(n0 + 1)[n0:] if " a49 " in m[1]]
 check("…and alpha's wake goes to the item's mover, unmarked", len(pw) == 1 and pw[0][0] == _web_page_debts._session_id("work-osprey-main") and pw[0][1].startswith("[stackshot] a49 woke") and _wt_text._FOR_OWNER not in pw[0][1], pw)
@@ -2938,7 +2943,7 @@ check("gate: …and to the keeper, marked or not", res.startswith("delivered") a
 
 # ---- observers hear only a close or a reopen (a front agent through its keeper); after = the items that must close first; the migration
 _reg_b = (T / "store/projects.json").read_text(); _rgo = json.loads(_reg_b)
-_rgo["pages"]["projects/alpha"].update(agents={"work-osprey-main": "front", "work-osprey-x": "back", "work-osprey-bld": "builds and releases the code"}, back_agents={"work-osprey-x": "back", "work-osprey-bld": "builds and releases the code"})
+_rgo["pages"]["projects/alpha"].update(session="", role="", agents={"work-osprey-main": "front", "work-osprey-x": "back", "work-osprey-bld": "builds and releases the code"}, back_agents={"work-osprey-x": "back", "work-osprey-bld": "builds and releases the code"})
 (T / "store/projects.json").write_text(json.dumps(_rgo))
 mk2 = lambda **kw: gid_of(_wt_create.stackshot_create(**{"subject": "[home] after test", "description": "- Goal: A thing\n- It lives here\n- Done when done", "project": "beta", "owner": "home-beta", "next": "home-beta: carry on", **kw}))
 o1 = mk2(observers=["work-osprey-x", "work-osprey-main"]); xs = ("work-osprey-x", X)
@@ -3096,7 +3101,7 @@ check("work: the update tool's description says it", "work: the status of your o
 # moments it sees: a handover by message, and a write on the item. Only a background agent; never twice; never on a closed item;
 # decision stays first; a session already named stays and the owner hears it once, through the owner path
 _reg46 = (T / "store/projects.json").read_text(); _rg46 = json.loads(_reg46)
-_rg46["pages"]["projects/alpha"].update(agents={"work-osprey-main": "front", "work-osprey-x": "back", "work-osprey-bld": "builds and releases the code", "work-osprey-ops": "back"}, back_agents={"work-osprey-x": "back", "work-osprey-bld": "builds and releases the code", "work-osprey-ops": "back"})
+_rg46["pages"]["projects/alpha"].update(session="", role="", agents={"work-osprey-main": "front", "work-osprey-x": "back", "work-osprey-bld": "builds and releases the code", "work-osprey-ops": "back"}, back_agents={"work-osprey-x": "back", "work-osprey-bld": "builds and releases the code", "work-osprey-ops": "back"})
 (T / "store/projects.json").write_text(json.dumps(_rg46))
 _sj46 = json.loads((T / "fleet/a/sessions.json").read_text()); _sj46["55555555-5555-4555-8555-555555555555"] = {"name": "work-osprey-ops", "machine": "a", "url": "", "seen": "x"}      # a session named in needs below has a pane in the heartbeat (the hand-off guard, handoff suite); the same row is written again further down
 (T / "fleet/a/sessions.json").write_text(json.dumps(_sj46))
@@ -3424,7 +3429,7 @@ for et, txt in ROUT48.items():
     ok = isinstance(ln, dict)
     check(f"own repo, {et}: nothing delivered, nothing held for a follow-up", got == [] and not hub48.pending, (got, hub48.pending))
     check(f"own repo, {et}: one routing line with no recipient, marked log-only, its type in the reason",
-          ok and ln["to"] == "" and ln.get("log_only") is True and ln["kind"] == "anchor" and ln["pilot"] is True and ln["target"] == "for work-osprey-main"
+          ok and ln["to"] == "" and ln.get("log_only") is True and ln["kind"] == "anchor" and ln["pilot"] is True and ln["target"] == "for work-osprey"
           and f"log-only: {et} on example-owner/stackshot" in ln.get("reason", "") and ln["url"] == PR48 and txt in ln["text"], ln)
     check(f"own repo, {et}: ruled merged by stackshot (auto), nothing left for the keeper to rule",
           ok and (ln.get("ruling"), ln.get("ruled_by")) == ("merged", "stackshot (auto)"), ln)
@@ -3841,6 +3846,9 @@ _cfg.CFG["board"]["tell_owner"] = True
 _cfg.CFG["pilot"]["writer_owes_page"] = True     # every page is the router's, so a write would also relay a page-owed notice to the keeper at once; the writer owes it here, and the pushes counted below are the owner notices only
 _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
 Xn = "work-osprey-x"
+_rgt = json.loads((T / "store/projects.json").read_text())      # this section reads a page whose session is on its name line only: no mark, no agents map on beta
+_rgt["pages"]["projects/beta"].update(session="", role=""); [_rgt["pages"]["projects/beta"].pop(f_, None) for f_ in ("agents", "back_agents")]
+(T / "store/projects.json").write_text(json.dumps(_rgt))
 def told_owner(to, g):
     """The [board] lines this section's notices put to one session for one item (the pilot relay's own lines start `[board] a1 changed`)."""
     return [m for m in wait_push(0) if m[0] == to and m[1].startswith(f"[board] {g} home · item ")]
@@ -3851,7 +3859,7 @@ res = _update_svc._update("a78", next="Live since 09:15", sender=Xn); wait_push(
 t1 = told_owner(B, "a78")
 check("tell owner: a non-owner's change to next tells the owner once, in the notice's form, with the item's link",
       len(t1) == 1 and t1[0][1] == "[board] a78 home · item 78: work-osprey-x set next: Live since 09:15 → https://stackshot.example.com/items/a78"
-      and "(its mover home-beta has been told)" in res, (t1, res[-200:]))
+      and "(its mover home-beta has been told)" in res, (t1, res[:900]))
 n1 = len(wait_push(0)); res = _update_svc._update("a78", next="Rolled back at 09:40\nsecond line", sender=Xn); time.sleep(0.5)
 check("tell owner: a second change inside ten minutes sends no second notice, and the reply says nothing of it", len(told_owner(B, "a78")) == 1 and len(wait_push(0)) == n1 and "has been told" not in res, (told_owner(B, "a78"), res[-200:]))
 telling.OWNER_HEARD[("a78", B)] -= 601; n1 = len(wait_push(0))
@@ -3884,7 +3892,7 @@ P_, Y_ = "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666
 _rg9 = json.loads((T / "store/projects.json").read_text())
 _rg9["pages"]["projects/alpha"].update(agents={"work-osprey-main": "front", "work-osprey-y": "back"}, back_agents={"work-osprey-y": "back"})
 _rg9["pages"]["projects/epsilon"] = {**_rg9["pages"]["projects/beta"], "title": "Epsilon", "name": "Epsilon", "session": ""}      # a page with no keeper, agent or stand-in
-_rg9["pages"]["projects/delta"] = {**_rg9["pages"]["projects/beta"], "title": "Delta", "name": "Delta", "session": "work-osprey-x"}      # a plain page whose keeper is a pane that is no front agent
+_rg9["pages"]["projects/delta"] = {**_rg9["pages"]["projects/beta"], "title": "Delta", "name": "Delta", "session": "work-osprey-x", "name_line": "work-osprey-x"}      # a plain page whose keeper is a pane that is no front agent
 _rg9["pages"]["projects/beta"].update(agents={"home-beta-main": "front", "home-beta-ops": "back"}, back_agents={"home-beta-ops": "back"})   # beta: a page of user-facing agents with no router, so its stand-in is its -main agent
 (T / "store/projects.json").write_text(json.dumps(_rg9))
 _sj = json.loads((T / "fleet/a/sessions.json").read_text()); _sj[P_] = {"name": "plain-owner", "machine": "a", "url": "", "seen": "x"}; _sj[Y_] = {"name": "plain-y", "machine": "a", "url": "", "seen": "x"}

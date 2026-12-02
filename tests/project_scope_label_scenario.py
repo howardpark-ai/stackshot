@@ -63,9 +63,9 @@ for mod, Bd in (("render.py", render.Board), ("ui/render.py", r2.Board)):
     check(f"{mod}: no label puts a space around its slashes", all(" / " not in v for v in got.values()), got)
 
 # ---- 3. what is stored stays
-check("the registry's session (the prefix of the agents' session names) and the page's display-name line are as written",
-      R["projects/hubkit"].get("session") == "ops-hubkit" and R["projects/ledger"].get("session") == "home-ledger" and R["ops/ledger"].get("session") == "ops-ledger"
-      and "display-name: ops-hubkit" in (T / "brain/projects/hubkit.md").read_text(), (R["projects/hubkit"].get("session"), R["projects/ledger"].get("session")))
+check("the registry's name line (the prefix of the agents' session names) and the page's display-name line are as written",
+      R["projects/hubkit"].get("name_line") == "ops-hubkit" and R["projects/ledger"].get("name_line") == "home-ledger" and R["ops/ledger"].get("name_line") == "ops-ledger"
+      and "display-name: ops-hubkit" in (T / "brain/projects/hubkit.md").read_text(), (R["projects/hubkit"].get("name_line"), R["projects/ledger"].get("name_line")))
 
 # ---- 4. the Projects page, the project page and the landed scope
 bd = r2.Board(store)

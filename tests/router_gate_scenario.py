@@ -38,7 +38,7 @@ NAMES = ("al-name", "al-main", "al-builder", "al-docs", "br-name", "br-main", "c
 UU = lambda i: f"{i:08x}-0000-4000-8000-{i:012x}"
 (T / "fleet/a/sessions.json").write_text(json.dumps({UU(i + 1): {"name": nm, "machine": "a", "url": "", "seen": "x"} for i, nm in enumerate(NAMES)}))
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
-page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}", **kw}
+page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "tags": [], "type": "project", "session": sess, "role": "mark", "name_line": sess, "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": f"https://example.invalid/{name}", **{**kw, "agents": {**kw.get("agents", {}), sess: "keeps it"}}}      # the session is the marked keeper and the name line
 AL = {"al-main": "Oliver's point of contact", "al-builder": "builds, merges and releases the code", "al-docs": "keeps the pages and the documents"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {
     "projects/alpha": page("Alpha", "al-name", agents=AL, back_agents={k: AL[k] for k in ("al-builder", "al-docs")}, lead_agents=["al-docs"]),
@@ -345,7 +345,7 @@ held.ack(HK, ids=ids_)
 while held.count(HK): held.take(HK)
 held.take("zz-other-session")
 from stackshot.fleet import sessions_registry as _sr
-DEAD = set(); _sr_retired = _sr.retired; _sr.retired = lambda x: str(x) in DEAD
+DEAD = set(); _sr_retired = _sr.retired; _sr.retired = lambda x: str(x) in DEAD or str(x).endswith("-name")
 try:
     CALLS.clear(); PUSHED.clear(); FYI.clear(); PLAN.clear(); held.take("al-builder"); held.take("al-docs")
     DEAD.update({"al-builder"})
@@ -477,7 +477,7 @@ held.take("al-builder"); held.take("al-docs")
 
 # ---- 18. L-1: a person's message with no live background agent and a retired contact agent is never archived: unruled, counted as a retry, ruled when an agent is back
 from stackshot.fleet import sessions_registry as _sr
-DEAD2 = {"br-main"}; _sr_ret2 = _sr.retired; _sr.retired = lambda x: str(x) in DEAD2
+DEAD2 = {"br-main"}; _sr_ret2 = _sr.retired; _sr.retired = lambda x: str(x) in DEAD2 or str(x).endswith("-name")
 try:
     CALLS.clear(); PUSHED.clear(); FYI.clear(); PLAN.clear()
     nb1 = one("slack:C0000000002", "Dana", "can the shop move the meeting to Friday?")
@@ -502,7 +502,7 @@ held.take("al-builder"); held.take("al-docs"); held.take("al-main")
 T_OLD = time.time() - 3 * 3600
 held.add(held.key_of("al-builder"), "person", "a person's words, held before the builder retired", sender="Dana", nid="rh-1", whole=True, now=T_OLD)
 held.add(held.key_of("al-builder"), "closed", "an item closed", nid="rh-2")
-DEAD3 = {"al-builder"}; _sr.retired = lambda x: str(x) in DEAD3
+DEAD3 = {"al-builder"}; _sr.retired = lambda x: str(x) in DEAD3 or str(x).endswith("-name")
 FETCH = {"al-docs", "al-main"}; _real_fetch = held.can_fetch; held.can_fetch = lambda t, now=None: t in FETCH
 try:
     moved1 = live.rehome_person(router.Context())
@@ -522,7 +522,7 @@ held.take("al-docs"); held.take("al-builder")
 check("L-2: nothing moves when no agent is gone", live.rehome_person(router.Context()) == 0, None)
 held.add(held.key_of("al-builder"), "person", "a person's words, held before the next tick", sender="Dana", nid="rh-4", whole=True)
 one("slack:C0000000001", "Dana", "the vendor confirmed Monday")      # any notice: the tick that rules it re-homes first
-DEAD3 = {"al-builder"}; _sr.retired = lambda x: str(x) in DEAD3
+DEAD3 = {"al-builder"}; _sr.retired = lambda x: str(x) in DEAD3 or str(x).endswith("-name")
 try: res, pushed, ncalls = tick()
 finally: _sr.retired = _sr_ret2
 check("L-2: the tick itself re-homes it (before it rules), so a line never waits for an agent that is not coming back", not [r for r in held._read(held._file(held.key_of("al-builder"))) if r["kind"] == "person"] and "held before the next tick" in held.take("al-docs"), held._read(held._file(held.key_of("al-builder"))))
@@ -552,7 +552,7 @@ check("L-3: of several identical earlier messages the repeat rule looks at one t
 # ---- 21. an ack on an anchor an item waits on wakes it when the person path ends in a held line for a front agent (mover a front agent that needs the owner), and through the route tool
 def held2(): return bool(_service_store._load("a2")["metadata"].get("hold"))
 CALLS.clear(); PUSHED.clear(); FYI.clear(); PLAN.clear(); held.take("al-builder"); held.take("al-docs")
-DEAD7 = {"al-builder", "al-docs"}; _sr.retired = lambda x: str(x) in DEAD7      # the page's background agents are gone: its contact agent is the one place left
+DEAD7 = {"al-builder", "al-docs"}; _sr.retired = lambda x: str(x) in DEAD7 or str(x).endswith("-name")      # the page's background agents are gone: its contact agent is the one place left
 item(2, "projects/alpha", "al-main", hold=True)      # a front agent's item on the mail anchor B that waits on a reply, parked
 try:
     fk = one("gmail:" + "b" * 16, "Dana", "ok", kind="gmail")
@@ -581,7 +581,7 @@ _anchors = json.loads((T / "store/anchors.json").read_text())
 _anchors["projects/alpha"].append(add("https://x.slack.com/archives/C0000000010", ["a1"]))      # a channel scoped to the builder's item
 (T / "store/anchors.json").write_text(json.dumps(_anchors))
 core._ROUTES["slack:C0000000010"] = [{"project": "projects/alpha", "session": "al-name", "target": "for al-builder", "pilot": True, "filter": ""}]
-DEAD4 = set(); _sr.retired = lambda x: str(x) in DEAD4
+DEAD4 = set(); _sr.retired = lambda x: str(x) in DEAD4 or str(x).endswith("-name")
 def ai_case(words):
     CALLS.clear(); PUSHED.clear(); FYI.clear(); held.take("al-builder"); held.take("al-docs"); held.take("al-main")
     x = one("slack:C0000000010", "Dana", words)
@@ -606,7 +606,7 @@ held.take("al-builder"); held.take("al-docs"); held.take("al-main")
 
 # ---- 23. a page with no live place for a person's message parks its person notices: no model call, no use of the batch cap that a later notice needs, one line each
 _real_router_cfg = dict(_cfg.CFG["router"]); _cfg.CFG["router"]["max_notices"] = 2
-DEAD5 = {"br-main"}; _sr.retired = lambda x: str(x) in DEAD5
+DEAD5 = {"br-main"}; _sr.retired = lambda x: str(x) in DEAD5 or str(x).endswith("-name")
 try:
     CALLS.clear(); PUSHED.clear(); FYI.clear(); PLAN.clear()
     st = [one("slack:C0000000002", "Dana", t_) for t_ in ("is the shop open on Monday?", "can the shop change the slot?", "the shop moved the delivery")]
@@ -624,7 +624,7 @@ finally: _sr.retired = _sr_ret2; _cfg.CFG["router"].clear(); _cfg.CFG["router"].
 held.take("br-main")
 
 # ---- 24. only the contact agent retired: the needs path never picks it, and another live front agent takes its place
-DEAD6 = {"al-main"}; _sr.retired = lambda x: str(x) in DEAD6
+DEAD6 = {"al-main"}; _sr.retired = lambda x: str(x) in DEAD6 or str(x).endswith("-name")
 try:
     CALLS.clear(); PUSHED.clear(); FYI.clear(); held.take("al-builder"); held.take("al-docs")
     item(2, "projects/alpha", "al-main", needs="decision")
@@ -643,7 +643,7 @@ _anchors = json.loads((T / "store/anchors.json").read_text())
 _anchors["projects/alpha"].append(add(GH9, ["a2"]))
 (T / "store/anchors.json").write_text(json.dumps(_anchors))
 core._ROUTES[GH9] = [{"project": "projects/alpha", "session": "al-name", "target": "for al-main", "pilot": True, "filter": ""}]
-DEAD8 = set(); _sr.retired = lambda x: str(x) in DEAD8
+DEAD8 = set(); _sr.retired = lambda x: str(x) in DEAD8 or str(x).endswith("-name")
 def bs_case(words):
     CALLS.clear(); PUSHED.clear(); FYI.clear(); held.take("al-builder"); held.take("al-docs"); held.take("al-main")
     x = one(GH9, "Dana", words, kind="github", etype="comment")
@@ -668,7 +668,7 @@ _anchors["projects/alpha"] += [add("https://x.slack.com/archives/C0000000020#men
 for _a in ("slack:C0000000020", "slack:C0000000021"): core._ROUTES[_a] = [{"project": "projects/alpha", "session": "al-name", "target": "project-wide", "pilot": True, "filter": ""}]
 router.WATCH[("projects/alpha", "slack:C0000000021")] = "al-docs"
 import itertools; _U = itertools.count(1000)
-DEADR = set(); _sr.retired = lambda x: str(x) in DEADR
+DEADR = set(); _sr.retired = lambda x: str(x) in DEADR or str(x).endswith("-name")
 ALL3 = {"al-builder", "al-docs", "al-main"}
 def rc(dead, mk, plan=None):
     DEADR.clear(); DEADR.update(dead)
@@ -702,7 +702,7 @@ finally: del router.WATCH[("projects/alpha", "slack:C0000000021")]; _sr.retired 
 held.take("al-builder"); held.take("al-docs"); held.take("al-main")
 
 # ---- 27. one event on two pages, the page it is about has nobody alive: the other page's agent takes it (the leader is chosen among the pages with a live place; a follower never waits for a parked leader)
-DEAD9 = {"ch-main", "ch-eng"}; _sr.retired = lambda x: str(x) in DEAD9
+DEAD9 = {"ch-main", "ch-eng"}; _sr.retired = lambda x: str(x) in DEAD9 or str(x).endswith("-name")
 _real_plan = live._twin_plan
 try:
     CALLS.clear(); PUSHED.clear(); FYI.clear(); PLAN.clear(); held.take("de-eng"); held.take("de-main")
@@ -749,7 +749,7 @@ held.take("ch-eng"); held.take("ch-main")
 T_OLD2 = time.time() - 7200
 FETCH2 = {"fo-c", "fo-main"}; _real_fetch = held.can_fetch; held.can_fetch = lambda t, now=None: t in FETCH2
 cxf = router.Context(); cxf.reg = {**cxf.reg, "projects/foxtrot": {**cxf.reg["projects/alpha"], "agents": {"fo-main": "contact", "fo-a": "builds", "fo-b": "keeps the pages", "fo-c": "reviews"}, "back_agents": {"fo-a": "builds", "fo-b": "keeps the pages", "fo-c": "reviews"}}}
-DEAD10 = {"fo-a"}; _sr.retired = lambda x: str(x) in DEAD10
+DEAD10 = {"fo-a"}; _sr.retired = lambda x: str(x) in DEAD10 or str(x).endswith("-name")
 try:
     for _k in ("fo-a", "fo-b", "fo-c", "fo-main"): held.take(_k)
     held.add(held.key_of("fo-a"), "person", "a person's words for a builder that retired", sender="Dana", nid="rh-7", whole=True, now=T_OLD2)
@@ -770,7 +770,7 @@ check("L-3: with no live agent that fetches held lines the line stays and one `s
 for _k in ("fo-a", "fo-b", "fo-c", "fo-main"): held.take(_k)
 held.add(held.key_of("al-builder"), "person", "a person's words, held before the builder retired (no notice comes in)", sender="Dana", nid="rh-10", whole=True)
 _real_projects = live._routing.projects; live._routing.projects = lambda: []      # no unruled notice anywhere: the tick has nothing to judge
-DEAD11 = {"al-builder"}; _sr.retired = lambda x: str(x) in DEAD11
+DEAD11 = {"al-builder"}; _sr.retired = lambda x: str(x) in DEAD11 or str(x).endswith("-name")
 try: res_empty = tick()
 finally: live._routing.projects = _real_projects; _sr.retired = _sr_ret2
 check("L-2: a tick with no notice to judge still re-homes a person's line of a retired agent", not [r for r in held._read(held._file(held.key_of("al-builder"))) if r["kind"] == "person"] and held.count("al-docs") == 1, (res_empty, held.count("al-docs")))
@@ -779,7 +779,7 @@ held.take("al-builder"); held.take("al-docs"); held.take("al-main")
 _anchors = json.loads((T / "store/anchors.json").read_text()); _anchors["projects/alpha"].append(add("https://x.slack.com/archives/C0000000022", ["a2"])); (T / "store/anchors.json").write_text(json.dumps(_anchors))
 core._ROUTES["slack:C0000000022"] = [{"project": "projects/alpha", "session": "al-name", "target": "for al-main", "pilot": True, "filter": ""}]
 item(2, "projects/alpha", "al-main", next="al-docs: review the draft")      # a front agent moves it, the pages' agent does the work (its first next line)
-DEAD12 = {"al-main"}; _sr.retired = lambda x: str(x) in DEAD12
+DEAD12 = {"al-main"}; _sr.retired = lambda x: str(x) in DEAD12 or str(x).endswith("-name")
 try:
     CALLS.clear(); PUSHED.clear(); FYI.clear(); PLAN.clear()
     q_ = one("slack:C0000000022", "Dana", "is the draft ready for the review?"); s_ = one("slack:C0000000022", "Dana", "the draft is ready for the review")

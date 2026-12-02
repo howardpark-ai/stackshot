@@ -429,34 +429,24 @@ def remove_agent(content, name):
         return None, "the edited page's other fields would change: the entry cannot be removed in place"
     return out, ""
 
-NAME = "name"   # keeper_of's role for the session a page's own `display-name:` line names (the registry's `role`)
-MARK = _kp.MARK   # ... and for the agent a page's own `keeper:` line marks
+MARK = _kp.MARK   # the role of a row whose keeper is the agent a page's own `keeper:` line marks
 
-def keeper_of(key, fms, marks=True):
-    """Who keeps a page, from its frontmatter → (session name, role). The page's `keeper:` line first, when it names an agent of the page's own `agents:` map (the mark; role "mark"); then
-    the old keys: `display-name:` on a hub page (the project's name; role "name"), `agent:` on a sub-page an agent keeps as its own working document; `session:` is the key both replaced and is
-    still read. A sub-page that names nobody belongs to the keeper of the nearest page above it (role "inherited"), a mark included. `marks=False` reads the old keys alone: the answer
-    before a page could carry a mark (the project's name line, which the mark does not replace)."""
+def mark_of(key, fms):
+    """The mark a page carries, from its frontmatter → (agent, role). The page's `keeper:` line first, when it names an agent of the page's own `agents:` map (role "mark"); else a sub-page takes the mark of the
+    nearest page above it that has one (role "inherited"); else ("", ""). The page's `display-name:` line names the project, and keeps no one."""
     fm = fms.get(key) or {}
-    if marks:
-        m, _ = _kp.page_mark(fm, split_agents(fm.get("agents"))[0])
-        if m: return m, MARK
-    for k, role in (("display-name", NAME), ("agent", "agent"), ("session", "")):
-        v = fm.get(k)
-        if isinstance(v, str) and v.strip():
-            if role: return v.strip(), role
-            up = _hub_keeper(key, fms, False)       # the old key: a sub-page kept by someone other than its hub's name-line session is an agent's (read by the old lines alone: a mark above does not reclassify the line)
-            return v.strip(), ("agent" if up and up != v.strip() else NAME)
-    up = _hub_keeper(key, fms, marks)
+    m, _ = _kp.page_mark(fm, split_agents(fm.get("agents"))[0])
+    if m: return m, MARK
+    up = _mark_above(key, fms)
     return (up, "inherited") if up else ("", "")
 
-def _hub_keeper(key, fms, marks=True):
+def _mark_above(key, fms):
     parts = key.split("/")
     for i in range(len(parts) - 1, 1, -1):
         p = "/".join(parts[:i])
         if p in fms:
-            s, role = keeper_of(p, fms, marks)
-            if s and role != "agent": return s
+            s, _ = mark_of(p, fms)
+            if s: return s
     return ""
 
 def keeper_problems(key, fms):
@@ -642,7 +632,7 @@ def _registry_json(pages):
 
 def split_line(fm):
     """The page key a sub-page's `split_from:` line (else its `parent:` line) names, as the registry row carries it ('' when there is none): a bare slug reads as a page in the first [pages] dir, as `hub:` does;
-    a trailing `.md` and slashes are dropped. keeper.fields follows it only for a page with no mark, name line, `agent:` line or agents of its own, and only when it names a page of the registry."""
+    a trailing `.md` and slashes are dropped. keeper.fields follows it only for a page with no mark or agents of its own, and only when it names a page of the registry."""
     for k in ("split_from", "parent"):
         v = fm.get(k) if isinstance(fm, dict) else None
         if isinstance(v, str) and v.strip():
@@ -653,20 +643,18 @@ def split_line(fm):
 
 def page_row(key, fm, fms, quiet=True):
     """The registry row a page's own lines give (everything but what the publisher adds: `updated`, `mirror`, the keeper problems and the lead agents): the page's title, name, org, tags, type and status, its
-    keeper (`session` and `role`, with the `legacy_` pair where a `keeper:` mark took the place of the old lines), its `hub`, and its `agents` with the `back_agents` subset. The registry is built from it, and
+    keeper (`session` and `role`: a `keeper:` mark, or one inherited from the page above), its name line (`name_line`: its `display-name:`, which names the project and keeps no one), its `hub`, and its `agents` with the `back_agents` subset. The registry is built from it, and
     `agent_listed` lays the project record over the same rows, so the two read a page alike."""
     board = fm.get("board") or []
     if isinstance(board, str): board = [board] if board else []
-    who, role = keeper_of(key, fms)             # `session` stays the registry's name for the page's keeper: every reader uses it (a page's `keeper:` mark, when it has one, else its old lines)
-    old = keeper_of(key, fms, marks=False)      # what the old lines give: kept as `legacy_session` and `legacy_role` where a mark took their place
+    who, role = mark_of(key, fms)               # `session` stays the registry's name for the page's keeper mark (a page's `keeper:` line, or the one above it)
     agents, back = split_agents(fm.get("agents"))
     row = {"title": fm.get("title") or key, "name": fm.get("name") or "", "org": fm.get("org") or "", "tags": fm.get("tags") or [], "type": fm.get("type") or "", "session": who,
            "status": fm.get("status") or "", "board": board,
            "board_row": str(fm.get("board_row") or "").strip().lower() in ("true", "yes", "row")}   # a sub-page that earns its own board row
-    if role: row["role"] = role                 # name · agent · inherited · mark
-    if (who, role) != old:                      # only where a mark applies: with none, every field is what it always was
-        if old[0]: row["legacy_session"] = old[0]
-        if old[1]: row["legacy_role"] = old[1]
+    if role: row["role"] = role                 # mark · inherited
+    nl = fm.get("display-name"); nl = nl.strip() if isinstance(nl, str) else ""
+    if nl: row["name_line"] = nl                # the project's name: no keeper
     hub = hub_line(key, fm, fms, quiet)         # the project this page's tree belongs to on the board (anchors.hub_of)
     if hub: row["hub"] = hub
     split = split_line(fm)                      # a sub-page a split made follows the page this names (keeper.fields): only the line is recorded here, the registry resolves it
@@ -1148,7 +1136,7 @@ def _cmd_touch():
 # pages' Current state at session start (the Stop check once also asked whether the turn changed that state;
 # The owner retired that question, and a write-up mod covers the turn's end).
 # Who it applies to: stackshot.toml [page_gate] keeper_currency — "keepers" (every session
-# that is the `session:` of an active page), after a pilot by session name (box-a); other sessions keep the earlier rule.
+# that keeps an active page), after a pilot by session name (box-a); other sessions keep the earlier rule.
 FLEET = str(_cfg.fleet_dir())
 KEEPER_LOG = os.path.join(STATE, "keeper-log.jsonl")
 CAP = 3000       # bytes of Current state a page gets at least in an injection; one page alone gets the whole budget
@@ -1211,7 +1199,7 @@ def ct_changed_since(key, ts):
 
 def currency():
     """Who the item rules apply to (stackshot.toml [page_gate] keeper_currency; a missing key reads "off", and config.notes() says so at the server's start and in doctor): "keepers" = every session that is
-    the `session:` of an active page, "all", "off", or a set of session names (the pilot's form)."""
+    a keeper of an active page, "all", "off", or a set of session names (the pilot's form)."""
     v = os.environ.get("KEEPER_CURRENCY")              # tests
     if v is None: v = _cfg.get("page_gate", "keeper_currency")
     if v is None: return "off"
@@ -1222,8 +1210,7 @@ def _active(v):
     return str(v.get("status") or "").lower() not in DONE and not str(v.get("title") or "").lower().startswith("moved")
 
 def keepers_any(names):
-    """True when one of these names or ids keeps an active page: its registry `session` (the page's `keeper:` mark, its `display-name:`, or a sub-page's `agent:`: keeper_of), or the
-    `legacy_session` a mark took the place of: a session keeps a page by any of the three rules."""
+    """True when one of these names or ids keeps an active page: the keeper its registry row names (keeper.names_of: the mark, or the keeper a sub-page inherits or follows from the page above it)."""
     ns = {str(x) for x in names if x}
     return bool(ns) and any(_kp.names_of(v) & ns and _active(v) for v in (load_registry() or {}).values())
 
@@ -1249,7 +1236,7 @@ def in_currency(sid, name=None):
     return keepers_any((sid, nm)) if c == "keepers" else (nm in c or sid in c)
 
 def keeper_pages(sid, name):
-    """Registry keys this session keeps (keepers_any's rule: the mark, the old lines, a sub-page's `agent:`), pages with open board items first."""
+    """Registry keys this session keeps (keepers_any's rule), pages with open board items first."""
     reg = load_registry() or {}
     me = {x for x in (name, sid) if x}
     keys = [k for k, v in reg.items() if _kp.names_of(v) & me and _active(v)]

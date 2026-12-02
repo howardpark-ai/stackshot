@@ -342,9 +342,8 @@ def _overlay(cur: dict, e: dict, retired: set) -> dict:
     for f in ("title", "type", "scope"):
         if e.get(f):
             new[f] = e[f]
-    under = _kp.name_line(cur)                                   # what the page's own lines give the row (with a page mark on it, what the mark took the place of)
     if e.get("name"):
-        under = (e["name"], "name")
+        new["name_line"] = e["name"]                             # the record's name for the project rules over the page's `display-name:`
     mark, problems = _kp.record_mark(e.get("agents")) if "agents" in e else ("", [])
     listed = e["agents"] if "agents" in e else (cur.get("agents") or {})
     page_mark = _kp.row_mark(cur)
@@ -354,24 +353,10 @@ def _overlay(cur: dict, e: dict, retired: set) -> dict:
         problems = [*problems, f"`keeper: {page_mark}` on the page names a {surface_of(listed[page_mark])} agent, and the keeper is a sala session; the line is ignored"]
         page_mark = ""
     mark = mark or (page_mark if page_mark in listed else "")    # the record's flag first, else the mark the page's own `keeper:` line gave
-    if mark:                                                     # the marked agent is the row's keeper; the old name line stays beside it
+    if mark:                                                     # the marked agent is the row's keeper; the name line stays beside it
         new["session"] = mark; new["role"] = _kp.MARK
-        for k, v in (("legacy_session", under[0]), ("legacy_role", under[1])):
-            if v:
-                new[k] = v
-            else:
-                new.pop(k, None)
-    else:
-        if e.get("name"):
-            new["session"] = e["name"]; new["role"] = "name"
-        elif cur.get("role") == _kp.MARK:                        # a page mark whose agent the record no longer lists: the old lines answer again
-            new["session"] = under[0]
-            if under[1]:
-                new["role"] = under[1]
-            else:
-                new.pop("role", None)
-        if e.get("name") or cur.get("role") == _kp.MARK:
-            new.pop("legacy_session", None); new.pop("legacy_role", None)
+    elif cur.get("role") == _kp.MARK:                            # a page mark whose agent the record no longer lists: the page keeps no one by it
+        new.pop("session", None); new.pop("role", None)
     if problems:
         new["keeper_problems"] = [*(cur.get("keeper_problems") or []), *problems]
     if "status" in e:
@@ -402,35 +387,24 @@ def _top(key: str) -> str:
 
 
 def _inherit_marks(out: dict, tops: set) -> None:
-    """The sub-pages under the pages of `tops` that take a mark from above (an unnamed one: role "inherited", or no role and no session at all, which is what a project with agents and no
-    `display-name:` leaves its sub-pages) take it as their `session` with the role "inherited" (`legacy_session` and `legacy_role` keep what they were), and one that no longer has a mark
-    above it takes its old value back. Rows are copied before they change."""
+    """The sub-pages under the pages of `tops` that take a mark from above (an unnamed one: role "inherited", or no role and no session at all) take it as their `session` with the role "inherited",
+    and one that no longer has a mark above it keeps no one by it. Rows are copied before they change."""
     for k in sorted(out, key=lambda x: x.count("/")):
         row = out[k]
         if _top(k) not in tops or not isinstance(row, dict):
             continue
-        had = "legacy_role" in row or "legacy_session" in row
         unnamed = row.get("role") == "inherited" or (not row.get("role") and not row.get("session"))
-        if not unnamed and not had:
+        if not unnamed:
             continue
         up = _kp.above(k, out); m = ""
         while up and not m:
             r = out[up]
             m = str(r.get("session") or "") if r.get("role") == _kp.MARK else ""
             up = _kp.above(up, out) if r.get("role") == "inherited" and not m else ""
-        was_role = str(row.get("legacy_role") if had else row.get("role") or "")      # the role the row had before it took a mark ("" for a row nothing kept)
-        old = str((row.get("legacy_session") if had else row.get("session")) or "")
-        if m and unnamed and (row.get("session") != m or not had):
+        if m and (row.get("session") != m or row.get("role") != "inherited"):
             row = out[k] = dict(row); row["session"] = m; row["role"] = "inherited"
-            row["legacy_role"] = was_role                # what the row was: a name-line reader (keeper.name_line) must not take its old session for a name line of its own
-            if old:
-                row["legacy_session"] = old
-        elif not m and had and "legacy_role" in row and row.get("role") == "inherited":
-            row = out[k] = dict(row); row["session"] = old; row.pop("legacy_session", None); row.pop("legacy_role", None)
-            if was_role:
-                row["role"] = was_role
-            else:
-                row.pop("role", None)
+        elif not m and row.get("role") == "inherited":
+            row = out[k] = dict(row); row.pop("session", None); row.pop("role", None)
 
 
 def _listed_agents(rows: dict, ents: dict, sala_only: bool = False) -> set:
@@ -446,14 +420,13 @@ def _listed_agents(rows: dict, ents: dict, sala_only: bool = False) -> set:
 
 def _lay_page_keepers(base: dict, ents: dict) -> dict:
     """The registry `base` with the sub-page marks of the entries laid over it (`page_keepers`, keeper.py). A sub-page whose name is an agent some project lists keeps the role it had and gets
-    `session` = that agent and `page_mark: true`: a reader of `session` and `role` answers as it did for the page's `agent:` line, and `keeper.fields` says "mark". The sub-pages under it do
-    not inherit from it (a page an agent keeps never passed its keeper down). An empty name makes the page follow the keeper above it: role "inherited", `session` that keeper's, the old
-    `agent:` line kept as `legacy_session` and `legacy_role`. A mark that cannot be read (a key that is no page under the project, a page with a name line or a `keeper:` line of its own, a name no
+    `session` = that agent, role "agent" and `page_mark: true`, and `keeper.fields` says "mark". The sub-pages under it do
+    not inherit from it (a page an agent keeps never passed its keeper down). An empty name marks nothing: the page follows the keeper above it, as a page with no entry does. A mark that cannot be read (a key that is no page under the project, a page with a `keeper:` line of its own, a name no
     project lists) is ignored and said on the project's row (`keeper_problems`): the page's own lines answer, as before. Rows are copied before they change; `base` itself is never changed."""
     jobs = [(e, page_key(e)) for _pid, e in sorted(ents.items()) if isinstance(e.get(_kp.PAGES), dict) and e[_kp.PAGES] and page_key(e) in base]
     if not jobs:
         return base
-    out = dict(base); said: dict = {}; marked: list = []; handed: list = []; known: set | None = None; claimed: dict = {}
+    out = dict(base); said: dict = {}; marked: list = []; known: set | None = None; claimed: dict = {}
     tops = sorted({page_key(x) for x in ents.values() if page_key(x)})
     for e, top in jobs:
         for raw_key, who in sorted(e[_kp.PAGES].items()):
@@ -465,41 +438,28 @@ def _lay_page_keepers(base: dict, ents: dict) -> dict:
                 why = f"is held on the entry of {top}, but the nearest project above it is {near} (a page's mark lives on that entry)"
             elif k in claimed:
                 why = f"is marked twice (the entry of {claimed[k]} holds a mark for it too, and that one rules)"
-            elif row.get("role") == "name":
-                why = "has a project name line (`display-name:`) of its own, which a keeper mark does not replace"
             elif row.get("role") == _kp.MARK:
                 why = "has a `keeper:` line of its own, which rules"
             elif who:
                 known = _listed_agents(out, ents, True) if known is None else known
                 if who not in known:
                     why = f"{who} is not an agent any project lists" if who not in _listed_agents(out, ents) else f"{who} is not a sala session (the project lists it as a Slack agent, which never keeps a page)"
-            elif row.get("role") != "agent":
-                continue                                   # nothing to hand back: the page follows the page above it already
+            else:
+                continue                                   # an empty name marks nothing: the page follows the page above it already
             if why:
                 said.setdefault(top, []).append(f"page keeper of {k}: {why}; ignored, the page's own lines answer")
                 continue
             new = out[k] = dict(row); claimed[k] = top
-            if who:
-                new["session"] = who; new["role"] = "agent"; new[_kp.PAGE_MARK] = True
-                new.pop("legacy_session", None); new.pop("legacy_role", None)
-                marked.append(k)
-            else:
-                new["legacy_session"] = str(row.get("session") or ""); new["legacy_role"] = "agent"; new["role"] = "inherited"
-                handed.append(k)
-    for k in sorted(handed, key=lambda x: x.count("/")):    # the nearest page above that keeps its own keeper, read after the marks and the pages handed back above it
-        up = _kp.above(k, out); s = str((out[up].get("session") if up else "") or "")
-        if s:
-            out[k]["session"] = s
-        else:
-            out[k].pop("session", None); out[k].pop("role", None)
+            new["session"] = who; new["role"] = "agent"; new[_kp.PAGE_MARK] = True
+            marked.append(k)
     for top, lines in said.items():
         out[top] = dict(out[top]); out[top]["keeper_problems"] = [*(out[top].get("keeper_problems") or []), *lines]
-    for k in [*marked, *handed]:
+    for k in marked:
         if "keeper_source" in out[k]:
             out[k].update(_kp.fields(k, out))
-    if marked or handed:                                  # a page that was split off a page whose mark moved follows it, and so does a page under that one: read its keeper again (asked of `base` too: a page just marked or handed back may have been the split page its children read through)
+    if marked:                                            # a page that was split off a page whose mark moved follows it, and so does a page under that one: read its keeper again (asked of `base` too: a page just marked may have been the split page its children read through)
         for k, r in list(out.items()):
-            if isinstance(r, dict) and "keeper_source" in r and k not in marked and k not in handed and (_kp.reads_split(k, out) or _kp.reads_split(k, base)):
+            if isinstance(r, dict) and "keeper_source" in r and k not in marked and (_kp.reads_split(k, out) or _kp.reads_split(k, base)):
                 out[k] = dict(r)
                 out[k].update(_kp.fields(k, out))
     return out
@@ -520,7 +480,7 @@ def rename_page_marks(ents: dict, old: str, new: str) -> list:
 
 
 def clear_page_marks(ents: dict, name: str) -> list:
-    """Remove every sub-page mark of `ents` that names the agent `name`, in place; → the page keys (those pages are read from their own `agent:` lines again)."""
+    """Remove every sub-page mark of `ents` that names the agent `name`, in place; → the page keys (those pages follow the keeper above them again)."""
     done = []
     for pid, k in page_marks_naming(ents, name):
         del ents[pid][_kp.PAGES][k]; done.append(k)
@@ -570,7 +530,7 @@ def apply(reg: dict, ents: dict | None = None) -> dict:
             if out is None:
                 out = dict(reg)
             out[k] = new; changed.append(k)
-            if (_kp.MARK in (cur.get("role"), new.get("role")) or "legacy_session" in cur or "legacy_session" in new
+            if (_kp.MARK in (cur.get("role"), new.get("role"))
                     or cur.get("status") != new.get("status") or cur.get("hub") != new.get("hub")      # a retired or re-hubbed project: the pages under it read their keeper again
                     or list((cur.get("agents") or {}).items()) != list((new.get("agents") or {}).items())
                     or list((cur.get("back_agents") or {}).items()) != list((new.get("back_agents") or {}).items())
@@ -678,11 +638,6 @@ def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
         pass
     except Exception as e:  # noqa: BLE001 — a record write that failed (a full disk, a lock file): the next tick sweeps again; the roles are rebuilt now all the same
         print(f"renamed agents: the sweep failed ({e!r}); roles.json is built from the record as it stands", file=sys.stderr, flush=True)
-    try:
-        from stackshot.projects import keeper_subpages as _ksub      # keeper_subpages.py imports this module
-        _ksub.sync_marks()                                 # a sub-page only an `agent:` line keeps, whose agent its project lists: marked in the record (the pages are not touched)
-    except Exception as e:  # noqa: BLE001 — the next tick tries again; the roles are built from the record as it stands
-        print(f"keeper marks: the minute sync's marks failed ({e!r})", file=sys.stderr, flush=True)
     live = None if rows is None else set().union(*_anc.sessions_of(rows))
     sessions = _anc.file_roles(reg, live, renames)
     ids = _anc.role_ids(sessions)          # step B: beside each name its permanent id where the registry resolves it (an extra top-level key; the keys of `sessions` stay names)
