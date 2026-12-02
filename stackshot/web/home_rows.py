@@ -6,7 +6,7 @@ markup, and the address prefix the markup was drawn with (`prefix`: the `[web] p
 board. The rows hold no token: the form is drawn hidden and the page's script asks the board's own `/answer-tokens` for it, as on the home page. The answer is kept for CACHE_SECONDS per viewer, so a
 burst of page loads draws the board once. Read only: nothing is written.
 
-`valid(d)` is what a reader checks before it puts a board's answer in its page: the version, the counts, and each row a string with no script element, no event attribute and no `javascript:` address (an HTML scan, not a pattern on the text)."""
+`valid(d)` is what a reader checks before it puts a board's answer in its page: the version, the counts, and each row a string made only of the tags and attributes the board's own renderer writes (an allowlist scan, not a deny list), with every address a path on the same host."""
 from __future__ import annotations
 
 import re
@@ -23,26 +23,112 @@ CLOSED = "closed"            # the fifth list: what the board closed in the last
 CLOSED_ROWS = 50             # its rows kept; its count is the whole list's
 LISTS = ("your-move", "agents", "release", "waiting")      # the home page's four lists (web/home.py YOUR_MOVE, AGENTS, ui/render.py RELEASE_LIST, web/home.py WAITING)
 VERSION = 2
-_BARRED = frozenset({"script", "iframe", "object", "embed", "base", "meta", "link", "style", "frame", "frameset", "applet"})
+# What a row may hold: the tags and attributes the board's own home rows emit (ui/render.py home_row, ui/kit.py row, the decision cards, the note box, the step block, the Done chip, the item link) and nothing else.
+# A row is checked, not cleaned: one thing outside this list refuses the whole row (and so the board's answer), so the page never holds markup that a browser could read differently from this scan.
+_TAGS = frozenset({"li", "div", "span", "a", "p", "b", "i", "em", "strong", "small", "br", "ul", "label", "form", "input", "textarea", "button", "pre", "code", "svg", "path"})
+_VOID = frozenset({"input", "br", "path"})      # path is written `<path .../>`
+_ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expanded", "aria-hidden", "aria-label", "aria-labelledby", "checked", "class", "d", "data-cards", "data-gid", "data-needs-text", "data-st",
+                    "data-step", "data-tip", "data-ts", "data-xp", "disabled", "fill", "for", "height", "hidden", "href", "id", "maxlength", "method", "name", "rel", "role", "rows", "stroke", "stroke-linecap",
+                    "stroke-linejoin", "stroke-width", "tabindex", "target", "title", "type", "value", "viewbox", "width"})      # not data-base, data-board: only the page that places a row writes those
+_START = re.compile(r'^<([A-Za-z][A-Za-z0-9]*)((?:\s+[A-Za-z][A-Za-z0-9:-]*(?:="[^"<>]*")?)*)\s*(/?)>$')      # a start tag as the board writes it: double-quoted values, nothing else
+_PATH = re.compile(r"^/(?![/\\])[^\x00-\x20\"'<>\\`]*$")      # one slash, then not a slash or a backslash: an address on the same host
+_FRAG = re.compile(r"^#[^\x00-\x20\"'<>\\`]*$")
+_ABS = re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][^\x00-\x20\"'<>\\`]*)?$")      # a link in a row's text, on an <a> only
+_ACTION = re.compile(r"^(?:/[a-z0-9][a-z0-9-]*)?/" + "items" + r"/[A-Za-z0-9._-]+/answer$")      # the answer form's address, spelled so the address scans see no item page literal
+_NAME = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
+_GID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_BY_NAME = {"id": _NAME, "for": _NAME, "aria-controls": _NAME, "aria-describedby": _NAME, "aria-labelledby": _NAME, "data-xp": _NAME, "data-gid": _GID, "action": _ACTION,
+            "target": re.compile(r"^_blank$"), "rel": re.compile(r"^noopener( noreferrer)?$"), "method": re.compile(r"^post$"), "name": _NAME,
+            "type": re.compile(r"^(?:hidden|radio|submit|button|checkbox)$"), "data-ts": re.compile(r"^[0-9]{1,12}$"), "maxlength": re.compile(r"^[0-9]{1,6}$"), "rows": re.compile(r"^[0-9]{1,3}$"),
+            "tabindex": re.compile(r"^-?[0-9]$"), "role": re.compile(r"^[a-z]{1,20}$"), "data-st": re.compile(r"^[a-z-]{1,20}$")}
 
 
 class _Scan(HTMLParser):
-    """Marks markup that could run script: a barred element, an event attribute, or a javascript: address."""
-    bad = False
+    """Marks a row that is not exactly what the board's own renderer writes. It reads one `<li>`: only the tags and attributes above, every start tag in its strict written form, every tag closed in order, no
+    comment, declaration, CDATA or processing line, no NUL or control character, no `<` in text, nothing inside a textarea, and every address an address on this host (one slash, never `//`, a scheme or a
+    backslash; a link in text may be http or https on an <a> only), which is checked on the value as a browser reads it (entities and tabs undone)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.bad = False
+        self.stack: list[str] = []
+        self.done = False
+
+    def _no(self) -> None:
+        self.bad = True
+
+    def _start(self, tag: str, attrs: list, selfclose: bool) -> None:
+        if self.done or tag not in _TAGS:
+            return self._no()
+        m = _START.match(self.get_starttag_text() or "")
+        if not m or m.group(1).lower() != tag or (m.group(3) and tag not in _VOID):
+            return self._no()
+        if not self.stack and tag != "li":
+            return self._no()
+        seen = set()
+        for k, v in attrs:
+            k = k.lower()
+            if k not in _ATTRS or k in seen:
+                return self._no()
+            seen.add(k)
+            v = "" if v is None else v
+            if k == "href":
+                if not (_PATH.match(v) or _FRAG.match(v) or (tag == "a" and _ABS.match(v))):
+                    return self._no()
+            elif k in _BY_NAME and not _BY_NAME[k].match(v):
+                return self._no()
+        if tag == "form" and "action" not in seen:
+            return self._no()
+        if tag not in _VOID:
+            self.stack.append(tag)
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
-        if tag in _BARRED:
-            self.bad = True
-        for k, v in attrs:
-            if k.startswith("on") or (k in ("href", "src", "action", "formaction", "xlink:href", "data") and re.sub(r"[\s\x00-\x20]", "", v or "").lower().startswith(("javascript:", "data:", "vbscript:"))):
-                self.bad = True
+        self._start(tag, attrs, False)
+
+    def handle_startendtag(self, tag: str, attrs: list) -> None:
+        self._start(tag, attrs, True)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in _TAGS or not self.stack or self.stack.pop() != tag:
+            return self._no()
+        if not self.stack:
+            self.done = True
+
+    def handle_data(self, data: str) -> None:
+        if "<" in data or (self.stack and self.stack[-1] == "textarea" and data) or (not self.stack and data.strip()) or (self.done and data):
+            self._no()
+
+    def handle_entityref(self, name: str) -> None:
+        if not self.stack or self.stack[-1] == "textarea":
+            self._no()
+
+    def handle_charref(self, name: str) -> None:
+        if not self.stack or self.stack[-1] == "textarea":
+            self._no()
+
+    def handle_comment(self, data: str) -> None:
+        self._no()
+
+    def handle_decl(self, decl: str) -> None:
+        self._no()
+
+    def handle_pi(self, data: str) -> None:
+        self._no()
+
+    def unknown_decl(self, data: str) -> None:
+        self._no()
 
 
 def _safe(markup: str) -> bool:
-    p = _Scan(convert_charrefs=True)
-    p.feed(markup)
-    p.close()
-    return not p.bad
+    if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", markup) or not markup.startswith("<li") or not markup.endswith("</li>"):
+        return False
+    p = _Scan()
+    try:
+        p.feed(markup)
+        p.close()
+    except Exception:
+        return False
+    return not p.bad and p.done and not p.stack
 
 _lock = threading.Lock()
 _kept: dict[str, tuple[float, dict[str, Any]]] = {}

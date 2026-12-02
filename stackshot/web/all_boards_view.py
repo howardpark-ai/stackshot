@@ -61,7 +61,6 @@ def _t(key: str, **kw: object) -> str:
 _ADDR = re.compile(r'(?<![\w-])(href|action)="([/#][^"]*)"')
 _IDS = re.compile(r'(?<![\w-])(id|for|aria-controls|aria-describedby|aria-labelledby|data-xp)="([^"]*)"')
 _RID = re.compile(r'(<span class="ir-id">)(#?)')
-_FORM = '<form class="hanswer'
 _SHARED = ("/favicon", "/fonts/", "/manifest", "/apple-touch", "/icons/")      # the files every board serves at the root address; a row names none of them today
 
 
@@ -84,10 +83,10 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
         v = m.group(2)
         if v.startswith("#"):
             return f'{m.group(1)}="#{name}--{v[1:]}"'
-        return m.group(0) if v.startswith("//") else f'{m.group(1)}="{_address(v, name, prefix)}"'
+        return f'{m.group(1)}="#"' if v.startswith("//") else f'{m.group(1)}="{_address(v, name, prefix)}"'
     markup = _ADDR.sub(addr, markup)
     markup = _IDS.sub(lambda m: f'{m.group(1)}="{name}--{m.group(2)}"', markup)
-    return markup.replace(_FORM, f'<form data-base="/{name}" data-board="{name}" class="hanswer')
+    return markup.replace("<form ", f'<form data-base="/{name}" data-board="{name}" ')      # every form, whatever else it carries: the page's script posts a token only where the server wrote the board's name
 
 
 def _more(rows: list[str], which: str) -> str:

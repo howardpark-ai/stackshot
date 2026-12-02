@@ -360,7 +360,38 @@ try:
         placed = _view.place('<li><a class="ir-link" href="/items/7"><span class="ir-id">#7</span></a><form class="hanswer" method="post" action="/items/7/answer"><textarea id="atext-7"></textarea></form><a href="#task-7">x</a></li>', "zz", "", True)
         check("place: a foreign row's item link, form and anchors name its board, with unique ids", 'href="/zz/items/7"' in placed and 'action="/zz/items/7/answer"' in placed and 'id="zz--atext-7"' in placed and 'href="#zz--task-7"' in placed and "zz#7" in placed and 'data-base="/zz"' in placed, placed)
         placed = _view.place('<a href="/zz/items/7">x</a><a href="//evil.invalid/x">y</a>', "zz", "/zz", True)
-        check("place: a prefixed board's own prefix is not doubled, and a protocol-relative address is left as it is", 'href="/zz/items/7"' in placed and 'href="//evil.invalid/x"' in placed, placed)
+        check("place: a prefixed board's own prefix is not doubled, and a protocol-relative address is never left as it is", 'href="/zz/items/7"' in placed and "//evil" not in placed, placed)
+        placed = _view.place('<form data-base="/other" class="hanswer" action="/items/1/answer"></form><form action="/items/2/answer"></form>', "zz", "", True)
+        check("place: every form is told its board by the server, ahead of whatever a row said", placed.count('<form data-base="/zz" data-board="zz" ') == 2, placed)
+
+        # ============================================================ a row is checked against what the board's own renderer writes
+        def _row(inner): return {**one, "lists": {**one["lists"], "waiting": [inner]}}
+        refused = [
+            "<li><!--><script>1</script>--></li>", '<li><noscript><p title="</noscript><img src=x onerror=alert(1)>"></li>', "<li><xmp><img src=x onerror=1></li>", "<li><plaintext><script>1</li>",
+            "<li><textarea></textarea><title>x</title></li>", "<li><template><img src=x></template></li>", "<li><![CDATA[x]]></li>", "<!doctype html><li>x</li>", "<li><?php x ?></li>",
+            '<li><form class="hanswer" action="//evil.example/x" data-gid="1"></form></li>', '<li><form data-base="/other" class="hanswer" action="/items/1/answer"></form></li>',
+            '<li><form data-board="x" action="/items/1/answer"></form></li>', '<li><form action="https://evil.example/items/1/answer"></form></li>', '<li><form action="/\\evil/items/1/answer"></form></li>',
+            '<li><button formaction="//evil.example/x">x</button></li>', '<li><a href="//evil.example/x">x</a></li>', '<li><a href="/\\evil.example">x</a></li>', '<li><a href="&#47;/evil.example">x</a></li>',
+            '<li><a href="&#106;avascript:x()">x</a></li>', '<li><a href="jav&#x09;ascript:x()">x</a></li>', '<li><a href="java\tscript:x()">x</a></li>', '<li><a href="java\x00script:x()">x</a></li>',
+            '<li><a href="data:text/html,x">x</a></li>', '<li><a href="&#100;ata:text/html,x">x</a></li>', '<li><img src="//evil.example/x"></li>', '<li><img src="/x"></li>',
+            '<li><span style="background:url(//evil.example/x)">x</span></li>', '<li><iframe src="/x"></iframe></li>', '<li><object data="/x"></object></li>', '<li><base href="//evil.example/"></li>',
+            '<li><meta http-equiv="refresh" content="0;url=//evil.example"></li>', '<li><style>x{}</style></li>', '<li><svg onload="x()"></svg></li>', '<li><svg><script>1</script></svg></li>',
+            '<li><a href=/x>x</a></li>', "<li><a href='/x'>x</a></li>", "<li>x", "<li>x</li><li>y</li>", "<li>x</li><script>1</script>"]
+        still = [x for x in refused if _rows.valid(_row(x))]
+        check("the shape check refuses every row that is not the board's own markup: a comment, noscript, xmp, plaintext, a foreign form or link address, a spoofed data-base, entity and tab variants, an iframe, object, base, meta, style, svg onload", not still, still)
+        real = [x for k in ALL5 for x in got["lists"][k]]
+        check("... and takes every row the board's real renderer drew (decision cards, note box, step, Done chip)", len(real) >= 4 and all(_rows.valid(_row(x)) for x in real) and any("<textarea" in x for x in real), len(real))
+        from starlette.applications import Starlette
+        from starlette.routing import Route
+        from stackshot.web.routes import door_home as _dh
+        class _NoAuth:
+            async def verify_token(self, token): return None
+        class _Mcp: auth = _NoAuth()
+        with TestClient(Starlette(routes=[Route(P, _dh.make(_Mcp()))])) as c2:
+            r = c2.get(P, headers=sign("ada"))
+            check("the board's route with a sign-in on: no bearer is 401 invalid_token and holds nothing of the board", r.status_code == 401 and r.json() == {"error": "invalid_token"} and "decision" not in r.text, r.text[:200])
+            r = c2.get(P, headers={**sign("ada"), "Authorization": "Bearer not-a-token"})
+            check("... a bearer the board does not take is 401 too", r.status_code == 401, r.status_code)
 
         # ============================================================ a member taken off a board while the cache holds it
         MEMBERS.write_text(json.dumps({**json.loads(MEMBERS.read_text()), "ada": {"boards": ["main"], "emails": [ADA]}}), encoding="utf-8")
