@@ -14,6 +14,8 @@ def serving() -> None:
     """Say that this process serves the board (web/publish.serving calls it, from `stackshot server` and `stackshot minute`). A tool that only reads the config does not call it."""
     global _SERVING
     _SERVING = True
+    from stackshot.core import registry_snapshot      # at call time: this module imports nothing of the package
+    registry_snapshot.serving()      # a serving process keeps the last good copy of the registry files (core/registry_snapshot.py)
 
 
 def _tell(msg: str) -> None:
