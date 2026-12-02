@@ -793,8 +793,9 @@ to_background_senders = []                          # the front agents that send
 # dbname = "registry"
 # user = "registry"
 # password_file = "~/.config/stackshot/registry.password"   # a regular file only its owner can read (mode 600); the password is never in this file, a URL or a log
-# connect_timeout_seconds = 2                       # a database that does not answer holds no sign-in longer than this
-# cache_seconds = 5                                 # the last read of the database stands for this long (one connection per window, a failure too)
+# connect_timeout_seconds = 2                       # whole seconds, at least 1: also the server-side statement and lock timeout; twice it bounds one whole read, so a database that accepts the connection and stalls holds no sign-in longer
+# cache_seconds = 5                                 # a good read of the database stands for this long (one connection per window). A failed read stands for at least 30 s, whatever this is
+#                                                   # a table without a usable host or password_file is no database: logged once, naming the keys, and the files stand in. Keep read_from_database false until the writers write the database
 
 # [frontdoor_splitter]                              # the splitter: a Caddy on 127.0.0.1 that takes the port the board listened on before it moved behind the front door (docs/front-door.md, "The splitter").
 #                                                   # `./install.sh units` renders its unit and Caddyfile; no script enables or starts it. Needs [frontdoor] and [frontdoor_signin]. Restart-only

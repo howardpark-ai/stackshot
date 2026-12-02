@@ -6,12 +6,13 @@ Covers: the switch off (no table, or `read_from_database = false`): the files an
 not loaded, or loaded over no member: the files answer; loaded and up: the database answers (members, aliases, sign-in addresses, board addresses; the file's other members are not members) and
 `/healthz` says "database"; the database stopped after a load: the last-good copy of the database's content answers and `/healthz` is 200 "last-good, age Ns"; that copy too old or removed: the files;
 the database back: it answers again; an unreadable setup (no host, a password file that is missing, loose, or a wrong password, a port that is no number): the fallback answers, nothing crashes;
+a database that accepts the connection and then stalls (a lock held on `members`, or a statement the server never ends) is "down" within a bound, falls to the last-good copy, holds no lock of the reader's, and is asked again only after the 30 s failure window;
 `read_strict` (the writers' reader) is the file's whatever the database holds; a read of the database is cached for `cache_seconds` and a dead one is asked once per window; no log line, answer or
 error text holds the password.
 
     tests/run-suite registry_read        -> exit 0 / 1
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
-import asyncio, glob, json, logging, os, pathlib, shutil, socket, subprocess, sys, threading, traceback
+import asyncio, glob, json, logging, os, pathlib, shutil, socket, subprocess, sys, threading, time, traceback
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -139,6 +140,8 @@ async def go(board):
         return r.status_code, r.json()["status"], r.json().get("source")
     clock = [2_000_000.0]
     snap._now = lambda: clock[0]
+    rclock = [5_000.0]
+    rreader._now = lambda: rclock[0]      # the reader's own clock: a failure stands 30 s
     try:
         write_files()
         FILE_IDENT, DB_IDENT = (200, KNOWN), (200, "dana")      # a member's key when the address is hers; the address itself for one no list has
@@ -223,8 +226,57 @@ async def go(board):
         # ------------------------------------------------ the database back
         st = start(); started["on"] = st.returncode == 0
         check("the database is started again", st.returncode == 0, st.stderr[-300:])
+        rclock[0] += 31      # a failure stands 30 s
         check("database back: it answers again", await sign_in("tok-db") == DB_IDENT and (await health())[2] == "database")
         check("the end of the failure is logged", any("readable again" in l for l in LOGS.lines))
+
+        # ------------------------------------------------ the database accepts the connection and stalls
+        rclock[0] += 100; switch(table(cache_seconds=0))
+        check("stall: before the lock, the database answers", rreader.read().state == "database")
+        holder = admin("registry"); nfail = sum("registry database: not readable" in l for l in LOGS.lines)
+        try:
+            holder.execute("BEGIN"); holder.execute("LOCK TABLE members IN ACCESS EXCLUSIVE MODE")
+            t0 = time.monotonic(); r = rreader.read(); took = time.monotonic() - t0
+            check("stall (a): a lock held on members: the read ends within the bound and is down", r.state == "down" and took < 5.5, (r.state, round(took, 1)))
+            t0 = time.monotonic(); who = await sign_in("tok-db"); h = await health(); took = time.monotonic() - t0
+            check("stall (a): sign-in answers from the last-good copy and /healthz names it", who == DB_IDENT and h == (200, "last-good, age 0s", "last-good, age 0s") and took < 2, (who, h, round(took, 1)))
+            check("stall (a): the failure is logged as a class, with no password", sum("registry database: not readable" in l for l in LOGS.lines) == nfail + 1 and not leaks(dump_logs()), nfail)
+            # the server-side timeouts are out of the way: only the reader's own wall-clock bound ends this read
+            real = rconn.connect
+            rconn.connect = lambda s: real(s, statement_timeout=120)
+            try:
+                rclock[0] += 31
+                t0 = time.monotonic(); r = rreader.read(); took = time.monotonic() - t0
+                check("stall (a), no server-side timeout: the reader's own bound ends the read as down", r.state == "down" and 3 <= took < 7, (r.state, round(took, 1)))
+                # (c) a hung read leaves no lock held: a second reader that came in meanwhile is not held past the first's bound
+                rclock[0] += 31; got = {}
+                def reader_at(name):
+                    t = time.monotonic(); got[name] = (rreader.read().state, time.monotonic() - t)
+                a = threading.Thread(target=reader_at, args=("a",)); b = threading.Thread(target=reader_at, args=("b",))
+                a.start(); time.sleep(0.5); b.start(); a.join(20); b.join(20)
+                check("stall (c): two concurrent reads over a hung load both end, down, within the bound", not a.is_alive() and not b.is_alive() and got["a"][0] == got["b"][0] == "down" and got["a"][1] < 7 and got["b"][1] < 7, got)
+                free = rreader._lock.acquire(blocking=False)
+                if free: rreader._lock.release()
+                check("stall (c): the reader's lock is free after the hung read", free)
+            finally:
+                rconn.connect = real
+            # (b) the window: the database is asked again only after 30 s
+            holder.execute("ROLLBACK")
+            rclock[0] += 10; connects = []
+            rconn.connect = lambda s: (connects.append(1), real(s))[1]
+            try:
+                r = rreader.read()
+                check("stall (b): the lock is released, but a failure stands for 30 s: no new connection", r.state == "down" and not connects, (r.state, len(connects)))
+                rclock[0] += 25
+                r = rreader.read()
+                check("stall (b): after the failure window the next read returns to the database", r.state == "database" and len(connects) == 1 and (await health())[2] == "database", (r.state, len(connects)))
+            finally:
+                rconn.connect = real
+        finally:
+            try: holder.execute("ROLLBACK")
+            except Exception: pass      # noqa: BLE001
+            holder.close()
+        rclock[0] += 100
 
         # ------------------------------------------------ an unreadable setup falls back, with no crash
         cases = [("no host", table(host=None)), ("no password_file", table(password_file=None)), ("a password file that is missing", table(password_file=str(T / "nope.password"))),
