@@ -313,7 +313,7 @@ check("the page script's selectors exist in the page", all(x in home for x in ("
 _hjs = r2._HOME_JS
 _hfs = re.findall(r'<form class="hanswer".*?</form>', home, re.S)
 check("home: the answer forms' `back` is empty in the markup and the script fills it with the page's own path alone, no row fragment (it scrolled home to the item's new place)",
-      _hfs and all(f.count('name="back" value=""') == 1 for f in _hfs) and "b.value=location.pathname;" in _hjs and "'#'+li.id" not in _hjs and "closest&&f.closest('li[id]')" not in _hjs and "<script>" + _hjs + "</script>" in home, len(_hfs))
+      _hfs and all(f.count('name="back" value=""') == 1 for f in _hfs) and "b.value=location.pathname+pageScope('?board=');" in _hjs and "'#'+li.id" not in _hjs and "closest&&f.closest('li[id]')" not in _hjs and "<script>" + _hjs + "</script>" in home, len(_hfs))
 check("home: the page stays where it was sent from: scrollY saved as the form is sent, restored once on the page the ?sent= answer lands on (fresh, same path, no hash), the notice's height added and kept in view",
       "sessionStorage.setItem(SK,JSON.stringify({y:Math.round(window.scrollY||0),t:Date.now(),p:location.pathname}))" in _hjs and "sessionStorage.removeItem(SK)" in _hjs and "window.scrollTo(0,Y)" in _hjs
       and "S.p===location.pathname" in _hjs and "!location.hash" in _hjs and "Date.now()-S.t<15000" in _hjs and "document.documentElement.scrollHeight-h0" in _hjs and "position:sticky" in _hjs and "addEventListener('load'" in _hjs
