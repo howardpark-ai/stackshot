@@ -1,0 +1,417 @@
+"""move_pages.py — move a project's pages from one gbrain brain to another, same slugs, byte for byte (server box only: the gbrain CLI and both databases are there).
+
+A page is never retyped: each is read from the source brain and put into the target brain as it stands, its timeline and metadata with it. The
+source keeps every page until a pointer replaces it, and nothing is ever deleted on the source. The default is a dry run: nothing is written
+anywhere (no brain, no manifest, no ledger) until `--apply`.
+
+    move_pages.py --from-home DIR --to-home DIR [--from-env FILE] [--to-env FILE] --phase plan|copy|verify|stub --prefix SLUG [--apply] [options]
+    move_pages.py ... --undo-copy [--apply]     delete from the TARGET the pages the ledger lists (never the source)
+
+Phases (run in this order, each one repeatable):
+    plan    list the pages, their sizes, timeline-row and facts-row counts, the links that point outside the moved set and the mirror-URL count; writes nothing
+    copy    put each page into the target and read it back (batches of 25, a read-back after each). A page the target already holds with the same content is
+            skipped; a page whose source changed since the manifest is put again; a page that stands in the target and is not ours is refused. Re-run after a
+            failure: the finished pages are skipped.
+    verify  source against target: pages, bytes, timeline rows and facts rows in total, and the body of each page byte for byte. A page that matches is
+            marked verified in the manifest (with --apply).
+    stub    only a page whose copy verified and whose source revision still equals the manifest's: the source page becomes a short pointer to the new
+            brain. A page that changed since the copy is refused and reported (copy it again, verify again).
+
+Which pages: the slugs of the SOURCE brain's own list that are `--prefix` (required: the project's top page) or stand under it, compared with the
+project record's page keys (pages the record lacks and record keys with no page are reported). `--keep SLUG` (repeatable) leaves a page out;
+`--only SLUG` (repeatable) and `--limit N` narrow a run to part of the set (the moved set for the link report stays the whole set).
+
+Links: slugs stay the same, so a [[wikilink]] between moved pages stays valid. A [[link]] or a notes-repo mirror URL that points at a page
+outside the moved set is only listed, never changed; mirror URLs inside a moved page stay as written (they are history).
+
+--from-env / --to-env name env files with the database settings of each brain (read into the CLI's environment, never printed).
+--manifest FILE (default <state>/move-pages/manifest.json) keeps what was copied and verified; the ledger of every put is beside it
+(<manifest>.ledger.jsonl). --mirror-dir DIR also writes each page, once it reads back from the target, to DIR/<slug>.md (a dry run lists the files; a rerun writes the same bytes;
+verify compares the files with the target). --to-mirror URL (with {slug}) and --to-name NAME are what the stub says about the new place.
+"""
+import os as _os, sys as _sys
+if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
+    _here = _os.path.dirname(_os.path.abspath(__file__))
+    _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
+import argparse, datetime, hashlib, json, os, re, subprocess, sys, time
+from collections import namedtuple
+from stackshot.core import config as _cfg
+from stackshot.projects import rename_page as _rp      # the page read, the thin-client rule and the page splitter are rename_page's: one reader for every move
+
+BATCH = 25
+MARK = _rp.MARK; FENCE = _rp.FENCE
+MIRROR = _rp.MIRROR                                     # [gbrain] mirror_url with {slug}: the notes repo's page links, read for the link report
+Side = namedtuple("Side", "name home env_file")
+Page = namedtuple("Page", "content rev")
+
+class Unreadable(RuntimeError):
+    """A read that failed for a reason other than "no such page": the caller never takes it for an absent page (a put over a page that is there)."""
+
+# ---- the CLI, one side at a time
+
+def load_env(path):
+    """KEY=VALUE lines of an env file ({} for none): `export ` and one pair of quotes are taken off, comments and blank lines skipped. The values are never printed."""
+    out = {}
+    if not path: return out
+    for line in open(os.path.expanduser(path), encoding="utf-8"):
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line: continue
+        k, v = line.split("=", 1); k = k.strip(); v = v.strip()
+        if k.startswith("export "): k = k[7:].strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"": v = v[1:-1]
+        if k: out[k] = v
+    return out
+
+def gb(side, args, stdin=None):
+    """One gbrain CLI call against `side`'s brain: GBRAIN_HOME of the side and the settings of its env file. Returns (exit code, output) with every env-file value blanked out of the output."""
+    extra = load_env(side.env_file)
+    env = {**_rp.ENV, **extra}
+    if side.home: env["GBRAIN_HOME"] = os.path.expanduser(side.home)
+    r = subprocess.run([_rp.G, *args], input=stdin, capture_output=True, text=True, cwd=os.path.expanduser("~"), env=env, timeout=120)
+    out = (r.stdout or "") + (r.stderr or "")
+    for v in extra.values():
+        if len(v) >= 4: out = out.replace(v, "***")
+    return r.returncode, out
+
+def _call(side, tool, params, named=None):
+    """`gbrain call <tool> <json>`; for a thin-client brain (the CLI refuses `call`) the named form, when there is one."""
+    rc, out = gb(side, ["call", tool, json.dumps(params)])
+    if named is not None and _rp.thin_refused(rc, out): rc, out = gb(side, named)
+    return rc, out
+
+def read(side, slug):
+    """The page as Page(content, revision), or None when the brain has no such page. Any other failure raises Unreadable."""
+    rc, out = _call(side, "get_page", {"slug": slug, "include_content": True, "content_only": True}, ["get", slug, "--include-content", "--content-only", "--json"])
+    d = _rp._json(out)
+    if "content" in d and "revision" in d: return Page(_rp.page_text(d["content"], slug), str(d["revision"]))
+    code = _rp.error_code(out)
+    if "not_found" in code or "not found" in out.lower(): return None
+    raise Unreadable(f"{side.name}: {slug} unreadable ({(code or out.strip().replace(chr(10), ' '))[:160]})")
+
+def list_slugs(side, prefix):
+    """Every slug of the brain at or under `prefix`, paged (`list_pages` with limit and offset). Stops when a page adds nothing new, so a server that ignores the offset cannot loop."""
+    seen, offset, step = [], 0, 100
+    while True:
+        rc, out = _call(side, "list_pages", {"limit": step, "offset": offset})
+        d = _rp._json(out)
+        if not d and out.lstrip().startswith("["):
+            try: d = {"pages": json.loads(out[out.index("["):])}
+            except Exception: d = {}
+        rows = next((d[k] for k in ("pages", "results", "items") if isinstance(d.get(k), list)), None)
+        if rc != 0 or rows is None: raise Unreadable(f"{side.name}: the page list is unreadable ({out.strip()[:160]})")
+        new = [s for s in (str(r.get("slug") if isinstance(r, dict) else r) for r in rows) if s and s not in seen]
+        seen += new
+        if not rows or not new or len(rows) < step: break
+        offset += len(rows)
+    return sorted(s for s in seen if in_set(s, prefix))
+
+def in_set(slug, prefix): return slug == prefix or slug.startswith(prefix.rstrip("/") + "/")
+
+def server_timeline(side, slug):
+    """The timeline row count the brain itself holds for a page (`get_timeline`), or None when its answer has no list."""
+    try:
+        rc, out = _call(side, "get_timeline", {"slug": slug, "limit": 100000})
+        if rc != 0: return None
+        d = _rp._json(out)
+        if not d and out.lstrip().startswith("["): d = {"entries": json.loads(out[out.index("["):])}
+        rows = next((d[k] for k in ("entries", "timeline", "rows", "results") if isinstance(d.get(k), list)), None)
+        return len(rows) if rows is not None else None
+    except Exception: return None
+
+# ---- the board's page files (--mirror-dir)
+
+def mirror_path(root, slug):
+    """<root>/<slug>.md; a slug that could leave the folder is refused."""
+    if slug.startswith("/") or ".." in slug.split("/"): raise ValueError(f"unsafe slug {slug!r}")
+    return os.path.join(os.path.expanduser(root), *slug.split("/")) + ".md"
+
+def mirror_write(run, slug, content):
+    """Write the target's page text to the mirror folder (the same bytes again on a rerun: a file that already holds them is left alone). Dry run: names the file."""
+    if not run.a.mirror_dir: return
+    path = mirror_path(run.a.mirror_dir, slug); data = content.encode("utf-8")
+    try: same = open(path, "rb").read() == data
+    except FileNotFoundError: same = False
+    if not run.apply: run.say(f"dry run: would write {path}" + (" (already identical)" if same else "")); return
+    if same: return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f: f.write(data)
+    os.replace(tmp, path); run.say(f"  file {path}")
+
+def mirror_check(run, slug, content):
+    """The file against the target's page text: a failure line when it is missing or differs."""
+    if not run.a.mirror_dir: return True
+    path = mirror_path(run.a.mirror_dir, slug)
+    try: ok = open(path, "rb").read() == content.encode("utf-8")
+    except FileNotFoundError: run.fail(f"{slug}: no file {path}"); return False
+    if not ok: run.fail(f"{slug}: the file {path} differs from the target's page")
+    return ok
+
+# ---- what a page holds
+
+def sha(text): return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+def body_bytes(content):
+    try: return _rp.split_fm(content)[1].encode("utf-8")
+    except Exception: return content.encode("utf-8")        # no frontmatter: the whole text is the body
+
+def is_redirect(content):
+    try: return bool(re.search(r"(?m)^type:[ \t]*redirect", _rp.split_fm(content)[0]))
+    except Exception: return False
+
+DATED = re.compile(r"(?m)^- \*\*\d{4}-\d\d-\d\d\*\*")
+SEP = re.compile(r"^\|[\s:|-]+\|?\s*$")
+
+def timeline_rows(content): return len(DATED.findall(body_bytes(content).decode("utf-8")))
+
+def facts_rows(content):
+    """Table rows inside the facts and takes fences, header rows left out."""
+    n = 0
+    for p in FENCE.findall(content):
+        rows = [l for l in p.split("\n") if l.lstrip().startswith("|") and not SEP.match(l.strip())]
+        n += max(0, len(rows) - 1)
+    return n
+
+WIKI = re.compile(r"\[\[([^\]|#\n]+?)(?:[|#][^\]\n]*)?\]\]")
+
+def mirror_prefix(override=""):
+    t = override or MIRROR
+    return t.split("{slug}")[0] if "{slug}" in t else ""
+
+def links_of(content, moved, mirror=""):
+    """(outside wikilink targets, outside mirror-URL page keys, count of mirror URLs) of one page; a target is outside when it is not in `moved`."""
+    wl = sorted({m.strip().strip("/") for m in WIKI.findall(content)} - set(moved) - {""})
+    pre = mirror_prefix(mirror); urls = []; n = 0
+    if pre:
+        for m in re.finditer(re.escape(pre) + r"([^\s)>\]\"'#]+?)\.md", content): urls.append(m.group(1)); n += 1
+        n = max(n, content.count(pre))
+    return wl, sorted(set(urls) - set(moved)), n
+
+# ---- manifest and ledger (written only under --apply)
+
+def load_manifest(path):
+    try: d = json.load(open(path, encoding="utf-8"))
+    except FileNotFoundError: return {"version": 1, "pages": {}}
+    return d if isinstance(d, dict) and isinstance(d.get("pages"), dict) else {"version": 1, "pages": {}}
+
+class Run:
+    def __init__(self, a, src, dst):
+        self.a, self.src, self.dst = a, src, dst
+        self.apply = a.apply; self.manifest_path = a.manifest; self.ledger_path = a.manifest + ".ledger.jsonl"
+        self.m = load_manifest(a.manifest); self.bad = 0
+    def say(self, s): print(s)
+    def fail(self, s): print("FAIL " + s); self.bad += 1
+    def save(self):
+        if not self.apply: return
+        os.makedirs(os.path.dirname(os.path.abspath(self.manifest_path)), exist_ok=True)
+        tmp = self.manifest_path + ".tmp"
+        json.dump({**self.m, "from": self.src.name, "to": self.dst.name}, open(tmp, "w", encoding="utf-8"), indent=1, sort_keys=True); os.replace(tmp, self.manifest_path)
+    def ledger(self, op, slug, **kw):
+        if not self.apply: return
+        os.makedirs(os.path.dirname(os.path.abspath(self.ledger_path)), exist_ok=True)
+        with open(self.ledger_path, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": time.time(), "op": op, "slug": slug, "target": self.dst.name, **kw}) + "\n")
+    def ledger_rows(self):
+        try: return [json.loads(l) for l in open(self.ledger_path, encoding="utf-8") if l.strip()]
+        except FileNotFoundError: return []
+    def entry(self, slug): return self.m["pages"].setdefault(slug, {})
+
+# ---- the set
+
+def select(run):
+    """(whole set, the pages this run works on): the source list under the prefix, minus --keep; --only and --limit narrow the second."""
+    a = run.a
+    listed = list_slugs(run.src, a.prefix)
+    whole = [s for s in listed if s not in set(a.keep)]
+    work = [s for s in whole if not a.only or s in set(a.only)]
+    for s in a.only or []:
+        if s not in listed: run.fail(f"--only {s}: not a page of the source under {a.prefix}")
+    if a.limit: work = work[:a.limit]
+    return listed, whole, work
+
+def record_report(run, listed):
+    try:
+        from stackshot.projects import project_registry as _pr
+        keys = {k for k in (_pr.page_key(e) for e in _pr.entries().values()) if k and in_set(k, run.a.prefix)}
+    except Exception as e:
+        run.say(f"note: the project record is not readable here ({type(e).__name__}); not compared"); return
+    lacks = sorted(set(listed) - keys); orphan = sorted(keys - set(listed))
+    run.say(f"record: {len(keys)} key(s) under {run.a.prefix}, {len(listed)} page(s) in the source")
+    for s in lacks: run.say(f"  page the record lacks: {s}")
+    for s in orphan: run.say(f"  record key with no page: {s}")
+
+# ---- phases
+
+def phase_plan(run, whole, work):
+    tot = {"b": 0, "t": 0, "f": 0, "u": 0}; outside = {}
+    for s in work:
+        try: p = read(run.src, s)
+        except Unreadable as e: run.fail(str(e)); continue
+        if p is None: run.fail(f"{s}: listed but not readable on the source"); continue
+        if is_redirect(p.content): run.say(f"skip {s}: already a pointer page"); continue
+        wl, urls, n = links_of(p.content, whole, run.a.mirror_url)
+        b, t, f = len(p.content.encode("utf-8")), timeline_rows(p.content), facts_rows(p.content)
+        tot["b"] += b; tot["t"] += t; tot["f"] += f; tot["u"] += n
+        run.say(f"plan {s}  ({b} B, {t} timeline row(s), {f} facts row(s), {n} mirror URL(s))")
+        if wl or urls: outside[s] = (wl, urls)
+    run.say(f"plan total: {len(work)} page(s), {tot['b']} B, {tot['t']} timeline row(s), {tot['f']} facts row(s), {tot['u']} mirror URL(s) (left as written)")
+    if outside:
+        run.say("links pointing outside the moved set (reported only, left unchanged):")
+        for s, (wl, urls) in sorted(outside.items()):
+            for x in wl: run.say(f"  {s}: [[{x}]]")
+            for x in urls: run.say(f"  {s}: mirror URL of {x}")
+    else: run.say("links pointing outside the moved set: none")
+
+def phase_copy(run, whole, work):
+    todo = []                                           # (slug, source Page)
+    for s in work:
+        try: p = read(run.src, s); t = read(run.dst, s)
+        except Unreadable as e: run.fail(str(e)); continue
+        if p is None: run.fail(f"{s}: listed but not readable on the source"); continue
+        m = run.m["pages"].get(s, {})
+        if is_redirect(p.content) and m.get("stubbed"): run.say(f"skip {s}: already a pointer page"); continue
+        if is_redirect(p.content): run.fail(f"{s}: the source is a pointer page already and the manifest has no stub for it"); continue
+        if t is not None:
+            if sha(t.content) == sha(p.content) or (m.get("copied") and m.get("sha") == sha(p.content) and m.get("target_sha") == sha(t.content)):
+                run.say(f"skip {s}: already in the target")
+                e = run.entry(s); e.update(rev=p.rev, sha=sha(p.content), target_sha=sha(t.content), bytes=len(p.content.encode("utf-8")), copied=True)
+                mirror_write(run, s, t.content); continue
+            if not (m.get("copied") and m.get("target_sha") == sha(t.content)):
+                run.fail(f"{s}: a different page already stands in the target and this run did not put it; not touched"); continue
+            run.say(f"{s}: the source changed since the copy (revision {str(m.get('rev'))[:8]} -> {p.rev[:8]}): put again")
+        todo.append((s, p))
+    if not run.apply:
+        for s, p in todo: run.say(f"dry run: would put {s} ({len(p.content.encode('utf-8'))} B)"); mirror_write(run, s, p.content)
+        run.say(f"dry run: {len(todo)} page(s) would be put; nothing written (--apply)"); return
+    for i in range(0, len(todo), BATCH):
+        batch = todo[i:i + BATCH]; sent = []
+        for s, p in batch:
+            rc, res = gb(run.dst, ["put", s], stdin=p.content)
+            if rc != 0 or '"error"' in res: run.fail(f"put {s}: {res.strip()[:300]}"); continue
+            run.ledger("put", s, sha=sha(p.content), rev=p.rev); sent.append((s, p))
+        for s, p in sent:                               # the read-back of the batch
+            try: back = read(run.dst, s)
+            except Unreadable as e: run.fail(str(e)); continue
+            if back is None or body_bytes(back.content) != body_bytes(p.content): run.fail(f"{s}: read-back differs from what was put"); continue
+            e = run.entry(s); e.update(rev=p.rev, sha=sha(p.content), target_sha=sha(back.content), bytes=len(p.content.encode("utf-8")), copied=True, verified=False, verified_rev="")
+            run.say(f"copy {s}: ok, reads back identical"); mirror_write(run, s, back.content)
+        run.save()
+        run.say(f"batch {i // BATCH + 1}: {len(sent)} of {len(batch)} put")
+    run.save()
+
+def phase_verify(run, whole, work):
+    tot = {"p": 0, "sb": 0, "tb": 0, "st": 0, "tt": 0, "sf": 0, "tf": 0}
+    for s in work:
+        m = run.m["pages"].get(s)
+        if not m or not m.get("copied"): run.fail(f"{s}: no copy on record (run copy first)"); continue
+        try: p = read(run.src, s); t = read(run.dst, s)
+        except Unreadable as e: run.fail(str(e)); continue
+        if t is None: run.fail(f"{s}: not in the target"); continue
+        if m.get("stubbed"):                            # the source is the pointer now: the target is held to the manifest
+            ok = sha(t.content) == m.get("target_sha"); run.say(f"{'ok' if ok else 'FAIL'} {s}: stubbed; target {'matches' if ok else 'differs from'} the manifest")
+            if not ok: run.bad += 1
+            mirror_check(run, s, t.content); continue
+        if p is None: run.fail(f"{s}: not readable on the source"); continue
+        sb, tb = body_bytes(p.content), body_bytes(t.content)
+        st, tt = timeline_rows(p.content), timeline_rows(t.content)
+        sf, tf = facts_rows(p.content), facts_rows(t.content)
+        ss, ts = server_timeline(run.src, s), server_timeline(run.dst, s)
+        tot["p"] += 1; tot["sb"] += len(sb); tot["tb"] += len(tb); tot["st"] += st; tot["tt"] += tt; tot["sf"] += sf; tot["tf"] += tf
+        why = []
+        if sb != tb: why.append("body differs" + (f" (first byte at {next((i for i, (x, y) in enumerate(zip(sb, tb)) if x != y), min(len(sb), len(tb)))})"))
+        if st != tt: why.append(f"timeline rows {st} vs {tt}")
+        if sf != tf: why.append(f"facts rows {sf} vs {tf}")
+        if ss is not None and ts is not None and ss != ts: why.append(f"timeline rows held by the brains {ss} vs {ts}")
+        if p.rev != m.get("rev"): why.append(f"source changed since the copy (revision {p.rev[:8]} vs {str(m.get('rev'))[:8]}): copy again")
+        if not mirror_check(run, s, t.content): why.append("mirror file")
+        if why: run.fail(f"{s}: " + "; ".join(why)); m["verified"] = False; continue
+        m["verified"] = True; m["verified_rev"] = p.rev; run.say(f"ok {s}")
+    run.say(f"verify: pages {tot['p']}, bytes source {tot['sb']} / target {tot['tb']}, timeline rows {tot['st']} / {tot['tt']}, facts rows {tot['sf']} / {tot['tf']}")
+    if run.apply: run.save()
+    else: run.say("dry run: the verified marks are not recorded (--apply)")
+
+def stub_text(content, slug, a):
+    fm, _body = _rp.split_fm(content)
+    tags = re.search(r"(?m)^tags:\n((?:[ \t]+- .*\n?)+)", fm + "\n")
+    title = re.search(r"(?m)^name:[ \t]*(.+)$", fm) or re.search(r"(?m)^title:[ \t]*(.+)$", fm)
+    label = title.group(1).strip().strip("'\"") if title else slug.rsplit("/", 1)[-1]
+    name = a.to_name or "the new brain"
+    link = f"[{label}]({a.to_mirror.replace('{slug}', slug)})" if a.to_mirror else f"{label} (no link: no --to-mirror was given)"
+    today = datetime.datetime.now(_cfg.tz()).strftime("%Y-%m-%d")
+    return ("---\ntype: redirect\ntitle: moved to " + name + ": " + slug + "\nredirect_to: " + slug + "\n" + ("tags:\n" + tags.group(1).rstrip("\n") + "\n" if tags else "") + "---\n\n"
+            "# moved to " + name + "\n\nThis page moved to " + name + " under the same slug `" + slug + "`: " + link + "\n\n"
+            "- **" + today + "** | " + str(_cfg.get("pages", "timeline_source") or "stackshot") + " - Moved to " + name + ": " + a.why + "\n")
+
+def phase_stub(run, whole, work):
+    for s in work:
+        m = run.m["pages"].get(s, {})
+        if m.get("stubbed"): run.say(f"skip {s}: already stubbed"); continue
+        if not (m.get("copied") and m.get("verified")): run.fail(f"{s}: not stubbed: the copy is not verified (run copy, then verify --apply)"); continue
+        try: p = read(run.src, s); t = read(run.dst, s)
+        except Unreadable as e: run.fail(str(e)); continue
+        if p is None: run.fail(f"{s}: not readable on the source"); continue
+        if p.rev != m.get("rev") or p.rev != m.get("verified_rev"):
+            run.fail(f"{s}: refused: changed on the source since the copy (revision {p.rev[:8]} vs {str(m.get('rev'))[:8]}); copy and verify it again"); continue
+        if t is None or body_bytes(t.content) != body_bytes(p.content): run.fail(f"{s}: refused: the target no longer holds the page as copied"); continue
+        if not run.apply: run.say(f"dry run: would stub {s}"); continue
+        rc, res = gb(run.src, ["put", s, "--expected-revision", p.rev], stdin=stub_text(p.content, s, run.a))
+        if rc != 0 or '"error"' in res: run.fail(f"stub {s}: {res.strip()[:300]}"); continue
+        m["stubbed"] = True; run.ledger("stub", s, rev=p.rev); run.save(); run.say(f"stub {s}")
+
+def undo_copy(run):
+    last = {}
+    for r in run.ledger_rows():
+        if r.get("op") == "put": last[r["slug"]] = r
+        elif r.get("op") == "undo" and r["slug"] in last: del last[r["slug"]]
+    if not last: run.say("undo-copy: the ledger lists no page"); return
+    for s, r in sorted(last.items()):
+        if (run.m["pages"].get(s) or {}).get("stubbed"): run.fail(f"{s}: the source is stubbed to this copy; not deleted"); continue
+        try: t = read(run.dst, s)
+        except Unreadable as e: run.fail(str(e)); continue
+        if t is None: run.say(f"skip {s}: not in the target"); continue
+        if sha(t.content) not in (r.get("sha"), run.m["pages"].get(s, {}).get("target_sha")):
+            run.fail(f"{s}: the target page changed since it was put; not deleted"); continue
+        if not run.apply: run.say(f"dry run: would delete {s} from the target"); continue
+        rc, res = gb(run.dst, ["call", "delete_page", json.dumps({"slug": s})])
+        if rc != 0 or '"error"' in res: run.fail(f"delete {s} on the target: {res.strip()[:300]}"); continue
+        run.ledger("undo", s)
+        e = run.m["pages"].get(s)
+        if e: e.update(copied=False, verified=False)
+        run.say(f"deleted {s} from the target")
+    run.save()
+
+# ---- main
+
+def parser():
+    p = argparse.ArgumentParser(prog="move_pages.py", description="Move the stackshot project pages from one gbrain brain to another (see the module text).")
+    p.add_argument("--from-home", required=True); p.add_argument("--to-home", required=True)
+    p.add_argument("--from-env", default=""); p.add_argument("--to-env", default="")
+    p.add_argument("--phase", choices=("plan", "copy", "verify", "stub"), default="plan")
+    g = p.add_mutually_exclusive_group(); g.add_argument("--dry-run", action="store_true", help="the default"); g.add_argument("--apply", action="store_true")
+    p.add_argument("--only", action="append", default=[]); p.add_argument("--keep", action="append", default=[]); p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--prefix", required=True, help="the project's top page slug: it and every page under it move")
+    p.add_argument("--mirror-dir", default="", help="also write each copied page's Markdown to <dir>/<slug>.md (the board's page files); verify compares the files with the target")
+    p.add_argument("--manifest", default=os.path.join(str(_cfg.state("move-pages")), "manifest.json"))
+    p.add_argument("--undo-copy", action="store_true")
+    p.add_argument("--mirror-url", default="", help="the notes repo's page link with {slug}, for the link report (default: [gbrain] mirror_url)")
+    p.add_argument("--to-mirror", default="", help="the new brain's page link with {slug}, for the stub")
+    p.add_argument("--to-name", default=""); p.add_argument("--why", default="the project's pages moved to the new brain.")
+    return p
+
+def main(argv=None):
+    a = parser().parse_args(argv)
+    src, dst = Side("source", a.from_home, a.from_env), Side("target", a.to_home, a.to_env)
+    if (os.path.abspath(os.path.expanduser(a.from_home)), a.from_env) == (os.path.abspath(os.path.expanduser(a.to_home)), a.to_env):
+        print("FAIL the source and the target are the same brain (same --from-home and --to-home, same env file)"); return 2
+    run = Run(a, src, dst)
+    run.say(f"move_pages: {a.phase if not a.undo_copy else 'undo-copy'}, {'APPLY' if a.apply else 'dry run (nothing is written)'}")
+    try:
+        if a.undo_copy: undo_copy(run); return 1 if run.bad else 0
+        listed, whole, work = select(run)
+        if a.phase == "plan": record_report(run, listed)
+        run.say(f"{len(listed)} page(s) under {a.prefix} on the source, {len(listed) - len(whole)} kept back, {len(work)} in this run")
+        {"plan": phase_plan, "copy": phase_copy, "verify": phase_verify, "stub": phase_stub}[a.phase](run, whole, work)
+    except Unreadable as e: run.fail(str(e))
+    return 1 if run.bad else 0
+
+if __name__ == "__main__":
+    sys.exit(main())
