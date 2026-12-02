@@ -589,12 +589,13 @@ def part_orange():
     # ---- 1. the scan
     SKIP_DIRS = {".git", ".claude", "tests", "__pycache__", "node_modules", ".venv", "screenshots"}
     SKIP_EXT = {".png", ".ico", ".woff", ".woff2", ".ttf", ".jpg", ".jpeg", ".gif", ".webp", ".lock", ".pyc"}
+    SKIP_FILES = {"shared/colortool.js", "CHANGELOG.md"}      # the shared color tool holds the presets to try; the changelog is prose whose PR numbers (#641, #742) read as three-digit hex colours
     def sources():
         for root, dirs, files in os.walk(STACK):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
             for f in files:
                 p = pathlib.Path(root, f)
-                if p.suffix in SKIP_EXT or p.stat().st_size > 3_000_000 or p.relative_to(STACK).as_posix() == "shared/colortool.js": continue      # the shared color tool holds the presets to try: not scanned
+                if p.suffix in SKIP_EXT or p.stat().st_size > 3_000_000 or p.relative_to(STACK).as_posix() in SKIP_FILES: continue
                 try: yield str(p.relative_to(STACK)), p.read_text(encoding="utf-8")
                 except UnicodeDecodeError: continue
     DATA_URI = re.compile(r"data:image/svg\+xml(;base64)?,([A-Za-z0-9+/=%._~\-]+)")
@@ -623,6 +624,8 @@ def part_orange():
         for svg in decoded_icons(text): scan(f"rendered {name} (data: SVG)", svg, icon=True)
         scan(f"rendered {name}", DATA_URI.sub("data:", text))
     check("the scan read the repo's source (more than 40 files) and the rendered stylesheet and pages", nfiles > 40 and len(css) > 20000 and len(PAGES) >= 7, nfiles)
+    pr_nums = [lit for lit, hsl, kind in C.literals("- feat(ci): warn on a PR title (#641)\n- feat(board): a notice (#742)\n- fix(tools): a subject (#630)") if kind != "unreadable" and kind != "named" and in_band(hsl)]
+    check("the scan skips CHANGELOG.md (its PR numbers like #641 read as in-band colours) and shared/colortool.js, and no other .md file", {"shared/colortool.js", "CHANGELOG.md"} <= SKIP_FILES and not any(f.endswith(".md") and f != "CHANGELOG.md" for f in SKIP_FILES) and len(pr_nums) == 3, (sorted(SKIP_FILES), pr_nums))
     check("no colour literal is in a form the scan cannot compute (oklch, lab, hwb, color(), percent rgb)", not unreadable, unreadable[:6])
     rogue = [(w, l, None if h is None else tuple(round(x, 2) for x in h)) for w, l, k, h, why in found if why is None]
     check("every colour literal in the orange band (hue %g to %g, saturation %g or more, lightness %g to %g) is the board's orange, a tint of it, the icon orange inside an icon, or a translucent form of the orange; any other fails with its file and literal"
