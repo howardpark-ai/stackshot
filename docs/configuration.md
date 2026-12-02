@@ -236,6 +236,14 @@ bash_host = "host:primary"
 The code's defaults are the example's values, so a key missing from the file behaves as the table says. A config lists
 every key anyway, because `bin/stackshot setup` writes a complete copy of the example with your values filled in.
 
+## The front door's personal brain key
+
+One optional key of a `[[frontdoor.backends]]` table with `kind = "brain"` (the front door's own setting: [Personal brains](front-door.md#personal-brains)). It is not in `stackshot.example.toml`: off, a brain is served as it always was.
+
+| Key | Meaning |
+| --- | --- |
+| `personal` | `true`: the brain is one person's own. The members file lists exactly one member for it, and only that member reaches it by any tool; with two or none the front door does not start. `false` or no key: a shared brain. Any other value leaves the brain out with a config note. On a board backend it is a config note and is ignored. Restart-only. |
+
 ## The front door's shared skills keys
 
 Two optional keys of a `[[frontdoor.backends]]` table with `kind = "brain"` (the front door's own settings: [The shared skills area](front-door.md#the-shared-skills-area)). Neither is in `stackshot.example.toml`: with neither set the brain is served as before. Read by the front door, which is its own process; the two keys are read again at each write under `team-skills/`, so a change needs no restart.

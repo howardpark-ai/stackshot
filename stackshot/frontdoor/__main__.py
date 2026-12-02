@@ -3,7 +3,7 @@
 The settings are the `[frontdoor]` table of the instance's config file (`$STACKSHOT_CONFIG`, else the usual places: see docs/configuration.md). Run it with the
 server extra: `uv run --project <checkout> --locked --extra server python -m stackshot.frontdoor`.
 
-Exit status: 0 served until stopped (or, with --check, could start and every file it reads at a request can be used), 2 the front door cannot start, or with
+Exit status: 0 served until stopped (or, with --check, could start and every file it reads at a request can be used), 2 the front door cannot start (a personal brain whose members are not exactly one included), or with
 --check a secret, a token file or the members file is missing or cannot be used (the reason is on standard error; no secret is ever in it). Serving does not
 wait for those files: it reads them at each request.
 """
@@ -28,6 +28,9 @@ def main(argv: list[str]) -> int:
         settings = _config.load()
     except _config.ConfigError as e:
         print(str(e).splitlines()[0], file=sys.stderr)
+        return 2
+    if bad := _config.personal_faults(settings):
+        print(f"the front door does not start: {'; '.join(bad)}", file=sys.stderr)
         return 2
     if check:
         bad = _config.unusable_files(settings)

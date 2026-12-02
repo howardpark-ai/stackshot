@@ -39,6 +39,25 @@ def load(cfg: dict[str, Any] | None = None) -> Settings:
     return settings
 
 
+def personal_faults(settings: Settings, members: dict[str, list[str]] | None = None) -> list[str]:
+    """One line for each personal brain (`personal = true`) whose members are not exactly one person: the front door does not start with any (it must fail loud, never serve).
+    `members` is {member: [backend names]}; None reads the members file now, and a file that cannot be read is left to `unusable_files` (nothing is judged without it)."""
+    mine = [b for b in settings.brains() if b.personal]
+    if not mine:
+        return []
+    if members is None:
+        try:
+            members = read_members(settings.members_file)
+        except FileError:
+            return []
+    out = []
+    for b in mine:
+        who = sorted(m for m, names in members.items() if b.name in names)
+        if len(who) != 1:
+            out.append(f"personal brain {b.name!r} has {len(who)} members ({', '.join(who) or 'none'}): list exactly one member for it in the members file")
+    return out
+
+
 def credentials(b: Backend) -> dict[str, str]:
     """The values of a backend's credential files, read now: {"token": ...} or {"client_id": ..., "client_secret": ..., "scopes": ...}. FileError when one cannot be used."""
     if b.oauth:
