@@ -1,14 +1,15 @@
-"""Scenario test for release.toml, tools/release_config.py and release.sh's RELEASE_TRACE (stages 1 and 2 of the release switch plan; stage 2 is the one decision release.toml makes: [session] enabled).
+"""Scenario test for release.toml, tools/release_config.py and release.sh's RELEASE_TRACE (stages 1 to 3 of the release switch plan; the decisions release.toml makes: [session] enabled and [snapshot_mend] enabled).
 
 The loader (`python3 -I tools/release_config.py [DIR]`) prints `section.key=value` lines; the shell never parses TOML. What this suite holds:
   - release.toml's values are what stackshot does today: the defaults release.sh gives its own settings (WAIT_CHECKS, QUEUE_WAIT, TESTS_CHECK ... and the RELEASE_* / DEPLOY_LOCK_WAIT variables that
     override them, found in release.sh's text, so a renamed variable or a changed default fails here), and what core/config.py returns for a host file that holds stackshot's live [release] and [fleet] values;
   - the loader's own rules: defaults filled in from [repo] name, a list printed as words, a key outside the schema, a wrong type, a missing file and a bad mode refused with exit 2 and nothing on stdout;
   - RELEASE_TRACE: the same scenario twice gives the same trace, a line names each outside call the stand-ins saw (the merge-queue enqueue, the deploy, the report), and with the variable unset no file is written;
-  - [session] enabled: with it true (stackshot's file) the release picks, tells and recycles as before; with it false the same release makes no pick, sends no notice, flags no recycle, and every other line of its trace is the one the enabled run has.
+  - [session] enabled: with it true (stackshot's file) the release picks, tells and recycles as before; with it false the same release makes no pick, sends no notice, flags no recycle, and every other line of its trace is the one the enabled run has;
+  - [snapshot_mend] enabled: release.sh's own reading of it (its function, run in bash) equals the loader's value for stackshot's file, false, a missing key (true) and a file the loader refuses (the mend stays on). The conflict scenarios are in release_scenario.py.
 
     tests/run-suite release_config        → exit 0 / 1"""
-import difflib, json, os, pathlib, re, shlex, subprocess, sys, tempfile
+import difflib, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile
 import _scratch
 from _release_harness import GREEN_ARGS, STACK, check, enqueues, finish, scenario
 
@@ -100,7 +101,10 @@ rc, out, err = load(folder("small", '[repo]\nname = "other"\n'))
 small = parse(out)
 check("loader: defaults come from [repo] name (unit_prefix, state_dir), the rest from the schema", rc == 0 and small["repo.unit_prefix"] == "other-release-" and small["repo.state_dir"] == str(TMP / ".local/state/other/releases")
       and small["wait.checks_s"] == "3000" and small["repo.tests_check"] == "suites" and small["session.enabled"] == "false" and small["review.codex"] == "true", (rc, err, out[:400]))
-rc, out, err = load(folder("salamander", '[repo]\nname = "salamander"\ntests_check = ["changes", "suites", "web"]\n[wait]\nchecks_s = 2700\n[merge]\nmode = "direct"\n'))
+rc, out, err = load(folder("nokey", '[repo]\nname = "other"\n[snapshot_mend]\npath = "tests/tool_text.snapshot.json"\n'))
+check("loader: a file without [snapshot_mend] enabled keeps the mend on (true: today's behavior), and off when the file says false", rc == 0 and small["snapshot_mend.enabled"] == parse(out)["snapshot_mend.enabled"] == "true"
+      and parse(load(folder("mend-off", '[snapshot_mend]\nenabled = false\n'))[1])["snapshot_mend.enabled"] == "false", (rc, err, out[:400]))
+rc, out, err = load(folder("salamander",'[repo]\nname = "salamander"\ntests_check = ["changes", "suites", "web"]\n[wait]\nchecks_s = 2700\n[merge]\nmode = "direct"\n'))
 check("loader: a list prints as words, a number as digits, a mode as it is", rc == 0 and parse(out)["repo.tests_check"] == "changes suites web" and parse(out)["wait.checks_s"] == "2700" and parse(out)["merge.mode"] == "direct" and parse(out)["wait.poll_s"] == "60", (rc, err, out[:300]))
 for what, toml in (("a key outside the schema", '[repo]\nname = "x"\nnope = 1\n'), ("a section outside the schema", '[nope]\na = 1\n'), ("a number as a string", '[wait]\nchecks_s = "3000"\n'),
                    ("a negative number", '[wait]\nchecks_s = -1\n'), ("a boolean as a string", '[review]\ncodex = "false"\n'), ("an empty list", '[repo]\ntests_check = []\n'),
@@ -148,5 +152,23 @@ for label, kw, proves in (("notice", dict(pickfiles="stackshot/model/next_rules.
     gone = [l for t_, i1, i2, j1, j2 in ops if t_ != "equal" for l in on["trace"][i1:i2]]
     check(f"session off ({label}): every other line of the trace is the enabled run's (the only differences are lines removed, and each is a pick, notice or recycle line)",
           all(t_ in ("equal", "delete") for t_, *_ in ops) and gone and all(l.startswith((*SESSION_LINES, PICK_READ)) for l in gone), [(t_, on["trace"][i1:i2], off["trace"][j1:j2]) for t_, i1, i2, j1, j2 in ops if t_ != "equal"][:5])
+
+# --- [snapshot_mend] enabled: what release.sh reads is what the loader prints. release.sh's own snapshot_mend_enabled() (its text, cut out of the file) runs in bash against a folder that holds the real
+# loader and a release.toml; its answer is held to the loader's value for the same folder: stackshot's file, false, a missing key, and the files the loader refuses (the mend stays on, the log says why).
+FN = re.search(r"^snapshot_mend_enabled\(\) \{.*?^\}$", RELEASE_SH, re.M | re.S)
+check("release.sh: snapshot_mend_enabled() exists and reads the key `snapshot_mend.enabled` of the loader's output", FN is not None and "s/^snapshot_mend\\.enabled=//p" in FN.group(0), None if FN is None else FN.group(0)[:300])
+def mend_reads(name, toml):
+    d = folder(name, toml); (d / "tools").mkdir(); shutil.copy(LOADER, d / "tools" / "release_config.py")
+    script = 'say() { echo "say: $*"; }\nHERE="$1"\n' + FN.group(0) + '\nif snapshot_mend_enabled; then echo on; else echo off; fi\n'
+    r = subprocess.run(["bash", "-c", script, "bash", str(d)], capture_output=True, text=True, env={"PATH": os.environ.get("PATH", ""), "HOME": str(TMP)})
+    return r.stdout.splitlines(), parse(load(d)[1]).get("snapshot_mend.enabled"), r.stderr
+STACK_TOML = pathlib.Path(STACK, "release.toml").read_text()
+for name, toml, want in (("stackshot's release.toml", STACK_TOML, "true"), ("enabled = false", STACK_TOML.replace("[snapshot_mend]\nenabled = true", "[snapshot_mend]\nenabled = false"), "false"),
+                         ("the key missing", STACK_TOML.replace("[snapshot_mend]\nenabled = true", "[snapshot_mend]"), "true")):
+    got, loaded, err = mend_reads("mend-" + re.sub(r"\W+", "-", name), toml)
+    check(f"release.sh reads what the loader prints for [snapshot_mend] enabled ({name}): {want}", loaded == want and got == [("on" if want == "true" else "off")] and err == "", (got, loaded, err))
+for what, toml in (("a file the loader refuses", '[repo\n'), ("a value of the wrong type", '[snapshot_mend]\nenabled = "no"\n')):
+    got, loaded, err = mend_reads("mend-bad-" + re.sub(r"\W+", "-", what), toml)
+    check(f"release.sh with {what}: the mend stays on and the log says the file could not be read", loaded is None and len(got) == 2 and got[0].startswith("say: release.toml could not be read") and got[1] == "on", (got, loaded, err))
 
 finish()
