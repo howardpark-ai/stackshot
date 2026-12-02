@@ -57,7 +57,7 @@ import time
 from collections import OrderedDict
 from typing import Any
 
-from stackshot.core import frontdoor_files as _files, frontdoor_identity as _ident, frontdoor_signin_config as _sc, registry_snapshot as _snapshot
+from stackshot.core import access_log as _access, frontdoor_files as _files, frontdoor_identity as _ident, frontdoor_signin_config as _sc, registry_snapshot as _snapshot
 from stackshot.core.behind_door import VERIFY_HEADER, VERIFY_WHO
 
 log = logging.getLogger("stackshot.frontdoor.signin")
@@ -295,9 +295,11 @@ class Service:
                 verdict, what = "down", "the board accepted a check that carries no token"
             if verdict == "refused":
                 log.info("401 token %s: refused by the board%s", tag(token) if token else "-", " (no token)" if not token else "")
+                _access.refusal("token_refused", reason="bad_token" if token else "no_token")
                 return refused(what)
             if verdict == "machine":
                 log.warning("403 token %s: the board's machine token, which accept_portal_token does not switch on", tag(token))
+                _access.refusal("token_refused", reason="machine_token", account=what)
                 return _plain(403, MACHINE_REFUSED)
             if verdict == "barred" and token:      # not a member's request: the front door says why, with the address. Never cached
                 log.info("200 token %s: a registration refuses this sign-in, said by the front door", tag(token))
@@ -315,6 +317,7 @@ class Service:
             self._keep(key, email)
         if not identity:
             log.warning("403 token %s: address %s is no member's sign-in address and is written as a member's key", tag(token), tag(email))
+            _access.refusal("token_refused", reason="not_a_sign_in_address", account=email)
             return _plain(403, NOT_THEIRS)
         if not _TEXT.fullmatch(identity) or identity != identity.strip():
             log.error("503 token %s: the identity for address %s is not printable ASCII, so it cannot be put in a header", tag(token), tag(email))

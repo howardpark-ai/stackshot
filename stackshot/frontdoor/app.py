@@ -22,7 +22,7 @@ from mcp.shared.exceptions import MCPError
 from starlette.middleware import Middleware as AsgiMiddleware
 from starlette.responses import JSONResponse
 
-from stackshot.core import registry_snapshot as _snapshot
+from stackshot.core import access_log as _access, registry_snapshot as _snapshot
 from stackshot.core.frontdoor_config import Settings
 from stackshot.frontdoor import skills_area
 from stackshot.frontdoor.backend import log
@@ -46,6 +46,7 @@ class IdentityGate:
             if k.lower() == self.header and v.strip():
                 return await self.app(scope, receive, send)
         log.warning("401 %s %s: no identity header", scope["method"], scope["path"])
+        _access.refusal("call", reason="no_identity")
         body = b"no identity: this endpoint is reached through the sign-in proxy"
         await send({"type": "http.response.start", "status": 401, "headers": [(b"content-type", b"text/plain"), (b"content-length", str(len(body)).encode())]})
         await send({"type": "http.response.body", "body": body})
@@ -104,6 +105,7 @@ class DoorMiddleware(Middleware):
             h = await d.backends.health(board, force=True)
             if not h["ok"]:
                 raise ToolError(did_not_answer("board", board, True, ""))
+        _access.refusal("call", reason="not_offered", actor=user or "", tool=name)
         raise ToolError(not_offered(name))
 
 

@@ -36,6 +36,8 @@ _lock = threading.Lock()
 _last: dict[str, float] = {}                                  # event key -> when it was last written (`once`)
 _seen: dict[tuple[str, str, str], float] = {}                 # (event, reason, account) -> when `refusal` last wrote it
 _bucket: dict[str, list[float]] = {}                          # reason -> [window start, lines written, lines held back]
+_calls: dict[tuple[str, str, str, str, str], list[float]] = {}  # (member, board, tool, outcome, reason) -> [when `call` last wrote it, calls held back since]
+CALL_WINDOW = 60.0                                            # one `call` line per (member, board, tool, outcome, reason) in this many seconds, with a count of the calls it stands for
 WINDOW = 3600.0                                               # one line per (event, reason, account) in this many seconds
 CAP = 60                                                      # lines per reason in one window, whoever the accounts are
 MAX_KEYS = 2000
@@ -92,12 +94,17 @@ def once(key: str, seconds: float = 3600.0) -> bool:
         return True
 
 
-def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "", board: str = "", reason: str = "", changes: list[dict[str, Any]] | None = None) -> None:
-    """Write one line. Never raises."""
+def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "", board: str = "", reason: str = "", changes: list[dict[str, Any]] | None = None,
+          tool: str = "", count: int = 0) -> None:
+    """Write one line. Never raises. `tool` (a tool or route name, never its arguments) and `count` (the calls a `call` line stands for) are in the line only when given."""
     try:
         ts = _now()
         rec: dict[str, Any] = {"ts": dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "event": name, "outcome": outcome,
                                "actor": actor, "account": account, "board": board, "reason": reason, "changes": changes or []}
+        if tool:
+            rec["tool"] = tool
+        if count:
+            rec["count"] = count
         rec = {k: (_scrub(v) if k != "ts" else v) for k, v in rec.items()}
         line = json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
     except Exception as e:  # noqa: BLE001
@@ -134,7 +141,7 @@ def refusal(name: str, outcome: str = "refused", *, reason: str, account: str = 
         if b is None or now - b[0] >= WINDOW:
             note = int(b[2]) if b is not None else 0
             b = _bucket[reason] = [now, 0.0, 0.0]
-        key = (name, reason, account)
+        key = (name, reason, account or str(kw.get("actor", "")))
         if now - _seen.get(key, -1e18) < WINDOW or b[1] >= CAP:
             b[2] += 1
             write = False
@@ -146,6 +153,31 @@ def refusal(name: str, outcome: str = "refused", *, reason: str, account: str = 
         event("suppressed", "ok", reason=reason, changes=[{"field": "held_back", "before": None, "after": note}])
     if write:
         event(name, outcome, reason=reason, account=account, **kw)
+
+
+def call(member: str, board: str, tool: str, outcome: str = "ok", reason: str = "") -> None:
+    """One line for a call a signed-in member made through the front door: who (the member's key in the members file), which board, which tool, and how it ended (`ok`, `refused` or
+    `error`, with a `reason` for the last two). Never the token and never the call's arguments. A busy member would make a line per call, so the same (member, board, tool, outcome, reason)
+    is written at most once in CALL_WINDOW seconds, and its `count` is the calls since the previous line of that key, this one included (a call that ends another way is another key, so
+    a failure is written at once). The first call after a quiet spell is always written. Never raises."""
+    try:
+        now = _now()
+        key = (member, board, tool, outcome, reason)
+        with _lock:
+            if len(_calls) > MAX_KEYS:
+                for k in [k for k, v in _calls.items() if now - v[0] >= CALL_WINDOW]:
+                    del _calls[k]
+                if len(_calls) > MAX_KEYS:
+                    _calls.clear()
+            have = _calls.get(key)
+            if have is not None and now - have[0] < CALL_WINDOW:
+                have[1] += 1
+                return
+            n = int(have[1]) + 1 if have is not None else 1
+            _calls[key] = [now, 0.0]
+        event("call", outcome, actor=member, board=board, reason=reason, tool=tool, count=n)
+    except Exception as e:  # noqa: BLE001
+        _journal(f"access log: call not written: {e.__class__.__name__}")
 
 
 def _fields(entry: Any) -> dict[str, Any]:
