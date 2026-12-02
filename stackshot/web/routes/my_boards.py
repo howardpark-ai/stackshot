@@ -99,28 +99,32 @@ def _row(name: str, title: str) -> str:
     return '<li><a href="' + html.escape(_href(name), quote=True) + '">' + html.escape(title) + "</a></li>"
 
 
-def _item_href(name: str, path: str) -> str:
-    """Where the item at `path` (`/items/<id>`) of the board `name` is: on this server's own board its address here (`under`), on any other `/<name>` + path, the board's own address."""
-    if name not in (_door.settings().board, _door_members.own_address()):
-        return "/" + name + path
-    return _ui.under(path)
+def _own(name: str) -> bool:
+    """Whether this server serves the board `name` (its id or its address): its rows are drawn here, every other board's are placed from that board's own server."""
+    return name in (_door.settings().board, _door_members.own_address())
 
 
 def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None) -> str:
-    """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, counts, search) and its side panel are drawn only
-    for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board."""
+    """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, search) and its side panel are drawn only
+    for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board. The header's count
+    cards add up every board the person is on (`all_boards.totals`) and the row of board links sits under the search box; a person with no header gets both at the top of the page."""
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.title"))
     head, board = _head(title)
-    if reads and boards:      # the all-boards view: what waits on the person on every board they are on (all_boards.py, all_boards_view.py); its compact list of boards keeps the rows of the list
-        body = _view.body(reads, _href, _item_href)
+    top = ""
+    tail = ""
+    cards = chips = ""
+    if reads and boards:      # the all-boards view: the rows every board draws for the person (all_boards.py, all_boards_view.py)
+        cards, chips = board.home_counts(totals=_view.totals(reads)), _view.chips(reads, _href)
+        body = board.sent_notes_html() + _view.body(reads, _href, _own)
+        tail = R.row_scripts()
     else:
-        body = "<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>"
+        body = f"<h1>{title}</h1>" + ("<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>")
     body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'      # under the list for a member and for a person with no board here alike: the latter's page has no header or menu
     if not member:
-        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top"><h1>{title}</h1>{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + '</body></html>'
-    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header()}<h1>{title}</h1>{body}</main>' + board.panel_tail()
-            + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
+        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{cards}{chips}{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + '</body></html>'
+    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips)}{body}</main>' + board.panel_tail()
+            + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + '</body></html>')
 
 
 def signed_out_page() -> str:

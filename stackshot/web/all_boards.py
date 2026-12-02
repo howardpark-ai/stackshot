@@ -1,7 +1,7 @@
 """all_boards.py (web): what waits on one person on every board they are on, read for the all-boards view at the address root (routes/my_boards.py draws it, web/all_boards_view.py is its markup).
 
 `read_all(address)` returns one `Read` per board the front door's members file lists for the sign-in address `address` (`behind_door_members.board_ids_of`: the file is read now, by stamp), in the file's order, and
-no other: a board the person is not on is never asked and never named. Each is the answer of that board's own home lists (`home_lists.read`, the lists the board's home page draws), as its state:
+no other: a board the person is not on is never asked and never named. Each is the answer of that board's own home lists (`home_rows.read`: the counts and the rows the board's own home page draws, as markup), as its state:
 
   ok       the board answered (`data` holds it)
   slow     no answer inside TIMEOUT_SECONDS
@@ -10,7 +10,7 @@ no other: a board the person is not on is never asked and never named. Each is t
   away     this server has no way to ask the board (no `[frontdoor]` entry for it, or no identity secret)
   error    any other failure, the credential file that cannot be read included
 
-The board this server serves is read in-process. Every other board is read as the front door reads for a caller: `GET /frontdoor/home-lists` (routes/door_home.py) with the front door's credential for that
+The board this server serves is read in-process. Every other board is read as the front door reads for a caller: `GET /frontdoor/home-rows` (routes/door_home.py) with the front door's credential for that
 board and the member's signed identity, built by the one function that builds a front door call's headers (`frontdoor.backend.Backends.http_headers`). The board checks both and the membership, so a read for
 the person shows nothing of a board whose file does not list them, whatever this server holds. All boards are read at once; a failure of one is its state and never the others'. An answer, a failure
 included, is kept CACHE_SECONDS per (member, board) so a page load does not ask again at once. Nothing printed or logged holds a header, a token, a url or a secret: a failure is logged by the board's id and
@@ -29,13 +29,13 @@ from starlette.concurrency import run_in_threadpool
 from stackshot.core import behind_door_members as _members
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import frontdoor_config as _fc
-from stackshot.web import home_lists as _lists
+from stackshot.web import home_rows as _rows
 
 log = logging.getLogger("stackshot.all_boards")
 TIMEOUT_SECONDS = 3.0
 CACHE_SECONDS = 5.0
 CACHE_MAX = 256
-PATH = "/frontdoor/home-lists"      # routes/door_home.py PATH (not imported: that module needs the server)
+PATH = "/frontdoor/home-rows"      # routes/door_home.py PATH (not imported: that module needs the server)
 OK, SLOW, CLOSED, REFUSED, AWAY, ERROR = "ok", "slow", "closed", "refused", "away", "error"
 
 _cache: dict[tuple[str, str], tuple[float, "Read"]] = {}
@@ -67,17 +67,17 @@ async def _over_http(settings: Any, backend: Any, member: str) -> Read:
         r = await c.get(url)
     if r.status_code in (401, 403):
         return Read(backend.name, "", REFUSED)
-    if r.status_code != 200 or len(r.content) > 4_000_000:
+    if r.status_code != 200 or len(r.content) > 12_000_000:
         return Read(backend.name, "", ERROR)
     data = r.json()
-    return Read(backend.name, "", OK, data) if _lists.valid(data) else Read(backend.name, "", ERROR)
+    return Read(backend.name, "", OK, data) if _rows.valid(data) else Read(backend.name, "", ERROR)
 
 
 async def _one(bid: str, name: str, address: str, member: str, own: str) -> Read:
     """The read of one board, never raising."""
     try:
         if bid == own:
-            data = await asyncio.wait_for(run_in_threadpool(_lists.read, _lists.viewer_of(address)), TIMEOUT_SECONDS)
+            data = await asyncio.wait_for(run_in_threadpool(_rows.read, _rows.viewer_of(address)), TIMEOUT_SECONDS)
             return Read(bid, name, OK, data)
         settings = _fc.parse()[0]
         backend = next((b for b in settings.backends if b.name == bid and b.kind == "board"), None)
@@ -88,11 +88,11 @@ async def _one(bid: str, name: str, address: str, member: str, own: str) -> Read
     except (asyncio.TimeoutError, TimeoutError):
         return Read(bid, name, SLOW)
     except OSError as e:
-        log.info("home lists of board %s: %s", bid, type(e).__name__)
+        log.info("home rows of board %s: %s", bid, type(e).__name__)
         return Read(bid, name, CLOSED)
     except Exception as e:  # noqa: BLE001  (a board that fails is its own grey section, never the page's failure; the transport's own timeout and connect errors are told by class)
         kind = type(e).__name__
-        log.info("home lists of board %s: %s", bid, kind)
+        log.info("home rows of board %s: %s", bid, kind)
         return Read(bid, name, SLOW if "Timeout" in kind else CLOSED if "Connect" in kind else ERROR)
 
 
@@ -119,4 +119,6 @@ async def read_all(address: str) -> list[Read]:
 
 def totals(reads: list[Read]) -> dict[str, int]:
     """{list: sum of the counts of the boards that answered}: each board's own count added, never a count made from rows, and nothing from a board that did not answer."""
-    return {k: sum(r.data["counts"][k] for r in reads if r.ok) for k in _lists.LISTS}
+    out = {k: sum(r.data["counts"][k] for r in reads if r.ok) for k in _rows.LISTS + (_rows.CLOSED,)}
+    out["new"] = sum(r.data["new"] for r in reads if r.ok)
+    return out
