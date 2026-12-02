@@ -1,0 +1,23 @@
+# stackshot-unit-freshness.service — one run of the unit freshness check (`python -m stackshot.tools.unit_freshness`): stackshot.service and every active or failed stackshot-board-* unit are asked which commit
+# they run (/healthz?format=json, running_commit) and the answer is compared with the last-good commit (<paths.state>/releases/last-good). A unit that runs older code for over 10 minutes writes one
+# `unit_stale unit=<name> running=<sha> live=<sha> since=<time>` line to the journal (journalctl --user -u stackshot-unit-freshness.service), a unit that does not answer one `unit_unreachable ...` line, and either
+# also sends one message that asks nothing to [release] report_to, the place release.sh reports to; the unit then ends with exit 1. All fresh: `unit_fresh n=<count>`, once a day. No model call. Started by stackshot-unit-freshness.timer.
+# Install: ./install.sh units (an install run with STACKSHOT_READ_ONLY=1 leaves it out: a standby has no last-good record)
+[Unit]
+Description=stackshot — check that no server unit runs older code than the last release
+# model lane: none — no model is called: the unit reads healthz and a record
+X-Model-Lane=none
+X-Model-Note=no model call: compares the commit each server unit runs with the last-good commit
+# the job's project, as the Agents tab shows it (<scope>/<project>); a timer without it is reported as no-project
+X-Project=@AUDIT_PROJECT@
+X-Runs-With=servers
+# X-Runs-With=servers: the job runs with the stackshot server and moves when the server moves
+
+[Service]
+Type=oneshot
+TimeoutStartSec=5min
+WorkingDirectory=@CHECKOUT@
+Environment=STACKSHOT_CONFIG=@CONFIG@
+# ~/.local/bin first, as in the other units (a user manager started after a reboot has no ~/.local/bin on its PATH)
+Environment=PATH=@HOME@/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@UV@ run --project @CHECKOUT@ --locked python -m stackshot.tools.unit_freshness

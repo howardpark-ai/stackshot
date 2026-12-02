@@ -1,0 +1,14 @@
+# stackshot-unit-freshness.timer — the unit freshness check every 10 minutes, the first one 5 minutes after the machine boots.
+# Install: ./install.sh units — an install run with STACKSHOT_READ_ONLY=1 leaves it out
+[Unit]
+Description=stackshot — check that no server unit runs older code than the last release
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+AccuracySec=1min
+RandomizedDelaySec=0
+Unit=stackshot-unit-freshness.service
+
+[Install]
+WantedBy=timers.target

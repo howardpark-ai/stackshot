@@ -84,7 +84,7 @@ def render_out(cfg, *names, env=None):
     return r.returncode, r.stdout, r.stderr
 
 BASE = ["stackshot.service", "stackshot-reload.service", "stackshot-reload.path"]
-MEMOU = ["stackshot-memo-files-clean.service", "stackshot-memo-files-clean.timer"]      # the memo-box files' daily clean-up: on every box unless the run has STACKSHOT_READ_ONLY=1
+MEMOU = ["stackshot-memo-files-clean.service", "stackshot-memo-files-clean.timer", "stackshot-unit-freshness.service", "stackshot-unit-freshness.timer"]      # the memo-box files' daily clean-up and the unit freshness check (every 10 minutes): on every box unless the run has STACKSHOT_READ_ONLY=1
 rc, units, out = render(conf("off.toml"))
 check("off: render succeeds", rc == 0, out[-400:])
 check("off: the server units and the puller, no portal-sync, no anchor-hub", units == BASE + ["stackshot-puller.service"] + MEMOU, units)
@@ -417,6 +417,8 @@ rc, out, calls = units(conf("memo-u.toml"), env=MH)
 check("units: the memo-files pair is installed, the timer enabled and started, the service never started or enabled",
       rc == 0 and all((mdir_ / n).is_file() for n in MEMOU) and "--user enable --now --quiet stackshot-memo-files-clean.timer" in calls
       and not any("stackshot-memo-files-clean.service" in c for c in calls), (calls, out[-500:]))
+check("units: the unit freshness timer is enabled and started every 10 minutes, its service never started",
+      "--user enable --now --quiet stackshot-unit-freshness.timer" in calls and not any("stackshot-unit-freshness.service" in c for c in calls), calls)
 rc, mt, _ = render_out(conf("memo-u.toml"), "stackshot-memo-files-clean.timer"); rc2, ms, _ = render_out(conf("memo-u.toml"), "stackshot-memo-files-clean.service")
 check("the timer is daily and persistent; the service runs `stackshot memo-files-clean` as a oneshot with the labels of the other timers' services",
       "\nOnCalendar=*-*-* 04:20:00\n" in mt and "\nPersistent=true\n" in mt and "\nType=oneshot\n" in ms and re.search(r"(?m)^ExecStart=\S+ run --project " + re.escape(STACK) + r" --locked stackshot memo-files-clean$", ms)
