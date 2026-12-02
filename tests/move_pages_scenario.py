@@ -1,0 +1,316 @@
+"""Scenario test for move_pages.py (the move of a project's pages from one gbrain brain to another) — two scripted brain stand-ins, no gbrain CLI, no database.
+
+The stand-ins are dicts behind a fake `gb(side, args, stdin)`: `call get_page`, `call list_pages`, `put` (with `--expected-revision`), `call delete_page`.
+Covers: the dry run writes nothing (plan and copy); the plan's counts, outside-link report and mirror-URL count; the project record comparison; `--keep`;
+copy, with a read-back and a ledger; an idempotent rerun; a changed source (verify and stub refuse, a second copy puts again); a partial failure and its
+resume; verify catching a flipped byte; stub only for a verified, unchanged page, and never a delete on the source; `--undo-copy` deleting from the target only;
+a different page in the target left alone; batches of 25.
+
+    tests/run-suite move_pages        → exit 0 / 1"""
+import contextlib, io, json, os, pathlib, re, sys
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="movepages-"); T = pathlib.Path(tmp)
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+for key, val in (("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("store", f"{tmp}/store")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "store").mkdir(); (T / "brain").mkdir()
+os.environ["STACKSHOT_CONFIG"] = f"{tmp}/stackshot.toml"
+sys.path.insert(0, STACK)
+fails = []; ran = []
+def check(name, ok, detail=""):
+    ran.append(name)
+    if not ok: fails.append(name); print(f"FAIL {name}\n     {str(detail)[:600]}")
+
+from stackshot.projects import move_pages as mp
+from stackshot.projects import project_registry as pr
+
+MIRROR = "https://notes.example.invalid/acme/notes/blob/main/{slug}.md"
+mp.MIRROR = MIRROR
+def page(title, body, timeline=(), facts=False):
+    t = "".join(f"- **2026-01-0{i + 1}** | src — {x}\n" for i, x in enumerate(timeline))
+    f = "<!-- gbrain:facts:begin -->\n| claim | value |\n|---|---|\n| a | 1 |\n| b | 2 |\n<!-- gbrain:facts:end -->\n" if facts else ""
+    return f"---\ntype: project\nname: {title}\ntags:\n  - t1\n---\n# {title}\n\n{body}\n{f}\n<!-- timeline -->\n{t}"
+
+# The shapes below are the ones gbrain's own operations return (read from its source: list_pages and get_timeline answer with a BARE ARRAY, list_pages rows carry
+# source_id, put over an existing page needs the revision just read, delete_page needs expected_revision, a missing page is the code page_not_found).
+LIST_ROW = {"slug": "", "source_id": "default", "type": "project", "title": "Dummy", "updated_at": "2026-01-01 00:00:00+00", "updated_at_iso": "2026-01-01T00:00:00.000Z"}
+TIMELINE_ROW = {"id": 1, "slug": "", "date": "2026-01-01", "source": "src", "summary": "dummy", "detail": ""}
+NOTICE = "\nUPGRADE_AVAILABLE 0.1 0.2\ngbrain 0.1 -> 0.2 available.\n"
+class Brain:
+    """One scripted brain: slug -> [content, revision]; every call is logged."""
+    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None; self.sources = {}; self.calls = []; self.putargs = []; self.tl_extra = {}
+    def rev(self): self.n += 1; return f"{self.name}-r{self.n}"
+    def set(self, slug, content): self.pages[slug] = [content, self.rev()]
+    def writes(self): return [x for x in self.log if x[0] in ("put", "delete")]
+
+SRC, DST = Brain("src"), Brain("dst")
+def err(code): return 1, json.dumps({"error": code, "code": code, "message": code})
+def fake_gb(side, args, stdin=None):
+    b = SRC if side.name == "source" else DST
+    if args[0] == "call":
+        tool, prm = args[1], json.loads(args[2]); b.calls.append((tool, prm))
+        if tool == "get_page":
+            s = prm["slug"]
+            if s not in b.pages: return err("page_not_found")
+            return 0, json.dumps({"content": b.pages[s][0], "revision": b.pages[s][1]}) + NOTICE
+        if tool == "list_pages":
+            keys = sorted(k for k in b.pages if k.startswith(prm.get("slug_prefix", "")))
+            rows = [{**LIST_ROW, "slug": k, "source_id": src} for k in keys for src in b.sources.get(k, ["default"])]
+            if prm.get("sort") != "slug": rows.reverse()       # the default order is updated_desc: a caller that does not sort gets unstable pages
+            o, l = prm.get("offset", 0), min(prm.get("limit", 50), 100)
+            return 0, json.dumps(rows[o:o + l], indent=2) + NOTICE
+        if tool == "get_timeline":
+            s = prm["slug"]
+            n = len(mp.DATED.findall(b.pages[s][0])) + b.tl_extra.get(s, 0) if s in b.pages else 0
+            return 0, json.dumps([{**TIMELINE_ROW, "slug": s, "id": i} for i in range(n)]) + NOTICE
+        if tool == "delete_page":
+            s = prm["slug"]
+            if s not in b.pages: return err("page_not_found")
+            if prm.get("expected_revision") is None: return err("revision_required")
+            if prm["expected_revision"] != b.pages[s][1]: return err("revision_conflict")
+            b.log.append(("delete", s)); b.pages.pop(s); return 0, json.dumps({"status": "deleted", "slug": s})
+        return err("unknown_tool")
+    if args[0] == "put":
+        s = args[1]; b.putargs.append((s, list(args[2:])))
+        if s in b.fail_put: return 1, '{"error": "boom"}'
+        if s in b.pages:
+            if "--expected-revision" not in args: return err("revision_required")
+            if b.pages[s][1] != args[args.index("--expected-revision") + 1]: return err("revision_conflict")
+        b.log.append(("put", s)); b.set(s, b.mangle(s, stdin) if b.mangle else stdin); return 0, "{}"
+    return 1, "{}"
+REAL_GB = mp.gb
+mp.gb = fake_gb
+
+def run(*argv, expect=None):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): rc = mp.main(["--from-home", "/h/src", "--to-home", "/h/dst", "--manifest", str(T / "run" / "manifest.json"), "--prefix", "projects/demo", *argv])
+    return rc, buf.getvalue()
+MAN = T / "run" / "manifest.json"; LED = T / "run" / "manifest.json.ledger.jsonl"
+def reset():
+    SRC.pages.clear(); DST.pages.clear(); SRC.log.clear(); DST.log.clear(); SRC.fail_put.clear(); DST.fail_put.clear(); DST.mangle = None
+    for b in (SRC, DST): b.calls.clear(); b.putargs.clear(); b.sources.clear(); b.tl_extra.clear()
+    for f in (MAN, LED):
+        if f.exists(): f.unlink()
+def seed():
+    reset()
+    SRC.set("projects/demo", page("Stackshot", "See [[projects/demo/design]] and [[projects/other-project]] and [[people/ann|Ann]].\n"
+            "Notes: https://notes.example.invalid/acme/notes/blob/main/projects/demo/design.md and https://notes.example.invalid/acme/notes/blob/main/projects/other-project.md", ["one", "two", "three"], facts=True))
+    SRC.set("projects/demo/design", page("Design", "Back to [[projects/demo]]; kept page [[projects/demo/private]].", ["a"]))
+    SRC.set("projects/demo/private", page("Private", "stays", ["x"]))
+    SRC.set("projects/demo/notes", page("Notes", "plain", []))
+    SRC.set("projects/demo-labs", page("Labs", "another project that only shares the name prefix", ["l"]))
+    SRC.set("projects/other-project", page("Other", "elsewhere", ["o"]))
+    SRC.log.clear()
+SET = ["projects/demo", "projects/demo/design", "projects/demo/notes"]      # with --keep private
+KEEP = ["--keep", "projects/demo/private"]
+
+# ---- plan: reads only
+seed(); pr.entries = lambda: {"p1": {"page": "projects/demo"}, "p2": {"page": "projects/demo/design"}, "p3": {"page": "projects/demo/ghost"}, "p4": {"page": "projects/other-project"}}
+rc, out = run(*KEEP, "--phase", "plan")
+check("plan: exit 0", rc == 0, out)
+check("plan: lists the set without the kept page and without the other project", all(f"plan {s} " in out for s in SET) and "demo/private  (" not in out and "demo-labs" not in out and "other-project  (" not in out, out)
+check("plan: sizes, timeline rows, facts rows and mirror URLs of the top page", "plan projects/demo  (" in out and "3 timeline row(s), 2 facts row(s), 2 mirror URL(s)" in out, out)
+check("plan: the outside links are listed, the inside ones are not", "projects/demo: [[projects/other-project]]" in out and "projects/demo: [[people/ann]]" in out
+      and "mirror URL of projects/other-project" in out and "[[projects/demo/design]]" not in out and "mirror URL of projects/demo/design" not in out, out)
+check("plan: a link to a kept page counts as outside", "projects/demo/design: [[projects/demo/private]]" in out, out)
+check("plan: the record comparison names a page the record lacks and a key with no page", "page the record lacks: projects/demo/private" in out and "page the record lacks: projects/demo/notes" in out
+      and "record key with no page: projects/demo/ghost" in out and "other-project" not in out.split("record:")[1].split("links pointing")[0], out)
+check("plan: nothing written (no brain write, no manifest, no ledger, no run folder)", not SRC.writes() and not DST.writes() and not MAN.exists() and not LED.exists() and not (T / "run").exists())
+check("plan: the source and the target must differ", mp.main(["--from-home", "/h/a", "--to-home", "/h/a", "--prefix", "projects/demo"]) == 2)
+
+# ---- the dry run of copy writes nothing
+rc, out = run(*KEEP, "--phase", "copy")
+check("copy dry run: says what it would put and writes nothing", rc == 0 and "would be put" in out and not DST.pages and not DST.writes() and not MAN.exists() and not LED.exists(), out)
+rc, out = run(*KEEP, "--phase", "copy", "--dry-run")
+check("--dry-run is the same", rc == 0 and not DST.pages, out)
+
+# ---- copy, apply
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+man = json.loads(MAN.read_text()); led = [json.loads(l) for l in LED.read_text().splitlines()]
+check("copy: exit 0 and every page of the set is in the target, byte for byte", rc == 0 and sorted(DST.pages) == sorted(SET) and all(DST.pages[s][0] == SRC.pages[s][0] for s in SET), out)
+check("copy: the kept page, the sibling project and the other project stay out", not any(k in DST.pages for k in ("projects/demo/private", "projects/demo-labs", "projects/other-project")))
+check("copy: the ledger records every put", [r["slug"] for r in led if r["op"] == "put"] == SET and all(r["target"] == "target" for r in led), led)
+check("copy: the manifest holds each page's revision and marks it copied", all(man["pages"][s]["copied"] and man["pages"][s]["rev"] == SRC.pages[s][1] for s in SET), man)
+check("copy: the source was not written", not SRC.writes())
+n = len(DST.writes())
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("copy rerun: idempotent, no put at all", rc == 0 and len(DST.writes()) == n and out.count("already in the target") == len(SET), out)
+
+# ---- verify
+rc, out = run(*KEEP, "--phase", "verify", "--apply")
+man = json.loads(MAN.read_text())
+check("verify: exit 0, the totals agree, every page is marked verified", rc == 0 and "pages 3" in out and all(man["pages"][s]["verified"] for s in SET), out)
+tot = re.search(r"bytes source (\d+) / target (\d+), timeline rows (\d+) / (\d+), facts rows (\d+) / (\d+)", out)
+check("verify: the counts are equal on both sides and non-zero", tot and tot.group(1) == tot.group(2) and tot.group(3) == tot.group(4) == "4" and tot.group(5) == tot.group(6) == "2", out)
+c = DST.pages["projects/demo/design"][0]; DST.pages["projects/demo/design"][0] = c.replace("Back to", "Back tp", 1)
+rc, out = run(*KEEP, "--phase", "verify", "--apply")
+man = json.loads(MAN.read_text())
+check("verify: a flipped byte in the target fails, names the page and unmarks it", rc == 1 and "FAIL projects/demo/design: body differs" in out and not man["pages"]["projects/demo/design"]["verified"]
+      and man["pages"]["projects/demo"]["verified"], out)
+rc, out = run(*KEEP, "--phase", "stub", "--apply")
+check("stub: refuses a page that is not verified, stubs the verified ones", rc == 1 and "projects/demo/design: not stubbed: the copy is not verified" in out and SRC.pages["projects/demo/design"][0].startswith("---\ntype: project"), out)
+SRC_AFTER_FIRST = {s: SRC.pages[s][0] for s in SET}
+check("stub: the verified pages became pointers to the new brain; nothing was deleted on the source", SRC.pages["projects/demo"][0].startswith("---\ntype: redirect")
+      and "redirect_to: projects/demo" in SRC.pages["projects/demo"][0] and "moved to the new brain" in SRC.pages["projects/demo"][0] and not [x for x in SRC.log if x[0] == "delete"])
+check("stub: the pages of other projects and the kept page were not touched", all(SRC.pages[s][0].startswith("---\ntype: project") for s in ("projects/demo/private", "projects/demo-labs", "projects/other-project")))
+
+# ---- a changed source, a changed target page, resume
+seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply")
+SRC.set("projects/demo/notes", SRC.pages["projects/demo/notes"][0] + "- **2026-02-01** | src — late edit\n")
+rc, out = run(*KEEP, "--phase", "stub", "--apply")
+check("stub: a page that changed since the copy is refused and reported; the others are stubbed", rc == 1 and "projects/demo/notes: refused: changed on the source since the copy" in out
+      and SRC.pages["projects/demo/notes"][0].startswith("---\ntype: project") and SRC.pages["projects/demo"][0].startswith("---\ntype: redirect"), out)
+rc, out = run(*KEEP, "--phase", "verify", "--apply")
+check("verify: the changed source is reported", rc == 1 and "projects/demo/notes" in out and "source changed since the copy" in out, out)
+w = len(DST.writes())
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("copy: the changed page is put again, the others are skipped", rc == 0 and len(DST.writes()) == w + 1 and DST.writes()[-1] == ("put", "projects/demo/notes") and "put again" in out, out)
+check("copy: the stubbed pages are not put (their source is a pointer)", out.count("already a pointer page") == 2, out)
+rc, out = run(*KEEP, "--phase", "verify", "--apply"); rc2, out2 = run(*KEEP, "--phase", "stub", "--apply")
+check("then verify and stub finish the move", rc == 0 and rc2 == 0 and SRC.pages["projects/demo/notes"][0].startswith("---\ntype: redirect"), out + out2)
+
+seed(); DST.fail_put.add("projects/demo/design")
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+man = json.loads(MAN.read_text())
+check("partial failure: the run reports it, keeps going and records what is done", rc == 1 and "FAIL put projects/demo/design" in out and sorted(DST.pages) == ["projects/demo", "projects/demo/notes"]
+      and not man["pages"].get("projects/demo/design"), out)
+DST.fail_put.clear(); DST.log.clear()
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("resume: only the missing page is put", rc == 0 and DST.writes() == [("put", "projects/demo/design")] and out.count("already in the target") == 2, (out, DST.writes()))
+
+seed(); DST.set("projects/demo/notes", "---\ntype: note\n---\nsomeone else's page\n"); DST.log.clear()
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("a different page already in the target is refused and left alone", rc == 1 and "projects/demo/notes: a different page already stands in the target" in out and DST.pages["projects/demo/notes"][0].endswith("someone else's page\n")
+      and ("put", "projects/demo/notes") not in DST.writes(), out)
+rc, out = run(*KEEP, "--phase", "copy", "--apply", "--undo-copy")
+check("undo-copy: deletes only what the ledger lists, from the target, and never touches the source or the foreign page",
+      rc == 0 and sorted(DST.pages) == ["projects/demo/notes"] and not SRC.writes() and sorted(x[1] for x in DST.log if x[0] == "delete") == ["projects/demo", "projects/demo/design"], (out, DST.log))
+rc, out = run("--undo-copy")
+check("undo-copy again: nothing left to delete", rc == 0 and "no page" in out, out)
+
+# ---- undo-copy dry run, a changed target page, a flipped read-back
+seed(); run(*KEEP, "--phase", "copy", "--apply"); DST.log.clear()
+rc, out = run("--undo-copy")
+check("undo-copy dry run: lists and deletes nothing", rc == 0 and out.count("would delete") == 3 and len(DST.pages) == 3 and not DST.writes(), out)
+DST.pages["projects/demo/notes"][0] += "edited after the copy\n"
+rc, out = run("--undo-copy", "--apply")
+check("undo-copy: a target page changed since the put is not deleted", rc == 1 and "projects/demo/notes: the target page changed" in out and "projects/demo/notes" in DST.pages and len(DST.pages) == 1, out)
+seed(); DST.mangle = lambda s, c: c.replace("plain", "plaim")
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("copy: a read-back that differs is a failure and the page is not marked copied", rc == 1 and "projects/demo/notes: read-back differs" in out and not json.loads(MAN.read_text())["pages"].get("projects/demo/notes"), out)
+
+# ---- --mirror-dir: the board's page files
+import shutil
+MD = T / "pages"
+def _raised(f):
+    try: f()
+    except ValueError: return True
+    return False
+seed()
+rc, out = run(*KEEP, "--phase", "copy", "--mirror-dir", str(MD))
+check("mirror dir, dry run: lists the files, writes none", rc == 0 and all(f"would write {MD}/{s}.md" in out for s in SET) and not MD.exists(), out)
+rc, out = run(*KEEP, "--phase", "copy", "--apply", "--mirror-dir", str(MD))
+check("mirror dir: each verified page is written to <dir>/<slug>.md with the target's bytes, folders created", rc == 0 and all((MD / f"{s}.md").read_bytes() == DST.pages[s][0].encode() for s in SET)
+      and not (MD / "projects/demo/private.md").exists(), out)
+before = {s: (MD / f"{s}.md").stat().st_mtime_ns for s in SET}
+rc, out = run(*KEEP, "--phase", "copy", "--apply", "--mirror-dir", str(MD))
+check("mirror dir: a rerun writes the same bytes (files left as they are)", rc == 0 and all((MD / f"{s}.md").read_bytes() == DST.pages[s][0].encode() for s in SET) and before == {s: (MD / f"{s}.md").stat().st_mtime_ns for s in SET}, out)
+(MD / "projects/demo/notes.md").unlink()
+rc, out = run(*KEEP, "--phase", "copy", "--apply", "--mirror-dir", str(MD))
+check("mirror dir: a lost file is written back on a rerun, though the page is skipped", rc == 0 and (MD / "projects/demo/notes.md").exists(), out)
+rc, out = run(*KEEP, "--phase", "verify", "--mirror-dir", str(MD))
+check("mirror dir: verify passes when the files match the target", rc == 0, out)
+(MD / "projects/demo/design.md").write_bytes(b"x" + (MD / "projects/demo/design.md").read_bytes()[1:])
+(MD / "projects/demo/notes.md").unlink()
+rc, out = run(*KEEP, "--phase", "verify", "--mirror-dir", str(MD))
+check("mirror dir: verify catches a changed file and a missing file", rc == 1 and "design.md differs from the target" in out and "no file" in out and "notes.md" in out, out)
+check("mirror dir: unsafe slugs are refused", all(_raised(lambda x=x: mp.mirror_path(str(MD), x)) for x in ("../x", "projects/../../x", "/abs")))
+shutil.rmtree(MD, ignore_errors=True)
+
+# ---- --only, --limit, batches
+seed()
+rc, out = run(*KEEP, "--phase", "copy", "--apply", "--only", "projects/demo/design")
+check("--only: one page is put; its link to the top page still counts as inside", rc == 0 and sorted(DST.pages) == ["projects/demo/design"], out)
+rc, out = run(*KEEP, "--phase", "plan", "--only", "projects/demo/design")
+check("--only: the plan's outside list is judged against the whole set", "projects/demo/design: [[projects/demo]]" not in out and "[[projects/demo/private]]" in out, out)
+rc, out = run(*KEEP, "--phase", "copy", "--apply", "--limit", "1")
+check("--limit 1: one page of the set is looked at", rc == 0 and sorted(DST.pages) == ["projects/demo", "projects/demo/design"], (out, sorted(DST.pages)))
+seed()
+for i in range(30): SRC.set(f"projects/demo/p{i:02d}", page(f"P{i}", "x"))
+SRC.log.clear()
+rc, out = run("--phase", "copy", "--apply")
+check("batches of 25: 34 pages go in two batches, each read back", rc == 0 and "batch 1: 25 of 25" in out and "batch 2: 9 of 9" in out and len(DST.pages) == 34, out)
+rc, out = run("--phase", "verify", "--apply")
+check("batches: verify of the whole set", rc == 0 and "pages 34" in out, out)
+
+# ---- the real gbrain shapes and rules (findings 1 to 7 of the first verification)
+seed()
+srcs = mp.list_slugs(mp.Side("source", "/h/src", ""), "projects/demo")
+check("1 list_pages: a bare array of rows is read (not just its first object), sorted by slug with a literal prefix", list(srcs) == sorted(srcs) and len(srcs) == 4 and srcs["projects/demo"] == ["default"]
+      and all(c[1].get("sort") == "slug" and c[1].get("slug_prefix") == "projects/demo" for c in SRC.calls if c[0] == "list_pages"), (srcs, SRC.calls[:1]))
+for i in range(230): SRC.set(f"projects/demo/bulk{i:03d}", page("B", "x"))
+SRC.calls.clear(); srcs = mp.list_slugs(mp.Side("source", "/h/src", ""), "projects/demo")
+check("1 list_pages: paging by limit 100 and offset reaches every page (234 in three calls)", len(srcs) == 234 and [c[1]["offset"] for c in SRC.calls] == [0, 100, 200], (len(srcs), [c[1] for c in SRC.calls]))
+seed(); run(*KEEP, "--phase", "copy", "--apply")
+check("3 the first copy of new pages sends no revision", len(DST.putargs) == 3 and all(a == [] for s, a in DST.putargs), DST.putargs)
+SRC.set("projects/demo/design", SRC.pages["projects/demo/design"][0] + "- **2026-02-01** | src - edit\n")
+DST.putargs.clear(); rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("3 a changed source is put again against the target's revision just read (the CLI refuses a put over a page without it)", rc == 0 and len(DST.putargs) == 1 and DST.putargs[0][1][:1] == ["--expected-revision"] and DST.pages["projects/demo/design"][0] == SRC.pages["projects/demo/design"][0], (out, DST.putargs))
+DST.calls.clear(); rc, out = run("--undo-copy", "--apply")
+dels = [c[1] for c in DST.calls if c[0] == "delete_page"]
+check("2 undo-copy sends the revision it just read to delete_page (the CLI refuses a delete without it)", rc == 0 and len(dels) == 3 and all(d.get("expected_revision") for d in dels) and not DST.pages, (out, dels))
+TS = mp.Side("target", "/h", "")
+check("2 the stand-in itself refuses a delete with no revision", fake_gb(TS, ["call", "delete_page", json.dumps({"slug": "projects/demo/x"})])[0] == 1)
+DST.set("projects/demo/x", "---\n---\nx\n")
+check("2 ...and a put over an existing page with none (revision_required)", mp._rp.error_code(fake_gb(TS, ["put", "projects/demo/x"], "y")[1]) == "revision_required")
+check("2 ...and a delete with none on a page that is there", mp._rp.error_code(fake_gb(TS, ["call", "delete_page", json.dumps({"slug": "projects/demo/x"})])[1]) == "revision_required")
+DST.pages.clear()
+def read_with(fn):
+    mp.gb = fn
+    try: return mp.read(mp.Side("source", "/h", ""), "projects/demo/x")
+    except mp.Unreadable: return "raised"
+    finally: mp.gb = fake_gb
+check("4 read: the exact code page_not_found is an absent page", read_with(lambda side, args, stdin=None: err("page_not_found")) is None)
+check("4 read: 'host not found', 'command not found' and source_not_found are failures, never an absent page",
+      [read_with(lambda side, args, stdin=None, o=o: (rc, o)) for rc, o in ((1, "ssh: could not resolve hostname: host not found"), (127, "bash: gbrain: command not found"),
+                                                                            (1, json.dumps({"code": "source_not_found", "error": "source not found"})))] == ["raised"] * 3)
+for k in ("GBRAIN_DATABASE_URL", "DATABASE_URL"):
+    seed(); os.environ[k] = "postgres://u:neverprintme@h/db"
+    try: rc, out = run("--phase", "plan")
+    finally: os.environ.pop(k)
+    check(f"5 {k} in the environment and no env file on a side: refused, nothing read, the value not printed", rc == 2 and k in out and "neverprintme" not in out and not SRC.calls and not DST.calls, out)
+efa, efb = T / "a.env", T / "b.env"; efa.write_text("DATABASE_URL=postgres://u:aaaaaa@h/a\n"); efb.write_text("DATABASE_URL=postgres://u:bbbbbb@h/b\n")
+seed(); os.environ["DATABASE_URL"] = "postgres://u:neverprintme@h/db"
+try: rc, out = run("--phase", "plan", "--from-env", str(efa), "--to-env", str(efb)); rc1, out1 = run("--phase", "plan", "--from-env", str(efa))
+finally: os.environ.pop("DATABASE_URL")
+check("5 each side with an env file that sets it: the run goes on; one side without: refused", rc == 0 and "plan projects/demo " in out and rc1 == 2 and "target" in out1, (out, out1))
+seed(); run(*KEEP, "--phase", "copy", "--apply")
+check("6 server_timeline reads a bare array, and [] for a page the brain does not have", mp.server_timeline(mp.Side("source", "/h", ""), "projects/demo") == 3 and mp.server_timeline(TS, "projects/demo/none") == 0)
+DST.tl_extra["projects/demo"] = 2
+rc, out = run(*KEEP, "--phase", "verify")
+check("6 verify compares the timeline rows the two brains hold", rc == 1 and "timeline rows held by the brains 3 vs 5" in out, out)
+seed(); SRC.sources["projects/demo/design"] = ["default", "extra"]
+rc, out = run(*KEEP, "--phase", "plan"); rc2, out2 = run(*KEEP, "--phase", "copy", "--apply")
+check("7 a slug in more than one source is refused, in plan and in copy, and nothing is put", rc == 1 and rc2 == 1 and "more than one source" in out and "projects/demo/design: default, extra" in out and not DST.writes() and not DST.pages, (out, out2))
+seed(); rc, out = run(*KEEP, "--phase", "plan")
+check("7 the plan prints the source ids it saw", "source ids seen on the source: default" in out, out)
+
+# ---- the env file is read into the CLI environment and never printed
+envf = T / "db.env"; envf.write_text("# c\nexport DATABASE_URL='postgres://u:secretvalue123@h/db'\nOTHER=plainvalue9\n")
+ev = mp.load_env(str(envf))
+check("env file: values are read, quotes and export are taken off", ev == {"DATABASE_URL": "postgres://u:secretvalue123@h/db", "OTHER": "plainvalue9"}, ev)
+import subprocess
+class R:
+    returncode = 0; stdout = "connected to postgres://u:secretvalue123@h/db"; stderr = ""
+seen = {}
+def fake_run(cmd, **kw): seen["env"] = kw["env"]; return R()
+real = subprocess.run; mp.gb = REAL_GB; mp.subprocess.run = fake_run
+try: rc, out = mp.gb(mp.Side("t", "/h/x", str(envf)), ["x"])
+finally: mp.subprocess.run = real; mp.gb = fake_gb
+check("env file: the CLI gets GBRAIN_HOME and the settings; the output has the values blanked", seen["env"].get("GBRAIN_HOME") == "/h/x" and seen["env"].get("OTHER") == "plainvalue9" and "secretvalue123" not in out and "***" in out, (seen.get("env", {}).get("GBRAIN_HOME"), out))
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
