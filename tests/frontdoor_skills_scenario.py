@@ -155,7 +155,7 @@ async def main():
             check("owner: a write under team-skills/ is allowed", r == "wrote team-skills/board-wording", r)
             t = brain.pages["team-skills/board-wording"]
             check("owner: edited_by is the owner, set by the door in place of the caller's own", stamp_of(t) == json.dumps(OWNER) and t.count("edited_by") == 1 and "title: Wording" in t and t.endswith("Use short words."), t)
-            check("owner: the next reader gets it with get_skill", await fb.call(c, "get_skill", {"name": "board-wording"}) == t)
+            check("owner: the page is read back with get_page", await fb.call(c, "get_page", {"slug": "team-skills/board-wording"}) == t)
             l = handler.skills()
             check("owner: one log line names the owner, the tool, the slug and the carrier", len(l) == 1 and OWNER in l[0] and "put_page" in l[0] and "team-skills/board-wording" in l[0] and "result=written" in l[0] and "log+frontmatter" in l[0], l)
         async with client(srv, EDITOR) as c:
