@@ -678,6 +678,11 @@ def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
         pass
     except Exception as e:  # noqa: BLE001 — a record write that failed (a full disk, a lock file): the next tick sweeps again; the roles are rebuilt now all the same
         print(f"renamed agents: the sweep failed ({e!r}); roles.json is built from the record as it stands", file=sys.stderr, flush=True)
+    try:
+        from stackshot.projects import keeper_subpages as _ksub      # keeper_subpages.py imports this module
+        _ksub.sync_marks()                                 # a sub-page only an `agent:` line keeps, whose agent its project lists: marked in the record (the pages are not touched)
+    except Exception as e:  # noqa: BLE001 — the next tick tries again; the roles are built from the record as it stands
+        print(f"keeper marks: the minute sync's marks failed ({e!r})", file=sys.stderr, flush=True)
     live = None if rows is None else set().union(*_anc.sessions_of(rows))
     sessions = _anc.file_roles(reg, live, renames)
     ids = _anc.role_ids(sessions)          # step B: beside each name its permanent id where the registry resolves it (an extra top-level key; the keys of `sessions` stay names)

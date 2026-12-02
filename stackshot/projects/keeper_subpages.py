@@ -26,6 +26,8 @@ newest name, with a guard against a loop). A name that a project's map lists as 
 When sala's list of running sessions cannot be read the pass makes no plan at all, a dry run included, and exits 1: "nobody runs under the name" cannot be told from "unknown", and a wrong guess hands a
 running session's page to the project's keeper. The same holds when sala's rename log cannot be read, or sala lists sessions and none of the rows has an `aliases` field: an old name cannot then be told from a dead one. An empty list is read as ever.
 
+The minute sync (`project_registry._roles_sync`, through `sync_marks`) does the "mark" part on its own for the pages whose agent is on the agents map of the project above them, and for no other page (no rename is followed, no page is handed back, a page under a retired project is left); the rest stays for this pass and the gauge.
+
 It writes the project record and nothing else: no page (the page mirror stays off, and the `agent:` line stays as it is on every page), no roles file, no registry. The dry run reads the record, the registry
 file and sala's list of running sessions, and writes no file (it takes no lock either). It is idempotent: a second run finds nothing left to mark. The apply plans again inside the record's lock and writes
 that plan; its undo takes back the whole file and is refused once the record was written after the change (the printed hint names `restore --from-git` for that case).
@@ -299,6 +301,44 @@ def run(*, apply_: bool = False, live: set | None = None, renames: dict | None =
                                      f" (it puts the whole record file back and is refused, 409, once the record was written after this change; after a later write use `project.py restore --from-git REV --apply`, REV from `project.py restore --list`)"]
                                     if undo.get("file") else ["nothing to change: nothing written"])
     return res
+
+
+def own_marks(ents: dict, raw: dict) -> dict[str, str]:
+    """{sub-page key: agent} for the pages the minute sync marks by itself: a sub-page only an `agent:` line keeps (role `agent`, `keeper_source` legacy) whose agent is on the agents map of the project
+    record entry that holds the page (`own map`, no rename followed), under a project that is not retired, and for which the registry, with the mark laid, answers that agent by mark. Every other
+    legacy page is left to the gauge: an agent on another project's map, a renamed session, an agent on no map, a page under a project with no entry."""
+    _new, rows = build(ents, raw, set(), NO_RENAMES_MAP)      # live and renames only decide `inherit` and `leave` rows, which are not taken here
+    by_page = pr.by_page(ents)
+    want = {r["key"]: r["agent"] for r in rows if r["action"] == "mark" and r["where"] == "own map" and not r["renamed_from"]
+            and (ents.get(_holder(r["key"], by_page)) or {}).get("status") != "archived"}
+    if not want:
+        return {}
+    after = copy.deepcopy(ents)
+    for k, a in want.items():
+        after[_holder(k, by_page)].setdefault(_kp.PAGES, {})[k] = a
+    reg = pr.apply(raw, after)
+    return {k: a for k, a in want.items() if (lambda f: f.get("keeper_source") == "mark" and f.get("keeper_agent") == a)(_kp.fields(k, reg))}
+
+
+def sync_marks(*, by: str = "minute-sync", run_dir: Any = None, now: str | None = None) -> list[str]:
+    """The minute sync's step: mark each sub-page `own_marks` names, in one atomic write of the record (an undo file in the `restore` format, as `keeper-subpages --apply` keeps) → the page keys marked.
+    Idempotent: a marked page is no longer legacy, so a second call finds nothing and takes no lock. The pages are never touched, and the plan is made again inside the record's lock."""
+    d = prj._read()
+    ents = pr.parse({pr.SECTION: d["extra"].get(pr.SECTION, {}), pr.VERSION: d["extra"].get(pr.VERSION, pr.SCHEMA)})
+    if not ents or not own_marks(ents, prj.registry_raw()):      # nothing to do: no lock, no write
+        return []
+    done: list[str] = []
+
+    def work(ctx: pv.Ctx) -> dict:
+        by_page = pr.by_page(ctx.ents)
+        for k, a in own_marks(ctx.ents, ctx.raw).items():
+            ctx.ents[_holder(k, by_page)].setdefault(_kp.PAGES, {})[k] = a
+            done.append(k)
+        return {}
+    pv.txn(work, by=by, now=now, dry=False, undo={"pid": "", "run_dir": run_dir, "mode": "record"})
+    for k in done:
+        print(f"keeper marks: {k} marked by the minute sync (its `agent:` line names an agent of its project)", file=sys.stderr, flush=True)
+    return done
 
 
 def rename_log(rows: list | None, renames_of: Any) -> dict | None:
