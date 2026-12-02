@@ -4,7 +4,8 @@ The stand-ins are dicts behind a fake `gb(side, args, stdin)`: `call get_page`, 
 Covers: the dry run writes nothing (plan and copy); the plan's counts, outside-link report and mirror-URL count; the project record comparison; `--keep`;
 copy, with a read-back and a ledger; an idempotent rerun; a changed source (verify and stub refuse, a second copy puts again); a partial failure and its
 resume; verify catching a flipped byte; stub only for a verified, unchanged page, and never a delete on the source; `--undo-copy` deleting from the target only;
-a different page in the target left alone; batches of 25.
+a different page in the target left alone; batches of 25; a page the brain trimmed of trailing newlines and stamped is accepted while a changed word fails;
+a pointer page nobody stubbed is skipped by copy, verify and stub.
 
     tests/run-suite move_pages        → exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, sys
@@ -405,6 +406,40 @@ mp.gb = REAL_GB; mp.subprocess.run = fake_run
 try: rc, out = mp.gb(mp.Side("t", "/h/x", str(envf)), ["x"])
 finally: mp.subprocess.run = real; mp.gb = fake_gb
 check("env file: the CLI gets GBRAIN_HOME and the settings; the output has the values blanked", seen["env"].get("GBRAIN_HOME") == "/h/x" and seen["env"].get("OTHER") == "plainvalue9" and "secretvalue123" not in out and "***" in out, (seen.get("env", {}).get("GBRAIN_HOME"), out))
+
+# ---- the brain's own normalization is no difference (trailing newlines, its frontmatter stamps); a pointer page nobody stubbed is skipped
+NS = "projects/demo/notes"
+def brain_norm(s_, c): return c.replace("---\n", "---\ningested_at: 2026-03-01\nsource_kind: page\ningested_via: put\n", 1).rstrip("\n") + "\n"
+seed(); SRC.set(NS, SRC.pages[NS][0] + "\n\n"); DST.mangle = brain_norm
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("trailing newlines: copy accepts the read-back of a page the brain trimmed and stamped", rc == 0 and "differs" not in out and DST.pages[NS][0] != SRC.pages[NS][0] and sorted(DST.pages) == sorted(SET), out)
+rc, out = run(*KEEP, "--phase", "verify", "--apply")
+check("trailing newlines: verify accepts it", rc == 0 and "FAIL" not in out and json.loads(MAN.read_text())["pages"][NS]["verified"], out)
+MAN.unlink(); LED.unlink(); DST.log.clear()
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+man = json.loads(MAN.read_text())
+check("trailing newlines: a rerun with no manifest takes the normalized page in the target as copied, with no put", rc == 0 and not DST.writes() and out.count("already in the target") == len(SET) and man["pages"][NS]["copied"], out)
+DST.pages[NS][0] = DST.pages[NS][0].replace("plain", "plaim")
+rc, out = run(*KEEP, "--phase", "verify", "--apply")
+check("content difference: verify still fails a changed word", rc == 1 and f"FAIL {NS}: body differs" in out, out)
+MAN.unlink(); DST.log.clear()
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("content difference: a changed page with no manifest is still refused and not put", rc == 1 and f"{NS}: a different page already stands in the target" in out and not DST.writes(), out)
+seed(); DST.mangle = lambda s_, c: brain_norm(s_, c).replace("plain", "plaim")
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("content difference: a read-back with a changed word still fails besides the stamps", rc == 1 and f"{NS}: read-back differs" in out, out)
+
+PTR = "---\ntype: redirect\ntitle: moved elsewhere\nredirect_to: projects/demo/notes\n---\n\n# moved\n"
+seed(); SRC.set(NS, PTR); SRC.log.clear()
+rcs = [run(*KEEP, "--phase", ph, "--apply") for ph in ("plan", "copy", "verify", "stub")]
+check("pointer page not stubbed by us: skipped in plan, copy, verify and stub, no FAIL", all(rc == 0 and "FAIL" not in out and f"skip {NS}: already a pointer page" in out for rc, out in rcs), rcs)
+check("pointer page not stubbed by us: not put, not recorded, not rewritten", NS not in DST.pages and NS not in json.loads(MAN.read_text())["pages"] and SRC.pages[NS][0] == PTR, SRC.log)
+seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply"); run(*KEEP, "--phase", "stub", "--apply")
+rcs = [run(*KEEP, "--phase", ph, "--apply") for ph in ("copy", "verify", "stub")]
+check("pointer page we stubbed: copy skips it, verify checks the target against the manifest, stub says already stubbed", all(rc == 0 for rc, _ in rcs) and "already a pointer page" in rcs[0][1] and "stubbed; target matches the manifest" in rcs[1][1] and "already stubbed" in rcs[2][1], rcs)
+DST.pages[NS][0] = DST.pages[NS][0].replace("plain", "plaim")
+rc, out = run(*KEEP, "--phase", "verify", "--apply")
+check("pointer page we stubbed: a changed target is still a FAIL in verify", rc == 1 and f"FAIL {NS}: stubbed; target differs from the manifest" in out, out)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

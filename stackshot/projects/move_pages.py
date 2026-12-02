@@ -10,9 +10,9 @@ anywhere (no brain, no manifest, no ledger) until `--apply`.
 Phases (run in this order, each one repeatable):
     plan    list the pages, their sizes, timeline-row and facts-row counts, the links that point outside the moved set and the mirror-URL count; writes nothing
     copy    put each page into the target and read it back (batches of 25, a read-back after each). A page the target already holds with the same content is
-            skipped; a page whose source changed since the manifest is put again; a page that stands in the target and is not ours is refused. Re-run after a
+            skipped; a page whose source changed since the manifest is put again; a page that stands in the target and is not ours is refused. A source page that is already a pointer page (type: redirect) and was not stubbed by this tool is skipped by copy, verify and stub. Re-run after a
             failure: the finished pages are skipped.
-    verify  source against target: pages, bytes, timeline rows and facts rows in total, and the body of each page byte for byte. A page that matches is
+    verify  source against target: pages, bytes, timeline rows and facts rows in total, and the body of each page byte for byte (frontmatter and trailing newlines left out: the brain stamps its own keys and trims trailing blank lines). A page that matches is
             marked verified in the manifest (with --apply).
     stub    only a page whose copy verified and whose source revision still equals the manifest's: the source page becomes a short pointer to the new
             brain. A page that changed since the copy is refused and reported (copy it again, verify again).
@@ -201,8 +201,9 @@ def mirror_check(run, slug, content):
 def sha(text): return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 def body_bytes(content):
-    try: return _rp.split_fm(content)[1].encode("utf-8")
-    except Exception: return content.encode("utf-8")        # no frontmatter: the whole text is the body
+    """The page body the copy, the skip check, verify and stub compare: frontmatter left out (the brain stamps its own keys there) and trailing newlines stripped (the brain trims trailing blank lines on every put)."""
+    try: return _rp.split_fm(content)[1].encode("utf-8").rstrip(b"\n")
+    except Exception: return content.encode("utf-8").rstrip(b"\n")        # no frontmatter: the whole text is the body
 
 def is_redirect(content):
     try: return bool(re.search(r"(?m)^type:[ \t]*redirect", _rp.split_fm(content)[0]))
@@ -324,10 +325,10 @@ def phase_copy(run, whole, work):
         except Unreadable as e: run.fail(str(e)); continue
         if p is None: run.fail(f"{s}: listed but not readable on the source"); continue
         m = run.m["pages"].get(s, {})
-        if is_redirect(p.content) and m.get("stubbed"): run.say(f"skip {s}: already a pointer page"); continue
-        if is_redirect(p.content): run.fail(f"{s}: the source is a pointer page already and the manifest has no stub for it"); continue
+        if is_redirect(p.content): run.say(f"skip {s}: already a pointer page"); continue
         if t is not None:
-            if sha(t.content) == sha(p.content) or (m.get("copied") and m.get("sha") == sha(p.content) and m.get("target_sha") == sha(t.content)):
+            same = body_bytes(t.content) == body_bytes(p.content) and not (m.get("copied") and m.get("sha") != sha(p.content))   # the brain's own normalization (stamps, trailing newlines) is no difference; a source changed since our copy is put again
+            if same or (m.get("copied") and m.get("sha") == sha(p.content) and m.get("target_sha") == sha(t.content)):
                 run.say(f"skip {s}: already in the target")
                 e = run.entry(s); e.update(rev=p.rev, sha=sha(p.content), target_sha=sha(t.content), bytes=len(p.content.encode("utf-8")), copied=True)
                 mirror_write(run, s, t.content); continue
@@ -358,9 +359,10 @@ def phase_verify(run, whole, work):
     tot = {"p": 0, "sb": 0, "tb": 0, "st": 0, "tt": 0, "sf": 0, "tf": 0}; tl_skipped = 0
     for s in work:
         m = run.m["pages"].get(s)
-        if not m or not m.get("copied"): run.fail(f"{s}: no copy on record (run copy first)"); continue
         try: p = read(run.src, s); t = read(run.dst, s)
         except Unreadable as e: run.fail(str(e)); continue
+        if p is not None and is_redirect(p.content) and not (m or {}).get("stubbed"): run.say(f"skip {s}: already a pointer page"); continue
+        if not m or not m.get("copied"): run.fail(f"{s}: no copy on record (run copy first)"); continue
         if t is None: run.fail(f"{s}: not in the target"); continue
         if m.get("stubbed"):                            # the source is the pointer now: the target is held to the manifest
             ok = sha(t.content) == m.get("target_sha"); run.say(f"{'ok' if ok else 'FAIL'} {s}: stubbed; target {'matches' if ok else 'differs from'} the manifest")
@@ -403,9 +405,10 @@ def phase_stub(run, whole, work):
     for s in work:
         m = run.m["pages"].get(s, {})
         if m.get("stubbed"): run.say(f"skip {s}: already stubbed"); continue
-        if not (m.get("copied") and m.get("verified")): run.fail(f"{s}: not stubbed: the copy is not verified (run copy, then verify --apply)"); continue
         try: p = read(run.src, s); t = read(run.dst, s)
         except Unreadable as e: run.fail(str(e)); continue
+        if p is not None and is_redirect(p.content): run.say(f"skip {s}: already a pointer page"); continue
+        if not (m.get("copied") and m.get("verified")): run.fail(f"{s}: not stubbed: the copy is not verified (run copy, then verify --apply)"); continue
         if p is None: run.fail(f"{s}: not readable on the source"); continue
         if p.rev != m.get("rev") or p.rev != m.get("verified_rev"):
             run.fail(f"{s}: refused: changed on the source since the copy (revision {p.rev[:8]} vs {str(m.get('rev'))[:8]}); copy and verify it again"); continue
