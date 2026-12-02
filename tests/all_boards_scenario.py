@@ -247,14 +247,14 @@ try:
         chips = re.search(r'<nav class="bchips".*?</nav>', page, re.S).group(0)
         links = re.findall(r'<a class="bchip" href="([^"]*)"(?: aria-current="page")?>(.*?)</a>', chips)
         check("the chips are plain links: an all chip to / (the current scope), then each board in the file's order, this server's own at its home",
-              links == [("/", "all"), ("/index.html", "main"), ("/side/", "side"), ("/lag/", "lag"), ("/bad/", "bad"), ("/nope/", "nope"), ("/gone/", "gone"), ("/ghost/", "ghost")] and 'href="/" aria-current="page">all' in chips and chips.count("aria-current") == 1, chips[:500])
+              links == [("/", "all"), ("/index.html", "main"), ("/side", "side"), ("/lag", "lag"), ("/bad", "bad"), ("/nope", "nope"), ("/gone", "gone"), ("/ghost", "ghost")] and 'href="/" aria-current="page">all' in chips and chips.count("aria-current") == 1, chips[:500])
         check("the chips row is not a form or a button", "<button" not in chips and "<form" not in chips and "data-" not in chips)
         check("the stackshot logo links to /", re.search(r'<a href="/"><img class="logo"', page) is not None, re.findall(r'<a href="[^"]*"><img class="logo"', page))
         order = re.findall(r'<section id="(board-[^"]*)"', page)
         check("one section per board, in the file's order (the board's group is the top-level grouping)", order == ["board-main", "board-side", "board-lag", "board-bad", "board-nope", "board-gone", "board-ghost"], order)
         main_s, side_s = section(page, "main"), section(page, "side")
         heads = re.findall(r'<div class="bhead"><h2 class="bname"><a href="([^"]*)">(.*?)</a></h2><span class="bcs">(.*?)</span></div>', page)
-        check("each answering board has a sticky header with its name (a link to its home) and its four counts", [h[:2] for h in heads] == [("/index.html", "main"), ("/side/", "side")] and "bhead" in _view.CSS and "position:sticky" in _view.CSS, heads)
+        check("each answering board has a sticky header with its name (a link to its home) and its four counts", [h[:2] for h in heads] == [("/index.html", "main"), ("/side", "side")] and "bhead" in _view.CSS and "position:sticky" in _view.CSS, heads)
         check("main's header counts are main's own (five, the Closed one last)", re.findall(r"<b>(\d+)</b>", heads[0][2]) == [str(MAIN[k]) for k in KEYS], heads[0][2])
         check("the header cards add up every board that answered (main and side) and open their list on this page", cards(page) == SUM and 'href="#your-move"' in page and 'href="#queued-release"' in page, cards(page))
         check("the fifth card is Closed: it counts the closes of every board, shows the new ones, and opens the Closed lists of the boards on this page", MAIN["closed"] == 1 and cards(page)[4] == SUM[4] == 1 + 1 and 'href="#closed-list"' in page and "main shipped" in main_s and 'data-list="closed-list"' in main_s, cards(page))
@@ -316,7 +316,7 @@ try:
         check("... its rows post to /side, and the cards count that board alone", all(a.startswith("/side/") for a in actions(page)) and actions(page) and cards(page) == [SIDE[k] for k in KEYS], (actions(page)[:2], cards(page)))
         for n in ("main", "lag", "ghost", "nope", "gone", "bad"):
             check(f"... and {n} is not named on their page", f"/{n}/" not in page and f'board-{n}' not in page and "/index.html" not in page and f">{n}<" not in page, n)
-        check("... the chips row has all and their one board", re.findall(r'<a class="bchip" href="([^"]*)"', page) == ["/", "/side/"])
+        check("... the chips row has all and their one board", re.findall(r'<a class="bchip" href="([^"]*)"', page) == ["/", "/side"])
         _ab.clear()
         for n in STAND: HITS[n].clear()
         r = req("/", DEE)
@@ -543,6 +543,71 @@ try:
             check("the board's route with a sign-in on: no bearer is 401 invalid_token and holds nothing of the board", r.status_code == 401 and r.json() == {"error": "invalid_token"} and "decision" not in r.text, r.text[:200])
             r = c2.get(P, headers={**sign("ada"), "Authorization": "Bearer not-a-token"})
             check("... a bearer the board does not take is 401 too", r.status_code == 401, r.status_code)
+
+        # ============================================================ one page, one renderer: `/<board>` and `?board=a,b` are the landing page with a scope
+        from stackshot.web import app as _webapp, ui as _ui
+        _ab.clear(); _rows.clear()
+        for n in STAND: HITS[n].clear()
+        _ui.PREFIX = "/main"      # this server's board named: its page is /main (and /main/), as in production
+        try:
+            with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as pc:
+                def preq(path, who=None, **kw):
+                    pc.cookies.clear()
+                    if who: pc.cookies.set(_signin._UI_COOKIE, COOKIE[who])
+                    return pc.get(path, follow_redirects=False, **kw)
+
+                def links_of(page):
+                    return re.findall(r'<a class="bchip" href="([^"]*)"(?: aria-current="(?:page|true)")?>(.*?)</a>', re.search(r'<nav class="bchips".*?</nav>', page, re.S).group(0))
+
+                r = preq("/main", ADA)
+                one = r.text
+                check("/main is the landing page scoped to this board: 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
+                check("... the same page at /main/ (no redirect, the board's own address keeps both forms)", preq("/main/", ADA).text.split("</title>")[1][:200] == one.split("</title>")[1][:200] and preq("/main/", ADA).status_code == 200)
+                check("... its title is `stackshot: <name>` and the header carries the board's small tag", "<title>stackshot: main</title>" in one and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?stackshot: main</a><span class="btag">main</span></p>', one) is not None, re.findall(r"<title>.*?</title>|<p class=\"site\">.*?</p>", one))
+                check("... one section, this board's, drawn by the same renderer: its rows, decision cards, note box, Done chip", re.findall(r'<section id="(board-[^"]*)"', one) == ["board-main"] and 'class="hanswer" data-cards' in one and 'name="act" value="done"' in one and 'class="abox"' in one, re.findall(r'<section id="([^"]*)"', one))
+                check("... the cards count this board alone", cards(one) == [MAIN[k] for k in KEYS], cards(one))
+                check("... no other board's rows are drawn or named in the body, and no other board was asked", not re.search(r"board-(side|lag|bad|nope|gone|ghost)\b|side decision|/side/items", one) and hits(*STAND) == 0, {n: HITS[n] for n in STAND})
+                check("... the chips are plain links to /<board> for each board the person is on, this one marked, and `all` links to /", links_of(one) == [("/", "all"), ("/main", "main"), ("/side", "side"), ("/lag", "lag"), ("/bad", "bad"), ("/nope", "nope"), ("/gone", "gone"), ("/ghost", "ghost")]
+                      and 'href="/main" aria-current="page">main' in one and one.count('class="bchip"') == 8 and one.count("aria-current") >= 1, links_of(one))
+                check("... and none for a board the person is not on", "/hidden" not in one and ">hidden<" not in one and "/quiet" not in one and ">quiet<" not in one)
+                check("... its item links and posts stay under /main/: an item at /main/items/<id>, a form posting to /main/items/<id>/answer, no data-base, nothing under another board",
+                      'href="/main/items/a2"' in one and [a for a in actions(one) if "/items/" in a] and all(re.fullmatch(r"/main/items/a\d+/answer", a) for a in actions(one) if "/items/" in a) and 'data-base="/' not in one and not re.search(r'(?:href|action)="/(?:side|lag|bad|nope|gone|ghost)/items', one), actions(one)[:4])
+                check("... an answer from it comes back to this page (the row script returns to location.pathname)", "bb&&m2?location.pathname" in one and "answer-tokens" in one)
+                # the page of `/`, the same renderer
+                r = preq("/", ADA); allp = r.text
+                check("/ is the same page for every board: `My boards`, no tag, every board's section, the chips as plain links to /<board>",
+                      "<title>My boards</title>" in allp and 'class="btag"' not in allp and re.findall(r'<section id="(board-[^"]*)"', allp)[:2] == ["board-main", "board-side"]
+                      and links_of(allp)[:3] == [("/", "all"), ("/main", "main"), ("/side", "side")] and 'href="/" aria-current="page">all' in allp, links_of(allp)[:3])
+                # a combination
+                for n in STAND: HITS[n].clear()
+                _ab.clear()
+                r = preq("/?board=side,main", ADA); two = r.text
+                check("?board=a,b is a combination: those boards only, in the file's order, `My boards`, no tag", r.status_code == 200 and re.findall(r'<section id="(board-[^"]*)"', two) == ["board-main", "board-side"] and "<title>My boards</title>" in two and 'class="btag"' not in two, re.findall(r'<section id="([^"]*)"', two))
+                check("... the cards add up those two boards, and no other board is asked, drawn or sent a request", cards(two) == SUM and hits("lag", "bad", "nope", "quiet", "hidden") == 0 and "board-lag" not in two, (cards(two), {n: len(HITS[n]) for n in STAND}))
+                check("... each chip of the two is marked, `all` is not, and the links are the same plain ones", 'href="/main" aria-current="true">main' in two and 'href="/side" aria-current="true">side' in two and 'href="/" aria-current' not in two and 'href="/lag" aria-current' not in two, links_of(two)[:4])
+                check("... a board's form posts to its own board: /side/ for side, /main/ for main, and no form of one under the other", all(a.startswith("/side/") for a in actions(section(two, "side"))) and all(a.startswith("/main/") for a in actions(section(two, "main"))) and actions(section(two, "side")) and actions(section(two, "main")))
+                check("... the same combination in another order, or a name twice, is the same page", re.findall(r'<section id="(board-[^"]*)"', preq("/?board=main,side", ADA).text) == ["board-main", "board-side"] and re.findall(r'<section id="(board-[^"]*)"', preq("/?board=main,side,main", ADA).text) == ["board-main", "board-side"])
+                check("... a combination with a board of the person's that is down shows it grey, as `/` does", 'class="bsec off"' in preq("/?board=main,lag", ADA).text)
+                r = preq("/?board=side", ADA)
+                check("one board in ?board= is not a second address for its page: it goes to /<board>", r.status_code == 302 and r.headers["location"] == "/side" and preq("/?board=main,main", ADA).headers.get("location") == "/main", (r.status_code, dict(r.headers)))
+                check("... ?board= with nothing is every board, and the marker of a sent answer (`?sent=..&item=..&board=side`) is no scope", len(re.findall(r'<section id="board-', preq("/?board=", ADA).text)) == 7 and len(re.findall(r'<section id="board-', preq("/?sent=ok&item=a2&board=side", ADA).text)) == 7)
+                # a board that is unknown and a board the person is not on: one answer, the one `/<name>` gives
+                for n in STAND: HITS[n].clear()
+                not_on = preq("/hidden", ADA)      # a board that exists, ada is not on it
+                none = preq("/nonesuch", ADA)       # a board nobody has
+                combos = {"unknown": preq("/?board=nonesuch", ADA), "not on it": preq("/?board=hidden", ADA), "both": preq("/?board=main,hidden", ADA), "unknown among boards of hers": preq("/?board=main,nonesuch,side", ADA), "empty name": preq("/?board=main,", ADA)}
+                keep = lambda x: (x.status_code, x.text, {k: v for k, v in x.headers.items() if k not in ("date", "set-cookie", "x-frame-options", "content-security-policy")})
+                check("/<name> of a board the person is not on and of one there is none of is the one 404", keep(not_on) == keep(none) and not_on.status_code == 404 and not_on.text == "not found", (keep(not_on), keep(none)))
+                check("?board= with an unknown board and with a board the person is not on is that same 404, byte for byte, headers included", all(keep(x) == keep(none) for x in combos.values()), (keep(none), {k: keep(v) for k, v in combos.items() if keep(v) != keep(none)}))
+                check("... and nothing about the unlisted board was asked or drawn", hits("hidden", "quiet") == 0 and "hidden" not in "".join(x.text for x in combos.values()))
+                check("a person on another board gets that 404 at /main and /main/ too, the same as at a board there is none of", keep(preq("/main", BEA)) == keep(none) and keep(preq("/main/", BEA)) == keep(none))
+                check("a person who is not signed in is sent to sign in at /main, as at any other board's address", preq("/main", None, headers={"sec-fetch-mode": "navigate"}).status_code == 302 and preq("/main", None, headers={"sec-fetch-mode": "navigate"}).headers["location"].startswith("/ui/login?next="))
+                # every existing address under the board stays
+                for path in ("/main/items/a2", "/main/closed", "/main/index.html"):
+                    r = preq(path, ADA)
+                    check(f"{path} is still served as it was (200, or the board's own redirect for /index.html)", r.status_code in (200, 302) and (path != "/main/index.html" or r.headers["location"] == "/main/"), (path, r.status_code))
+        finally:
+            _ui.PREFIX = ""
 
         # ============================================================ a member taken off a board while the cache holds it
         MEMBERS.write_text(json.dumps({**json.loads(MEMBERS.read_text()), "ada": {"boards": ["main"], "emails": [ADA]}}), encoding="utf-8")

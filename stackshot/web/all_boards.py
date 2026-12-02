@@ -96,9 +96,9 @@ async def _one(bid: str, name: str, address: str, member: str, own: str) -> Read
         return Read(bid, name, SLOW if "Timeout" in kind else CLOSED if "Connect" in kind else ERROR)
 
 
-async def read_all(address: str) -> list[Read]:
-    """The reads of every board the members file lists for `address`, in the file's order (see the module)."""
-    boards = _members.board_ids_of(address) or ()
+async def read_all(address: str, only: frozenset[str] | None = None) -> list[Read]:
+    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked."""
+    boards = tuple(b for b in (_members.board_ids_of(address) or ()) if only is None or b[0] in only)
     member = _members.member_key_of(address)
     own = _door.settings().board
     now = time.monotonic()

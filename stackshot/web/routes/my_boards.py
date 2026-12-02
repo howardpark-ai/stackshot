@@ -2,6 +2,8 @@
 
 `GET /`, signed in, on a board that reads its members from the front door's file: the all-boards view (web/all_boards_view.py: the totals, the compact list of boards, one merged Your move, a section per board; what each board
 holds is read by web/all_boards.py, only for boards the file lists for the person), one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
+The one renderer draws the page for any scope: `/` is every board the person is on, `/?board=a,b` a combination of their boards, and `/<name>` (also `/<name>/`) this server's own board alone, titled `stackshot: <name>` with the board's tag; the chips
+are plain links to `/<name>`. A board the person is not on and a board there is none of get the same 404 as BoardAddress gives (`not_found`). Every other address under `/<name>/` is as before.
 `GET /boards` is an alias that sends the browser to `/`.
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
@@ -104,26 +106,33 @@ def _own(name: str) -> bool:
     return name in (_door.settings().board, _door_members.own_address())
 
 
-def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None) -> str:
+def _scope_href(name: str) -> str:
+    """Where a board's chip and header link go: the board's page at `/<name>`, the landing page scoped to it. This server's own board before `[web] path_prefix` names it has no such address, and its home is `/index.html`."""
+    return _href(name) if name in (_door.settings().board, _door_members.own_address()) and not _ui.PREFIX else "/" + name
+
+
+def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), scoped: bool = False) -> str:
     """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, search) and its side panel are drawn only
     for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board. The header's count
-    cards add up every board the person is on (`all_boards.totals`) and the row of board links sits under the search box; a person with no header gets both at the top of the page."""
+    cards add up every board of the page's scope (`all_boards.totals`) and the row of board links sits under the search box; a person with no header gets both at the top of the page.
+    `scope` names the boards the page shows (none: every board of the person's); `scoped` is the page of one board at `/<name>` (a one-name scope): its title is `stackshot: <name>` and its header carries the board's tag."""
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.title"))
-    head, board = _head(title)
+    head, board = _head(None if scoped else title)
     top = ""
     tail = ""
     cards = chips = ""
-    if reads and boards:      # the all-boards view: the rows every board draws for the person (all_boards.py, all_boards_view.py)
-        cards, chips = board.home_counts(totals=_view.totals(reads)), _view.chips(reads, _href)
-        body = board.sent_notes_html() + _view.body(reads, _href, _own)
+    heading = board.title if scoped else ""
+    if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
+        cards, chips = board.home_counts(totals=_view.totals(reads)), _view.chips([n for n, _t in boards], _scope_href, scope)
+        body = board.sent_notes_html() + _view.body(reads, _scope_href, _own, heading)
         tail = R.row_scripts()
     else:
         body = f"<h1>{title}</h1>" + ("<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>")
     body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'      # under the list for a member and for a person with no board here alike: the latter's page has no header or menu
     if not member:
         return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{cards}{chips}{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + '</body></html>'
-    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips)}{body}</main>' + board.panel_tail()
+    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, board_tag=scope[0] if scoped and scope else "")}{body}</main>' + board.panel_tail()
             + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + '</body></html>')
 
 
@@ -136,11 +145,13 @@ def signed_out_page() -> str:
             f'<p><a href="{LOGIN}">{html.escape(_i18n.t("signout.again"))}</a></p></main></div>' + R._THEME_JS + '</body></html>')
 
 
-def _head(title: str):
-    """The shared page shell's head (fonts, colors, both themes) with `title` already escaped, and the Board that draws the rest."""
+def _head(title: str | None):
+    """The shared page shell's head (fonts, colors, both themes) with `title` already escaped (None: the Board's own, `stackshot: <name>`, which a scoped page and every page of the board's header show), and the Board that draws the rest."""
     from stackshot.core import config as _cfg, store as _store
     from stackshot.web.ui import render as R
     board = R.Board(str(_store.STORE))
+    if title is None:
+        title = html.escape(board.title)
     font_css = str(_cfg.get("instance", "font_css") or "")
     head = (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
@@ -149,19 +160,52 @@ def _head(title: str):
     return head, board
 
 
+def not_found() -> Response:
+    """The one answer for a board the person is not on and a board there is none of: BoardAddress's own 404 (web/app.py `_not_found`), made the same way, so `/?board=x` and `/x` tell nothing apart."""
+    return PlainTextResponse("not found", status_code=404)
+
+
+def asked(request: Request, boards: tuple[tuple[str, str], ...]) -> tuple[str, ...] | None:
+    """The boards `?board=a,b` names, in the file's order: () for no list (every board), None when one name is no board of the person's (a name that is none anywhere, and a board they are not on, alike).
+    A `sent` in the query makes `board` the marker of an answer sent from a row (the row's script writes `?sent=..&item=..&board=<name>`), not a scope."""
+    q = request.query_params
+    raw = q.get("board")
+    if not raw or "sent" in q:
+        return ()
+    names = {n for n in raw.split(",")}
+    return tuple(n for n, _t in boards if n in names) if names <= {n for n, _t in boards} else None
+
+
 async def root(request: Request) -> Response:
-    """`GET /`. At this board's own address (`/<name>/`, the mark BoardAddress puts on the request) and on a board with no list: the home page. Else the list, or the sentence."""
+    """`GET /` and `GET /<name>`. On a board with no list (or one whose sign-in is the edge's): the home page, as ever. Else the landing page, drawn by one renderer for any scope: at `/` every board of the
+    person's, or the combination `?board=a,b` names (one name is a redirect to that board's page), at this board's own address (`/<name>` or `/<name>/`, the mark BoardAddress puts on the request) this board
+    alone. The sentence when the person is on no board."""
     from stackshot.web.routes import board_pages as _bp
-    if request.scope.get("board_own_address") or not enabled():
+    if not enabled():
         return await _bp.board_home(request)
+    own = bool(request.scope.get("board_own_address"))
     who = _signin._ui_signed_address(request)
     if not who or not _door_members.listed(who):      # no sign-in, or one whose address the file no longer lists on any board (struck out, or taken off the last board): the session has ended, as on every other page
         if not _signin._ui_is_navigation(request):
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
-        return RedirectResponse("/ui/login?next=" + ROOT, status_code=302, headers=_HEADERS)
+        return RedirectResponse("/ui/login?next=" + (_ui.PREFIX + "/" if own else ROOT), status_code=302, headers=_HEADERS)
     boards = _door_members.boards_of(who) or ()
-    reads = await _all_boards.read_all(who) if boards else None      # every board the file lists the person on, read at once; a board that fails is its own grey section
-    return HTMLResponse(page(boards, member=bool(_signin._ui_email(request)), reads=reads), headers=_HEADERS)
+    member = bool(_signin._ui_email(request))
+    if own:      # this board's page: this board only, asked in place and nothing else; the id is the one the file lists the person on, else the one answer of a board they are not on
+        mine = dict(_door_members.board_ids_of(who) or ())
+        bid = _door.settings().board
+        if bid not in mine:
+            return not_found()
+        reads = await _all_boards.read_all(who, frozenset((bid,)))
+        return HTMLResponse(page(boards, member=member, reads=reads, scope=(mine[bid],), scoped=True), headers=_HEADERS)
+    scope = asked(request, boards)
+    if scope is None:
+        return not_found()
+    if len(scope) == 1:      # a single board is its page's address, not a second way to it
+        return RedirectResponse(_scope_href(scope[0]), status_code=302, headers=_HEADERS)
+    ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
+    return HTMLResponse(page(boards, member=member, reads=reads, scope=scope), headers=_HEADERS)
 
 
 async def my_boards(request: Request) -> Response:
