@@ -6,14 +6,14 @@ markup, and the address prefix the markup was drawn with (`prefix`: the `[web] p
 board. The rows hold no token: the form is drawn hidden and the page's script asks the board's own `/answer-tokens` for it, as on the home page. The answer is kept for CACHE_SECONDS per viewer, so a
 burst of page loads draws the board once. Read only: nothing is written.
 
-`valid(d)` is what a reader checks before it puts a board's answer in its page: the version, the counts, and each row a string made only of the tags and attributes the board's own renderer writes (an allowlist scan, not a deny list), with every address a path on the same host."""
+`valid(d)` is what a reader checks before it puts a board's answer in its page: the version, the counts, and each row a string made only of the tags and attributes the board's own renderer writes (an allowlist scan, not a deny list), with every address a path on the same host.
+`parse(row)` reads one row into its tokens, the one reading both that check and the page that places a row (all_boards_view.place) use."""
 from __future__ import annotations
 
 import re
 import threading
-from html.parser import HTMLParser
 import time
-from typing import Any
+from typing import Any, NamedTuple
 
 ROWS_MAX = 200               # rows kept of one list; its count is the whole list's
 ROW_BYTES_MAX = 200_000      # one row's markup
@@ -29,118 +29,115 @@ _TAGS = frozenset({"li", "div", "span", "a", "p", "b", "i", "em", "strong", "sma
 _VOID = frozenset({"input", "br", "path"})      # path is written `<path .../>`
 _ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expanded", "aria-hidden", "aria-label", "aria-labelledby", "checked", "class", "d", "data-cards", "data-gid", "data-needs-text", "data-st",
                     "data-step", "data-tip", "data-ts", "data-xp", "disabled", "fill", "for", "height", "hidden", "href", "id", "maxlength", "method", "name", "rel", "role", "rows", "stroke", "stroke-linecap",
-                    "stroke-linejoin", "stroke-width", "tabindex", "target", "title", "type", "value", "viewbox", "width"})      # not data-base, data-board: only the page that places a row writes those
-# The one form of a start tag the board writes, and the only one this check and the page that places a row (all_boards_view.place) both read: lower case names (`viewBox` the one camel-case name), exactly one
-# space before each attribute, double-quoted values, `/>` with no space. Anything else (upper case, a tab or newline, two spaces, a single-quoted or bare value) is not a row of the board.
+                    "stroke-linejoin", "stroke-width", "tabindex", "target", "title", "type", "value", "viewBox", "width"})      # not data-base, data-board: only the page that places a row writes those
+_BARE = frozenset({"checked", "data-cards", "data-needs-text", "data-step", "disabled", "hidden"})      # the flags, which the board writes with no value and only so; every other attribute has one
 _TEXT_ATTRS = frozenset({"title", "aria-label", "data-tip", "value"})      # free text a person reads: the one place a row may hold an entity
-_ATTR_S = r'[a-z][a-z0-9:-]*|viewBox'
-ATTR = re.compile(r' (' + _ATTR_S + r')(?:="([^"<>]*)")?')
-TAG = re.compile(r'<([a-z][a-z0-9]*)((?: (?:' + _ATTR_S + r')(?:="[^"<>]*")?)*)(/?)>')
-_START = TAG
-_END = re.compile(r"</[a-z][a-z0-9]*>")
-_PATH = re.compile(r"^/(?![/\\])[^\x00-\x20\"'<>\\`]*$")      # one slash, then not a slash or a backslash: an address on the same host
-_FRAG = re.compile(r"^#[^\x00-\x20\"'<>\\`]*$")
-_ABS = re.compile(r"^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][^\x00-\x20\"'<>\\`]*)?$")      # a link in a row's text, on an <a> only
-_ACTION = re.compile(r"^(?:/[a-z0-9][a-z0-9-]*)?/" + "items" + r"/[A-Za-z0-9._-]+/answer$")      # the answer form's address, spelled so the address scans see no item page literal
-_NAME = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
-_GID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_PATH = re.compile(r"/(?![/\\])[^\x00-\x20\"'<>\\`]*")      # one slash, then not a slash or a backslash: an address on the same host
+_FRAG = re.compile(r"#[^\x00-\x20\"'<>\\`]*")
+_ABS = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][^\x00-\x20\"'<>\\`]*)?")      # a link in a row's text, on an <a> only
+_ACTION = re.compile(r"(?:/[a-z0-9][a-z0-9-]*)?/" + "items" + r"/[A-Za-z0-9._-]+/answer")      # the answer form's address, spelled so the address scans see no item page literal
+_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
+_GID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 _BY_NAME = {"id": _NAME, "for": _NAME, "aria-controls": _NAME, "aria-describedby": _NAME, "aria-labelledby": _NAME, "data-xp": _NAME, "data-gid": _GID, "action": _ACTION,
-            "target": re.compile(r"^_blank$"), "rel": re.compile(r"^noopener( noreferrer)?$"), "method": re.compile(r"^post$"), "name": _NAME,
-            "type": re.compile(r"^(?:hidden|radio|submit|button|checkbox)$"), "data-ts": re.compile(r"^[0-9]{1,12}$"), "maxlength": re.compile(r"^[0-9]{1,6}$"), "rows": re.compile(r"^[0-9]{1,3}$"),
-            "tabindex": re.compile(r"^-?[0-9]$"), "role": re.compile(r"^[a-z]{1,20}$"), "data-st": re.compile(r"^[a-z-]{1,20}$")}
+            "target": re.compile(r"_blank"), "rel": re.compile(r"noopener( noreferrer)?"), "method": re.compile(r"post"), "name": _NAME,
+            "type": re.compile(r"hidden|radio|submit|button|checkbox"), "data-ts": re.compile(r"[0-9]{1,12}"), "maxlength": re.compile(r"[0-9]{1,6}"), "rows": re.compile(r"[0-9]{1,3}"),
+            "tabindex": re.compile(r"-?[0-9]"), "role": re.compile(r"[a-z]{1,20}"), "data-st": re.compile(r"[a-z-]{1,20}")}      # each held with fullmatch: `$` would take a value that ends in a newline
+
+# A row is read once, by `parse`, into tokens, and the check and the page that places a row (all_boards_view.place) both use that one list: the check passes or refuses the list, and place writes the row
+# back from it and never reads the markup again, so the two cannot read a tag two ways. The one form of a start tag the board writes: `<name`, then for each attribute exactly one space, its name and
+# `="value"` (no `"`, `<` or `>` in the value; a flag of _BARE has no value), then `>` or `/>`. A name is read whole, up to the `=`, space or `>` after it, and is held to the lists above as spelled there, so
+# upper case, `viewbox` and an unlisted name are all refused by that one lookup. Whatever the reader cannot take to the row's end refuses the row: a tab, newline or two spaces in a tag, a single-quoted or
+# bare value, `a="x"b="y"`, `</x >`, a comment or declaration, a `<` that starts no tag.
+class Start(NamedTuple):
+    tag: str
+    attrs: tuple[tuple[str, str | None], ...]      # in the order written: (name, value as written), None the value of a flag
+    void: bool                                     # written `/>`
 
 
-class _Scan(HTMLParser):
-    """Marks a row that is not exactly what the board's own renderer writes. It reads one `<li>`: only the tags and attributes above, every start tag in its strict written form, every tag closed in order, no
-    comment, declaration, CDATA or processing line, no NUL or control character, no `<` in text, nothing inside a textarea, and every address an address on this host (one slash, never `//`, a scheme or a
-    backslash; a link in text may be http or https on an <a> only), which is checked on the value as a browser reads it (entities and tabs undone)."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=False)
-        self.bad = False
-        self.stack: list[str] = []
-        self.done = False
-
-    def _no(self) -> None:
-        self.bad = True
-
-    def _start(self, tag: str, attrs: list, selfclose: bool) -> None:
-        if self.done or tag not in _TAGS:
-            return self._no()
-        m = _START.fullmatch(self.get_starttag_text() or "")
-        if not m or m.group(1) != tag or (m.group(3) and tag not in _VOID):
-            return self._no()
-        if (not self.stack and tag != "li") or (self.stack and tag == "li"):
-            return self._no()
-        seen = set()
-        raw = {a.group(1).lower(): a.group(2) or "" for a in ATTR.finditer(m.group(2))}      # the values as written: the page that places a row reads these, and a browser reads them decoded
-        for k, v in attrs:
-            k = k.lower()
-            if "&" in raw.get(k, "") and k not in _TEXT_ATTRS:
-                return self._no()      # an entity in an address, an id, a class or any value the page reads: refused, never decoded and rewritten
-            if k not in _ATTRS or k in seen:
-                return self._no()
-            seen.add(k)
-            v = "" if v is None else v
-            if k == "href":
-                if not (_PATH.match(v) or _FRAG.match(v) or (tag == "a" and _ABS.match(v) and dict(attrs).get("target") == "_blank" and dict(attrs).get("rel") in ("noopener", "noopener noreferrer"))):
-                    return self._no()      # a link off this host opens a new tab with rel noopener, as the board writes it; without them it is refused
-            elif k in _BY_NAME and not _BY_NAME[k].match(v):
-                return self._no()
-        if tag == "form" and "action" not in seen:
-            return self._no()
-        if tag not in _VOID:
-            self.stack.append(tag)
-
-    def handle_starttag(self, tag: str, attrs: list) -> None:
-        self._start(tag, attrs, False)
-
-    def handle_startendtag(self, tag: str, attrs: list) -> None:
-        self._start(tag, attrs, True)
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag not in _TAGS or not self.stack or self.stack.pop() != tag:
-            return self._no()
-        if not self.stack:
-            self.done = True
-
-    def handle_data(self, data: str) -> None:
-        if "<" in data or (self.stack and self.stack[-1] == "textarea" and data) or (not self.stack and data.strip()) or (self.done and data):
-            self._no()
-
-    def handle_entityref(self, name: str) -> None:
-        if not self.stack or self.stack[-1] == "textarea":
-            self._no()
-
-    def handle_charref(self, name: str) -> None:
-        if not self.stack or self.stack[-1] == "textarea":
-            self._no()
-
-    def handle_comment(self, data: str) -> None:
-        self._no()
-
-    def handle_decl(self, decl: str) -> None:
-        self._no()
-
-    def handle_pi(self, data: str) -> None:
-        self._no()
-
-    def unknown_decl(self, data: str) -> None:
-        self._no()
+class End(NamedTuple):
+    tag: str
 
 
-def _safe(markup: str) -> bool:
-    if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", markup) or not markup.startswith("<li") or not markup.endswith("</li>"):
+Token = Start | End | str      # str: text as written
+_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_TEXT = re.compile(r"[^<]+")
+_OPEN = re.compile(r"<([A-Za-z][A-Za-z0-9]*)")
+_ATTR = re.compile(r' ([A-Za-z][A-Za-z0-9-]*)(?:="([^"<>]*)")?')
+_CLOSE = re.compile(r"</([A-Za-z][A-Za-z0-9]*)>")
+
+
+def parse(markup: str) -> list[Token] | None:
+    """The tokens of one row as the board wrote it, or None for a row that is not exactly what the board's own renderer writes (the reader above, then `_ok`)."""
+    if _CTRL.search(markup):
+        return None
+    toks: list[Token] = []
+    i = 0
+    while i < len(markup):
+        if markup[i] != "<":
+            m = _TEXT.match(markup, i)
+            toks.append(m.group())
+        elif m := _CLOSE.match(markup, i):
+            toks.append(End(m.group(1)))
+        elif m := _OPEN.match(markup, i):
+            attrs, j = [], m.end()
+            while not markup.startswith((">", "/>"), j):
+                a = _ATTR.match(markup, j)
+                if not a:
+                    return None
+                attrs.append((a.group(1), a.group(2)))
+                j = a.end()
+            void = markup.startswith("/>", j)
+            toks.append(Start(m.group(1), tuple(attrs), void))
+            i = j + (2 if void else 1)
+            continue
+        else:
+            return None
+        i = m.end()
+    return toks if _ok(toks) else None
+
+
+def _ok(toks: list[Token]) -> bool:
+    """Whether the tokens are one `<li>` the board's own renderer writes: only the tags and attributes above, every tag closed in order, no nested `<li>`, no text outside the row or inside a textarea, and
+    every attribute held to its rule (_start_ok)."""
+    stack: list[str] = []
+    done = False
+    for t in toks:
+        if done:
+            return False      # nothing after the row's own </li>
+        if isinstance(t, str):
+            if not stack or stack[-1] == "textarea":
+                return False
+        elif isinstance(t, End):
+            if not stack or stack.pop() != t.tag:
+                return False
+            done = not stack
+        else:
+            if t.tag not in _TAGS or (t.void and t.tag not in _VOID) or (t.tag == "li") == bool(stack) or not _start_ok(t):
+                return False
+            if t.tag not in _VOID:
+                stack.append(t.tag)
+    return done
+
+
+def _start_ok(t: Start) -> bool:
+    """One start tag's attributes: each listed, once, a flag bare and the rest with a value; an entity (`&`) only in free text; every address a path on this host, a `#fragment`, or on an <a> an http(s) link
+    that opens a new tab with rel noopener, as the board writes it; the other values held to their pattern whole. A form names its action."""
+    at = dict(t.attrs)
+    if len(at) != len(t.attrs):
         return False
-    if re.search(r"</?[a-z0-9]*[A-Z]", markup) or any(not _END.fullmatch(t) for t in re.findall(r"</[^>]*>?", markup)) or len(TAG.findall(markup)) != len(re.findall(r"<[A-Za-z]", markup)):
-        return False      # a name in upper case, an end tag that is not `</name>`, or a start tag that is not in the written form
-    p = _Scan()
-    try:
-        p.feed(markup)
-        p.close()
-    except Exception:
-        return False
-    return not p.bad and p.done and not p.stack
+    for k, v in t.attrs:
+        if k not in _ATTRS or (v is None) != (k in _BARE):
+            return False
+        if v is None:
+            continue
+        if "&" in v and k not in _TEXT_ATTRS:
+            return False      # an entity in an address, an id, a class or any value the page reads: refused, never decoded and rewritten
+        if k == "href":
+            if not (_PATH.fullmatch(v) or _FRAG.fullmatch(v) or (t.tag == "a" and _ABS.fullmatch(v) and at.get("target") == "_blank" and at.get("rel") in ("noopener", "noopener noreferrer"))):
+                return False
+        elif k in _BY_NAME and not _BY_NAME[k].fullmatch(v):
+            return False
+    return t.tag != "form" or "action" in at
 
 _lock = threading.Lock()
 _kept: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -206,7 +203,7 @@ def valid(d: Any) -> bool:
             if type(n) is not int or n < 0 or not isinstance(rows, list) or len(rows) > min(n, ROWS_MAX):
                 return False
             for r in rows:
-                if not isinstance(r, str) or len(r) > ROW_BYTES_MAX or not _safe(r):
+                if not isinstance(r, str) or len(r) > ROW_BYTES_MAX or parse(r) is None:
                     return False
         return True
     except (KeyError, TypeError):

@@ -63,7 +63,7 @@ _SHARED = ("/favicon", "/fonts/", "/manifest", "/apple-touch", "/icons/")      #
 
 
 def _address(value: str, name: str, prefix: str) -> str:
-    """`value`, an address a board's row carries, as it is here: `/<name>` + the address the board drew without its own prefix. A page-local `#x` and a protocol-relative `//host` are left to the caller."""
+    """`value`, an address a board's row carries, as it is here: `/<name>` + the address the board drew without its own prefix. A page-local `#x` is the caller's; a protocol-relative `//host` never comes here (home_rows.parse refuses its row)."""
     if prefix and (value == prefix or value.startswith((prefix + "/", prefix + "?", prefix + "#"))):
         value = value[len(prefix):] or "/"
     return value if value.startswith(_SHARED) else "/" + name + value
@@ -71,37 +71,45 @@ def _address(value: str, name: str, prefix: str) -> str:
 
 def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
     """One row of the board `name`, as the board drew it (with `prefix`, its own address prefix), placed on this page.
-    The id reads `<name>#<n>`. A board this server does not serve (`foreign`): its item, project and form addresses become `/<name>/...` (the board's own address at the edge), each form is told
-    its board (`data-base`, where the page's script asks for the form's token, and `data-board`, where the answer takes the page back to), and every id is prefixed with the board's name, since two boards
-    each have an item with the same number."""
-    markup = _RID.sub(lambda m: m.group(1) + _e(name) + "#", markup)
+    The id reads `<name>#<n>`. A board this server does not serve (`foreign`): the row is read by home_rows.parse, the reading home_rows.valid checked, and written back from those tokens alone, never
+    from its markup; a row parse refuses is not placed (""). Its item, project and form addresses become `/<name>/...` (the board's own address at the edge), each form is told its board (`data-base`,
+    where the page's script asks for the form's token, and `data-board`, where the answer takes the page back to), and every id is prefixed with the board's name, since two boards each have an item
+    with the same number."""
     if not foreign:
-        return markup
-    if len(_rows.TAG.findall(markup)) != len(re.findall(r"<[A-Za-z]", markup)):
-        return ""      # a start tag that is not in the one written form (home_rows.TAG) is not placed; a row of a board has passed home_rows.valid, which holds it to that form
-    def tag(m: re.Match) -> str:
-        parts = []
-        for a in _rows.ATTR.finditer(m.group(2)):
-            k, v = a.group(1), a.group(2)
-            if k in ("data-base", "data-board"):
-                continue      # written by this page for a form, never taken from a row
-            has = v is not None
-            v = v or ""
-            if "&" in v and k in ("href", "action", "id", "for", "aria-controls", "aria-describedby", "aria-labelledby", "data-xp", "data-gid", "class"):
-                raise ValueError(k)      # the check refuses an entity in these; one here is a row that did not pass it
-            if k in ("href", "action") and v.startswith("#"):
-                v = f"#{name}--{v[1:]}"
-            elif k in ("href", "action") and v.startswith("/"):
-                v = "#" if v.startswith("//") else _address(v, name, prefix)
-            elif k in ("id", "for", "aria-controls", "aria-describedby", "aria-labelledby", "data-xp"):
-                v = f"{name}--{v}"
-            parts.append(f' {k}="{v}"' if has else f" {k}")
-        base = f' data-base="/{name}" data-board="{name}"' if m.group(1) == "form" else ""      # every form, whatever else it carries: the page's script posts a token only where this page wrote the board's name
-        return f"<{m.group(1)}{base}{''.join(parts)}{m.group(3)}>"
-    try:
-        return _rows.TAG.sub(tag, markup)
-    except ValueError:
+        return _RID.sub(lambda m: m.group(1) + _e(name) + "#", markup)
+    toks = _rows.parse(markup)
+    if toks is None:
         return ""
+    out, rid = [], False
+    for t in toks:
+        if rid:      # the text after <span class="ir-id">: the id, which reads <name>#<n>
+            out.append(_e(name) + "#")
+            t = t.removeprefix("#") if isinstance(t, str) else t
+            rid = False
+        if isinstance(t, str):
+            out.append(t)
+        elif isinstance(t, _rows.End):
+            out.append(f"</{t.tag}>")
+        else:
+            out.append(_start(t, name, prefix))
+            rid = t.tag == "span" and t.attrs == (("class", "ir-id"),)
+    return "".join(out)
+
+
+_IDREF = ("id", "for", "aria-controls", "aria-describedby", "aria-labelledby", "data-xp")
+
+
+def _start(t: _rows.Start, name: str, prefix: str) -> str:
+    """A start tag of a foreign row, written from its token: every form told its board first (the page's script posts a token only where this page wrote the board's name), then the row's own attributes
+    in their order, an address under `/<name>` and an id under `<name>--`. home_rows.parse has refused a value with `"`, `<`, `>` or (outside free text) `&`, so each is written back as it came."""
+    parts = [f' data-base="/{name}" data-board="{name}"'] if t.tag == "form" else []
+    for k, v in t.attrs:
+        if v is not None and k in ("href", "action"):
+            v = f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix) if v.startswith("/") else v
+        elif v is not None and k in _IDREF:
+            v = f"{name}--{v}"
+        parts.append(f" {k}" if v is None else f' {k}="{v}"')
+    return f"<{t.tag}{''.join(parts)}{'/' if t.void else ''}>"
 
 
 def _more(rows: list[str], which: str) -> str:
