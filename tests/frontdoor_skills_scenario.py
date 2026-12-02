@@ -238,6 +238,19 @@ async def main():
                 check(f"unclassified: {what} that carries a page under an area is refused", e and "frobnicate" in e and len(brain.calls) == n, e)
             r = await fb.call(c, "frobnicate", {"target": json.dumps(["notes/elsewhere"])})
             check("unclassified: a JSON text with no page under an area is served", r.startswith("frobnicated"), r)
+            def wrapped(x, n):
+                for _ in range(n): x = json.dumps([x])
+                return x
+            deep_nested = "skills/x"
+            for _ in range(9): deep_nested = [deep_nested]
+            for what, a in (("a slug wrapped in JSON text five times", {"target": wrapped("skills/x", 5)}), ("a slug wrapped in JSON text ten times", {"target": wrapped("skills/x", 10)}),
+                            ("nine nested lists", {"target": "x", "extra": {"k": deep_nested}}), ("a JSON text of 100000 open brackets", {"target": "x", "extra": {"a": "[" * 100000}}),
+                            ("a JSON object text nested 100000 times", {"target": "x", "extra": {"a": '{"a":' * 100000}}), ("a JSON text over the size cap", {"target": "x", "extra": {"a": "[" + '"notes/x",' * 120000 + '"notes/y"]'}})):
+                n = len(brain.calls)
+                e = await fb.refusal(c, "frobnicate", a)
+                check(f"unclassified: {what} is refused (fails closed), by the door's own refusal", e and "frobnicate" in e and "too deep, too long or too nested" in e and len(brain.calls) == n, e)
+            r = await fb.call(c, "frobnicate", {"target": wrapped("notes/elsewhere", 3), "extra": {"b": json.dumps({"k": [1, 2, {"z": "ok"}]})}})
+            check("unclassified: a small JSON text with no skills slug is still served", r.startswith("frobnicated"), r)
             r = await fb.call(c, "frobnicate", {"target": "notes/elsewhere"})
             check("unclassified: the same tool for any other page is served", r == "frobnicated notes/elsewhere", r)
 

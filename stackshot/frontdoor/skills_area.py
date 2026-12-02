@@ -24,6 +24,7 @@ right back. The area is turned off by editing the config and restarting.
 
 A write tool that takes a page list (`put_pages`) is refused whole when its `pages` is not a list of objects (a JSON string that holds a list, a string inside the list). In a call
 of an unclassified tool, a text that starts with `{` or `[` and parses as JSON is searched inside too, so a slug carried in a JSON string is not a way past.
+A text that is too deep (more than MAX_DEPTH levels), too long (more than MAX_JSON_CHARS) or too nested to parse is not searched, and the call of an unclassified tool that holds one is refused.
 """
 from __future__ import annotations
 
@@ -105,24 +106,42 @@ def _strings(v: Any, depth: int = 0) -> Iterable[str]:
             yield from _strings(x, depth + 1)
 
 
+MAX_DEPTH = 8  # how deep a call's arguments are searched (a text parsed as JSON costs one level, a list or object one more)
+MAX_JSON_CHARS = 1_000_000  # the longest text that is parsed as JSON; a longer one that could be JSON is not searched and the call is refused
+
+
+class _Unsearchable(Exception):
+    """A part of an unclassified tool's arguments that cannot be searched for a page: too deep, too long or too nested to read."""
+
+
 def _json_strings(v: Any, depth: int = 0) -> Iterable[str]:
-    """Like `_strings`, and a text that starts with `{` or `[` and parses as JSON is searched inside too (to a depth of 8)."""
+    """Like `_strings`, and a text that starts with `{` or `[` and parses as JSON is searched inside too (to a depth of MAX_DEPTH, for a text of up to MAX_JSON_CHARS).
+    What is left unsearched (a JSON-looking text past either limit, a container past the depth) raises `_Unsearchable`: the caller refuses, never lets it through."""
     if isinstance(v, str):
         yield v
         t = v.lstrip()
-        if depth < 8 and t[:1] in ("{", "["):
+        if t[:1] in ("{", "["):
+            if depth >= MAX_DEPTH:
+                raise _Unsearchable("depth")
+            if len(v) > MAX_JSON_CHARS:
+                raise _Unsearchable("size")
             try:
                 inner = json.loads(t)
+            except RecursionError:
+                raise _Unsearchable("depth") from None
             except ValueError:
                 return
             yield from _json_strings(inner, depth + 1)
-    elif depth < 8 and isinstance(v, dict):
-        for k, x in v.items():
-            yield from _json_strings(k, depth + 1)
-            yield from _json_strings(x, depth + 1)
-    elif depth < 8 and isinstance(v, (list, tuple)):
-        for x in v:
-            yield from _json_strings(x, depth + 1)
+    elif isinstance(v, (dict, list, tuple)):
+        if depth >= MAX_DEPTH:
+            raise _Unsearchable("depth")
+        if isinstance(v, dict):
+            for k, x in v.items():
+                yield from _json_strings(k, depth + 1)
+                yield from _json_strings(x, depth + 1)
+        else:
+            for x in v:
+                yield from _json_strings(x, depth + 1)
 
 
 def normalize(raw: str) -> str:
@@ -236,7 +255,12 @@ class SkillsArea:
             return args, None
         if tool == BATCH and not (isinstance(args.get("pages"), list) and all(isinstance(p, dict) for p in args["pages"])):
             raise _refuse(caller, tool, [], "bad-pages", "put_pages needs `pages` to be a list of objects, each with a slug and content: a text, or a text inside the list, is refused because the shared skills area cannot be checked in it.")
-        hits = [(raw, *area_of(raw)) for raw in self._paths(tool, args)]
+        try:
+            paths = self._paths(tool, args)
+        except _Unsearchable as e:
+            raise _refuse(caller, tool, [], f"unsearchable-{e}",
+                          f"tool '{tool}' is not one the front door knows how to keep out of the shared skills area, and its arguments are too deep, too long or too nested to be searched for a page under {SKILLS}/ or {PROPOSALS}/, so the call is refused.") from None
+        hits = [(raw, *area_of(raw)) for raw in paths]
         hits = [h for h in hits if h[1] is not None]
         if not hits:
             return args, None
