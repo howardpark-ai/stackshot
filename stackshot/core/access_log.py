@@ -5,7 +5,7 @@ appended as JSON to `<paths.state>/access/YYYY-MM.jsonl` (one file per UTC month
 
     {"ts":"2027-01-02T01:02:03Z","event":"signin","outcome":"ok","actor":"a@example.com","account":"a@example.com","board":"main","reason":"","changes":[]}
 
-`event` says what happened (signin, signout, session_renew, invite_created, invite_accepted, invite_refused, invite_removed, member_boards, board_created), `outcome` is ok, refused or error, `reason` is a
+`event` says what happened (signin, signout, session_renew, invite_created, invite_accepted, invite_refused, invite_removed, member_boards, board_created, call, move_start, move_end, said_unverified), `outcome` is ok, refused or error, `reason` is a
 short key (not_member, bad_state, other_account, ...), `account` is the Google address the event is about (written in full: it stays on this machine), `actor` is who did it. `changes` lists what a
 members-file write changed: {"member", "field", "before", "after"}, for the fields boards, emails, aliases and the `invited` details; a field of any other name is named, its value is not. A Google
 account id is never written, only `sub:` and the first 8 hex digits of its hash.
@@ -32,6 +32,7 @@ SHOWN_INVITED = ("by", "at", "removed_from")                 # the same, for the
 TAGGED_INVITED = ("google_sub", "former_subs")               # written as a short tag of the account id
 _SECRETISH = re.compile(r"token|cookie|secret|password|passwd|code|state|key|verifier|sub$", re.I)
 MAX_TEXT = 300
+_TOOL_OK = re.compile(r"[A-Za-z0-9_.\-]{1,64}")                 # what a `tool` value may be: a tool or route name, nothing a caller can type an address or a sentence into
 _lock = threading.Lock()
 _last: dict[str, float] = {}                                  # event key -> when it was last written (`once`)
 _seen: dict[tuple[str, str, str], float] = {}                 # (event, reason, account) -> when `refusal` last wrote it
@@ -41,6 +42,7 @@ CALL_WINDOW = 60.0                                            # one `call` line 
 WINDOW = 3600.0                                               # one line per (event, reason, account) in this many seconds
 CAP = 60                                                      # lines per reason in one window, whoever the accounts are
 MAX_KEYS = 2000
+_hourly: dict[str, float] = {}                                # key -> when `hourly` last said yes (monotonic clock)
 _handler_ready = False
 
 
@@ -98,6 +100,32 @@ def once(key: str, seconds: float = 3600.0) -> bool:
         return True
 
 
+def hourly(key: str, seconds: float = WINDOW) -> bool:
+    """True the first time `key` is asked in `seconds` on the monotonic clock, False after: a line that a valid cookie can make again and again (a sign-out) is written once an hour per key.
+    The table is bounded (expired keys go first, then all of them). Like the refusal limit it lives in this process only."""
+    now = _mono()
+    with _lock:
+        if len(_hourly) > MAX_KEYS:
+            for k in [k for k, t in _hourly.items() if now - t >= seconds]:
+                del _hourly[k]
+            if len(_hourly) > MAX_KEYS:
+                _hourly.clear()
+        t = _hourly.get(key)
+        if t is not None and now - t < seconds:
+            return False
+        _hourly[key] = now
+        return True
+
+
+def _tighten(path: str, mode: int) -> None:
+    """Best effort: a folder or file that already exists with more access than `mode` loses the extra bits. Never raises."""
+    try:
+        if os.stat(path).st_mode & 0o077:
+            os.chmod(path, mode)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "", board: str = "", reason: str = "", changes: list[dict[str, Any]] | None = None,
           detail: dict[str, Any] | None = None, tool: str = "", count: int = 0) -> None:
     """Write one line. Never raises. `detail` (names and numbers, never item text) is written as a `detail` object only when given: the item-move run and the unverified `said` use it.
@@ -109,7 +137,8 @@ def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "",
         if detail:
             rec["detail"] = detail
         if tool:
-            rec["tool"] = tool
+            t = str(tool)[:64]
+            rec["tool"] = t if _TOOL_OK.fullmatch(t) else "?"      # a name a caller typed is written only when it is name-shaped (no address, no space); else a question mark
         if count:
             rec["count"] = count
         rec = {k: (_scrub(v) if k != "ts" else v) for k, v in rec.items()}
@@ -121,8 +150,14 @@ def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "",
     try:
         p = _file(ts)
         os.makedirs(p.parent, mode=0o700, exist_ok=True)      # the lines hold full addresses: the owner's eyes only
+        _tighten(str(p.parent), 0o700)                          # a folder or file made looser earlier is tightened (best effort)
         fd = os.open(str(p), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
+            try:
+                if os.fstat(fd).st_mode & 0o077:
+                    os.fchmod(fd, 0o600)
+            except Exception:  # noqa: BLE001
+                pass
             os.write(fd, (line + "\n").encode("utf-8"))
         finally:
             os.close(fd)

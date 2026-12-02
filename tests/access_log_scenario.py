@@ -63,6 +63,7 @@ _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 CLOCK = [1_800_000_000.0]
 _signin._ui_now = lambda: CLOCK[0]
 access_log._now = lambda: CLOCK[0]
+access_log._mono = lambda: CLOCK[0]
 DIR = _cfg.state("access")
 FILE = DIR / (dt.datetime.fromtimestamp(CLOCK[0], dt.timezone.utc).strftime("%Y-%m") + ".jsonl")
 JOURNAL = io.StringIO()
@@ -212,6 +213,17 @@ with TestClient(server.mcp.http_app()) as c:
     check("signing out writes one signout line with the account", r.status_code == 200 and len(got) == 1 and (got[0]["event"], got[0]["account"], got[0]["board"]) == ("signout", "alice@example.com", "main"), (r.status_code, got))
 
     n = len(lines())
+    for _ in range(4): c.get("/ui/logout", cookies={"stackshot_ui": good}, headers=NAV, follow_redirects=False)
+    check("a cookie that is still valid signs out once an hour per account, not at every visit", len(new(n)) == 0, new(n))
+    bob = _signin._ui_sign(json.dumps({"email": "bob@example.com", "exp": CLOCK[0] + 20 * 86400}))
+    c.get("/ui/logout", cookies={"stackshot_ui": bob}, headers=NAV, follow_redirects=False)
+    check("another account's sign-out is a line of its own", [x["account"] for x in new(n) if x["event"] == "signout"] == ["bob@example.com"], new(n))
+    CLOCK[0] += 3601
+    n = len(lines())
+    c.get("/ui/logout", cookies={"stackshot_ui": good}, headers=NAV, follow_redirects=False)
+    check("... and the same account's sign-out is written again an hour later", [x["account"] for x in new(n) if x["event"] == "signout"] == ["alice@example.com"], new(n))
+
+    n = len(lines())
     r = c.get("/ui/logout", headers=NAV, follow_redirects=False)
     check("a logout visit with no session of ours writes no line (no actor to name)", r.status_code == 200 and len(new(n)) == 0, new(n))
 
@@ -266,6 +278,47 @@ with TestClient(server.mcp.http_app()) as c:
     check("a log folder that cannot be written does not break the sign-in", r.status_code == 302, (r.status_code, r.text[:200]))
     check("... and the journal still has the line, and says the file was not written", '"event":"signin"' in JOURNAL.getvalue() and "file not written" in JOURNAL.getvalue(), JOURNAL.getvalue()[:400])
     DIR.unlink(); DIR.mkdir(); FILE.write_text(KEPT)
+
+# ============================================================ a tool name, an existing folder's mode, a folder that cannot be written
+n = len(lines())
+access_log.event("call", "ok", actor="alice", board="main", tool="get_page-2.x_y", count=1)
+access_log.event("call", "refused", reason="not_offered", tool="dave@example.com_" + "x" * 200)
+access_log.event("call", "refused", reason="not_offered", tool="two words")
+access_log.event("call", "ok", actor="alice", board="main", tool="a" * 100)
+got = [x.get("tool") for x in new(n)]
+check("a tool name is written when it is name-shaped (cut at 64) and as ? when it is not", got == ["get_page-2.x_y", "?", "?", "a" * 64], got)
+check("... and an address typed as a tool name is in neither the file nor the journal", "dave@example.com" not in FILE.read_text() + JOURNAL.getvalue())
+
+real_file = access_log._file
+LOOSE = T / "loose-access"; LOOSE.mkdir(); LOOSE.chmod(0o777)
+LF = LOOSE / "x.jsonl"; LF.write_text(""); LF.chmod(0o666)
+access_log._file = lambda ts: LF
+access_log.event("probe", "ok", actor="x")
+check("an access folder and file that already exist looser are tightened to 0700 and 0600", (LOOSE.stat().st_mode & 0o777) == 0o700 and (LF.stat().st_mode & 0o777) == 0o600 and '"event":"probe"' in LF.read_text(), (oct(LOOSE.stat().st_mode), oct(LF.stat().st_mode)))
+LOOSE.chmod(0o755)
+access_log.event("probe", "ok", actor="x")
+check("... again for a folder that was made looser later", (LOOSE.stat().st_mode & 0o777) == 0o700, oct(LOOSE.stat().st_mode))
+
+BLOCK = T / "a-file"; BLOCK.write_text("x")
+RO = T / "read-only"; RO.mkdir(); RO.chmod(0o500)
+bad = {"a path under a file": BLOCK / "sub" / "x.jsonl"}
+if os.geteuid() != 0:
+    bad["a folder with mode 0500"] = RO / "x.jsonl"
+else:
+    print("note: running as root, so the mode 0500 case is skipped (root writes anywhere); the path-under-a-file case runs")
+for what, path in bad.items():
+    access_log._file = lambda ts, p=path: p
+    JOURNAL.truncate(0); JOURNAL.seek(0)
+    try:
+        access_log.event("probe", "ok", actor="x")
+        access_log.refusal("probe", reason="unwritable-" + what, actor="x")
+        access_log.call("alice", "main", "get_page", "ok")
+        raised = ""
+    except BaseException as e:  # noqa: BLE001
+        raised = e.__class__.__name__
+    check(f"event, refusal and call return without raising when the access folder is unwritable ({what})", raised == "" and "file not written" in JOURNAL.getvalue(), (raised, JOURNAL.getvalue()[:300]))
+access_log._file = real_file
+RO.chmod(0o700)
 
 # ============================================================ the files
 allfiles = sorted(DIR.glob("*.jsonl"))

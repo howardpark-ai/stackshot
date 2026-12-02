@@ -360,7 +360,7 @@ async def ui_logout(request: Request):
     from starlette.responses import HTMLResponse
     from stackshot.web.routes import my_boards as _mb
     who = _ui_signed_address(request) or str(_ui_session(request).get("email") or "")
-    if who:      # a visit with no session of ours signs nobody out: no line
+    if who and _access.hourly("signout:" + who):      # a visit with no session of ours signs nobody out: no line; a cookie that stays valid is not a line for each visit: one an hour per account
         _access.event("signout", "ok", actor=who, account=who, board=_board())
     r = HTMLResponse(_mb.signed_out_page(), headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
     r.delete_cookie(_UI_COOKIE, path="/")
