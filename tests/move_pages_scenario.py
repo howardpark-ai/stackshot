@@ -1,4 +1,4 @@
-"""Scenario test for move_pages.py (the move of a project's pages from one gbrain brain to another) — two scripted brain stand-ins, no gbrain CLI, no database.
+"""Scenario test for move_pages.py (the move of a project's pages from one gbrain brain to another) — two scripted brain stand-ins (one can be a thin client that refuses `call`), no gbrain CLI, no database.
 
 The stand-ins are dicts behind a fake `gb(side, args, stdin)`: `call get_page`, `call list_pages`, `put` (with `--expected-revision`), `call delete_page`.
 Covers: the dry run writes nothing (plan and copy); the plan's counts, outside-link report and mirror-URL count; the project record comparison; `--keep`;
@@ -41,15 +41,47 @@ TIMELINE_ROW = {"id": 1, "slug": "", "date": "2026-01-01", "source": "src", "sum
 NOTICE = "\nUPGRADE_AVAILABLE 0.1 0.2\ngbrain 0.1 -> 0.2 available.\n"
 class Brain:
     """One scripted brain: slug -> [content, revision]; every call is logged."""
-    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None; self.sources = {}; self.calls = []; self.putargs = []; self.tl_extra = {}
+    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None; self.sources = {}; self.calls = []; self.putargs = []; self.tl_extra = {}; self.thin = False; self.no_ids = False; self.named = []
     def rev(self): self.n += 1; return f"{self.name}-r{self.n}"
     def set(self, slug, content): self.pages[slug] = [content, self.rev()]
     def writes(self): return [x for x in self.log if x[0] in ("put", "delete")]
 
 SRC, DST = Brain("src"), Brain("dst")
 def err(code): return 1, json.dumps({"error": code, "code": code, "message": code})
+# A thin-client brain (what the main brain is on a client box). Shapes read from the real CLI of such a client: `call <tool>` exits 1 with the error on stderr and nothing on stdout;
+# `list ... --json` answers with the bare array of rows (slug, source_id, type, title, updated_at, updated_at_iso), at most 100 a call; `get` answers as the local one; `timeline SLUG --json`
+# answers with a bare array of rows (id, page_id, date, source, summary, detail, trust_tier, origin, ...) and `[]` for a page it has not; `get` of a missing page exits 1 with page_not_found.
+THIN_REFUSAL = ("Error [requires_local_engine]: `gbrain call` is not routable (thin-client of https://brain.example.invalid/mcp); run it on the brain host.\n"
+                "Fix: gbrain call\nWhy: `call` dispatches against a local engine. Use the named CLI command or an authorized MCP tool through your agent, or run `gbrain call` on the host.\n"
+                "Docs: https://brain.example.invalid/docs\n")
+AUTH_FAIL = "Error [unauthorized]: the client secret was rejected\n"
+TL_REAL = {"id": 1, "page_id": 7, "date": "2026-01-01T00:00:00.000Z", "source": "src", "summary": "dummy", "detail": "", "created_at": "2026-01-01T00:00:00.000Z", "origin": "page", "quoted": False, "trust_tier": "user"}
+def thin_gb(b, side, args, stdin):
+    b.named.append(list(args))
+    env, _x, why = mp.side_env(side)
+    if args[0] == "call": return 1, THIN_REFUSAL
+    if not env.get(mp._brains.SECRET_ENV): return 1, AUTH_FAIL            # the remote needs the client secret on every forwarded command
+    flag = lambda n: args[args.index(n) + 1] if n in args else None
+    if args[0] == "list":
+        keys = sorted(k for k in b.pages if k.startswith(flag("--slug-prefix") or ""))
+        rows = [{**LIST_ROW, "slug": k, "source_id": src} for k in keys for src in b.sources.get(k, ["default"])]
+        if b.no_ids: rows = [{k: v for k, v in r.items() if k != "source_id"} for r in rows]
+        o, l = int(flag("--offset") or 0), min(int(flag("--limit") or 50), 100)
+        return 0, json.dumps(rows[o:o + l], indent=2)
+    if args[0] == "get":
+        if args[1] not in b.pages: return 1, json.dumps({"error": "page_not_found", "code": "page_not_found", "message": "Page not found: " + args[1]}) + "\nError [page_not_found]: Page not found: " + args[1] + "\n"
+        return 0, json.dumps({"content": b.pages[args[1]][0], "revision": b.pages[args[1]][1]})
+    if args[0] == "timeline":
+        s_ = args[1]; n = len(mp.DATED.findall(b.pages[s_][0])) + b.tl_extra.get(s_, 0) if s_ in b.pages else 0
+        return 0, json.dumps([{**TL_REAL, "id": i} for i in range(min(n, int(flag("--limit") or 100)))], indent=2)
+    if args[0] == "put":
+        s_ = args[1]
+        if s_ in b.pages and b.pages[s_][1] != flag("--expected-revision"): return 1, "Error [revision_conflict]: stale\n"
+        b.log.append(("put", s_)); b.set(s_, stdin); return 0, "{}"
+    return 1, "Error [unknown_command]\n"
 def fake_gb(side, args, stdin=None):
     b = SRC if side.name == "source" else DST
+    if b.thin: return thin_gb(b, side, args, stdin)
     if args[0] == "call":
         tool, prm = args[1], json.loads(args[2]); b.calls.append((tool, prm))
         if tool == "get_page":
@@ -90,6 +122,7 @@ def run(*argv, expect=None):
     return rc, buf.getvalue()
 MAN = T / "run" / "manifest.json"; LED = T / "run" / "manifest.json.ledger.jsonl"
 def reset():
+    mp.THIN.clear(); SRC.thin = DST.thin = SRC.no_ids = False; SRC.named.clear(); DST.named.clear()
     SRC.pages.clear(); DST.pages.clear(); SRC.log.clear(); DST.log.clear(); SRC.fail_put.clear(); DST.fail_put.clear(); DST.mangle = None
     for b in (SRC, DST): b.calls.clear(); b.putargs.clear(); b.sources.clear(); b.tl_extra.clear()
     for f in (MAN, LED):
@@ -298,6 +331,67 @@ check("7 a slug in more than one source is refused, in plan and in copy, and not
 seed(); rc, out = run(*KEEP, "--phase", "plan")
 check("7 the plan prints the source ids it saw", "source ids seen on the source: default" in out, out)
 
+
+# ---- a thin-client source (the main brain on a client box): the CLI refuses `call`, the named commands answer, the client secret comes from the brain's secret_file
+import stat, subprocess
+from pathlib import Path
+real = subprocess.run
+SECF = T / "thin.secret"; SECF.write_text("thin-secret-value-0123456789\n"); SECF.chmod(0o600)
+THIN_BRAIN = mp._brains.Brain(name="main", path=Path(tmp) / "brain", home="/h/src", secret_file=str(SECF))
+mp._brains.all_brains = lambda: [THIN_BRAIN]
+seed(); SRC.thin = True
+rc, out = run(*KEEP, "--phase", "plan")
+check("thin source: the plan reads the list, the pages and the timelines through the named commands", rc == 0 and all(f"plan {s} " in out for s in SET) and "3 timeline row(s), 2 facts row(s)" in out and "FAIL" not in out, out)
+check("thin source: `call` was tried once (the refusal is the signal), then only named commands", sum(1 for a in SRC.named if a[0] == "call") == 1 and {a[0] for a in SRC.named} == {"call", "list", "get"}, [a[:2] for a in SRC.named][:6])
+check("thin source: the list is the named list, a literal prefix sorted by slug, paged by limit 100 and offset", ["list", "--slug-prefix", "projects/demo", "--sort", "slug", "--limit", "100", "--offset", "0", "--json"] in SRC.named, SRC.named[:3])
+check("thin source: the source ids are seen and said", "source ids seen on the source: default" in out and "no source id" not in out, out)
+check("thin source: nothing written and the secret never printed", not SRC.writes() and not DST.writes() and "thin-secret-value" not in out)
+for i in range(230): SRC.set(f"projects/demo/bulk{i:03d}", page("B", "x"))
+SRC.named.clear(); srcs = mp.list_slugs(mp.Side("source", "/h/src", ""), "projects/demo")
+check("thin source: paging reaches every page (234 pages, three list calls)", len(srcs) == 234 and [a[a.index("--offset") + 1] for a in SRC.named if a[0] == "list"] == ["0", "100", "200"], (len(srcs), SRC.named))
+seed(); SRC.thin = True; run(*KEEP, "--phase", "copy", "--apply"); rc, out = run(*KEEP, "--phase", "verify", "--apply")
+man = json.loads(MAN.read_text())
+check("thin source: copy puts into the local target, verify compares the timeline rows both brains hold (the thin client's rows by `timeline`)", rc == 0 and all(man["pages"][s]["verified"] for s in SET) and any(a[0] == "timeline" for a in SRC.named) and "not available" not in out, out)
+rc, out = run(*KEEP, "--phase", "stub", "--apply")
+check("thin source: stub puts the pointer through the named put against the revision read", rc == 0 and SRC.pages["projects/demo"][0].startswith("---\ntype: redirect") and not [x for x in SRC.log if x[0] == "delete"], out)
+seed(); SRC.thin = True; run(*KEEP, "--phase", "copy", "--apply"); SRC.tl_extra["projects/demo"] = 100
+rc, out = run(*KEEP, "--phase", "verify")
+check("thin source: a timeline answer that reaches the remote's 100 rows is not trusted as a count: said, the page compared by text", rc == 0 and "not available for 1 page(s)" in out, out)
+# the secret: sent from the brain's secret_file, redacted from any output, refused when it cannot be read
+seen = {}
+class RR:
+    returncode = 1; stdout = ""; stderr = "echo of thin-secret-value-0123456789 in an error"
+def fake_run2(cmd, **kw): seen["env"] = kw["env"]; seen["cmd"] = cmd; return RR()
+mp.gb = REAL_GB; mp.subprocess.run = fake_run2
+try: rc, out = mp.gb(mp.Side("source", "/h/src", ""), ["list"])
+finally: mp.subprocess.run = real; mp.gb = fake_gb
+check("thin source: the client secret from the secret_file reaches the CLI's environment with the brain's home, and is blanked from the output", seen["env"].get(mp._brains.SECRET_ENV) == "thin-secret-value-0123456789" and seen["env"].get("GBRAIN_HOME") == "/h/src" and "thin-secret-value" not in out and "[redacted]" in out, out)
+mp._rp.ENV[mp._brains.SECRET_ENV] = "parent-secret-value-xyz"
+try: pe = mp.side_env(mp.Side("target", "/h/dst", ""))[0]
+finally: mp._rp.ENV.pop(mp._brains.SECRET_ENV)
+check("a side that is no thin brain gets none of the parent's client secret", mp._brains.SECRET_ENV not in pe)
+SECF.chmod(0o644)
+seed(); SRC.thin = True; rc, out = run(*KEEP, "--phase", "plan")
+check("thin source: a secret_file others can read is refused, nothing is sent, the value is not printed", rc == 1 and "refused" in out and "thin-secret-value" not in out and not any(a[0] in ("list", "get") for a in SRC.named), out)
+SECF.chmod(0o600)
+mp._brains.all_brains = lambda: []
+seed(); SRC.thin = True; rc, out = run(*KEEP, "--phase", "plan")
+check("thin source: a home that is no configured brain has no secret: refused with the reason, no named command runs", rc == 1 and "thin client" in out and "no client secret is readable" in out and not any(a[0] in ("list", "get") for a in SRC.named), out)
+mp._brains.all_brains = lambda: [THIN_BRAIN]
+# source ids: a thin list that names none
+seed(); SRC.thin = True; SRC.no_ids = True
+rc, out = run(*KEEP, "--phase", "plan")
+check("no source ids: the plan runs and says the guard cannot check, and what --apply needs", rc == 0 and "some pages name none" in out and "--apply is refused without --assume-default-source" in out and "source ids seen on the source: none" in out, out)
+rc, out = run(*KEEP, "--phase", "copy", "--apply")
+check("no source ids: --apply is refused and nothing is put", rc == 1 and "--assume-default-source" in out and not DST.pages and not DST.writes(), out)
+rc, out = run(*KEEP, "--phase", "plan", "--assume-default-source")
+check("no source ids: the plan line says the flag takes them as the default source", "taken as the default source (--assume-default-source)" in out, out)
+rc, out = run(*KEEP, "--phase", "copy", "--apply", "--assume-default-source")
+check("no source ids: with --assume-default-source the copy goes on", rc == 0 and sorted(DST.pages) == sorted(SET), out)
+seed(); rc, out = run(*KEEP, "--phase", "plan")
+check("a local list that names its source ids: no such line, no flag needed", "some pages name none" not in out)
+mp._brains.all_brains = lambda: []
+
 # ---- the env file is read into the CLI environment and never printed
 envf = T / "db.env"; envf.write_text("# c\nexport DATABASE_URL='postgres://u:secretvalue123@h/db'\nOTHER=plainvalue9\n")
 ev = mp.load_env(str(envf))
@@ -307,7 +401,7 @@ class R:
     returncode = 0; stdout = "connected to postgres://u:secretvalue123@h/db"; stderr = ""
 seen = {}
 def fake_run(cmd, **kw): seen["env"] = kw["env"]; return R()
-real = subprocess.run; mp.gb = REAL_GB; mp.subprocess.run = fake_run
+mp.gb = REAL_GB; mp.subprocess.run = fake_run
 try: rc, out = mp.gb(mp.Side("t", "/h/x", str(envf)), ["x"])
 finally: mp.subprocess.run = real; mp.gb = fake_gb
 check("env file: the CLI gets GBRAIN_HOME and the settings; the output has the values blanked", seen["env"].get("GBRAIN_HOME") == "/h/x" and seen["env"].get("OTHER") == "plainvalue9" and "secretvalue123" not in out and "***" in out, (seen.get("env", {}).get("GBRAIN_HOME"), out))
