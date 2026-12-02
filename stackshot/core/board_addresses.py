@@ -181,6 +181,8 @@ class Roster:
         if why := _names.owner_refusal(candidate, ignore):
             return why, ""
         c = candidate.lower()
+        if holder := _names.alias_holder(c):
+            return f"the address {candidate!r} is an alias of the board {holder!r} (`[board] aliases`)", ""
         for b in self.boards:
             if b == ignore:
                 continue

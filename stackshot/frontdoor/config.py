@@ -16,12 +16,11 @@ non-empty line is the value, with no control character and at least `min_len` ch
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import urlsplit
 
 from stackshot.core import board_names as _names
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_config as _fc
-from stackshot.core.frontdoor_config import Backend, Settings
+from stackshot.core.frontdoor_config import Backend, Settings, is_own_board, own_boards   # noqa: F401  (re-exported: the front door's own names for them)
 from stackshot.core.frontdoor_files import FileError, MAX_BYTES, MIN_SECRET, _read_text, members_file_fault, read_members, read_secret   # noqa: F401  (re-exported: the front door's own names for them)
 
 
@@ -64,21 +63,6 @@ def credentials(b: Backend) -> dict[str, str]:
         return {"client_id": read_secret(b.client_id_file, "oauth client_id_file", 1), "client_secret": read_secret(b.client_secret_file, "oauth client_secret_file"),
                 "scopes": b.scopes}
     return {"token": read_secret(b.token_file, "token_file")}
-
-
-def is_own_board(url: str, cfg: dict[str, Any] | None = None) -> bool:
-    """Whether `url` is the board of this config: on the loopback address, on the port `[server] port` names."""
-    try:
-        port = int(_cfg.get("server", "port", cfg=cfg))
-        u = urlsplit(url)
-        return (u.hostname or "").lower() in _fc._LOOPBACK and (u.port or (443 if u.scheme == "https" else 80)) == port
-    except (TypeError, ValueError):
-        return False
-
-
-def own_boards(settings: Settings, cfg: dict[str, Any] | None = None) -> list[Backend]:
-    """The board backends that are this machine's own board (`is_own_board`), in the config's order."""
-    return [b for b in settings.boards() if is_own_board(b.url, cfg)]
 
 
 def _members_file_ok(path: str) -> None:

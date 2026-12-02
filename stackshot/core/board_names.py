@@ -3,7 +3,10 @@
     valid(name)   → the reason the name is refused, or None when it can be a board's name
     NAME          → the rule as regex text, the one grammar a pattern builds on when it reads a board's name (an item id is <name>#N)
     id_names()    → the words an item id of this board may start with before the #: "board", and this board's own name when it has one
-    id_word()     → id_names() as a regex group, (?:board|<name>)
+    id_word()     → id_names() as a regex group, (?:board|<name>|<alias>...)
+    id_prefix()   → the one word an item id is written with: the board's own name, else "board" (an alias is read, never written)
+    aliases_of(name), canonical(name), alias_problems(...)
+                  → the board's aliases, `[board] aliases` of the config (see "Aliases" below)
 
 The rule: lower-case ASCII letters, digits and hyphens, 2 to 32 characters, starting with a letter. Names compare lower-case, so `Canvas` is
 refused as the reserved word `canvas` (the reserved check comes first, so the reason says so). A name in RESERVED is refused: it is the first
@@ -14,12 +17,20 @@ and fails when a route's first segment is missing here, so a later route cannot 
 paths, and the words kept for pages and areas that are still to come. The rule reads no file: the names in use (`main`, `brain`, ...)
 pass it, so no running board is refused. id_names() reads the config at each call (core/config.py path_prefix), so a rename or a test's config is seen at once.
 
+Aliases: a board may have other names that are read where its own name is read, and that nothing writes. `[board] aliases = ["m1"]` names them for the board
+this config describes (its name is core/config.py path_prefix; the front door passes the name of its own board). An alias passes valid() like a name, is not the board's own name,
+not the name or address of another board or backend (the config's `[[frontdoor.backends]]` and the addresses file), and not another alias; one that fails is not an alias, and
+alias_problems() says why (the config notes print it). The only place an alias is defined is that key, and the only place it is judged is here. It is read as the name in an item id
+(`m1#7` is item 7, through id_names()/id_word(), so every pattern built on them reads it), in a call's `board` argument, and as the first part of a web address, which redirects to the
+board's own (web/app.py BoardAddress). What the server writes (a link, an item id shown, a reply) always carries the canonical name (id_prefix()).
+
 Callers: the front door's config load (`frontdoor/config.py`, each backend's name), a board's `[behind_frontdoor] board_name` (`core/behind_door.py`),
 and through that the config notes `stackshot doctor` prints; id_names() and id_word() are read through github/ghsync.py, and by core/ (call_log.py) here.
 """
 from __future__ import annotations
 
 import re
+from typing import Any
 
 NAME = r"[a-z][a-z0-9-]{1,31}"
 SLUG = re.compile(NAME)
@@ -81,18 +92,116 @@ def valid(name: object) -> str | None:
     return None
 
 
-def id_names() -> tuple[str, ...]:
-    """The words an item id of this board may start with before the #: "board" always, and this board's own name when it has one
-    (core/config.py path_prefix, the stored address). Read at each call, so a rename or a test's config is seen at once; another
-    board's name is not in it, so `other#7` is no item id here."""
+def _own_name() -> str:
+    """This board's own name (core/config.py path_prefix, the stored address), lower-case; "" when it has none. Read at each call."""
     try:
         from stackshot.core import config as _cfg      # at the call: the config module reads this one for the rule
-        name = _cfg.path_prefix().strip("/").lower()
+        return _cfg.path_prefix().strip("/").lower()
     except Exception:
-        name = ""
-    return ("board", name) if name and name != "board" else ("board",)
+        return ""
+
+
+def _held_names(cfg: dict[str, Any] | None) -> dict[str, str]:
+    """{lower-case name: who holds it} for every backend id, backend address and stored board address the config and its addresses file know: the names an alias may not take. Never raises."""
+    held: dict[str, str] = {}
+    try:
+        from stackshot.core import behind_door_settings as _door, board_addresses as _ba, frontdoor_config as _fc
+        s = _fc.parse(cfg)[0]
+        for b in s.backends:
+            held[b.name.lower()] = f"the backend {b.name!r}"
+            if b.address:
+                held[b.address.lower()] = f"the board {b.name!r}"
+        members_file = _door.settings(cfg).members_file or s.members_file
+        if members_file:
+            for k, v in _ba.stored(members_file).items():
+                held[k.lower()] = f"the board {k!r}"
+                held[str(v).lower()] = f"the board {k!r}"
+    except Exception:
+        pass
+    return held
+
+
+def alias_problems(raw: object, own: str, held: dict[str, str] | None = None) -> tuple[tuple[str, ...], list[str]]:
+    """(the aliases of the board named `own` that `raw` (the value of `[board] aliases`) holds and that stand, one line for each entry that does not and why). An alias passes valid() like a board's
+    name, is not `own`, not a name in `held` ({lower-case name: who holds it}: another board's or a backend's), not an earlier alias. A board with no name has no alias."""
+    if raw is None or raw == []:
+        return (), []
+    if not isinstance(raw, list):
+        return (), ["[board] aliases is not a list, so the board has no alias: write it as aliases = [\"m1\"]"]
+    out: list[str] = []
+    why: list[str] = []
+    for a in raw:
+        shown = repr(a)[:40]
+        if (r := valid(a)) is not None:
+            why.append(f"[board] aliases entry {shown} is not an alias: {r}")
+        elif not own:
+            why.append(f"[board] aliases entry {shown} is not an alias: this board has no name of its own (a name in its web address) for it to be another name of")
+        elif a == own:
+            why.append(f"[board] aliases entry {shown} is not an alias: it is the board's own name")
+        elif a in (held or {}):
+            why.append(f"[board] aliases entry {shown} is not an alias: it is the name of {held[a]}")
+        elif a in out:
+            why.append(f"[board] aliases entry {shown} is not an alias: it is listed twice")
+        else:
+            out.append(a)
+    return tuple(out), why
+
+
+def _aliases(cfg: dict[str, Any] | None, own: str) -> tuple[tuple[str, ...], list[str]]:
+    try:
+        from stackshot.core import config as _cfg
+        raw = _cfg.get("board", "aliases", default=None, cfg=cfg)
+    except Exception:
+        return (), []
+    if raw is None or raw == []:
+        return (), []
+    return alias_problems(raw, own, _held_names(cfg))
+
+
+def aliases_of(name: str, cfg: dict[str, Any] | None = None, *, own: str = "") -> tuple[str, ...]:
+    """The aliases of the board named `name`: `[board] aliases` of the config when `name` is the board the config describes (`own`, when the config does not carry it as its path_prefix: the
+    front door's own board), else (). Only the entries that stand (alias_problems). Read at each call."""
+    own = (own or _own_name()).lower()
+    if not own or not isinstance(name, str) or name.lower() != own:
+        return ()
+    return _aliases(cfg, own)[0]
+
+
+def canonical(name: str, cfg: dict[str, Any] | None = None, *, own: str = "") -> str:
+    """The board's own name when `name` is one of its aliases (compared lower-case), else `name` as it came. `own` as in aliases_of."""
+    own = (own or _own_name()).lower()
+    if own and isinstance(name, str) and name.strip().lower() in aliases_of(own, cfg, own=own):
+        return own
+    return name
+
+
+def alias_holder(name: str, cfg: dict[str, Any] | None = None) -> str:
+    """The name of the board that `name` is an alias of, per this config; "" when it is none's alias."""
+    own = _own_name()
+    return own if own and isinstance(name, str) and name.lower() in aliases_of(own, cfg, own=own) else ""
+
+
+def alias_notes(cfg: dict[str, Any] | None = None, *, own: str = "") -> list[str]:
+    """The config notes for `[board] aliases`: one line for each entry that is not an alias and why. [] when the key is unset."""
+    return _aliases(cfg, (own or _own_name()).lower())[1]
+
+
+def id_names() -> tuple[str, ...]:
+    """The words an item id of this board may start with before the #: "board" always, and this board's own name when it has one
+    (core/config.py path_prefix, the stored address), then its aliases (`[board] aliases`). Read at each call, so a rename or a test's config is seen at once; another
+    board's name is not in it, so `other#7` is no item id here. The own name is the second word, always (id_prefix)."""
+    name = _own_name()
+    if not name or name == "board":
+        return ("board",)
+    return ("board", name, *(a for a in aliases_of(name, own=name) if a != "board"))
+
+
+def id_prefix() -> str:
+    """The word an item id is written with: this board's own name when it has one, else "board". An alias is read (id_names) and never written."""
+    name = _own_name()
+    return name if name and name != "board" else "board"
 
 
 def id_word() -> str:
-    """id_names() as a regex group, (?:board|<name>)."""
+    """id_names() as a regex group, (?:board|<name>|<alias>...)."""
     return "(?:" + "|".join(re.escape(n) for n in id_names()) + ")"

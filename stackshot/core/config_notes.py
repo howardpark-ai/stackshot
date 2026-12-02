@@ -14,6 +14,25 @@ import os
 from typing import Any
 
 
+def _alias_notes(cfg: dict[str, Any] | None) -> list[str]:
+    """The lines for `[board] aliases`: an entry that is no alias and why. A config with no path prefix is judged for the front door's one board of this machine, when it has one."""
+    from stackshot.core import board_names as _bn
+    own = ""
+    if not _bn._own_name() and _c_has_aliases(cfg):
+        try:
+            from stackshot.core import board_addresses as _ba, frontdoor_config as _fc
+            mine = _fc.own_boards(_fc.parse(cfg)[0], cfg)
+            own = _ba.resolve(mine[0].name, mine[0].address) if len(mine) == 1 else ""
+        except Exception:
+            own = ""
+    return _bn.alias_notes(cfg, own=own)
+
+
+def _c_has_aliases(cfg: dict[str, Any] | None) -> bool:
+    from stackshot.core import config as _c
+    return bool(_c.get("board", "aliases", default=None, cfg=cfg))
+
+
 def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """Settings problems that do not stop the start but change behaviour silently: one line each, [] when the file is fine. The config
     is exactly one file with no defaults merged in (see the head), so a [page_gate] without keeper_currency means the page rules
@@ -25,6 +44,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += _c.gmail_names_notes(cfg)
     out += _c.answer_frame_notes(cfg)
     out += _c.path_prefix_notes(cfg)
+    out += _alias_notes(cfg)
     if _c.behind_door_settings(cfg).members:       # the front door's list is the board's members: the keys below name nobody (behind_door.notes says so)
         pass
     elif not _c._members().build(cfg)[0].declared:
