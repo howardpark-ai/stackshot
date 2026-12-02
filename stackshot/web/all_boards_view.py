@@ -87,6 +87,8 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
                 continue      # written by this page for a form, never taken from a row
             has = v is not None
             v = v or ""
+            if "&" in v and k in ("href", "action", "id", "for", "aria-controls", "aria-describedby", "aria-labelledby", "data-xp", "data-gid", "class"):
+                raise ValueError(k)      # the check refuses an entity in these; one here is a row that did not pass it
             if k in ("href", "action") and v.startswith("#"):
                 v = f"#{name}--{v[1:]}"
             elif k in ("href", "action") and v.startswith("/"):
@@ -96,7 +98,10 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
             parts.append(f' {k}="{v}"' if has else f" {k}")
         base = f' data-base="/{name}" data-board="{name}"' if m.group(1) == "form" else ""      # every form, whatever else it carries: the page's script posts a token only where this page wrote the board's name
         return f"<{m.group(1)}{base}{''.join(parts)}{m.group(3)}>"
-    return _rows.TAG.sub(tag, markup)
+    try:
+        return _rows.TAG.sub(tag, markup)
+    except ValueError:
+        return ""
 
 
 def _more(rows: list[str], which: str) -> str:

@@ -32,6 +32,7 @@ _ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expande
                     "stroke-linejoin", "stroke-width", "tabindex", "target", "title", "type", "value", "viewbox", "width"})      # not data-base, data-board: only the page that places a row writes those
 # The one form of a start tag the board writes, and the only one this check and the page that places a row (all_boards_view.place) both read: lower case names (`viewBox` the one camel-case name), exactly one
 # space before each attribute, double-quoted values, `/>` with no space. Anything else (upper case, a tab or newline, two spaces, a single-quoted or bare value) is not a row of the board.
+_TEXT_ATTRS = frozenset({"title", "aria-label", "data-tip", "value"})      # free text a person reads: the one place a row may hold an entity
 _ATTR_S = r'[a-z][a-z0-9:-]*|viewBox'
 ATTR = re.compile(r' (' + _ATTR_S + r')(?:="([^"<>]*)")?')
 TAG = re.compile(r'<([a-z][a-z0-9]*)((?: (?:' + _ATTR_S + r')(?:="[^"<>]*")?)*)(/?)>')
@@ -69,11 +70,14 @@ class _Scan(HTMLParser):
         m = _START.fullmatch(self.get_starttag_text() or "")
         if not m or m.group(1) != tag or (m.group(3) and tag not in _VOID):
             return self._no()
-        if not self.stack and tag != "li":
+        if (not self.stack and tag != "li") or (self.stack and tag == "li"):
             return self._no()
         seen = set()
+        raw = {a.group(1).lower(): a.group(2) or "" for a in ATTR.finditer(m.group(2))}      # the values as written: the page that places a row reads these, and a browser reads them decoded
         for k, v in attrs:
             k = k.lower()
+            if "&" in raw.get(k, "") and k not in _TEXT_ATTRS:
+                return self._no()      # an entity in an address, an id, a class or any value the page reads: refused, never decoded and rewritten
             if k not in _ATTRS or k in seen:
                 return self._no()
             seen.add(k)

@@ -386,14 +386,33 @@ try:
                    form.replace("<form ", '<form DATA-BASE="/other" '), form.replace("<form ", '<form Data-Board="x" '), form.replace('class="hanswer"', "class='hanswer'"), form.replace('class="hanswer"', "class=hanswer"),
                    form.replace("<li>", "<LI>"), form.replace("<a ", "<A "), form.replace('type="hidden"', 'TYPE="hidden"')]
         hostile += [form.replace("<form ", "<form" + w) for w in ws] + [form.replace('" action', '"' + w + "action") for w in ws] + [form.replace("<a href", "<a" + w + "href") for w in ws] + [form.replace("</form>", "</form" + w + ">") for w in ws]
+        ents = ["&#47;", "&#x2f;", "&#X2F;", "&sol;", "&#47", "&#x2f", "&sol", "&amp;#47;", "&amp;sol;", "&#0047;", "&#35;", "&num;", "&Tab;", "&NewLine;", "&colon;", "&#58;", "&#x3a;", "&#9;", "&#10;", "&#38;", "&amp;"]
+        for e in ents:
+            hostile += [form.replace('action="/items', f'action="{e}items').replace('href="/items', 'href="/items'), form.replace('href="/items', f'href="{e}items'), form.replace('action="/items', f'action="/{e}items'),
+                        form.replace('class="hanswer"', f'class="h{e}answer"'), form.replace('<a href', f'<a id="a{e}1" href'), form.replace('data-gid="1"', f'data-gid="{e}1"'), form.replace('href="/items/7"', f'href="{e}/items/7"')]
+        for e in ents:
+            hostile += [form.replace("<form ", f'<form data-base="{e}other" '), form.replace("<form ", f'<form data-board="{e}other" '), form.replace("<form ", f'<form id="f{e}1" ')]
+        hostile += ["<li><li></li></li>", "<li>x<li>y</li></li>"]
         took = [x for x in hostile if _rows.valid(_row(x))]
         check("the shape check holds a row to the one written form of a start tag: upper or mixed case, a tab, newline, return, form feed, two spaces, `<form/`, a single-quoted or bare value, in any tag or attribute name, are refused", not took, took[:3])
         ext = '<li><a href="https://example.com/x" target="_blank" rel="noopener">x</a></li>'
         check("... a link off this host is taken only with target _blank and rel noopener", _rows.valid(_row(ext)) and not _rows.valid(_row(ext.replace(' rel="noopener"', ""))) and not _rows.valid(_row(ext.replace(' target="_blank"', ""))) and not _rows.valid(_row(ext.replace('"noopener"', '"opener"'))), None)
         corpus = [x for x in refused + hostile + [form, ext] if _rows.valid(_row(x))]
+        check("an entity in free text (a title) is still taken, and one in an address or a name is not", _rows.valid(_row('<li><span title="a &amp; b">x &amp; y</span></li>')) and not _rows.valid(_row('<li><a href="&#47;items/7">x</a></li>')), None)
+        from html.parser import HTMLParser as _HP
+        class _Dec(_HP):
+            def __init__(s): super().__init__(convert_charrefs=True); s.t = []
+            def handle_starttag(s, tag, attrs): s.t.append((tag, dict(attrs)))
+        def _decoded(h):
+            d = _Dec(); d.feed(h); return d.t
         bad = []
         for x in corpus:
             y = _view.place(x, "zz", "", True)
+            for tg, at in _decoded(y):      # what a browser reads of the placed row, entities undone
+                if tg == "form" and not (at.get("data-base") == "/zz" and at.get("action", "").startswith("/zz/") and not at["action"].startswith("//")):
+                    bad.append((tg, at))
+                if tg == "a" and not re.match(r"(/zz/|#|https?://)", at.get("href", "")):
+                    bad.append((tg, at))
             forms = re.findall(r"<form\b[^>]*>", y)
             bad += [t for t in forms if 'data-base="/zz"' not in t or not re.search(r'action="/zz/', t)]
             bad += [t for t in re.findall(r"<a\b[^>]*>", y) if not re.search(r'href="(/zz/|#|https?://)', t)]
