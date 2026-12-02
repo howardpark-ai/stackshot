@@ -103,9 +103,33 @@ def _last_good(members_file: str) -> dict[str, str]:
         return {}
 
 
+def _database(members_file: str) -> dict[str, str] | None:
+    """The addresses of the registry database when `[registry_database] read_from_database` is on and the database is loaded (`registry/reader.py`): kept as its own last-good copy (kind "addresses-db",
+    never the file's); when the database cannot be read, that copy; None otherwise (the switch is off, the database is empty or not loaded, or it cannot be read and there is no usable copy)."""
+    from stackshot.registry import reader as _reader
+    got = _reader.read()
+    if got is None or got.state == "not-loaded":
+        return None
+    p = path_for(members_file)
+    if got.state == "database":
+        _snapshot.keep("addresses-db", p, json.dumps(got.addresses, sort_keys=True))
+        return dict(got.addresses)
+    copy = _snapshot.last_good("addresses-db", p)
+    if copy is None:
+        return None
+    try:
+        return _parse(copy[0], "the last good copy of the registry database")
+    except AddressError:
+        return None
+
+
 def stored(members_file: str) -> dict[str, str]:
     """What `read_strict` gives, read again only when the file's stamp changed (one stat per call). A file that is missing or cannot be read gives the last good copy of it when there is
-    one that is not too old (`core/registry_snapshot.py`), else {} (the boards keep their ids), never a guess. Each good read, and each look at an unchanged file, keeps that copy."""
+    one that is not too old (`core/registry_snapshot.py`), else {} (the boards keep their ids), never a guess. Each good read, and each look at an unchanged file, keeps that copy.
+    With `[registry_database] read_from_database` on, a loaded registry database answers first, its last-good copy when it cannot be read, and the file only when neither does (`_database`).
+    `read_strict`, the writers' reader, never reads the database: the writers still write the file."""
+    if (db := _database(members_file)) is not None:
+        return db
     p = path_for(members_file)
     try:
         st = os.stat(p)

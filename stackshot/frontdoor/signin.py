@@ -326,15 +326,14 @@ class Service:
         from starlette.responses import JSONResponse
         try:
             _files.read_secret(self.s.verify_secret_file, "verify_secret_file")
-            _files.read_member_records(self.s.members_file)
-            age = _files.members_fallback_age(self.s.members_file)
+            source, age = _files.members_source(self.s.members_file)
         except Exception as e:      # noqa: BLE001  (whatever a file holds or its reader raises, the answer is "degraded")
             log.error("healthz: %s", e if isinstance(e, _files.FileError) else type(e).__name__)
             return JSONResponse({"status": "degraded"}, status_code=503, headers={"cache-control": "no-store"})
-        if age is not None:      # the members file cannot be used and the last-good copy stands in for it: still serving, and it says so
-            log.warning("healthz: the members file cannot be used; serving the last-good copy, age %ds", int(age))
-            return JSONResponse({"status": f"last-good, age {int(age)}s"}, headers={"cache-control": "no-store"})
-        return JSONResponse({"status": "ok"}, headers={"cache-control": "no-store"})
+        if age is not None:      # the registry's source cannot be used and the last-good copy stands in for it: still serving, and it says so
+            log.warning("healthz: the registry's source cannot be used; serving the last-good copy, age %ds", int(age))
+            return JSONResponse({"status": f"last-good, age {int(age)}s", "source": f"last-good, age {int(age)}s"}, headers={"cache-control": "no-store"})
+        return JSONResponse({"status": "ok", "source": source}, headers={"cache-control": "no-store"})
 
 
 def build(settings: _sc.Settings, client: Any = None) -> tuple[Any, Service]:

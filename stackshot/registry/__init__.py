@@ -1,1 +1,1 @@
-"""registry: the board registry's database (members, their aliases and sign-in addresses, board addresses). Stage 2 of the move off the JSON files: the tables exist and are empty, and nothing reads them yet."""
+"""registry: the board registry's database (members, their aliases and sign-in addresses, board addresses). Stages 2 and 3 of the move off the JSON files: the tables exist and are empty; with `[registry_database] read_from_database` on, the readers try the database first (`reader.py`) and fall back to the last-good copy and the files."""

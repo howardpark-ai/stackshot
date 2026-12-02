@@ -180,10 +180,34 @@ def _members_pairs(raw: str, path: str) -> list[tuple[str, object]]:
     return [(str(k).strip(), v) for k, v in d.items() if str(k).strip()]
 
 
-def _members_loaded(path: str) -> tuple[list[tuple[str, object]], float | None]:
-    """(the (key, value) pairs of the members file in its order, a key trimmed and none empty; None), from the file when it can be read. A good read is kept as the last-good snapshot
-    (`core/registry_snapshot.py`). When the file is missing or unusable, the snapshot instead: (its pairs, its age in seconds) while it is not older than the maximum age.
-    FileError (the file's own) when neither can be used."""
+def _database_members(path: str) -> tuple[list[tuple[str, object]], str, float | None] | None:
+    """The members from the registry database when `[registry_database] read_from_database` is on (`registry/reader.py`): (pairs, "database", None) from a loaded database, which is then kept as its own
+    last-good copy (kind "members-db": never the file's); (pairs, "last-good", age) from that copy when the database cannot be read; None when the switch is off, the database answers but is empty or
+    not loaded (the files are the registry), or it cannot be read and there is no usable copy."""
+    from stackshot.registry import reader as _reader
+    got = _reader.read()
+    if got is None or got.state == "not-loaded":
+        return None
+    if got.state == "database":
+        _snapshot.keep("members-db", path, json.dumps({k: v for k, v in got.members}))
+        return list(got.members), "database", None
+    copy = _snapshot.last_good("members-db", path)
+    if copy is None:
+        return None
+    try:
+        return _members_pairs(copy[0], path), "last-good", copy[1]
+    except FileError:
+        return None
+
+
+def _members_loaded(path: str) -> tuple[list[tuple[str, object]], float | None, str]:
+    """(the (key, value) pairs of the members, the age of the copy that stands in or None, the source: "database", "last-good" or "file"). With the database switch on, the database first, then its
+    last-good copy (`_database_members`); otherwise, and when those give nothing, the members file, read as it always was: a good read is kept as the last-good snapshot
+    (`core/registry_snapshot.py`), and when the file is missing or unusable the snapshot instead: (its pairs, its age in seconds) while it is not older than the maximum age.
+    FileError (the file's own) when none can be used."""
+    db = _database_members(path)
+    if db is not None:
+        return db[0], db[2], db[1]
     try:
         raw = _read_text(path, "members_file")
         pairs = _members_pairs(raw, path)
@@ -192,11 +216,11 @@ def _members_loaded(path: str) -> tuple[list[tuple[str, object]], float | None]:
         if got is None:
             raise
         try:
-            return _members_pairs(got[0], path), got[1]
+            return _members_pairs(got[0], path), got[1], "last-good"
         except FileError:
             raise e from None
     _snapshot.keep("members", path, raw)
-    return pairs, None
+    return pairs, None, "file"
 
 
 def _members_object(path: str) -> list[tuple[str, object]]:
@@ -217,6 +241,12 @@ def members_file_fault(path: str) -> str:
 def members_fallback_age(path: str) -> float | None:
     """None when the members file itself is read; the age in seconds of the last-good snapshot that stands in for it. FileError when neither can be used."""
     return _members_loaded(path)[1]
+
+
+def members_source(path: str) -> tuple[str, float | None]:
+    """Where the members are read from now: ("database", None), ("last-good", the copy's age in seconds) or ("file", None). FileError when none can be used."""
+    _pairs, age, source = _members_loaded(path)
+    return source, age
 
 
 def read_members(path: str) -> dict[str, list[str]]:

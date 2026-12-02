@@ -21,15 +21,14 @@ from __future__ import annotations
 
 import argparse
 import os
-import stat
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from stackshot.registry import db as _db  # noqa: E402  (imports no driver)
+from stackshot.registry import connect as _connect, db as _db  # noqa: E402  (import no driver)
 
 NAME = "registry"
-MIN_PASSWORD = 16
+MIN_PASSWORD = _connect.MIN_PASSWORD
 PLACEHOLDER = "'<the password in the password file>'"
 ATTRS = "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
 
@@ -49,33 +48,11 @@ class ProvisionError(Exception):
 
 
 def read_password(path: str) -> str:
-    """The password of a private regular file (one opened descriptor, so what is checked is what is read). ProvisionError, naming the path and the reason, never the content."""
+    """The password of a private regular file (`stackshot/registry/connect.py`, the one reader of it). ProvisionError, naming the path and the reason, never the content."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError as e:
-        raise ProvisionError(f"password file {path}: cannot be opened ({e.strerror})") from None
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            raise ProvisionError(f"password file {path}: not a regular file")
-        if st.st_mode & 0o077:
-            raise ProvisionError(f"password file {path}: mode {st.st_mode & 0o777:04o} lets a group or others read it; chmod 600 it")
-        if st.st_uid != os.geteuid():
-            raise ProvisionError(f"password file {path}: not owned by the user running this")
-        raw = os.read(fd, 4097)
-    finally:
-        os.close(fd)
-    if len(raw) > 4096:
-        raise ProvisionError(f"password file {path}: larger than 4096 bytes")
-    try:
-        first = raw.decode("utf-8").split("\n", 1)[0].strip()
-    except UnicodeError:
-        raise ProvisionError(f"password file {path}: not UTF-8 text") from None
-    if len(first) < MIN_PASSWORD:
-        raise ProvisionError(f"password file {path}: the first line is shorter than {MIN_PASSWORD} characters")
-    if any(ord(c) < 32 or ord(c) == 127 for c in first):
-        raise ProvisionError(f"password file {path}: the password has a control character")
-    return first
+        return _connect.read_password(path)
+    except _connect.PasswordError as e:
+        raise ProvisionError(str(e)) from None
 
 
 def check_dsn(dsn: str) -> None:
