@@ -492,7 +492,7 @@ async def files_part(board):
     r = Rig(board)
     try:
         h = await r.get(path="/healthz"); n0 = board.calls()
-        check("healthz: 200 when the secret and the members file can be read", h.status_code == 200 and h.json() == {"status": "ok"} and board.calls() == n0, (h.status_code, h.text))
+        check("healthz: 200 when the secret and the members file can be read", h.status_code == 200 and h.json() == {"status": "ok", "source": "file"} and board.calls() == n0, (h.status_code, h.text))
     finally:
         await r.close()
     # a secret that becomes unreadable while the service runs, with the token in the cache
