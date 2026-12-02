@@ -14,6 +14,8 @@ What a move does, per item:
     the owner's recorded words (`said`, `answers`), the wait (until, after, wake, a wait list, a hold), the times (`updated`, `state_updated`, `confirmed`), the page key. The copy's
     `metadata.moved_from` names the old board, the old number and the old item's creation time (from the old store's git); its History has one line saying so.
   * the anchors scoped to the item follow it: the target's anchors.json gets an entry for the new number (and the page's own entry for an anchor the item waits on); the old entry loses the old number.
+    An anchor entry of the item that has no readable url cannot follow, and the old anchors file is written without it: the run counts these, prints each one (secrets left out: no password or
+    query string in a link, no long token-like text, no value under a key that names a secret) under `dropped anchors:` after the counts, and the dry run prints them too.
   * the old item is never deleted: it becomes a stub, completed with outcome `moved`, `metadata.moved_to` {board, id, url} and the one line `moved to` followed by the new board, the new number and a link as its reason and outcome text; its
     open steps are dropped, as a close drops them. The board's item page and the `get` tool show the stub.
   * a mention of an old item in the copy's text (the old board name or `board`, a hash sign and a number) reads as the new board and number when that item moved in the same run, and stays the old board's name and number otherwise, so a number never names another board's item.
@@ -21,9 +23,13 @@ What a move does, per item:
   * an open item and a completed one that closed in the last `--done-within-days` days (default 14) move; an older completed one stays. A test item stays. An item that waits on, or is superseded by, an
     item that does not move in the same run is refused (its wait could not name it on the other board): move both, or end the wait first. A page key the target does not hold is refused too (`--page OLD=NEW` maps one).
   * a stub is never copied again: a second run says "already moved" and writes nothing. A run that stopped between the copy and the stub finds its copy by `moved_from` and finishes the stub.
+  * each number the target gives (with `--create-issues`, each issue made) is written to the target's `<state>/move_item_ledger.json` at once, before the next step. A run that stopped after taking
+    numbers and before writing the copies finds them in the ledger and uses them again: it never makes a second issue for an item (an issue made but not yet in the target's map is put there).
+    The ledger is the tool's own file; leave it where it is.
+  * the counts line gives, for each board, the open items, the completed items and the stubs apart: a stub (a completed item that only points to where it went) is never counted as a completed or moved item.
 
 Dry run is the default. `--apply` writes, holding the item lock and the anchors lock of both boards, and then reads every copy back: the same steps, anchors and answers, the same wait, and the stub on the old
-number; it prints each item's counts before and after and the open and completed counts of both boards. Exit 0 when everything asked was moved, skipped as moved already, or only a dry run; 1 when an item was
+number; it prints each item's counts before and after and the open, completed and stub counts of both boards. Exit 0 when everything asked was moved, skipped as moved already, or only a dry run; 1 when an item was
 refused or a check failed; 2 for a board or an argument that cannot be used."""
 from __future__ import annotations
 
@@ -182,18 +188,20 @@ def is_stub(item: dict[str, Any]) -> bool:
     return item.get("status") == "completed" and isinstance(meta_of(item).get("moved_to"), dict)
 
 
-def counts_of(board: Board) -> tuple[int, int]:
-    """(open, completed) items of the store, test items left out."""
-    o = c = 0
+def counts_of(board: Board) -> tuple[int, int, int]:
+    """(open, completed, stubs) items of the store, test items left out. A stub is a completed item that only points to where it went: it is counted as a stub and never as a completed item."""
+    o = c = s = 0
     for _g, p in item_files(board):
         it = read_item(p)
         if it is None or _cstore.is_test(it):
             continue
-        if it.get("status") == "completed":
+        if is_stub(it):
+            s += 1
+        elif it.get("status") == "completed":
             c += 1
         elif it.get("status") in ("open", "on_hold"):
             o += 1
-    return o, c
+    return o, c, s
 
 
 def load_json(path: Path) -> Any:
@@ -268,6 +276,21 @@ def peek_next(board: Board) -> int:
     return cur + 1
 
 
+LEDGER = "move_item_ledger.json"       # in the target's state folder: {"<old board>/<old id>": "<new id>"}, written the moment a number is taken
+
+
+def ledger_of(tgt: Board) -> dict[str, str]:
+    d = load_json(tgt.state / LEDGER)
+    return {str(k): v for k, v in d.items() if isinstance(v, str) and v} if isinstance(d, dict) else {}
+
+
+def ledger_note(tgt: Board, src: Board, gid: str, new_gid: str) -> None:
+    """Record that `gid` of `src` took `new_gid` on the target, before the next step: a run that stops later finds the number (and its issue) again instead of taking a second one."""
+    d = ledger_of(tgt)
+    d[f"{src.name}/{gid}"] = new_gid
+    write_json(tgt.state / LEDGER, d)
+
+
 # ----------------------------------------------------------------------------- reading an id
 def parse_item(src: Board, text: str) -> str:
     """A plain number, a number with a leading hash sign, a board name (or the word board) and a number joined by a hash sign, or the store's own short id (letter and number) → the store id of an item of `src`: a bare number is read as the issue letter's, else the local letter's, whichever the store holds."""
@@ -291,6 +314,8 @@ class Job:
     why: str = ""
     new_gid: str = ""
     resumed: bool = False       # the copy is already on the target (an earlier run stopped before the stub)
+    reused: bool = False        # the number (an issue, on an issue-numbered target) was taken by an earlier run that stopped before the copy: it is used again, not taken twice
+    dropped: list[tuple[str, str]] = field(default_factory=list)      # (page, text) of each anchor of the item that cannot be read: not copied, and gone from the old anchors file
     created: float | None = None
     copy: dict[str, Any] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
@@ -372,14 +397,16 @@ def existing_copies(tgt: Board, src: Board) -> dict[str, str]:
 def plan(src: Board, tgt: Board, jobs: list[Job], pages: dict[str, str], now: float) -> dict[str, str]:
     """Judge each job against the target (its page, the items it names) and give the ones already copied their number. → {old gid: new gid} for every job that is or will be on the target."""
     have = existing_copies(tgt, src)
+    taken = ledger_of(tgt)
     known = pages_of(tgt)
     batch = {j.gid for j in jobs if j.kind == "move"}
     mapping = {j.gid: have[j.gid] for j in jobs if j.kind == "move" and j.gid in have}
     for j in jobs:
         if j.kind != "move":
             continue
-        j.new_gid = have.get(j.gid, "")
-        j.resumed = bool(j.new_gid)
+        j.new_gid = have.get(j.gid, "") or taken.get(f"{src.name}/{j.gid}", "")
+        j.resumed = j.gid in have
+        j.reused = bool(j.new_gid) and not j.resumed
         page = pages.get(str(meta_of(j.item).get("project") or ""), str(meta_of(j.item).get("project") or ""))
         if not page:
             j.kind, j.why = "refused", "it has no page key"
@@ -508,17 +535,49 @@ def created_of(src: Board, gid: str, now: float) -> float | None:
 
 
 # ----------------------------------------------------------------------------- numbers
-def allocate(tgt: Board, item: dict[str, Any], create_issues: bool, gh: Any = None) -> str:
+class _Noting:
+    """The GitHub client with one addition: the moment an issue is made, `note(number)` is called, before ghsync records it in its own map (a stop between the two would orphan the issue)."""
+    def __init__(self, gh: Any, note: Any, gh_mod: Any):
+        self._gh, self._note, self._mod = gh, note, gh_mod
+
+    def create_issue(self, *a: Any, **kw: Any) -> Any:
+        r = self._gh.create_issue(*a, **kw)
+        self._note(self._mod._issue_number(r))
+        return r
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._gh, name)
+
+
+def allocate(tgt: Board, item: dict[str, Any], create_issues: bool, gh: Any = None, note: Any = None) -> str:
+    """The target's next id for `item`. `note(new id)` is called as soon as the number is taken (for an issue: as soon as GitHub has made it)."""
+    note = note or (lambda _g: None)
     if tgt.issue_ids:
         from stackshot.github import ghsync as _gh     # noqa: PLC0415
         old = _cfg.CFG
         _cfg.CFG = tgt.cfg
         try:
-            return f"{_gh.letter()}{_gh.allocate(item, {}, store=tgt.store, gh=gh)}"
+            letter = _gh.letter()
+            return f"{letter}{_gh.allocate(item, {}, store=tgt.store, gh=_Noting(gh or _gh.client(), lambda n: note(f'{letter}{n}'), _gh))}"
         finally:
             _cfg.CFG = old
     with counter_of(tgt):
-        return _cstore._next_id()
+        new = _cstore._next_id()
+    note(new)
+    return new
+
+
+def record_taken(tgt: Board, gid: str) -> None:
+    """An issue an earlier run made but did not get to record in the target's map: record it (the same line again where it is there already)."""
+    if not (tgt.issue_ids and gid[1:].isdigit()):
+        return
+    from stackshot.github import ghsync as _gh     # noqa: PLC0415
+    old = _cfg.CFG
+    _cfg.CFG = tgt.cfg
+    try:
+        _gh.record_issue(gid, int(gid[1:]), tgt.store)
+    finally:
+        _cfg.CFG = old
 
 
 # ----------------------------------------------------------------------------- anchors
@@ -560,6 +619,35 @@ def release_anchors(job: Job, sa: dict) -> None:
                 e = {**e, "items": left}
             keep.append(e)
         sa[pg_] = keep
+
+
+SECRET_KEY = re.compile(r"token|secret|passw|pwd|key|auth|cookie|cred|bearer|sig", re.I)
+LONG_RUN = re.compile(r"[A-Za-z0-9_+/=\-]{24,}")
+
+
+def safe_text(v: Any) -> Any:
+    """A value of a dropped anchor as it may be printed: no password in a link, no query string or fragment, no long token-like run."""
+    if isinstance(v, str):
+        v = re.sub(r"(?<=://)[^/\s@]*@", "", v)
+        v = re.sub(r"\?\S*", "?...", v)
+        v = re.sub(r"#\S*", "#...", v)
+        return LONG_RUN.sub("[redacted]", v)[:160]
+    if isinstance(v, list):
+        return [safe_text(x) for x in v][:20]
+    if isinstance(v, dict):
+        return {str(k): ("[redacted]" if SECRET_KEY.search(str(k)) else safe_text(x)) for k, x in v.items()}
+    return v
+
+
+def unreadable_of(board: Board, gid: str) -> list[tuple[str, str]]:
+    """(page, text without secrets) of each anchor entry scoped to `gid` that `anchors_of` cannot read (no url): it is not copied, and the old file is rewritten without it. An entry that names no item cannot be tied to one and is not listed."""
+    d = load_json(board.anchors_file)
+    out = []
+    for page, es in (d.items() if isinstance(d, dict) else []):
+        for e in es if isinstance(es, list) else []:
+            if isinstance(e, dict) and not isinstance(e.get("url"), str) and isinstance(e.get("items"), list) and gid in e["items"]:
+                out.append((str(page), json.dumps(safe_text(e), ensure_ascii=False, sort_keys=True)))
+    return out
 
 
 # ----------------------------------------------------------------------------- counts and the read-back
@@ -613,12 +701,13 @@ def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int
     todo = [j for j in jobs if j.kind == "move"]
     for j in todo:
         j.created = created_of(src, j.gid, now) if not j.resumed else None
+        j.dropped = unreadable_of(src, j.gid)              # read before the apply rewrites the old file
     if not apply:
         provisional(tgt, jobs)
         for j in todo:
             mapping[j.gid] = j.new_gid or "?"
-    so, sc = counts_of(src)
-    to, tc = counts_of(tgt)
+    so, sc, ss = counts_of(src)
+    to, tc, ts = counts_of(tgt)
     out(f"{'APPLY' if apply else 'DRY RUN'}: {src.name} -> {tgt.name}: {len(todo)} to move, {sum(j.kind == 'moved' for j in jobs)} moved already, {sum(j.kind == 'refused' for j in jobs)} refused")
     bad = 0
     if apply and todo:
@@ -629,9 +718,14 @@ def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int
         for j in jobs:
             _say(src, tgt, j, sa, out, dry=True, mapping=mapping)
     bad += sum(j.kind == "refused" for j in jobs)
-    ao, ac = counts_of(src)
-    bo, bc = counts_of(tgt)
-    out(f"counts   {src.name}: open {so} -> {ao}, completed {sc} -> {ac}   |   {tgt.name}: open {to} -> {bo}, completed {tc} -> {bc}")
+    ao, ac, as_ = counts_of(src)
+    bo, bc, bs = counts_of(tgt)
+    out(f"counts   {src.name}: open {so} -> {ao}, completed {sc} -> {ac}, stubs {ss} -> {as_}   |   {tgt.name}: open {to} -> {bo}, completed {tc} -> {bc}, stubs {ts} -> {bs}")
+    lost = [(j, pg, tx) for j in todo for pg, tx in j.dropped]
+    if lost:
+        out(f"dropped anchors: {len(lost)} (an anchor with no readable url is not copied, and the old anchors file is written without it)")
+        for j, pg, tx in lost:
+            out(f"  {src.shown(j.gid)}: {pg} {tx}")
     if not apply:
         out("dry run: nothing was written; --apply moves them")
     return 1 if bad else 0
@@ -646,15 +740,17 @@ def _say(src: Board, tgt: Board, j: Job, sa: dict, out, dry: bool, mapping: dict
     t = tally(src, j.gid, j.item, sa)
     new = tgt.shown(j.new_gid) if j.new_gid else f"a new issue number on {tgt.name}"
     wait = m.get("wait_kind") or ("until" if m.get("until") else "none")
-    out(f"{head}: would become {new}{' (its copy is already there: only the stub is left)' if j.resumed else ''} | steps {t['steps']}, anchors {t['anchors']}, answers {t['answers']}, wait {wait}, page {m.get('project')}")
+    out(f"{head}: would become {new}{' (its copy is already there: only the stub is left)' if j.resumed else ' (a number an earlier run took is used again)' if j.reused else ''} | steps {t['steps']}, anchors {t['anchors']}, answers {t['answers']}, wait {wait}, page {m.get('project')}")
 
 
 def _apply(src: Board, tgt: Board, jobs: list[Job], mapping: dict[str, str], pages: dict[str, str], create_issues: bool, gh: Any, now: float, out) -> int:
     bad = 0
     todo = [j for j in jobs if j.kind == "move"]
-    for j in todo:                                         # every number first, so a reference between the items of the run names the new one
+    for j in todo:                                         # every number first, so a reference between the items of the run names the new one; each is written to the ledger as it is taken
         if not j.new_gid:
-            j.new_gid = allocate(tgt, j.item, create_issues, gh)
+            j.new_gid = allocate(tgt, j.item, create_issues, gh, note=lambda g, j=j: ledger_note(tgt, src, j.gid, g))
+        elif j.reused:
+            record_taken(tgt, j.new_gid)
         mapping[j.gid] = j.new_gid
     sa0 = anchors_of(src)
     sa, ta = copy.deepcopy(sa0), anchors_of(tgt)
@@ -687,7 +783,7 @@ def _apply(src: Board, tgt: Board, jobs: list[Job], mapping: dict[str, str], pag
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Move items from one board to another and leave a stub on each old number (docs/boards.md, *Moving items between boards*).")
+    ap = argparse.ArgumentParser(description="Move items from one board to another and leave a stub on each old number (docs/front-door.md, *Moving items to another board*).")
     ap.add_argument("--from-board", required=True, help="the board the items leave: its config's path, a folder of the boards folder, or the first board's name")
     ap.add_argument("--to-board", required=True, help="the board they go to")
     ap.add_argument("--item", action="append", default=[], metavar="N", help="an item to move (repeatable): a plain number, a number with a leading hash sign, the board name and a number joined by a hash sign, or the store's letter and number")
@@ -695,7 +791,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--done-within-days", type=int, default=None, metavar="N", help=f"also the completed items that closed within N days (default {DONE_DAYS} for an item named with --item; with --all-open they are added only when this is given)")
     ap.add_argument("--page", action="append", default=[], metavar="OLD=NEW", help="file the items of page key OLD on page NEW of the target (repeatable)")
     ap.add_argument("--boards-dir", default="", help="the folder of the boards (default: [board_create] boards_dir)")
-    ap.add_argument("--create-issues", action="store_true", help="the target numbers its items by GitHub issue: allow one issue per item")
+    ap.add_argument("--create-issues", action="store_true", help="the target numbers its items by GitHub issue: allow one issue per item (an issue an earlier, stopped run made is used again, never made twice)")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="print what would move and write nothing (the default)")
     mode.add_argument("--apply", action="store_true", help="move them")
