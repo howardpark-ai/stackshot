@@ -36,6 +36,7 @@ from stackshot.core.frontdoor_config import Settings
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
 from stackshot.frontdoor import config as _config, page_notice as _notice
 from stackshot.frontdoor.backend import Backends, log
+from stackshot.frontdoor.skills_area import SkillsArea
 
 LIST_CACHE_SECONDS = 60.0        # how long a caller's tool objects are reused by the calls that follow a listing
 MISS_RECHECK_SECONDS = 5.0       # a call to a tool the caller's last listing did not have lists again only when that listing is older than this
@@ -102,6 +103,7 @@ class Door:
     def __init__(self, settings: Settings, backends: Backends | None = None):
         self.settings = settings
         self.backends = backends or Backends(settings)
+        self.skills = SkillsArea(settings)      # who writes the shared skills of a brain (skills_area.py); inert for a brain with no skills_owner or skills_editors
         self.backend: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_backend")
         self.caller_var: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_caller")
         self.instructions: Any = None      # set by app.build: the Instructions of this door
@@ -224,9 +226,14 @@ class DoorTool(ProxyTool):
             name = self._brain
             if name not in door.backends_of(user):
                 raise ToolError(not_a_member(user) if not door.backends_of(user) else not_offered(self.name))
+        note = None
+        if self._brain is not None:
+            args, note = door.skills.gate(name, user, self.name, args)      # a refusal is a ToolError; an allowed write under the skills area is logged when it ends
+        outcome = "failed"
         t_b, t_c = door.backend.set(name), door.caller_var.set(user or "")
         try:
             res = await super().run(args, context)
+            outcome = "brain-error" if getattr(res, "is_error", False) else "written"
             if self._brain is not None and not getattr(res, "is_error", False):      # a brain's error result passes through as it is: nothing was written
                 door.page_written(name, user, self.name, args)
             return res
@@ -241,6 +248,8 @@ class DoorTool(ProxyTool):
         finally:
             door.backend.reset(t_b)
             door.caller_var.reset(t_c)
+            if note is not None:
+                note.finish(outcome)
 
 
 class DoorProvider(Provider):
