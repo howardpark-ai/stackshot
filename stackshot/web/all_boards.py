@@ -119,4 +119,6 @@ async def read_all(address: str) -> list[Read]:
 
 def totals(reads: list[Read]) -> dict[str, int]:
     """{list: sum of the counts of the boards that answered}: each board's own count added, never a count made from rows, and nothing from a board that did not answer."""
-    return {k: sum(r.data["counts"][k] for r in reads if r.ok) for k in _rows.LISTS}
+    out = {k: sum(r.data["counts"][k] for r in reads if r.ok) for k in _rows.LISTS + (_rows.CLOSED,)}
+    out["new"] = sum(r.data["new"] for r in reads if r.ok)
+    return out

@@ -19,6 +19,8 @@ ROWS_MAX = 200               # rows kept of one list; its count is the whole lis
 ROW_BYTES_MAX = 200_000      # one row's markup
 CACHE_SECONDS = 5.0
 CACHE_MAX = 64
+CLOSED = "closed"            # the fifth list: what the board closed in the last 14 days (the Closed card); not an actionable list, so not in LISTS
+CLOSED_ROWS = 50             # its rows kept; its count is the whole list's
 LISTS = ("your-move", "agents", "release", "waiting")      # the home page's four lists (web/home.py YOUR_MOVE, AGENTS, ui/render.py RELEASE_LIST, web/home.py WAITING)
 VERSION = 2
 _BARRED = frozenset({"script", "iframe", "object", "embed", "base", "meta", "link", "style", "frame", "frameset", "applet"})
@@ -65,6 +67,9 @@ def _draw(viewer: str) -> dict[str, Any]:
     for name in LISTS:
         out["counts"][name] = len(lists[name])
         out["lists"][name] = [board.home_row(r, mod, name) for r, mod in lists[name][:ROWS_MAX]]
+    out["counts"][CLOSED] = len(board.done)
+    out["lists"][CLOSED] = [board.done_row(r, named=True) for r in board.done[:CLOSED_ROWS]]
+    out["new"] = board.landed_count()      # the closes of agents not cleared yet: the "N new" of the Closed card
     return out
 
 
@@ -96,7 +101,9 @@ def valid(d: Any) -> bool:
         pre = d["prefix"]
         if not isinstance(pre, str) or (pre and not re.fullmatch(r"/[a-z0-9][a-z0-9-]*", pre)):
             return False
-        for name in LISTS:
+        if type(d["new"]) is not int or d["new"] < 0:
+            return False
+        for name in LISTS + (CLOSED,):
             n, rows = d["counts"][name], d["lists"][name]
             if type(n) is not int or n < 0 or not isinstance(rows, list) or len(rows) > min(n, ROWS_MAX):
                 return False

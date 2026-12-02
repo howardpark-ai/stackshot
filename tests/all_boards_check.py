@@ -46,6 +46,8 @@ item(1, "[work] main agent job with a title long enough to wrap on a phone scree
 item(2, "[work] main decision with a title long enough to wrap on a phone screen when it is shown", 6 * D, needs=["decision"], ask=ASK.format(q="ship the main thing"), next="ada: decide")
 item(3, "[work] main second decision", 1 * H, needs=["decision"], ask=ASK.format(q="ship the second thing"), next="ada: decide")
 item(4, "[work] main blocked", 2 * D, after=["a1"], next="alpha-build: continue once a1 is done")
+(T / "store/a/7.json").write_text(json.dumps({"id": "7", "subject": "[work] main shipped", "description": "- A fixture item.", "status": "completed", "updated": now - 2 * D, "state_updated": now - 2 * D,
+                                              "confirmed": now - 2 * D, "metadata": {"owner": "alpha-build", "project": "projects/alpha", "outcome": "done", "reason": "the thing shipped", "needs": []}}))
 item(6, "[work] main step", 5 * H, state="your-step", step="run the deploy command", owner_step="run the deploy command", next="run the deploy command")
 (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
@@ -71,7 +73,7 @@ def board_rows(name, agents=0, waiting=0):
     return d
 
 
-EMPTY = {"v": _rows.VERSION, "prefix": "", "counts": {k: 0 for k in _rows.LISTS}, "lists": {k: [] for k in _rows.LISTS}}
+EMPTY = {"v": _rows.VERSION, "prefix": "", "new": 0, "counts": {k: 0 for k in _rows.LISTS + (_rows.CLOSED,)}, "lists": {k: [] for k in _rows.LISTS + (_rows.CLOSED,)}}
 READS = [_ab.Read("main", "main", "ok", board_rows("main")),
          _ab.Read("side", "side", "ok", board_rows("side", agents=12, waiting=3)),
          _ab.Read(LONG, LONG, "ok", EMPTY),
@@ -152,7 +154,9 @@ with sync_playwright() as p:
             shown = pg.evaluate("() => ({main: document.querySelectorAll('#board-main form.hanswer:not([hidden])').length, side: document.querySelectorAll('#board-side form.hanswer:not([hidden])').length, hidden: document.querySelectorAll('form.hanswer[hidden]').length})")
             check(f"{tag}: every form is shown once its board's token came (no form stays hidden)", shown["main"] >= 3 and shown["side"] >= 3 and shown["hidden"] == 0, shown)
             head = pg.evaluate("() => { const h = document.querySelector('#board-side .bhead'); return h ? {name: h.querySelector('h2').textContent, counts: [...h.querySelectorAll('.bcs b')].map(b => b.textContent)} : null }")
-            check(f"{tag}: a board's header shows its name and its four counts", bool(head) and head["name"] == "side" and len(head["counts"]) == 4 and head["counts"][1] == "12", head)
+            check(f"{tag}: a board's header shows its name and its five counts", bool(head) and head["name"] == "side" and len(head["counts"]) == 5 and head["counts"][1] == "12", head)
+            cl = pg.evaluate("() => { const c = [...document.querySelectorAll('nav.hcards a.hcard')]; const k = c[4]; return {n: c.length, href: k && k.getAttribute('href'), text: k && k.textContent} }")
+            check(f"{tag}: five header cards, the fifth Closed: it counts every board and opens the Closed lists", cl["n"] == 5 and cl["href"] == "#closed-list" and cl["text"].startswith("2"), cl)
             # sticky: scroll into side, its header stays at the top
             pg.evaluate("() => { const s = document.getElementById('board-side'); window.scrollTo(0, s.getBoundingClientRect().top + window.scrollY + 300) }"); pg.wait_for_timeout(100)
             top = pg.evaluate("() => { const h = document.querySelector('#board-side .bhead'), r = h.getBoundingClientRect(), hd = document.querySelector('header.top'), hh = hd && getComputedStyle(hd).position === 'sticky' ? hd.getBoundingClientRect().bottom : 0; return {top: r.top, hh, vis: r.bottom > 0} }")

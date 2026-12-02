@@ -1550,7 +1550,7 @@ var bases=Object.keys(need);if(!bases.length){show();giveup();return}
 Promise.all(bases.map(function(b){return fetch(b+'?ids='+encodeURIComponent(need[b].join(',')),{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
 .then(function(r){return r.ok&&!r.redirected?r.json():null}).then(function(d){if(d)need[b].forEach(function(g){if(d[g])T[b+'|'+g]=d[g]})}).catch(function(){})})).then(function(){show();giveup()})}
 run();document.addEventListener('stackshot:swapped',run);
-document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.hanswer'))return;var tk=f.querySelector('input[name=token]');if(!tk||!tk.value){ev.preventDefault();return}var tn=Date.now();if(f._sent&&tn-f._sent<8000){ev.preventDefault();return}f._sent=tn;var b=f.querySelector('input[name=back]');if(!b||f.hasAttribute('data-base'))return;
+document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.hanswer'))return;var tk=f.querySelector('input[name=token]');if(!tk||!tk.value){ev.preventDefault();return}var tn=Date.now();if(f._sent&&tn-f._sent<8000){ev.preventDefault();return}f._sent=tn;var b=f.querySelector('input[name=back]');if(!b||(f.hasAttribute&&f.hasAttribute('data-base')))return;
 b.value=location.pathname;try{sessionStorage.setItem(SK,JSON.stringify({y:Math.round(window.scrollY||0),t:Date.now(),p:location.pathname}))}catch(e){}},true);
 (function(){var q=new URLSearchParams(location.search),k=q.get('sent'),N=document.getElementById('sent-notes');if(!k||!N)return;var m;try{m=JSON.parse(N.getAttribute('data-notes'))[k]}catch(e){}
 var S=null,h0=document.documentElement.scrollHeight,np=null,Y=0;try{S=JSON.parse(sessionStorage.getItem(SK));sessionStorage.removeItem(SK)}catch(e){}
@@ -4229,7 +4229,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         "N new" as green text (the number stands alone above it where the line has room; where the label line is too narrow for it, "N new" moves up beside the number, never clipped), N the closes of agents that he has not cleared (landed_count, the New section's count, which reaches back over all the days landed.py keeps a close, not only the 14); no count at 0. The card look is the board's old state tiles (.stat). Closed is drawn at 0 too, number muted: the row keeps one shape.
         Every card is 60 px tall at every width (a label never wraps; Queued for release says "Queued" where the column is narrow); the count is part of that. The column is the same with the side panel closed as with it pinned (the CSS caps the column to the pinned one's in every state),
         so the cards' size and that wording never follow the panel.
-        `totals` (the all-boards page at `/`: {your-move, agents, release, waiting} -> the count over every board the person is on) draws the four list cards from those numbers, linking to their own lists on that page, and no Closed card (the Closed page is one board's).
+        `totals` (the all-boards page at `/`: {your-move, agents, release, waiting, closed, new} -> the count over every board the person is on) draws the five cards from those numbers (plus `closed` and `new`), each linking to its own list on that page.
         `lists` is home_lists() (default: drawn here, so a page that is not home gets the same four counts home shows from the same code). `off_home=True` (every page but home): the four list cards link to home
         with that list open (`/#your-move` and so on: home opens the section a hash names, _FOLD_JS), where on home itself they are the bare `#your-move` that filters in place."""
         lists = self.home_lists() if lists is None and totals is None else lists
@@ -4246,7 +4246,8 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                     + card("#your-move", " call", _ui.title(_ui.YOUR_MOVE), totals[_home.YOUR_MOVE])
                     + card("#agents-at-work", "", _ui.title(_ui.AGENT), totals[_home.AGENTS])
                     + card("#queued-release", "", _ui.title(_ui.RELEASE), totals[RELEASE_LIST], _t("home.queued_tip"), short=_t("home.queued_short"))
-                    + card("#waiting-list", "", _ui.title(_ui.WAITING), totals[_home.WAITING]) + '</nav>')
+                    + card("#waiting-list", "", _ui.title(_ui.WAITING), totals[_home.WAITING])
+                    + card("#closed-list", "" if totals["closed"] else " zero", _ui.word(_ui.CLOSED), totals["closed"], _t("home.closed_tip") + (_t("home.closed_tip_new", n=totals["new"]) if totals["new"] else ""), new=totals["new"]) + '</nav>')
         nl = self.landed_count()        # the closes of agents that he has not cleared: exactly the lines of the New section of the Closed page
         nd = len(self.done)             # the items closed in the last 14 days, done, dropped and superseded alike: exactly the rows of the Last 14 days section
         return (f'<nav class="hcards" id="counts" aria-label="{esc(_t("home.counts"))}">'

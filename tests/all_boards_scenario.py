@@ -99,6 +99,8 @@ item(3, "[work] main second decision", 1 * H, needs=["decision"], ask="Decide: d
 item(4, "[work] main blocked", 2 * D, after=["a1"], next="alpha-build: continue once a1 is done")
 item(5, "[work] main dee decision", 4 * H, needs=["decision"], ask="Decide: decide the fifth thing? · Recommend: yes · Stakes: low · By: Mon", next="dee: decide the fifth thing")
 item(6, "[work] main step", 5 * H, state="your-step", step="ada: run the deploy command", owner_step="ada: run the deploy command", next="ada: run the deploy command")
+(T / "store/a/7.json").write_text(json.dumps({"id": "7", "subject": "[work] main shipped", "description": "- A fixture item.", "status": "completed", "updated": now - 2 * D, "state_updated": now - 2 * D,
+                                              "confirmed": now - 2 * D, "metadata": {"owner": BUILD_S, "project": "projects/alpha", "outcome": "done", "reason": "the thing shipped", "needs": []}}))
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
@@ -128,7 +130,7 @@ _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"
 with _writes.ITEM_LOCK:
-    for k in ("1", "2", "3", "4", "5", "6"):
+    for k in ("1", "2", "3", "4", "5", "6", "7"):
         _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
 
 
@@ -146,7 +148,7 @@ def as_board(name, agents=0, subject=None):
     return d
 
 
-DATA = {"side": lambda: as_board("side", agents=12), "quiet": lambda: {"v": 2, "prefix": "", "counts": {k: 0 for k in _rows.LISTS}, "lists": {k: [] for k in _rows.LISTS}},
+DATA = {"side": lambda: as_board("side", agents=12), "quiet": lambda: {"v": 2, "prefix": "", "new": 0, "counts": {k: 0 for k in _rows.LISTS + (_rows.CLOSED,)}, "lists": {k: [] for k in _rows.LISTS + (_rows.CLOSED,)}},
         "hidden": lambda: as_board("hidden", subject="the hidden board's secret item")}
 MODE = {"side": "ok", "lag": "slow", "bad": "error", "nope": "refuse", "quiet": "ok", "hidden": "ok"}
 HITS = {n: [] for n in STAND}      # per stand-in: one (member the identity names or None, whether the bearer is this board's own token) for each request
@@ -232,7 +234,8 @@ try:
         _ab.clear(); _rows.clear()
         MAIN = real_rows(_rows.viewer_of(ADA))["counts"]      # what the board counts for ada: the numbers every check below is made of
         SIDE = {**MAIN, "agents": 12}
-        SUM = [MAIN[k] + SIDE[k] for k in ("your-move", "agents", "release", "waiting")]
+        KEYS = ("your-move", "agents", "release", "waiting", "closed")
+        SUM = [MAIN[k] + SIDE[k] for k in KEYS]
         DEE_C = real_rows(_rows.viewer_of(DEE))["counts"]
         check("the fixture has a decision, a step, an agent's item and a waiting one for ada", MAIN["your-move"] == 3 and MAIN["agents"] >= 1 and MAIN["waiting"] >= 1 and MAIN["release"] == 0, MAIN)
         t0 = time.monotonic()
@@ -252,11 +255,11 @@ try:
         main_s, side_s = section(page, "main"), section(page, "side")
         heads = re.findall(r'<div class="bhead"><h2 class="bname"><a href="([^"]*)">(.*?)</a></h2><span class="bcs">(.*?)</span></div>', page)
         check("each answering board has a sticky header with its name (a link to its home) and its four counts", [h[:2] for h in heads] == [("/index.html", "main"), ("/side/", "side")] and "bhead" in _view.CSS and "position:sticky" in _view.CSS, heads)
-        check("main's header counts are main's own", re.findall(r"<b>(\d+)</b>", heads[0][2]) == [str(MAIN[k]) for k in ("your-move", "agents", "release", "waiting")], heads[0][2])
+        check("main's header counts are main's own (five, the Closed one last)", re.findall(r"<b>(\d+)</b>", heads[0][2]) == [str(MAIN[k]) for k in KEYS], heads[0][2])
         check("the header cards add up every board that answered (main and side) and open their list on this page", cards(page) == SUM and 'href="#your-move"' in page and 'href="#queued-release"' in page, cards(page))
-        check("no Closed card on the page of all boards", "/closed" not in re.search(r'<nav class="hcards".*?</nav>', page, re.S).group(0))
+        check("the fifth card is Closed: it counts the closes of every board, shows the new ones, and opens the Closed lists of the boards on this page", MAIN["closed"] == 1 and cards(page)[4] == SUM[4] == 1 + 1 and 'href="#closed-list"' in page and "main shipped" in main_s and 'data-list="closed-list"' in main_s, cards(page))
         folds = re.findall(r'<details class="fold sub" id="board-main-([a-z-]+)" data-list="([a-z-]+)"', main_s)
-        check("a board's four lists carry the home page's own section ids, which the cards open", folds == [("your-move", "your-move"), ("agents", "agents-at-work"), ("release", "queued-release"), ("waiting", "waiting-list")], folds)
+        check("a board's four lists carry the home page's own section ids, which the cards open", folds == [("your-move", "your-move"), ("agents", "agents-at-work"), ("release", "queued-release"), ("waiting", "waiting-list"), ("closed", "closed-list")], folds)
         # each row kind, drawn by the board
         check("a decision row is drawn by the board's own renderer: decision cards, a note box with Send, the question",
               'class="hanswer" data-cards' in main_s and 'class="abox"' in main_s and 'name="act" value="answer"' in main_s and "decide the main thing" in main_s, main_s[:300])
@@ -310,7 +313,7 @@ try:
         r = req("/", BEA)
         page = r.text
         check("a person on one board (not this server's): one section, no request to any board they are not on", r.status_code == 200 and re.findall(r'<section id="(board-[^"]*)"', page) == ["board-side"] and hits("lag", "bad", "nope", "quiet", "hidden") == 0, re.findall(r'<section id="([^"]*)"', page))
-        check("... its rows post to /side, and the cards count that board alone", all(a.startswith("/side/") for a in actions(page)) and actions(page) and cards(page) == [SIDE[k] for k in ('your-move', 'agents', 'release', 'waiting')], (actions(page)[:2], cards(page)))
+        check("... its rows post to /side, and the cards count that board alone", all(a.startswith("/side/") for a in actions(page)) and actions(page) and cards(page) == [SIDE[k] for k in KEYS], (actions(page)[:2], cards(page)))
         for n in ("main", "lag", "ghost", "nope", "gone", "bad"):
             check(f"... and {n} is not named on their page", f"/{n}/" not in page and f'board-{n}' not in page and "/index.html" not in page and f">{n}<" not in page, n)
         check("... the chips row has all and their one board", re.findall(r'<a class="bchip" href="([^"]*)"', page) == ["/", "/side/"])
@@ -319,7 +322,7 @@ try:
         r = req("/", DEE)
         page = r.text
         check("a person on this server's own board only: one section, read in place, no outgoing request", re.findall(r'<section id="(board-[^"]*)"', page) == ["board-main"] and hits(*STAND) == 0, {n: HITS[n] for n in STAND})
-        check("... the cards are that board's, and the board's own header is kept as every page of the board has it", cards(page) == [DEE_C[k] for k in ('your-move', 'agents', 'release', 'waiting')] and 'class="hcards"' in page and '<header class="top">' in page, cards(page))
+        check("... the cards are that board's, and the board's own header is kept as every page of the board has it", cards(page) == [DEE_C[k] for k in KEYS] and 'class="hcards"' in page and '<header class="top">' in page, cards(page))
         check("... its Your move row is dee's decision, drawn with its form", "decide the fifth thing" in page and 'action="/items/a5/answer"' in page, None)
 
         # ============================================================ the empty case
@@ -327,7 +330,7 @@ try:
         r = req("/", FOX)
         page = r.text
         q = section(page, "quiet")
-        check("a person whose board has nothing open: the cards are zero and the board keeps its muted header with the empty sentence", cards(page) == [0, 0, 0, 0] and 'class="bsec empty"' in q and "bhead" in q and _i18n.t("boards.empty") in q and "<li" not in q, q[:400])
+        check("a person whose board has nothing open: the cards are zero and the board keeps its muted header with the empty sentence", cards(page) == [0, 0, 0, 0, 0] and 'class="bsec empty"' in q and "bhead" in q and _i18n.t("boards.empty") in q and "<li" not in q, q[:400])
         r = req("/", ZED)
         check("a person on another board never sees a name or row of the boards of others", not re.search(r"/(side|lag|bad|nope|main|gone)/|board-(side|lag|main)", r.text) and "side decision" not in r.text and "main decision" not in r.text and "secret item" in r.text, re.findall(r'<section id="([^"]*)"', r.text))
 
@@ -344,8 +347,10 @@ try:
         got = r.json() if r.status_code == 200 else {}
         check("... a member gets the rows in the shape the reader checks, the counts the board's own", r.status_code == 200 and _rows.valid(got) and got["counts"] == MAIN, r.text[:300])
         check("... Your move holds the member's two decisions and a step, oldest first, drawn with their forms, with the board's prefix told", "decide the main thing" in got["lists"]["your-move"][0] and "decide the second thing" in got["lists"]["your-move"][2] and 'hstep' in got["lists"]["your-move"][1] and len(got["lists"]["your-move"]) == 3 and all('class="hanswer' in y for y in got["lists"]["your-move"]) and got["prefix"] == "", got["lists"]["your-move"][:1])
+        check("... the Closed list is the board's closed rows, the count the whole list's, and the number of new closes is told", got["counts"]["closed"] == 1 and len(got["lists"]["closed"]) == 1 and "main shipped" in got["lists"]["closed"][0] and type(got["new"]) is int, got.get("counts"))
         check("... the route is read only: POST is not allowed", c.post(P, headers=sign("ada")).status_code in (404, 405))
-        good = {"v": 2, "prefix": "", "counts": {k: 0 for k in _rows.LISTS}, "lists": {k: [] for k in _rows.LISTS}}
+        ALL5 = _rows.LISTS + (_rows.CLOSED,)
+        good = {"v": 2, "prefix": "", "new": 0, "counts": {k: 0 for k in ALL5}, "lists": {k: [] for k in ALL5}}
         one = {**good, "counts": {**good["counts"], "waiting": 1}}
         check("the shape check takes a plain row and refuses a wrong version, a count smaller than its rows, a script, an event attribute, a javascript address and junk",
               _rows.valid({**one, "lists": {**one["lists"], "waiting": ["<li>ok</li>"]}}) and not _rows.valid({**got, "v": 1}) and not _rows.valid({**good, "lists": {**good["lists"], "waiting": ["<li>x</li>"]}})

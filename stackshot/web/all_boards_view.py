@@ -45,9 +45,10 @@ JS = ("<script>(function(){function go(id,e){var all=[].slice.call(document.quer
       "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('nav.hcards a[href^=\"#\"]');if(a)go(a.getAttribute('href').slice(1),e)});"
       "if(location.hash)go(location.hash.slice(1),null)})();</script>")
 
-_ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list"}      # the home page's section ids, which its count cards link to
-_KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING}
-_EMPTY = {"your-move": "home.empty.your_move", "agents": "home.empty.agents", "release": "home.empty.release", "waiting": "home.empty.waiting"}
+_ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list", "closed": "closed-list"}      # the home page's section ids, which its count cards link to
+_KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING, "closed": _kit.CLOSED}
+_SHOWN = _rows.LISTS + (_rows.CLOSED,)
+_EMPTY = {"your-move": "home.empty.your_move", "agents": "home.empty.agents", "release": "home.empty.release", "waiting": "home.empty.waiting", "closed": "page.none"}
 _WHY = {_ab.SLOW: "boards.state.slow", _ab.CLOSED: "boards.state.closed", _ab.REFUSED: "boards.state.refused", _ab.AWAY: "boards.state.away", _ab.ERROR: "boards.state.error"}
 _e = html.escape
 
@@ -113,7 +114,7 @@ def _head(rd: _ab.Read, href_of: Callable[[str], str]) -> str:
     """A board's sticky header: its name (a link to the board's home) and its four counts, each the board's own."""
     link = f'<a href="{_e(href_of(rd.name), quote=True)}">{_e(rd.name)}</a>'
     c = rd.data["counts"]
-    bits = "".join(f'<span class="{"call" if k == "your-move" else ""}"><b>{c[k]}</b> {_e(_t("home.queued_short") if k == "release" else _kit.title(_KIND[k]))}</span>' for k in _rows.LISTS)
+    bits = "".join(f'<span class="{"call" if k == "your-move" else ""}"><b>{c[k]}</b> {_e(_t("home.queued_short") if k == "release" else _kit.title(_KIND[k]))}</span>' for k in _SHOWN)
     return f'<div class="bhead"><h2 class="bname">{link}</h2><span class="bcs">{bits}</span></div>'
 
 
@@ -126,12 +127,14 @@ def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool) ->
         return (f'<section id="{_e(sid, quote=True)}" class="bsec off"><div class="bhead"><h2 class="bname">{name}</h2>{tip}</div>'
                 f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p></section>')
     c, lists, prefix = rd.data["counts"], rd.data["lists"], rd.data["prefix"]
-    if not any(c[k] for k in _rows.LISTS):
+    if not any(c[k] for k in _SHOWN):
         return f'<section id="{_e(sid, quote=True)}" class="bsec empty">{_head(rd, href_of)}<p class="empty">{_e(_t("boards.empty"))}</p></section>'
     parts = []
-    for which in _rows.LISTS:
+    for which in _SHOWN:
         rows = [place(m, rd.name, prefix, foreign) for m in lists[which]]
         inner = _more(rows, which) if rows else f'<p class="empty">{_e(_t(_EMPTY[which]))}</p>'
+        if which == _rows.CLOSED and c[which] > len(rows):      # the board keeps the rest: its own Closed page
+            inner += f'<p class="bnote"><a href="{_e(("/" + rd.name if foreign else prefix) + "/closed", quote=True)}">{_e(_t("boards.closed_more", n=c[which] - len(rows)))}</a></p>'
         fold = _e(sid + "-" + which, quote=True)
         parts.append(f'<details class="fold sub" id="{fold}" data-list="{_ANCHOR[which]}" data-fold="{fold}"{" open" if which in _ALL_SHOWN and rows else ""}>'
                      f'<summary>{_e(_kit.title(_KIND[which]))} <span class="count">{c[which]}</span></summary>{inner}</details>')
