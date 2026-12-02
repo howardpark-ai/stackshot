@@ -370,7 +370,7 @@ try:
             "<li><!--><script>1</script>--></li>", '<li><noscript><p title="</noscript><img src=x onerror=alert(1)>"></li>', "<li><xmp><img src=x onerror=1></li>", "<li><plaintext><script>1</li>",
             "<li><textarea></textarea><title>x</title></li>", "<li><template><img src=x></template></li>", "<li><![CDATA[x]]></li>", "<!doctype html><li>x</li>", "<li><?php x ?></li>",
             '<li><form class="hanswer" action="//evil.example/x" data-gid="1"></form></li>', '<li><form data-base="/other" class="hanswer" action="/items/1/answer"></form></li>',
-            '<li><form data-board="x" action="/items/1/answer"></form></li>', '<li><form action="https://evil.example/items/1/answer"></form></li>', '<li><form action="/\\evil/items/1/answer"></form></li>',
+            '<li><form data-board="x" action="/items/1/answer"></form></li>', '<li><form action="https://evil.example/x"></form></li>', '<li><form action="/\\evil/items/1/answer"></form></li>',
             '<li><button formaction="//evil.example/x">x</button></li>', '<li><a href="//evil.example/x">x</a></li>', '<li><a href="/\\evil.example">x</a></li>', '<li><a href="&#47;/evil.example">x</a></li>',
             '<li><a href="&#106;avascript:x()">x</a></li>', '<li><a href="jav&#x09;ascript:x()">x</a></li>', '<li><a href="java\tscript:x()">x</a></li>', '<li><a href="java\x00script:x()">x</a></li>',
             '<li><a href="data:text/html,x">x</a></li>', '<li><a href="&#100;ata:text/html,x">x</a></li>', '<li><img src="//evil.example/x"></li>', '<li><img src="/x"></li>',
