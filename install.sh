@@ -93,11 +93,14 @@ TZNAME="$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py
 PORTAL=0; [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get portal.account_id)" ] && PORTAL=1       # the portal-sync unit and its drop-in
 HUB=0; case "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get anchor_hub.enabled | tr '[:upper:]' '[:lower:]')" in true|1|yes) HUB=1 ;; esac   # anchor-hub's user unit
 read -r AUDIT AUDIT_AT RUNNER_PROCESS AUDIT_PROJECT < <(STACKSHOT_CONFIG="$CONFIG" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c; print(int(c.audit_enabled()), ",".join(c.audit_at()), c.runner_process(), c.audit_project())' "$CHECKOUT")   # the audit's timer pair, its HH:MM times (comma-joined: one OnCalendar line each), and [runner] process ("inline" for any value but "unit")
+UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
+server_python() {   # python as the services run it (uv run --project --locked --extra server): the one that has the registry database's driver, so a step that reads the registry (the front door check below, the splitter's board routes) reads the database and not its last-good copy
+    "$UV" run --project "$CHECKOUT" --locked --extra server python "$@"
+}
 # the front door's units: which of its tables the config has, and why there is no splitter to render ("" when there is one, "absent" with no [frontdoor_splitter] table)
-read -r DOOR SIGNIN SPLITTER_WHY < <(STACKSHOT_CONFIG="$CONFIG" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c, frontdoor_splitter_config as sp; s = sp.parse()[0]; print(int(c.get("frontdoor") is not None), int(c.get("frontdoor_signin") is not None), "; ".join(sp.blocking(s)) if s.present else "absent")' "$CHECKOUT")
+read -r DOOR SIGNIN SPLITTER_WHY < <(STACKSHOT_CONFIG="$CONFIG" server_python -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c, frontdoor_splitter_config as sp; s = sp.parse()[0]; print(int(c.get("frontdoor") is not None), int(c.get("frontdoor_signin") is not None), "; ".join(sp.blocking(s)) if s.present else "absent")' "$CHECKOUT")
 CADDYFILE="$HOME/.config/stackshot/splitter.Caddyfile"
 PUSH=0; [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get standby_copy.push_to | tr -d '[:space:]')" ] && PUSH=1      # the standby push's timer pair
-UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
 . "$HERE/units/scope.sh"      # UNIT_DIR, xdg_repair, user_manager_ok (config.py refused a removed mode above, with its line)
 MEMO=1; [ "${STACKSHOT_READ_ONLY:-}" = 1 ] && MEMO=0      # the memo-box files' daily clean-up (docs/memo-files.md): not where this script runs with STACKSHOT_READ_ONLY=1 (a standby's copy of the data is the server's to change). No question to the user manager here: a standby set up by a drop-in gets the pair too, and the program itself does nothing there
 FRESH=1; [ "${STACKSHOT_READ_ONLY:-}" = 1 ] && FRESH=0      # the unit freshness check (which commit each server unit runs, against the last-good record): not where this script runs with STACKSHOT_READ_ONLY=1 (a standby keeps no last-good record)
@@ -122,7 +125,8 @@ SERVERU=" stackshot.service stackshot-reload.service stackshot-reload.path stack
 render() {   # render <name> → stdout: the template with its placeholders filled in
     local t="$HERE/units/$1.in"; [ -f "$t" ] || { echo "no template $t" >&2; return 1; }
     local kind=unit; case "$SERVERU" in *" $1 "*) kind=server ;; esac
-    python3 - "$t" "$CHECKOUT" "$CONFIG" "$HOME" "$UV" "$PORT" "$TZNAME" "$kind" "$AUDIT_AT" "$AUDIT_PROJECT" "$CADDYFILE" <<'PY'
+    local py=python3; case "$1" in stackshot-splitter.*) py=server_python ;; esac      # only the splitter's templates read the registry (its board routes); the rest need no driver
+    "$py" - "$t" "$CHECKOUT" "$CONFIG" "$HOME" "$UV" "$PORT" "$TZNAME" "$kind" "$AUDIT_AT" "$AUDIT_PROJECT" "$CADDYFILE" <<'PY'
 import os, re, sys
 t, checkout, config, home, uv, port, tz, kind, audit_at, audit_project, caddyfile = sys.argv[1:12]
 name = t.rsplit("/", 1)[1]
