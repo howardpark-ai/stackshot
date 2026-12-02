@@ -207,6 +207,8 @@ def _receivers_response():
             out[k] = {"ok": bool(v.get("ok")), "error": v.get("error"), "checked": v.get("checked", ""), "ts": ts, "type": _rmod.receiver_type(ast, k),
                       "stale": late, "stale_note": _rh.stale_note(k, late) if late else ""}
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
+    except FileNotFoundError:      # a board with no anchor hub has no status file: no data, not an error
+        return JSONResponse({}, headers={"Cache-Control": "no-store"})
     except Exception:
         return PlainTextResponse("unavailable", status_code=503)
 
