@@ -1138,6 +1138,25 @@ def part_refusal_report():
     canvas_kind = CL.kind_of("Refused: action is one of " + " | ".join(_canvas_tool.ACTIONS))
     check("10 daily: the canvas tool's wrong-action refusal is one kind, and its hint names every action the tool takes",
           canvas_kind in RR.HINTS and all(a in RR.HINTS[canvas_kind] for a in _canvas_tool.ACTIONS) and "canvas(action=" in RR.HINTS[canvas_kind], (canvas_kind, RR.HINTS.get(canvas_kind)))
+    # the eight kinds that repeated with no hint (the argument check of web/middleware.py, the canvas and brief refusals, a pydantic error): each is named and hinted, none is "needs a fix"
+    from stackshot.model import brief_text as _brief_text
+    rep8 = [("create", "Refused: create takes no 'title'; it takes only: subject, description, project, owner, next, sender."),
+            ("complete", "Refused: complete takes no 'summary'; it takes only: item_id, outcome, reason, description, superseded_by, sender."),
+            ("canvas", "Refused: canvas takes no 'id'; it takes only: action, number, page, title, sender, version."),
+            ("update", "Refused: update takes no 'clear_work'; it takes only: item_id, subject, description, next."),
+            ("complete", "Refused: complete takes no 'done', 'summary'; it takes only: item_id, outcome, reason, description."),
+            ("canvas", "Refused: the page is empty: pass page=<the page's HTML text>"),
+            ("update", _brief_text.REFUSAL.format(what="a decision put to him", max=2000)),
+            ("update", "ValidationError")]
+    got8 = {}
+    for tool_, why_ in rep8:
+        for k_, _n, h_ in RR.repeating(RR.daily_tally([{"t": 1, "tool": tool_, "ok": False, "why": why_}] * 3, [])):
+            got8[why_] = (k_, h_)
+    check("10 daily: the eight kinds that repeated with no hint each get one: the 'takes no' family is one kind for every tool, and none is 'needs a fix'",
+          len(got8) == 8 and all(h and h != RR.NEEDS_FIX for _, h in got8.values()) and len({k for k, _ in got8.values()}) == 4 and all(k in RR.HINTS for k, _ in got8.values()),
+          {w[:40]: v for w, v in got8.items()})
+    check("10 daily: the 'takes no' hint says to send only what the refusal lists, and names where a summary and a canvas's id go",
+          all(x in RR.HINTS["an argument the tool does not take"] for x in ("it takes only:", "outcome_text", "number=")), RR.HINTS["an argument the tool does not take"])
     # every slug the message tool refuses with is read from its source, so a new one with no line fails here
     tree = ast.parse(pathlib.Path(STACK, "stackshot/service/messaging.py").read_text(encoding="utf-8"))
     raised = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "Refused"]
