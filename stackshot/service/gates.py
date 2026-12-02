@@ -29,9 +29,11 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.core import access_log as _access
 from stackshot.core import agentbox as _ab
+from stackshot.core import behind_door_settings as _bds
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import store as _store
+from stackshot.core.instance import NAME
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label
@@ -2009,8 +2011,6 @@ def _own_board_name() -> str:
         n = str(_cfg.path_prefix() or "").strip("/")
         if n:
             return n
-        from stackshot.core import behind_door_settings as _bds
-        from stackshot.core.instance import NAME
         return str(_bds.settings().board or NAME or "")
     except Exception:  # noqa: BLE001
         return ""
