@@ -22,6 +22,7 @@ from mcp.shared.exceptions import MCPError
 from starlette.middleware import Middleware as AsgiMiddleware
 from starlette.responses import JSONResponse
 
+from stackshot.core import registry_snapshot as _snapshot
 from stackshot.core.frontdoor_config import Settings
 from stackshot.frontdoor.backend import log
 from stackshot.frontdoor.instructions import Instructions
@@ -122,5 +123,6 @@ def asgi_app(front: FastMCP, door: Door) -> Any:
 
 
 def serve(settings: Settings) -> None:
+    _snapshot.serving()
     front, door = build(settings)
     front.run(transport="http", host=settings.host, port=settings.port, path="/mcp", show_banner=False, middleware=[AsgiMiddleware(IdentityGate, door=door)])

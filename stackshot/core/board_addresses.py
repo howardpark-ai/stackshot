@@ -32,6 +32,7 @@ from typing import Any, Iterator
 from stackshot.core import board_names as _names
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import readonly as _ro
+from stackshot.core import registry_snapshot as _snapshot
 
 FILE = "board-addresses.json"
 LOCK_SECONDS = 2.0
@@ -91,23 +92,37 @@ def read_strict(members_file: str) -> dict[str, str]:
 _cache: dict[str, tuple[tuple[int, ...], dict[str, str]]] = {}
 
 
+def _last_good(members_file: str) -> dict[str, str]:
+    """The addresses of the last-good snapshot (`core/registry_snapshot.py`), {} when there is none, it is too old or it cannot be read."""
+    got = _snapshot.last_good("addresses", path_for(members_file))
+    if got is None:
+        return {}
+    try:
+        return _parse(got[0], "the last good copy of the addresses file")
+    except AddressError:
+        return {}
+
+
 def stored(members_file: str) -> dict[str, str]:
-    """What `read_strict` gives, read again only when the file's stamp changed (one stat per call); a file that cannot be read gives {} (the boards keep their ids), never a guess."""
+    """What `read_strict` gives, read again only when the file's stamp changed (one stat per call). A file that is missing or cannot be read gives the last good copy of it when there is
+    one that is not too old (`core/registry_snapshot.py`), else {} (the boards keep their ids), never a guess. Each good read, and each look at an unchanged file, keeps that copy."""
     p = path_for(members_file)
     try:
         st = os.stat(p)
     except OSError:
         _cache.pop(p, None)
-        return {}
+        return _last_good(members_file)
     sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
     have = _cache.get(p)
     if have is not None and have[0] == sig:
+        _snapshot.keep("addresses", p, json.dumps(have[1], sort_keys=True))
         return have[1]
     try:
         data = read_strict(members_file)
     except AddressError:
-        return {}
+        return _last_good(members_file)
     _cache[p] = (sig, data)
+    _snapshot.keep("addresses", p, json.dumps(data, sort_keys=True))
     return data
 
 
