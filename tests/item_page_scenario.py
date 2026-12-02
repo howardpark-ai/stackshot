@@ -409,9 +409,10 @@ check("the step form: ONE row box (textarea, then the one arrow in the button ro
       and '<div class="astepdone">' not in fm20[:fm20.index('class="abox"')] and 'role="tooltip"' in fm20 and "Finishes the step with nothing to say" in fm20, fm20[-900:])
 from stackshot.web.ui import brief_assets
 _css_i = bd._css() + ui_render._BTN_CSS + ui_render._ABOX_CSS
-check("the Done chip is a plain .b of normal size, not full width and not in the box: no rule gives a button of a button row or the chip (.astepdone, .abtns, .b.main) a width of 100% or a growing flex; the chip sits above the box at its left (order -1, align-self flex-start) and the Send is a 30 px square",
+check("the Done chip is a plain .b of normal size, not full width and not in the box: no rule gives a button of a button row or the chip (.astepdone, .abtns, .b.main) a width of 100% or a growing flex; the chip sits at the box's left in the box's row (grid column 1, row 1; the box column 2, shortened), stacks above it only in a form narrower than 560 px, its label never wraps, and the Send is a 30 px square",
       not re.search(r'[^{}]*(?:\.astepdone|\.abtns|\.b\.main)[^{}]*\{[^}]*(?:(?<![\w-])width:\s*100%|(?<![\w-])flex:\s*1|flex-grow)', _css_i) and not re.search(r'[^{}]*(?:\.abtns|\.b\.main)[^{}]*\{[^}]*(?:(?<![\w-])width:\s*100%|(?<![\w-])flex:\s*1|flex-grow)', brief_assets.CSS)
-      and "form[data-step]>.astepdone{order:-1;align-self:flex-start" in ui_render._ABOX_CSS and ".abox .sendbtn{order:1;position:relative;flex:none;width:30px;height:30px" in ui_render._ABOX_CSS, None)
+      and "form[data-step]>.astepdone{grid-column:1;grid-row:1;" in ui_render._ABOX_CSS and "form[data-step]>.abox{grid-column:2;grid-row:1}" in ui_render._ABOX_CSS
+      and "@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{grid-column:1/-1;grid-row:1;" in ui_render._ABOX_CSS and "form[data-step]>.astepdone>.b{min-height:48px;white-space:nowrap" in ui_render._ABOX_CSS and ".abox .sendbtn{order:1;position:relative;flex:none;width:30px;height:30px" in ui_render._ABOX_CSS, None)
 b20 = blk(S20)
 check("a command in the step is a copyable code block, the line says 'the command below', the command is exactly as the item wrote it",
       '<div class="cmd"><pre><code>sala op reauth box-a --from me --words &quot;go&quot;</code></pre><button type="button" class="b copy"' in b20 and "the command below" in b20, b20)
