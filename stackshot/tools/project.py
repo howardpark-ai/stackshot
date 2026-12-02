@@ -4,6 +4,7 @@
     tools/project.py adopt PAGE [--name N] [--scope S]                                    a project from a page that never had one: reads the page once, writes the entry (how: adopted); the page is a pointer after
     tools/project.py rename PROJECT NEW_NAME                                              the name changes, the id stays, the old name goes to former_names
     tools/project.py move-page PROJECT NEW_KEY [--phase plan|copy|stub ...] [--why W]    runs rename_page.py (copy, then stub), then the record: the pointer is the new key, the old key a former key; refused (403) for a page in a shared brain
+    tools/project.py set-page PROJECT --page KEY [--replace]                              points an EXISTING project at a page key (its `page` pointer and id row, nothing else; no page is made, copied or moved, no line written: `mirror` does that after); refused (409) when it has another page unless --replace (the old key goes to former_keys), (400) for an empty key, a link or a key not under the page dirs; keeps an undo file
     tools/project.py language PROJECT LANG                                                the language the project's items are written in (en | ko; "" takes it off); its sub-pages follow it unless one sets its own
     tools/project.py archive PROJECT [--why W]                                            status archived (by, at, how); the page's status: line follows
     tools/project.py reopen PROJECT                                                       status active again
@@ -81,6 +82,8 @@ def _parser() -> argparse.ArgumentParser:
     r = sub.add_parser("rename"); r.add_argument("project"); r.add_argument("new_name")
     m = sub.add_parser("move-page"); m.add_argument("project"); m.add_argument("new_key"); m.add_argument("--phase", action="append", choices=["plan", "copy", "stub"]); m.add_argument("--why", default="")
     m.add_argument("--parent", default=""); m.add_argument("--no-agents-ok", action="store_true")
+    sp = sub.add_parser("set-page", description="point an existing project at a page key (the record only; no page is made or moved)"); sp.add_argument("project"); sp.add_argument("--page", required=True, help="the page key, <dir>/<slug>")
+    sp.add_argument("--replace", action="store_true", help="also when the project has another page (the old key goes to former_keys)"); sp.add_argument("--run-dir", metavar="DIR", default="", help="where the undo copy is kept (default ~/.local/share/stackshot-runs/project-restore)")
     lg = sub.add_parser("language"); lg.add_argument("project"); lg.add_argument("lang", help="en | ko, or an empty string to take it off")
     a = sub.add_parser("archive"); a.add_argument("project"); a.add_argument("--why", default="")
     o = sub.add_parser("reopen"); o.add_argument("project")
@@ -156,6 +159,8 @@ def run(a: argparse.Namespace) -> dict:
         return pv.rename(a.project, a.new_name, **kw, **dry)
     if a.cmd == "language":
         return pv.language(a.project, a.lang, **kw, **dry)
+    if a.cmd == "set-page":
+        return pv.set_page(a.project, a.page, replace=a.replace, by=a.by, run_dir=a.run_dir or None, **dry)
     if a.cmd == "move-page":
         runner = _copy_runner if (a.store or a.brain or a.state) else None
         return pv.move_page(a.project, a.new_key, phases=tuple(a.phase) if a.phase else ("copy", "stub"), why=a.why, parent=a.parent, no_agents_ok=a.no_agents_ok, runner=runner, **kw, **dry)
@@ -255,7 +260,7 @@ def main(argv: list[str]) -> int:
         print(f"project {a.cmd}: the record is right, but the page was not written: {m.get('note')}", file=sys.stderr)
     if a.json:
         print(json.dumps(res, indent=1, ensure_ascii=False, default=str))
-    elif a.cmd in ("restore", "keeper", "page-keeper"):
+    elif a.cmd in ("restore", "keeper", "page-keeper", "set-page"):
         print("\n".join(res["lines"]))
     elif a.cmd == "show":
         v, rec = res.get("entry") or {}, res.get("record") or {}
