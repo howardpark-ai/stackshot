@@ -1,4 +1,4 @@
-"""move_pages.py — move a project's pages from one gbrain brain to another, same slugs, byte for byte (server box only: the gbrain CLI and both databases are there).
+"""move_pages.py — move a project's pages from one gbrain brain to another, same slugs, byte for byte (on the brain host, or where the CLI reaches the brain: a local-engine brain by its database settings, a thin client by its client secret).
 
 A page is never retyped: each is read from the source brain and put into the target brain as it stands, its timeline and metadata with it. The
 source keeps every page until a pointer replaces it, and nothing is ever deleted on the source. The default is a dry run: nothing is written
@@ -25,6 +25,14 @@ Links: slugs stay the same, so a [[wikilink]] between moved pages stays valid. A
 outside the moved set is only listed, never changed; mirror URLs inside a moved page stay as written (they are history).
 
 --from-env / --to-env name env files with the database settings of each brain (read into the CLI's environment, never printed).
+
+A brain that is a THIN CLIENT of a remote gbrain (the main brain on a client box: its CLI refuses `gbrain call <tool>` with `requires_local_engine` and forwards only the named commands) can be the SOURCE.
+The side is recognised by that refusal and its later calls go straight to the named commands: `list --slug-prefix P --sort slug --limit 100 --offset N --json` (the page list, with each page's source_id),
+`get SLUG --include-content --content-only --json` (the page), `timeline SLUG --limit N --json` (the timeline rows) and `put SLUG [--expected-revision REV]` (the stub). The client secret comes from the
+`secret_file` of the configured brain ([gbrain] or [[brains]]) whose `home` is the side's `--from-home` / `--to-home`, read at each call through brains.prepare as rename_page does, and never printed; a thin
+side with no readable secret is refused. A thin client's timeline answer can be cut at 100 rows: a page that reaches it is compared by its text only (verify says so). If a list names no source_id for a page,
+the multi-source guard cannot check that page: a dry run says so, and `--apply` is refused unless `--assume-default-source` takes those pages as the default source's. `--undo-copy` deletes through
+`call delete_page`, which a thin client refuses: use it on a local-engine target.
 --manifest FILE (default <state>/move-pages/manifest.json) keeps what was copied and verified; the ledger of every put is beside it
 (<manifest>.ledger.jsonl). --mirror-dir DIR also writes each page, once it reads back from the target, to DIR/<slug>.md (a dry run lists the files; a rerun writes the same bytes;
 verify compares the files with the target). --to-mirror URL (with {slug}) and --to-name NAME are what the stub says about the new place.
@@ -37,6 +45,7 @@ import argparse, datetime, hashlib, json, os, re, subprocess, sys, time
 from collections import namedtuple
 from stackshot.core import config as _cfg
 from stackshot.projects import rename_page as _rp      # the page read, the thin-client rule and the page splitter are rename_page's: one reader for every move
+from stackshot.projects import brains as _brains       # the client secret of a thin-client brain: read from its secret_file, never printed
 
 BATCH = 25
 MARK = _rp.MARK; FENCE = _rp.FENCE
@@ -62,21 +71,53 @@ def load_env(path):
         if k: out[k] = v
     return out
 
-def gb(side, args, stdin=None):
-    """One gbrain CLI call against `side`'s brain: GBRAIN_HOME of the side and the settings of its env file. Returns (exit code, output) with every env-file value blanked out of the output."""
-    extra = load_env(side.env_file)
-    env = {**_rp.ENV, **extra}
+def brain_of(side):
+    """The configured brain ([gbrain] home, [[brains]]) whose gbrain home is the side's `--*-home`, or None: it is where a thin client's secret_file is named."""
+    if not side.home: return None
+    want = os.path.abspath(os.path.expanduser(side.home))
+    for b in _brains.all_brains():
+        if b.home and os.path.abspath(os.path.expanduser(b.home)) == want: return b
+    return None
+
+def side_env(side):
+    """(the CLI environment of the side, the env-file values, a refusal or ""). A side whose home is a configured brain with a secret_file gets that brain's client secret from the
+    file (through brains.prepare, as rename_page does; the parent's own secret never passes); a refusal (an unusable secret_file) comes back as text and the call does not run."""
+    extra = load_env(side.env_file); b = brain_of(side); why = ""
+    if b is not None and b.secret_file: env, why = _brains.prepare("", _rp.ENV, b)
+    else: env = {k: v for k, v in _rp.ENV.items() if k != _brains.SECRET_ENV}       # no secret_file: the parent's client secret does not pass either
+    env.update(extra)
     if side.home: env["GBRAIN_HOME"] = os.path.expanduser(side.home)
+    return env, extra, why
+
+def gb(side, args, stdin=None):
+    """One gbrain CLI call against `side`'s brain: GBRAIN_HOME of the side, the settings of its env file and the client secret of its brain's secret_file (see side_env).
+    Returns (exit code, output) with every secret and env-file value blanked out of the output."""
+    env, extra, why = side_env(side)
+    if why: return 2, why
     r = subprocess.run([_rp.G, *args], input=stdin, capture_output=True, text=True, cwd=os.path.expanduser("~"), env=env, timeout=120)
-    out = (r.stdout or "") + (r.stderr or "")
+    out = _brains.redact((r.stdout or "") + (r.stderr or ""), env)
     for v in extra.values():
         if len(v) >= 4: out = out.replace(v, "***")
     return r.returncode, out
 
+THIN = set()        # side names whose CLI refused `call` (a thin client of a remote brain): their later calls go straight to the named commands, for the life of the process
+
+def thin_problem(side):
+    """"" when a thin-client side has a client secret to send, else why not (the text names no value)."""
+    env, _extra, why = side_env(side)
+    if why: return why
+    if not env.get(_brains.SECRET_ENV): return (f"the {side.name} brain is a thin client (its CLI refuses `call`) and no client secret is readable for it: its home is not the home of a configured brain "
+                                                 "with a secret_file ([gbrain] or [[brains]]), and its env file sets none")
+    return ""
+
 def _call(side, tool, params, named=None):
-    """`gbrain call <tool> <json>`; for a thin-client brain (the CLI refuses `call`) the named form, when there is one."""
+    """`gbrain call <tool> <json>`; for a thin-client brain (the CLI refuses `call`) the named form, when there is one. A thin side with no readable client secret is refused, not retried."""
+    if named is not None and side.name in THIN: return gb(side, named)
     rc, out = gb(side, ["call", tool, json.dumps(params)])
-    if named is not None and _rp.thin_refused(rc, out): rc, out = gb(side, named)
+    if _rp.thin_refused(rc, out):
+        why = thin_problem(side)
+        if why: return 2, "refused: " + why
+        if named is not None: THIN.add(side.name); rc, out = gb(side, named)
     return rc, out
 
 def read(side, slug):
@@ -95,17 +136,21 @@ def json_array(out):
     except Exception: return None
     return d if isinstance(d, list) else None
 
+UNKNOWN = "?"      # the source id of a listed page whose row names none
+
 def list_slugs(side, prefix):
     """({slug: sorted source ids}) of every page of the brain at or under `prefix`: `list_pages` answers with a bare array of {slug, source_id, ...}, sorted by slug and paged with limit and offset
-    (at most 100 rows a call). A short page ends the list; a page that adds nothing new also ends it, so a server that ignores the offset cannot loop."""
+    (at most 100 rows a call). A thin-client brain answers the named `list --slug-prefix P --sort slug --limit N --offset N --json` with the same array. A row with no source_id counts as UNKNOWN ("?").
+    A short page ends the list; a page that adds nothing new also ends it, so a server that ignores the offset cannot loop."""
     seen, offset, step = {}, 0, 100
     while True:
-        rc, out = _call(side, "list_pages", {"limit": step, "offset": offset, "sort": "slug", "slug_prefix": prefix})
+        rc, out = _call(side, "list_pages", {"limit": step, "offset": offset, "sort": "slug", "slug_prefix": prefix},
+                        ["list", "--slug-prefix", prefix, "--sort", "slug", "--limit", str(step), "--offset", str(offset), "--json"])
         rows = json_array(out)
         if rc != 0 or rows is None: raise Unreadable(f"{side.name}: the page list is unreadable ({out.strip()[:160]})")
         grew = False
         for r in rows:
-            s = str(r.get("slug") if isinstance(r, dict) else r or ""); src = str(r.get("source_id") or "default") if isinstance(r, dict) else "default"
+            s = str(r.get("slug") if isinstance(r, dict) else r or ""); src = (str(r.get("source_id") or "") if isinstance(r, dict) else "") or UNKNOWN
             if s and src not in seen.setdefault(s, set()): seen[s].add(src); grew = True
         if len(rows) < step or not grew: break
         offset += len(rows)
@@ -116,8 +161,9 @@ def in_set(slug, prefix): return slug == prefix or slug.startswith(prefix.rstrip
 def server_timeline(side, slug):
     """The timeline row count the brain itself holds for a page (`get_timeline`: a bare array, `[]` for a page it does not have), or None when the answer has no array."""
     try:
-        rc, out = _call(side, "get_timeline", {"slug": slug, "limit": 100000})
+        rc, out = _call(side, "get_timeline", {"slug": slug, "limit": 100000}, ["timeline", slug, "--limit", "100000", "--json"])
         rows = json_array(out) if rc == 0 else None
+        if rows is not None and side.name in THIN and len(rows) >= 100: return None      # a thin client's answer may be cut at the remote's limit of 100: no count is better than a short one
         return len(rows) if rows is not None else None
     except Exception: return None
 
@@ -224,6 +270,10 @@ def select(run):
     """(whole set, the pages this run works on): the source list under the prefix, minus --keep; --only and --limit narrow the second."""
     a = run.a
     srcs = list_slugs(run.src, a.prefix); listed = list(srcs); run.sources = srcs
+    run.unknown_ids = any(UNKNOWN in v for v in srcs.values())
+    if run.unknown_ids and run.apply and not a.assume_default_source:
+        raise Unreadable("refused: the source's page list names no source id for some pages, so this tool cannot tell whether a slug stands in more than one source; a dry run goes on, but --apply "
+                         "needs --assume-default-source (every page of the source is taken to be in its default source: check with `sources list` on the brain host)")
     many = {k: v for k, v in srcs.items() if len(v) > 1}
     if many:       # get_page and put name no source: with one slug in two sources the tool cannot tell which page it moves
         raise Unreadable("refused: a slug stands in more than one source of the source brain (" + "; ".join(f"{k}: {', '.join(v)}" for k, v in sorted(many.items())[:5]) + "); this tool moves a brain with one source per slug")
@@ -305,7 +355,7 @@ def phase_copy(run, whole, work):
     run.save()
 
 def phase_verify(run, whole, work):
-    tot = {"p": 0, "sb": 0, "tb": 0, "st": 0, "tt": 0, "sf": 0, "tf": 0}
+    tot = {"p": 0, "sb": 0, "tb": 0, "st": 0, "tt": 0, "sf": 0, "tf": 0}; tl_skipped = 0
     for s in work:
         m = run.m["pages"].get(s)
         if not m or not m.get("copied"): run.fail(f"{s}: no copy on record (run copy first)"); continue
@@ -321,6 +371,7 @@ def phase_verify(run, whole, work):
         st, tt = timeline_rows(p.content), timeline_rows(t.content)
         sf, tf = facts_rows(p.content), facts_rows(t.content)
         ss, ts = server_timeline(run.src, s), server_timeline(run.dst, s)
+        if ss is None or ts is None: tl_skipped += 1
         tot["p"] += 1; tot["sb"] += len(sb); tot["tb"] += len(tb); tot["st"] += st; tot["tt"] += tt; tot["sf"] += sf; tot["tf"] += tf
         why = []
         if sb != tb: why.append("body differs" + (f" (first byte at {next((i for i, (x, y) in enumerate(zip(sb, tb)) if x != y), min(len(sb), len(tb)))})"))
@@ -332,6 +383,7 @@ def phase_verify(run, whole, work):
         if why: run.fail(f"{s}: " + "; ".join(why)); m["verified"] = False; continue
         m["verified"] = True; m["verified_rev"] = p.rev; run.say(f"ok {s}")
     run.say(f"verify: pages {tot['p']}, bytes source {tot['sb']} / target {tot['tb']}, timeline rows {tot['st']} / {tot['tt']}, facts rows {tot['sf']} / {tot['tf']}")
+    if tl_skipped: run.say(f"note: the timeline rows the brains themselves hold were not available for {tl_skipped} page(s) (a thin client's answer can be cut at 100 rows); those pages are compared by their text only")
     if run.apply: run.save()
     else: run.say("dry run: the verified marks are not recorded (--apply)")
 
@@ -397,6 +449,7 @@ def parser():
     p.add_argument("--prefix", required=True, help="the project's top page slug: it and every page under it move")
     p.add_argument("--mirror-dir", default="", help="also write each copied page's Markdown to <dir>/<slug>.md (the board's page files); verify compares the files with the target")
     p.add_argument("--manifest", default=os.path.join(str(_cfg.state("move-pages")), "manifest.json"))
+    p.add_argument("--assume-default-source", action="store_true", help="--apply when the source's page list names no source id for some pages: take them all to be in the default source")
     p.add_argument("--undo-copy", action="store_true")
     p.add_argument("--mirror-url", default="", help="the notes repo's page link with {slug}, for the link report (default: [gbrain] mirror_url)")
     p.add_argument("--to-mirror", default="", help="the new brain's page link with {slug}, for the stub")
@@ -419,7 +472,10 @@ def main(argv=None):
         if a.undo_copy: undo_copy(run); return 1 if run.bad else 0
         listed, whole, work = select(run)
         if a.phase == "plan": record_report(run, listed)
-        if a.phase == "plan": run.say("source ids seen on the source: " + (", ".join(sorted({x for v in run.sources.values() for x in v})) or "none"))
+        if a.phase == "plan":
+            ids = sorted({x for v in run.sources.values() for x in v} - {UNKNOWN})
+            run.say("source ids seen on the source: " + (", ".join(ids) or "none") + ("; some pages name none (the list carries no source id): the multi-source guard cannot check them"
+                    + (", taken as the default source (--assume-default-source)" if a.assume_default_source else ", so --apply is refused without --assume-default-source") if run.unknown_ids else ""))
         run.say(f"{len(listed)} page(s) under {a.prefix} on the source, {len(listed) - len(whole)} kept back, {len(work)} in this run")
         {"plan": phase_plan, "copy": phase_copy, "verify": phase_verify, "stub": phase_stub}[a.phase](run, whole, work)
     except Unreadable as e: run.fail(str(e))
