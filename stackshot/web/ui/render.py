@@ -3598,7 +3598,9 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
     def titled(self, r):
         """The title a text line shows: `<group> · <title>` (item_group, then bare), for board.md and the text digest."""
         sc = self.item_group(r)
-        return f"{sc} · {self.bare(r['subject'])}" if sc else self.bare(r["subject"])
+        mt = (r.get("metadata") or {}).get("moved_to")         # a stub left by a move to another board reads as moved wherever its title is shown
+        mv = f"moved to {mt.get('board')}#{mt.get('id')} · " if r.get("status") == "completed" and isinstance(mt, dict) else ""
+        return mv + (f"{sc} · {self.bare(r['subject'])}" if sc else self.bare(r["subject"]))
     # ---------------- the home page's three lists (home.py is the pure half) ----------------
     # Every open item is one of
     # alive or waiting (model.py) and sits in exactly one of Your move, On agent and Waiting. A row is two lines: the goal (the subject,

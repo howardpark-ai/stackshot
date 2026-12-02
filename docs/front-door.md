@@ -531,6 +531,17 @@ Left for later, and printed as `stub`: the front door's own entry (the plan prin
 
 `tests/board_create_scenario.py` covers the plan and each refusal, a run and its repeat, a failing database step and a failing file step (nothing left behind), the members file, and the command through the CLI; where a PostgreSQL server can be started it also runs `PsqlServer` against a throwaway one, elsewhere it says that it skipped that part.
 
+## Moving items to another board
+
+`tools/move_item.py` moves open items, and items completed within the last 14 days, from one board to another and leaves a forwarding stub on each old number. It is an operator tool, not an MCP tool. A board is named by the path of its `stackshot.toml`, by a folder of `[board_create] boards_dir`, or by the first board's own name; any board can go to any board.
+
+```
+python3 tools/move_item.py --from-board a --to-board b --item 12 --item 31             # a dry run (the default): per item, what would be copied and the new number; writes nothing
+python3 tools/move_item.py --from-board a --to-board b --all-open --done-within-days 14 --apply
+```
+
+The copy gets the next number of the target's own counter (a target numbered by GitHub issue needs `--create-issues`) and keeps the subject, description, steps with their state and mover, needs, next, contact, observers, the owner's recorded words (`said`, `answers`), the wait, the times and the page key; its `metadata.moved_from` records the old board, number and creation time. Anchors scoped to the item follow it. The old item is never deleted: it becomes a completed stub with outcome `moved`, `metadata.moved_to`, and the one line `moved to` followed by the new board, the new number and a link as its reason; `get` and the item page lead with that line, and a title that names it reads `moved to` followed by the new board and number. An item whose page key the target lacks (`--page OLD=NEW` maps one), or that waits on an item that does not move in the same run, is refused. A second run skips stubs, and finishes a move that stopped between the copy and the stub. After `--apply` every copy is read back (steps, anchors, answers, wait, the stub) and the before and after counts are printed; exit 1 if any item was refused or a check failed, 2 for an unusable board or argument. `tests/move_item_scenario.py` covers it.
+
 ## Checked by
 
 `tests/frontdoor_signin_run_scenario.py` (its first part, `frontdoor_run`) is the run with real processes: a front door in front of two boards (`main` and `side`), each its own process with its own config, store, port, bearer token, copy of the signing secret and `[behind_frontdoor]` table, and a third board with no table, all on loopback ports chosen at run time under one scratch folder (nothing of an instance is read or written). The test plays the reverse proxy and checks, in a round it runs four times (at the start, then after the front door, `main` and `side` are each stopped by their PID and started again, one after another):

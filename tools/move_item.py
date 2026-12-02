@@ -1,0 +1,718 @@
+#!/usr/bin/env python3
+"""tools/move_item.py: move items from one board to another and leave a forwarding stub on each old number.
+
+    python3 tools/move_item.py --from-board A --to-board B --item 12 --item 31            # a dry run: what would move, to which number; writes nothing
+    python3 tools/move_item.py --from-board A --to-board B --all-open --done-within-days 14 --apply
+
+A board is a store of its own (its config's [paths] store) behind one front-door name. A board is named by `--from-board` / `--to-board` as the path of its stackshot.toml, as the name of a
+folder of `[board_create] boards_dir` (`<boards_dir>/<name>/stackshot.toml`, `--boards-dir` to say another), or as the first board's own name (the one the config the tool runs under
+holds: STACKSHOT_CONFIG or ~/.config/stackshot/stackshot.toml). Any board to any board; nothing here names one.
+
+What a move does, per item:
+  * the item is copied to the target board under a new number there (the next number of the target's own counter; a target whose ids are GitHub issue numbers needs `--create-issues`, which
+    makes one issue in the target's issues repo per item). The copy keeps everything the file holds: subject, description, steps (their state, mover and time), needs, next, contact, observers,
+    the owner's recorded words (`said`, `answers`), the wait (until, after, wake, a wait list, a hold), the times (`updated`, `state_updated`, `confirmed`), the page key. The copy's
+    `metadata.moved_from` names the old board, the old number and the old item's creation time (from the old store's git); its History has one line saying so.
+  * the anchors scoped to the item follow it: the target's anchors.json gets an entry for the new number (and the page's own entry for an anchor the item waits on); the old entry loses the old number.
+  * the old item is never deleted: it becomes a stub, completed with outcome `moved`, `metadata.moved_to` {board, id, url} and the one line `moved to` followed by the new board, the new number and a link as its reason and outcome text; its
+    open steps are dropped, as a close drops them. The board's item page and the `get` tool show the stub.
+  * a mention of an old item in the copy's text (the old board name or `board`, a hash sign and a number) reads as the new board and number when that item moved in the same run, and stays the old board's name and number otherwise, so a number never names another board's item.
+    The owner's own words (`said`, `answers`) are never rewritten.
+  * an open item and a completed one that closed in the last `--done-within-days` days (default 14) move; an older completed one stays. A test item stays. An item that waits on, or is superseded by, an
+    item that does not move in the same run is refused (its wait could not name it on the other board): move both, or end the wait first. A page key the target does not hold is refused too (`--page OLD=NEW` maps one).
+  * a stub is never copied again: a second run says "already moved" and writes nothing. A run that stopped between the copy and the stub finds its copy by `moved_from` and finishes the stub.
+
+Dry run is the default. `--apply` writes, holding the item lock and the anchors lock of both boards, and then reads every copy back: the same steps, anchors and answers, the same wait, and the stub on the old
+number; it prints each item's counts before and after and the open and completed counts of both boards. Exit 0 when everything asked was moved, skipped as moved already, or only a dry run; 1 when an item was
+refused or a check failed; 2 for a board or an argument that cannot be used."""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import copy
+import fcntl
+import json
+import os
+import re
+import sys
+import time
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterator
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from stackshot.core import board_names as _bn          # noqa: E402
+from stackshot.core import config as _cfg              # noqa: E402
+from stackshot.core import store as _cstore            # noqa: E402
+from stackshot.model import steps as _steps           # noqa: E402
+
+DEFAULT_BOARDS_DIR = "~/.config/stackshot/boards"
+DONE_DAYS = 14
+DAY_S = 86400.0
+BY = "move_item"                                       # the writer named on the steps the stub drops
+CLOSE_KEYS = ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "check", "watch_reason", "waiting", "wait_failed", "undelivered", "cap_ok", "wait_basis", "model_flags",
+              "state", "step", "party", "chase", "supplies", "proof", "end", "expected_by", "expected_reason", "next_stale", "repark", "draft", "draft_closed", "draft_retired", "draft_answered",
+              "step_proof", "step_lines", "item_sync_step", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "until", "wake", "hold", "hold_set", "wait_mode", "waits",
+              "chases", "woke", "watch", "outcome_server")      # what a close takes off an item (service/update.py, at `if closing`): the stub is closed the same way
+KEEP_WORDS = ("said", "answers")                       # the owner's own recorded words: copied as they are, never rewritten
+WAIT_KEYS = ("wait_kind", "wait_anchor", "wait_event", "ask_by", "until", "wake", "hold", "hold_set", "wait_mode", "waits", "after", "cap_ok", "wait_basis", "mover", "then", "needs", "contact",
+             "observers", "ask", "options", "next", "next_by", "state")      # what the read-back compares beside the steps
+
+
+class MoveError(Exception):
+    """A board or an argument that cannot be used: the message is what the operator is told."""
+
+
+# ----------------------------------------------------------------------------- boards
+@dataclass
+class Board:
+    name: str
+    config: Path
+    cfg: dict[str, Any]
+    store: Path
+    state: Path
+    issue_ids: bool
+    issue_letter: str
+    local_letter: str
+    board_url: str
+    words: tuple[str, ...]      # the words an id of this board may be written with before the #
+
+    def shown(self, gid: str) -> str:
+        """The item as a person writes it: the board name, a hash sign and the number of an issue-numbered id, the store id after the hash sign for any other."""
+        return f"{self.name}#{gid[1:]}" if gid[:1] == self.issue_letter and gid[1:].isdigit() else f"{self.name}#{gid}"
+
+    def link(self, gid: str) -> str:
+        href = gid[1:] if gid[:1] == self.issue_letter and gid[1:].isdigit() else gid
+        base = self.board_url.rstrip("/")
+        return f"{base}/items/{href}" if base else f"/{self.name}/items/{href}"
+
+    def item_file(self, gid: str) -> Path:
+        return self.store / gid[0] / f"{gid[1:]}.json"
+
+    @property
+    def anchors_file(self) -> Path:
+        return self.store / "anchors.json"
+
+    @property
+    def projects_file(self) -> Path:
+        return self.store / "projects.json"
+
+
+def _str_or(v: Any, default: str) -> str:
+    return str(v).strip() if isinstance(v, str) and v.strip() else default
+
+
+def _board_from(name: str, config: Path) -> Board:
+    try:
+        with open(config, "rb") as f:
+            cfg = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise MoveError(f"board {name!r}: its config {config} cannot be read ({e})")
+    paths = cfg.get("paths") if isinstance(cfg.get("paths"), dict) else {}
+    if not paths.get("store"):
+        raise MoveError(f"board {name!r}: its config {config} has no [paths] store")
+    store = Path(os.path.expanduser(str(paths["store"])))
+    if not store.is_dir():
+        raise MoveError(f"board {name!r}: its store {store} does not exist")
+    state = Path(os.path.expanduser(str(paths.get("state") or store.parent / "state")))
+    gh = cfg.get("github") if isinstance(cfg.get("github"), dict) else {}
+    ids = cfg.get("ids") if isinstance(cfg.get("ids"), dict) else {}
+    inst = cfg.get("instance") if isinstance(cfg.get("instance"), dict) else {}
+    words = {"board", name.lower()}
+    if name.lower() in _bn.OWNER_NAMES:
+        words |= set(_bn.OWNER_NAMES)
+    return Board(name=name, config=config, cfg=cfg, store=store, state=state, issue_ids=str(gh.get("issue_ids")).strip().lower() in ("true", "1", "yes"),
+                 issue_letter=_str_or(gh.get("issues_letter"), "g")[:1].lower(), local_letter=_str_or(ids.get("letter"), "s")[:1].lower(),
+                 board_url=str(inst.get("board_url") or ""), words=tuple(sorted(words)))
+
+
+def resolve_board(arg: str, boards_dir: str = "") -> Board:
+    """A board named as the path of its config, as a folder of the boards folder, or as the first board's own name."""
+    p = Path(os.path.expanduser(arg))
+    if p.is_file():
+        cfg = tomllib.loads(p.read_text(encoding="utf-8"))
+        door = cfg.get("behind_frontdoor") if isinstance(cfg.get("behind_frontdoor"), dict) else {}
+        return _board_from(_str_or(door.get("board_name"), p.parent.name), p)
+    default = Path(_cfg.PATH)
+    bdir = boards_dir
+    if not bdir and default.is_file():
+        try:
+            bc = tomllib.loads(default.read_text(encoding="utf-8")).get("board_create")
+            bdir = str(bc.get("boards_dir") or "") if isinstance(bc, dict) else ""
+        except (OSError, tomllib.TOMLDecodeError):
+            bdir = ""
+    folder = Path(os.path.expanduser(bdir or DEFAULT_BOARDS_DIR)) / arg
+    if _bn.SLUG.fullmatch(arg) and (folder / "stackshot.toml").is_file():
+        return _board_from(arg, folder / "stackshot.toml")
+    if default.is_file():
+        door = tomllib.loads(default.read_text(encoding="utf-8")).get("behind_frontdoor")
+        own = _str_or(door.get("board_name") if isinstance(door, dict) else "", "")
+        if arg.lower() in _bn.OWNER_NAMES or (own and arg.lower() == own.lower()):
+            return _board_from(arg.lower(), default)
+    raise MoveError(f"no board {arg!r}: it is no config file, there is no {folder / 'stackshot.toml'}, and it is not the name of the first board")
+
+
+# ----------------------------------------------------------------------------- the store
+def read_item(path: Path) -> dict[str, Any] | None:
+    try:
+        it = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return it if isinstance(it, dict) else None
+
+
+def item_files(board: Board) -> list[tuple[str, Path]]:
+    out = []
+    for d in sorted(board.store.iterdir()):
+        if d.is_dir() and len(d.name) == 1 and d.name.isalpha():
+            out += [(f"{d.name}{p.stem}", p) for p in d.glob("*.json") if p.stem.isdigit() and not p.name.startswith(".")]
+    return sorted(out, key=lambda t: (t[0][0], int(t[0][1:])))
+
+
+def meta_of(item: dict[str, Any]) -> dict[str, Any]:
+    m = item.get("metadata")
+    return m if isinstance(m, dict) else {}
+
+
+def is_stub(item: dict[str, Any]) -> bool:
+    return item.get("status") == "completed" and isinstance(meta_of(item).get("moved_to"), dict)
+
+
+def counts_of(board: Board) -> tuple[int, int]:
+    """(open, completed) items of the store, test items left out."""
+    o = c = 0
+    for _g, p in item_files(board):
+        it = read_item(p)
+        if it is None or _cstore.is_test(it):
+            continue
+        if it.get("status") == "completed":
+            c += 1
+        elif it.get("status") in ("open", "on_hold"):
+            o += 1
+    return o, c
+
+
+def load_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def anchors_of(board: Board) -> dict[str, list[dict[str, Any]]]:
+    d = load_json(board.anchors_file)
+    return {k: [e for e in v if isinstance(e, dict) and isinstance(e.get("url"), str)] for k, v in d.items() if isinstance(v, list)} if isinstance(d, dict) else {}
+
+
+def save_anchors(board: Board, d: dict[str, list[dict[str, Any]]]) -> None:
+    write_json(board.anchors_file, {k: v for k, v in sorted(d.items()) if v})
+
+
+def pages_of(board: Board) -> set[str]:
+    d = load_json(board.projects_file)
+    pages = d.get("pages") if isinstance(d, dict) else None
+    return set(pages) if isinstance(pages, dict) else set()
+
+
+@contextlib.contextmanager
+def locked(boards: list[Board]) -> Iterator[None]:
+    """The item lock and the anchors lock of each board (the files the server's XLock locks on, `<state>/<name>.lock`), item before anchors, boards in path order."""
+    names = ("item", "anchors")
+    files = sorted({(str(b.state / f"{n}.lock")) for b in boards for n in names}, key=lambda p: (names.index(Path(p).stem), p))
+    fds: list[int] = []
+    try:
+        for p in files:
+            Path(p).parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(p, os.O_RDONLY | os.O_CREAT, 0o644)
+            fds.append(fd)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        for fd in reversed(fds):
+            with contextlib.suppress(OSError):
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+
+@contextlib.contextmanager
+def counter_of(board: Board) -> Iterator[None]:
+    """core/store.py's counter pointed at `board`'s store (the one place a suite or a script that works on another store sets it)."""
+    old = (_cstore.STORE, _cstore.NEXT_ID, _cstore.LETTER)
+    _cstore.STORE, _cstore.NEXT_ID, _cstore.LETTER = board.store, board.store / "next-id", board.local_letter
+    try:
+        yield
+    finally:
+        _cstore.STORE, _cstore.NEXT_ID, _cstore.LETTER = old
+
+
+def peek_next(board: Board) -> int:
+    """The number the target's counter gives next, without taking it."""
+    raw = ""
+    with contextlib.suppress(OSError):
+        raw = (board.store / "next-id").read_text(encoding="utf-8").strip()
+    cur = int(raw) if raw.isdigit() else 0
+    if not cur:
+        cur = max([int(g[1:]) for g, _ in item_files(board) if g[0] == board.local_letter] or [0])
+    return cur + 1
+
+
+# ----------------------------------------------------------------------------- reading an id
+def parse_item(src: Board, text: str) -> str:
+    """A plain number, a number with a leading hash sign, a board name (or the word board) and a number joined by a hash sign, or the store's own short id (letter and number) → the store id of an item of `src`: a bare number is read as the issue letter's, else the local letter's, whichever the store holds."""
+    t = str(text).strip().lower()
+    m = re.fullmatch(r"(?:(?:" + "|".join(re.escape(w) for w in src.words) + r")?#)?(\d+)", t)
+    if m:
+        cands = [f"{src.issue_letter}{m.group(1)}", f"{src.local_letter}{m.group(1)}"]
+        return next((g for g in cands if src.item_file(g).exists()), cands[0])
+    m = re.fullmatch(r"([a-z])(\d+)", t)
+    if m:
+        return t
+    raise MoveError(f"bad item {text!r}: write a number, the board name and a number joined by a hash sign, or the letter and number the store holds")
+
+
+# ----------------------------------------------------------------------------- one item's plan
+@dataclass
+class Job:
+    gid: str
+    item: dict[str, Any]
+    kind: str = "move"          # move | moved | refused
+    why: str = ""
+    new_gid: str = ""
+    resumed: bool = False       # the copy is already on the target (an earlier run stopped before the stub)
+    created: float | None = None
+    copy: dict[str, Any] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+    mapping: dict[str, str] = field(default_factory=dict)
+
+
+def id_regex(words: tuple[str, ...]) -> "re.Pattern[str]":
+    return re.compile(r"(?<![\w/#.\-])(?:" + "|".join(re.escape(w) for w in words) + r")#([1-9]\d*)(?![\w\-/])", re.I)
+
+
+def refs_of(item: dict[str, Any]) -> list[str]:
+    """The items a stored item names by id in its own fields: what it waits on and what superseded it."""
+    m = meta_of(item)
+    out = [str(x) for x in (m.get("after") if isinstance(m.get("after"), list) else []) if str(x).strip()]
+    for ln in m.get("waits") if isinstance(m.get("waits"), list) else []:
+        if isinstance(ln, dict) and str(ln.get("after") or "").strip():
+            out.append(str(ln["after"]).strip())
+    if str(m.get("superseded_by") or "").strip():
+        out.append(str(m["superseded_by"]).strip())
+    return out
+
+
+def select(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int | None, now: float) -> list[Job]:
+    days = DONE_DAYS if done_days is None else done_days
+    wanted = [parse_item(src, x) for x in items]
+    gids = list(dict.fromkeys(wanted))
+    if all_open:
+        for g, p in item_files(src):
+            it = read_item(p)
+            if it and not _cstore.is_test(it) and it.get("status") in ("open", "on_hold") and g not in gids:
+                gids.append(g)
+        if done_days is not None:
+            for g, p in item_files(src):
+                it = read_item(p)
+                if it and not _cstore.is_test(it) and it.get("status") == "completed" and g not in gids and not is_stub(it) and now - closed_at(it) <= days * DAY_S:
+                    gids.append(g)
+    jobs = []
+    for g in gids:
+        it = read_item(src.item_file(g))
+        job = Job(g, it or {})
+        if it is None:
+            job.kind, job.why = "refused", f"{src.name} holds no item {g}"
+        elif _cstore.is_test(it):
+            job.kind, job.why = "refused", "a test item stays where it is"
+        elif is_stub(it):
+            mt = meta_of(it)["moved_to"]
+            job.kind, job.why = "moved", f"already moved to {mt.get('board')}#{mt.get('id')}"
+        elif it.get("status") == "completed" and now - closed_at(it) > days * DAY_S:
+            job.kind, job.why = "refused", f"completed more than {days} days ago: it stays"
+        elif it.get("status") not in ("open", "on_hold", "completed"):
+            job.kind, job.why = "refused", f"status {it.get('status')!r} does not move"
+        jobs.append(job)
+    return jobs
+
+
+def closed_at(item: dict[str, Any]) -> float:
+    try:
+        return float(item.get("state_updated") or item.get("updated") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def existing_copies(tgt: Board, src: Board) -> dict[str, str]:
+    """{old gid: new gid} for the copies of this source already on the target (`metadata.moved_from`)."""
+    out = {}
+    for g, p in item_files(tgt):
+        try:
+            if b'"moved_from"' not in p.read_bytes():
+                continue
+        except OSError:
+            continue
+        it = read_item(p)
+        mf = meta_of(it or {}).get("moved_from")
+        if isinstance(mf, dict) and mf.get("board") == src.name and mf.get("gid"):
+            out[str(mf["gid"])] = g
+    return out
+
+
+def plan(src: Board, tgt: Board, jobs: list[Job], pages: dict[str, str], now: float) -> dict[str, str]:
+    """Judge each job against the target (its page, the items it names) and give the ones already copied their number. → {old gid: new gid} for every job that is or will be on the target."""
+    have = existing_copies(tgt, src)
+    known = pages_of(tgt)
+    batch = {j.gid for j in jobs if j.kind == "move"}
+    mapping = {j.gid: have[j.gid] for j in jobs if j.kind == "move" and j.gid in have}
+    for j in jobs:
+        if j.kind != "move":
+            continue
+        j.new_gid = have.get(j.gid, "")
+        j.resumed = bool(j.new_gid)
+        page = pages.get(str(meta_of(j.item).get("project") or ""), str(meta_of(j.item).get("project") or ""))
+        if not page:
+            j.kind, j.why = "refused", "it has no page key"
+        elif page not in known:
+            j.kind, j.why = "refused", f"{tgt.name} holds no page {page!r} (--page OLD=NEW maps one)"
+        else:
+            for r in refs_of(j.item):
+                if r in have:
+                    mapping.setdefault(r, have[r])
+                if r in batch or r in have:
+                    continue
+                other = read_item(src.item_file(r)) if re.fullmatch(r"[a-z]\d+", r) else None
+                mt = meta_of(other or {}).get("moved_to") if other and is_stub(other) else None
+                if isinstance(mt, dict) and mt.get("board") == tgt.name and mt.get("gid"):
+                    mapping[r] = str(mt["gid"])
+                    continue
+                j.kind, j.why = "refused", f"it names {r} (a wait or a replacement), which does not move in this run: move both, or end the wait first"
+                break
+    # an item refused for its references takes with it the items of the batch that name it
+    changed = True
+    while changed:
+        changed = False
+        gone = {j.gid for j in jobs if j.kind == "refused"}
+        for j in jobs:
+            if j.kind == "move" and any(r in gone for r in refs_of(j.item)):
+                j.kind, j.why = "refused", "it names an item of this run that is refused"
+                changed = True
+    for j in jobs:
+        if j.kind == "move":
+            mapping.setdefault(j.gid, j.new_gid)
+    return mapping
+
+
+def provisional(tgt: Board, jobs: list[Job]) -> None:
+    """A dry run's numbers: what the target's counter would give, in order (an issue-numbered target's come from GitHub at the apply)."""
+    if tgt.issue_ids:
+        return
+    n = peek_next(tgt)
+    for j in jobs:
+        if j.kind == "move" and not j.new_gid:
+            j.new_gid = f"{tgt.local_letter}{n}"
+            n += 1
+
+
+# ----------------------------------------------------------------------------- the copy
+def rewrite(text: str, src: Board, tgt: Board, new_of: dict[str, str]) -> str:
+    """A mention of an item by the old board name (or the word board), a hash sign and a number: the new board and number for an item that moved in this run, else the old board name and number, so no number names another board's item."""
+    def one(m: "re.Match[str]") -> str:
+        old = f"{src.issue_letter}{m.group(1)}"
+        new = new_of.get(old)
+        return tgt.shown(new) if new else f"{src.name}#{m.group(1)}"
+    return id_regex(src.words).sub(one, text)
+
+
+def walk(v: Any, fn) -> Any:
+    if isinstance(v, str):
+        return fn(v)
+    if isinstance(v, list):
+        return [walk(x, fn) for x in v]
+    if isinstance(v, dict):
+        return {k: walk(x, fn) for k, x in v.items()}
+    return v
+
+
+def build_copy(src: Board, tgt: Board, job: Job, mapping: dict[str, str], pages: dict[str, str], now: float) -> dict[str, Any]:
+    """The target's item: the old file's content with its id, page key, references and text carried over, and the record of where it came from."""
+    it = copy.deepcopy(job.item)
+    if it.get("status") == "on_hold":
+        it["status"] = "open"
+        it.setdefault("metadata", {})["hold"] = True
+    fn = lambda s: rewrite(s, src, tgt, mapping)
+    meta = meta_of(it)
+    kept = {k: meta[k] for k in KEEP_WORDS if k in meta}
+    own = {k: meta.pop(k) for k in ("after", "waits", "superseded_by") if k in meta}
+    for k in KEEP_WORDS:
+        meta.pop(k, None)
+    it["subject"], it["description"] = fn(str(it.get("subject") or "")), fn(str(it.get("description") or ""))
+    meta = walk(meta, fn)
+    meta.update(kept)
+    if "after" in own:
+        meta["after"] = [mapping[str(x)] for x in own["after"]]
+    if "waits" in own:
+        meta["waits"] = [({**{k: (fn(x) if isinstance(x, str) else x) for k, x in ln.items() if k != "after"}, "after": mapping[str(ln["after"])]} if isinstance(ln, dict) and ln.get("after") else walk(ln, fn))
+                         for ln in own["waits"]]
+    if "superseded_by" in own:
+        meta["superseded_by"] = mapping[str(own["superseded_by"])]
+    page = pages.get(str(meta.get("project") or ""), str(meta.get("project") or ""))
+    meta["project"] = page
+    meta.pop("project_id", None)               # the permanent id belongs to the old board's project record; the target stamps its own at the next write
+    meta.pop(_cstore.TEST_KEY, None)
+    meta["moved_from"] = {"board": src.name, "gid": job.gid, "id": src.shown(job.gid).split("#", 1)[1], "url": src.link(job.gid), "created": job.created, "moved": now}
+    log = [x for x in (meta.get("stall") or {}).get("log", []) if isinstance(x, dict)] if isinstance(meta.get("stall"), dict) else []
+    log.append({"at": now, "text": f"moved here from {src.shown(job.gid)} {src.link(job.gid)}"})
+    meta["stall"] = {"log": log[-8:]}
+    it["metadata"] = meta
+    it["id"] = job.new_gid[1:]
+    it.pop("gid", None)
+    return it
+
+
+def stub_of(src: Board, tgt: Board, job: Job, now: float) -> dict[str, Any]:
+    """The old item as its stub: closed as a close closes it, `outcome` moved, the one line and the link to the new place."""
+    it = copy.deepcopy(job.item)
+    meta = meta_of(it)
+    line = f"moved to {tgt.shown(job.new_gid)} {tgt.link(job.new_gid)}"
+    if it.get("status") != "completed":
+        if meta.get("steps") or meta.get("next"):
+            meta["steps"] = _steps.stored(_steps.mark_open(_steps.view(meta, closed=False), "moved", BY, now))
+    for k in CLOSE_KEYS:
+        meta.pop(k, None)
+    meta["outcome"], meta["reason"], meta["outcome_text"] = "moved", line, line
+    meta["moved_to"] = {"board": tgt.name, "gid": job.new_gid, "id": tgt.shown(job.new_gid).split("#", 1)[1], "url": tgt.link(job.new_gid), "moved": now}
+    it["status"] = "completed"
+    it["metadata"] = meta
+    it["updated"] = it["state_updated"] = it["confirmed"] = now
+    return it
+
+
+def created_of(src: Board, gid: str, now: float) -> float | None:
+    """When the item was created, from the old store's git History (None where that cannot be told)."""
+    try:
+        from stackshot.service import item_times as _it     # noqa: PLC0415  — heavy imports, only when a move is made
+        return _it.of(gid, now, store=src.store).created
+    except Exception:  # noqa: BLE001  — a time that cannot be read is left out
+        return None
+
+
+# ----------------------------------------------------------------------------- numbers
+def allocate(tgt: Board, item: dict[str, Any], create_issues: bool, gh: Any = None) -> str:
+    if tgt.issue_ids:
+        from stackshot.github import ghsync as _gh     # noqa: PLC0415
+        old = _cfg.CFG
+        _cfg.CFG = tgt.cfg
+        try:
+            return f"{_gh.letter()}{_gh.allocate(item, {}, store=tgt.store, gh=gh)}"
+        finally:
+            _cfg.CFG = old
+    with counter_of(tgt):
+        return _cstore._next_id()
+
+
+# ----------------------------------------------------------------------------- anchors
+def scoped(anchors: dict[str, list[dict[str, Any]]], gid: str) -> list[tuple[str, dict[str, Any]]]:
+    return [(page, e) for page, es in anchors.items() for e in es if gid in (e.get("items") or [])]
+
+
+def wait_urls(item: dict[str, Any]) -> list[str]:
+    m = meta_of(item)
+    out = [str(m["wait_anchor"])] if str(m.get("wait_anchor") or "").strip() else []
+    out += [str(ln["anchor"]) for ln in (m.get("waits") if isinstance(m.get("waits"), list) else []) if isinstance(ln, dict) and str(ln.get("anchor") or "").strip()]
+    return out
+
+
+def move_anchors(src: Board, tgt: Board, job: Job, page: str, sa: dict, ta: dict) -> int:
+    """The item's anchors on the target: an entry scoped to the new number for each the old number had, and the page's own entry for an anchor the item waits on. → how many scoped entries."""
+    n = 0
+    for _pg, e in scoped(sa, job.gid):
+        if not any(x.get("url") == e["url"] and job.new_gid in (x.get("items") or []) for x in ta.get(page, [])):
+            ta.setdefault(page, []).append({**{k: v for k, v in e.items() if k != "items"}, "items": [job.new_gid]})
+        n += 1
+    for url in wait_urls(job.item):
+        if not any(x.get("url") == url for x in ta.get(page, [])):
+            held = next((x for es in sa.values() for x in es if x.get("url") == url), None)
+            if held is not None:
+                ta.setdefault(page, []).append({**{k: v for k, v in held.items() if k != "items"}, "items": None})
+    return n
+
+
+def release_anchors(job: Job, sa: dict) -> None:
+    """The old number leaves every anchor's item list; an entry left with no item goes (the anchor sweep would end it: its items are closed)."""
+    for pg_, es in list(sa.items()):
+        keep = []
+        for e in es:
+            if job.gid in (e.get("items") or []):
+                left = [g for g in e["items"] if g != job.gid]
+                if not left:
+                    continue
+                e = {**e, "items": left}
+            keep.append(e)
+        sa[pg_] = keep
+
+
+# ----------------------------------------------------------------------------- counts and the read-back
+def tally(board: Board, gid: str, item: dict[str, Any], anchors: dict) -> dict[str, Any]:
+    m = meta_of(item)
+    o, d, x = _steps.counts(_steps.view(m, closed=item.get("status") == "completed"))
+    return {"steps": f"{o} open, {d} done, {x} dropped", "anchors": len(scoped(anchors, gid)), "answers": len(m.get("answers") or []), "said": len(m.get("said") or [])}
+
+
+def check_copy(src: Board, tgt: Board, job: Job, sa0: dict, ta: dict) -> list[str]:
+    """What is wrong with the copy as the target's disk holds it now: the file is what was built, and its steps, anchors, answers and wait are the old item's."""
+    bad = []
+    got = read_item(tgt.item_file(job.new_gid))
+    if got is None:
+        return [f"{tgt.shown(job.new_gid)}: the copy is not on the target"]
+    if got != job.copy:
+        bad.append(f"{tgt.shown(job.new_gid)}: the file is not what was written")
+    gm, om = meta_of(got), meta_of(job.item)
+    if (gm.get("steps") or []) != walk(om.get("steps") or [], lambda s: rewrite(s, src, tgt, job.mapping)):
+        bad.append("steps differ")
+    if tally(src, job.gid, job.item, sa0)["steps"] != tally(tgt, job.new_gid, got, ta)["steps"]:
+        bad.append("step counts differ")
+    if (gm.get("answers") or []) != (om.get("answers") or []) or (gm.get("said") or []) != (om.get("said") or []):
+        bad.append("answers differ")
+    if sorted(e["url"] for _p, e in scoped(sa0, job.gid)) != sorted(e["url"] for _p, e in scoped(ta, job.new_gid)):
+        bad.append("anchors differ")
+    for k in ("wait_kind", "wait_anchor", "wait_event", "until", "wake", "hold", "wait_mode", "mover", "then", "needs", "contact", "observers", "ask_by"):
+        if gm.get(k) != om.get(k):
+            bad.append(f"{k} differs")
+    for k in ("updated", "state_updated", "confirmed", "status"):
+        if got.get(k) != job.item.get(k):
+            bad.append(f"{k} differs")
+    stub = read_item(src.item_file(job.gid))
+    if not stub or not is_stub(stub) or meta_of(stub).get("outcome") != "moved" or meta_of(stub)["moved_to"].get("gid") != job.new_gid:
+        bad.append(f"{src.shown(job.gid)}: the stub is not on the old number")
+    return bad
+
+
+# ----------------------------------------------------------------------------- the run
+def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int | None, pages: dict[str, str], apply: bool, create_issues: bool = False, gh: Any = None,
+        out=print, now: float | None = None) -> int:
+    now = time.time() if now is None else now
+    if src.store.resolve() == tgt.store.resolve():
+        raise MoveError("the two boards are one store")
+    if not items and not all_open:
+        raise MoveError("name the items: --item N (repeatable) or --all-open")
+    if apply and tgt.issue_ids and not create_issues:
+        raise MoveError(f"{tgt.name} numbers its items by GitHub issue: a move makes one issue per item in its issues repo, which --create-issues allows")
+    jobs = select(src, tgt, items, all_open, done_days, now)
+    mapping = plan(src, tgt, jobs, pages, now)
+    todo = [j for j in jobs if j.kind == "move"]
+    for j in todo:
+        j.created = created_of(src, j.gid, now) if not j.resumed else None
+    if not apply:
+        provisional(tgt, jobs)
+        for j in todo:
+            mapping[j.gid] = j.new_gid or "?"
+    so, sc = counts_of(src)
+    to, tc = counts_of(tgt)
+    out(f"{'APPLY' if apply else 'DRY RUN'}: {src.name} -> {tgt.name}: {len(todo)} to move, {sum(j.kind == 'moved' for j in jobs)} moved already, {sum(j.kind == 'refused' for j in jobs)} refused")
+    bad = 0
+    if apply and todo:
+        with locked([src, tgt]):
+            bad += _apply(src, tgt, jobs, mapping, pages, create_issues, gh, now, out)
+    else:
+        sa, ta = anchors_of(src), anchors_of(tgt)
+        for j in jobs:
+            _say(src, tgt, j, sa, out, dry=True, mapping=mapping)
+    bad += sum(j.kind == "refused" for j in jobs)
+    ao, ac = counts_of(src)
+    bo, bc = counts_of(tgt)
+    out(f"counts   {src.name}: open {so} -> {ao}, completed {sc} -> {ac}   |   {tgt.name}: open {to} -> {bo}, completed {tc} -> {bc}")
+    if not apply:
+        out("dry run: nothing was written; --apply moves them")
+    return 1 if bad else 0
+
+
+def _say(src: Board, tgt: Board, j: Job, sa: dict, out, dry: bool, mapping: dict[str, str]) -> None:
+    head = f"  {src.shown(j.gid)} {str(j.item.get('subject') or '')[:70]!r}"
+    if j.kind != "move":
+        out(f"{head}: {'skipped' if j.kind == 'moved' else 'REFUSED'}, {j.why}")
+        return
+    m = meta_of(j.item)
+    t = tally(src, j.gid, j.item, sa)
+    new = tgt.shown(j.new_gid) if j.new_gid else f"a new issue number on {tgt.name}"
+    wait = m.get("wait_kind") or ("until" if m.get("until") else "none")
+    out(f"{head}: would become {new}{' (its copy is already there: only the stub is left)' if j.resumed else ''} | steps {t['steps']}, anchors {t['anchors']}, answers {t['answers']}, wait {wait}, page {m.get('project')}")
+
+
+def _apply(src: Board, tgt: Board, jobs: list[Job], mapping: dict[str, str], pages: dict[str, str], create_issues: bool, gh: Any, now: float, out) -> int:
+    bad = 0
+    todo = [j for j in jobs if j.kind == "move"]
+    for j in todo:                                         # every number first, so a reference between the items of the run names the new one
+        if not j.new_gid:
+            j.new_gid = allocate(tgt, j.item, create_issues, gh)
+        mapping[j.gid] = j.new_gid
+    sa0 = anchors_of(src)
+    sa, ta = copy.deepcopy(sa0), anchors_of(tgt)
+    for j in jobs:
+        if j.kind != "move":
+            _say(src, tgt, j, sa0, out, dry=False, mapping=mapping)
+    for j in todo:
+        j.mapping = mapping
+        page = pages.get(str(meta_of(j.item).get("project") or ""), str(meta_of(j.item).get("project") or ""))
+        if j.resumed:
+            j.copy = read_item(tgt.item_file(j.new_gid)) or {}
+        else:
+            j.copy = build_copy(src, tgt, j, mapping, pages, now)
+            tgt.item_file(j.new_gid).parent.mkdir(parents=True, exist_ok=True)
+            _cstore._write_item(tgt.item_file(j.new_gid), j.copy)
+        move_anchors(src, tgt, j, page, sa0, ta)
+        save_anchors(tgt, ta)
+        _cstore._write_item(src.item_file(j.gid), stub_of(src, tgt, j, now))
+        release_anchors(j, sa)
+        save_anchors(src, sa)
+    ta_now = anchors_of(tgt)
+    for j in todo:                                         # the read-back, after every write
+        problems = check_copy(src, tgt, j, sa0, ta_now)
+        got = read_item(tgt.item_file(j.new_gid)) or {}
+        before, after = tally(src, j.gid, j.item, sa0), tally(tgt, j.new_gid, got, ta_now)
+        out(f"  {src.shown(j.gid)} -> {tgt.shown(j.new_gid)}: {'ok' if not problems else 'FAILED: ' + '; '.join(problems)}")
+        out(f"      steps {before['steps']} -> {after['steps']}; anchors {before['anchors']} -> {after['anchors']}; answers {before['answers']} -> {after['answers']}; said {before['said']} -> {after['said']}")
+        bad += bool(problems)
+    return bad
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Move items from one board to another and leave a stub on each old number (docs/boards.md, *Moving items between boards*).")
+    ap.add_argument("--from-board", required=True, help="the board the items leave: its config's path, a folder of the boards folder, or the first board's name")
+    ap.add_argument("--to-board", required=True, help="the board they go to")
+    ap.add_argument("--item", action="append", default=[], metavar="N", help="an item to move (repeatable): a plain number, a number with a leading hash sign, the board name and a number joined by a hash sign, or the store's letter and number")
+    ap.add_argument("--all-open", action="store_true", help="every open item of the old board")
+    ap.add_argument("--done-within-days", type=int, default=None, metavar="N", help=f"also the completed items that closed within N days (default {DONE_DAYS} for an item named with --item; with --all-open they are added only when this is given)")
+    ap.add_argument("--page", action="append", default=[], metavar="OLD=NEW", help="file the items of page key OLD on page NEW of the target (repeatable)")
+    ap.add_argument("--boards-dir", default="", help="the folder of the boards (default: [board_create] boards_dir)")
+    ap.add_argument("--create-issues", action="store_true", help="the target numbers its items by GitHub issue: allow one issue per item")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="print what would move and write nothing (the default)")
+    mode.add_argument("--apply", action="store_true", help="move them")
+    a = ap.parse_args(argv)
+    try:
+        pages = {}
+        for p in a.page:
+            old, sep, new = p.partition("=")
+            if not sep or not old.strip() or not new.strip():
+                raise MoveError(f"--page takes OLD=NEW, got {p!r}")
+            pages[old.strip()] = new.strip()
+        src, tgt = resolve_board(a.from_board, a.boards_dir), resolve_board(a.to_board, a.boards_dir)
+        return run(src, tgt, a.item, a.all_open, a.done_within_days, pages, a.apply, a.create_issues)
+    except MoveError as e:
+        print(f"move_item: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

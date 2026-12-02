@@ -124,6 +124,9 @@ def stall_lines(m: dict[str, Any], now: float) -> list[str]:
 def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     m = item.get("metadata") or {}
     out = [f"{_gh.shown(item.get('gid') or item['id'])} [{item.get('status')}{' · parked' if _item_read._is_parked(item) else ''}] {_anc.notice_title(item)}"]
+    mt = m.get("moved_to")
+    if item.get("status") == "completed" and isinstance(mt, dict):     # a stub left by a move to another board: the one line and its link lead, the old text stays below
+        out.append(str(m.get("reason") or f"moved to {mt.get('board')}#{mt.get('id')} {mt.get('url') or ''}").strip())
     if not brief:                            # step 4b: get leads with the mover (and then); the brief's item lines carry the `model:` line, which names it
         out.extend(_notes._mover_lines(item))
     if item.get("description"):
