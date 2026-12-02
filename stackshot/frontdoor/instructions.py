@@ -32,6 +32,8 @@ class Instructions:
         self._cache: dict[tuple[str, str], tuple[float, str]] = {}      # (backend, caller)
 
     async def _of(self, name: str, user: str) -> str | None:
+        if self.door.backends.by_name[name].personal:
+            log.info("personal brain call: caller=%s brain=%s tool=%s", user, name, "instructions")
         have = self._cache.get((name, user))
         if have and time.monotonic() - have[0] < CACHE_SECONDS:
             return have[1]

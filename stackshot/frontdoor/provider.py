@@ -295,6 +295,8 @@ class DoorProvider(Provider):
         limit = d.settings.backend_timeout_seconds
 
         async def listing(n: str) -> Any:
+            if d.backends.by_name[n].personal:
+                log.info("personal brain call: caller=%s brain=%s tool=%s", user, n, "tools/list")
             async with d.backends.client(n, user) as c:
                 return await c.list_tools()
 
