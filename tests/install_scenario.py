@@ -419,6 +419,9 @@ check("units: the memo-files pair is installed, the timer enabled and started, t
       and not any("stackshot-memo-files-clean.service" in c for c in calls), (calls, out[-500:]))
 check("units: the unit freshness timer is enabled and started every 10 minutes, its service never started",
       "--user enable --now --quiet stackshot-unit-freshness.timer" in calls and not any("stackshot-unit-freshness.service" in c for c in calls), calls)
+rc, ft, _ = render_out(conf("memo-u.toml"), "stackshot-unit-freshness.timer")
+check("the rendered unit freshness timer: first run 15 minutes after it starts (after the deploy's restarts), then every 10, no boot-time first run",
+      rc == 0 and "\nOnActiveSec=15min\n" in ft and "\nOnUnitActiveSec=10min\n" in ft and "OnBootSec" not in ft and "\nUnit=stackshot-unit-freshness.service\n" in ft, ft)
 rc, mt, _ = render_out(conf("memo-u.toml"), "stackshot-memo-files-clean.timer"); rc2, ms, _ = render_out(conf("memo-u.toml"), "stackshot-memo-files-clean.service")
 check("the timer is daily and persistent; the service runs `stackshot memo-files-clean` as a oneshot with the labels of the other timers' services",
       "\nOnCalendar=*-*-* 04:20:00\n" in mt and "\nPersistent=true\n" in mt and "\nType=oneshot\n" in ms and re.search(r"(?m)^ExecStart=\S+ run --project " + re.escape(STACK) + r" --locked stackshot memo-files-clean$", ms)

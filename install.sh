@@ -329,7 +329,7 @@ case "$VERB" in
             systemctl --user enable --now --quiet stackshot-memo-files-clean.timer 2>/dev/null || true
             case " ${changed[*]:-} " in *" stackshot-memo-files-clean.timer "*) systemctl --user restart stackshot-memo-files-clean.timer 2>/dev/null || true ;; esac
         fi
-        if [ "$VERB" = units ] && [ $FRESH = 1 ]; then     # arming the timer: the first check is 5 minutes after boot, then every 10 minutes; the service is never started here
+        if [ "$VERB" = units ] && [ $FRESH = 1 ]; then     # arming the timer: the first check is 15 minutes after the timer starts (the deploy restarts the servers after this step), then every 10 minutes; the service is never started here
             systemctl --user enable --now --quiet stackshot-unit-freshness.timer 2>/dev/null || true
             case " ${changed[*]:-} " in *" stackshot-unit-freshness.timer "*) systemctl --user restart stackshot-unit-freshness.timer 2>/dev/null || true ;; esac
         fi
