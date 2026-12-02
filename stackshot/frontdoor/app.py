@@ -119,9 +119,13 @@ def build(settings: Settings, door: Door | None = None) -> tuple[FastMCP, Door]:
     @front.custom_route("/healthz", methods=["GET"])
     async def healthz(request: Any) -> JSONResponse:
         backends = await asyncio.gather(*(door.backends.health(n) for n in door.backends.by_name))
-        st = dict(zip(door.backends.by_name, backends))
-        ok = all(r["ok"] for r in st.values())
-        return JSONResponse({"status": "ok" if ok else "degraded", "backends": st}, status_code=200 if ok else 503)
+        every = dict(zip(door.backends.by_name, backends))
+        st = {n: r for n, r in every.items() if not door.backends.by_name[n].personal}      # this route is open: a personal brain's name is never on it, only a count
+        ok = all(r["ok"] for r in every.values())
+        body: dict[str, Any] = {"status": "ok" if ok else "degraded", "backends": st}
+        if len(st) < len(every):
+            body["personal_brains"] = {"count": len(every) - len(st), "ok": sum(1 for n, r in every.items() if n not in st and r["ok"])}
+        return JSONResponse(body, status_code=200 if ok else 503)
 
     return front, door
 

@@ -20,6 +20,7 @@ import _scratch
 import _frontdoor_brains as fb
 from fastmcp import FastMCP
 from fastmcp.tools import FunctionTool
+from starlette.responses import JSONResponse
 from stackshot.core import frontdoor_config as fc
 from stackshot.frontdoor import app as fdapp, config as fdconf, provider as fdprov, skills_area as sa
 from stackshot.frontdoor.backend import NotMember
@@ -49,6 +50,9 @@ class Stand:
         for n in CATALOG:
             m.add_tool(FunctionTool.from_function(self._tool(n), name=n, description=f"stand-in {n}"))
         m.add_middleware(fb.Record(self.calls))
+
+        @m.custom_route("/healthz", methods=["GET"])      # a brain answers its open health route, as the front door's /healthz reads it
+        async def healthz(request): return JSONResponse({"ok": True})
         self.server = fb.Server(fb.Bearer(m.http_app(path="/mcp"), self.token, self.seen))
 
     def _tool(self, n):
@@ -201,6 +205,18 @@ async def main():
             check("alice: her instructions name her brains and not bob's", "pa" in text and "pb" not in text and "bob" not in text, text[:300])
             check("the log: a personal brain's use is a line with the caller, brain and tool", any("personal brain call: caller=alice@example.org brain=pa tool=get_page" in l for l in handler.lines), handler.lines[-3:])
             check("the log: no line names bob's brain for a call of alice's", not any("brain=pb" in l and "alice@example.org" in l for l in handler.lines), [l for l in handler.lines if "brain=pb" in l][:2])
+            handler.lines.clear()
+            await ca.list_tools(); await d.instructions.compose(ALICE)
+            check("the log: a read of a personal brain's tool list and of its instructions is a line each, with the caller", {"tools/list", "instructions"} <= {l.rsplit("tool=", 1)[1] for l in handler.lines if l.startswith("personal brain call: caller=alice@example.org brain=pa ")}, handler.lines)
+            check("the log: the shared brain's tool list and instructions leave no such line", not any("brain=shared" in l for l in handler.lines), handler.lines)
+
+            # the open health route: no sign-in, no personal brain's name, only a count
+            import urllib.request
+            with urllib.request.urlopen(srv.url + "/healthz", timeout=10) as r:
+                code, hz = r.status, r.read().decode()
+            body = json.loads(hz)
+            check("healthz: open, ok, the shared brain by name and the two personal brains as a count", code == 200 and body["status"] == "ok" and list(body["backends"]) == ["shared"] and body["personal_brains"] == {"count": 2, "ok": 2}, hz)
+            check("healthz: no personal brain's backend name or board name is anywhere in the answer", not any(w in hz for w in ('"pa"', '"pb"', "alice", "bob")), hz)
 
         # --- server-side jobs
         check("job: with no caller, a personal brain is refused", await _refused(d, "pa", "") and await _refused(d, "pb", ""))
