@@ -1,0 +1,52 @@
+{
+  "about": "Record of the pinned copy of sala's composer attachment code. Sala is the source; tools/sync_sala_composer.py re-copies and rewrites this file, tests/sala_composer_scenario.py checks the copy against it. See docs/composer-pin.md.",
+  "sala_commit": "eafd0d4042d90c754da3e989c40f92e373db9062",
+  "files": [
+    {
+      "copy": "shared/attach.js",
+      "sala": "web/src/sala_web/static/attach.js",
+      "sala_commit": "eafd0d4042d90c754da3e989c40f92e373db9062",
+      "sala_last_change": "316adc0bcf8f0b3e31e22d5d41287d59e8fb6a7a",
+      "sala_sha256": "aa75bb7727f6bb5abcfbd1fc9769f05614408be76159b6aefc3b7723de6de5b7",
+      "copy_sha256": "da04fb8f49586d421d29145a7bf8f002a96660236cf0cc0974c170298c6c030b",
+      "own": [
+        {
+          "name": "pin-note",
+          "kind": "prepend",
+          "text": "/* Pinned copy, not a link: kept in step with its source by hand. Do not edit here; a later re-copy replaces the whole file, this note included. */\n"
+        },
+        {
+          "name": "paste-log-comment",
+          "kind": "replace",
+          "sala": "(`window.__salaPasteLog` records it)",
+          "copy": "(a debug log on the window records it)"
+        }
+      ]
+    },
+    {
+      "copy": "shared/attach.css",
+      "sala": "web/src/sala_web/static/attach.css",
+      "sala_commit": "eafd0d4042d90c754da3e989c40f92e373db9062",
+      "sala_last_change": "c631ff1021ec7df7aa3b92ef0356401dddcaf259",
+      "sala_sha256": "b9a4f6f975f8b3ba7ce378cd96dbb7daab5355d2e19b79bab80f5d4fdd5e9a19",
+      "copy_sha256": "17fc4ed011461f1ee3339367eac0cf83d379e5a8e7c559f292f63b8374995f9d",
+      "own": [
+        {
+          "name": "pin-note",
+          "kind": "prepend",
+          "text": "/* Pinned copy, not a link: kept in step with its source by hand. Do not edit here; a later re-copy replaces the whole file, this note included. */\n"
+        }
+      ]
+    }
+  ],
+  "stackshot_own": [
+    {
+      "where": "stackshot/web/ui/render.py _ABOX_CSS",
+      "what": "the box's layout (border, fill, focus ring, the one row of paperclip, text and Send, the Send arrow): stackshot's own rules for its own markup, written to look like sala's composer, not a copy of sala's style.css"
+    },
+    {
+      "where": "stackshot/web/ui/attach.py CSS and GLUE",
+      "what": "the page's colors for the module and the script that puts one instance on each note form; not in sala"
+    }
+  ]
+}
