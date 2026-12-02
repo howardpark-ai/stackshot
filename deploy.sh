@@ -56,6 +56,10 @@
 #                            owner has turned on (installed, and enabled or running: installing one turns nothing on, and a failed unit that is not enabled is off, since `disable --now`
 #                            leaves that state behind). Restarted after the server, by name, with `reset-failed` first;
 #                            a restart that fails is a WARNING line, and the check below then says what does not answer
+#   stackshot-board-<name>.service  every extra board's server (docs/front-door.md, Creating a board), one per board, each its own `stackshot server` from this checkout: whatever restarts stackshot.service, and only
+#                            the units systemd lists as active now (`systemctl --user list-units`): a board that is stopped on purpose stays stopped, and a host with no board unit has nothing to do. Restarted after the front
+#                            door's units, with `reset-failed` first; a restart that fails is a WARNING line. After the main /healthz, each restarted board's own /healthz (the port of the config its unit names,
+#                            else ~/.config/stackshot/boards/<name>/stackshot.toml) is waited for up to DEPLOY_BOARD_WAIT seconds (default 180): one that does not answer fails the deploy, as the front door's check does
 #   stackshot-splitter.service  its own templates (units/stackshot-splitter.*), and only while it runs: nothing here ever starts it, and a server restart leaves it running
 #                            (it holds the port the clients connect to)
 # The front door's health check: when a front door unit is turned on, `python -m stackshot.frontdoor.check --installed` runs after /healthz (after the republish and the minute unit's
@@ -147,6 +151,9 @@ front_running() {   # an installed front door unit that runs now
     case "$(systemctl --user is-active "$1" 2>/dev/null || true)" in active|activating|reloading) return 0 ;; esac
     return 1
 }
+board_units() {   # the per-board server units systemd lists as active now, one per line; none (or no user manager) prints nothing and returns 0
+    { systemctl --user list-units --type=service --state=active --plain --no-legend 'stackshot-board-*.service' 2>/dev/null || true; } | awk '$1 ~ /^stackshot-board-.+\.service$/ {print $1}'
+}
 MINUTE_UNIT="$HOME/.config/systemd/user/stackshot-minute.service"      # there only when install.sh put it there: [runner] process = "unit"
 MINUTE_DROP=0; [ -n "$ROLLBACK" ] && [ -z "$FROM" ] && [ -f "$MINUTE_UNIT" ] && ! $G cat-file -e "$NEW:units/stackshot-minute.service.in" 2>/dev/null && MINUTE_DROP=1     # a rollback's first step to a commit from before the unit: its own deploy.sh knows nothing of the unit, so this one takes it out before it hands over
 runner_mode() {   # [runner] process as the instance's config reads it ("inline" or "unit"), "unreadable" when the config cannot be read
@@ -193,6 +200,7 @@ plan=""; [ $server = 1 ] && plan="$plan stackshot.service"; [ $minute = 1 ] && m
 if [ $door = 1 ] && front_on stackshot-frontdoor.service; then plan="$plan stackshot-frontdoor.service"; fi
 if [ $signin = 1 ] && front_on stackshot-signin.service; then plan="$plan stackshot-signin.service"; fi
 if [ $splitter = 1 ] && front_running stackshot-splitter.service; then plan="$plan stackshot-splitter.service"; fi
+boards=""; if [ $server = 1 ]; then boards="$(board_units)"; for u in $boards; do plan="$plan $u"; done; fi
 echo "restarts:${plan:- none}"
 if [ $swap = 1 ]; then echo "note: stackshot-minute.service is installed but [runner] process reads \"inline\": install.sh removes it, and the server restarts in this deploy, since one started at \"unit\" runs no runner of its own"; fi
 if [ $MINUTE_DROP = 1 ]; then echo "note: $target predates stackshot-minute.service, whose removal this deploy runs first (install.sh minute-off): its own deploy.sh knows nothing of it, and the older server's runner starts with its restart"; fi
@@ -229,6 +237,32 @@ front_restart() {   # past a start limit a plain restart is refused, hence reset
 if [ $door = 1 ] && front_on stackshot-frontdoor.service; then front_restart stackshot-frontdoor.service; fi
 if [ $signin = 1 ] && front_on stackshot-signin.service; then front_restart stackshot-signin.service; fi
 if [ $splitter = 1 ] && front_running stackshot-splitter.service; then front_restart stackshot-splitter.service; fi
+BOARDS_DONE=""   # the board units this deploy restarted, for the health check below
+board_restart() {   # like front_restart: a restart that fails is a WARNING line and the deploy goes on
+    systemctl --user reset-failed "$1" 2>/dev/null || true
+    if systemctl --user restart "$1"; then echo "  restarted $1"; BOARDS_DONE="$BOARDS_DONE $1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; fi
+}
+for u in $boards; do board_restart "$u"; done
+board_port() {   # the port of a board unit's own config: the one its unit names (STACKSHOT_CONFIG), else the board folder's default place; empty when it cannot be read
+    local n="${1#stackshot-board-}" cfg; n="${n%.service}"
+    cfg="$(systemctl --user show -p Environment --value "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^STACKSHOT_CONFIG=//p;T;q')"
+    STACKSHOT_CONFIG="${cfg:-$HOME/.config/stackshot/boards/$n/stackshot.toml}" python3 stackshot/core/config.py get server.port 2>/dev/null || true
+}
+BOARD_WAIT="${DEPLOY_BOARD_WAIT:-180}"; case "$BOARD_WAIT" in ''|*[!0-9]*) BOARD_WAIT=180 ;; esac
+board_check() {   # each restarted board's /healthz, like the main one's; returns 1 when one does not answer in BOARD_WAIT seconds (a board whose port cannot be read is a WARNING line, not a failure)
+    local u bp bdeadline bad=0
+    for u in $BOARDS_DONE; do
+        bp="$(board_port "$u")"
+        if [ -z "$bp" ]; then echo "  WARNING: $u was restarted but its port could not be read from its config, so its /healthz was not checked"; continue; fi
+        bdeadline=$((SECONDS + BOARD_WAIT))
+        while ! curl -sf -m 3 "http://127.0.0.1:${bp}/healthz" >/dev/null; do
+            if [ $SECONDS -ge $bdeadline ]; then echo "  $u: /healthz did not answer on port $bp within ${BOARD_WAIT} s after the restart: systemctl --user status $u" >&2; bad=1; continue 2; fi
+            sleep 2
+        done
+        echo "  $u: healthz ok"
+    done
+    return $bad
+}
 front_check() {   # a real tool call through the front door's parts that are turned on (stackshot/frontdoor/check.py); nothing runs when none is
     front_on stackshot-frontdoor.service || front_on stackshot-signin.service || front_on stackshot-splitter.service || return 0
     local wait="${DEPLOY_FRONT_WAIT:-90}"; case "$wait" in ''|*[!0-9]*) wait=90 ;; esac
@@ -291,6 +325,7 @@ while [ $SECONDS -lt $deadline ]; do
             else echo "  WARNING: the republish failed ($(echo "$out" | tail -1)); the deploy itself is done and the server publishes on its own at its next timer mark ([publish] every_minutes, 10 min by default)"; fi
         fi
         if [ -n "$beat_since" ]; then minute_check "$beat_since"; fi      # only when this deploy restarted the minute unit (so never at "inline": it is not installed there)
+        board_check || { echo "a board's health check failed after the deploy (the lines above say which board)" >&2; exit 1; }
         front_check || { echo "the front door check failed after the deploy (the lines above say which part)" >&2; exit 1; }
         exit 0
     fi
