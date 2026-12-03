@@ -42,7 +42,7 @@ TIMELINE_ROW = {"id": 1, "slug": "", "date": "2026-01-01", "source": "src", "sum
 NOTICE = "\nUPGRADE_AVAILABLE 0.1 0.2\ngbrain 0.1 -> 0.2 available.\n"
 class Brain:
     """One scripted brain: slug -> [content, revision]; every call is logged."""
-    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None; self.sources = {}; self.calls = []; self.putargs = []; self.tl_extra = {}; self.thin = False; self.no_ids = False; self.named = []
+    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None; self.sources = {}; self.calls = []; self.putargs = []; self.tl_extra = {}; self.thin = False; self.no_ids = False; self.named = []; self.stuck = set(); self.other_err = {}
     def rev(self): self.n += 1; return f"{self.name}-r{self.n}"
     def set(self, slug, content): self.pages[slug] = [content, self.rev()]
     def writes(self): return [x for x in self.log if x[0] in ("put", "delete")]
@@ -54,6 +54,15 @@ def drops_rows(b, s_, new):
     n = len(mp.DATED.findall(b.pages[s_][0])) if s_ in b.pages else 0
     return n and len(mp.DATED.findall(new)) < n
 REFUSED = "Error [timeline_rows_would_be_removed]: This put_page has no Timeline section, so it would delete rows; nothing was written\n"
+SHRINK_FLOOR = 256 * 1024
+def shrink_refusal(b, s_, new, args):
+    """What gbrain's put does with a page over 256 KB: a body under half the stored one is refused unless `--allow-shrink` is given (a slug in `stuck` is refused even then); `other_err` holds a slug's fixed refusal."""
+    if s_ in b.other_err: return b.other_err[s_]
+    if s_ not in b.pages: return None
+    old = len(b.pages[s_][0].encode()); n = len(new.encode())
+    if old > SHRINK_FLOOR and n * 2 < old and ("--allow-shrink" not in args or s_ in b.stuck):
+        return f"Error [page_shrink_refused]: Refusing to replace {s_} ({old} bytes) with {n} bytes: under 50% of the stored body. Nothing was written.\nFix: pass allow_shrink\n"
+    return None
 # A thin-client brain (what the main brain is on a client box). Shapes read from the real CLI of such a client: `call <tool>` exits 1 with the error on stderr and nothing on stdout;
 # `list ... --json` answers with the bare array of rows (slug, source_id, type, title, updated_at, updated_at_iso), at most 100 a call; `get` answers as the local one; `timeline SLUG --json`
 # answers with a bare array of rows (id, page_id, date, source, summary, detail, trust_tier, origin, ...) and `[]` for a page it has not; `get` of a missing page exits 1 with page_not_found.
@@ -81,8 +90,10 @@ def thin_gb(b, side, args, stdin):
         s_ = args[1]; n = len(mp.DATED.findall(b.pages[s_][0])) + b.tl_extra.get(s_, 0) if s_ in b.pages else 0
         return 0, json.dumps([{**TL_REAL, "id": i} for i in range(min(n, int(flag("--limit") or 100)))], indent=2)
     if args[0] == "put":
-        s_ = args[1]
+        s_ = args[1]; b.putargs.append((s_, list(args[2:])))
         if s_ in b.pages and b.pages[s_][1] != flag("--expected-revision"): return 1, "Error [revision_conflict]: stale\n"
+        why = shrink_refusal(b, s_, stdin, args)
+        if why: return 1, why
         if drops_rows(b, s_, stdin): return 1, REFUSED
         b.log.append(("put", s_)); b.set(s_, stdin); return 0, "{}"
     return 1, "Error [unknown_command]\n"
@@ -119,6 +130,8 @@ def fake_gb(side, args, stdin=None):
             if "--expected-revision" not in args: return err("revision_required")
             if b.pages[s][1] != args[args.index("--expected-revision") + 1]: return err("revision_conflict")
         if drops_rows(b, s, stdin): return 1, REFUSED
+        why = shrink_refusal(b, s, stdin, args)
+        if why: return 1, why
         b.log.append(("put", s)); b.set(s, b.mangle(s, stdin) if b.mangle else stdin); return 0, "{}"
     return 1, "{}"
 REAL_GB = mp.gb
@@ -131,7 +144,7 @@ def run(*argv, expect=None):
 MAN = T / "run" / "manifest.json"; LED = T / "run" / "manifest.json.ledger.jsonl"
 def reset():
     mp.THIN.clear(); SRC.thin = DST.thin = SRC.no_ids = False; SRC.named.clear(); DST.named.clear()
-    SRC.pages.clear(); DST.pages.clear(); SRC.log.clear(); DST.log.clear(); SRC.fail_put.clear(); DST.fail_put.clear(); DST.mangle = None
+    SRC.pages.clear(); DST.pages.clear(); SRC.log.clear(); DST.log.clear(); SRC.fail_put.clear(); DST.fail_put.clear(); DST.mangle = None; SRC.stuck.clear(); SRC.other_err.clear()
     for b in (SRC, DST): b.calls.clear(); b.putargs.clear(); b.sources.clear(); b.tl_extra.clear()
     for f in (MAN, LED):
         if f.exists(): f.unlink()
@@ -471,6 +484,27 @@ before = {k: SRC.pages[k][0] for k in SET}
 rc, out = run(*KEEP, "--phase", "stub", "--apply")
 check("stub: the brain, which refuses a put that drops rows, takes every pointer and the source keeps all its rows", rc == 0 and "timeline_rows_would_be_removed" not in out
       and all(SRC.pages[k][0].startswith("---\ntype: redirect") and rows_of(SRC.pages[k][0])[:-1] == rows_of(before[k]) for k in SET), out)
+# ---- a page over 256 KB: the brain refuses a put under half its size unless the shrink override is given; the stub of a verified copy retries once with it
+def big_seed():
+    seed(); SRC.set("projects/demo", page("Stackshot", "filler line of the huge root page\n" * 9000, ["one", "two"])); SRC.log.clear()
+    run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply"); SRC.putargs.clear()
+mp._brains.all_brains = lambda: [THIN_BRAIN]        # the thin source's client secret
+for thin in (False, True):
+    tag = "thin source: " if thin else ""
+    big_seed(); SRC.thin = thin
+    rc, out = run(*KEEP, "--phase", "stub", "--apply")
+    pa = [a for s_, a in SRC.putargs if s_ == "projects/demo"]
+    check(tag + "stub: a huge page is stubbed through one retry and reads back as the pointer", rc == 0 and SRC.pages["projects/demo"][0].startswith("---\ntype: redirect") and len(pa) == 2 and "--allow-shrink" not in pa[0] and "--allow-shrink" in pa[1], (out, pa))
+    check(tag + "stub: the retry keeps the revision guard and the output says it was forced", pa[1][:2] == pa[0][:2] and pa[0][0] == "--expected-revision" and "--force" not in pa[1] and "stub projects/demo (forced past the shrink guard: verified copy)" in out, (out, pa))
+    check(tag + "stub: a small page never takes the retry", all(len(a) == 2 for s_, a in SRC.putargs if s_ != "projects/demo") and len([1 for s_, a in SRC.putargs if s_ == "projects/demo/notes"]) == 1 and "forced" not in out.replace("stub projects/demo (forced", ""), SRC.putargs)
+    big_seed(); SRC.thin = thin; SRC.other_err["projects/demo"] = "Error [revision_conflict]: stale\n"
+    rc, out = run(*KEEP, "--phase", "stub", "--apply")
+    check(tag + "stub: another error code is not retried and stays a failure", rc == 1 and "FAIL stub projects/demo" in out and "revision_conflict" in out and len([1 for s_, a in SRC.putargs if s_ == "projects/demo"]) == 1 and "forced" not in out, (out, SRC.putargs))
+    big_seed(); SRC.thin = thin; SRC.stuck.add("projects/demo")
+    rc, out = run(*KEEP, "--phase", "stub", "--apply")
+    check(tag + "stub: a shrink refusal that persists with the override is a failure after one retry", rc == 1 and "FAIL stub projects/demo" in out and "page_shrink_refused" in out and len([1 for s_, a in SRC.putargs if s_ == "projects/demo"]) == 2
+          and SRC.pages["projects/demo"][0].startswith("---\ntype: project") and "projects/demo" not in [k for k, v in json.loads(MAN.read_text())["pages"].items() if v.get("stubbed")], (out, SRC.putargs))
+reset()
 mp.stub_text = lambda c, s_, a: "---\ntype: redirect\n---\n\n# moved\n"        # the old stub: no rows at all
 seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply")
 rc, out = run(*KEEP, "--phase", "stub", "--apply")

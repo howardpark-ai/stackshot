@@ -17,6 +17,7 @@ Phases (run in this order, each one repeatable):
     stub    only a page whose copy verified and whose source revision still equals the manifest's: the source page becomes a short pointer to the new
             brain. Its timeline section (marker, heading and every dated row) is kept as it stands and the "Moved to" row follows the last one, because the brain
             refuses a put that would drop timeline rows. A page that changed since the copy is refused and reported (copy it again, verify again).
+            The brain refuses a put that shrinks a page over 256 KB to under half (page_shrink_refused); the stub then retries once with --allow-shrink (the revision guard stays) and says so, because the page is a verified copy.
 
 Which pages: the slugs of the SOURCE brain's own list that are `--prefix` (required: the project's top page) or stand under it, compared with the
 project record's page keys (pages the record lacks and record keys with no page are reported). `--keep SLUG` (repeatable) leaves a page out;
@@ -431,9 +432,12 @@ def phase_stub(run, whole, work):
             run.fail(f"{s}: refused: changed on the source since the copy (revision {p.rev[:8]} vs {str(m.get('rev'))[:8]}); copy and verify it again"); continue
         if t is None or body_bytes(t.content) != body_bytes(p.content): run.fail(f"{s}: refused: the target no longer holds the page as copied"); continue
         if not run.apply: run.say(f"dry run: would stub {s}"); continue
-        rc, res = gb(run.src, ["put", s, "--expected-revision", p.rev], stdin=stub_text(p.content, s, run.a))
+        text = stub_text(p.content, s, run.a); put = ["put", s, "--expected-revision", p.rev]
+        rc, res = gb(run.src, put, stdin=text); forced = ""
+        if (rc != 0 or '"error"' in res) and "page_shrink_refused" in res:       # the brain's guard against a window sent back as a whole page: this put is deliberate, the page is a verified copy
+            rc, res = gb(run.src, [*put, "--allow-shrink"], stdin=text); forced = " (forced past the shrink guard: verified copy)"
         if rc != 0 or '"error"' in res: run.fail(f"stub {s}: {res.strip()[:300]}"); continue
-        m["stubbed"] = True; run.ledger("stub", s, rev=p.rev); run.save(); run.say(f"stub {s}")
+        m["stubbed"] = True; run.ledger("stub", s, rev=p.rev); run.save(); run.say(f"stub {s}{forced}")
 
 def undo_copy(run):
     last = {}
