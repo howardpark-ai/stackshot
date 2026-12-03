@@ -1352,6 +1352,7 @@ def _job_alert(what: str, argv: list[str], keys: tuple[str, ...], usage: str, ti
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: {what} not sent [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
     if what == "job-failed":
+        if d.get("action") == "pending": print(f"stackshot: job-failed noted, no item yet ({d.get('failures')} failed run(s) so far): the item opens if the unit stays failed past its grace period", file=sys.stderr); return 0
         if not d.get("item"): print("stackshot: job-failed not filed [200] the server answered no item id", file=sys.stderr); return 1
         if d.get("fallback"): print(f"stackshot: {d['item']} is with {d.get('mover')}: the job's project was not its own builder's", file=sys.stderr)
         print(d["item"]); return 0

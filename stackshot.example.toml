@@ -600,10 +600,15 @@ never_named = []                                    # background agents the serv
 # [job_alert]                                       # `stackshot/fleet/client.py job-failed <unit> <host> <time> <project>` files one item per failed scheduled job and machine, for the project's builder; `job-ok` closes it
                                                     # (docs/client-contract.md). A job with no project (`-`), or one with no single page here, is filed under the general project's builder.
 # fallback_project = "ops/general"                  # that project's page key (no default: with none set a job with no project is refused, 409). Read at each call: a reload applies it
+# grace_minutes = 10                                # for a unit whose interval is not listed in [job_alert.intervals]: how long it must have stayed failed, from its first failure, before its item opens (a failure that heals inside it makes no item)
 
 # [job_alert.projects]                              # the label a unit carries (`scope/project`, or any text the job tool writes) -> the project page key it is filed under. Consulted first, before the page key and the
                                                     # project name (`scope-project`); a key that names no page here falls through to them. ABSENT = no label is mapped (the code names none). Read at each call: a reload applies it
 # "acme/widgets" = "projects/acme-widgets"
+
+# [job_alert.intervals]                            # unit -> how often it runs: "3m", "90s", "1h", a number of seconds, or "once" (a one-shot). The grace of a unit is max(10 minutes, 3 x interval) up to a 30 minute interval; a "once" unit and
+                                                    # an interval over 30 minutes open at once (docs/client-contract.md). stackshot's own timers are known without an entry. Read at each call: a reload applies it
+# "release-check.service" = "3m"
 
 [router]                                            # the router: it rules every notice of every project, live. Rules in code where a rule settles it, otherwise one thin
                                                     # `claude -p` call per project per tick; it applies the ruling with the same `route` and delivers a pass to the target agent. The rollback is a code revert.
