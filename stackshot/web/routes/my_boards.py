@@ -110,8 +110,9 @@ def _own(name: str) -> bool:
 
 
 def _scope_href(name: str) -> str:
-    """Where a board's chip and header link go: the board's page at `/<name>`, the landing page scoped to it. This server's own board before `[web] path_prefix` names it has no such address, and its home is `/index.html`."""
-    return _href(name) if name in (_door.settings().board, _door_members.own_address()) and not _ui.PREFIX else "/" + name
+    """Where a board's chip and header link go: the board's page, the landing page scoped to it, always with the trailing slash (`_href`). A bare `/<name>` is no board's page behind the splitter, which
+    routes `/<name>` and `/<name>/...` to the board; this server's own board before `[web] path_prefix` names it has no such address, and its home is `/index.html`."""
+    return _href(name)
 
 
 def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), scoped: bool = False) -> str:

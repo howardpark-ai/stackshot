@@ -3,6 +3,7 @@
 server.py calls `build` once, at import, and keeps the result as `mcp`. What the tools and the routes need from the rest of the server (the passes, the stores, the helpers of the service areas) arrives as keyword arguments from web/wiring.py, late-bound: a callable looked up when it is called, so a suite that replaces the server's own still reaches it. This module imports nothing of server.py (web/ is one layer; CONTRIBUTING.md, Layout)."""
 from __future__ import annotations
 
+import html
 import sys
 from pathlib import Path
 
@@ -276,6 +277,25 @@ class BoardAddress:
     async def _not_found(scope: dict[str, Any], receive: Any, send: Any) -> None:
         await PlainTextResponse("not found", status_code=404)(scope, receive, send)
 
+    async def _unknown_board(self, scope: dict[str, Any], receive: Any, send: Any, request: Any) -> None:
+        """The 404 for a signed-in person at a path that names no board of theirs. A browser opening a page (GET or HEAD, asking for HTML, a plain `/name/...` path with no trick in it) gets a small page that says the board
+        was not found and links the list of boards at `/`; the page holds nothing of the path, so a board that exists and an invented name get the same bytes. Anything else (a script, a write, a trick) gets the plain 404."""
+        path, raw = str(scope.get("path") or "/"), bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
+        if (scope.get("method") not in ("GET", "HEAD") or "text/html" not in request.headers.get("accept", "") or not _signin._ui_is_navigation(request)
+                or path.startswith("//") or self._tricked(path, raw)):
+            await self._not_found(scope, receive, send)
+            return
+        from stackshot.web.routes import join as _join
+        tok = _i18n.set_current(_request_lang(request))
+        try:
+            title, say, link = (html.escape(_i18n.t(k)) for k in ("boards.unknown.title", "boards.unknown", "boards.unknown.link"))
+            lang = html.escape(_i18n.current())
+        finally:
+            _i18n.reset_current(tok)
+        page = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">'
+                f'<meta name="robots" content="noindex,nofollow"><title>{title}</title><style>{_join._STYLE}</style></head><body><h1>{title}</h1><p>{say}</p><p><a href="/">{link}</a></p></body></html>')
+        await HTMLResponse(page, status_code=404, headers=_join._HEADERS)(scope, receive, send)
+
     async def _legacy(self, scope: dict[str, Any], receive: Any, send: Any) -> bool:
         """The old root address of a board page (web/legacy_redirect.py): True when this answered it. A member of the board (or anyone, where the edge decides who comes in) gets a 302 to the same address under
         the prefix, query kept; a browser not signed in gets the sign-in redirect for the new address; a person signed in and on no list of this board's, a script's request and every other method get what the app says
@@ -332,7 +352,7 @@ class BoardAddress:
             await resp(scope, receive, send)
             return
         elif where == "none" or not _signin._ui_email(request):      # signed in, and no member of this board (or this is no board of this server's)
-            await self._not_found(scope, receive, send)
+            await self._unknown_board(scope, receive, send, request)
             return
         if where == "alias":      # past the sign-in and member check above, so a non-member learns nothing of the board's name: a permanent redirect to the same path under the board's own name, query kept
             from starlette.responses import RedirectResponse

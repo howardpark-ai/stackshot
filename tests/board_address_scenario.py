@@ -307,6 +307,18 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         else:
             check(f"{label}: a member gets something else than that 404 at this board's name", (mem["bd"][0], mem["bd"][3]) != CANON and mem["bd"] != nm["bd"], (mem["bd"][0], mem["bd"][3][:80]))
     check("the one 404 is a plain text 'not found' with the length and type a route's own 404 has", (lambda r: r.status_code == 404 and r.text == "not found" and r.headers["content-type"] == "text/plain; charset=utf-8" and r.headers["content-length"] == "9")(req("GET", "/nosuch/items/a1", BEA)))
+    # ---- a browser at a board name that is none of this server's (or one it is no member of): a small page that says so and links the list, still a 404
+    PAGE = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+    pg = {n: req("GET", f"/{n}", BEA, headers=PAGE) for n in NAMES}
+    check("a browser signed in and not on the board: this board's name, an invented name and another's get one page, 404, byte for byte", len({repr(shape(r)) for r in pg.values()}) == 1 and pg["bd"].status_code == 404, [(n, r.status_code, r.content[:60]) for n, r in pg.items()])
+    r = pg["nosuch"]
+    check("... a small HTML page that says no board has that name and links the list of boards at /, readable light and dark", r.headers["content-type"].startswith("text/html") and "<h1>" in r.text and "board" in r.text.lower() and 'href="/"' in r.text
+          and 'content="light dark"' in r.text and "prefers-color-scheme:dark" in r.text and "nosuch" not in r.text, r.text[:400])
+    check("... and it is no-store, with no script", r.headers.get("cache-control") == "no-store" and "<script" not in r.text.lower(), dict(r.headers))
+    check("a member's browser at an invented name gets the same page", shape(req("GET", "/nosuch", ADA, headers=PAGE)) == shape(r) and shape(req("GET", "/nosuch/items/a1", ADA, headers=PAGE)) == shape(r))
+    check("a script's fetch or a POST at an invented name keeps the plain 404", all((x.status_code, x.content) == CANON for x in (req("GET", "/nosuch", BEA, headers={**PAGE, "Sec-Fetch-Mode": "cors"}), req("GET", "/nosuch", BEA), req("POST", "/nosuch", BEA, headers=PAGE))))
+    check("a path with a trick in it keeps the plain 404 for a browser too", (lambda x: (x.status_code, x.content) == CANON)(req("GET", "/nosuch%2fx", BEA, headers=PAGE)))
+    check("a member's browser at a missing path under the board's own name keeps the board's plain 404", (lambda x: (x.status_code, x.content) == CANON)(req("GET", under("/nothing-here"), ADA, headers=PAGE)))
     check("a script's request, not signed in, gets the plain 401 for any name alike", (lambda a, b_: a.status_code == b_.status_code == 401 and a.content == b_.content and a.headers == b_.headers)(
         req("GET", "/bd/items/a1", headers={"Sec-Fetch-Mode": "cors"}), req("GET", "/nosuch/items/a1", headers={"Sec-Fetch-Mode": "cors"})))
 

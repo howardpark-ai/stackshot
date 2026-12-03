@@ -72,6 +72,9 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ the list of boards at `/` and the link to it at the top of every board page
     "boards.title": "My boards",
     "boards.none": "You are not on any board yet.",
+    "boards.unknown.title": "Board not found",
+    "boards.unknown": "No board with this name was found, or you are not on it.",
+    "boards.unknown.link": "Go to my boards",
     "boards.current": "current board",
     "boards.switch": "Switch board",
     "boards.tip": "Other boards appear here once you are invited to them",
