@@ -132,6 +132,15 @@ def on_item(line: str) -> str:
     return ("" if line.rstrip().endswith((".", "!", "?", ")", "…")) else ".") + " " + ON_ITEM
 
 
+ON_BRIEF = ("Write the answer or result he asks for in the Answer part of the item's brief (update brief=… with an Answer: line, which replaces the earlier one), "
+            "not only in your own pane: the panel shows the brief, not the description.")
+
+
+def on_brief(line: str) -> str:
+    """What follows the owner's words on a line that takes the words he typed (a note, a comment, an answer with no button) to a session that acts on it: the full stop they lack, then ON_BRIEF."""
+    return ("" if line.rstrip().endswith((".", "!", "?", ")", "…")) else ".") + " " + ON_BRIEF
+
+
 # The same ruling on the item's notices: a front agent mover (the mover, or its `then`, or the project's -main agent, never the creator) hears the owner's own answer or comment and nothing else.
 # not a move to needs=decision either, since the board's "Waiting on you" (now Need your call (agents)) view is where he reads it. The reply
 # line a writer gets when its write would have told the mover.

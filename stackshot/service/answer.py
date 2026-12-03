@@ -26,6 +26,7 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
 from stackshot.model import ask_read as _ar
+from stackshot.model import brief_text as _bt
 from stackshot.model import draft as _draft
 from stackshot.model import holders as _holders
 from stackshot.model import member_gates as _mgates
@@ -69,13 +70,21 @@ def _answers() -> Any:
 
 
 def _answer_ack(gid: str, writer: str) -> None:
-    """A session's write to an item settles the decision answer pending on it when that session was told of the answer (its
-    mover, or a session named in its needs): the keeper is then not told."""
+    """A session's write to an item settles the answer pending on it when that session was told of the answer (its
+    mover, or a session named in its needs): the keeper is then not told. A pending note of his (a comment: it keeps `answer_was`, the Answer part of the brief as it stood) is settled only by a write that leaves
+    another, non-empty Answer part; any other write by the told session leaves it pending."""
     with _answers()._ANSWER_LOCK:
         st = _answers()._answers_load()
         e = st.get(gid)
         if not e or _session_id(writer) not in (e.get("told") or []):
             return
+        if "answer_was" in e:
+            try:
+                part = _bt.answer_of(_svcstore._load(gid))
+            except ToolError:
+                return
+            if not part or part == e["answer_was"]:
+                return
         st.pop(gid, None)
         _answers()._answers_save(st)
 
@@ -165,7 +174,7 @@ def _answer_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: s
     next turn (_tell_aside), never the plain send that starts one. After a Done or a note on his step (`then` is who the item moved to) the then-mover is told too,
     in its own line: the step he did and "it's yours now". After a decision that handed the item to its stored then-mover (`handed`) the same: its line ends "It's yours now". A line that carries his words (a pick, a note, a Done with
     its note) is pushed to a front agent as ever; the bare hand-over of a Done with no note is a progress notice (telling.tell_own_move) when the item holds nothing for him and the front agent's own named step is not the next one: filed for its next turn, or archived with him away; a front agent whose own step is the item's first open named step is given a turn (`named=True`).
-    A line that takes words he typed alone (a comment, an answer with no button) or his note on a step to a session that acts on it also says an answer or result belongs on the item (telling.ON_ITEM); a note the server applied itself and a held
+    A line that takes words he typed alone (a comment, an answer with no button) or his note on a step to a session that acts on it also says the answer or result he asks for belongs in the Answer part of the item's brief (telling.ON_BRIEF); a note the server applied itself and a held
     line for a session that only keeps up (_tell_aside) do not.
     `said` (with it no `then`): the line in place of the ones above, for an answer on a step more than one member has a part in (_shared_line); `also` is the session that takes the item once the members are through, told that line as the then-mover is.
     → the session ids told: one the front gate archived is left out, so its next write is still told his answer."""
@@ -199,7 +208,7 @@ def _answer_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: s
         body = t.removesuffix(f" → {url}")
         if asked:
             return f"{body}{'' if body.endswith(stops) else '.'} {_NO_CALL} → {url}"
-        return f"{body}{_telling.on_item(body)} → {url}" if typed else t
+        return f"{body}{_telling.on_brief(body)} → {url}" if typed else t
     stops = (".", "!", ")", *_noteread.ASK_MARKS)      # a line that ends in one of these takes no full stop before the next sentence
     yours = ("" if _answers()._answer_words(rec).rstrip().endswith(stops) else ".") + " It's yours now" if handed and not then else ""      # a decision handed over: the mover's line plus the tail
     to_then = lambda t: t.replace(f"It goes to {_sr._session_label(then)} now", "It's yours now", 1).replace(f" → {url}", f"{yours}{judge} → {url}", 1)      # the then-mover's own line: "It's yours now", and for a note the instruction to judge it
@@ -510,11 +519,15 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             told = _mail_deliver(gid, item, rec, then) if via == "mail" else _answer_deliver(gid, item, rec, then if stepped else "", handed)
         told = [t for t in told if t]
         ticked = shared and done and not rec.get("text")      # a bare Done on a shared step asks no session for anything
-        if via != "mail" and kind in ("decision", "step-reply") and not ticked and not parked and eff["do"] != "wait" and item.get("status") == "open":   # a park is acted on here, and so is a wait put back; any other decision waits for a session's write
+        notes = kind == "comment" and bool(told)      # his note on the item (a comment, a question among them): the session told of it answers in the brief's Answer part, which settles it
+        if notes:
+            prior_rec = _answers()._answers_load().get(gid)
+            notes = not prior_rec or "answer_was" in prior_rec      # a call or a step of his still waiting on its mover is not taken over by a note beside it
+        if via != "mail" and (kind in ("decision", "step-reply") or notes) and not ticked and not parked and eff["do"] != "wait" and item.get("status") == "open":   # a park is acted on here, and so is a wait put back; any other decision waits for a session's write
             st = _answers()._answers_load()
             if not (_mgates.partial(rec) and sender and gid in st and st[gid].get("by") != sender):      # another member's part takes the place of no answer that still waits: that one escalates
                 st[gid] = {"ts": now, "owner": _session_id(_telling.holder(item)), "project": str(meta.get("project") or ""),
-                           "told": told, "words": _answers()._answer_words(rec, 300), **({"question": True} if asks else {}), **({"by": sender} if sender else {})}
+                           "told": told, "words": _answers()._answer_words(rec, 300), **({"question": True} if asks else {}), **({"by": sender} if sender else {}), **({"answer_was": _bt.answer_of(item)} if notes else {})}
                 _answers()._answers_save(st)
     if asks:
         kind = "comment"      # the page's notice and the log line: nothing was decided
@@ -529,13 +542,15 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
 def _answer_tick(now: float | None = None) -> list[str]:
     """The escalation pass (on the runner): a decision answer that no session it was sent to has followed with a write to
     the item within _ANSWER_ESCALATE_S goes to the project's keeper (page_keeper: the project's keeper), once; then it is dropped. A closed
-    or missing item drops it silently, and so does a keeper that is the mover itself. → the gids escalated."""
+    or missing item drops it silently, and so does a keeper that is the mover itself. A note of his (a record with `answer_was`) first sends its mover one reminder to write the Answer part of the
+    item's brief, at the same age, and goes to the keeper one interval after that reminder when the Answer part is still as it was. → the gids escalated."""
     now = time.time() if now is None else now
     out: list[str] = []
     tells: list[tuple[str, str, str, dict[str, Any]]] = []      # (gid, the keeper's session id, the notice, its pending record): sent after the lock is let go (a send that fails records itself on the item, and the item lock is taken before the pending answers, never after); the record is put back when its send raised
+    nudges: list[tuple[str, str, str]] = []      # (gid, the mover's session id, the reminder): the same, for the reminder of a note; the record stays pending with `reminded` set
     with _answers()._ANSWER_LOCK:
         st = _answers()._answers_load()
-        due = [g for g, e in st.items() if now - float(e.get("ts") or 0) >= _answers()._ANSWER_ESCALATE_S]
+        due = [g for g, e in st.items() if now - float(e.get("reminded") or e.get("ts") or 0) >= _answers()._ANSWER_ESCALATE_S]
         if not due:
             return out
         for gid in due:
@@ -548,21 +563,40 @@ def _answer_tick(now: float | None = None) -> list[str]:
                 continue
             meta = it.get("metadata") or {}
             owner, project = _telling.holder(it), str(e.get("project") or meta.get("project") or "")
+            at = _hooks().when_words(dt.datetime.fromtimestamp(float(e.get("ts") or now), _hooks().zone()))
+            who = e.get("by") or _model.item_person(meta).name
+            if "answer_was" in e and not e.get("reminded") and owner:      # his note: its mover is asked once to write the Answer part, before the keeper hears of it
+                nudges.append((gid, _session_id(owner), f"[stackshot] {who} {'asked a question on' if e.get('question') else 'commented on'} {_gh.shown(gid)} on the board at {at} and the Answer part of its brief "
+                                                       f"has not changed in {_answers()._ANSWER_ESCALATE_S / 60:g} min: {e.get('words') or ''}. {_telling.ON_BRIEF} → {_item_url(gid) or _telling.notice_link(gid)}"))
+                st[gid] = {**e, "reminded": now}
+                continue
             stew = _telling.page_keeper(project) or _telling.project_keeper(project)
             sid = _session_id(stew) if stew else ""
+            waited = _answers()._ANSWER_ESCALATE_S if not e.get("reminded") else now - float(e.get("ts") or now)
             if not sid or sid == _session_id(owner):
                 print(f"answer: {gid} unacted after {_answers()._ANSWER_ESCALATE_S / 60:g} min, but no keeper other than its mover to tell", file=sys.stderr, flush=True)
                 continue
-            at = _hooks().when_words(dt.datetime.fromtimestamp(float(e.get("ts") or now), _hooks().zone()))
             olabel = _sr._session_label(owner) if owner else "none"
-            did, see = ("asked a question on", "see that his question is answered on the item") if e.get("question") else ("answered", f"see that {'the' if e.get('by') else 'his'} answer is acted on")
-            tells.append((gid, sid, f"[stackshot] {e.get('by') or _model.item_person(meta).name} {did} {_gh.shown(gid)} on the board at {at} and its mover {olabel} has not written to the item "
-                                  f"in {_answers()._ANSWER_ESCALATE_S / 60:g} min: {e.get('words') or ''}. As {_telling.keeper_words(project, stew)}: {see} "
+            did, see = ("asked a question on", "see that his question is answered on the item") if e.get("question") else ("commented on" if "answer_was" in e else "answered", f"see that {'the' if e.get('by') else 'his'} answer is acted on")
+            if "answer_was" in e:
+                see = "see that his note is answered in the Answer part of the item's brief"
+            tells.append((gid, sid, f"[stackshot] {who} {did} {_gh.shown(gid)} on the board at {at} and its mover {olabel} has not written to the item "
+                                  f"in {round(waited / 60):g} min: {e.get('words') or ''}. As {_telling.keeper_words(project, stew)}: {see} "
                                   f"(by {olabel}, or the session named in its needs). → {_item_url(gid) or _telling.notice_link(gid)}", e))
             out.append(gid)
         _answers()._answers_save(st)
     failed: Exception | None = None
     unsent: list[tuple[str, dict[str, Any]]] = []
+    unnudged: list[str] = []
+    for gid, sid, text in nudges:      # a reminder that raised is taken back (its `reminded` mark goes), so the next tick sends it again
+        try:
+            _telling.tell_woken(gid, sid, text, tag="answer")
+        except Exception as e:  # noqa: BLE001
+            unnudged.append(gid)
+            if failed is None:
+                failed = e
+            else:
+                print(f"answer: {gid} mover not reminded: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     for gid, sid, text, rec in tells:       # each send is tried, whatever the one before it did; a record whose send raised goes back, so the next tick sends it again (one that was sent is not put back: nothing is sent twice)
         try:
             _telling.tell_woken(gid, sid, text, tag="answer")
@@ -573,11 +607,14 @@ def _answer_tick(now: float | None = None) -> list[str]:
                 failed = e
             else:
                 print(f"answer: {gid} unacted, its keeper not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    if unsent:
+    if unsent or unnudged:
         with _answers()._ANSWER_LOCK:       # the pending answers alone (the item lock is not held): the records come back unless an answer was recorded for the item meanwhile
             st = _answers()._answers_load()
             for gid, rec in unsent:
                 st.setdefault(gid, rec)
+            for gid in unnudged:
+                if gid in st:
+                    st[gid] = {k: v for k, v in st[gid].items() if k != "reminded"}
             _answers()._answers_save(st)
     for gid in out:
         print(f"answer: {gid} unacted after {_answers()._ANSWER_ESCALATE_S / 60:g} min, its keeper told", file=sys.stderr, flush=True)

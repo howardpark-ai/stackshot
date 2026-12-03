@@ -973,6 +973,7 @@ CATALOG: dict[str, str] = {
     "brief.part.risk": "Risk",
     "brief.part.check": "How to check",
     "brief.part.said": "First said",
+    "brief.part.answer": "Answer",
     "js.brief.loading": "Loading…",
     "js.brief.next": "Next item ›",
     "js.brief.all_done": "All answered.",
