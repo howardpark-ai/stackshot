@@ -71,10 +71,10 @@ def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
 # sala ids (S) and claude transcript ids (Tr) of every fixture session of the three parts: one row per session, the builder and the -main agent of projects/alpha shared by all of them.
 # The builder of alpha carries two transcript ids (eng_old, eng_new), one per run, and the old name home-sparrow-eng (the terminal-prompt part reaches the session by each).
 S = {"build": uid(101), "main": uid(102), "docs": uid(103), "nbmain": uid(104), "gbuild": uid(105), "gmain": uid(106), "tmain": uid(107), "wmain": uid(108), "wbuild": uid(109), "bmain": uid(110),
-     "loner": uid(111), "nofront": uid(112), "other": uid(113), "slug": uid(114), "longname": uid(115), "dana": uid(116)}
+     "loner": uid(111), "nofront": uid(112), "other": uid(113), "slug": uid(114), "longname": uid(115), "dana": uid(116), "lold": uid(117), "lnew": uid(118), "lmain": uid(119)}
 S["eng"] = S["build"]
 Tr = {"eng_old": uid(201), "eng_new": uid(202), "main": uid(203), "docs": uid(204), "nbmain": uid(205), "gbuild": uid(206), "gmain": uid(207), "tmain": uid(208), "wmain": uid(209), "wbuild": uid(210),
-      "bmain": uid(211), "loner": uid(212), "nofront": uid(213), "other": uid(214), "slug": uid(215), "longname": uid(216), "dana": uid(217)}
+      "bmain": uid(211), "loner": uid(212), "nofront": uid(213), "other": uid(214), "slug": uid(215), "longname": uid(216), "dana": uid(217), "lold": uid(218), "lnew": uid(219), "lmain": uid(220)}
 def row(key, name, project_key=None, aliases=(), transcripts=None, cwd="/home/user", **kw):
     transcripts = [key] if transcripts is None else transcripts
     return {"id": S[key], "name": name, "aliases": list(aliases), "project": None, "project_key": project_key, "role": None, "lane": "max", "model": "opus", "effort": "medium", "pane": name,
@@ -91,12 +91,14 @@ ROWS = [row("build", "home-sparrow-builder", "projects/alpha", aliases=["home-sp
         row("other", "home-other", "projects/alpha"),
         row("dana", "home-dana-pane", "projects/alpha"),          # a session a second member's `agents` lists
         row("slug", "home-slug", None, project="alpha"),          # the project by its bare name only
-        row("longname", LONGNAME, "projects/alpha")]
+        row("longname", LONGNAME, "projects/alpha"),
+        row("lold", "lead-old", "projects/leadpair"), row("lnew", "lead-new", "projects/leadpair"), row("lmain", "leadpair-main", "projects/leadpair")]      # the lead pair (job-alert part: the builder's pane is gone, the second lead's is not)
 (T / "sala/a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {r["id"]: r for r in ROWS}}), encoding="utf-8")
 def page(rel, front):
     q = T / "brain" / rel; q.parent.mkdir(parents=True, exist_ok=True); q.write_text("---\n" + front + "\n---\n\n# x\n", encoding="utf-8")
 page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: home-sparrow\nagents:\n  home-sparrow-docs: keeps the docs\n  home-sparrow-main: talks to Oliver\n  background:\n    home-sparrow-notes: keeps the notes\n    home-sparrow-builder: builds\nstatus: active")
 page("projects/nobuild.md", "type: project\ntitle: Nobuild\ndisplay-name: home-nobuild\nagents:\n  home-nobuild-main: talks to Oliver\nstatus: active")
+page("projects/leadpair.md", "type: project\ntitle: Lead pair\ndisplay-name: leadpair\nagents:\n  leadpair-main: talks to Oliver\n  background:\n    lead-old: builds\n    lead-new: maintains\nstatus: active")
 page("projects/gamma.md", "type: project\ntitle: Gamma\ndisplay-name: home-gamma\nstatus: active")
 page("projects/example-two.md", "type: project\ntitle: Example Two\ndisplay-name: example-two\nagents:\n  example-two-main: talks to Oliver\nstatus: active")
 page("projects/twin.md", "type: project\ntitle: Twin\ndisplay-name: home-twin\nagents:\n  home-twin-main: talks to Oliver\nstatus: active")
@@ -807,6 +809,7 @@ def part_job_alert():
         """The server's clock for the future-time guard: the fixture's times are all before NOW (so a written run time is of a past year and says it). The module is reloaded in section 3, so this is called again there."""
         import stackshot.service.job_alert as ja
         t = datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")); ja._jobalert_now = lambda: t
+        ja._jobalert_grace = lambda unit: 0      # this part tests the item's own life: a failure opens its item at once (the grace period has its own part, below)
     pin(NOW)
     n0 = len(items())
 
@@ -1202,12 +1205,89 @@ def part_job_alert():
         down["on"] = False
     settle()
 
+# ======== part 4: the grace period of a failed run, and the lead the item goes to ========
+def _member_named(who):
+    from stackshot.core import members as _m
+    return _m.is_member(who)
+def part_job_alert_grace():
+    import stackshot.service.job_alert as ja
+    from stackshot.service import handoff as _hf
+    ja = importlib.reload(ja); _rt_client._job_alert = ja      # a fresh module: no pin of the earlier part (its grace of zero) survives
+    def at(iso):
+        t = datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")); ja._jobalert_now = lambda: t
+    def failed(unit, time_, project="projects/alpha", host="host-g"):
+        at(time_); return _rt_client._client_post(me, "job-failed", {"unit": unit, "host": host, "time": time_, "project": project})
+    def ok(unit, time_, host="host-g"):
+        at(time_); return _rt_client._client_post(me, "job-ok", {"unit": unit, "host": host, "time": time_})
+    def open_for(unit, host="host-g"): return ja._jobalert_open_items(f"{unit} on {host}")
+    def pending_files():
+        d = _cfg.state("job_alert"); return sorted(d.glob("*")) if d.is_dir() else []
+    def pending_of(unit): return [f for f in pending_files() if unit in f.read_text(encoding="utf-8")]
+    saved = _cfg.CFG.get("job_alert")
+    _cfg.CFG["job_alert"] = {"fallback_project": "projects/alpha", "intervals": {"flaky.service": "3m", "hourly.service": "1h", "oneshot.service": "once", "lone.service": "3m", "slow.service": "3m"}}
+    try:
+        n0 = len(items())
+        # ---- 1. a failure that heals inside the grace period never makes an item
+        st, o = failed("flaky.service", "2026-12-01T00:00:00Z")
+        check("a unit that runs every 3 minutes fails once: 200, pending, no item made, no item id", st == 200 and o.get("action") == "pending" and not o.get("item") and len(items()) == n0 and open_for("flaky.service") == [], (st, o))
+        check("…one small file keeps the pending failure (the unit, the first failed run, the count), written whole", len(pending_files()) == 1 and not [f for f in pending_files() if f.name.startswith(".")]
+              and (j := json.loads(pending_files()[0].read_text(encoding="utf-8"))).get("count") == 1 and j.get("first") == "2026-12-01T00:00:00Z" and j.get("unit") == "flaky.service", [f.name for f in pending_files()])
+        st, o = failed("flaky.service", "2026-12-01T00:03:00Z")
+        check("…a second failure inside the window is still pending, counted two", st == 200 and o.get("action") == "pending" and o.get("failures") == 2 and len(items()) == n0, (st, o))
+        st, o = ok("flaky.service", "2026-12-01T00:06:00Z")
+        check("…the next good run clears the pending failure: no file, no item, nothing closed", st == 200 and o["closed"] == [] and pending_files() == [] and len(items()) == n0, (st, o, pending_files()))
+        # ---- 2. a failure that persists opens the item, with every failed run on it
+        for t in ("00:00", "00:03", "00:06", "00:09"):
+            st, o = failed("slow.service", f"2026-12-02T{t}:00Z")
+        check("a failure that lasts: still pending at 9 minutes (the window of a 3-minute unit is 10)", st == 200 and o.get("action") == "pending" and open_for("slow.service") == [], (st, o))
+        ja = importlib.reload(ja); _rt_client._job_alert = ja      # a restart between two failures: the pending record is on disk, not in memory
+        st, o = failed("slow.service", "2026-12-02T00:12:00Z")
+        check("…past 10 minutes from the FIRST failure the next failure opens the item, with the five failed runs on it", st == 200 and o.get("action") == "opened" and o["failures"] == 5 and item(o["item"])["metadata"]["job_alert_count"] == 5
+              and item(o["item"])["metadata"]["job_alert_runs"][0] == "2026-12-02T00:00:00Z" and len(open_for("slow.service")) == 1 and not pending_of("slow.service"), (st, o))
+        ok("slow.service", "2026-12-02T00:15:00Z")
+        # ---- 3. a unit that cannot heal inside the window, and a one-shot, open at once
+        st, o = failed("hourly.service", "2026-12-03T00:00:00Z")
+        check("a unit that runs every hour opens its item at once (its next run is later than any window)", st == 200 and o.get("action") == "opened" and len(open_for("hourly.service")) == 1, (st, o))
+        st, o = failed("oneshot.service", "2026-12-03T00:00:00Z")
+        check("a one-shot unit (no interval) opens its item at once", st == 200 and o.get("action") == "opened" and len(open_for("oneshot.service")) == 1, (st, o))
+        ok("hourly.service", "2026-12-03T01:00:00Z"); ok("oneshot.service", "2026-12-03T01:00:00Z")
+        # ---- 4. a unit that fails once and never runs again is opened by the next job that calls
+        n1 = len(items())
+        st, o = failed("lone.service", "2026-12-04T00:00:00Z")
+        check("a lone failure is pending", st == 200 and o.get("action") == "pending" and len(items()) == n1, (st, o))
+        st, o = ok("other.service", "2026-12-04T00:11:00Z")
+        check("…another job's call, 11 minutes later, finds it past its window and opens its item", st == 200 and len(open_for("lone.service")) == 1 and len(items()) == n1 + 1
+              and sr._session_label(item(open_for("lone.service")[0])["metadata"].get("mover")) == "home-sparrow-builder" and not pending_of("lone.service"), (st, o, items()[-1:]))
+        ok("lone.service", "2026-12-04T01:00:00Z")
+        # ---- 5. the lead the item goes to
+        live = {"lead-new", "leadpair-main", "home-sparrow-builder"}; _hp = _hf.handoff_pane
+        _hf.handoff_pane = lambda who, idx=None: "" if who in live else "a retired session, its pane gone"
+        try:
+            st, o = failed("oneshot.service", "2026-12-05T00:00:00Z", project="projects/leadpair")
+            m = item(o["item"])["metadata"] if st == 200 else {}
+            check("the project's builder has no pane and a second lead has: the live lead moves the item and is named in needs and next", st == 200 and o["mover"] == "lead-new"
+                  and [sr._session_label(x) for x in m.get("needs") or []] == ["lead-new"] and m.get("next", "").startswith("lead-new:"), (st, o, m.get("needs"), m.get("next")))
+            check("…the mover is no member: the item sits with the agents, never in a member's move", not _member_named(m.get("mover")) and H_.list_of(M.derive(item(o["item"])), "", m) == H_.AGENTS, (m.get("mover"), m.get("owner")))
+            ok("oneshot.service", "2026-12-05T01:00:00Z")
+            live.add("lead-old")
+            st, o = failed("oneshot.service", "2026-12-06T00:00:00Z", project="projects/leadpair")
+            check("the builder with a pane stays the lead", st == 200 and o["mover"] == "lead-old", (st, o))
+            c = ok("oneshot.service", "2026-12-06T01:00:00Z")[1]["closed"]
+            it = item(c[0])
+            check("a closed item reads `model: dead` and holds no mover: that is the closed state's word, not a mover that is gone", it["status"] == "completed" and not it["metadata"].get("mover") and M.derive(it).state == M.DEAD, it["metadata"])
+        finally: _hf.handoff_pane = _hp
+    finally:
+        if saved is None: _cfg.CFG.pop("job_alert", None)
+        else: _cfg.CFG["job_alert"] = saved
+    settle()
+
 fresh(); part_job_gap()
 fresh(); _sv = _cfg.CFG["client"].get("session_view")
 _cfg.CFG["client"]["session_view"] = "https://sala.example.org/#s={name}"       # the example-owner instance links a pane to sala's web view (its live config); the other parts run without it
 try: part_terminal_prompt()
 finally: _cfg.CFG["client"]["session_view"] = _sv
 fresh(); part_job_alert()
+fresh(); part_job_alert_grace()
 
 if fails:
     print(f"\n{len(fails)} of {len(ran)} checks FAILED"); sys.exit(1)
