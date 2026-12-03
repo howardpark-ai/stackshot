@@ -85,7 +85,7 @@
 #                                 allow (cli/cli#13398), and auto-merge stays off. Absent (the ruleset is off, the way back): `gh pr merge --merge --admin --match-head-commit <head>` (no --delete-branch) merges at once, and the log says so. When GitHub's server fails the call
 #                                 (a 5xx, a GraphQL error of type INTERNAL, "something went wrong", a timeout or a reset), the PR's state is read first (queued or merged carries on: the call may have gone through), else the call is made again, up to 4 attempts with waits of 5, 15 and 45 s
 #                                 (RELEASE_ENQUEUE_WAITS, a space-separated list, overrides the waits), one log line per retry. A refusal (a 4xx, "not mergeable", "already in the queue", a conflict, a failed required check) is never retried. After the last attempt, and for a refusal, the PR's state is read again for up to about 50 s: queued or merged carries on, anything else fails "merge" with the error of the last call. An answer that cannot be read fails "merge";
-#                                 3a. WAIT FOR THE MERGE: GraphQL `pullRequest { state mergeCommit { oid } mergeQueueEntry { state position } }`, read every POLL_QUEUE s (60) for up to QUEUE_WAIT (RELEASE_QUEUE_WAIT, 3 h), the log saying where the PR is in the queue every 5 min (one read is
+#                                 3a. WAIT FOR THE MERGE: GraphQL `pullRequest { state mergeCommit { oid } mergeQueueEntry { state position } }`, read every POLL_QUEUE s (60) for up to QUEUE_WAIT (RELEASE_QUEUE_WAIT, 3 h), the log saying where the PR is in the queue every 5 min, and once, in one line, when the group's jobs have waited for a runner for RUNNER_WAIT (RELEASE_RUNNER_WAIT, 20 min: the Free plan runs 20 jobs at once; one read of the group head's queued check runs per cycle until told, no message to anyone) (one read is
 #                                 one GitHub call from the hour's shared budget, so it is not polled faster; the first looks after the call come every 10 s until the entry shows, QUEUE_GRACE, 3 min). MERGED: the merge commit GitHub made is the one to deploy. A PR that was in the queue and is not any more, and is not merged
 #                                 (GitHub confirms it on a second read 10 s later, and three more reads 10 s apart find it still not MERGED): the reason GitHub gave is read from the timeline (`RemovedFromMergeQueueEvent` dated at or after the enqueue call: an older event is an earlier enqueue's),
 #                                 and the release fails "merge queue" with it before any deploy, the queue of releases going on with the others (a skip: the PR is not merged). A PR that shows MERGED on any of those reads is merged: the release goes on.
@@ -267,6 +267,7 @@ orphan_done=" "   # ids of the runs already replaced in this release (a replaced
 orphan_prior=""   # a rerun's: the run ids of an earlier release's close call (its marker), passed over at this release's FIRST look only: once the PR was reopened GitHub can list them as the newest a moment longer, but
                   # that close may never have taken effect (a signal during the call, an error), and then the run is still the one that holds the wait: the next look, 5 min later, judges it as any run
 orphan_erred=""   # set when this release's close call errored and GitHub still showed the PR open after it: a close it shows later may be that call's, and is not called someone else's
+gq_head=""   # ghq_read: the head commit of the PR's merge-queue entry (the merge group's commit, where its jobs report), "" with no entry
 gq_since=""   # ghq_read: the second the PR's merge-queue entry was made (GitHub's enqueuedAt), "" with no entry
 MERGEABLE_WAIT="${RELEASE_WAIT_MERGEABLE:-180}"   # seconds GitHub may say mergeable UNKNOWN (it recomputes after main moves) before the release gives up; read every 10 s
 LOCK_FILE="${DEPLOY_LOCK_FILE:-$LOGDIR/deploy.lock}"      # next to the other release state; DEPLOY_LOCK_FILE / DEPLOY_LOCK_WAIT let the tests point elsewhere
@@ -275,6 +276,7 @@ REGEN_MAX="${RELEASE_REGEN_MAX:-1}"                      # snapshot regeneration
 SNAPSHOT_REGEN="${RELEASE_SNAPSHOT_REGEN:-$HERE/tools/snapshot_regen.py}"   # the helper that mends a conflict on tests/tool_text.snapshot.json alone; RELEASE_SNAPSHOT_REGEN lets the tests point at a stub
 TESTS_CHECK="${RELEASE_TESTS_CHECK:-suites}"             # the PR check (the job of tests.yml, the required one) that must be reported before a verdict of the checks counts: a quick check alone must not read as a pass
 QUEUE_WAIT="${RELEASE_QUEUE_WAIT:-10800}"   # seconds a PR may stay in GitHub's merge queue before the release gives up waiting (3 h: an entry's checks time out after 60 min, and a PR behind a failure is rebuilt and tested again)
+RUNNER_WAIT="${RELEASE_RUNNER_WAIT:-1200}"   # seconds a merge-queue entry's jobs may wait `queued` for a runner before the wait for the merge says so, once, in the log (20 min): on the GitHub Free plan only 20 jobs run at once, so an entry can wait an hour for a runner and look like a slow test run; the line changes nothing else, and the entry still waits up to QUEUE_WAIT
 POLL_QUEUE="${RELEASE_POLL_QUEUE:-60}"      # seconds between two reads of the PR's merge-queue state while wait_merged waits (every read is a GitHub call from one shared hourly budget)
 QUEUE_GRACE="${RELEASE_QUEUE_GRACE:-180}"   # seconds after the enqueue call that GitHub may take to show the entry (eventually consistent); read every 10 s meanwhile, past it a PR that never showed is a failure
 START_MAX=4                                 # queued releases running at once (release.sh queue): release.sh's own number, not a setting
@@ -1557,7 +1559,7 @@ ghq_read() {   # $1 = the PR. Its state and its merge-queue entry in one GraphQL
                # merge queue, else "<STATE> <position>"), $gq_since (the epoch second GitHub dates the entry to, its enqueuedAt: an entry an earlier release made is older than this release's enqueue call; "" with no entry). 1 when
                # GitHub's answer cannot be read
     local out
-    out="$(gh api graphql -f query='query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){state mergeCommit{oid} mergeQueueEntry{state position enqueuedAt}}}}' \
+    out="$(gh api graphql -f query='query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){state mergeCommit{oid} mergeQueueEntry{state position enqueuedAt headCommit{oid}}}}}' \
         -f o="${REPO%%/*}" -f n="${REPO##*/}" -F p="$1" 2>/dev/null)" || return 1
     out="$(echo "$out" | python3 -c '
 import datetime, json, sys
@@ -1567,12 +1569,13 @@ try:
     pos = e.get("position")
     try: since = int(datetime.datetime.strptime(e["enqueuedAt"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).timestamp())
     except Exception: since = "-"
-    print(p["state"], (p.get("mergeCommit") or {}).get("oid") or "-", e.get("state") or "-", "-" if pos is None else pos, since)
+    print(p["state"], (p.get("mergeCommit") or {}).get("oid") or "-", e.get("state") or "-", "-" if pos is None else pos, since, (e.get("headCommit") or {}).get("oid") or "-")
 except Exception: sys.exit(1)' 2>/dev/null)" || return 1
-    local es ep; read -r gq_state gq_oid es ep gq_since <<< "$out"
+    local es ep; read -r gq_state gq_oid es ep gq_since gq_head <<< "$out"
     [ -n "$gq_state" ] || return 1
     [ "$gq_oid" != "-" ] || gq_oid=""
     [ "$gq_since" != "-" ] || gq_since=""
+    [ "$gq_head" != "-" ] || gq_head=""
     if [ "$es" = "-" ] || [ -z "$es" ]; then gq_entry=""; else gq_entry="$es position $ep"; fi
 }
 ghq_reason() {   # $1 = the PR, $2 = the epoch second the enqueue call was made. The reason GitHub gave for the PR's latest removal from the merge queue (the timeline's RemovedFromMergeQueueEvent) dated at or after that second,
@@ -1617,12 +1620,35 @@ merged_said() {   # $1 = seconds since the enqueue. The PR is MERGED with its me
     if [ "$via_queue" = 1 ]; then say "merged by the merge queue as ${mergeoid:0:7}, $(($1/60)) min after the enqueue"
     else say "merged as ${mergeoid:0:7} by the plain merge call, not the merge queue (the ruleset is off)"; merge_note="$merge_note; merged without the merge queue (the ruleset is off)"; fi
 }
+runner_wait_look() {   # in wait_merged, on a cycle that read the PR in the queue once the entry is RUNNER_WAIT s old, until it is told: one read of the check runs of the merge group's head that are still `queued` (status=queued, so the answer is
+    trace "fn runner_wait_look"
+                       # only the jobs waiting for a runner). When the oldest has waited RUNNER_WAIT s (its started_at) the log says so in one line, how many wait and since when, and that it is a wait for a runner and not a test failure;
+                       # the line is also what the release's unit writes to the journal. $runner_told (wait_merged's) is then 1 and the entry is not read again. Best effort, never fails the release: a call that errors, an answer that is
+                       # not as expected or a job without a start time says nothing, and the next cycle asks again. Nothing is sent to anyone: the log line is the whole of it
+    local out
+    [[ "$gq_head" =~ ^[0-9a-f]{7,64}$ ]] || return 0
+    out="$(gh api "repos/$REPO/commits/$gq_head/check-runs?status=queued&per_page=100" 2>/dev/null | PR="$pr" NOW="$(date +%s)" CAP="$RUNNER_WAIT" python3 -c '
+import datetime, json, os, sys
+try:
+    E = os.environ
+    t = []
+    for r in json.load(sys.stdin)["check_runs"]:
+        if r.get("status") != "queued": continue
+        try: t.append(int(datetime.datetime.strptime(r["started_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).timestamp()))
+        except Exception: pass
+    if t and int(E["NOW"]) - min(t) >= int(E["CAP"]):
+        print("%d job(s) of PR #%s'"'"'s merge group are waiting for a runner, the oldest since %s (%d min): this is a wait for a runner, not a test failure; the release keeps waiting" % (len(t), E["PR"], datetime.datetime.fromtimestamp(min(t), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), (int(E["NOW"]) - min(t)) // 60))
+except Exception: pass' 2>/dev/null)" || return 0
+    [ -n "$out" ] || return 0
+    runner_told=1; say "$out"
+    return 0
+}
 wait_merged() {   # after the enqueue call, in run(): reads the PR until it is MERGED (0, the merge commit in $mergeoid) or has left the merge queue without merging (1, GitHub's reason in $removed_why). A PR closed meanwhile, or still
     trace "fn wait_merged"
                   # waiting after QUEUE_WAIT, fails the release. The reads are every POLL_QUEUE s once the entry shows (every 10 s before, for QUEUE_GRACE: GitHub shows a new entry a moment late); one that cannot be read is waited out like
                   # a pending one. Leaving the queue is believed on the second read, 10 s after the first (the entry can vanish a moment before the PR shows merged), and only after the PR was read for MERGED up to three more times,
                   # 10 s apart, and the timeline for the removal (a merged PR is never reported as removed). $via_queue is the enqueue call's (1: the queue took the PR). Runs inside run()
-    local t0 now waited said=0 seen=0 absent=0 unread=0 poll=10 tries orph_at=-1 inq oid on_txt on_has on_be
+    local t0 now waited said=0 seen=0 absent=0 unread=0 poll=10 tries orph_at=-1 inq oid on_txt on_has on_be runner_told=0
     t0="$(date +%s)"; mergeoid=""; removed_why=""; gq_state=""; gq_oid=""; gq_entry=""
     while :; do
         now="$(date +%s)"; waited=$((now - t0)); inq=0
@@ -1678,6 +1704,8 @@ wait_merged() {   # after the enqueue call, in run(): reads the PR until it is M
                 fail "merge queue" "$on_txt of PR #$pr's merge group $on_has been queued for more than $((ORPHAN_QUEUED/60)) min with no jobs: GitHub never starts such a run and it cannot be cancelled or rerun, so the PR may not merge from this group (GitHub can still build a new one). This release does not take the PR out of the merge queue (GitHub cannot tell it whether a removal was its own or someone else's): the PR is still in the merge queue ($gq_entry), and if it merges from there this release does not deploy it. To replace the run, remove PR #$pr from the merge queue on GitHub, then run release.sh $pr again (it enqueues the PR again); if the PR merges from the queue meanwhile, run release.sh $pr again (it deploys a merged PR)"
             fi
         fi
+        # jobs of the group waiting for a runner for RUNNER_WAIT s: said once (see runner_wait_look), on a cycle that read the PR in the queue, once the entry is that old
+        if [ $inq = 1 ] && [ $runner_told = 0 ] && [ $((now - ${gq_since:-$t0})) -ge "$RUNNER_WAIT" ]; then runner_wait_look || :; fi
         [ $waited -lt "$QUEUE_WAIT" ] || fail "merge queue" "still $([ -n "$gq_entry" ] && echo "in the merge queue ($gq_entry)" || echo "not merged") $((waited/60)) min after the enqueue, which is as long as this release waits; the PR may still merge later: rerun release.sh $pr to carry on from the merge (the next release's deploy carries it too)"
         sleep "$poll"
     done
