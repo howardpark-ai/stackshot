@@ -6,8 +6,10 @@ the decision cards, the note box with its Send, the Done chip, the item link. To
 
   1. the header (routes/my_boards.py): the five count cards, each the sum of what the boards that answered counted: four a link to their list on this page, Closed (with its "N new") a link to the review page, since this page holds no
      closed rows (`closed_body` draws that page's sections for a combination); then the row of board links (`chips`);
-  2. one section per board in the members file's order, each with a sticky header (the board's name) over its Your move, On agent, Queued for release and Waiting lists, the
-     rows of each in the list's own order; a board with nothing open keeps its name, muted; a board that did not answer is a grey section with its name and a short reason, no count and no rows.
+  2. one section per state in the home page's order (Your move, On agent, Queued for release, Waiting), each with the home page's own heading (ui/render.py `state_fold`: the h2, the chevron, the count, which is the sum over the
+     boards shown) and, inside it, one foldable sub-section per board that has rows in that state (ui/groups.py `fold_block`, the h3 a scope group uses: the board's name and its count in that state, key `home.<state>.<board>`), the
+     rows of the board's own list in the list's own order. A board with nothing in a state has no sub-section there. A page of one board draws the rows under the state heading with no board sub-section;
+  3. a board that did not answer is a grey section after the states, with its name and a short reason, no count and no rows.
 
 Every text goes through the string table and is escaped as it is put in; every explanation is a "?" control, never a title or an inline sentence."""
 from __future__ import annotations
@@ -35,20 +37,17 @@ section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;al
 section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow-wrap:anywhere}section.bsec>.bhead .xp{margin-left:-6px}
 section.bsec.empty>.bhead h2.bname{color:var(--mut);font-weight:400}section.bsec.empty>.bhead h2.bname a{color:var(--mut)}
 section.bsec.off{opacity:.78}section.bsec.off h2.bname{color:var(--mut)}section.bsec.off p.why{margin:0 0 4px;color:var(--mut);font-size:13px}
-section.bsec details.fold.sub{margin:6px 0}section.bsec details.fold.sub>summary{font-size:15px}
-section.bsec details.more{margin-top:8px}section.bsec details.more>summary{cursor:pointer;color:var(--mut);font-size:13px}
-section.bsec p.empty{color:var(--mut);margin:8px 0}
+#boards details.more{margin-top:8px}#boards details.more>summary{cursor:pointer;color:var(--mut);font-size:13px}
 """
 
-# A tap on a count card opens that list on every board and brings the first board that has rows in it into view (the page's folds keep their own state otherwise).
-JS = ("<script>(function(){function go(id,e){var all=[].slice.call(document.querySelectorAll('details.fold[data-list=\"'+id+'\"]'));if(!all.length)return false;all.forEach(function(d){d.open=true});"
-      "var d=all.filter(function(x){return x.querySelector('li.irow')})[0]||all[0];if(e)e.preventDefault();d.scrollIntoView({block:'start'});if(history.replaceState)history.replaceState(null,'','#'+id);return true}"
+# A tap on a count card opens that state's section (the page's folds keep their own state otherwise) and brings it into view.
+JS = ("<script>(function(){function go(id,e){var s=document.getElementById(id),d=s&&s.querySelector(':scope>details.fold');if(!d)return false;d.open=true;"
+      "if(e)e.preventDefault();s.scrollIntoView({block:'start'});if(history.replaceState)history.replaceState(null,'','#'+id);return true}"
       "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('nav.hcards a[href^=\"#\"]');if(a)go(a.getAttribute('href').slice(1),e)});"
       "if(location.hash)go(location.hash.slice(1),null)})();</script>")
 
 _ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list"}      # the home page's section ids, which its count cards link to
 _KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING}
-_EMPTY = {"your-move": "home.empty.your_move", "agents": "home.empty.agents", "release": "home.empty.release", "waiting": "home.empty.waiting"}
 _WHY = {_ab.SLOW: "boards.state.slow", _ab.CLOSED: "boards.state.closed", _ab.REFUSED: "boards.state.refused", _ab.AWAY: "boards.state.away", _ab.ERROR: "boards.state.error"}
 _e = html.escape
 
@@ -150,34 +149,26 @@ def totals(reads: list[_ab.Read]) -> dict[str, int]:
     return _ab.totals(reads)
 
 
-def _head(rd: _ab.Read, href_of: Callable[[str], str]) -> str:
-    """A board's sticky header: its name, a link to the board's home, and nothing else. The four counts are not repeated here: the header cards above add them up and each list's summary below carries
-    the board's own."""
-    link = f'<a href="{_e(href_of(rd.name), quote=True)}">{_e(rd.name)}</a>'
-    return f'<div class="bhead"><h2 class="bname">{link}</h2></div>'
+def off_section(rd: _ab.Read) -> str:
+    """A board that did not answer: the grey section with its name and the reason, no count and no row."""
+    tip = _xp.explain("off-" + rd.name, _t("boards.tip_off"), rd.name)
+    return (f'<section id="{_e("board-" + rd.name, quote=True)}" class="bsec off"><div class="bhead"><h2 class="bname">{_e(rd.name)}</h2>{tip}</div>'
+            f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p></section>')
 
 
-def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool, solo: bool = False) -> str:
-    """One board: its sticky header (the name only) over its four lists, or, for a board that did not answer, the grey section with the reason and nothing else. `solo` (the page shows this board alone): the header's
-    name is the page's title already, so the section draws no header of its own."""
-    sid = "board-" + rd.name
-    name = _e(rd.name)
-    if not rd.ok:
-        tip = _xp.explain("off-" + rd.name, _t("boards.tip_off"), rd.name)
-        return (f'<section id="{_e(sid, quote=True)}" class="bsec off"><div class="bhead"><h2 class="bname">{name}</h2>{tip}</div>'
-                f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p></section>')
-    c, lists, prefix = rd.data["counts"], rd.data["lists"], rd.data["prefix"]
-    head = "" if solo else _head(rd, href_of)
-    if not any(c[k] for k in _rows.LISTS):
-        return f'<section id="{_e(sid, quote=True)}" class="bsec empty">{head}<p class="empty">{_e(_t("boards.empty"))}</p></section>'
-    parts = []
-    for which in _rows.LISTS:
-        rows = [place(m, rd.name, prefix, foreign) for m in lists[which]]
-        inner = _more(rows, which) if rows else f'<p class="empty">{_e(_t(_EMPTY[which]))}</p>'
-        fold = _e(sid + "-" + which, quote=True)
-        parts.append(f'<details class="fold sub" id="{fold}" data-list="{_ANCHOR[which]}" data-fold="{fold}"{" open" if which in _ALL_SHOWN and rows else ""}>'
-                     f'<summary>{_e(_kit.title(_KIND[which]))} <span class="count">{c[which]}</span></summary>{inner}</details>')
-    return f'<section id="{_e(sid, quote=True)}" class="bsec">{head}{"".join(parts)}</section>'
+def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str], bool]) -> str:
+    """One state: the home page's heading (state_fold) with the count over every board of `reads` that answered, then one sub-section per board that holds rows in this state (fold_block, the scope group's markup,
+    open, key `home.<section id>.<board>`), the board's rows as its own list drew them. A state no board holds anything in is its heading with the count 0 and nothing under it. With one board on the page there
+    is no sub-section: its rows sit under the heading."""
+    from stackshot.web.ui import groups as _grp, render as _r
+    sid = _ANCHOR[which]
+    shown = [rd for rd in reads if rd.ok and rd.data["counts"][which]]
+    blocks = []
+    for rd in shown:
+        rows = [place(m, rd.name, rd.data["prefix"], foreign_of(rd.name)) for m in rd.data["lists"][which]]
+        inner = _more(rows, which)
+        blocks.append(inner if len(reads) == 1 else _grp.fold_block(f"home.{sid}.{rd.name}", rd.name, rd.data["counts"][which], inner))
+    return _r.state_fold(sid, _kit.title(_KIND[which]), sum(rd.data["counts"][which] for rd in shown), "".join(blocks), which)
 
 
 def closed_body(reads: list[_ab.Read], closed_of: Callable[[str], str], heading: str = "") -> str:
@@ -198,8 +189,8 @@ def closed_body(reads: list[_ab.Read], closed_of: Callable[[str], str], heading:
     return f'<h1 class="sr">{_e(heading or _t("boards.closed.title"))}</h1><div id="boards">' + "".join(out) + "</div>"
 
 
-def body(reads: list[_ab.Read], href_of: Callable[[str], str], own_of: Callable[[str], bool], heading: str = "") -> str:
-    """The page's main content under the header, for the `reads` (all_boards.read_all) of the page's scope, every board of the person's or the one or few it names: one section per board. `href_of(name)` is a board's
-    home link, `own_of(name)` whether this server serves it, `heading` the page's one h1 (the list's title unless the page is scoped)."""
-    return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div id="boards">'
-            + "".join(board_section(r, href_of, not own_of(r.name), len(reads) == 1) for r in reads) + "</div>" + JS)
+def body(reads: list[_ab.Read], own_of: Callable[[str], bool], heading: str = "") -> str:
+    """The page's main content under the header, for the `reads` (all_boards.read_all) of the page's scope, every board of the person's or the one or few it names: the four state sections, then the boards that did not
+    answer. `own_of(name)` whether this server serves the board, `heading` the page's one h1 (the list's title unless the page is scoped)."""
+    states = "".join(state_section(w, reads, lambda n: not own_of(n)) for w in _rows.LISTS)
+    return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div id="boards">' + states + "".join(off_section(r) for r in reads if not r.ok) + "</div>" + JS)
