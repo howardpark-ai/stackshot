@@ -144,6 +144,10 @@ item(5, needs=["team-back"], mover="team-back", links=LINKS)
 upd(5, status="completed", outcome="done", reason="finished", outcome_text="- finished", done=[1])
 check("1 close: a close drops the links", "links" not in mt(5), mt(5))
 
+item(30, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back", links=LINKS)
+upd(30, clear_ask=True)
+check("1 clear_ask: clearing the ask clears its links with it", "ask" not in mt(30) and "links" not in mt(30), mt(30))
+
 # ================================================================ 3. the ask's bookkeeping
 M = {"needs": ["decision"], "ask": ASK, "options": OPTS}
 check("3 ref: an item without links keeps the reference it had before the field (the base's value for this fixture)",
