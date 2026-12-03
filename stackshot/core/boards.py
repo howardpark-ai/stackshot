@@ -15,6 +15,7 @@ pulls the board's notices, its [client] url and secrets), else its own `stacksho
 Stdlib and core/config.py only."""
 from __future__ import annotations
 
+import json
 import os
 import tomllib
 from dataclasses import dataclass
@@ -108,3 +109,34 @@ def listing(client_only: bool = False) -> tuple[list[Board], list[tuple[str, str
     main = main_board()
     found, skipped = readable_in(boards_dir(), client_only)
     return [main] + [b for b in found if b.store is None or os.path.realpath(b.store) != os.path.realpath(main.store)], skipped
+
+
+RECORD_FILE = "project-record.json"     # projects/project_registry.py record_path(): not imported, that module is above this one
+RECORD_SECTION = "projects"             # ...and its SECTION: {project key: entry}, an entry's "agents" a {agent name: record}
+
+
+def agent_boards(boards: list[Board], unreadable: list[tuple[str, str]] | None = None) -> dict[str, list[tuple[str, str]]]:
+    """{agent name: [(board name, project key), ...]} for each agent on the `agents` map of a project of the record of any of `boards`, in the order of `boards`.
+    An agent belongs to exactly one board, so a name with more than one distinct board is the case a reader reports. A board with no store or no record file holds no agents; a record that cannot be
+    read (not JSON, not an object, a read error) is left out and added to `unreadable` as (board name, why) when that list is given. A project with no `agents` key is fine."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    for b in boards:
+        if b.store is None:
+            continue
+        try:
+            doc = json.loads((b.store / RECORD_FILE).read_text(encoding="utf-8"))
+            sec = doc.get(RECORD_SECTION, {})
+            if not isinstance(sec, dict):
+                raise ValueError(f"{RECORD_SECTION} is not an object")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, AttributeError) as e:
+            if unreadable is not None:
+                unreadable.append((b.name, (getattr(e, "strerror", None) or str(e) or type(e).__name__)[:120]))
+            continue
+        for key, entry in sec.items():
+            agents = entry.get("agents") if isinstance(entry, dict) else None
+            for name in agents if isinstance(agents, dict) else []:
+                if isinstance(name, str) and name:
+                    out.setdefault(name, []).append((b.name, str(key)))
+    return out

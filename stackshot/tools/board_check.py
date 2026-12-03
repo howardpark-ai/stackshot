@@ -428,6 +428,30 @@ def skipped(skips: list[str]) -> list[str]:
     return [s.split("): ", 1)[1].split(":")[0] if "): " in s else s for s in skips]
 
 
+def agent_problems(cfg: dict[str, Any], config: Path, name: str, main: dict[str, Any] | None) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """((where, what, fix) for each agent on the `agents` map of more than one board, the SKIP lines of each board whose record cannot be read here). The boards: the main board (the store of `main`,
+    when it is known), each readable folder of its `[board_create] boards_dir` (the default one when `main` is not known) and this board itself. Reads only. The same agent twice inside one board is not this piece's concern."""
+    boards: list[_boards.Board] = []
+    if main is not None and (ms := _path(_get(main, "paths", "store"))) is not None:
+        boards.append(_boards.Board(_boards.MAIN, "", ms, _path(_get(main, "paths", "state")), ""))
+    found, _ = _boards.readable_in(_boards.boards_dir_of(main or {}))
+    boards += found
+    own = _path(_get(cfg, "paths", "store"))
+    if own is not None and not any(b.store and _real(b.store) == _real(own) for b in boards):
+        boards.append(_boards.Board(name or config.parent.name, str(config), own, _path(_get(cfg, "paths", "state")), str(config)))
+    seen: set[str] = set()
+    boards = [b for b in boards if b.store is not None and not (_real(b.store) in seen or seen.add(_real(b.store)))]
+    unreadable: list[tuple[str, str]] = []
+    out: list[tuple[str, str, str]] = []
+    for agent, where in sorted(_boards.agent_boards(boards, unreadable).items()):
+        if len({b for b, _ in where}) > 1:
+            on = "; ".join(f"board {b}, project {k}" for b, k in where)
+            out.append((f"agent {agent}", f"is on the agents map of more than one board ({on}), and an agent belongs to exactly one board",
+                        "keep it on one board's record and remove it from the other with the project agent verbs (retire it on the board that should not have it); or give the second board its own session "
+                        "under another name (spin-off runbook: an agent belongs to exactly one board)"))
+    return out, [f"{SKIP_HERE}: agents on one board only: the record of board {b} cannot be read here ({why})" for b, why in unreadable]
+
+
 def check(config: Path, live: bool, unit_dir: Path, name: str = "", main_config: Path | None = None, enabled: Callable[[str], str | None] = unit_enabled) -> tuple[list[str], list[str]]:
     """(the FAIL lines, the SKIP lines) for the board whose config is `config`. `name`: the board's name, as the front door knows it; when not given, `[behind_frontdoor] board_name` of the
     config (the same name goes to every probe), and when that is not set either the probes that need it are skipped. Never raises."""
@@ -446,6 +470,9 @@ def check(config: Path, live: bool, unit_dir: Path, name: str = "", main_config:
         main_path = main_config or Path(os.path.expanduser(MAIN_CONFIG))
         main, _ = read_main(main_path)
         problems = static_problems(cfg, config, template, unit_dir, main, main_path)
+        more_agents, agent_skips = agent_problems(cfg, config, name, main)
+        problems += more_agents
+        skips += agent_skips
         found = installed_units(unit_dir, config)
         units = found["minute"] + audit_timers(unit_dir, found["audit"])
     except OSError as e:
