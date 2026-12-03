@@ -5,15 +5,20 @@
 could not be written, a home the all-boards view refused, and pages the main instance's brain read called not a git copy. Each piece below is one of those, found by a probe
 afterwards; this reads the board's own config (never a live board's, never writing) and says each missing piece in one line: `FAIL <where>: <what>. Fix: <what to do>`.
 
-Two kinds of probe. The files and the config are read always. The probes that need the running board (its route through the front door, the heartbeat of its machines, the
-all-boards read, the main instance's brain read) run with `--live` and are printed `SKIP (needs a live board)` without it, so CI (no board) is told what it did not prove.
-The exit status is 1 when any piece fails, else 0; a skipped probe never fails.
+Two kinds of probe. The files and the config are read always: a unit check is "installed and pointing at this config" (a unit file, or a drop-in, that names this config), never "running".
+The probes that need the running board (its route through the front door, the heartbeat of its machines, the all-boards read, the main instance's brain read, `systemctl --user
+is-enabled` of its minute unit and audit timer) run with `--live` and are printed `SKIP (needs a live board)` without it, so CI (no board) is told what it did not prove.
+The exit status is 1 when any piece fails, else 0; a skipped probe never fails. Nothing here raises: a file that cannot be read is a FAIL line (or a SKIP line for a probe).
 """
 from __future__ import annotations
 
+import http.client
+import importlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import tomllib
 import urllib.error
 import urllib.request
@@ -23,18 +28,23 @@ from typing import Any, Callable
 from stackshot import paths as _paths
 
 EXAMPLE = _paths.ROOT / "stackshot.example.toml"
+MAIN_CONFIG = "~/.config/stackshot/stackshot.toml"   # the main instance's config: read explicitly, never whichever STACKSHOT_CONFIG the process holds
 SKIP = "SKIP (needs a live board)"
-# what the board's config must NOT still say: the template's own value of each (read from the shipped template, so a change to the template follows)
+SKIP_HERE = "SKIP (cannot run here)"
+PROBES = ("route /client/* through the front door", "heartbeat sessions", "all-boards view read", "main instance's brain read", "units enabled (systemctl --user is-enabled)")
+# what the board's config must NOT still say: the template's own value of each (read from the shipped template, so a change to the template follows), nor leave empty
 TEMPLATE_VALUES = (("audit", "agent"), ("audit", "builder"), ("audit", "project"), ("anchor_hub", "hook_url"), ("router", "command"))
 MUST_BE_ON = (("audit", "enabled"), ("anchor_hub", "enabled"))       # false in the template: the board's units and its queue only run when true
 LANE_FIX = 'a command that runs on a logged-in lane, e.g. ["salamander", "lane", "exec", "<lane>", "--", "claude"]'
-# the units a board needs, each found by what its ExecStart runs: (name, ExecStart pattern, the template that makes it)
+# the units a board needs, each found by what its ExecStart runs (the forms units/*.service.in have): (name, ExecStart pattern, the template that makes it)
 UNITS = (("minute", r"\bstackshot minute\b", "units/stackshot-minute.service.in"),
-         ("audit", r"\bstackshot audit\b", "units/stackshot-audit.service.in (and its .timer.in)"),
-         ("anchor-hub", r"\banchor-hub\b", "units/anchor-hub.service.in"))
+         ("audit", r"\bstackshot audit cue scheduled\b", "units/stackshot-audit.service.in"),
+         ("anchor-hub", r"\bstackshot anchor-hub\b", "units/anchor-hub.service.in"))
+AUDIT_TIMER = "units/stackshot-audit.timer.in"
+POINTING = "installed and pointing at this config"
 
 
-def _get(cfg: dict[str, Any], *keys: str) -> Any:
+def _get(cfg: Any, *keys: str) -> Any:
     for k in keys:
         if not isinstance(cfg, dict) or k not in cfg:
             return None
@@ -50,25 +60,105 @@ def _real(p: Path) -> str:
     return os.path.realpath(os.path.expanduser(str(p)))
 
 
+def _isdir(p: Path) -> bool:
+    try:
+        return p.is_dir()
+    except OSError:
+        return False
+
+
+def _isfile(p: Path) -> bool:
+    try:
+        return p.is_file()
+    except OSError:
+        return False
+
+
+def _exists(p: Path) -> bool:
+    try:
+        return p.exists()
+    except OSError:
+        return False
+
+
+def _why(e: BaseException) -> str:
+    return (getattr(e, "strerror", None) or type(e).__name__).strip()
+
+
+def _read(p: Path) -> str:
+    return p.read_text(encoding="utf-8", errors="replace")
+
+
+def _unit_text(unit_dir: Path, f: Path) -> list[str]:
+    """The unit file's text, then each drop-in's (`<unit>.d/*.conf`, in name order), the order systemd applies them in."""
+    texts = [_read(f)]
+    d = unit_dir / (f.name + ".d")
+    for c in sorted(d.glob("*.conf")) if _isdir(d) else []:
+        texts.append(_read(c))
+    return texts
+
+
+def _effective(texts: list[str], key: str) -> list[str]:
+    """The values of `key=` after the unit and its drop-ins: an empty `key=` clears what came before (as systemd reads it), so a drop-in that clears ExecStart= leaves none."""
+    out: list[str] = []
+    for t in texts:
+        for m in re.finditer(rf"(?m)^\s*{key}=(.*)$", t):
+            if m.group(1).strip():
+                out.append(m.group(1).strip())
+            else:
+                out = []
+    return out
+
+
 def installed_units(unit_dir: Path, config: Path) -> dict[str, list[str]]:
-    """{kind: the unit files} whose environment names this config: the unit file's own `Environment=STACKSHOT_CONFIG=` or a drop-in's, and whose ExecStart is the kind's."""
+    """{kind: the unit files} whose environment names this config (the unit file's own `Environment=STACKSHOT_CONFIG=` or a drop-in's) and whose ExecStart, after the drop-ins, is the kind's."""
     found: dict[str, list[str]] = {k: [] for k, _, _ in UNITS}
     want = _real(config)
-    for f in sorted(unit_dir.glob("*.service")) if unit_dir.is_dir() else []:
-        text = f.read_text(encoding="utf-8", errors="replace")
-        for d in sorted((unit_dir / (f.name + ".d")).glob("*.conf")) if (unit_dir / (f.name + ".d")).is_dir() else []:
-            text += "\n" + d.read_text(encoding="utf-8", errors="replace")
-        paths = [_real(Path(m.strip().strip('"\''))) for m in re.findall(r"(?m)^\s*Environment=.*?STACKSHOT_CONFIG=(\S+)", text)]
+    try:
+        files = sorted(unit_dir.glob("*.service")) if _isdir(unit_dir) else []
+    except OSError:
+        files = []
+    for f in files:
+        try:
+            texts = _unit_text(unit_dir, f)
+        except OSError:
+            continue
+        envs = " ".join(_effective(texts, "Environment"))
+        paths = [_real(Path(m.strip("\"'"))) for m in re.findall(r"STACKSHOT_CONFIG=(\S+)", envs)]
         if want not in paths:
             continue
+        starts = _effective(texts, "ExecStart")
         for kind, rx, _ in UNITS:
-            if re.search(rf"(?m)^\s*ExecStart=.*{rx}", text):
+            if any(re.search(rx, s) for s in starts):
                 found[kind].append(f.name)
     return found
 
 
-def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any], unit_dir: Path) -> list[tuple[str, str, str]]:
-    """(where, what, fix) for each piece the config and the files lack. Reads only."""
+def audit_timers(unit_dir: Path, services: list[str]) -> list[str]:
+    """The `.timer` files that start one of the audit `services`: `<service>.timer`, or a timer whose `Unit=` names it."""
+    out: list[str] = []
+    try:
+        timers = sorted(unit_dir.glob("*.timer")) if _isdir(unit_dir) else []
+    except OSError:
+        timers = []
+    for t in timers:
+        try:
+            text = _read(t)
+        except OSError:
+            continue
+        for s in services:
+            if t.name == s.removesuffix(".service") + ".timer" or s in _effective([text], "Unit"):
+                out.append(t.name)
+                break
+    return out
+
+
+def _empty(v: Any) -> bool:
+    return v is None or (isinstance(v, (str, list, tuple, dict)) and not v) or (isinstance(v, str) and not v.strip())
+
+
+def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] | None, unit_dir: Path) -> list[tuple[str, str, str]]:
+    """(where, what, fix) for each piece the config and the files lack. Reads only. `template` None (the shipped template could not be read): the comparison with it is left out."""
     out: list[tuple[str, str, str]] = []
 
     def bad(where: str, what: str, fix: str) -> None:
@@ -77,15 +167,16 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any],
     loc = _path(_get(cfg, "ui", "locale_dir"))
     if loc is None:
         bad("[ui] locale_dir", "unset, so the pages are English", "set it to the folder that holds the language files (ko.json ...)")
-    elif not loc.is_dir():
+    elif not _isdir(loc):
         bad("[ui] locale_dir", f"{loc} is not a folder", "point it at the existing folder of language files")
     names = _path(_get(cfg, "paths", "fleet_names"))
-    if names is None or not names.is_file():
+    if names is None or not _isfile(names):
         bad("[paths] fleet_names", f"{names or 'unset'} is not a file, so every machine is shown as `a`", "point it at the board's session-names.tsv and make the file")
     for sec, key in TEMPLATE_VALUES:
-        have, tpl = _get(cfg, sec, key), _get(template, sec, key)
-        if have is None or have == tpl:
-            bad(f"[{sec}] {key}", "still the template value" if have is not None else "unset",
+        have = _get(cfg, sec, key)
+        tpl = _get(template, sec, key) if template is not None else None
+        if _empty(have) or (tpl is not None and have == tpl):
+            bad(f"[{sec}] {key}", "still the template value" if not _empty(have) else ("empty" if have is not None else "unset"),
                 LANE_FIX if (sec, key) == ("router", "command") else f"set this board's own {key}")
     for sec, key in MUST_BE_ON:
         if _get(cfg, sec, key) is not True:
@@ -93,29 +184,43 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any],
     if not _get(cfg, "agents_box", "ssh"):
         bad("[agents_box] ssh", "unset: the router's and the audit's calls run on the server's own box, which is not logged in", "set ssh to the agents' box (docs/agents-box.md)")
     state, secrets = _path(_get(cfg, "paths", "state")), _path(_get(cfg, "paths", "secrets"))
-    canvases = state is not None and (state / "canvas").is_dir() and any((state / "canvas").iterdir())
+    canvases = False
+    if state is not None and _isdir(state / "canvas"):
+        try:
+            canvases = any((state / "canvas").iterdir())
+        except OSError as e:
+            bad("[canvas] write", f"{state / 'canvas'} cannot be read ({_why(e)}), so whether it holds canvases is not known", "make the folder readable by the user that runs the board")
     if canvases and _get(cfg, "canvas", "write") is not True:
         bad("[canvas] write", f"false while {state / 'canvas'} holds canvases, so the `canvas` tool refuses to save", "set write = true")
     found = installed_units(unit_dir, config)
     for kind, _, tpl in UNITS:
         if not found[kind]:
-            bad(f"unit: {kind}", f"no unit in {unit_dir} runs it with STACKSHOT_CONFIG={config}", f"install one from {tpl} with this config")
+            bad(f"unit: {kind}", f"no unit in {unit_dir} is {POINTING} (STACKSHOT_CONFIG={config}, ExecStart of the {kind} runner); a file check, not a check that it runs",
+                f"install one from {tpl} with this config" + (f" and its timer from {AUDIT_TIMER}" if kind == "audit" else ""))
+    if found["audit"] and not audit_timers(unit_dir, found["audit"]):
+        bad("unit: audit timer", f"no .timer in {unit_dir} starts {', '.join(found['audit'])}, so the audit never runs on its own ({POINTING}: a file check)", f"install the timer from {AUDIT_TIMER} beside it")
     try:
-        clients = json.loads((secrets / "clients.json").read_text(encoding="utf-8")) if secrets else {}
+        clients = json.loads(_read(secrets / "clients.json")) if secrets else {}
     except (OSError, ValueError):
         clients = {}
     if not clients:
         bad("token", f"no machine token in {secrets / 'clients.json' if secrets else '[paths] secrets'}, so no puller can poll this board",
             f"run STACKSHOT_CONFIG={config} stackshot client mint <machine>, and install the token on the machine")
-    if state is not None and not (state / "inbox").is_dir():
+    if state is not None and not _isdir(state / "inbox"):
         bad("inbox", f"{state / 'inbox'} does not exist, so a line pushed to a session of this board has nowhere to wait", "make the folder")
     pages = _path(_get(cfg, "paths", "brain"))
-    if pages is None or not pages.is_dir():
+    if pages is None or not _isdir(pages):
         bad("[paths] brain", f"{pages or 'unset'} is not a folder", "point it at the board's pages checkout")
-    elif not (pages / ".git").exists():
+    elif not _exists(pages / ".git"):
         bad("[paths] brain", f"{pages} is not a git copy (no .git), which is what the main instance's brain read says of it", "clone the board's pages into it")
-    elif next(pages.rglob("*.md"), None) is None:
-        bad("[paths] brain", f"{pages} holds no page yet", "check the clone out")
+    else:
+        try:
+            none = next(pages.rglob("*.md"), None) is None
+        except OSError as e:
+            bad("[paths] brain", f"{pages} cannot be read all through ({_why(e)})", "make the folder readable by the user that runs the board")
+        else:
+            if none:
+                bad("[paths] brain", f"{pages} holds no page yet", "check the clone out")
     return out
 
 
@@ -125,14 +230,14 @@ def probe_route(url: str, token: str, timeout: float = 5.0) -> str:
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a: Any, **k: Any) -> None:
             return None
-    req = urllib.request.Request(url.rstrip("/") + "/client/whoami", headers={"Authorization": f"Bearer {token}"})
     try:
+        req = urllib.request.Request(url.rstrip("/") + "/client/whoami", headers={"Authorization": f"Bearer {token}"})
         with urllib.request.build_opener(NoRedirect).open(req, timeout=timeout) as r:
             body = json.loads(r.read(4096).decode("utf-8", "replace"))
             return "" if isinstance(body, dict) and body.get("machine") else "answered 200 but not with a machine"
     except urllib.error.HTTPError as e:
         return f"answered {e.code} ({'a redirect: the front door sent it to the sign-in' if 300 <= e.code < 400 else 'the board did not take its own token' if e.code == 401 else 'no such route'})"
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         return f"not reachable ({type(e).__name__})"
 
 
@@ -140,79 +245,184 @@ def heartbeat_sessions(cfg: dict[str, Any]) -> int:
     """The sessions the board holds as live from its machines' polls (<state>/clients/state.json); 0 when the file is missing."""
     state = _path(_get(cfg, "paths", "state"))
     try:
-        sessions = json.loads((state / "clients" / "state.json").read_text(encoding="utf-8")).get("sessions") or {}
+        sessions = json.loads(_read(state / "clients" / "state.json")).get("sessions") or {}
     except (OSError, ValueError, AttributeError, TypeError):
         return 0
     return sum(1 for r in sessions.values() if isinstance(r, dict) and not r.get("gone"))
 
 
-def probe_all_boards(name: str) -> tuple[str, str]:
-    """("ok" | the state all_boards read it as | "skip", why) for the board `name`, read as the main instance's all-boards view reads it, for the first member that lists the board."""
-    import asyncio
+def read_main(main_config: Path) -> tuple[dict[str, Any] | None, str]:
+    """(the main instance's config, "") read from `main_config` itself, or (None, why not)."""
     try:
+        return tomllib.loads(_read(main_config)), ""
+    except FileNotFoundError:
+        return None, f"the main instance's config {main_config} does not exist here (pass --main-config)"
+    except (OSError, ValueError) as e:
+        return None, f"the main instance's config {main_config} cannot be read ({_why(e)})"
+
+
+def probe_all_boards(name: str, main: dict[str, Any]) -> tuple[str, str]:
+    """("ok" | the state all_boards read it as | "skip", why) for the board `name`, read as the main instance's all-boards view reads it (with the front door settings of `main`, the main
+    instance's config), for the first member that lists the board."""
+    try:
+        import asyncio
         from stackshot.core import frontdoor_config as fc
         from stackshot.web import all_boards as ab
     except ImportError as e:
         return "skip", f"the server extra is not installed here ({e.name}): run it as `uv run --extra server stackshot board check ... --live`"
-    mf = fc.parse()[0].members_file
     try:
-        members = json.loads(Path(os.path.expanduser(mf)).read_text(encoding="utf-8")) if mf else {}
-    except (OSError, ValueError):
-        members = {}
-    for key, rec in members.items():
-        if isinstance(rec, dict) and name in (rec.get("boards") or []) and rec.get("emails"):
-            got = asyncio.run(ab._one(name, name, rec["emails"][0], key, own=""))
-            return got.state, ""
+        mf = fc.parse(main)[0].members_file
+        try:
+            members = json.loads(_read(Path(os.path.expanduser(mf)))) if mf else {}
+        except (OSError, ValueError):
+            members = {}
+        for key, rec in members.items():
+            if isinstance(rec, dict) and name in (rec.get("boards") or []) and rec.get("emails"):
+                real = fc.parse
+                fc.parse = lambda cfg=None: real(main if cfg is None else cfg)     # the read asks the running config; here that is the main instance's
+                try:
+                    got = asyncio.run(ab._one(name, name, rec["emails"][0], key, own=""))
+                finally:
+                    fc.parse = real
+                return got.state, ""
+    except Exception as e:      # a probe that cannot run is a SKIP, never a traceback
+        return "skip", f"the read could not run here ({type(e).__name__}: {_why(e)})"
     return "away", "no member of the front door's members file lists this board, or the config has no board backend of this name"
 
 
-def probe_main_brain(pages: Path) -> str:
-    """"" when the main instance's second-brain read can use `pages` (or does not list it); else its own reason (projects/brains.py `unusable`)."""
-    from stackshot.projects import brains
-    for b in brains.extra():
-        if _real(b.path) == _real(pages):
-            return brains.unusable(b)
-    return ""
+def registered_brains(main: dict[str, Any]) -> list[tuple[str, Path]]:
+    """(name, path) of each [[brains]] entry of the main instance's config that has both."""
+    out: list[tuple[str, Path]] = []
+    raw = main.get("brains")
+    for b in raw if isinstance(raw, list) else []:
+        p = _path(b.get("path")) if isinstance(b, dict) else None
+        if p is not None and str(b.get("name") or "").strip():
+            out.append((str(b["name"]).strip(), p))
+    return out
 
 
-def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], str] = probe_route) -> tuple[list[tuple[str, str, str]], list[str]]:
-    """((where, what, fix) of each live probe that fails, the SKIP lines of each that could not run for a reason of this box)."""
+def probe_main_brain(main: dict[str, Any], pages: Path) -> tuple[str, str]:
+    """("ok" | "unregistered" | "unusable" | "skip", why): is `pages` one of the main instance's [[brains]] (read from `main`, its config), and can its second-brain read use the copy
+    (projects/brains.py `unusable`)."""
+    try:
+        brains = importlib.import_module("stackshot.projects.brains")
+    except ImportError as e:
+        return "skip", f"the brain reader is not importable here ({e.name})"
+    for name, path in registered_brains(main):
+        if _real(path) == _real(pages):
+            try:
+                why = brains.unusable(brains.Brain(name=name, path=path))
+            except OSError as e:
+                return "unusable", f"its local copy {path} cannot be read ({_why(e)})"
+            return ("unusable", why) if why else ("ok", "")
+    return "unregistered", ""
+
+
+def unit_enabled(unit: str) -> str | None:
+    """"" when `systemctl --user is-enabled <unit>` says enabled (or static, linked, alias); else what it said; None when systemctl cannot be run."""
+    exe = shutil.which("systemctl")
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, "--user", "is-enabled", unit], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if "connect" in r.stderr.lower() and not r.stdout.strip():
+        return None                                   # no user bus here: not "disabled"
+    return "" if r.returncode == 0 else (r.stdout.strip() or r.stderr.strip() or "not enabled")[:80]
+
+
+def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], str] = probe_route, main_config: Path | None = None,
+                  units: list[str] | None = None, enabled: Callable[[str], str | None] = unit_enabled) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """((where, what, fix) of each live probe that fails, the SKIP lines of each that could not run for a reason of this box). `name` "" (not known): the probes that need it are skipped."""
     out: list[tuple[str, str, str]] = []
     skips: list[str] = []
     url = str(_get(cfg, "client", "url") or "")
     secrets = _path(_get(cfg, "paths", "secrets"))
-    tokens = sorted((secrets / "client-tokens").glob("*.token")) if secrets and (secrets / "client-tokens").is_dir() else []
+    try:
+        tokens = sorted((secrets / "client-tokens").glob("*.token")) if secrets and _isdir(secrets / "client-tokens") else []
+    except OSError:
+        tokens = []
+    token = ""
+    if tokens:
+        try:
+            token = _read(tokens[0]).strip()
+        except OSError as e:
+            out.append(("route /client/*", f"{tokens[0]} cannot be read ({_why(e)}), so the route cannot be probed with the board's own token", "make the token file readable by the user that runs this check"))
+            tokens = []
     if not url:
         out.append(("route /client/*", "[client] url is empty, so the route through the front door cannot be probed (and no puller knows where to poll)", "set [client] url to the board's own address"))
     elif not tokens:
-        out.append(("route /client/*", f"no client-tokens/*.token file under {secrets / 'client-tokens' if secrets else '[paths] secrets'}, so the route cannot be probed with the board's own token",
-                    "run STACKSHOT_CONFIG=<this config> stackshot client mint <machine>"))
-    elif why := route(url, tokens[0].read_text(encoding="utf-8").strip()):
+        if not any(w == "route /client/*" for w, _, _ in out):
+            out.append(("route /client/*", f"no client-tokens/*.token file under {secrets / 'client-tokens' if secrets else '[paths] secrets'}, so the route cannot be probed with the board's own token",
+                        "run STACKSHOT_CONFIG=<this config> stackshot client mint <machine>"))
+    elif why := route(url, token):
         out.append(("route /client/*", f"{url}/client/whoami {why}", "route /client/* of this board's own address to its port at the front door (docs/front-door.md)"))
     if heartbeat_sessions(cfg) == 0:
         out.append(("heartbeat", "the board holds 0 sessions from its machines' polls", "start a puller on a machine with STACKSHOT_CONFIG pointing at this board's client url and token"))
-    state, why = probe_all_boards(name)
-    if state == "skip":
-        skips.append(f"SKIP (cannot run here): all-boards view read: {why}")
-    elif state != "ok":
-        out.append(("all-boards view", f"the main instance reads this board as state={state} {why}".strip(),
-                    "state=error: GET /frontdoor/home-rows of the board gave rows home_rows.valid refused (is the board on this release, is [web] path_prefix its name?); closed/refused/away: the backend, its token and the member"))
-    pages = _path(_get(cfg, "paths", "brain"))
-    if pages is not None and (why := probe_main_brain(pages)):
-        out.append(("main brain read", why, "clone or mount the board's pages there"))
+    main, main_why = read_main(main_config or Path(os.path.expanduser(MAIN_CONFIG)))
+    if not name:
+        for probe in PROBES[2:4]:
+            skips.append(f"{SKIP_HERE}: {probe}: the board's name is not known (give the name instead of the path, or set [behind_frontdoor] board_name)")
+    elif main is None:
+        for probe in PROBES[2:4]:
+            skips.append(f"{SKIP_HERE}: {probe}: {main_why}")
+    else:
+        state, why = probe_all_boards(name, main)
+        if state == "skip":
+            skips.append(f"{SKIP_HERE}: {PROBES[2]}: {why}")
+        elif state != "ok":
+            out.append(("all-boards view", f"the main instance reads this board as state={state} {why}".strip(),
+                        "state=error: GET /frontdoor/home-rows of the board gave rows home_rows.valid refused (is the board on this release, is [web] path_prefix its name?); closed/refused/away: the backend, its token and the member"))
+        pages = _path(_get(cfg, "paths", "brain"))
+        if pages is not None:
+            state, why = probe_main_brain(main, pages)
+            if state == "skip":
+                skips.append(f"{SKIP_HERE}: {PROBES[3]}: {why}")
+            elif state == "unregistered":
+                out.append((f"brain {name}", "not registered in the main instance", f"add a [[brains]] entry with name = \"{name}\" and path = \"{pages}\" to the main instance's config {main_config or MAIN_CONFIG}"))
+            elif state == "unusable":
+                out.append((f"brain {name}", f"the main instance's brain read: {why}", "clone or mount the board's pages there"))
+    if units:
+        for u in units:
+            got = enabled(u)
+            if got is None:
+                skips.append(f"{SKIP_HERE}: {PROBES[4]}: systemctl --user could not be asked about {u} here (no systemctl, or no user session bus)")
+                break
+            if got:
+                out.append((f"unit: {u}", f"systemctl --user is-enabled says `{got}`", f"systemctl --user enable --now {u}"))
     return out, skips
 
 
-def check(config: Path, live: bool, unit_dir: Path, name: str = "") -> tuple[list[str], list[str]]:
-    """(the FAIL lines, the SKIP lines) for the board whose config is `config`."""
-    cfg = tomllib.loads(config.read_text(encoding="utf-8"))
-    template = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
-    name = name or str(_get(cfg, "behind_frontdoor", "board_name") or config.parent.name)
-    problems = static_problems(cfg, config, template, unit_dir)
+def skipped(skips: list[str]) -> list[str]:
+    """The probe name of each SKIP line (`SKIP (...): <probe>[: <why>]`)."""
+    return [s.split("): ", 1)[1].split(":")[0] if "): " in s else s for s in skips]
+
+
+def check(config: Path, live: bool, unit_dir: Path, name: str = "", main_config: Path | None = None, enabled: Callable[[str], str | None] = unit_enabled) -> tuple[list[str], list[str]]:
+    """(the FAIL lines, the SKIP lines) for the board whose config is `config`. `name`: the board's name, as the front door knows it; when not given, `[behind_frontdoor] board_name` of the
+    config (the same name goes to every probe), and when that is not set either the probes that need it are skipped. Never raises."""
+    try:
+        cfg = tomllib.loads(_read(config))
+    except (OSError, ValueError) as e:
+        return [f"FAIL config {config}: cannot be read as TOML ({_why(e)}). Fix: repair the file, or point the check at the board's stackshot.toml"], []
     skips: list[str] = []
+    try:
+        template: dict[str, Any] | None = tomllib.loads(_read(EXAMPLE))
+    except (OSError, ValueError):
+        template = None
+        skips.append(f"{SKIP_HERE}: comparison with the shipped template: {EXAMPLE} cannot be read here")
+    name = name or str(_get(cfg, "behind_frontdoor", "board_name") or "")
+    try:
+        problems = static_problems(cfg, config, template, unit_dir)
+        found = installed_units(unit_dir, config)
+        units = found["minute"] + audit_timers(unit_dir, found["audit"])
+    except OSError as e:
+        return [f"FAIL config {config}: a file it names cannot be read ({_why(e)}). Fix: make the files and folders the config names readable by the user that runs this check"], skips
     if live:
-        more, skips = live_problems(cfg, name)
+        more, sk = live_problems(cfg, name, main_config=main_config, units=units, enabled=enabled)
         problems += more
+        skips += sk
     else:
-        skips = [f"{SKIP}: {w}" for w in ("route /client/* through the front door", "heartbeat sessions", "all-boards view read", "main instance's brain read")]
+        skips += [f"{SKIP}: {w}" for w in PROBES]
     return [f"FAIL {w}: {what}. Fix: {fix}" for w, what, fix in problems], skips

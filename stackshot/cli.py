@@ -630,10 +630,14 @@ def cmd_board_check(a: argparse.Namespace) -> int:
     if not config.is_file():
         say(f"board check: no config at {config} (give the board's name, or the path of its stackshot.toml)")
         return 2
-    fails, skips = chk.check(config, a.live, Path(os.path.expanduser(a.unit_dir)))
+    name = "" if arg.is_file() else a.board           # a path: the board's name is its [behind_frontdoor] board_name (check reads it)
+    main = Path(os.path.expanduser(a.main_config)) if a.main_config else None
+    fails, skips = chk.check(config, a.live, Path(os.path.expanduser(a.unit_dir)), name=name, main_config=main)
     for line in fails + skips:
         say(line)
-    say(f"board check {config.parent.name}: " + (f"{len(fails)} piece(s) missing" if fails else "complete") + (f", {len(skips)} probe(s) skipped (run with --live on the box where the board runs)" if skips else ""))
+    parts = ([f"{len(fails)} piece(s) missing"] if fails else []) + ([f"{len(skips)} probe(s) not run"] if skips else [])
+    tail = "" if not skips else (f" ({', '.join(chk.skipped(skips))})" if a.live else " (run with --live on the box where the board runs)")
+    say(f"board check {name or config.parent.name}: " + (", ".join(parts) if parts else "complete") + tail)
     return 1 if fails else 0
 
 
@@ -1416,13 +1420,16 @@ def setup_main(argv: list[str]) -> int:
     ck = bks.add_parser("check", help="fail, one line per missing piece, for a board that is still the template's (exit 1)",
                         description="Read the board's own config (NAME is a board of [board_create] boards_dir; or the path of its stackshot.toml) and print one FAIL line per piece that is still the "
                                     "template's value or missing: [ui] locale_dir, [paths] fleet_names, [audit], [router], [agents_box], [anchor_hub], [canvas] write, the board's minute, audit and "
-                                    "anchor-hub units (read from their STACKSHOT_CONFIG), its machine token and inbox, its pages checkout. With --live it also probes the running board: "
+                                    "anchor-hub units (a file check: installed, and pointing at this config by STACKSHOT_CONFIG, the audit with its timer; not a check that they run), its machine token and inbox, its pages checkout. With --live it also probes the running board: "
                                     "/client/whoami through the front door with its own token, the sessions its machines' polls hold, the main instance's all-boards read of it and the main instance's "
-                                    "brain read of its pages; without it each is printed `SKIP (needs a live board)`. Exit 0 when nothing is missing, 1 when anything is, 2 when the board is not found. "
+                                    "brain read of its pages (a FAIL when they are not registered in the main instance's config), and `systemctl --user is-enabled` of its minute unit and audit timer; without it each is printed "
+                                    "`SKIP (needs a live board)`. A probe that cannot run here is a SKIP line, counted as `not run`, never as complete. Exit 0 when nothing is missing (a skipped probe never fails it), "
+                                    "1 when anything is missing, 2 when the board is not found. "
                                     "It writes nothing and changes no config (docs/front-door.md, Checking a board).")
     ck.add_argument("board", help="the board's name, or the path of its stackshot.toml")
     ck.add_argument("--live", action="store_true", help="also probe the running board (run it where the board and the front door run)")
     ck.add_argument("--unit-dir", default="~/.config/systemd/user", help="where the units are installed (default ~/.config/systemd/user)")
+    ck.add_argument("--main-config", default="", help="the main instance's config, read for its front door and [[brains]] (default ~/.config/stackshot/stackshot.toml, never STACKSHOT_CONFIG)")
     ck.set_defaults(fn=cmd_board_check)
 
     rg = sub.add_parser("registry", help="the registry database: import the members and board addresses files into it",
