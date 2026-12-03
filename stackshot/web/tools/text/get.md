@@ -15,7 +15,14 @@ and no pause lasts longer than 24 hours. An `audit:` line is the newest hourly a
 not idle, `Audit hh:mm: a subagent of the mover is running, not tied to an item, nothing verified` or `Audit hh:mm:
 the mover's subagents could not be read, nothing verified`), about every 50 minutes for the first 24 hours the item is
 silent and then every 6 hours; it is the server's own record of what it saw, not a step of the stall pass and not a
-write by the mover.
+write by the mover. A `p1 alarm:` line is the stalled top-priority alarm, which is no step of the stall pass: an open p1
+item an agent moves (not one waiting on {{OWNER}}, not a parked one) that has had no real progress for 30 minutes
+(`[stall] alarm_minutes`), or whose newest work line states an `ETA HH:MM` that has passed, sends one message to its
+mover and one to {{OWNER}}'s front agent (the item's contact), at most once an hour per item, grouped when more than 3
+items alarm together. Real progress is a step marked done, a pull request opened or merged on one of the item's anchors,
+a commit on an anchored pull request or a passed verification; a confirm, a next edit, a work-line edit, a note and a
+description edit are not. The ETA is read only in the form `ETA HH:MM` (24-hour, {{OWNER}}'s time zone, any case, an
+optional colon after ETA) on the newest work line.
 
 ## param item_id
 An item id (<board name>#N, and board#N still reads; a bare number N or #N is read as <board name>#N; <letter><n> for an older item), or a notice id: the six hex

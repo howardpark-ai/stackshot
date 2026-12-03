@@ -120,7 +120,8 @@ the mover or a session named in needs; it changes no needs and owes no page. A p
 progress (changed within 90 minutes) tells the stall pass and the balancer that a build subagent is running on the
 item, so the item is not handed on meanwhile; a status left in progress stops hiding the item after that, and a status
 sent again unchanged keeps its old time, so a long job changes the words or marks the step done when the subagent
-ends.
+ends. A p1 item with no real progress for 30 minutes, or past a stated ETA, alarms its mover and {{OWNER}}'s front agent
+(see get); to work to a time, write `ETA HH:MM` (24-hour) on the work line.
 
 ## param DONE
 Open steps you finished: positions (1-based, marked steps count) or the exact first line: done=[1] or done=["my-x:
