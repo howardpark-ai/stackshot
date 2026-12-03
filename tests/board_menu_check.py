@@ -57,10 +57,10 @@ FILES["long"].write_text(home.replace(m.group(0), f'<span class="bmn">{LONG}</sp
 # the open menu: its box, its rows (box, one line or not, font, decoration, check marks), and the page's width
 MENU = r"""() => { const d = document.querySelector('details.bsw'), mn = d.querySelector('.bmenu'), r = mn.getBoundingClientRect(), s = getComputedStyle(mn);
   const lum = c => { const v = c.match(/[\d.]+/g).slice(0, 3).map(x => { x = x / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
-  const rows = [...mn.querySelectorAll('a')].map(a => { const c = getComputedStyle(a), n = a.querySelector('.bmn') || a, b = a.getBoundingClientRect(), nb = n.getBoundingClientRect(), k = a.querySelector('.bmc'),
+  const rows = [...mn.querySelectorAll('a, button')].map(a => { const c = getComputedStyle(a), n = a.querySelector('.bmn') || a, b = a.getBoundingClientRect(), nb = n.getBoundingClientRect(), k = a.querySelector('.bmc'),
     cl = lum(c.color), gl = lum(s.backgroundColor);
     return {text: a.innerText.trim(), cur: a.classList.contains('cur'), h: b.height, oneLine: (() => { const q = document.createRange(); q.selectNodeContents(n); return q.getBoundingClientRect().height < 1.6 * parseFloat(c.fontSize); })(), cut: n.scrollWidth > n.clientWidth + 1 && c.textOverflow !== 'clip' || n.scrollWidth <= n.clientWidth + 1,
-    clipped: n.scrollWidth > n.clientWidth + 1, family: c.fontFamily, size: c.fontSize, weight: c.fontWeight, deco: c.textDecorationLine, bg: c.backgroundColor, color: c.color, role: a.getAttribute('role'), href: a.getAttribute('href'),
+    clipped: n.scrollWidth > n.clientWidth + 1, family: c.fontFamily, size: c.fontSize, weight: c.fontWeight, deco: c.textDecorationLine, bg: c.backgroundColor, color: c.color, role: a.getAttribute('role'), tag: a.tagName, href: a.getAttribute('href') || (a.form ? a.form.getAttribute('action') : null),
     label: a.getAttribute('aria-label'), markOnLine: k ? Math.abs((k.getBoundingClientRect().top + k.getBoundingClientRect().bottom) / 2 - (nb.top + nb.bottom) / 2) < 8 : null, mark: k ? k.textContent.trim() : null,
     contrast: (Math.max(cl, gl) + 0.05) / (Math.min(cl, gl) + 0.05)}; });
   return {open: d.open, role: mn.getAttribute('role'), left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth, ground: s.backgroundColor,
@@ -83,7 +83,7 @@ with sync_playwright() as p:
                 check(f"{tag}: the summary-panel and theme buttons are on top of the header bar (a tap reaches them)", all(top), top)
                 pg.click("summary.bsw-b", force=True); pg.wait_for_timeout(60); s = pg.evaluate(MENU); rows = s["rows"]
                 check(f"{tag}: the menu opens, with its role and two rows, the current board and Sign out", s["open"] and s["role"] == "menu" and len(rows) == 2 and all(x["role"] == "menuitem" for x in rows), s)
-                check(f"{tag}: the menu's last row is Sign out, a link to /ui/logout, not marked as current", rows[-1]["text"] == "Sign out" and rows[-1]["href"].endswith("/ui/logout") and not rows[-1]["cur"] and rows[-1]["mark"] is None, rows[-1])
+                check(f"{tag}: the menu's last row is Sign out, a real button in a form to /ui/logout, not marked as current", rows[-1]["text"] == "Sign out" and rows[-1]["tag"] == "BUTTON" and rows[-1]["href"].endswith("/ui/logout") and not rows[-1]["cur"] and rows[-1]["mark"] is None, rows[-1])
                 check(f"{tag}: the menu has no heading row", len(rows) == 2 and s["headings"] == 0, (len(rows), s["headings"]))
                 check(f"{tag}: every row is one line, the check on the name's line", all(x["oneLine"] for x in rows) and rows[0]["markOnLine"] is True, rows)
                 check(f"{tag}: every row is at least 44 px tall", all(x["h"] >= 43.5 for x in rows), [x["h"] for x in rows])

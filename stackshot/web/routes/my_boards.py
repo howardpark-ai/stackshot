@@ -55,17 +55,23 @@ _SWITCHER_JS = ("<script>(function(){if(window.__bsw)return;window.__bsw=1;funct
 
 
 def signout_row() -> str:
-    """The menu's last row, a link to the sign-out page. `with_boards` puts the other boards in at the current row and leaves what follows it where it is."""
-    return f'<a class="bmi out" role="menuitem" href="{LOGOUT}"><span class="bmn">{html.escape(_i18n.t("boards.signout"))}</span></a>'
+    """The menu's last row, a button in a form that opens the sign-out page (a GET, as the typed address is: the page refuses any other way in). `with_boards` puts the other boards in at the current row and leaves what follows it where it is."""
+    return (f'<form class="bso" method="get" action="{LOGOUT}"><button type="submit" class="bmi out" role="menuitem">'
+            f'<span class="bmn">{html.escape(_i18n.t("boards.signout"))}</span></button></form>')
 
 
-def switcher(title: str) -> str:
+def switcher(title: str, rows: bool = True) -> str:
     """The board switcher at the top of every board page, '' when there is no list of boards: a ▾ beside the board's name that opens a menu. Its rows are the person's boards, this board's own row
     marked as the current one (no heading line; the full list stays at `/`, which the menu does not link to). The helper sentence about boards a person is not on yet is the menu's
-    tooltip (a title attribute), never a row. The header has no request, so it draws this board's row only; `with_boards` puts the person's other boards in on the way out."""
+    tooltip (a title attribute), never a row. The header has no request, so it draws this board's row only; `with_boards` puts the person's other boards in on the way out.
+    `rows` False is the menu of a page that draws the chips (the landing page): the chips are that page's one board selector and its title names what they select, so the menu holds Sign out alone,
+    named for the account, with no board row and no check; it has no current row, which is also why `with_boards` leaves it as it is."""
     if not enabled():
         return ""
     e = lambda k: html.escape(_i18n.t(k), quote=True)
+    if not rows:
+        return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.account")}">&#9662;</summary>'
+                f'<div class="bmenu" role="menu">' + signout_row() + '</div></details>' + _SWITCHER_JS)
     title = _door_members.own_name() or title      # the row shows the board's name, as every other row does, never the page title (`stackshot: <name>`) the header is given
     return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.switch")}">&#9662;</summary>'
             f'<div class="bmenu" role="menu" title="{e("boards.tip")}">'
@@ -119,16 +125,18 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, search) and its side panel are drawn only
     for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board. The header's count
     cards add up every board of the page's scope (`all_boards.totals`) and the row of board links sits under the search box; a person with no header gets both at the top of the page.
-    `scope` names the boards the page shows (none: every board of the person's); `scoped` is the page of one board at `/<name>` (a one-name scope): its title is `stackshot: <name>` and its header carries the board's tag."""
+    `scope` names the boards the page shows (none: every board of the person's); `scoped` is the page of one board at `/<name>` (a one-name scope): its title in the tab is `stackshot: <name>`; the header's title is the board's name alone for a person on several boards, else the instance's title with the board's tag."""
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.title"))
+    named = len(boards) > 1      # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
+    label = ", ".join(scope) if scope else _i18n.t("boards.all")
     head, board = _head(None if scoped else title)
     top = ""
     tail = live = conn = ""
     cards = chips = ""
-    heading = board.title if scoped else ""
+    heading = ", ".join(scope) if named and scope else board.title if scoped else ""
     if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
-        cards, chips = board.home_counts(totals=_view.totals(reads)), _view.chips([n for n, _t in boards], _scope_href, scope)
+        cards, chips = board.home_counts(totals=_view.totals(reads)), _view.chips([n for n, _t in boards], _scope_href, scope, _view.totals_tip(reads))
         body = board.sent_notes_html() + _view.body(reads, _scope_href, _own, heading)
         tail = R.row_scripts()
         conn = _live.banner(board.when(board.now))
@@ -139,7 +147,7 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
         live = _live.fingerprint(cards, chips, body) + _live.script()
     if not member:
         return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
-    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=scope[0] if scoped and scope else "")}{body}</main>' + board.panel_tail()
+    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=label if named else scope[0] if scoped and scope else "", board_named=named)}{body}</main>' + board.panel_tail()
             + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>')
 
 
