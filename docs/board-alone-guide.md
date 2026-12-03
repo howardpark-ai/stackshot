@@ -217,7 +217,7 @@ Good result, all of these:
 
 Then open claude.ai, start a new chat, and ask it to call `brief`. Your first item is in it.
 
-Why the mover is named: the server's default mover is the project's builder, else its lead, else none: the page's `display-name:` line names the project and keeps no one. A fresh page lists no agents, so it has no default mover; name the `mover` in `create`, or the item has no one to move it and the stall pass later logs "nobody could take it". (A project with no page, `prj_...`, is refused with "names no mover" the same way.) A bare wait a session sets on its own item (a `wake`, or a `next` step dated later than today) needs a `wait_reason` (a park, `until` with `wait_kind="time"` and `wait_basis`, does not), and the server may refuse it when one model call judges the step could be done now (`[wait_guard]`, on by default; it lets the write through when the call fails).
+Why the mover is named: the server's default mover is the project's builder, else its fallback agent, else none: the page's `display-name:` line names the project and keeps no one. A fresh page lists no agents, so it has no default mover; name the `mover` in `create`, or the item has no one to move it and the stall pass later logs "nobody could take it". (A project with no page, `prj_...`, is refused with "names no mover" the same way.) A bare wait a session sets on its own item (a `wake`, or a `next` step dated later than today) needs a `wait_reason` (a park, `until` with `wait_kind="time"` and `wait_basis`, does not), and the server may refuse it when one model call judges the step could be done now (`[wait_guard]`, on by default; it lets the write through when the call fails).
 
 ## 4. Adding a project
 

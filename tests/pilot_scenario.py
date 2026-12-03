@@ -2183,7 +2183,7 @@ check("anchor wait: …and the notice itself does once it arrives, saying the pr
       and any(m[1].startswith(f"[stackshot] {g5} woke: a notice from {TH}, the anchor it waited on, arrived (nobody rules this project's notices)") for m in p[n0:]), (rel, p[n0:]))
 check("anchor wait: the pass releases once", wakes_svc.anchor_pass() == [])
 _pj["pages"]["projects/beta"]["session"] = _keep_beta; (T / "store/projects.json").write_text(json.dumps(_pj))
-check("anchor wait: the update description says how the park is released", "releases the park when the project's router (or the project's builder, else its lead) passes or merges a notice from that anchor" in _wt_update._UPDATE_DESC)
+check("anchor wait: the update description says how the park is released", "releases the park when the project's router (or the project's builder or fallback agent) passes or merges a notice from that anchor" in _wt_update._UPDATE_DESC)
 
 # last confirmed: set on create and on a state change, never on a filing edit
 it5 = rd(g4); check("confirmed: set on create (with both clocks)", rd(g1)["confirmed"] == rd(g1)["updated"] == rd(g1)["state_updated"], rd(g1))

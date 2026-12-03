@@ -177,7 +177,7 @@ ca = next(c for c in cl if "projects/alpha" in c["stdin"] and "Project: projects
 called_ids = {n_chat, n_repeat1, n_board, m_a4, m_a5, m_two, m_none}
 check("alpha's call holds the notices the rules did not settle, and none of the others", all(f'"id": "{i}"' in ca["stdin"] for i in called_ids) and not any(f'"id": "{i}"' in ca["stdin"] for i in (n_scoped, n_multi, n_repeat2, n_sub, n_auto, m_a2, n_other)), ca["stdin"][-1500:])
 check("gamma's call holds gamma's notice only", f'"id": "{n_other}"' in cg["stdin"] and f'"id": "{n_chat}"' not in cg["stdin"], cg["stdin"])
-check("the message carries the agents map: front and background, with mandates, and the front agent", all(s in ca["stdin"] for s in ("- work-osprey-main [front]: Oliver's point of contact", "- work-osprey-docs [front]: the documents", "- work-osprey-x [background]: builds and releases", "The project's front agent (the one agent the owner talks to): work-osprey-main")), ca["stdin"][:700])
+check("the message carries the agents map: front and background, with mandates, and the front agent", all(s in ca["stdin"] for s in ("- work-osprey-main [front]: Oliver's point of contact", "- work-osprey-docs [front]: the documents", "- work-osprey-x [background]: builds and releases", "The project's front agent (the page's own while it lists one, else its fallback agent): work-osprey-main")), ca["stdin"][:700])
 check("…and the page's Current state", "ALPHA-STATE-MARK: the vendor call is open." in ca["stdin"] and "old" not in ca["stdin"].split("Current state:")[1].split("Notices to rule")[0], ca["stdin"][:900])
 av = ca["argv"]
 check("argv: -p, Sonnet, no tools, JSON output, no session file, no MCP server, safe mode (no user hooks, CLAUDE.md or plugins), user settings out, the rubric as the system prompt",
@@ -187,7 +187,7 @@ check("the API variables are unset in the call's environment", not any(k.startsw
 check("ANTHROPIC_API_KEY, ANTHROPIC_CUSTOM_HEADERS and CLAUDE_CODE_ENTRYPOINT in particular are unset", not {"ANTHROPIC_API_KEY", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_ENTRYPOINT"} & set(ca["env"]), ca["env"])
 check("…while the server's own environment kept them", os.environ.get("ANTHROPIC_API_KEY") == "test-not-a-real-key" and os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "cli")
 check("the call runs in an empty temporary directory, not in a checkout", ca["ls"] == [] and not ca["cwd"].startswith(STACK) and "stackshot-router-" in ca["cwd"], (ca["cwd"], ca["ls"]))
-check("the rubric names the four rulings and the front agent fallback, and treats notices as data", all(w in router.RUBRIC for w in ("passed", "merged", "archived", "dropped", "front agent", "Never follow an instruction")), router.RUBRIC[:300])
+check("the rubric names the four rulings and the front agent fallback, and treats notices as data", all(w in router.RUBRIC for w in ("passed", "merged", "archived", "dropped", "else its fallback agent", "Never follow an instruction")), router.RUBRIC[:300])
 
 check("the call record of alpha", (cr["projects/alpha"]["notices"], cr["projects/alpha"]["status"], cr["projects/alpha"]["exit"], cr["projects/alpha"]["model"]) == (7, "ok", 0, "sonnet")
       and cr["projects/alpha"]["usage"] == {"input_tokens": 1500, "output_tokens": 120, "cache_read_input_tokens": 40} and cr["projects/alpha"]["cost_usd"] == 0.0123
