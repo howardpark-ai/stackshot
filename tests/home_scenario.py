@@ -588,7 +588,7 @@ check("step rows: a step with a command and a link boxes the command only, the l
 check("step rows: a lone-word backtick stays inline, no Copy box", "<code>default</code>" in S[57] and "<pre>" not in S[57] and 'class="b copy"' not in S[57], S[57])
 check("step rows: plain words show as they read with no block", "Call the office and say done" in S[53] and "<pre>" not in S[53], S[53])
 check("step rows: the form has an optional note box with ONE arrow, Send (act=note, needs text, the first act button) and a Done chip after it in the markup (act=done), both disabled until the token, no comment button, no Send note, the token empty and `back` empty, nothing hidden",
-      all(sform(S[n]).count('name="act"') == 2 and sform(S[n]).count('class="b" name="act" value="done" disabled>Done</button>') == 1 and sform(S[n]).count('class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text disabled>' + SEND_SVG + '</button>') == 1
+      all(sform(S[n]).count('name="act"') == 2 and sform(S[n]).count('class="b done" name="act" value="done" disabled>Done</button>') == 1 and sform(S[n]).count('class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text disabled>' + SEND_SVG + '</button>') == 1
           and re.findall(r'name="act" value="([a-z]+)"', sform(S[n])) == ["note", "done"] and "Send note" not in sform(S[n]) and "class=\"b main\"" not in sform(S[n])
           and sform(S[n]).index('class="abox"') < sform(S[n]).index('class="astepdone"') and sform(S[n]).index('class="astepdone"') > sform(S[n]).index("</textarea>")
           and 'value="send"' not in sform(S[n]) and 'value="comment"' not in sform(S[n]) and "data-step" in sform(S[n]).split(">", 1)[0]

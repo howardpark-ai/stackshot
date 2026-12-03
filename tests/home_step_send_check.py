@@ -131,7 +131,17 @@ try:
         pg2 = ctx2.new_page(); pg2.goto(BASE + "/"); pg2.wait_for_selector("li#task-a-2 form.hstep:not([hidden])", timeout=8000)
         pg2.add_style_tag(content="textarea{field-sizing:fixed !important}"); pg2.wait_for_timeout(300)
         grow_checks(pg2, "script fit")
-        ctx2.close(); br.close()
+        ctx2.close()
+        # the Done chip is the board's orange in both themes at phone width (390 px): the computed fill is the accent, the label is the on-accent colour, and the chip sits inside the window
+        DONE = """() => { const b = document.querySelector('li#task-a-2 form.hstep button[value=done]'), c = getComputedStyle(b), r = b.getBoundingClientRect();
+          return {bg: c.backgroundColor, fg: c.color, left: r.left, right: r.right, w: document.documentElement.clientWidth, dis: b.disabled}; }"""
+        for scheme, bg, fg in (("light", "rgb(173, 70, 8)", "rgb(255, 255, 255)"), ("dark", "rgb(240, 160, 106)", "rgb(31, 31, 33)")):
+            ctx3 = br.new_context(viewport={"width": 390, "height": 800}, color_scheme=scheme); ctx3.add_cookies([COOKIE])
+            pg3 = ctx3.new_page(); pg3.goto(BASE + "/"); pg3.wait_for_selector("li#task-a-2 form.hstep:not([hidden])", timeout=8000); pg3.wait_for_timeout(300)
+            d = pg3.evaluate(DONE)
+            check(f"{scheme} theme at 390 px: the step row's Done is the board's orange (fill {bg}, label {fg}), enabled and inside the window", d["bg"] == bg and d["fg"] == fg and d["dis"] is False and d["left"] >= 0 and d["right"] <= d["w"], d)
+            ctx3.close()
+        br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)
 print(f"ok: home step-buttons check, {len(ran)} checks" if not fails else f"{len(fails)} check(s) failed"); sys.exit(1 if fails else 0)

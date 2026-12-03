@@ -59,7 +59,13 @@ def _t(key: str, **kw: object) -> str:
 
 
 # ----------------------------------------------------------------------------- placing a board's rows
-_RID = re.compile(r'(<span class="ir-id">)(#?)')
+_RID = re.compile(r'(<span class="ir-id">)([^<]*)')
+
+
+def with_board(name: str, text: str) -> str:
+    """An item id as this page writes it, `<name>#<n>`, the board's name once: the row's text is `#<n>` while the board has no name of its own, `<name>#<n>` once it has (render.py shown), or a bare id."""
+    rest = text[len(name) + 1:] if text.startswith(name + "#") else text.removeprefix("#")
+    return _e(name) + "#" + rest
 _SHARED = re.compile(r"/(?:(?:favicon\.(?:svg|ico)|manifest\.webmanifest|apple-touch-icon\.png|icon-(?:192|512|maskable-512)\.png|robots\.txt)|fonts/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)(?:[?#]|$)")      # the files every board serves at the root address, each by its whole path (web/auth/signin.py _UI_PUBLIC); a row names none of them today. A bare word first segment (/favicon/x, /icons/items/1) can be a board's name, so it is never one of them
 
 
@@ -77,16 +83,18 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
     where the page's script asks for the form's token, and `data-board`, where the answer takes the page back to), and every id is prefixed with the board's name, since two boards each have an item
     with the same number."""
     if not foreign:
-        return _RID.sub(lambda m: m.group(1) + _e(name) + "#", markup)
+        return _RID.sub(lambda m: m.group(1) + with_board(name, m.group(2)), markup)
     toks = _rows.parse(markup)
     if toks is None:
         return ""
     out, rid = [], False
     for t in toks:
         if rid:      # the text after <span class="ir-id">: the id, which reads <name>#<n>
-            out.append(_e(name) + "#")
-            t = t.removeprefix("#") if isinstance(t, str) else t
             rid = False
+            if isinstance(t, str):
+                out.append(with_board(name, t))
+                continue
+            out.append(_e(name) + "#")
         if isinstance(t, str):
             out.append(t)
         elif isinstance(t, _rows.End):
