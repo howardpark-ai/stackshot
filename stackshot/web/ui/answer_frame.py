@@ -173,8 +173,7 @@ function say(cls,text){var m=M.querySelector('#afmsg');m.textContent='';if(text)
 function lock(on){var f=form();busy=on;if(!f)return;var b=f.querySelector('button[name=act]');
 if(on)f.setAttribute('aria-busy','true');else f.removeAttribute('aria-busy');
 [].forEach.call(f.querySelectorAll('input[name=choice],button'),function(x){x.disabled=on});box(f).readOnly=on;
-if(b){if(on){if(!b.hasAttribute('data-label'))b.setAttribute('data-label',b.textContent);b.textContent=SST('js.answer.sending');b.setAttribute('aria-busy','true')}
-else{if(b.hasAttribute('data-label'))b.textContent=b.getAttribute('data-label');b.removeAttribute('aria-busy')}}
+if(b){if(on)b.setAttribute('aria-busy','true');else b.removeAttribute('aria-busy')}
 if(!on&&window.ssCards)ssCards.sync(f)}
 function tell(m){if(bc)try{bc.postMessage(m)}catch(e){}}
 function share(){var f=form();if(f&&state==='open'&&!busy)tell({k:'edit',ref:A('ref'),pick:picked(f),note:box(f).value})}
