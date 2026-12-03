@@ -408,19 +408,19 @@ class NamedRx:
         return self._rx().pattern
 
 
-_BOARD_ID = NamedRx(r"^(?:<B>)?#([1-9]\d*)$")
+_BOARD_ID = NamedRx(r"^(?:<B>)?#([a-z]?)([1-9]\d*)$")
 
 
 _NUM = re.compile(r"[1-9]\d*")
 
 
 def norm(text: str) -> str:
-    """#7, board#N and <this board's name>#N → g7; board-tmp-<machine>#3 and board-tmp-<machine>-3 → l3, for this
+    """#7, board#N and <this board's name>#N → g7 (and #g7, board#g7, <name>#g7 with the issues letter: the older form); board-tmp-<machine>#3 and board-tmp-<machine>-3 → l3, for this
     server's own [instance] machine only (another machine's prefix is not a form); anything else → ''."""
     t = str(text or "").strip().lower()
     m = _BOARD_ID.match(t)
-    if m:
-        return f"{letter()}{m.group(1)}"
+    if m and m.group(1) in ("", letter()):          # <name>#s7 is <name>#7 where s is this board's issues letter: the form written before the letter was left off
+        return f"{letter()}{m.group(2)}"
     p = local_prefix()
     if len(t) > len(p) + 1 and t.startswith(p) and t[len(p)] in "#-" and _NUM.fullmatch(t[len(p) + 1:]):
         return f"{local_letter()}{t[len(p) + 1:]}"
