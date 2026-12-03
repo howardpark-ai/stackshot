@@ -734,6 +734,19 @@ max_per_tick = 5                                    # how many first steps (the 
 enabled = false                                     # false (the default): the two ladders run as they did, each on its own record. true: the one ladder runs instead. Only a TOML true turns it on; turning it off again hands an item back to the old ladders
 look_minutes = 30                                   # how long after the ask the mover's pane is looked at (a value that is not a positive number is 30)
 
+[autospawn]                                         # the server asks sala for ONE scoped engineer on an idle item (stackshot/service/autospawn.py, docs/scoped-engineer-autospawn.md). OFF by default. An open p1 or p2 item its project's lead moves, with no real
+                                                    # progress for `idle_minutes` (a step done, a pull request opened or merged, a commit, a passed verification; not a confirm, a next or work-line edit), while that lead holds more than `busy_over`
+                                                    # open p1/p2 items on every board of this machine, gets `sala op spawn` with the item id as its reason. sala's door is off by default too: the request fails closed (exit 10) and is asked again in an hour.
+                                                    # Over a cap nothing is asked and the agent of `escalate_project` gets one message. Every outcome is a line of <state>/autospawn.log. Live (read at use)
+enabled = false                                     # true: the pass runs; false (the default): it does nothing, writes nothing and asks sala nothing
+idle_minutes = 60                                   # minutes without real progress before an item is asked for
+busy_over = 5                                       # the lead must hold MORE than this many open p1/p2 items (all boards)
+per_project = 1                                     # scoped engineers at once on one project
+total = 4                                           # scoped engineers at once, all projects
+sala = ""                                           # the sala command (empty: the STACKSHOT_SALA environment variable, then `sala` on PATH)
+escalate_project = ""                                # the project key whose front agent hears of a refusal (a cap, exit 11 or 13, a second stuck answer); empty: nobody is told, the log has it
+sala_timeout = 30                                   # seconds one request may take; a longer one is a stuck spawn (exit 15 reading)
+
 [presence]                                          # when the owner counts as there for a front agent's pane. The prompt hook of another repo writes <state>/prompts/<session id> (epoch seconds,
                                                     # the last time he typed in that pane); stackshot only reads it. An item notice reaches a front agent only while he is there AND the agent touched the item in its
                                                     # current conversation (a progress notice then rides his next turn as an fyi line; the close of an item or a stuck item is told as a turn); otherwise it is held and

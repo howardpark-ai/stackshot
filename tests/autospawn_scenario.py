@@ -1,0 +1,249 @@
+"""Scenario test for the server's auto-spawn of a scoped engineer (waits/autospawn.py, service/autospawn.py `autospawn_tick`) — fixture data, a fake sala that exits the code a test sets, no live store, no network.
+
+An open p1/p2 item its project's lead moves, with no real progress for 60 minutes while the lead holds more than 5 open p1/p2 items on every board, gets ONE `sala op spawn` request with the item id as its reason, under
+the caps (1 per project, 4 in all); [autospawn] enabled (default false) switches the whole pass on.
+
+  1  the pure rules: the exit-code table, idle, busy, the caps, the retry rule
+  2  the off switch: off by default, nothing asked, written or recorded; the runner holds the pass
+  3  the trigger: fires once with the item id as the reason, the log line; a confirm-only item still triggers; a commit is real progress; the scope
+  4  busy is MORE than 5 open p1/p2 items, counted over every board
+  5  the caps: a refusal sends ONE message to the escalation agent, the cap frees when the item closes
+  6  sala's exit codes 10, 11, 12, 13, 14, 15, a stuck call, a missing sala and the `sala` setting
+  7  the alarm is unchanged
+
+    tests/run-suite autospawn        → exit 0 / 1"""
+import json, os, re, sys, pathlib, time, logging, datetime as dt
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="autospawn-"); T = pathlib.Path(tmp)
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
+toml = _instance.set_person(toml)
+toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
+NAMES = ("home-front", "team-back", "home-peer", "home-peer2", "home-peer3", "home-peer4", "home-peer5", "home-stew", "home-other-front", "home-desk")
+U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
+ZONE_OFFSET = 4 * 3600                                                                  # the instance zone is Asia/Dubai: UTC+4, no daylight saving
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
+ALPHA = {"home-front": "the front", "team-back": "builds, merges and releases the code"}
+(T / "store/projects.json").write_text(json.dumps({"pages": {
+    "projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active", "board": [], "board_open": 0, "agents": ALPHA, "back_agents": {"team-back": ALPHA["team-back"]}},
+    "projects/ops-desk": {"title": "desk", "name": "desk", "org": "home", "tags": [], "type": "project", "session": "home-desk", "status": "active", "board": [], "board_open": 0, "agents": {"home-desk": "the desk"}, "back_agents": {}}}}))
+(T / "brain/projects/alpha.md").write_text("---\ntitle: alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: builds, merges and releases the code\n---\n\n# alpha\n\n## Current state\n\nSTATE: open.\n\n<!-- timeline -->\n")
+(T / "brain/projects/ops-desk.md").write_text("---\ntitle: desk\ndisplay-name: home-desk\nagents:\n  home-desk: the desk\n---\n\n# desk\n\n## Current state\n\nSTATE: open.\n\n<!-- timeline -->\n")
+(T / "store/next-id").write_text("97"); (T / "store/anchors.json").write_text("{}")
+fails = []; ran = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:400]}" if got is not None else ""))
+sys.path.insert(0, STACK); logging.disable(logging.INFO)
+from stackshot.web import server
+from stackshot.web import publish as _web_publish
+from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
+from stackshot.core import config as _cfg
+from stackshot.core import members as _own_members
+from stackshot.service import telling, stall as stall_svc, stall_alarm as alarm_svc, stall_tick as stalltick_svc, autospawn as auto_svc, runner as runner_svc
+from stackshot.waits import stall_alarm as SA, autospawn as AS
+from stackshot.model import last_activity as LA
+from stackshot.anchors import event_log as EL
+_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+TOLD = []      # every message the pass hands to the telling: [kind, session id, text]; kind: "woken" (a session) | "own" (a front agent's progress notice)
+telling.tell_woken = lambda gid, owner, note, tag="wake", **kw: TOLD.append(["woken", owner, note, tag, gid])
+telling.tell_own_move = lambda gid, owner, note, tag="wake", **kw: TOLD.append(["own", owner, note, tag, gid])
+OWN = _own_members.first_name()
+def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
+def mt(i): return rd(i)["metadata"]
+def put(i, d): (T / f"store/a/{i}.json").write_text(json.dumps(d))
+def item(i, mover="home-peer", status="open", up=0.0, priority="p1", contact="home-front", **meta):
+    base = {"owner": U["home-front"], "project": "projects/alpha", "next": f"{mover}: do the thing", "priority": priority}
+    if mover: base["mover"] = mover
+    if contact: base["contact"] = contact
+    base.update(meta)
+    put(i, {"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": status, "updated": up, "state_updated": up, "confirmed": up, "metadata": base})
+def set_meta(i, **kw):
+    d = rd(i); d["metadata"].update(kw); put(i, d)
+def progress_at(i, at, kind="step_done", what="step 2 done"): set_meta(i, last_progress={"at": at, "kind": kind, "what": what})
+def told(who=None, gid=None): return [t for t in TOLD if (who is None or t[1] == U[who]) and (gid is None or f"a{gid}" in t[4].split(","))]
+def alarm(at):
+    out = alarm_svc.alarm_tick(at)
+    return out
+def log_of(i): return (mt(i).get("stall") or {}).get("log") or []
+def reset():
+    TOLD.clear(); alarm_svc.alarm_save({})
+    for f in (T / "store/a").glob("*.json"): f.unlink()      # the items of the section before are gone: each section is its own board
+MIN = 60.0
+T0 = time.time()
+_cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}
+
+
+# ---- the fake sala: exits the code in $SALA_CODE_FILE (default 0), writes its argv to $SALA_LOG, prints one JSON object on a 0
+FAKE = T / "fake-sala"
+FAKE.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$SALA_LOG"\nc=0; [ -f "$SALA_CODE_FILE" ] && c=$(cat "$SALA_CODE_FILE")\n'
+                '[ "$c" = hang ] && exec sleep 3\n'
+                '[ "$c" = 0 ] && echo \'{"name": "team-back-eng1", "lane": "team-back"}\'\nexit "$c"\n')
+FAKE.chmod(0o755)
+os.environ.update(STACKSHOT_SALA=str(FAKE), SALA_LOG=str(T / "sala.log"), SALA_CODE_FILE=str(T / "sala.code"))
+def code(c): (T / "sala.code").write_text(str(c))
+def calls(): return (T / "sala.log").read_text().splitlines() if (T / "sala.log").exists() else []
+def logged(): return [json.loads(x) for x in (T / "state/autospawn.log").read_text().splitlines()] if (T / "state/autospawn.log").exists() else []
+def events(): return [l["event"] for l in logged()]
+def desk_told(): return [t for t in TOLD if t[1] == U["home-desk"]]
+
+OTHER = T / "boards/other"; (OTHER / "store/b").mkdir(parents=True); (OTHER / "state").mkdir()
+(OTHER / "stackshot.toml").write_text(f'[paths]\nstore = "{OTHER}/store"\nstate = "{OTHER}/state"\n')
+def other_item(i, mover="team-back", priority="p1", status="open"):
+    (OTHER / f"store/b/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] other {i}", "status": status, "metadata": {"mover": mover, "priority": priority}}))
+def other_clear():
+    for f in (OTHER / "store/b").glob("*.json"): f.unlink()
+
+_cfg.CFG["board_create"] = {"boards_dir": str(T / "boards")}
+LEAD = "team-back"
+ASK = "Decide: ship the thing now · Recommend: ship it · Stakes: a week of delay · By: no date"
+def board(n_items=7, idle=(1,), prio="p1"):
+    """a board whose lead holds n_items open items; the `idle` ones have their last real progress 90 minutes before T0, the rest wait on the owner (open and counted, never asked for)"""
+    reset(); other_clear()
+    for f in ("sala.log", "sala.code", "state/autospawn.log", "state/autospawn.json"):
+        if (T / f).exists(): (T / f).unlink()
+    for i in range(1, n_items + 1):
+        waits = {} if i in idle else {"needs": ["decision"], "ask": ASK, "next": f"{OWN}: decide"}
+        item(i, mover=LEAD, up=T0 - 7200, priority=prio if i == 1 else "p2", **waits)
+        progress_at(i, T0 - 90 * MIN)
+def on(**kw): _cfg.CFG["autospawn"] = {"enabled": True, "escalate_project": "projects/ops-desk", **kw}
+def tick(at): return auto_svc.autospawn_tick(T0 + at * MIN)
+
+# ================================================================ 1. the pure rules
+check("1 outcome: the codes 0, 10..15 are the table, anything else (and no code) is `failed`",
+      [AS.outcome(c).kind for c in (0, 10, 11, 12, 13, 14, 15, 99, None)] == ["spawned", "door_off", "cap_reached", "noop", "refused", "exists", "pending", "failed", "failed"])
+check("1 idle: counted from the later of the last progress and the first sight", AS.idle(0, 1000.0, 1000.0 + 3599, 60) is False and AS.idle(0, 1000.0, 1000.0 + 3600, 60)
+      and AS.idle(9000.0, 1000.0, 9000.0 + 600, 60) is False and AS.idle(0, 0, 5000.0, 60) is False)
+check("1 busy: MORE than the bound", [AS.busy(n, 5) for n in (5, 6)] == [False, True])
+check("1 caps: the project's own first, then the total, else none", AS.cap_hit(1, 1, 1, 4) != "" and "project" in AS.cap_hit(1, 1, 1, 4) and "total" in AS.cap_hit(0, 4, 1, 4) and AS.cap_hit(0, 3, 1, 4) == "")
+check("1 settings: a bad count or minutes is the default", AS.count("x", 4) == 4 and AS.count(0, 4) == 4 and AS.count(True, 4) == 4 and AS.count(2, 4) == 2 and AS.minutes(-1) == 60.0 and AS.minutes(30) == 30.0)
+check("1 due: an active item never, a 13 never, a 10 after an hour, a 15 after five minutes and only twice",
+      not AS.due({"active": True, "code": 0, "at": 0}, 1e9) and not AS.due({"code": 13, "at": 0}, 1e9) and not AS.due({"code": 10, "at": 0}, 3599) and AS.due({"code": 10, "at": 0}, 3600)
+      and not AS.due({"code": 15, "at": 0, "tries": 1}, 299) and AS.due({"code": 15, "at": 0, "tries": 1}, 300) and not AS.due({"code": 15, "at": 0, "tries": 2}, 1e9) and AS.due(None, 0))
+
+# ================================================================ 2. the off switch: off is the default and spawns nothing
+board()
+_cfg.CFG["autospawn"] = {}
+check("2 off by default: no setting, no request, no log, no state, however long the item idles", tick(0) == [] and tick(300) == [] and not calls() and not logged() and not (T / "state/autospawn.json").exists(), calls())
+_cfg.CFG["autospawn"] = {"enabled": False}
+check("2 off: `enabled = false` spawns nothing", tick(600) == [] and not calls() and not (T / "state/autospawn.json").exists())
+_cfg.CFG["autospawn"] = {"enabled": "yes"}
+check("2 off: only a real true switches it on", tick(700) == [] and not calls())
+check("2 wiring: the runner's minute set holds the pass", "autospawn_tick" in [t.name for t in runner_svc.ticks()])
+
+# ================================================================ 3. the trigger fires once, with the item id as the reason
+board(); on(); code(0)
+check("3 first sight starts the clock: nothing at once, nothing at 59 minutes", tick(0) == [] and tick(59) == [] and not calls(), calls())
+out = tick(61)
+check("3 an idle p1 item of a busy lead is asked for at 60 minutes: ONE request, the item id as the reason", out == ["a1"] and len(calls()) == 1 and "op spawn" in calls()[0] and "--reason a1" in calls()[0]
+      and "--kind server" in calls()[0] and "--project projects/alpha" in calls()[0] and "--role back" in calls()[0] and f"--lead {LEAD}" in calls()[0], calls())
+check("3 …and never the owner's words", OWN not in calls()[0] and "--words" not in calls()[0])
+check("3 the log line names the item, the lead, the engineer, the lane and the time", len(logged()) == 1 and logged()[0]["event"] == "spawn" and logged()[0]["item"] == "a1" and logged()[0]["lead"] == LEAD
+      and logged()[0]["name"] == "team-back-eng1" and logged()[0]["lane"] == "team-back" and logged()[0]["code"] == 0 and logged()[0]["at"] == T0 + 61 * MIN and logged()[0]["when"], logged())
+check("3 it fires once: later passes ask nothing more and write nothing", tick(62) == [] and tick(300) == [] and len(calls()) == 1 and len(logged()) == 1, calls())
+check("3 the pass writes nothing on the item and tells nobody", rd(1)["updated"] == T0 - 7200 and not TOLD, TOLD)
+check("3 the other items of the lead (progress ahead) were not asked about", all("a%d" % i not in " ".join(calls()) for i in range(2, 8)))
+
+# a confirm, a next edit and a work-line edit are not progress: the item STILL triggers
+board(); on(); code(0)
+tick(0)
+d = rd(1); d["updated"] = T0 + 30 * MIN; d["confirmed"] = T0 + 31 * MIN; d["metadata"]["next"] = f"{LEAD}: a reworded next"
+d["metadata"]["steps"] = [{"text": "stage 1: do it", "status": "open", "by": LEAD, "at": T0, "tag": {"text": "still on it", "state": "in progress", "ts": T0 + 32 * MIN}}]
+d["metadata"]["last_activity"] = {"at": T0 + 32 * MIN, "kind": "update", "what": "still on it"}; put(1, d)
+check("3 a confirm-only item still triggers (the clock is the real progress, not the confirm)", tick(61) == ["a1"] and len(calls()) == 1, calls())
+board(); on(); code(0)
+tick(0); progress_at(1, T0 + 40 * MIN, "commit", "commit on PR 5")
+check("3 a commit is real progress: no request 61 minutes after the first sight, one 60 minutes after the commit", tick(61) == [] and not calls() and tick(101) == ["a1"], calls())
+
+# scope: only the lead's own p1/p2 items, in scope
+board(12); on(); code(0)
+item(1, mover="home-peer", up=T0 - 7200); progress_at(1, T0 - 90 * MIN)
+item(2, mover=LEAD, up=T0 - 7200, priority="p3"); progress_at(2, T0 - 90 * MIN)
+item(3, mover=LEAD, up=T0 - 7200, needs=["decision"], ask="Decide: x · Recommend: y · Stakes: z · By: no date", next=f"{OWN}: decide"); progress_at(3, T0 - 90 * MIN)
+item(4, mover=LEAD, up=T0 - 7200, status="closed"); progress_at(4, T0 - 90 * MIN)
+tick(0)
+check("3 scope: an item its project's lead does not move, a p3, an item waiting on the owner and a closed one are never asked for", tick(120) == [] and not calls(), calls())
+
+# ================================================================ 4. busy means MORE than 5 open p1/p2 items, over every board
+board(5); on(); code(0); tick(0)
+check("4 a lead with exactly 5 open p1/p2 items is not busy", tick(61) == [] and not calls(), calls())
+board(6); on(); code(0); tick(0)
+check("4 a lead with 6 is busy", tick(61) == ["a1"], calls())
+board(3); on(); code(0); other_item(1); other_item(2); tick(0)
+check("4 the count is over every board: 3 here and 2 on another board is 5, not busy", tick(61) == [] and not calls(), calls())
+other_item(3)
+check("4 …and 3 + 3 is 6: busy", tick(122) == ["a1"], calls())
+board(3); on(); code(0); other_item(1); other_item(2); other_item(3, priority="p3"); other_item(4, status="closed"); other_item(5, mover="home-peer"); tick(0)
+check("4 a p3, a closed item and another mover's item on the other board do not count", tick(61) == [] and not calls(), calls())
+
+# ================================================================ 5. the caps: checked by the server before any request
+board(idle=(1, 2)); on(per_project=1); code(0)
+tick(0); out = tick(61)
+check("5 two idle items of one project: the first is asked for, the second is over the per-project cap: ONE request", out == ["a1"] and len(calls()) == 1 and "--reason a1" in calls()[0], (out, calls()))
+check("5 …and projects/ops-desk gets ONE message naming the item and the cap, none to the lead", len(desk_told()) == 1 and "a2" in desk_told()[0][2] and "cap 1 per project" in desk_told()[0][2] and not told(LEAD), TOLD)
+check("5 …and the log says cap_reached", events() == ["spawn", "cap_reached"] and logged()[1]["item"] == "a2", logged())
+tick(70); tick(120)
+check("5 the message is not repeated while the cap holds", len(desk_told()) == 1 and len(calls()) == 1 and len(logged()) == 2, (TOLD, calls()))
+d = rd(1); d["status"] = "closed"; put(1, d)
+check("5 when the engineer's item closes the cap frees: the capped item is asked for once its hour has passed", tick(200) == ["a2"] and len(calls()) == 2 and "--reason a2" in calls()[1], calls())
+
+board(idle=(1, 2)); on(per_project=9, total=1); code(0)
+tick(0); out = tick(61)
+check("5 the total cap: one request, the second item is refused with the total in the escalation message", out == ["a1"] and len(calls()) == 1 and len(desk_told()) == 1 and "cap 1 in total" in desk_told()[0][2], (out, TOLD))
+
+# with no escalation project nobody is told, and the log still has the refusal
+board(idle=(1, 2)); on(per_project=1, escalate_project=""); code(0); tick(0); tick(61)
+check("5 with no [autospawn] escalate_project set a refusal tells nobody and is in the log", not TOLD and events() == ["spawn", "cap_reached"], (TOLD, events()))
+
+# ================================================================ 6. sala's exit codes (the fake sala)
+def run_code(c, ticks):
+    board(); on(); code(c); tick(0)
+    for t in ticks: tick(t)
+run_code(10, [61])
+check("6 exit 10 (the door is off) fails closed: one request, one log line, no message, nothing recorded as spawned", len(calls()) == 1 and events() == ["door_off"] and not desk_told() and not json.loads((T / "state/autospawn.json").read_text())["items"]["a1"]["active"], (calls(), logged()))
+tick(75)
+check("6 …not asked again within the hour", len(calls()) == 1)
+tick(125)
+check("6 …asked again an hour on, the log line not repeated while the answer is the same", len(calls()) == 2 and events() == ["door_off"], (calls(), events()))
+code(0); out = tick(190)
+check("6 …and spawns when the door is on", out == ["a1"] and events() == ["door_off", "spawn"], (out, events()))
+run_code(11, [61])
+check("6 exit 11 (cap reached): one message to the escalation agent, a log line, asked again an hour on without a second message", len(desk_told()) == 1 and events() == ["cap_reached"] and (tick(125), len(calls()) == 2 and len(desk_told()) == 1)[1], (TOLD, events()))
+run_code(12, [61])
+check("6 exit 12 (logged no-op): a log line, no message", events() == ["noop"] and not desk_told() and len(calls()) == 1)
+run_code(13, [61])
+check("6 exit 13 (refused): one message to the escalation agent, and never asked again", len(desk_told()) == 1 and events() == ["refused"] and (tick(300), tick(900), len(calls()) == 1)[2], (TOLD, calls()))
+run_code(14, [61])
+st = json.loads((T / "state/autospawn.json").read_text())["items"]["a1"]
+check("6 exit 14 (an engineer is already on it): recorded as active, never asked again, no message", st["active"] and len(calls()) == 1 and (tick(300), len(calls()) == 1)[1] and not desk_told(), st)
+run_code(15, [61])
+check("6 exit 15 (stuck): asked once more after five minutes, not before", len(calls()) == 1 and (tick(63), len(calls()) == 1)[1] and (tick(67), len(calls()) == 2)[1], calls())
+tick(300); tick(900)
+check("6 …a second stuck answer is ONE message to the escalation agent and no third request", len(calls()) == 2 and len(desk_told()) == 1 and events() == ["pending", "pending"], (calls(), TOLD, events()))
+_cfg.CFG["autospawn"] = {"enabled": True, "sala_timeout": 0.5}; board(); on(sala_timeout=0.5); code("hang"); tick(0)
+check("6 a request that does not end in sala_timeout is a stuck one (read as 15)", tick(61) == [] and json.loads((T / "state/autospawn.json").read_text())["items"]["a1"]["code"] == 15, calls())
+board(); on(); os.environ["STACKSHOT_SALA"] = str(T / "no-such-sala"); tick(0)
+check("6 a sala that cannot be started is a `failed` log line, no message", tick(61) == [] and events() == ["failed"] and not desk_told(), logged())
+os.environ["STACKSHOT_SALA"] = str(FAKE)
+board(); on(sala=str(FAKE)); os.environ["STACKSHOT_SALA"] = str(T / "no-such-sala"); code(0); tick(0)
+check("6 [autospawn] sala names the command, before the environment", tick(61) == ["a1"], calls())
+os.environ["STACKSHOT_SALA"] = str(FAKE)
+
+# ================================================================ 7. a release with the switch off changes nothing for a board that never set it
+board(); _cfg.CFG["autospawn"] = {}
+alarm(T0 + 100 * MIN)
+check("7 the stalled-item alarm is unchanged and still runs with auto-spawn off", not calls() and (T / "state/stall_alarm.json").exists())
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

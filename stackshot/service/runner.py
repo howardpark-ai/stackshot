@@ -42,6 +42,7 @@ from stackshot.fleet import fleet as _fl
 from stackshot.projects import pages as _pages
 from stackshot.router import routing as _routing
 from stackshot.service import audit_notice as _notice
+from stackshot.service import autospawn as _autospawn
 from stackshot.service import checks as _checks
 from stackshot.service import event_waits as _evwaits
 from stackshot.service import fleet_events as _fleetev
@@ -146,6 +147,7 @@ def ticks() -> "list[_minute.Tick]":
         T("clients_tick", lambda: _fleetev.clients_tick(), "fleet"),
         T("pilot_fallback_tick", lambda: _hooks().pilot_fallback_tick(), "fleet", board=True),
         T("stall_tick", lambda: _stalltick.stall_tick(), "fleet", board=True),
+        T("autospawn_tick", lambda: _autospawn.autospawn_tick(), "fleet", board=True),
         T("handback_tick", lambda: _telling.handback_tick(), "fleet", board=True),
         T("loop_tick", lambda: _hooks().loop_tick(), "fleet", board=True),
         T("fleet_publish", lambda: fleet_publish(), "fleet"),
