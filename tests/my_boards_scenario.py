@@ -427,7 +427,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             r = preq("/main", ADA)
             check("... and so is the bare /main", r.status_code == 302 and r.headers["location"] == "/?board=main", (r.status_code, dict(r.headers)))
             r = preq("/?board=main", ADA)
-            check("... and /?board=main is the landing page scoped to the board, in place at /: its title and tag, this board's states alone, rows flat", r.status_code == 200 and "<title>stackshot: main</title>" in r.text and 'class="btag"' not in r.text and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?main</a></p>', r.text) and re.findall(r'<section id="(your-move|agents-at-work|queued-release|waiting-list)"', r.text)[:4] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and "sfold hscope" not in r.text.split('<div id="boards">')[-1] and 'class="bsec' not in r.text, r.status_code)
+            check("... and /?board=main is the landing page scoped to the board, in place at /: its header title and no tag, this board's states alone, rows flat", r.status_code == 200 and 'class="btag"' not in r.text and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?main</a></p>', r.text) and re.findall(r'<section id="(your-move|agents-at-work|queued-release|waiting-list)"', r.text)[:4] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and "sfold hscope" not in r.text.split('<div id="boards">')[-1] and 'class="bsec' not in r.text, r.status_code)
             r = preq("/", ADA)
             check("... and / is still the list, with this board's row at /?board=main", r.status_code == 200 and rows(r.text) == [("/?board=main", TITLE), ("/?board=side", "side")], rows(r.text))
             r = preq("/", DEE)

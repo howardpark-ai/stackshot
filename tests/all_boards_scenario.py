@@ -234,6 +234,11 @@ def boards_in(page):
     return [n for n in order if n in names]
 
 
+def marked(page):
+    """The boards whose chip is marked: a page of one board has no sub-section to name it by."""
+    return re.findall(r'<a class="bchip" href="/\?board=([^"]*)"[^>]*aria-current', page)
+
+
 def states_of(page):
     """[(section id, count, [(board, count)])] for each state section of the page, in order."""
     out = []
@@ -713,7 +718,7 @@ try:
                 check("... the same combination in another order, or a name twice, is the same page", boards_in(preq("/?board=main,side", ADA).text) == ["main", "side"] and boards_in(preq("/?board=main,side,main", ADA).text) == ["main", "side"])
                 check("... a combination with a board of the person's that is down shows it grey, as `/` does", 'class="bsec off"' in preq("/?board=main,lag", ADA).text)
                 r = preq("/?board=side", ADA)
-                check("one board in ?board= is that board's page, drawn in place at /: no redirect, a name twice is the one board", r.status_code == 200 and boards_in(r.text) == ["side"] and boards_in(preq("/?board=main,main", ADA).text) == ["main"], (r.status_code, dict(r.headers)))
+                check("one board in ?board= is that board's page, drawn in place at /: no redirect, a name twice is the one board", r.status_code == 200 and marked(r.text) == ["side"] and not re.search(SUB, boards_html(r.text)) and marked(preq("/?board=main,main", ADA).text) == ["main"], (r.status_code, dict(r.headers)))
                 check("... ?board= with nothing is every board, and the marker of a sent answer (`?sent=..&item=..&board=side`) is no scope", len(boards_in(preq("/?board=", ADA).text)) == 7 and len(boards_in(preq("/?sent=ok&item=a2&board=side", ADA).text)) == 7)
                 secs = lambda t: boards_in(t)
                 check("?board=a&board=b (the key repeated) is the same combination as ?board=a,b: merged with comma lists, de-duplicated, in the file's order; an unknown name among them is the one 404",
