@@ -1375,6 +1375,7 @@ _ABOX_MAX_VH = 40
 # --acc is the one accent of the board: --orange (#ad4608 light, #f0a06a dark), the one orange of every page; --acc, --call (the "your call" markers), --t-you (ui/kit.py) and the tints --t-you-bg and --selbg all read it, none repeats the hex. The main button, the text links, the focus rings and the selected card read --acc. Status colours keep their own tokens (--run the status blue of running and live, --warn the amber, --p1, --ok). tests/ui_guards_scenario.py (its orange part) fails on any other orange.
 # No button is told from another by a colour other than the main one: a destructive action is told by its wording, and red (--p1) is held for state words, never a button.
 # Modifiers: .on a pressed state (aria-pressed: the outline and a light tint turn --acc), .warn a warn-colored edge (the newer-board strip's Reload overrides it with the solid accent look, in the page sheet beside .conn), .busy a request in flight, .ico a square icon button of the title bar.
+#   DONE (`.b.done`): a step form's Done chip, the same solid --acc fill and --on-acc label as the main one (the orange it had until 9b9ad3b3 made it a plain .b), hover, pressed and busy as the main's; it is no composer's Send, so the one-main-per-form rule does not count it.
 # The option cards (the answer box), the tags, the filter chips and the round .fab / #totop pair keep their own looks, styled beside them.
 _BTN_CSS = """
 .b{font:inherit;font-size:13px;line-height:1.2;min-height:32px;padding:5px 12px;border:1px solid var(--ibd,var(--mut));border-radius:8px;background:transparent;color:var(--fg);font-weight:400;display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;cursor:pointer;text-align:left;text-decoration:none;transition:background-color .12s,border-color .12s,color .12s}
@@ -1389,6 +1390,10 @@ _BTN_CSS = """
 @media(hover:hover){.b.main:hover:not(:disabled){background:color-mix(in srgb,var(--fg) 14%,var(--acc));border-color:color-mix(in srgb,var(--fg) 14%,var(--acc));color:var(--on-acc)}}
 .b.main:active:not(:disabled){background:color-mix(in srgb,var(--fg) 24%,var(--acc));border-color:color-mix(in srgb,var(--fg) 24%,var(--acc));color:var(--on-acc)}
 .b.main.busy,.b.main[aria-busy=true],form[aria-busy] .b.main{background:var(--acc);border-color:var(--acc);color:var(--on-acc);opacity:.75}
+.b.done{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:600}
+@media(hover:hover){.b.done:hover:not(:disabled){background:color-mix(in srgb,var(--fg) 14%,var(--acc));border-color:color-mix(in srgb,var(--fg) 14%,var(--acc));color:var(--on-acc)}}
+.b.done:active:not(:disabled){background:color-mix(in srgb,var(--fg) 24%,var(--acc));border-color:color-mix(in srgb,var(--fg) 24%,var(--acc));color:var(--on-acc)}
+.b.done.busy,.b.done[aria-busy=true],form[aria-busy] .b.done{background:var(--acc);border-color:var(--acc);color:var(--on-acc);opacity:.75}
 .b[aria-busy=true]::before{content:"";flex:none;width:12px;height:12px;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:ss-spin .8s linear infinite}
 @keyframes ss-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.b[aria-busy=true]::before{animation-duration:2.4s}}
@@ -1416,7 +1421,7 @@ _SEND_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke
 def _step_done_chip(gid: str, disabled: bool = False) -> str:
     """The step form's Done chip: a small plain .b above the box at its left (_ABOX_CSS), for a step finished with nothing to say (it posts act=done, as before), and the click-open "?" that says what it does and where a note goes.
     It follows the box in the markup, so the box's Send is the form's first act button (Ctrl+Enter sends the note)."""
-    return (f'<div class="astepdone"><button type="submit" class="b" name="act" value="done"{" disabled" if disabled else ""}>{esc(_t("home.step_done"))}</button>'
+    return (f'<div class="astepdone"><button type="submit" class="b done" name="act" value="done"{" disabled" if disabled else ""}>{esc(_t("home.step_done"))}</button>'
             + _xp.explain(f"step-done-{gid}", _t("home.step_done_hint"), _t("home.step_done")) + '</div>')
 def _send_btn(act: str, extra: str = "") -> str:
     """The box's Send button: a submit button named act (value `act`) with the up arrow, labeled by home.send for a screen reader; `extra` is more attributes (disabled, data-needs-text)."""

@@ -321,15 +321,15 @@ def part_button_set():
     check("answer options: one card each, in the order drawn, the recommended one first with its badge and the others without (item page, stored options)",
           cards(pg["a1"]) == {"Ship": ("Ship", True), "Wait": ("Wait", False)} and list(cards(pg["a1"])) == ["Ship", "Wait"], cards(pg["a1"]))
     check("answer options: Yes (recommended) and No cards when none are stored", cards(pg["a2"]) == {"Yes": ("Yes", True), "No": ("No", False)}, cards(pg["a2"]))
-    check("Send is the main .b in every answer box: beside the option cards (item page), the comment box; a step's note arrow is the main .b and its Done chip a plain .b",
-          c(pg["a1"], "act=answer") == [{"b", "main", "sendbtn"}] and c(pg["a2"], "act=answer") == [{"b", "main", "sendbtn"}] and c(pg["a3"], "act=comment") == [{"b", "main", "sendbtn"}] and c(pg["a4"], "act=done") == [{"b"}] and c(pg["a4"], "act=note") == [{"b", "main", "sendbtn"}] and not c(pg["a4"], "act=send"),
+    check("Send is the main .b in every answer box: beside the option cards (item page), the comment box; a step's note arrow is the main .b and its Done chip the orange .b.done",
+          c(pg["a1"], "act=answer") == [{"b", "main", "sendbtn"}] and c(pg["a2"], "act=answer") == [{"b", "main", "sendbtn"}] and c(pg["a3"], "act=comment") == [{"b", "main", "sendbtn"}] and c(pg["a4"], "act=done") == [{"b", "done"}] and c(pg["a4"], "act=note") == [{"b", "main", "sendbtn"}] and not c(pg["a4"], "act=send"),
           (c(pg["a1"], "act=answer"), c(pg["a3"], "act=comment"), c(pg["a4"], "act=done"), c(pg["a4"], "act=note")))
     comm = bd.answer_html(json.loads((T / "store/a/3.json").read_text()) | {"gid": "a3"}, BOX, comment_only=True)
     check("the comment-only box's Send is the main .b", c(comm, "act=comment") == [{"b", "main", "sendbtn"}], comm[-300:])
     hc = cards(home)
-    check("the home row's ask form: the option cards with the recommended one badged, Send the main .b (drawn disabled until a token comes); a step's row note arrow the main .b and its Done chip a plain .b, both drawn disabled the same way",
+    check("the home row's ask form: the option cards with the recommended one badged, Send the main .b (drawn disabled until a token comes); a step's row note arrow the main .b and its Done chip the orange .b.done, both drawn disabled the same way",
           hc.get("Ship") == ("Ship", True) and hc.get("Wait") == ("Wait", False) and not [b for b in buttons(home) if b[1].startswith("choice=")]
-          and c(home, "act=answer") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=answer")) and c(home, "act=done") and all(x == {"b"} for x in c(home, "act=done")) and c(home, "act=note") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=note")) and not c(home, "act=send"),
+          and c(home, "act=answer") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=answer")) and c(home, "act=done") and all(x == {"b", "done"} for x in c(home, "act=done")) and c(home, "act=note") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=note")) and not c(home, "act=send"),
           (hc, c(home, "act=answer"), c(home, "act=done"), c(home, "act=note")))
     check("Watch, Mute and Default are plain .b; the pressed one is .on with aria-pressed=true, the others aria-pressed=false",
           c(pw, "mode=watch") == [{"b", "on"}] and c(pw, "mode=mute") == [{"b"}] and c(pw, "mode=default") == [{"b"}]
@@ -412,6 +412,16 @@ def part_button_set():
         r = ratio(fill_d, t["--bg"]); check(f"{theme}: the disabled main button (fill at {dis_op:.0%}) stays visible on the page: {r:.2f}:1 (1.5 needed) and reads fainter than the live one", 0 < dis_op < 1 and r >= 1.5 and r < ratio(t["--acc"], t["--bg"]), r)
         r = ratio(mix(t["--on-acc"], t["--bg"], dis_op * 100), fill_d); check(f"{theme}: the disabled main button's label is still readable as a label: {r:.2f}:1 (2 needed)", r >= 2, r)
         check(f"{theme}: the accent is not the status blue, and the status blue is what the running and live badges read", t["--acc"] != t["--run"] and ".badge.agent,.badge.due,.badge.done,.badge.w-assigned{--bc:var(--run)}" in css, None)
+    # the Done chip of a step form (the home card of a step, the item page) is solid orange, not the plain outline: 9b9ad3b3 had drawn it a plain .b
+    done_rule = rule(".b.done") or ""
+    check("the Done chip's rule fills with --acc and writes its label in --on-acc, with a --acc edge (never the plain outline, no grey fill)",
+          "background:var(--acc)" in done_rule and "color:var(--on-acc)" in done_rule and "border-color:var(--acc)" in done_rule and "transparent" not in done_rule and "--dis-bg" not in done_rule, done_rule)
+    for theme, t in THEMES.items():
+        r = ratio(t["--on-acc"], t["--acc"]); check(f"{theme}: the Done chip's label on its orange fill ({t['--acc']}) is {r:.2f}:1 (4.5 needed)", r >= 4.5 and t["--acc"] in ("#ad4608", "#f0a06a"), r)
+        for nm, pct in (("hover", hov_pct), ("pressed", act_pct)):
+            r = ratio(t["--on-acc"], mix(t["--fg"], t["--acc"], pct)); check(f"{theme}: the Done chip's label on its {nm} fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
+    check("the Done chip's hover, pressed and busy looks keep the orange fill and its label", all(x in css for x in (".b.done:hover:not(:disabled){background:color-mix(in srgb,var(--fg) 14%,var(--acc))", ".b.done:active:not(:disabled){background:color-mix(in srgb,var(--fg) 24%,var(--acc))",
+          ".b.done.busy,.b.done[aria-busy=true],form[aria-busy] .b.done{background:var(--acc);border-color:var(--acc);color:var(--on-acc);opacity:.75}")), None)
     check("a busy main button keeps its fill and label (the busy fill of the secondary would hide the white label), and the focus ring is the accent",
           all(x in css for x in (".b.main.busy,.b.main[aria-busy=true],form[aria-busy] .b.main{background:var(--acc)", "color:var(--on-acc);opacity:.75}")) and ".b:focus-visible{outline:2px solid var(--acc);outline-offset:2px}" in css, None)
     check("the old blue is left only as the status token --run (and the tags' own --t-agent): no page rule reads it as --acc", "--acc:#2f6fdd" not in css and "--acc:#7fb0ff" not in css and css.count("--run:#2f6fdd") == 1 and css.count("--run:#7fb0ff") == 2 and "#eef3fc" not in css and "#1c2534" not in css, None)

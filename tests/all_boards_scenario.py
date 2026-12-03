@@ -359,7 +359,12 @@ try:
         # a board's markup is placed, never trusted whole
         placed = _view.place('<li><a class="ir-link" href="/items/7"><span class="ir-id">#7</span></a><form class="hanswer" method="post" action="/items/7/answer"><textarea id="atext-7"></textarea></form><a href="#task-7">x</a></li>', "zz", "", True)
         check("place: a foreign row's item link, form and anchors name its board, with unique ids", 'href="/zz/items/7"' in placed and 'action="/zz/items/7/answer"' in placed and 'id="zz--atext-7"' in placed and 'href="#zz--task-7"' in placed and "zz#7" in placed and 'data-base="/zz"' in placed, placed)
-        placed = _view.place('<li><a href="/zz/items/7">x</a></li>', "zz", "/zz", True) + _view.place('<li><a href="//evil.invalid/x">y</a></li>', "zz", "/zz", True)
+        def _idrow(text): return f'<li><a class="ir-link" href="/items/7"><span class="ir-id">{text}</span> <span class="hgoal">t</span></a></li>'
+        for _name in ("alpha", "zz"):      # a board with a name of its own draws alpha#7, a board with none #7 (the id as the board drew it); the page writes the name once either way
+            for _foreign in (False, True):
+                _got = {t: _view.place(_idrow(t), _name, "", _foreign) for t in (f"#7", f"{_name}#7", "7")}
+                check(f"place: {'a foreign' if _foreign else 'this'} board's id reads {_name}#7 once, whether the row drew #7, {_name}#7 or 7", all(f'<span class="ir-id">{_name}#7</span>' in v and f"{_name}#{_name}#" not in v for v in _got.values()), _got)
+        placed = _view.place('<li><a href="/zz/items/7">x</a></li>', "zz", "/zz", True) +_view.place('<li><a href="//evil.invalid/x">y</a></li>', "zz", "/zz", True)
         check("place: a prefixed board's own prefix is not doubled, and a row with a protocol-relative address is not placed", 'href="/zz/items/7"' in placed and "//evil" not in placed and "y</a>" not in placed, placed)
         placed = _view.place('<li><form class="hanswer" action="/items/1/answer"></form><form action="/items/2/answer"></form></li>', "zz", "", True)
         check("place: every form is told its board by the server, ahead of whatever a row said, and a row that says one itself is not placed",

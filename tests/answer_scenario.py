@@ -732,7 +732,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     pg = page("/items/a16").text; pg_done = page("/items/a13?sent=done").text
     check("the item page of a step item draws the step, the optional note box with ONE arrow (act=note, needs text, the first act button) and the Done chip after it in the markup (act=done), no Send note, no comment button, with the token",
           'class="iask istep"' in pg and 'name="act" value="done">Done</button>' in pg and 'name="act" value="note" aria-label="Send" data-needs-text><svg' in pg and "Send note" not in pg and pg.count('name="act"') == 2 and re.findall(r'name="act" value="([a-z]+)"', pg) == ["note", "done"]
-          and 'class="b" name="act" value="done"' in pg and 'class="b main" name="act" value="done"' not in pg and 'value="send"' not in pg and 'value="comment"' not in pg and 'placeholder="Note' not in pg
+          and 'class="b done" name="act" value="done"' in pg and 'class="b main" name="act" value="done"' not in pg and 'value="send"' not in pg and 'value="comment"' not in pg and 'placeholder="Note' not in pg
           and "Note for the next mover (optional)" in pg and "Send with an empty box finishes the step" not in pg and "A note, or nothing to finish the step" not in pg and 'name="token"' in pg and 'name="choice"' not in pg, pg[pg.find("Your step") - 200:][:600] if "Your step" in pg else pg[:300])
     check("after Done the item page's notice names who takes it: Done: home-agent takes it from here.", "Done: home-agent takes it from here." in pg_done, re.findall(r'class="isent[^>]*>.*?</p>', pg_done))
     pg_dn = page("/items/a13?sent=donenote").text; pg_en = page("/items/a13?sent=emptynote").text
