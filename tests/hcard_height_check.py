@@ -1,4 +1,4 @@
-"""Home count cards check (a browser; run by .github/workflows/home-look.yml, not in the suite loop). Serves the real app (the board at the root, the sign-in cookie) on a free
+"""Home count cards check (a manual check, CONTRIBUTING.md; not in the suite loop: CI's runner has no browser). Serves the real app (the board at the root, the sign-in cookie) on a free
 local port from fixture data (no live store, no network) and measures the five count cards on the home page in Chromium:
 
   - at 1280, 800 and 390 px, light and dark, with the side panel open and closed (pinned beside the page at 800 px and up, a drawer under it), every card is exactly 60 px tall

@@ -60,7 +60,7 @@ LAYOUT = r"""() => {
 DONE = r"""() => {
   const clear = c => /^rgba\(.*,\s*0\)$/.test(c) || c === 'transparent';
   let ground = ''; for (const e of [document.body, document.documentElement]) { const c = getComputedStyle(e).backgroundColor; if (!clear(c)) { ground = c; break; } }
-  return [...document.querySelectorAll('button.b.done')].map(b => { const c = getComputedStyle(b); return {who: 'button.b.done in ' + (b.closest('section.bsec') || {id: 'page'}).id, bg: c.backgroundColor, fg: c.color, ground}; });
+  return [...document.querySelectorAll('button.b.done')].map(b => { const c = getComputedStyle(b); return {who: 'button.b.done in ' + (b.closest('section.bsec') || {id: 'page'}).id, bg: c.backgroundColor, fg: c.color, ground, disabled: b.disabled}; });
 }"""
 OPEN_MENU = "() => document.querySelectorAll('details.bsw').forEach(d => d.open = true)"
 HEADERS = {**HL.NAV}

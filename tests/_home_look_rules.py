@@ -161,6 +161,8 @@ def empty_regions(root: Node) -> list[str]:
     out = []
     main = root.first("main") or root      # the page's own content: the side panel's mounts are empty until a script fills them, by design
     for n in _visible_nodes(main):
+        if "attach-chips" in n.cls():
+            continue    # the file chips' slot: a script fills it when a file is attached; the stylesheet hides it while empty, and empty_by_layout (a browser's measure) holds that it takes no room
         if n.tag in BLOCKS and n.tag not in ("details",) and not any(isinstance(k, Node) for k in n.kids) and not vtext(n) and not media(n) and not n.attrs.get("aria-label"):
             out.append(f"[empty-region] {n.desc()} ({n.path()}): a block with no text, no child and no media")
     return out
@@ -345,6 +347,8 @@ def accent_fills(chips: list[dict], scheme: str) -> list[str]:
         if bg is None or fg is None or ground is None:
             out.append(f"[accent-fill] {who}: a color that cannot be read: bg={ch['bg']!r} fg={ch['fg']!r} ground={ch['ground']!r}")
             continue
+        if ch.get("disabled") and scheme == "dark":
+            continue    # by design the dark theme paints a disabled button a flat grey (--dis-bg, render.py); the light theme keeps a disabled chip orange at half strength, which the rule still holds
         if bg[3] < 0.95:
             out.append(f"[accent-fill] {who}: the fill {ch['bg']} is clear or thin (alpha {bg[3]:.2f}): the chip lost its fill")
             continue

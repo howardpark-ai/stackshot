@@ -1,4 +1,4 @@
-"""Phone-width check (a browser; run by .github/workflows/home-look.yml, not in the suite loop). Renders the
+"""Phone-width check (a manual check, CONTRIBUTING.md; not in the suite loop: CI's runner has no browser). Renders the
 board, a project page and an item page from fixture data (long project, session and machine names, many projects, four
 machines, five receivers, long paths, code and links; no live store, no network) and loads each in Chromium:
 

@@ -148,6 +148,14 @@ try:
     check("(7) a fill that is the page's ground, a grey fill and a label that does not read are flagged",
           flagged(R.accent_fills([{**good_light, "bg": "rgb(250, 250, 248)"}], "light"), "accent-fill") and flagged(R.accent_fills([{**good_dark, "bg": "rgb(90, 90, 92)"}], "dark"), "accent-fill")
           and any("4.5" in p for p in R.accent_fills([{**good_light, "fg": "rgb(230, 150, 90)"}], "light")))
+    check("(7) a disabled Done chip is the flat grey in the dark theme (not flagged), and still has to be orange in the light one",
+          not R.accent_fills([{**good_dark, "bg": "rgb(42, 42, 44)", "disabled": True}], "dark") and flagged(R.accent_fills([{**good_light, "bg": "rgb(90, 90, 92)", "disabled": True}], "light"), "accent-fill")
+          and flagged(R.accent_fills([{**good_dark, "bg": "rgb(42, 42, 44)"}], "dark"), "accent-fill"))
+    slot = allp.replace("</nav></header>", '</nav><div class="attach-chips"></div><div class="other"></div></header>', 1)
+    check("(1) the empty file-chips slot is not flagged by the markup rule (the layout rule holds that it takes no room), any other empty block still is",
+          slot != allp and len([p for p in R.empty_regions(R.parse(slot)) if "attach-chips" in p]) == 0 and any("div.other" in p for p in R.empty_regions(R.parse(slot))))
+    check("(1) by layout: an empty file-chips slot that keeps its 8px margin is flagged",
+          flagged(R.empty_by_layout([{"tag": "div", "cls": "attach-chips", "path": "form.hanswer > div.attach-chips", "text": "", "kids": 0, "w": 300.0, "h": 0.0, "mv": 8.0, "painted": False, "media": False}]), "empty-region"))
     check("(7) no Done chip on the page is flagged (a page with none checks nothing)", flagged(R.accent_fills([], "light"), "accent-fill"))
     check("(7) color() reads rgb, rgba and color(srgb ...)", R.color("rgb(1, 2, 3)") == (1.0, 2.0, 3.0, 1.0) and R.color("rgba(1, 2, 3, 0.5)")[3] == 0.5 and R.color("color(srgb 1 0 0 / 0.25)") == (255.0, 0.0, 0.0, 0.25))
     check("a rule's problem line starts with its name and names the element", all(p.startswith("[") and "] " in p for p in R.empty_regions(R.parse('<div class="x"></div>'))) and "div.x" in R.empty_regions(R.parse('<div class="x"></div>'))[0])
