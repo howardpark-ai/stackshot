@@ -1718,6 +1718,30 @@ check("plan --only with a map is balanced by it like the whole plan (here the wh
 check("plan --only: a name that is not a suite of this checkout is refused (exit 2, the name said), as `run` refuses it, so a stale selection cannot pass by running nothing",
       rc_u == 2 and "no_such_suite" in err_u, (rc_u, err_u))
 check("plan with no --only (main's and the entry's plan) prints no `large` line: the output of those events is what it was", "large" not in pl_nomap and "large" not in pl_timed)
+# ---- fewer shards for a smaller selection (s464): a pull request whose selection is just over SHARD_MIN does not take six runners. The GitHub Free plan runs 20 jobs at a time, so every runner a queued PR asks for
+# can make another PR wait; the tests of an entry take 10 to 14 minutes, the waits for a runner 50 to 90. The count is ceil(selected / SHARD_BUDGET), at most SHARDS, and the `matrix` line of `plan` lists those shards alone.
+sc = getattr(sm, "shard_count", None)
+SB = getattr(sm, "SHARD_BUDGET", None)
+check("suitemap.py: shard_count(n) is ceil(n / SHARD_BUDGET) between 1 and SHARDS: one for nothing, SHARDS for a whole run",
+      callable(sc) and isinstance(SB, int) and SB > 0 and all(sc(n) == min(sm.SHARDS, max(1, -(-n // SB))) for n in (0, 1, SB, SB + 1, sm.SHARD_MIN, 3 * SB, 99 * SB)) and sc(0) == 1 and sc(len(every)) == sm.SHARDS and sc(sm.SHARD_MIN) < sm.SHARDS,
+      (sc and [sc(n) for n in (0, 1, sm.SHARD_MIN, len(every))], SB))
+def matrix_of(po): return json.loads(" ".join(po["matrix"])) if "matrix" in po else None
+def used(po): return [i for i in range(sm.SHARDS) if po[f"shard{i}"]]
+if callable(sc):
+    SIZES = [(sm.SHARD_MIN, sc(sm.SHARD_MIN)), (sm.SHARD_MIN + SB, sc(sm.SHARD_MIN + SB)), (len(every), sm.SHARDS)]
+else:
+    SIZES = [(sm.SHARD_MIN, 2), (sm.SHARD_MIN + 20, 3), (len(every), sm.SHARDS)]
+for n, k in SIZES:
+    rc_n, po_n, _ = plan_only(every[:n])
+    check(f"plan --only: a selection of {n} suites is planned into {k} shards, `matrix` lists shard 0..{k - 1} alone, and the other lists are empty ({sm.SHARDS} shard lines stay: the job's outputs do not change)",
+          rc_n == 0 and matrix_of(po_n) == {"shard": list(range(k))} and used(po_n) == list(range(k)) and exactly(po_n, every[:n]) and sorted(po_n) == sorted([f"shard{i}" for i in range(sm.SHARDS)] + ["large", "matrix"]),
+          (rc_n, po_n.get("matrix"), used(po_n)))
+full_lines = {l.split("=", 1)[0]: l.split("=", 1)[1].split() for l in real("plan", "--of", str(sm.SHARDS)).stdout.splitlines()}
+check("plan: a selection under SHARD_MIN, or none at all, has a matrix of shard 0 (the measure job does not run for it), and a plan with no --only (an entry's and main's) lists every shard",
+      matrix_of(po_small) == {"shard": [0]} and matrix_of(po_empty) == {"shard": [0]} and matrix_of(full_lines) == {"shard": list(range(sm.SHARDS))},
+      (po_small.get("matrix"), po_empty.get("matrix"), full_lines.get("matrix")))
+check("tests.yml: the measure matrix is the plan's `matrix` output (fromJSON), so a leg that is not planned is never started and holds no runner; the shards job hands the output on",
+      mj["strategy"]["matrix"] == "}" and pj["outputs"].get("matrix") == "}" and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), pj.get("outputs")))
 # the steps' shell, with uv stubbed. GitHub's default shell is `bash -e`.
 STUB = T / "stubbin"; STUB.mkdir()
 (STUB / "uv").write_text(f"""#!/bin/sh
