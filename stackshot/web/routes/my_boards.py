@@ -138,12 +138,13 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
         cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards]))
         chips = _view.chips([n for n, _t in boards], _scope_href, scope, _view.totals_tip(reads))
-        body = board.sent_notes_html() + (_view.closed_body(reads, closed_of) if closed else _view.body(reads, _scope_href, _own, heading))
+        body = board.sent_notes_html() + (_view.closed_body(reads, closed_of) if closed else _view.body(reads, _own, heading))
         tail = R.row_scripts()
         conn = _live.banner(board.when(board.now))
     else:
         body = f"<h1>{title}</h1>" + ("<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>")
-    body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'      # under the list for a member and for a person with no board here alike: the latter's page has no header or menu
+    if not (member and enabled()):      # the header's ▾ menu has the Sign out item; a page with no header (a person of another board or none) or no menu (this server offers no sign-in) keeps the link here
+        body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'
     if conn:      # the page that shows boards keeps itself current (web/landing_live.py)
         live = _live.fingerprint(cards, chips, body) + _live.script()
     if not member:
