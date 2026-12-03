@@ -167,7 +167,9 @@ try:
         check("undo (slow reply): the label goes Undo to Clear, nothing between, at one width", labels(rec) == ["Undo", "Clear"] and len(widths(rec)) == 1, (labels(rec), widths(rec)))
         H.done()
         # a failure: the row, the label and the width come back, and the short error shows
-        reland(); pg.goto(BASE + "/closed"); w0 = pg.eval_on_selector(SEL, "b => b.getBoundingClientRect().width")
+        reland(); pg.goto(BASE + "/closed")
+        k0 = pg.eval_on_selector_all("li.lrow[data-key]", "els => els.map(e => e.getAttribute('data-key'))")[0]      # a close's key carries the time it was recorded, so a land again makes new keys
+        ROW = f'li.lrow[data-key="{k0}"]'; SEL = ROW + " .ir-act button"; w0 = pg.eval_on_selector(SEL, "b => b.getBoundingClientRect().width")
         H = Hold(pg, "**/landed/clear"); pg.evaluate(REC, SEL); pg.click(SEL); H.arrived(); pg.wait_for_timeout(150); H.release(fail=True); rec = stop(pg)
         cleared = pg.evaluate("sel => document.querySelector(sel).classList.contains('lcleared')", ROW)
         err = pg.text_content(".lerr") if pg.query_selector(".lerr") else None
