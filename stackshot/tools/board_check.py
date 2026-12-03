@@ -1,7 +1,7 @@
 """board_check.py: `stackshot board check NAME|CONFIG [--live]`, the check that a board added after the first one is wired as completely as the first (docs/front-door.md, *Checking a board*).
 
 `board-create` makes a board that starts and answers, with the template's values for everything else. A second board went live that way: English pages, every machine shown as
-`a`, no puller reaching it, no minute runner and no audit on its config, template names in [audit], a router that was not logged in, an anchor-hub nobody drained, canvases that
+`a`, no puller reaching it, no minute runner and no audit on its config, template names in [audit], a router that was not logged in, an anchor-hub nobody drained (a board the main instance's anchor-hub serves needs none: `served_by_main`), canvases that
 could not be written, a home the all-boards view refused, and pages the main instance's brain read called not a git copy. Each piece below is one of those, found by a probe
 afterwards; this reads the board's own config (never a live board's, never writing) and says each missing piece in one line: `FAIL <where>: <what>. Fix: <what to do>`.
 
@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from stackshot import paths as _paths
+from stackshot.core import boards as _boards
 
 EXAMPLE = _paths.ROOT / "stackshot.example.toml"
 MAIN_CONFIG = "~/.config/stackshot/stackshot.toml"   # the main instance's config: read explicitly, never whichever STACKSHOT_CONFIG the process holds
@@ -42,6 +43,7 @@ UNITS = (("minute", r"\bstackshot minute\b", "units/stackshot-minute.service.in"
          ("anchor-hub", r"\bstackshot anchor-hub\b", "units/anchor-hub.service.in"))
 AUDIT_TIMER = "units/stackshot-audit.timer.in"
 POINTING = "installed and pointing at this config"
+HUB_PIECES = (("anchor_hub", "hook_url"), ("anchor_hub", "enabled"))     # a board the main instance's anchor-hub serves needs neither (it has no hub of its own to address or start)
 
 
 def _get(cfg: Any, *keys: str) -> Any:
@@ -157,8 +159,28 @@ def _empty(v: Any) -> bool:
     return v is None or (isinstance(v, (str, list, tuple, dict)) and not v) or (isinstance(v, str) and not v.strip())
 
 
-def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] | None, unit_dir: Path) -> list[tuple[str, str, str]]:
-    """(where, what, fix) for each piece the config and the files lack. Reads only. `template` None (the shipped template could not be read): the comparison with it is left out."""
+def served_by_main(config: Path, main: dict[str, Any] | None) -> bool:
+    """Whether the main instance's anchor-hub reads this board's anchors (anchors/anchorhub/core.py load_board_routes): the main config has [anchor_hub] enabled and its [board_create]
+    boards_dir holds this board (core/boards.py, the listing the hub itself uses) as a board it can read. Not known (no main config): False."""
+    if main is None or _get(main, "anchor_hub", "enabled") is not True:
+        return False
+    try:
+        found, _ = _boards.readable_in(_boards.boards_dir_of(main))
+        mine = os.path.realpath(config)
+        return any(b.config and os.path.realpath(b.config) == mine for b in found)
+    except OSError:
+        return False
+
+
+def hub_fix(own: str, main_config: Path) -> str:
+    return (f"either the board's own anchor-hub ({own}), or the main instance's, which serves this board with both [anchor_hub] pieces left as they are when the board is a folder of "
+            f"[board_create] boards_dir in the main config ({main_config}; --main-config) and that config has [anchor_hub] enabled = true")
+
+
+def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] | None, unit_dir: Path, main: dict[str, Any] | None = None,
+                    main_config: Path | None = None) -> list[tuple[str, str, str]]:
+    """(where, what, fix) for each piece the config and the files lack. Reads only. `template` None (the shipped template could not be read): the comparison with it is left out.
+    `main`: the main instance's parsed config; a board its anchor-hub serves (served_by_main) is not asked for the two [anchor_hub] pieces."""
     out: list[tuple[str, str, str]] = []
 
     def bad(where: str, what: str, fix: str) -> None:
@@ -172,15 +194,22 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
     names = _path(_get(cfg, "paths", "fleet_names"))
     if names is None or not _isfile(names):
         bad("[paths] fleet_names", f"{names or 'unset'} is not a file, so every machine is shown as `a`", "point it at the board's session-names.tsv and make the file")
+    mc = main_config or Path(os.path.expanduser(MAIN_CONFIG))
+    by_main = served_by_main(config, main)
     for sec, key in TEMPLATE_VALUES:
+        if by_main and (sec, key) in HUB_PIECES:
+            continue
         have = _get(cfg, sec, key)
         tpl = _get(template, sec, key) if template is not None else None
         if _empty(have) or (tpl is not None and have == tpl):
             bad(f"[{sec}] {key}", "still the template value" if not _empty(have) else ("empty" if have is not None else "unset"),
-                LANE_FIX if (sec, key) == ("router", "command") else f"set this board's own {key}")
+                LANE_FIX if (sec, key) == ("router", "command") else
+                hub_fix(f"set this board's own {key}", mc) if sec == "anchor_hub" else f"set this board's own {key}")
     for sec, key in MUST_BE_ON:
+        if by_main and (sec, key) in HUB_PIECES:
+            continue
         if _get(cfg, sec, key) is not True:
-            bad(f"[{sec}] {key}", "off (the template's value)", f"set {key} = true")
+            bad(f"[{sec}] {key}", "off (the template's value)", hub_fix(f"set {key} = true", mc) if sec == "anchor_hub" else f"set {key} = true")
     if not _get(cfg, "agents_box", "ssh"):
         bad("[agents_box] ssh", "unset: the router's and the audit's calls run on the server's own box, which is not logged in", "set ssh to the agents' box (docs/agents-box.md)")
     state, secrets = _path(_get(cfg, "paths", "state")), _path(_get(cfg, "paths", "secrets"))
@@ -414,7 +443,9 @@ def check(config: Path, live: bool, unit_dir: Path, name: str = "", main_config:
         skips.append(f"{SKIP_HERE}: comparison with the shipped template: {EXAMPLE} cannot be read here")
     name = name or str(_get(cfg, "behind_frontdoor", "board_name") or "")
     try:
-        problems = static_problems(cfg, config, template, unit_dir)
+        main_path = main_config or Path(os.path.expanduser(MAIN_CONFIG))
+        main, _ = read_main(main_path)
+        problems = static_problems(cfg, config, template, unit_dir, main, main_path)
         found = installed_units(unit_dir, config)
         units = found["minute"] + audit_timers(unit_dir, found["audit"])
     except OSError as e:

@@ -321,6 +321,36 @@ why = chk.probe_route(f"http://127.0.0.1:{raw.getsockname()[1]}", "tok-demo", ti
 raw.close()
 check("route: a reply that is not HTTP fails with a reason, no raise", why.startswith("not reachable"), why)
 
+# ---- 4h. a board the main instance's anchor-hub serves needs no hub of its own
+import tomllib as _toml
+tpl_hook = _toml.loads(chk.EXAMPLE.read_text())["anchor_hub"]["hook_url"]
+no_hub = cli.patch(cli.patch(base_text, "anchor_hub", "hook_url", cli.toml_str(tpl_hook)), "anchor_hub", "enabled", "false")
+CONFIG.write_text(no_hub); make_files(); write_units()
+SERVING = T / "main-serving.toml"
+SERVING.write_text(f'[anchor_hub]\nenabled = true\n[board_create]\nboards_dir = {cli.toml_str(str(BOARD.parent))}\n')
+(DATA / "board-data").mkdir(parents=True, exist_ok=True)
+hub_lines = lambda got: [l for l in got if l.startswith("FAIL [anchor_hub]")]
+got, _ = chk.check(CONFIG, False, UNITS, main_config=SERVING)
+check("a board in the main hub's boards_dir passes both [anchor_hub] pieces", got == [], got)
+rc, out = run_cli("demo-board", "--main-config", str(SERVING))
+check("the CLI passes it too (exit 0)", rc == 0 and "[anchor_hub]" not in out, out)
+got, _ = chk.check(CONFIG, False, UNITS, main_config=T / "no-main.toml")
+check("main config unreadable: both pieces still fail, each Fix names both options",
+      len(hub_lines(got)) == 2 and all("own anchor-hub" in l and "the main instance's" in l for l in hub_lines(got)), got)
+for label, text in (("main hub off", f'[anchor_hub]\nenabled = false\n[board_create]\nboards_dir = {cli.toml_str(str(BOARD.parent))}\n'),
+                    ("board not in main's boards_dir", f'[anchor_hub]\nenabled = true\n[board_create]\nboards_dir = {cli.toml_str(str(T / "elsewhere"))}\n')):
+    SERVING.write_text(text)
+    got, _ = chk.check(CONFIG, False, UNITS, main_config=SERVING)
+    check(f"{label}: both pieces fail with a Fix naming both options", len(got) == 2 and len(hub_lines(got)) == 2
+          and all("set this board's own hook_url" in l or "set enabled = true" in l for l in hub_lines(got))
+          and all("own anchor-hub" in l and "the main instance's" in l and "[board_create] boards_dir" in l for l in hub_lines(got)), got)
+SERVING.write_text(f'[anchor_hub]\nenabled = true\n[board_create]\nboards_dir = {cli.toml_str(str(BOARD.parent))}\n')
+store = DATA / "board-data"; store.rename(DATA / "gone")
+got, _ = chk.check(CONFIG, False, UNITS, main_config=SERVING)
+check("a board the hub cannot read (its store is gone) is not served: both pieces fail", len(hub_lines(got)) == 2, got)
+(DATA / "gone").rename(store)
+CONFIG.write_text(base_text)
+
 # ---- 5. a board that is not there
 rc, out = run_cli("no-such-board")
 check("a board that is not there exits 2", rc == 2 and "no config at" in out, out)
