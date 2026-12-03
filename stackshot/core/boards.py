@@ -115,10 +115,21 @@ RECORD_FILE = "project-record.json"     # projects/project_registry.py record_pa
 RECORD_SECTION = "projects"             # ...and its SECTION: {project key: entry}, an entry's "agents" a {agent name: record}
 
 
+def project_label(key: object, entry: dict) -> str:
+    """What a reader calls a project: its `page` (a path such as `projects/alpha`, a trailing `.md` stripped; none when it is a link or holds a space), else its `name`, else the section key (a permanent id)."""
+    page = entry.get("page")
+    if isinstance(page, str):
+        page = page.strip()
+        if page and "://" not in page and not any(c.isspace() for c in page):
+            return page.removesuffix(".md") or str(key)
+    name = entry.get("name")
+    return name.strip() if isinstance(name, str) and name.strip() else str(key)
+
+
 def agent_boards(boards: list[Board], unreadable: list[tuple[str, str]] | None = None) -> dict[str, list[tuple[str, str]]]:
-    """{agent name: [(board name, project key), ...]} for each agent on the `agents` map of a project of the record of any of `boards`, in the order of `boards`.
+    """{agent name: [(board name, project label), ...]} (the label is `project_label`) for each agent on the `agents` map of a project of the record of any of `boards`, in the order of `boards`.
     An agent belongs to exactly one board, so a name with more than one distinct board is the case a reader reports. A board with no store or no record file holds no agents; a record that cannot be
-    read (not JSON, not an object, a read error) is left out and added to `unreadable` as (board name, why) when that list is given. A project with no `agents` key is fine."""
+    read (not JSON, not an object, a read error) is left out and added to `unreadable` as (board name, why) when that list is given. A project with no `agents` key is fine, and a project whose `status` is `archived` (any case) is skipped."""
     out: dict[str, list[tuple[str, str]]] = {}
     for b in boards:
         if b.store is None:
@@ -135,8 +146,10 @@ def agent_boards(boards: list[Board], unreadable: list[tuple[str, str]] | None =
                 unreadable.append((b.name, (getattr(e, "strerror", None) or str(e) or type(e).__name__)[:120]))
             continue
         for key, entry in sec.items():
+            if isinstance(entry, dict) and str(entry.get("status", "")).strip().lower() == "archived":
+                continue
             agents = entry.get("agents") if isinstance(entry, dict) else None
             for name in agents if isinstance(agents, dict) else []:
                 if isinstance(name, str) and name:
-                    out.setdefault(name, []).append((b.name, str(key)))
+                    out.setdefault(name, []).append((b.name, project_label(key, entry)))
     return out

@@ -386,6 +386,25 @@ check("the same agent twice inside one board is not reported", got == [], got)
 record(OWN_STORE, proj_2=["demo-main"], proj_5=["dev-main"])
 lines, got, sk = agent_lines()
 check("the checked board's own record counts against the folder's", len(lines) == 1 and "agent dev-main" in lines[0] and "board demo-board" in lines[0], got)
+def raw(store, **projects):
+    (store / "project-record.json").write_text(json.dumps({"projects_schema": 1, "projects": projects}))
+
+
+ag = lambda *n: {a: {"front": True} for a in n}
+raw(MAIN_STORE, proj_a={"name": "Alpha", "page": "projects/alpha.md", "status": "active", "agents": ag("ops-build")})
+raw(OTHER_STORE, proj_b={"name": "Beta", "page": "projects/beta", "agents": ag("ops-build")})
+lines, got, sk = agent_lines()
+check("the line names each project's page (a trailing .md stripped), never the section key",
+      len(lines) == 1 and "board main, project projects/alpha;" in lines[0] and "board dev-board, project projects/beta)" in lines[0] and "proj_a" not in lines[0] and "proj_b" not in lines[0], got)
+raw(MAIN_STORE, proj_a={"name": "Alpha", "page": "https://example.com/a b", "agents": ag("ops-build")})
+raw(OTHER_STORE, proj_b={"page": "two words", "agents": ag("ops-build")})
+lines, got, sk = agent_lines()
+check("a link-shaped page falls back to the name; with no name either, to the id",
+      len(lines) == 1 and "board main, project Alpha;" in lines[0] and "board dev-board, project proj_b)" in lines[0], got)
+raw(MAIN_STORE, proj_a={"name": "Alpha", "page": "projects/alpha", "status": "Archived", "agents": ag("ops-build")})
+lines, got, sk = agent_lines()
+check("an archived project (any case) holds no agents", got == [], got)
+
 record(OWN_STORE, proj_2=["demo-main"])
 (OTHER_STORE / "project-record.json").write_text("{not json")
 lines, got, sk = agent_lines()
