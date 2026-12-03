@@ -1,11 +1,13 @@
 """anchor-hub — receive change events on a project's anchors and push a one-line notice into the sessions bound to them
 (the session-anchors PRD in the config repo). The hub is stackshot/anchors/anchorhub/core.py; the receivers are stackshot/anchors/anchorhub/{slack,gworkspace,notion,github}.py
 (one module each since an earlier change). Bindings come from the board store (board-data/anchors.json: a project's anchors →
-its name line (`display-name:`), which the router stands in for, + the movers of its open items in scope) plus extra.json in the hub's state dir. Delivery goes through push.py.
+its name line (`display-name:`), which the router stands in for, + the movers of its open items in scope) plus extra.json in the hub's state dir, and from the store of every other
+board of `[board_create] boards_dir` on this machine (a folder with a stackshot.toml; a board that cannot be read is skipped with one log line). A notice for a binding goes to the board
+the binding came from: its routing log, its inbox and queues. Delivery goes through push.py.
 
   stackshot anchor-hub            run (systemd user service anchor-hub.service)
   stackshot anchor-hub status     print bindings + last events
-  stackshot anchor-hub bindings   print the materialised anchor → sessions map
+  stackshot anchor-hub bindings   print the materialised anchor → sessions map (every board's; a board other than this one's is named after the sessions)
   stackshot anchor-hub -h         this text (any other word is refused: it never starts a hub)
 """
 import os as _os, sys as _sys
@@ -35,7 +37,7 @@ def standby() -> None:
     srv.shutdown()
     os._exit(0)
 if __name__ == "__main__" and _ro.is_read_only() and (sys.argv[1] if len(sys.argv) > 1 else "run") == "run": standby()
-from stackshot.anchors.anchorhub.core import Hub, ADIR, CTL, ENVF, MIRROR, RESCAN, STATUS, _cfg, load_bindings, log, now_iso, start_receiver
+from stackshot.anchors.anchorhub.core import Hub, ADIR, CTL, ENVF, MIRROR, RESCAN, STATUS, _cfg, load_bindings, log, now_iso, start_receiver, _BOARDS, _BOARD_BINDINGS
 from stackshot.anchors.anchorhub import slack, gworkspace, notion, github
 
 # ---------- the bindings' watch ----------
@@ -74,7 +76,9 @@ def main():
         print(f"anchor-hub: unknown command {cmd!r} (run, status or bindings; -h for usage)", file=sys.stderr)
         sys.exit(2)
     if cmd == "bindings":
-        for a, s in sorted(load_bindings().items()): print(f"{a:24} → {', '.join(sorted(s))}")
+        for a, s in sorted(load_bindings().items()):
+            where = [n for n, bb in sorted(_BOARD_BINDINGS.items()) if a in bb]
+            print(f"{a:24} → {', '.join(sorted(s))}" + (f"   [also on: {', '.join(where)}]" if where else ""))
         return
     if cmd == "status":
         print(open(STATUS).read() if os.path.exists(STATUS) else "no status file (hub not running?)")
@@ -94,7 +98,8 @@ def main():
     from watchdog.observers import Observer
     dirty = threading.Event()
     obs = Observer()
-    watch_dirs(obs, change_handler(dirty), glob.glob(f"{MIRROR}/?") + [MIRROR, ADIR])      # MIRROR itself: anchors.json + projects.json
+    others = [str(b.store) for b in _BOARDS.values()]      # every other board's store, as this board's own (the boards listed at start; one made later is read at the next RESCAN)
+    watch_dirs(obs, change_handler(dirty), glob.glob(f"{MIRROR}/?") + [MIRROR, ADIR] + [d for o in others for d in glob.glob(f"{o}/?") + [o]])      # MIRROR itself: anchors.json + projects.json
     obs.daemon = True; obs.start()
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

@@ -1176,6 +1176,9 @@ if __name__ == "__main__":
     elif cmd == "list":
         for p, es in load().items():
             print(p); print(fmt(es))
+    elif cmd == "routes-json":
+        # `routes()` of the config this process runs with, as one JSON object {anchor id: [route]}: how anchor-hub reads another board's bindings (STACKSHOT_CONFIG=<that board's toml>)
+        print(json.dumps(routes(), ensure_ascii=False))
     else:
         b, fl = bindings()
         for a, s in sorted(b.items()):
