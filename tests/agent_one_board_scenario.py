@@ -5,7 +5,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
   1  same board   adding an agent to a project of this board, and the same agent again, works
   2  other board  adding an agent that is listed on a project of another board is refused (409) with a message that names the agent, that board, and the fix (agent-retire there, or another name);
                   the name is matched without case, and nothing is written to this board's record
-  3  not a clash  an agent retired on the other board (gone from its map), one on an archived project there, and one whose roles.json entry there carries renamed_to, are each added
+  3  not a clash  an agent retired on the other board (gone from its map), one on an archived project there, and one whose roles entry there carries renamed_to, are each added
 
     tests/run-suite agent_one_board        -> exit 0 / 1"""
 import json, os, re, sys, pathlib, logging, time
@@ -43,6 +43,7 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
+from stackshot.core import boards
 from stackshot.projects import pages as p
 from stackshot.projects import project_verbs as pv
 p.cmd_registry(quiet=True)
@@ -76,7 +77,7 @@ put_dev({"old-eng": {"front": True, "mandate_line": "x"}}, status="archived")
 check("3: an agent on an archived project of the other board is added", pv.agent_add("home-mine", "old-eng", True, "x")["changed"] is True)
 pv.agent_retire("home-mine", "old-eng")
 put_dev({"was-eng": {"front": True, "mandate_line": "x"}})
-(dev / "state/roles.json").write_text(json.dumps({"sessions": {"was-eng": {"role": "front", "renamed_to": "now-eng"}}}))
+(dev / "state" / boards.ROLES_FILE).write_text(json.dumps({"sessions": {"was-eng": {"role": "front", "renamed_to": "now-eng"}}}))
 check("3: an agent the other board renamed (renamed_to) is added", pv.agent_add("home-mine", "was-eng", True, "x")["changed"] is True)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

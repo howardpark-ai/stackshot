@@ -195,7 +195,7 @@ def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, st
 
 def other_board_of(name: str) -> tuple[str, str] | None:
     """(board name, project label) of the project of another board that lists the agent `name` (matched without case), or None. One board per agent: a verb that lists an agent calls this and refuses on a hit.
-    The main board (this process's) is not looked at. An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles.json keeps only as the old name of
+    The main board (this process's) is not looked at. An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles-own.json keeps only as the old name of
     a renamed session (`renamed_to`) is none either. Never raises: a board that cannot be read lists nobody."""
     try:
         others = [b for b in listing()[0] if not b.main]
