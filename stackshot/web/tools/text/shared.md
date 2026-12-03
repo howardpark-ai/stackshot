@@ -280,7 +280,7 @@ parallel bullets go under one parent bullet, indented two spaces. A longer bulle
 count toward the {{DESC_MAX_LINES}}.
 
 ## param LINKS
-The reference links of a decision (the Gmail draft, canvas, page or mockup {{OWNER}} opens before he decides): links=[{"label": "Gmail draft", "url": "https://mail.google.com/..."}],
+The reference links of a decision (the Gmail draft, canvas, page or mockup to open before deciding): links=[{"label": "Gmail draft", "url": "https://mail.google.com/..."}],
 1 to {{LINKS_MAX}} pairs, a label of at most {{LINK_LABEL_MAX}} characters on one line, an https url of at most {{LINK_URL_MAX}} characters with no space in it; a second pair with the same url is dropped. Never put a link in the
 draft text: the card shows these as clickable chips beside the ask, and the paste box holds only text to paste. links=[] (or "none") removes them; a write that does not pass links keeps the stored ones. A write that changes them while
 the item stands on his move counts as changing its question, as a change to the draft or the options does.
