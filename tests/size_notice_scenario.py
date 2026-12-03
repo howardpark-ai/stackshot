@@ -105,5 +105,21 @@ got = _wt_get.stackshot_get(g6)
 check("get: never carries the line (an item over both limits)", NOTE not in got and "limit is 5 open steps" not in got, got)
 r = upd(g6, status="closed", outcome="dropped", reason="not needed", outcome_text="- not needed", dropped=list(range(2, 9)))
 check("update: a closed item carries no line", note_of(r) == "", r)
+# --- the call log: a call whose answer carried the line is tagged `note: ["size"]` (no text), one that did not carries no tag
+from stackshot.core import call_log as _calls
+def logged(call):
+    tok = _calls.begin()
+    try: call()
+    finally: fixes, _ = _calls.end_detail(tok)
+    _calls.record("update", True, item="an-item", sender=BUILD, fixes=fixes, req=1, now=1_800_000_000)
+    return [json.loads(ln) for ln in next((T / "state/calls").glob("*.jsonl")).read_text().splitlines()][-1]
+row = logged(lambda: upd(g_his, next=lines(6, tag='again')))
+check("call log: an update whose answer carried the line is tagged note=size, with no answer text", row.get("note") == ["size"] and NOTE not in json.dumps(row), row)
+row = logged(lambda: upd(new(lines(2))[1], priority='p3'))
+check("call log: an update whose answer carried no line has no note tag", "note" not in row, row)
+row = logged(lambda: new(lines(6)))
+check("call log: a create whose answer carried the line is tagged note=size", row.get("note") == ["size"], row)
+row = logged(lambda: new(lines(2)))
+check("call log: a create whose answer carried no line has no note tag", "note" not in row, row)
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

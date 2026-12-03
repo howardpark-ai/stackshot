@@ -23,6 +23,8 @@ A reply that tells its writer something to look at, with nothing corrected and n
 
     {"t": …, "tool": "update", "ok": true, "note": ["goal-moved"], "item": "board#N", "sender": "my-x"}
 
+A create or update whose answer carries the size notice (service/size_notice.py) is tagged the same way, `"note": ["size"]`, so the calls that carried it can be counted; the notice's text is not logged.
+
 Every other tool's call (get, brief, sessions, anchors, rules, route …) is logged the same way, and a read that errors is logged as refused. Every line the server writes also carries the sizes that let the daily analysis
 (tools/refusal_report.py `daily`) put a token estimate on refusals and retries, and no content:
 
