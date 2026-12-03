@@ -228,7 +228,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         base = _inst.BOARD_URL.rstrip("/")
         out.append("files:\n" + "\n".join(f"- {f['name']} ({_memo.size_words(int(f.get('size') or 0))}) {base}/client/items/{_gh.href_id(str(item.get('gid') or item.get('id')))}/files/{f['id']}/{quote(str(f['name']), safe='')}" for f in _memo.listing(item)))
     idle = m.get("idle") if isinstance(m.get("idle"), dict) else {}
-    if idle.get("poked"):                    # what the idle pass did; the audit skips an item it poked after its last confirm. The idle pass only ever asked the fleet's builder (no code writes `recovery` now; the line reads the record it left), so this line keeps that wording: the hand-off and stall ladders, which can ask a front-only project's -main agent, write their own lines ("handoff:", "stall:")
+    if idle.get("poked"):                    # what the idle pass did; the audit skips an item it poked after its last confirm. The idle pass only ever asked the fleet's builder (no code writes `recovery` now; the line reads the record it left), so this line keeps that wording: the hand-off and stall ladders, which can ask a front-only project's front agent, write their own lines ("handoff:", "stall:")
         w = lambda k: _rmod.when_words(dt.datetime.fromtimestamp(float(idle[k]), _wttext.ZONE))
         out.append(f"idle: poked {idle.get('to') or '?'} {w('poked')}" + (f", the fleet's builder was asked to recover it {w('recovery')}" if idle.get("recovery") else ""))
     from stackshot.audit import hourly_log as _hlog
