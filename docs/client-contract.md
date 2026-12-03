@@ -216,6 +216,23 @@ it leaves out an item that names no session. This read has no key and takes no q
  "canvases": [{"number": 7, "title": "first view", "url": "https://board.example.test/canvas/7"}], "updated": 1789900000.0}
 ```
 
+## One canvas, read by a signed-in caller
+
+`GET /client/canvases/{n}` returns the current page of one canvas, so a caller that shows an item (a chat strip, an item view) can draw it inline; the canvas page itself cannot be framed from another origin. It is read only.
+`{n}` is a canvas number, the one `canvases` of `GET /client/items/{key}` gives.
+
+- **Auth.** The same as `GET /client/items/{key}`: `Authorization: Bearer <machine token>` or a live pass of an approved key; no token, an unknown or revoked one, a Basic credential or a token in the query string is 401, and says nothing of whether the
+  canvas exists. A read-only standby copy serves it.
+- **Shape.** 200, `Cache-Control: no-store`, `{"number", "title", "html"}`. `html` is the page as the board's raw address (`/canvas/<n>/raw`) serves it with no theme: the stored markup with the base theme, link color and tooltip added where the page
+  needs them; an invalid byte reads as U+FFFD. It carries no decision block and names no item.
+- **The sandbox stays.** The page is its author's markup and runs as it would at the raw address. The caller draws `html` in a frame with `sandbox="allow-scripts"` and no `allow-same-origin`, as the board's shell does, so it reaches no cookie, token or
+  page of the caller's.
+- **Refusals.** 401 as above; 404 `{"error": ...}` for a number that is no canvas number, a canvas the store does not have, or one with no current page yet; 500 `{"error": ...}` for a record or page file that is there and cannot be read.
+
+```json
+{"number": 7, "title": "first view", "html": "<!doctype html><html>...</html>"}
+```
+
 ## The open items a session is the contact of or an observer on
 
 `GET /client/involved?key=<session>` returns the open items a session has been named on as the item's contact or as one of its observers, whoever moves them, for a page that lists what a session has taken on and
