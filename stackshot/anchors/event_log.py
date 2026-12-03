@@ -5,7 +5,7 @@ on a pull request: a CI result (a failure, or a new head that passes, after a fa
 funnel every event passes, appends the line (and `Hub.record`, for a merge the receiver finds out late: an anchor first read on a pull request that merged within the last day). The merge log stays as it is and keeps its own readers; this is a second file, `events.jsonl`, so a server that predates it never reads a line of
 another kind as a merge.
 
-One line per kind of event: {"ts": when the hub saw it, "repo": "owner/repo" as the anchor names it, "n": the pull request's number, "kind": ci_failed | ci_passed | comment | review | merged | commit | verdict | verdict_fail,
+One line per kind of event: {"ts": when the hub saw it, "repo": "owner/repo" as the anchor names it, "n": the pull request's number, "kind": ci_failed | ci_passed | comment | review | merged | opened | commit | verdict | verdict_fail,
 "refs": ["board#N", ...] the board ids the pull request's body names (at most 10), kept for a merge only}. The pass reads it from a byte offset it keeps and ties each line to the open items
 with merge_tie, as a merge is tied. A burst that joins several types in one event (a merge and a comment) is one line for each kind.
 
@@ -52,7 +52,7 @@ from stackshot.anchors import merge_log as _ml
 from stackshot.core import config as _cfg
 
 # The hub's event types (core.GH_TYPES) that are activity, and the kind each is filed as.
-KIND_OF = {"ci_failed": "ci_failed", "ci_passed": "ci_passed", "comment": "comment", "review": "review", "review_comment": "review", "pr_merged": "merged", "pr_commit": "commit", "pr_verdict": "verdict", "pr_verdict_fail": "verdict_fail"}
+KIND_OF = {"ci_failed": "ci_failed", "ci_passed": "ci_passed", "comment": "comment", "review": "review", "review_comment": "review", "pr_merged": "merged", "pr_opened": "opened", "pr_commit": "commit", "pr_verdict": "verdict", "pr_verdict_fail": "verdict_fail"}
 KINDS = frozenset(KIND_OF.values())
 VERDICT_LINE = re.compile(r"verify: (PASS|PASS\+NOTES|FAIL) patch-id=[0-9a-f]{40} head=[0-9a-f]{40}")
 PERSONS_ONLY = frozenset({"comment", "review"})      # the kinds a bot's login is dropped from

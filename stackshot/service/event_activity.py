@@ -88,7 +88,7 @@ def _event_activity_tick(now: float | None = None) -> list[str]:
                     with _writes.ITEM_LOCK:
                         it = _svcstore._load(gid)
                         # read again under the lock: the item may have closed, been put on hold or begun a wait since the tie was made (the same test as _merge_tied)
-                        if it.get("status") == "open" and _event_item_live(it, now) and newest is not None and _lastact.apply(it, [newest], now):
+                        if it.get("status") == "open" and _event_item_live(it, now) and newest is not None and _lastact.apply(it, sigs, now):
                             _writes.save(gid, it, activity=_activity.BOOKKEEPING)
                             saved.append(gid)
                 except Exception as e:  # noqa: BLE001  — one item never stops the others

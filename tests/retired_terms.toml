@@ -50,6 +50,8 @@ allow = [
     "the owner's Claude sessions",
     "the owner's instruction",
     "the owner's answer",
+    "the owner's front agent",      # the stalled p1 alarm: the front agent the item's contact names
+    "the owner's time zone",        # the same alarm text: the ETA is read in the instance's zone
     "the owner's:",
     "the owner's Windows machine",
     "shell command of the owner's",
