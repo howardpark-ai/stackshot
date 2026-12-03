@@ -367,7 +367,7 @@ try:
             for _foreign in (False, True):
                 _got = {t: _view.place(_idrow(t), _name, "", _foreign) for t in (f"#7", f"{_name}#7", "7")}
                 check(f"place: {'a foreign' if _foreign else 'this'} board's id reads {_name}#7 once, whether the row drew #7, {_name}#7 or 7", all(f'<span class="ir-id">{_name}#7</span>' in v and f"{_name}#{_name}#" not in v for v in _got.values()), _got)
-        placed = _view.place('<li><a href="/zz/items/7">x</a></li>', "zz", "/zz", True) +_view.place('<li><a href="//evil.invalid/x">y</a></li>', "zz", "/zz", True)
+        placed = _view.place('<li><a href="/zz/items/7">x</a></li>', "zz", "/zz", True) + _view.place('<li><a href="//evil.invalid/x">y</a></li>', "zz", "/zz", True)
         check("place: a prefixed board's own prefix is not doubled, and a row with a protocol-relative address is not placed", 'href="/zz/items/7"' in placed and "//evil" not in placed and "y</a>" not in placed, placed)
         placed = _view.place('<li><form class="hanswer" action="/items/1/answer"></form><form action="/items/2/answer"></form></li>', "zz", "", True)
         check("place: every form is told its board by the server, ahead of whatever a row said, and a row that says one itself is not placed",

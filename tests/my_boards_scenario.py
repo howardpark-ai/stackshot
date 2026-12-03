@@ -315,6 +315,14 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
               and "<a " not in body and "&#10003;" not in head and "aria-current=\"true\"" not in re.sub(r'<nav class="bchips".*?</nav>', "", head, flags=re.S) and 'class="bmi cur"' not in r.text, body[:400])
         check(f"{path}: the ▾ is named for the account, not for switching boards, and the board-list tooltip is gone", menu is not None and menu.group(1) == _i18n.t("boards.account") and _i18n.t("boards.tip") not in r.text and _i18n.t("boards.switch") not in r.text, menu.group(1) if menu else None)
         check(f"{path}: the chips are the page's one board selector, and the title names what they select", 'class="bchips"' in r.text and r.text.count("<nav class=\"bchips\"") == 1 and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?(all|main, side)</a></p>', r.text) is not None, re.findall(r'<p class="site">.*?</p>', r.text))
+    # a person on exactly one board (dee) has chips at `/` too, so the menu is Sign out alone there as well; the title is the instance's, and the board's tag is only at /<name>/
+    r = req("GET", "/", DEE)
+    menu = re.search(r'<details class="bsw"><summary class="bsw-b" aria-label="([^"]*)">&#9662;</summary><div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
+    body = menu.group(2) if menu else ""
+    check("/ for a person on one board: the ▾ menu holds Sign out alone, labelled by boards.account: no board row, no link, no check mark",
+          menu is not None and menu.group(1) == _i18n.t("boards.account") and body == f'<form class="bso" method="get" action="/ui/logout"><button type="submit" class="bmi out" role="menuitem"><span class="bmn">{_i18n.t("boards.signout")}</span></button></form>'
+          and "<a " not in body and "&#10003;" not in r.text and 'class="bmi cur"' not in r.text, body[:400])
+    check("... the title is the instance title and no board tag is drawn at /", re.search(r"<title>(.*?)</title>", r.text).group(1) == _i18n.t("boards.title") and 'class="btag"' not in r.text, re.findall(r"<title>.*?</title>|<p class=\"site\">.*?</p>|<[^>]*btag[^>]*>", r.text))
     import html as _h
     for path in ("/index.html", "/items/a1"):
         r = req("GET", path, ADA)
@@ -417,6 +425,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             check("... and / is still the list, with this board's row at /main/", r.status_code == 200 and rows(r.text) == [("/main/", TITLE), ("/side/", "side")], rows(r.text))
             r = preq("/", DEE)
             check("... a member of this board only gets the list with the one row, /main/", r.status_code == 200 and rows(r.text) == [("/main/", TITLE)], (r.status_code, dict(r.headers)))
+            r = preq("/main/", DEE)
+            check("... and at /main/ the same person has the board's tag, while the menu is still Sign out alone", r.status_code == 200 and r.text.count('class="btag"') == 1 and re.search(r'<div class="bmenu" role="menu"[^>]*><form class="bso"[^>]*><button[^>]*><span class="bmn">' + re.escape(_i18n.t("boards.signout")) + '</span></button></form></div>', r.text) is not None, (r.status_code, re.findall(r'<[^>]*btag[^>]*>', r.text)))
             r = preq("/", BEA)
             check("... a member of side gets the list with the one row, /side/, the edge's address", r.status_code == 200 and rows(r.text) == [("/side/", "side")], (r.status_code, dict(r.headers)))
             r = preq("/main/", BEA)
