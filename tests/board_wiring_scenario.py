@@ -178,6 +178,12 @@ check("heartbeat is 0 with no state file", chk.heartbeat_sessions(cfg) == 0)
 (STATE / "clients").mkdir(exist_ok=True)
 (STATE / "clients" / "state.json").write_text(json.dumps({"sessions": {"u1": {"machine": "a"}, "u2": {"machine": "a", "gone": True}}}))
 check("heartbeat counts the sessions that are not gone", chk.heartbeat_sessions(cfg) == 1)
+for bad_sessions in ([1, 2], "x", 7, {"u1": 5}):
+    (STATE / "clients" / "state.json").write_text(json.dumps({"sessions": bad_sessions}))
+    try: n = chk.heartbeat_sessions(cfg)
+    except Exception as e: n = repr(e)
+    check(f"heartbeat: a malformed sessions value ({bad_sessions!r}) counts 0 and never raises", n == 0, n)
+(STATE / "clients" / "state.json").write_text(json.dumps({"sessions": {"u1": {"machine": "a"}, "u2": {"machine": "a", "gone": True}}}))
 MAIN = T / "main.toml"; PAGES = DATA / "pages"
 MAIN.write_text(f'[[brains]]\nname = "demo-board"\npath = {cli.toml_str(str(PAGES))}\n')
 seen = []
@@ -423,6 +429,17 @@ CONFIG.write_text(base_text)
 # ---- 5. a board that is not there
 rc, out = run_cli("no-such-board")
 check("a board that is not there exits 2", rc == 2 and "no config at" in out, out)
+
+# a board by name with a main config that cannot be parsed: one line and exit 2, no traceback
+BADMAIN = T / "bad-main-by-name.toml"; BADMAIN.write_text("[board_create\nboards_dir = ")
+os.environ["STACKSHOT_CONFIG"] = str(BADMAIN)
+try:
+    rc, out = run_cli("demo-board")
+except Exception as e:
+    rc, out = None, repr(e)
+finally:
+    del os.environ["STACKSHOT_CONFIG"]
+check("a board by name with a main config that cannot be read exits 2 with one line naming that config", rc == 2 and out.count("\n") == 1 and str(BADMAIN) in out, (rc, out))
 
 print(f"{len(ran)} checks, {len(fails)} failed")
 sys.exit(1 if fails else 0)

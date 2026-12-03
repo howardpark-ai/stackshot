@@ -8,7 +8,7 @@ log line and the others are read; a board that cannot be read once keeps the rou
 that cannot be asked is one "skipped" line and never changes the answer.
 
     tests/run-suite anchor_boards        → exit 0 / 1"""
-import contextlib, http.server, io, json, logging, os, re, sys, threading
+import contextlib, shutil, http.server, io, json, logging, os, re, sys, threading
 import _scratch, _instance
 from pathlib import Path
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -169,6 +169,11 @@ check("boards.listing(client_only=True): it is listed with its puller config and
 dev_srv.asked.clear()
 rc, said = run_released()
 check("release: the client-only board's item is found, its line names the board, it was asked with its own token", rc == 0 and "stackshot: [pullonly] PR #7: ticked the release step of s11" in said and po_srv.asked == [("/client/released", "Bearer po-token")], (rc, said, po_srv.asked))
+bp = T / "boards/badpull/puller"; bp.mkdir(parents=True); (bp / "stackshot.toml").write_text("[client\nurl = ")
+rc, said = run_released()
+check("release: a board whose puller toml does not parse is one skipped line naming it, the other boards are still asked and the exit stays 0",
+      rc == 0 and sum("board badpull skipped" in x for x in said.splitlines()) == 1 and "[pullonly] PR #7" in said, (rc, said))
+shutil.rmtree(T / "boards/badpull")
 po_srv.shutdown(); po_srv.server_close()
 rc, said = run_released()
 check("release: that board down is a skipped line, and the 'no item' line names it among the boards not asked", rc == 0 and "board pullonly skipped" in said and "(looked on: main, dev)" in said and "(not asked: " in said and "pullonly" in said.split("(not asked: ")[-1], (rc, said))
