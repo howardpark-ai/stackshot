@@ -417,8 +417,10 @@ runs on every box.
                                 or a session other than the mover, or completed are left alone, each with why. --dry-run prints what it
                                 would do and writes nothing. One line per item. Exit 0 · 1 refused or not reached. The items are looked for on
                                 this server's board and on every other board of [board_create] boards_dir on this machine (each asked with its
-                                own client config, puller/stackshot.toml of its folder when it has one); a line of another board's item
-                                reads "stackshot: [<board>] …", a board that cannot be asked is one "skipped" line and never changes the exit.
+                                own client config, puller/stackshot.toml of its folder when it has one, a folder that holds only that file
+                                too); a line of another board's item reads "stackshot: [<board>] …", a board that cannot be asked is one
+                                "skipped" line and never changes the exit, and the "no open item" line names the boards looked on and
+                                those not asked. A second board's server reads the last-good record named by its [released] last_good.
   client.py sweep-released [--dry-run]
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
@@ -731,7 +733,7 @@ def recycle_due(argv: list[str], timeout: float = 30.0) -> int:
     return 0
 
 
-RELEASED_USAGE = "usage: client.py released --pr <PR url> --sha <merge commit> [--dry-run]  (the PR is of this repository, or of one the server's [released.repos] lists)"
+RELEASED_USAGE = "usage: client.py released --pr <PR url> --sha <merge commit> [--dry-run]  (the PR is of this repository, or of one the server's [released.repos] lists; the other boards of [board_create] boards_dir are asked too, a board that cannot be asked is a line)"
 SWEEP_RELEASED_USAGE = "usage: client.py sweep-released [--dry-run]"
 
 
@@ -778,7 +780,8 @@ def released_one(argv: list[str], timeout: float = 60.0) -> int:
 
 def released(argv: list[str], timeout: float = 60.0) -> int:
     """release.sh, after main's tests passed on a released merge: the server settles the items built for that PR → exit 0, 1 refused or not reached (this board's own server: another board that cannot be asked is a line, never a failure).
-    The items with a release step are looked for on every board of `[board_create] boards_dir` (core/boards.py) beside this server's own, and a line of another board's item names the board."""
+    The items with a release step are looked for on every board of `[board_create] boards_dir` (core/boards.py) beside this server's own, and a line of another board's item names the board. A board that holds only a `puller/stackshot.toml`
+    (a box that pulls its notices) is asked too, with that file's address and token. A board that could not be asked is a "skipped" line, and the "no open item" line names the boards it looked on and the ones it did not ask."""
     a = list(argv); dry = "--dry-run" in a
     a = [x for x in a if x != "--dry-run"]
     opt = _opts(a, ("pr", "sha"), RELEASED_USAGE)
@@ -792,16 +795,16 @@ def released(argv: list[str], timeout: float = 60.0) -> int:
     else:
         lines = _released_lines(d, dry, none_line=False)
     from stackshot.core import boards as _boards
-    try: others, skipped = _boards.listing()
+    try: others, skipped = _boards.listing(client_only=True)
     except Exception as e: others, skipped = [], [("boards", f"{type(e).__name__}: {str(e)[:120]}")]
     for name, why in skipped: print(f"stackshot: board {name} skipped: {why}"[:400])
-    seen = ["main"]
+    seen = ["main"]; missed = [n for n, _ in skipped]
     for b in (x for x in others if not x.main):
         got, why = _released_other(b, opt, dry, timeout)
-        if why: print(f"stackshot: board {b.name} skipped: {why}"[:400]); continue
+        if why: print(f"stackshot: board {b.name} skipped: {why}"[:400]); missed.append(b.name); continue
         seen.append(b.name); lines += got
     if rc == 0 and not lines:
-        lines = ["stackshot: no open item has a release step for " + (f"PR {d.get('pr')}" if isinstance(d, dict) and d.get("pr") else "a pull request that is live") + (f" (looked on: {', '.join(seen)})" if len(seen) > 1 else "")]
+        lines = ["stackshot: no open item has a release step for " + (f"PR {d.get('pr')}" if isinstance(d, dict) and d.get("pr") else "a pull request that is live") + (f" (looked on: {', '.join(seen)})" if len(seen) > 1 or missed else "") + (f" (not asked: {', '.join(missed)})" if missed else "")]
     if lines: print("\n".join(lines))
     return rc
 

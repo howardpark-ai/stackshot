@@ -7,6 +7,9 @@ its name is the folder's name, its store and state are that file's [paths] store
 `listing()` returns the boards and, beside them, one `(name, why)` for each folder that is a board by its file but cannot be read (an unreadable or broken toml, no
 [paths] store, a store that is no readable folder): a reader logs the second list and goes on with the first, so one broken board never stops the others.
 
+A box that only pulls a board's notices (the agents box) holds, for that board, a folder with `puller/stackshot.toml` and no `stackshot.toml`: no store or state to read, but the board's server can be asked. `listing(client_only=True)` also returns such a
+folder, as a Board whose `store` and `state` are None; only the release lookup (fleet/client.py released) asks for it, since every other reader of `listing()` needs a store.
+
 `client_config` is the file a call made AS A CLIENT of that board reads its address and token from: the board's `puller/stackshot.toml` when it has one (a box that only
 pulls the board's notices, its [client] url and secrets), else its own `stackshot.toml`. The main board's is "" (the process's own config).
 Stdlib and core/config.py only."""
@@ -27,8 +30,8 @@ DEFAULT_BOARDS_DIR = "~/.config/stackshot/boards"      # core/board_create.py DE
 class Board:
     name: str
     config: str            # the toml the board runs with; "" for the main board (the config of this process)
-    store: Path            # [paths] store: items, anchors.json, projects.json
-    state: Path            # [paths] state: the board's anchor-hub folder, inbox, routing log
+    store: Path | None     # [paths] store: items, anchors.json, projects.json (None for a client-only board, see the module text)
+    state: Path | None     # [paths] state: the board's anchor-hub folder, inbox, routing log (None for a client-only board)
     client_config: str     # see the module text
 
     @property
@@ -67,23 +70,32 @@ def _read(folder: Path) -> Board:
     return Board(folder.name, str(conf), store, state, str(pull if pull.is_file() else conf))
 
 
-def listing() -> tuple[list[Board], list[tuple[str, str]]]:
-    """(the main board and every other board of boards_dir, in that order and the others by name; (name, why) of each board folder that cannot be read). A board whose store is the main board's is the main board and is not listed twice."""
+def _client_only(folder: Path) -> Board | None:
+    """The board of a folder that has `puller/stackshot.toml` and no `stackshot.toml`, else None."""
+    pull = folder / "puller" / "stackshot.toml"
+    if (folder / "stackshot.toml").is_file() or not pull.is_file():
+        return None
+    return Board(folder.name, "", None, None, str(pull))
+
+
+def listing(client_only: bool = False) -> tuple[list[Board], list[tuple[str, str]]]:
+    """(the main board and every other board of boards_dir, in that order and the others by name; (name, why) of each board folder that cannot be read). A board whose store is the main board's is the main board and is not listed twice.
+    With `client_only`, a folder that holds only `puller/stackshot.toml` is listed too, as a board with no store or state (see the module text)."""
     main = main_board()
     out, skipped = [main], []
     try:
-        folders = sorted(d for d in boards_dir().iterdir() if d.is_dir() and (d / "stackshot.toml").is_file())
+        folders = sorted(d for d in boards_dir().iterdir() if d.is_dir() and ((d / "stackshot.toml").is_file() or (client_only and _client_only(d))))
     except OSError:
         return out, skipped          # no boards folder: the main board alone
     for d in folders:
         if d.name == MAIN:
             continue
         try:
-            b = _read(d)
+            b = _client_only(d) or _read(d)
         except (OSError, ValueError) as e:
             skipped.append((d.name, str(e)[:160]))
             continue
-        if os.path.realpath(b.store) == os.path.realpath(main.store):
+        if b.store is not None and os.path.realpath(b.store) == os.path.realpath(main.store):
             continue
         out.append(b)
     return out, skipped
