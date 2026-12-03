@@ -113,7 +113,7 @@ got, e = route("pat")
 check("no id and no recipient asks no board and is refused with the choices", not got and e.startswith("board required:") and not asked, (got, e, asked))
 DOWN.add("board-b")
 got, e = route("pat", to="shared-main")
-check("a board that does not answer: the other's single yes does not decide, the silent board is named with the fix", not got and e == 'board "board-b" did not answer, so this call cannot be told apart from its words alone; pass board="board-a" or "board-b" on this call.', (got, e))
+check("a board that does not answer: the other's single yes does not decide, the silent board is named with the fix", not got and e == 'board "board-b" did not answer, so this call cannot be placed on one board from its item id or recipient; pass board="board-a" or "board-b" on this call.', (got, e))
 got, e = route("pat", item_id="g7")
 check("... the same for a bare id", not got and "board-b" in e and "did not answer" in e, (got, e))
 got, e = route("pat", to="beta-main")
@@ -165,12 +165,12 @@ async def real_probe():
     fd = os.open(ident_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f: f.write("identity-secret-0123456789abcdef\n")
     tokens = {}
-    for n in ("north", "south", "slow", "junk", "oops"):
+    for n in ("north", "south", "slow", "junk", "oops", "wrong", "refused"):
         tokens[n] = T / f"{n}.token"
         fd = os.open(tokens[n], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f: f.write(f"TOKEN-{n}-0123456789abcdef\n")
     seen, release, tasks, servers = [], asyncio.Event(), set(), {}
-    body_of = {"north": b'{"item": true, "to": null}', "south": b'{"item": false, "to": null}', "junk": b"<html>not json</html>", "oops": b"", "slow": b""}
+    body_of = {"north": b'{"item": true, "to": false}', "south": b'{"item": false, "to": null}', "junk": b"<html>not json</html>", "oops": b"", "slow": b"", "wrong": b'{"item": "yes", "to": null}'}
 
     def handler(name):
         async def serve(reader, writer):
@@ -195,12 +195,15 @@ async def real_probe():
         for n in body_of:
             servers[n] = await asyncio.start_server(handler(n), "127.0.0.1", 0)
         port = {n: sv.sockets[0].getsockname()[1] for n, sv in servers.items()}
-        mf = T / "members-real.json"; mf.write_text(json.dumps({"pat": ["north", "south", "slow", "junk", "oops"]}), encoding="utf-8")
+        import socket
+        with socket.socket() as probe_sock:
+            probe_sock.bind(("127.0.0.1", 0)); port["refused"] = probe_sock.getsockname()[1]      # bound and then closed: nothing listens, a connection is refused
+        mf = T / "members-real.json"; mf.write_text(json.dumps({"pat": ["north", "south", "slow", "junk", "oops", "wrong", "refused"]}), encoding="utf-8")
         st, _ = fc.parse({"frontdoor": {"identity_header": "x-user", "members_file": str(mf), "identity_secret_file": str(ident_file), "backend_timeout_seconds": 0.5,
                                         "backends": [dict(kind="board", name=n, url=f"http://127.0.0.1:{port[n]}/mcp", token_file=str(tokens[n])) for n in tokens]}})
         d = prov.Door(st, fdback.Backends(st))
         got = await infer.over_http(d, "north", "pat", "s12", "alpha-main")
-        check("the real probe asks <board origin>/frontdoor/owns with item and to, and reads the JSON object", got == {"item": True, "to": None}, got)
+        check("the real probe asks <board origin>/frontdoor/owns with item and to, and reads the JSON object", got == {"item": True, "to": False}, got)
         sent = [x for x in seen if x[0] == "north"]
         q = parse_qs(urlsplit(sent[0][1].split(" ")[1]).query) if sent else {}
         check("... the request line, the board's own bearer and the signed identity of the caller",
@@ -214,13 +217,15 @@ async def real_probe():
         took = asyncio.get_running_loop().time() - t0
         check("a board that never answers is None inside the timeout (0.5 s here), and the wait ends", got is None and took < 3, (got, took))
         check("... a body that is no JSON, and an HTTP 500, are None", await infer.over_http(d, "junk", "pat", "s12", None) is None and await infer.over_http(d, "oops", "pat", "s12", None) is None)
+        check("... an object whose asked key is no true or false is None: a yes must be a boolean", await infer.over_http(d, "wrong", "pat", "s12", None) is None)
+        check("... a board whose connection is refused is None at once", await infer.over_http(d, "refused", "pat", "s12", None) is None)
         d.members = lambda: {"pat": ["north", "south", "slow"]}
         try:
             await d.route("pat", {"item_id": "s12"}); r = ""
         except Exception as ex:
             r = str(ex)
         check("through the door: south says no, north says yes, slow never answers: refused, slow named, the fix given",
-              r == 'board "slow" did not answer, so this call cannot be told apart from its words alone; pass board="north", "south" or "slow" on this call.', r)
+              r == 'board "slow" did not answer, so this call cannot be placed on one board from its item id or recipient; pass board="north", "south" or "slow" on this call.', r)
         d.members = lambda: {"pat": ["north", "south"]}
         got = await d.route("pat", {"item_id": "s12"})
         check("through the door: with both boards answering, one yes decides", got == "north", got)

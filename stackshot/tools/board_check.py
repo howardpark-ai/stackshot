@@ -275,9 +275,9 @@ def heartbeat_sessions(cfg: dict[str, Any]) -> int:
     state = _path(_get(cfg, "paths", "state"))
     try:
         sessions = json.loads(_read(state / "clients" / "state.json")).get("sessions") or {}
+        return sum(1 for r in sessions.values() if isinstance(r, dict) and not r.get("gone"))
     except (OSError, ValueError, AttributeError, TypeError):
         return 0
-    return sum(1 for r in sessions.values() if isinstance(r, dict) and not r.get("gone"))
 
 
 def read_main(main_config: Path) -> tuple[dict[str, Any] | None, str]:
