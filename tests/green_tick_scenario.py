@@ -84,7 +84,7 @@ def waits_after(i, dep):
 
 class Hub:
     """GitHub as the pass sees it: the open list, the detail of each pull request, a down switch."""
-    def __init__(self): self.prs = {}; self.down = False; self.reads = []
+    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_mode = "ok"; self.gql = []
     def pr(self, n, ref, sha="s1", state="clean", draft=False, auto=None, merged=False):
         self.prs[n] = {"number": n, "body": f"Why\n\nSee board#{ref}.", "head": {"sha": sha}, "draft": draft, "state": "closed" if merged else "open", "merged": merged, "mergeable_state": state, "auto_merge": auto}
     repo_id = 0
@@ -94,6 +94,15 @@ class Hub:
         if self.down:
             from stackshot.github import ghsync as G
             raise G.GitHubDown(503, "down")
+        if path.endswith("/graphql"):
+            self.gql.append(body)
+            from stackshot.github import ghsync as G
+            if self.queue_mode == "down": raise G.GitHubDown(503, "down")
+            if self.queue_mode == "error": raise G.GitHubError(502, "bad gateway")
+            if self.queue_mode == "errors": return {"errors": [{"message": "rate limited"}], "data": None}
+            if self.queue_mode == "none": return {"data": {"repository": {"mergeQueue": None}}}
+            if self.queue_mode == "garbage": return {"data": "x"}
+            return {"data": {"repository": {"mergeQueue": {"entries": {"nodes": [{"pullRequest": {"number": n}} for n in self.queue]}}}}}
         if path.endswith("/pulls"): return [p for p in self.prs.values() if p["state"] == "open"]
         return self.prs[int(path.rsplit("/", 1)[1])]
 HUB = Hub()
@@ -228,6 +237,40 @@ try:
           and not any(gt.WAITS_FOR_PR.search(s) for s in ("PR 482 is merged", "waits for review", "waits for the release of 5", "wait for PR")), None)
     check("the pattern reads a list of PRs and a repository word before PR: waits for PRs 12 and 13, waits for the widgets PR 3", all(gt.WAITS_FOR_PR.search(s) for s in ("waits for PRs 12 and 13", "home-peer: waits for widgets PR 3", "Waits on the widgets PR #4")), None)
     check("…and not a line where nobody waits, or one that says it no longer does (any more)", not any(gt.WAITS_FOR_PR.search(s) for s in ("nobody waits for PR 5 any more", "nobody waits for PR 5", "it waits for PR 5 any more", "no one else; nobody still waits on PR 6")), None)
+
+    # ================================================================ 3  GitHub's merge queue
+    T0 = now0 + 1000 * MIN
+    put(80); HUB.pr(40, 80); HUB.queue = [40]
+    tick(T0); g0_ = len(HUB.gql); tick(T0 + 31 * MIN); g1_ = len(HUB.gql) - g0_
+    check("a green pull request that is an entry of its repository's merge queue is queued: no notice, no clock", not green_msgs(needle=f"{KEY}40") and not history(80) and prs_state()[KEY + "40"].get("since") is None, (green_msgs(needle=f"{KEY}40"), prs_state().get(KEY + "40")))
+    check("…the queue was asked once a pass for the repository, with the repository's name and the main branch", g1_ == 1 and "mergeQueue" in HUB.gql[0]["query"] and HUB.gql[0]["variables"] == {"org": "acme", "repo": "widgets", "branch": "main"}, (g1_, HUB.gql[:1]))
+    put(81); HUB.pr(41, 81); HUB.queue = [40, 99]
+    tick(T0 + 40 * MIN); tick(T0 + 72 * MIN)
+    check("a green pull request that is not in the merge queue is told as before", len(green_msgs(needle=f"{KEY}41")) == 1 and not green_msgs(needle=f"{KEY}40"), (green_msgs(needle=f"{KEY}41"), green_msgs(needle=f"{KEY}40")))
+    check("…and the first notice's wording is unchanged", f"PR {KEY}41 has been green and mergeable for 32 min and is not queued or waiting" in green_msgs(needle=f"{KEY}41")[0][1], green_msgs(needle=f"{KEY}41"))
+    for i_, mode_ in enumerate(("down", "error", "errors", "none", "garbage")):
+        n_ = 50 + i_; put(100 + i_); HUB.pr(n_, 100 + i_); HUB.queue = [n_]; HUB.queue_mode = mode_
+        tick(T0 + (100 + 100 * i_) * MIN); tick(T0 + (132 + 100 * i_) * MIN)
+        check(f"the merge queue answer failing ({mode_}) is unknown, not queued: the notice still goes", len(green_msgs(needle=f"{KEY}{n_}")) == 1, (mode_, green_msgs(needle=f"{KEY}{n_}")))
+    HUB.queue_mode = "ok"; HUB.queue = []
+    check("queued() reads the entries it is given and nothing when they are unknown", gt.queued("acme/widgets", 7, None, now0, {7, 8}) and not gt.queued("acme/widgets", 7, None, now0, {8}) and not gt.queued("acme/widgets", 7, None, now0, None), None)
+    HUB.queue = [3, 4]; HUB.queue_mode = "ok"; ok_ = gt._queue_entries("acme/widgets"); HUB.queue_mode = "down"; bad_ = gt._queue_entries("acme/widgets"); HUB.queue_mode = "ok"; HUB.queue = []
+    check("the entries of a repository's queue are read as numbers, and an answer that fails is None (unknown), never raised", ok_ == {3, 4} and bad_ is None, (ok_, bad_))
+
+    # ================================================================ 4  which item is told
+    (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://github.com/acme/widgets/pull/5", "items": []}]}))      # a project-wide anchor: the project speaks of acme/widgets, so a bare number in an item's words names a pull request of it
+    T1 = now0 + 2000 * MIN
+    def say(i, text): d_ = rd(i); d_["description"] = text; (T / f"store/a/{i}.json").write_text(json.dumps(d_))
+    put(190); say(190, "- Mentions PR 43 in passing\n- Done when done"); put(191); HUB.pr(43, 191)
+    tick(T1); tick(T1 + 31 * MIN)
+    check("a pull request whose body names an item is told to that item, not to another item whose words only mention its number (the lower id)", len(history(191)) == 1 and not history(190), (history(190), history(191)))
+    put(192); waits_after(192, "a40"); put(193); say(193, "- Mentions PR 44 in passing\n- Done when done"); HUB.pr(44, 192)
+    tick(T1 + 100 * MIN); tick(T1 + 131 * MIN)
+    check("a pull request whose body names an item that waits is that item's stated wait: another item's words mentioning its number do not turn it into a notice", not history(192) and not history(193), (history(192), history(193)))
+    put(194); say(194, "- Mentions PR 45 in passing\n- Done when done"); HUB.pr(45, 999)
+    tick(T1 + 200 * MIN); tick(T1 + 231 * MIN)
+    check("a pull request whose body names no item of the board is still tied by an item's words (as before)", len(history(194)) == 1, history(194))
+    (T / "store/anchors.json").write_text("{}")
 finally:
     checks_svc.check_gh = _orig_gh; gt.time = time
 
