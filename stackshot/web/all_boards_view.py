@@ -4,7 +4,8 @@ The rows are the boards' own. Each board's server draws the rows of its home pag
 at the board they came from (`place`), makes their ids unique on a page that holds several boards, and groups them. It draws no row itself, so a row here is the row of the board's own home:
 the decision cards, the note box with its Send, the Done chip, the item link. Top to bottom:
 
-  1. the header (routes/my_boards.py): the four count cards, each the sum of what the boards that answered counted, a link to its list on this page, and the row of board links (`chips`);
+  1. the header (routes/my_boards.py): the five count cards, each the sum of what the boards that answered counted: four a link to their list on this page, Closed (with its "N new") a link to the review page, since this page holds no
+     closed rows (`closed_body` draws that page's sections for a combination); then the row of board links (`chips`);
   2. one section per board in the members file's order, each with a sticky header (the board's name) over its Your move, On agent, Queued for release and Waiting lists, the
      rows of each in the list's own order; a board with nothing open keeps its name, muted; a board that did not answer is a grey section with its name and a short reason, no count and no rows.
 
@@ -45,10 +46,9 @@ JS = ("<script>(function(){function go(id,e){var all=[].slice.call(document.quer
       "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('nav.hcards a[href^=\"#\"]');if(a)go(a.getAttribute('href').slice(1),e)});"
       "if(location.hash)go(location.hash.slice(1),null)})();</script>")
 
-_ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list", "closed": "closed-list"}      # the home page's section ids, which its count cards link to
-_KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING, "closed": _kit.CLOSED}
-_SHOWN = _rows.LISTS + (_rows.CLOSED,)
-_EMPTY = {"your-move": "home.empty.your_move", "agents": "home.empty.agents", "release": "home.empty.release", "waiting": "home.empty.waiting", "closed": "page.none"}
+_ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list"}      # the home page's section ids, which its count cards link to
+_KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING}
+_EMPTY = {"your-move": "home.empty.your_move", "agents": "home.empty.agents", "release": "home.empty.release", "waiting": "home.empty.waiting"}
 _WHY = {_ab.SLOW: "boards.state.slow", _ab.CLOSED: "boards.state.closed", _ab.REFUSED: "boards.state.refused", _ab.AWAY: "boards.state.away", _ab.ERROR: "boards.state.error"}
 _e = html.escape
 
@@ -168,18 +168,34 @@ def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool, so
                 f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p></section>')
     c, lists, prefix = rd.data["counts"], rd.data["lists"], rd.data["prefix"]
     head = "" if solo else _head(rd, href_of)
-    if not any(c[k] for k in _SHOWN):
+    if not any(c[k] for k in _rows.LISTS):
         return f'<section id="{_e(sid, quote=True)}" class="bsec empty">{head}<p class="empty">{_e(_t("boards.empty"))}</p></section>'
     parts = []
-    for which in _SHOWN:
+    for which in _rows.LISTS:
         rows = [place(m, rd.name, prefix, foreign) for m in lists[which]]
         inner = _more(rows, which) if rows else f'<p class="empty">{_e(_t(_EMPTY[which]))}</p>'
-        if which == _rows.CLOSED and c[which] > len(rows):      # the board keeps the rest: its own Closed page
-            inner += f'<p class="bnote"><a href="{_e(("/" + rd.name if foreign else prefix) + "/closed", quote=True)}">{_e(_t("boards.closed_more", n=c[which] - len(rows)))}</a></p>'
         fold = _e(sid + "-" + which, quote=True)
         parts.append(f'<details class="fold sub" id="{fold}" data-list="{_ANCHOR[which]}" data-fold="{fold}"{" open" if which in _ALL_SHOWN and rows else ""}>'
                      f'<summary>{_e(_kit.title(_KIND[which]))} <span class="count">{c[which]}</span></summary>{inner}</details>')
     return f'<section id="{_e(sid, quote=True)}" class="bsec">{head}{"".join(parts)}</section>'
+
+
+def closed_body(reads: list[_ab.Read], closed_of: Callable[[str], str], heading: str = "") -> str:
+    """The review page's main content for the boards of a combination (`/closed?board=a,b`): one section per board with the board's new closes and its closes of the last 14 days, and one link to that board's
+    own Closed page (`closed_of(name)`), where its New section is cleared (a Clear form per close, Clear all, Undo). The forms are the board's own, so another board's are never drawn or posted from here;
+    a board that did not answer is its grey section with the same link."""
+    out = []
+    for rd in reads:
+        name = _e(rd.name)
+        link = f'<p class="bnote"><a href="{_e(closed_of(rd.name), quote=True)}">{_e(_t("boards.closed.open"))}</a></p>'
+        sid = _e("board-" + rd.name, quote=True)
+        if not rd.ok:
+            out.append(f'<section id="{sid}" class="bsec off"><div class="bhead"><h2 class="bname">{name}</h2></div><p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p>{link}</section>')
+            continue
+        new, n = rd.data["new"], rd.data["counts"][_rows.CLOSED]
+        bits = f'<span class="call"><b>{new}</b> {_e(_t("home.new_word").strip())}</span><span><b>{n}</b> {_e(_kit.word(_kit.CLOSED))}</span>'
+        out.append(f'<section id="{sid}" class="bsec{"" if new or n else " empty"}"><div class="bhead"><h2 class="bname"><a href="{_e(closed_of(rd.name), quote=True)}">{name}</a></h2>{bits}</div>{link}</section>')
+    return f'<h1 class="sr">{_e(heading or _t("boards.closed.title"))}</h1><div id="boards">' + "".join(out) + "</div>"
 
 
 def body(reads: list[_ab.Read], href_of: Callable[[str], str], own_of: Callable[[str], bool], heading: str = "") -> str:

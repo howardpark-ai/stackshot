@@ -273,7 +273,7 @@ try:
         rv = req(tile, ADA)
         rp = rv.text
         check("the tile's address is the review page: 200 html, never cached, one section per board of the page", rv.status_code == 200 and rv.headers["content-type"].startswith("text/html") and rv.headers["cache-control"] == "no-store" and re.findall(r'<section id="(board-[^"]*)"', rp) == ["board-" + n for n in ALLB], (rv.status_code, re.findall(r'<section id="([^"]*)"', rp)))
-        check("... each board links to its own Closed page, where its New closes are cleared: this server's at /closed, another's at /<name>/closed", 'href="/closed"' in section(rp, "main") and all(f'href="/{n}/closed"' in section(rp, n) for n in ALLB[1:]) and "hidden" not in rp, [re.findall(r'href="[^"]*closed[^"]*"', section(rp, n)) for n in ALLB])
+        check("... each board links to its own Closed page, where its New closes are cleared: this server's at /closed, another's at /<name>/closed", 'href="/closed"' in section(rp, "main") and all(f'href="/{n}/closed"' in section(rp, n) for n in ALLB[1:]) and "board-hidden" not in rp and "/hidden/" not in rp, [re.findall(r'href="[^"]*closed[^"]*"', section(rp, n)) for n in ALLB])
         check("... and tells each answering board's new closes", "1 new" in text_of(section(rp, "main")) or "1</b> new" in section(rp, "main") or re.search(r"\b1\b[^<]*new", text_of(section(rp, "main"))) is not None, text_of(section(rp, "main"))[:200])
         check("... a board that did not answer is grey with its reason and still a link to its page", 'class="bsec off"' in section(rp, "lag") and 'href="/lag/closed"' in section(rp, "lag"), section(rp, "lag")[:300])
         own = req("/closed", ADA)

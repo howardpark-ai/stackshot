@@ -294,6 +294,9 @@ async def landed_page(request: Request):
         return g
     from starlette.concurrency import run_in_threadpool
 
+    from stackshot.web.routes import my_boards as _mb
+    if any(request.query_params.getlist("board")) and _mb.enabled():      # the Closed card of a page of several boards: /closed?board=a,b, each board's own page linked
+        return await _mb.closed_review(request)
     rmod = _ui_mods()[0]
 
     kw = {"page": request.query_params.get("page")}        # the Closed page pages its Completed section (?page=N)
