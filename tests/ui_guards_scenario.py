@@ -32,7 +32,7 @@ Covers:
     and the card, its text at 4.5:1 or more and at full strength (--fg, not the muted --mut), the disabled main still visible, the status blue kept for running and live;
   * the stylesheet: the secondary look (outline, no fill, full-strength text, 13 px, 32 px tall, 8 px corners), the light hover and pressed fills, the .on, .warn and .ico modifiers, the focus-visible ring, the busy look,
     the coarse-pointer sizes, the round buttons' 1.5 px edge and hover fill, and no red;
-  * the busy labels: the answer form's pressed Send reads "Sending…", Closed's Clear all reads "Clearing…" (a row's Clear keeps its label and shares a fixed width with Undo), all with aria-busy, and the script puts the label back;
+  * the busy labels: a pressed button (Send, Clear, Clear all) keeps its label, with aria-busy and no ring (a row's Clear shares a fixed width with Undo), and the script puts the state back on a failure;
 
 Part `rows_background` - the background of the item lists:
 

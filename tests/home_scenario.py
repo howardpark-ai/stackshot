@@ -641,7 +641,7 @@ check("send pending: a busy button draws no ring (nothing that takes layout), an
 if shutil.which("node"):
     _send_js = r"""
 const src = require('fs').readFileSync(0, 'utf8').replace(/^<script>/, '').replace(/<\/script>$/, ''); const out = []; let handler = null, resolve, reject, calls = [], replaced = null;
-const SSD = {'js.answer.sending': 'Sending', 'js.answer.nothing_sent': 'Nothing sent: {why}', 'js.answer.bad_reply': 'bad {what}', 'js.answer.no_answer': 'no answer', 'js.answer.unexpected_page': 'page'};
+const SSD = {'js.answer.nothing_sent': 'Nothing sent: {why}', 'js.answer.bad_reply': 'bad {what}', 'js.answer.no_answer': 'no answer', 'js.answer.unexpected_page': 'page'};
 const attrs = el => el.attrs;
 function el(extra) { const e = Object.assign({attrs: {}, hidden: false, disabled: false, textContent: '', innerHTML: ''}, extra);
   e.setAttribute = (k, v) => { e.attrs[k] = v }; e.removeAttribute = k => { delete e.attrs[k] }; e.hasAttribute = k => k in e.attrs; return e; }

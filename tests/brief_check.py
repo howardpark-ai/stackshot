@@ -547,7 +547,7 @@ def rowshut(pg, n):
 
 
 def panelsend(pg):
-    return pg.evaluate("() => { const b = document.querySelector('#brief button[name=act]'); return b ? [b.disabled, b.getAttribute('aria-busy') === 'true' ? 'Sending' : b.textContent] : null }")
+    return pg.evaluate("() => { const b = document.querySelector('#brief button[name=act]'); return b ? [b.disabled, b.getAttribute('aria-busy') === 'true', b.textContent.trim()] : null }")
 
 
 def shut_panel(pg):
@@ -576,7 +576,7 @@ def sc_double(pg, say):
     say("a send under way from the panel shuts the row's Send", shut == [True, "true"], shut)
     say("…and leaving the page is asked about while it is", pg.evaluate(ARMED))
     shut_panel(pg); open_(pg, a); got = panelsend(pg)
-    say("…the item opened again has its Send shut and says it is sending", bool(got) and got[0] and "Sending" in got[1], got)
+    say("…the item opened again has its Send shut and busy, and its label unchanged", bool(got) and got[0] and got[1] is True and "Sending" not in got[2], got)
     pg.evaluate("""(s) => { const r = document.querySelector(s + ' form.hanswer'), p = document.querySelector('#brief form.ianswer'); r.requestSubmit(); if (p) p.requestSubmit();
         for (const f of [r, p]) { const t = f && f.querySelector('textarea'); if (t) t.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', ctrlKey: true, bubbles: true})) } }""", row(a))
     pg.wait_for_timeout(500)
@@ -590,7 +590,7 @@ def sc_double(pg, say):
     pg.route(f"**/items/a{b}/answer", lambda r: rowheld.append(r))
     pg.evaluate(ROW_SEND, row(b)); soon(pg, "(s) => !!document.querySelector(s + ' form.hanswer[aria-busy]')", row(b))
     pg.focus(f"{row(b)} a.ir-link"); pg.keyboard.press("Enter"); loaded(pg, b); got = panelsend(pg)      # by key: a row sending is dimmed and takes no pointer (data-sending), so a click would land on the list
-    say("a send under way from a row shuts the panel's Send", bool(got) and got[0] and "Sending" in got[1], got)
+    say("a send under way from a row shuts the panel's Send", bool(got) and got[0] and got[1] is True and "Sending" not in got[2], got)
     pg.evaluate("() => document.querySelector('#brief form.ianswer').requestSubmit()"); pg.wait_for_timeout(500)
     say("…and the panel sends nothing", count(b) == 1 and len(rowheld) == 1, (count(b), len(rowheld)))
     rowheld[0].abort()
@@ -816,6 +816,9 @@ def sc_row_redrawn(pg, say):
 def sc_redrawn_tip(pg, say):
     n = fresh(); home(pg); open_(pg, n); tid, button = f"#xp-brief-help-a{n}", f"#xpb-brief-help-a{n}"
     pg.click(button)
+    # rewrite() changes the board, and the home page's live poll then swaps its rows and fires stackshot:swapped, which the "?" script also answers by drawing an open one again:
+    # if that lands before the check below, a panel that forgot its own stackshot:redrawn would still show the tip open. So only the panel's event may reach the "?" here.
+    pg.evaluate("() => document.addEventListener('stackshot:swapped', (e) => e.stopImmediatePropagation(), true)")
     rewrite(n, ask=ASK.replace("next version", "newer version"))
     pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 313131}))")
     soon(pg, "() => document.querySelector('#brief').innerText.includes('newer version')")
@@ -901,7 +904,7 @@ MUTANTS = (
     ("the panel's width is not cut to the range", "clamp:function(n){return Math.min(W.max(),Math.max(W.min,n))}", "clamp:function(n){return n}", sc_resize, "a drag to the far left stops at the widest: the smaller of 900 px and 70% of the window"),
     ("the panel's width is not kept", "localStorage.setItem(W.key,String(n))", "0", sc_resize, "a reload keeps the width"),
     ("the handle shows on a phone", "@media(max-width:799.98px){#brief-resize{display:none}", "@media(max-width:799.98px){", sc_resize_phone, "at 390 px the handle is hidden, not just inert"),
-    ("no form is locked during a send", "function lock(f,v){", "function lock(f,v){return;", sc_double, "…the item opened again has its Send shut and says it is sending"),
+    ("no form is locked during a send", "function lock(f,v){", "function lock(f,v){return;", sc_double, "…the item opened again has its Send shut and busy, and its label unchanged"),
     ("the rows are not locked during a send", "all('li.irow.hrow').forEach(function(li){var r=rowForm(li),k=keyOf(li);if(r&&k)l.push([k,r])});", "", sc_double, "a send under way from the panel shuts the row's Send"),
     ("the installed app takes a title link itself", "if(window.ssBrief&&ssBrief.takes(a))return;", "", sc_standalone, "in the installed app a title opens the panel, in the same page"),
     ("a failed read leaves for the item's page", "function failed(me){", "function failed(me){location.assign(page(me.k));return;", sc_failed_load, "a brief that cannot be read stays on the list and says so"),

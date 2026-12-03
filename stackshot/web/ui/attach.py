@@ -37,8 +37,6 @@ CSS = ("form.ianswer,form.hanswer{--panel:var(--card);--border:var(--line);--mut
        "form[data-attach] .attach-btn.b:active:not(:disabled){background:none}"
        "form[data-attach] .attach-btn.b.busy,form[data-attach] .attach-btn.b[aria-busy=true],form[data-attach][aria-busy] .attach-btn.b{background:none}"
        "form[data-attach] .attach-btn.b.busy{color:var(--accent)}"
-       # the page's busy ring (.b[aria-busy=true]::before, 12px, bordered, spinning) would replace the module's 30px square behind the icon; the module's geometry goes back and the ring goes
-       "form[data-attach] .attach-btn.b[aria-busy=true]::before{width:30px;height:30px;border:0;border-radius:8px;animation:none}"
        "form[data-attach] .attach-btn.b:disabled{opacity:.45;cursor:default}"
        ":root:not([data-theme=light]) form[data-attach] .attach-btn.b.attach-btn:disabled,:root[data-theme=dark] form[data-attach] .attach-btn.b.attach-btn:disabled{opacity:.45;background:none;border:0;color:var(--muted)}")
 
