@@ -38,6 +38,8 @@ from stackshot.model import activity as _activity
 from stackshot.model import brief_text as _brief_text
 from stackshot.model import decision_gates as _dg
 from stackshot.model import draft as _draft
+from stackshot.model import draft_head as _draft_head
+from stackshot.model import ref_links as _ref_links
 from stackshot.model import item_project as _iproj
 from stackshot.model import member_gates as _mgates
 from stackshot.model import faults as _faults
@@ -787,6 +789,7 @@ def update_unlocked(
     draft: str = "",
     clear_draft: bool = False,
     links: Any = None,
+    draft_head: Any = None,
     brief: str = "",
     clear_brief: bool = False,
     clear_next: bool = False,
@@ -915,6 +918,7 @@ def update_unlocked(
     state_st, state_given, step_withdrawn = fc.call(_gates.gate_state_args, {"expected_by": expected_by, "expected_reason": expected_reason, "step": step, "supplies": supplies}, split_note=split_note, default=("", {}, False))   # a bad value is refused before anything is written
     brief_set, clear_brief = fc.call(_gates.gate_brief_args, brief, clear_brief, default=("", clear_brief))   # a bad brief is refused before anything is written
     draft_set, clear_draft = fc.call(_gates.gate_draft_args, draft, clear_draft, default=("", clear_draft))   # a bad draft is refused before anything is written
+    head_set = fc.call(_gates.gate_draft_head_arg, draft_head, default=None)      # the draft's header facts (draft_head.py): None leaves them, {} clears
     links_set = fc.call(_gates.gate_links_arg, links, default=None)      # the reference links (ref_links.py): None leaves them, [] clears; a bad value is refused before anything is written
     list_end_words = _list_end_words(waits, wake, clear_wake, meta)      # read on the item as it stands, before the write changes it
     n_wait_args = fc.count
@@ -1108,6 +1112,11 @@ def update_unlocked(
         fc.add("Refused: a completed item keeps no draft (a close drops it); draft goes with an open item")
     if links_set and (status or item.get("status")) == "completed":
         fc.add("Refused: a completed item keeps no links (a close drops them); links go with an open item")
+    if head_set and (status or item.get("status")) == "completed":
+        fc.add("Refused: a completed item keeps no draft_head (a close drops it); draft_head goes with an open item")
+    if head_set:      # a head the write sets is judged against the draft and the links the item will hold after it
+        for why in _gates.draft_head_faults(head_set, bool(draft_set or (not clear_draft and _draft.kept(item))), links_set if links_set is not None else _ref_links.of(item.get("metadata"))):
+            fc.add(why)
     owing = h.owing_note(debtor) if state_change else ""      # a write is never refused or held for a page debt: the reply says the write went through and the page is still owed (read here, before this write records its own debt)
     desc_sent = description      # as the call passed it, before the server's own form fixes (the Goal note compares it)
     description = _fg.fix_bare_urls(description, str(item_was.get("description") or ""), session=_writes.session_next())       # a bare address in a description becomes a link to itself (the reply says so); next and ask keep the refusal
@@ -1548,12 +1557,17 @@ def update_unlocked(
         meta["brief"] = brief_set
     _draft.pin(meta, item_was)                                                 # a draft stored before its record gets one before the write's steps are judged (the guard below reads it)
     if clear_draft:                                                            # the draft: a filing edit like the ask (no clock moves, no page is owed)
-        for k in ("draft", *_draft.RECORD):
+        for k in ("draft", _draft_head.KEY, *_draft.RECORD):
             meta.pop(k, None)
     elif draft_set:
         meta["draft"] = draft_set
         meta.pop(_draft.RETIRED, None)
         meta[_draft.CLOSED] = True                                             # set by this write, the same text too: the save reads it as new (draft.settle)
+    if head_set is not None:                                                   # the draft's header facts: a filing edit like the draft; they are the draft's own, so a change counts like one (ask_leaves.fields_changed)
+        if head_set:
+            meta[_draft_head.KEY] = head_set
+        else:
+            meta.pop(_draft_head.KEY, None)
     if links_set is not None:                                                  # the reference links: a filing edit like the draft; a change counts as the ask's own fields changing (ask_leaves.fields_changed)
         if links_set:
             meta["links"] = links_set

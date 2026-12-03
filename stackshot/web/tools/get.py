@@ -20,6 +20,7 @@ from stackshot.model import brief_text as _brief_text
 from stackshot.model import draft as _draft
 from stackshot.model import item_project as _ip
 from stackshot.model import member_gates as _mgates
+from stackshot.model import draft_head as _draft_head
 from stackshot.model import ref_links as _ref_links
 from stackshot.model import model as _model
 from stackshot.model import said as _said
@@ -151,6 +152,10 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         ls_ = _ref_links.of(item.get("metadata"))    # the reference links the card shows beside the ask, label: url, one per line
         if ls_:
             out.append("links:\n" + "\n".join(f"{x['label']}: {x['url']}" for x in ls_))
+        dh_ = _draft_head.of(item.get("metadata")) if _draft.of(item) else {}    # the draft's header facts, shown above its box and never copied, one per line
+        if dh_:
+            rows_ = [f"{k}: {', '.join(dh_[k]) if isinstance(dh_[k], list) else dh_[k]}" for k in (*_draft_head.LINES, "attachments") if dh_.get(k)]
+            out.append("draft head:\n" + "\n".join(rows_ + (["the text is in the Gmail draft linked above: the page draws no box for it"] if _draft_head.box_hidden(item.get("metadata"), ls_) else [])))
         d_ = _draft.kept(item)                       # the verbatim text the owner pastes elsewhere, as stored (many lines); the brief, which loads into every session, only says it is there
         if d_:
             size_ = f"{len(d_.splitlines())} lines, {len(d_)} characters"
