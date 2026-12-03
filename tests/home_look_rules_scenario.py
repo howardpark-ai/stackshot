@@ -84,7 +84,7 @@ try:
 
     # ---------------------------------------------------------------- (6) the bare address is a page, on the real server
     r = get("/harbor"); r2 = get("/harbor/")
-    check("(6) /harbor, the bare address, answers the same page as /harbor/ (not 'not found')", r.status_code == 200 and r2.status_code == 200 and r.text[:400] == r2.text[:400], (r.status_code, r2.status_code))
+    check("(6) /harbor, the bare address, and /harbor/ both redirect to the board's place in the one home, /?board=harbor (not 'not found')", r.status_code == 302 and r2.status_code == 302 and r.headers["location"] == r2.headers["location"] == "/?board=harbor", (r.status_code, r2.status_code, r.headers.get("location"), r2.headers.get("location")))
 
     # ---------------------------------------------------------------- the defects put back, one at a time, on the real page
     allp, who_all, _ = pages["all"]

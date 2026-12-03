@@ -28,7 +28,7 @@ KOR = {
 
 
 # The renderings the look check opens and the scenario fetches: (scope name, person, address, whether the page's title names the chips' selection: a person on several boards).
-# `/?board=harbor` is one name in `?board=` (it goes on to /harbor/); `/harbor` is the bare address of the board's page (it must answer, not "not found"); the solo person is on one board.
+# `/?board=harbor` is one name in `?board=`, the board's place in the one home; `/harbor/` and the bare `/harbor` redirect to it (they must answer, not "not found"); the solo person is on one board.
 SCOPES = (
     ("all", ADA, "/", True),
     ("one", ADA, "/?board=harbor", True),

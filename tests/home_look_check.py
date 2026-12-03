@@ -86,7 +86,7 @@ try:
         for scheme in ("light", "dark"):
             for width, phone in ((1280, False), (390, True)):
                 for scope, who, path, named in HL.SCOPES:
-                    if scope == "one": continue      # `?board=harbor` is a redirect to /harbor/, which the board rendering holds
+                    if scope == "one": continue      # `/?board=harbor` is the page the "board", "bare" and "solo-board" addresses redirect to: one run holds it, under "board"
                     tag = f"{scope} ({path}), {width} px, {scheme}"
                     ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {}))
                     ctx.add_cookies([env.cookie(who)])
