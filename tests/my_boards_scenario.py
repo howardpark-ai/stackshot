@@ -211,8 +211,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         for who, nrows in ((ADA, 3), (DEE, 2)):
             menu = re.search(r'<div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', req("GET", path, who).text, flags=re.S)
             items = re.findall(r'<a class="([^"]*)" role="menuitem"[^>]*href="([^"]*)"><span class="bmn">(.*?)</span>', menu.group(1) if menu else "")
-            check(f"{path}: the menu's last row is Sign out, a link to /ui/logout after every board ({nrows} rows)",
-                  len(items) == nrows and items[-1] == ("bmi out", "/ui/logout", _i18n.t("boards.signout")) and all("out" not in c_ for c_, _h, _n in items[:-1]), items)
+            out = re.findall(r'<form class="bso" method="get" action="/ui/logout"><button type="submit" class="bmi out" role="menuitem"><span class="bmn">(.*?)</span></button></form>', menu.group(1) if menu else "")
+            check(f"{path}: the menu's last row is Sign out, a real button in a form that opens /ui/logout, after every board ({nrows} rows)",
+                  len(items) == nrows - 1 and out == [_i18n.t("boards.signout")] and menu.group(1).endswith("</button></form>") and all("out" not in c_ for c_, _h, _n in items), (items, out))
     PAGE = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "same-origin"}
     for label, h in (("an in-page link click", PAGE), ("a typed address", {**PAGE, "Sec-Fetch-Site": "none"})):
         r = req("GET", "/ui/logout", ADA, headers=h)
@@ -295,7 +296,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
               'class="bmh"' not in body and 'href="/"' not in body and "My boards list" not in r.text and re.match(r'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="[^"]*, current board" href="/index.html"><span class="bmn">', body) is not None and "&#9662;" not in body, body[:400])
         check(f"{why}: the current row shows a check after its name and no word, and the check is hidden from screen readers while the row's label says the board is current",
               body.count('class="bmc"') == 1 and '<span class="bmc" aria-hidden="true">&#10003;</span></a>' in body and "current" not in re.sub(r"<[^>]*>", "", body) and re.search(r'aria-label="([^"]*), current board" href="/index.html"><span class="bmn">\1</span>', body) is not None, body[:500])
-        check(f"{why}: every row (the boards, then Sign out) is a menuitem link in a role=menu, and only the current row carries the check", body.count('role="menuitem"') == nrows + 1 and body.count("<a ") == nrows + 1 and body.endswith(_i18n.t("boards.signout") + "</span></a>") and body.count('class="bmi out"') == 1 and body.count("&#10003;") == 1 and menu is not None, body[:500])
+        check(f"{why}: every row (the boards as links, then Sign out as a button) is a menuitem in a role=menu, and only the current row carries the check", body.count('role="menuitem"') == nrows + 1 and body.count("<a ") == nrows and body.count("<button") == 1 and body.endswith(_i18n.t("boards.signout") + "</span></button></form>") and body.count('class="bmi out"') == 1 and body.count("&#10003;") == 1 and menu is not None, body[:500])
         check(f"{why}: the helper sentence is the menu's tooltip, not a visible row", menu is not None and _i18n.t("boards.tip") == menu.group(1) and _i18n.t("boards.tip") not in visible(r.text), menu.group(1) if menu else None)
     # the menu lists every board of the person, this board's row marked as the current one (the header is drawn once for everyone, the menu is filled per request)
     for path in ("/index.html", "/items/a1", "/"):
@@ -400,7 +401,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
                 pc.cookies.clear(); pc.cookies.set(_signin._UI_COOKIE, COOKIE[who])
                 return pc.get(path, follow_redirects=False)
             r = preq("/main/", ADA)
-            check("with the board's own address, /main/ is the landing page scoped to the board: its title and tag, this board's section alone", r.status_code == 200 and "<title>stackshot: main</title>" in r.text and '<span class="btag">main</span>' in r.text and re.findall(r'<section id="(board-[^"]*)"', r.text) == ["board-main"], r.status_code)
+            check("with the board's own address, /main/ is the landing page scoped to the board: its title and tag, this board's section alone", r.status_code == 200 and "<title>stackshot: main</title>" in r.text and 'class="btag"' not in r.text and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?main</a></p>', r.text) and re.findall(r'<section id="(board-[^"]*)"', r.text) == ["board-main"], r.status_code)
             r = preq("/", ADA)
             check("... and / is still the list, with this board's row at /main/", r.status_code == 200 and rows(r.text) == [("/main/", TITLE), ("/side/", "side")], rows(r.text))
             r = preq("/", DEE)
