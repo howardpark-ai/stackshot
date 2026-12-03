@@ -137,6 +137,29 @@ try:
     put(3); HUB.pr(13, 3, auto={"enabled_by": "bot"})
     tick(now0 + 300 * MIN); tick(now0 + 340 * MIN)
     check("a pull request GitHub shows auto-merge on is queued: no notice", not green_msgs(needle=f"{KEY}13"), green_msgs(needle=f"{KEY}13"))
+    # release.sh's own queue: <state>/releases/queue, a PR number a line, for the repository release.sh serves (the origin of [paths] repo)
+    import subprocess
+    subprocess.run(["git", "init", "-q", tmp], check=True); subprocess.run(["git", "-C", tmp, "remote", "add", "origin", "https://github.com/acme/widgets.git"], check=True); gt._ORIGIN.clear()
+    check("the repository release.sh serves is read off the origin of [paths] repo", gt._own_repo() == "acme/widgets", gt._own_repo())
+    rq = T / "state/releases/queue"; rq.parent.mkdir(parents=True, exist_ok=True); rq.write_text("3\n21\nnot-a-number\n")
+    put(70); HUB.pr(21, 70); put(71); HUB.pr(22, 71)
+    tick(now0 + 350 * MIN); tick(now0 + 390 * MIN)
+    check("a pull request in release.sh's queue file is queued: no notice and no clock; one not in it is told", not green_msgs(needle=f"{KEY}21") and prs_state()[KEY + "21"].get("since") is None and len(green_msgs(needle=f"{KEY}22")) == 1, (green_msgs(needle=f"{KEY}21"), green_msgs(needle=f"{KEY}22")))
+    check("the queue file is read as numbers, one a line, and a missing file is no queue", gt.release_queue() == {3, 21} and (rq.unlink() or gt.release_queue() == set()), None)
+    gt._ORIGIN[str(_cfg.path("paths", "repo"))] = "other/repo"; rq.write_text("22\n")
+    check("…a number in the queue file is of release.sh's own repository only: another repository's pull request of that number is not queued", not gt.queued("acme/widgets", 22, None, now0) and gt.queued("other/repo", 22, None, now0), None)
+    gt._ORIGIN.clear(); rq.unlink()
+    check("auto-merge makes a pull request queued without a marker or a queue file", gt.queued("acme/widgets", 99, {"enabled_by": "bot"}, now0) and not gt.queued("acme/widgets", 99, None, now0), None)
+    # a damaged state file: a record that is no object, or whose clock is no number
+    sp = T / "state/green-pr.json"; kept_state = sp.read_text(); sp.write_text(json.dumps({"prs": {"a/b#1": "x", "a/b#2": {"sha": "s", "since": "soon", "alarm_at": 5}, "a/b#3": {"sha": "s", "since": 12.5}, "a/b#4": [1], "a/b#5": {"sha": "s"}}, "flags": {}}))
+    st_ = gt._load_state()
+    check("a state record that is no object is dropped and one whose clock is no number loses its clock (the others are kept), so one bad record stops no pass",
+          set(st_["prs"]) == {"a/b#2", "a/b#3", "a/b#5"} and "since" not in st_["prs"]["a/b#2"] and "alarm_at" not in st_["prs"]["a/b#2"] and st_["prs"]["a/b#3"]["since"] == 12.5, st_)
+    try: tick(now0 + 395 * MIN); ok_ = True
+    except Exception as e_: ok_ = False; print(e_)
+    check("…and a pass over such a file runs", ok_, None)
+    kept_ = json.loads(kept_state); [kept_["prs"].pop(k_, None) for k_ in (KEY + "21", KEY + "22")]; sp.write_text(json.dumps(kept_))
+    HUB.prs.pop(21); HUB.prs.pop(22); (T / "store/a/70.json").unlink(); (T / "store/a/71.json").unlink()      # the section's pull requests are gone before the ladder section
 
     # a wait stored on the item
     put(4); put(40); HUB.pr(14, 4); waits_after(4, "a40")
@@ -203,6 +226,8 @@ try:
     check("…a new wording is flagged again", len(green_msgs(needle="no wait is stored")) == 3, green_msgs(needle="no wait is stored"))
     check("the pattern is conservative: only waits for/on [the] [repo] PR n", all(gt.WAITS_FOR_PR.search(s) for s in ("waits for PR 482", "wait on the stackshot PR #5", "Waits for salamander PR 9"))
           and not any(gt.WAITS_FOR_PR.search(s) for s in ("PR 482 is merged", "waits for review", "waits for the release of 5", "wait for PR")), None)
+    check("the pattern reads a list of PRs and a repository word before PR: waits for PRs 12 and 13, waits for the widgets PR 3", all(gt.WAITS_FOR_PR.search(s) for s in ("waits for PRs 12 and 13", "home-peer: waits for widgets PR 3", "Waits on the widgets PR #4")), None)
+    check("…and not a line where nobody waits, or one that says it no longer does (any more)", not any(gt.WAITS_FOR_PR.search(s) for s in ("nobody waits for PR 5 any more", "nobody waits for PR 5", "it waits for PR 5 any more", "no one else; nobody still waits on PR 6")), None)
 finally:
     checks_svc.check_gh = _orig_gh; gt.time = time
 

@@ -8,6 +8,7 @@ GitHub's `mergeable_state` "clean" on a pull request that is open and not a draf
 
 A pull request is queued when GitHub shows auto-merge enabled on it, or when a marker file exists at <state>/queued/<owner>__<repo>/<number> (a queue writes it when it takes the pull request, and removes it when
 it merges or drops it; a marker not touched for `MARKER_HOURS` hours is not read, so one a queue forgot silences nothing for long).
+A pull request of the repository release.sh serves that is listed in release.sh's own queue (<state>/releases/queue) is queued too; GitHub's merge queue is not read (the pull request read does not carry it).
 
 After `[green_pr] minutes` (30) green, unqueued and with no wait: (1) the item's mover is told once per hour ("PR <repo>#<n> has been green and mergeable for <m> min and is not queued or waiting"), a History line on
 the item says it, and a front agent gets the History line alone (as `ladder_quiet_look` does: no item notice wakes one); (2) `minutes` after the first notice, still green and unqueued, the item enters the
@@ -25,6 +26,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -56,7 +58,7 @@ LIST_MAX = 100              # open pull requests read per repository (one page)
 LAST = [0.0]                # when the pass last ran (its pace is [check] github_minutes)
 LOCK = threading.Lock()
 
-WAITS_FOR_PR = re.compile(r"\bwaits?\s+(?:for|on)\s+(?:the\s+)?(?:(?:salamander|stackshot(?:-plugin)?)\s+)?PR\s*#?\d+", re.I)
+WAITS_FOR_PR = re.compile(r"^(?!.*\bnobody\b.*\bwaits?\b)(?!.*\bany\s*more\b).*?\bwaits?\s+(?:for|on)\s+(?:the\s+)?(?:[\w.-]+\s+)?PRs?\s*#?\d+", re.I | re.S)   # "waits for PRs 12 and 13", "waits for the widgets PR 3"; not "nobody waits for PR 5", not "... any more"
 
 
 def green_repos() -> list[str]:
@@ -92,7 +94,16 @@ def _load_state() -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         d = {}
     d = d if isinstance(d, dict) else {}
-    return {"prs": d["prs"] if isinstance(d.get("prs"), dict) else {}, "flags": d["flags"] if isinstance(d.get("flags"), dict) else {}}
+    prs = d["prs"] if isinstance(d.get("prs"), dict) else {}
+    keep: dict[str, Any] = {}
+    for k, rec in prs.items():      # a record that is no object, or whose clock is no number, is repaired (the clock restarts) or dropped: one bad record must not stop every pass
+        if not isinstance(rec, dict):
+            continue
+        since = rec.get("since")
+        if since is not None and (isinstance(since, bool) or not isinstance(since, (int, float))):
+            rec = {k2: v for k2, v in rec.items() if k2 not in ("since", "alarm_at", "ladder_at")}
+        keep[k] = rec
+    return {"prs": keep, "flags": d["flags"] if isinstance(d.get("flags"), dict) else {}}
 
 
 def _save_state(st: dict[str, Any]) -> None:
@@ -108,14 +119,43 @@ def marker_path(repo: str, n: int) -> Path:
     return _cfg.state("queued", repo.replace("/", "__"), str(int(n)))
 
 
+_ORIGIN: dict[str, str] = {}
+
+
+def _own_repo() -> str:
+    """The repository release.sh serves (the origin of [paths] repo), lower-case "owner/repo"; "" when it cannot be read."""
+    root = str(_cfg.path("paths", "repo"))
+    if root not in _ORIGIN:
+        try:
+            u = subprocess.run(["git", "-C", root, "config", "--get", "remote.origin.url"], capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            u = ""
+        m = re.search(r"github\.com[:/]+([^/\s]+/[^/\s]+?)(?:\.git)?/?$", u)
+        if not m:
+            return ""      # not kept: the next pass reads it again
+        _ORIGIN[root] = _cfg.canon_repo(m.group(1))
+    return _ORIGIN[root]
+
+
+def release_queue() -> set[int]:
+    """The pull request numbers in release.sh's own queue (<state>/releases/queue: numbers, one a line)."""
+    try:
+        return {int(x) for x in open(_cfg.state("releases", "queue"), encoding="utf-8").read().split() if x.isdigit()}
+    except OSError:
+        return set()
+
+
 def queued(repo: str, n: int, auto_merge: Any, now: float) -> bool:
-    """Is the pull request queued: GitHub shows auto-merge on it, or a marker file for it was touched within `MARKER_HOURS`."""
+    """Is the pull request queued: GitHub shows auto-merge on it, a marker file for it was touched within `MARKER_HOURS`, or (a pull request of the repository release.sh serves) it is in release.sh's queue.
+    GitHub's own merge queue is not read: the pull request read has no field for it, and a graphql call per pull request is not made."""
     if auto_merge:
         return True
     try:
-        return now - marker_path(repo, n).stat().st_mtime < MARKER_HOURS * 3600.0
+        if now - marker_path(repo, n).stat().st_mtime < MARKER_HOURS * 3600.0:
+            return True
     except OSError:
-        return False
+        pass
+    return int(n) in release_queue() and bool(_own_repo()) and _cfg.canon_repo(repo) == _own_repo()
 
 
 def _client_get(repo: str, rest: str, params: dict[str, Any] | None = None) -> Any:

@@ -733,7 +733,7 @@ look_minutes = 30                                   # how long after the ask the
 
 [green_pr]                                          # the green pull request pass (stackshot/service/green_tick.py): a pull request tied to a live board item that is open, not a draft and mergeable (GitHub's
                                                     # mergeable_state is clean) for `minutes` and is neither queued nor waited on is told to the item's mover once an hour; with [ladder] enabled the item goes up the one ladder after
-                                                    # another `minutes`. Queued = auto-merge on, or a marker file <state>/queued/<owner>__<repo>/<number> that a queue writes while it holds the pull request. The pass also flags an item whose
+                                                    # another `minutes`. Queued = auto-merge on, or a marker file <state>/queued/<owner>__<repo>/<number> that a queue writes while it holds the pull request. A pull request in release.sh's queue (<state>/releases/queue) counts too. The pass also flags an item whose
                                                     # `next` line says it waits for a pull request while no wait is stored. Paced by [check] github_minutes. Live
 # repos = ["owner/repo"]                            # repositories whose open pull requests are read besides those of the pull requests anchored to open items (unset = those alone)
 minutes = 30                                        # how long a pull request may be green with no one moving it (a value that is not a positive number is 30)
