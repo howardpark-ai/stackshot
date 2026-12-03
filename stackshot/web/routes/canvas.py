@@ -56,6 +56,24 @@ def _with_defaults(data: bytes, theme: str = "", fit: bool = False, rec: dict[st
     return data if out == text else out.encode("utf-8")
 
 
+def client_payload(number: str) -> tuple[int, dict[str, Any]]:
+    """`GET /client/canvases/{n}` (routes/client_api.py): the current page of one canvas for a client caller, read only. (status, JSON body): 200 `{number, title, html}`, `html` the page as the raw address serves it (`_with_defaults`: the stored
+    bytes with the base theme, link color and tooltip where the page needs them; an invalid byte read as U+FFFD, no decision block); 404 for a number that is no canvas number, a canvas the store lacks or one with no current page yet; 500 for a record
+    or page file the store holds and cannot read. The page is the author's own markup: the caller draws it in a sandboxed frame without allow-same-origin, as the board's shell does."""
+    n = str(number or "").strip()
+    if not re.fullmatch(_canvas.NUMBER, n):
+        return 404, {"error": f"no canvas {n[:80]!r}: a canvas is a number"}
+    try:
+        rec = _canvas.read(int(n))
+        entry = None if rec is None else rec["current"]
+        data = None if entry is None else _canvas.page(int(n), entry)
+    except (_canvas.Unreadable, OSError) as e:
+        return 500, {"error": f"canvas {n} cannot be read: {e.__class__.__name__}"}
+    if rec is None or entry is None or data is None:
+        return 404, {"error": f"no canvas {n}: the store has none, or it has no current page"}
+    return 200, {"number": int(n), "title": rec["title"], "html": _with_defaults(data).decode("utf-8", errors="replace")}
+
+
 def _not_found() -> Response:
     return PlainTextResponse("not found", status_code=404)
 
