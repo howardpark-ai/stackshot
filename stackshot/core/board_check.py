@@ -175,25 +175,32 @@ def probe_main_brain(pages: Path) -> str:
     return ""
 
 
-def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], str] = probe_route) -> list[tuple[str, str, str]]:
+def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], str] = probe_route) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """((where, what, fix) of each live probe that fails, the SKIP lines of each that could not run for a reason of this box)."""
     out: list[tuple[str, str, str]] = []
+    skips: list[str] = []
     url = str(_get(cfg, "client", "url") or "")
     secrets = _path(_get(cfg, "paths", "secrets"))
     tokens = sorted((secrets / "client-tokens").glob("*.token")) if secrets and (secrets / "client-tokens").is_dir() else []
-    if url and tokens:
-        why = route(url, tokens[0].read_text(encoding="utf-8").strip())
-        if why:
-            out.append(("route /client/*", f"{url}/client/whoami {why}", "route /client/* of this board's own address to its port at the front door (docs/front-door.md)"))
+    if not url:
+        out.append(("route /client/*", "[client] url is empty, so the route through the front door cannot be probed (and no puller knows where to poll)", "set [client] url to the board's own address"))
+    elif not tokens:
+        out.append(("route /client/*", f"no client-tokens/*.token file under {secrets / 'client-tokens' if secrets else '[paths] secrets'}, so the route cannot be probed with the board's own token",
+                    "run STACKSHOT_CONFIG=<this config> stackshot client mint <machine>"))
+    elif why := route(url, tokens[0].read_text(encoding="utf-8").strip()):
+        out.append(("route /client/*", f"{url}/client/whoami {why}", "route /client/* of this board's own address to its port at the front door (docs/front-door.md)"))
     if heartbeat_sessions(cfg) == 0:
         out.append(("heartbeat", "the board holds 0 sessions from its machines' polls", "start a puller on a machine with STACKSHOT_CONFIG pointing at this board's client url and token"))
     state, why = probe_all_boards(name)
-    if state not in ("ok", "skip"):
+    if state == "skip":
+        skips.append(f"SKIP (cannot run here): all-boards view read: {why}")
+    elif state != "ok":
         out.append(("all-boards view", f"the main instance reads this board as state={state} {why}".strip(),
                     "state=error: GET /frontdoor/home-rows of the board gave rows home_rows.valid refused (is the board on this release, is [web] path_prefix its name?); closed/refused/away: the backend, its token and the member"))
     pages = _path(_get(cfg, "paths", "brain"))
     if pages is not None and (why := probe_main_brain(pages)):
         out.append(("main brain read", why, "clone or mount the board's pages there"))
-    return out
+    return out, skips
 
 
 def check(config: Path, live: bool, unit_dir: Path, name: str = "") -> tuple[list[str], list[str]]:
@@ -204,7 +211,8 @@ def check(config: Path, live: bool, unit_dir: Path, name: str = "") -> tuple[lis
     problems = static_problems(cfg, config, template, unit_dir)
     skips: list[str] = []
     if live:
-        problems += live_problems(cfg, name)
+        more, skips = live_problems(cfg, name)
+        problems += more
     else:
         skips = [f"{SKIP}: {w}" for w in ("route /client/* through the front door", "heartbeat sessions", "all-boards view read", "main instance's brain read")]
     return [f"FAIL {w}: {what}. Fix: {fix}" for w, what, fix in problems], skips

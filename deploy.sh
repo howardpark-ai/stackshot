@@ -290,7 +290,7 @@ front_check() {   # a real tool call through the front door's parts that are tur
 board_wiring() {   # `stackshot board check --live` for each board this deploy restarted (stackshot/core/board_check.py): what it finds is WARNING lines, never a failed deploy, as the minute runner's are
     local u
     for u in $BOARDS_DONE; do
-        "$UV" run --project "$HERE" --locked --extra server stackshot board check "$(board_cfg "$u")" --live 2>&1 | sed "s/^/  $u: /" \
+        timeout 120 "$UV" run --project "$HERE" --locked --extra server stackshot board check "$(board_cfg "$u")" --live 2>&1 | sed "s/^/  $u: /" \
             || echo "  WARNING: $u is not completely wired (the lines above say what is missing; docs/front-door.md, Checking a board)"
     done
     return 0

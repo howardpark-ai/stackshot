@@ -176,9 +176,20 @@ check("heartbeat is 0 with no state file", chk.heartbeat_sessions(cfg) == 0)
 check("heartbeat counts the sessions that are not gone", chk.heartbeat_sessions(cfg) == 1)
 chk.probe_all_boards = lambda name: ("error", "")
 chk.probe_main_brain = lambda pages: "its local copy is not a git copy"
-live = chk.live_problems(cfg | {"client": {"url": "http://127.0.0.1:1"}}, "demo-board")
+live, live_skips = chk.live_problems(cfg | {"client": {"url": "http://127.0.0.1:1"}}, "demo-board")
 check("live: a route that does not reach, an all-boards error and a brain read are each a line",
       [w for w, _, _ in live] == ["route /client/*", "all-boards view", "main brain read"], live)
+check("live: nothing is skipped when the all-boards probe ran", live_skips == [], live_skips)
+nourl, _ = chk.live_problems(cfg | {"client": {"url": ""}}, "demo-board")
+check("live: an empty [client] url is a FAIL route line with a fix, not a skip",
+      any(w == "route /client/*" and "[client] url is empty" in what and fix for w, what, fix in nourl), nourl)
+shutil.rmtree(SECRETS / "client-tokens")
+notok, _ = chk.live_problems(cfg | {"client": {"url": "http://127.0.0.1:1"}}, "demo-board")
+check("live: no client-tokens/*.token file is a FAIL route line with a fix, not a skip",
+      any(w == "route /client/*" and "no client-tokens" in what and "mint" in fix for w, what, fix in notok), notok)
+chk.probe_all_boards = lambda name: ("skip", "the server extra is not installed here")
+_, sk = chk.live_problems(cfg | {"client": {"url": "http://127.0.0.1:1"}}, "demo-board")
+check("live: a missing server extra prints a SKIP line for the all-boards read", len(sk) == 1 and sk[0].startswith("SKIP") and "all-boards" in sk[0], sk)
 
 # ---- 5. a board that is not there
 rc, out = run_cli("no-such-board")
