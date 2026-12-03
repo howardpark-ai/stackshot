@@ -3,11 +3,11 @@ web/auth/signin.py _ui_signed_address and _landing, web/ui/render.py page_header
 
 Covers:
   * signed in at `/`: a member of several boards sees exactly the boards the members file lists for the signing-in address: each a link labelled with the board's one name, in the file's order, a
-    brain and a name that cannot be an address left out; a member of exactly one board gets the list too, with that one row (never a redirect to the board);
+    brain and a name that cannot be an address left out; a member of exactly one board gets the list too, with that one row (its link is `/?board=<name>`; `/` itself is not redirected);
   * a member taken off a board, or off all of them, in the file while a session is open sees that from the next request, with no restart;
   * a signed-in address on no board of the list (a brain only) gets the one sentence and the response holds no board name; an address the file does not list on any board (struck out, or taken off the last board) is signed out: the sign-in redirect, or the 401 for a script;
   * a member of B never gets a text that names A: the `/` body of a member of B is diffed against A's name and address;
-  * `/<name>/` (the mark of this board's own address) is the home, `/` the list; `/boards` redirects to `/`;
+  * `/<name>/` (the mark of this board's own address) is a 302 to `/?board=<name>`, `/` the list; `/boards` redirects to `/`;
   * a `title` key is ignored with a note: a board has no second label;
   * the board switcher (a ▾ beside the name, its rows only, no heading line, this board marked current, the helper sentence a tooltip) is on the home, an item page and a project page, once each, and not on /join; a board without the members file, or with the sign-in left to the edge (`[auth] ui_open`), has no
     list and no link, and its `/` is the home as before;
@@ -315,7 +315,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
               and "<a " not in body and "&#10003;" not in head and "aria-current=\"true\"" not in re.sub(r'<nav class="bchips".*?</nav>', "", head, flags=re.S) and 'class="bmi cur"' not in r.text, body[:400])
         check(f"{path}: the ▾ is named for the account, not for switching boards, and the board-list tooltip is gone", menu is not None and menu.group(1) == _i18n.t("boards.account") and _i18n.t("boards.tip") not in r.text and _i18n.t("boards.switch") not in r.text, menu.group(1) if menu else None)
         check(f"{path}: the chips are the page's one board selector, and the title names what they select", 'class="bchips"' in r.text and r.text.count("<nav class=\"bchips\"") == 1 and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?(all|main, side)</a></p>', r.text) is not None, re.findall(r'<p class="site">.*?</p>', r.text))
-    # a person on exactly one board (dee) has chips at `/` too, so the menu is Sign out alone there as well; the title is the instance's, and the board's tag is only at /<name>/
+    # a person on exactly one board (dee) has chips at `/` too, so the menu is Sign out alone there as well; the title is the instance's, and the board's tag is only on `/?board=<name>`
     r = req("GET", "/", DEE)
     menu = re.search(r'<details class="bsw"><summary class="bsw-b" aria-label="([^"]*)">&#9662;</summary><div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
     body = menu.group(2) if menu else ""
@@ -411,7 +411,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     write_members(BASE_MEMBERS)
     check("a signed-in person on no board gets the same words whoever they are: not told which boards exist", visible(bodies[HAL]) == visible(bodies[GUS]) and "<li>" not in bodies[HAL] and "extra" not in visible(bodies[HAL]), visible(bodies[HAL])[:200])
 
-    # ================================================================ `/<name>/` is the board's home, `/` the list (the mark BoardAddress puts on the request)
+    # ================================================================ `/<name>/` is a 302 to `/?board=<name>`, `/` the list (the mark BoardAddress puts on the request)
     from stackshot.web import app as _webapp
     _ui.PREFIX = "/main"
     try:

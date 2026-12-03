@@ -612,7 +612,7 @@ try:
             r = c2.get(P, headers={**sign("ada"), "Authorization": "Bearer not-a-token"})
             check("... a bearer the board does not take is 401 too", r.status_code == 401, r.status_code)
 
-        # ============================================================ one page, one renderer: `/<board>` and `?board=a,b` are the landing page with a scope
+        # ============================================================ one page, one renderer: `/?board=<board>` and `/?board=a,b` are the landing page with a scope
         from stackshot.web import app as _webapp, ui as _ui
         _ab.clear(); _rows.clear()
         for n in STAND: HITS[n].clear()
