@@ -1,0 +1,210 @@
+"""Scenario test for the green pull request pass (service/green_tick.py): a pull request that is green and mergeable, tied to a live item, and neither queued nor waiting is told to the item's mover after
+`[green_pr] minutes`, once an hour, and goes up the one ladder when it still sits there; a pull request that is queued (a marker, auto-merge), waited on (a stored wait on the item), a draft, not green for long
+enough, merged meanwhile or given a new head restarts or drops its clock; and an item whose `next` line says it waits for a pull request while no wait is stored is flagged once. GitHub is a fake client
+(`checks_svc.check_gh` replaced), the mover's pane a fake push script, the time a fake clock passed to every pass; the scratch folder is the suite's own (tests/_scratch.py: removed and locked while it runs).
+
+  1  the pull request pass: the alarm, the hourly repeat, the clocks, the quiet cases, the ladder
+  2  the next-line check
+
+    tests/run-suite green_tick       -> exit 0 / 1"""
+import json, os, re, sys, pathlib, time, logging
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="greentick-"); T = pathlib.Path(tmp)
+toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
+toml = _instance.set_person(toml)
+toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
+NAMES = ("home-front", "team-back", "home-docs", "home-peer", "home-stew", "home-fleet")
+U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
+now0 = time.time()
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
+ALPHA = {"home-front": "the front", "home-docs": "keeps the pages", "team-back": "builds, merges and releases the code"}
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active", "board": [], "board_open": 0,
+                                                                              "agents": ALPHA, "back_agents": {k: ALPHA[k] for k in ("home-docs", "team-back")}}}}))
+(T / "brain/projects/alpha.md").write_text("---\ntitle: alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    home-docs: keeps the pages\n    team-back: builds, merges and releases the code\n---\n\n# alpha\n\n## Current state\n\nSTATE-OF-ALPHA: the sample task is in progress.\n\n<!-- timeline -->\n\n## Timeline\n", encoding="utf-8")
+(T / "store/next-id").write_text("1"); (T / "store/anchors.json").write_text("{}")
+MIN = 60.0; H = 3600.0
+fails = []; ran = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:300]}" if got is not None else ""))
+sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
+from stackshot.web import server, wiring; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes
+from stackshot.service import checks as checks_svc, green_tick as gt, stall as stall_svc, telling
+from stackshot.service import store as _service_store
+from stackshot.core import config as _cfg
+from stackshot.web import publish as _web_publish
+_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+PUSHLOG = T / "push.log"
+(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
+telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+THREADS = []
+_real_tell = telling.tell_woken
+def _tell(gid, owner, note, tag="wake", **kw):
+    th = _real_tell(gid, owner, note, tag, **kw)
+    if th: THREADS.append(th)
+    return th
+telling.tell_woken = _tell
+def drain():
+    while THREADS: THREADS.pop(0).join(30)
+def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
+def green_msgs(who="home-peer", needle="has been green and mergeable"): return [p for p in pushes() if p[0] == U[who] and needle in p[1]]
+_cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}; _cfg.CFG["check"] = {"github_minutes": 0}; _cfg.CFG["green_pr"] = {"repos": ["acme/widgets"], "minutes": 30}
+_cfg.CFG.setdefault("fleet", {})["operator_session"] = "home-fleet"
+_cfg.CFG.setdefault("github", {})["issues_letter"] = "a"
+
+class _Clock:
+    t = None
+    def __getattr__(self, n): return getattr(time, n)
+    def time(self): return time.time() if self.t is None else self.t
+CLK = _Clock(); gt.time = writes.time = stall_svc.time = CLK
+
+def put(i, mover="home-peer", **meta):
+    base = {"owner": U["home-front"], "project": "projects/alpha", "next": f"{mover}: do the thing", "state": "doing", "needs": [mover], "mover": mover}
+    base.update(meta)
+    at = now0 - 60 * MIN
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": "open", "updated": at, "state_updated": at,
+                                                       "confirmed": at, "activity": at, "written_at": at, "written_by": "home-front", "metadata": base}))
+def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
+def mt(i): return rd(i)["metadata"]
+def history(i): return [e["text"] for e in (mt(i).get("stall") or {}).get("log", [])]
+def waits_after(i, dep):
+    d_ = rd(i); d_["metadata"].pop("state", None); d_["metadata"].pop("needs", None); d_["metadata"]["after"] = [dep]; (T / f"store/a/{i}.json").write_text(json.dumps(d_))
+
+class Hub:
+    """GitHub as the pass sees it: the open list, the detail of each pull request, a down switch."""
+    def __init__(self): self.prs = {}; self.down = False; self.reads = []
+    def pr(self, n, ref, sha="s1", state="clean", draft=False, auto=None, merged=False):
+        self.prs[n] = {"number": n, "body": f"Why\n\nSee board#{ref}.", "head": {"sha": sha}, "draft": draft, "state": "closed" if merged else "open", "merged": merged, "mergeable_state": state, "auto_merge": auto}
+    repo_id = 0
+    def repo_path(self, rest=""): return f"/repos/acme/widgets{rest}"
+    def request(self, method, path, body=None, params=None, etag=False, **k):
+        self.reads.append(path)
+        if self.down:
+            from stackshot.github import ghsync as G
+            raise G.GitHubDown(503, "down")
+        if path.endswith("/pulls"): return [p for p in self.prs.values() if p["state"] == "open"]
+        return self.prs[int(path.rsplit("/", 1)[1])]
+HUB = Hub()
+_orig_gh = checks_svc.check_gh; checks_svc.check_gh = lambda repo: HUB
+def tick(now):
+    CLK.t = now; gt.LAST[0] = 0.0
+    try:
+        got = gt.green_tick(now)
+    finally:
+        CLK.t = None
+    drain()
+    return got
+def prs_state(): return json.loads((T / "state/green-pr.json").read_text())["prs"] if (T / "state/green-pr.json").exists() else {}
+KEY = "acme/widgets#"
+try:
+    # ================================================================ 1  the pull request pass
+    put(1); HUB.pr(11, 1)
+    tick(now0)
+    check("a pull request first seen green starts its clock and tells no one", prs_state().get(KEY + "11", {}).get("since") == now0 and not green_msgs(), prs_state())
+    tick(now0 + 20 * MIN)
+    check("green for 20 minutes (under the 30): no notice", not green_msgs() and not history(1), (green_msgs(), history(1)))
+    got = tick(now0 + 31 * MIN)
+    msgs = green_msgs()
+    check("green for 31 minutes, unqueued, no wait: the mover is told once, with the pull request, the minutes and what to do", len(msgs) == 1 and f"PR {KEY}11 has been green and mergeable for 31 min and is not queued or waiting" in msgs[0][1]
+          and "pr_released" in msgs[0][1] and got == ["a1"], (msgs, got))
+    check("…and the item carries a History line", any("PR acme/widgets#11 has been green and mergeable for 31 min" in h for h in history(1)), history(1))
+    tick(now0 + 50 * MIN)
+    check("the same pull request is not told again within the hour (ladder off: the hourly notice is all)", len(green_msgs()) == 1, green_msgs())
+    tick(now0 + 31 * MIN + 61 * MIN)
+    check("a second notice follows after the hour", len(green_msgs()) == 2, green_msgs())
+    check("the ladder is off: no ladder entry is made", stall_svc.stall_load().get("a1") is None, stall_svc.stall_load())
+
+    # queued: a marker, then auto-merge
+    put(2); HUB.pr(12, 2)
+    mk = gt.marker_path("acme/widgets", 12); mk.parent.mkdir(parents=True, exist_ok=True); mk.write_text("queued\n")
+    tick(now0 + 200 * MIN); tick(now0 + 260 * MIN)
+    check("a pull request with a queued marker file is never told, however long it is green", not green_msgs(needle=f"{KEY}12") and prs_state()[KEY + "12"].get("since") is None, (green_msgs(needle=f"{KEY}12"), prs_state().get(KEY + "12")))
+    old = now0 - 20 * H; os.utime(mk, (old, old))
+    tick(now0 + 270 * MIN); tick(now0 + 305 * MIN)
+    check("…a marker nobody touched for six hours is not read: the clock starts and the notice comes", len(green_msgs(needle=f"{KEY}12")) == 1, green_msgs(needle=f"{KEY}12"))
+    put(3); HUB.pr(13, 3, auto={"enabled_by": "bot"})
+    tick(now0 + 300 * MIN); tick(now0 + 340 * MIN)
+    check("a pull request GitHub shows auto-merge on is queued: no notice", not green_msgs(needle=f"{KEY}13"), green_msgs(needle=f"{KEY}13"))
+
+    # a wait stored on the item
+    put(4); put(40); HUB.pr(14, 4); waits_after(4, "a40")
+    tick(now0 + 400 * MIN); tick(now0 + 440 * MIN)
+    check("a pull request whose item has a stored wait (after another open item) is never told, and keeps no clock", not green_msgs(needle=f"{KEY}14") and KEY + "14" not in prs_state(), (green_msgs(needle=f"{KEY}14"), prs_state()))
+
+    # draft, not green, a new head
+    put(5); HUB.pr(15, 5, draft=True); put(6); HUB.pr(16, 6, state="blocked")
+    tick(now0 + 500 * MIN); tick(now0 + 560 * MIN)
+    check("a draft pull request and one that is not clean (blocked) are never told", not green_msgs(needle=f"{KEY}15") and not green_msgs(needle=f"{KEY}16"), green_msgs(needle=f"{KEY}1"))
+    put(7); HUB.pr(17, 7, sha="aaa")
+    tick(now0 + 600 * MIN); HUB.pr(17, 7, sha="bbb"); tick(now0 + 620 * MIN)
+    check("a new head commit restarts the clock", prs_state()[KEY + "17"] == {"sha": "bbb", "since": now0 + 620 * MIN}, prs_state()[KEY + "17"])
+    tick(now0 + 640 * MIN)
+    check("…so 20 minutes after the new head there is still no notice, and 31 minutes after it there is one", not green_msgs(needle=f"{KEY}17"), green_msgs(needle=f"{KEY}17"))
+    tick(now0 + 652 * MIN)
+    check("…(31 minutes after the new head)", len(green_msgs(needle=f"{KEY}17")) == 1, green_msgs(needle=f"{KEY}17"))
+    HUB.pr(17, 7, sha="bbb", state="blocked"); tick(now0 + 660 * MIN); HUB.pr(17, 7, sha="bbb"); tick(now0 + 670 * MIN)
+    check("a pull request that stops being green loses its clock; green again it starts anew", prs_state()[KEY + "17"] == {"sha": "bbb", "since": now0 + 670 * MIN}, prs_state()[KEY + "17"])
+
+    # merged meanwhile; GitHub down
+    HUB.pr(11, 1, merged=True)
+    tick(now0 + 700 * MIN)
+    check("a pull request merged meanwhile (gone from the open list): its state is cleared", KEY + "11" not in prs_state(), prs_state())
+    HUB.down = True; before = dict(prs_state()); tick(now0 + 710 * MIN); HUB.down = False
+    check("GitHub down: the records are left as they were", prs_state() == before and len(before) > 0, (prs_state(), before))
+
+    # the ladder
+    _cfg.CFG["ladder"] = {"enabled": True}
+    put(8); HUB.pr(18, 8)
+    tick(now0 + 800 * MIN); tick(now0 + 832 * MIN)
+    n1 = len(green_msgs(needle=f"{KEY}18"))
+    check("ladder on: the first notice goes to the mover at 32 minutes, with no ladder entry yet", n1 == 1 and stall_svc.stall_load().get("a8") is None, (n1, stall_svc.stall_load()))
+    tick(now0 + 850 * MIN)
+    check("…it is not entered before another 30 minutes", stall_svc.stall_load().get("a8") is None, stall_svc.stall_load())
+    tick(now0 + 863 * MIN)
+    e = stall_svc.stall_load().get("a8")
+    check("…and still green, unqueued and unwaited 31 minutes after the notice, the item enters the ladder (the existing quiet entry)", bool(e) and e.get("mover") and any("ladder goes on" in h for h in history(8)), (e, history(8)))
+    ent = dict(e or {}); tick(now0 + 880 * MIN)
+    check("…once: a later pass does not enter it again", stall_svc.stall_load().get("a8") == ent, (stall_svc.stall_load().get("a8"), ent))
+    _cfg.CFG["ladder"] = {}
+
+    # the repositories read: the configured ones and those of pull requests anchored to open items
+    cfg_ = dict(_cfg.CFG["green_pr"]); _cfg.CFG["green_pr"] = {"repos": ["Acme/Widgets/"]}
+    (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://github.com/acme/gadgets/pull/5", "items": ["a1"]}, {"url": "https://github.com/acme/closed-one/pull/6", "items": ["a999"]}]}))
+    try: repos_ = gt.green_repos()
+    finally: _cfg.CFG["green_pr"] = cfg_; (T / "store/anchors.json").write_text("{}")
+    check("the repositories read are the configured ones (canonical, deduplicated) and those of pull requests anchored to open items, not a closed or missing item's", sorted(repos_) == ["acme/gadgets", "acme/widgets"], repos_)
+
+    # ================================================================ 2  the next-line check
+    put(20, next="home-peer: waits for PR 482 to be released"); put(21, next="home-peer: waits for PR 482 to be released", after=["a40"]); put(22, next="home-peer: wire the thing")
+    put(23, next="home-peer: Waits on salamander PR #77, then ship")
+    d_ = rd(21); d_["metadata"].pop("state", None); d_["metadata"].pop("needs", None); (T / "store/a/21.json").write_text(json.dumps(d_))
+    HUB.prs.clear()
+    got = tick(now0 + 900 * MIN)
+    f20 = green_msgs(needle="no wait is stored")
+    check("a next line that says the step waits for a PR, with no wait on the item, flags the item once: a notice to its mover and a History line", "a20" in got and "a23" in got and len(f20) == 2 and any("waits for PR 482" in p[1] for p in f20)
+          and any("waits for PR 482" in h and "event wait" in h for h in history(20)), (got, f20))
+    check("…an item with a wait stored (after) is not flagged, nor one whose next line says no such thing", "a21" not in got and "a22" not in got and not history(21) and not history(22), (got, history(21), history(22)))
+    tick(now0 + 960 * MIN)
+    check("…and the same wording is not flagged twice", len(green_msgs(needle="no wait is stored")) == 2, green_msgs(needle="no wait is stored"))
+    d_ = rd(20); d_["metadata"]["next"] = "home-peer: waits for PR 483"; (T / "store/a/20.json").write_text(json.dumps(d_))
+    tick(now0 + 970 * MIN)
+    check("…a new wording is flagged again", len(green_msgs(needle="no wait is stored")) == 3, green_msgs(needle="no wait is stored"))
+    check("the pattern is conservative: only waits for/on [the] [repo] PR n", all(gt.WAITS_FOR_PR.search(s) for s in ("waits for PR 482", "wait on the stackshot PR #5", "Waits for salamander PR 9"))
+          and not any(gt.WAITS_FOR_PR.search(s) for s in ("PR 482 is merged", "waits for review", "waits for the release of 5", "wait for PR")), None)
+finally:
+    checks_svc.check_gh = _orig_gh; gt.time = time
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
