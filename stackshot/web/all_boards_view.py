@@ -28,7 +28,7 @@ CSS = """
 nav.bchips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-block;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
 nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
 header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
-main .hcards{margin-top:0}div.bnote{display:flex;justify-content:flex-end;margin:2px 0 0}
+main .hcards{margin-top:0}nav.bchips .xp{align-self:center}
 section.bsec{margin:0 0 8px}
 section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:24px 0 8px;padding:8px 0;background:var(--bg);border-bottom:1px solid var(--line)}
 section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow-wrap:anywhere}section.bsec>.bhead .xp{margin-left:-6px}
@@ -121,14 +121,22 @@ def _more(rows: list[str], which: str) -> str:
 
 
 # ----------------------------------------------------------------------------- the pieces
-def chips(names: list[str], href_of: Callable[[str], str], current: tuple[str, ...] = ()) -> str:
+def totals_tip(reads: list[_ab.Read]) -> str:
+    """The "?" that says what the header cards add up, for a page of several boards ('' for one: its cards are the board's own counts, so there is nothing to explain)."""
+    if len(reads) < 2:
+        return ""
+    off = sum(1 for r in reads if not r.ok)
+    return _xp.explain("totals", _t("boards.tip_total") + (" " + _t("boards.total_off", n=off) if off else ""), _t("boards.title"))
+
+
+def chips(names: list[str], href_of: Callable[[str], str], current: tuple[str, ...] = (), tip: str = "") -> str:
     """The row of board links under the header's search box: `all` (the page at `/`) and one plain link to each of the person's boards (`names`, the file's order), those in `current` marked (none is all;
-    one board is the page, several a combination). The links are the same on every page that draws the row, so a chip is one tap from any scope to any other."""
+    one board is the page, several a combination). The links are the same on every page that draws the row, so a chip is one tap from any scope to any other. `tip` (totals_tip) is the row's last item."""
     def one(href: str, label: str, mark: str) -> str:
         return f'<a class="bchip" href="{_e(href, quote=True)}"{" aria-current=" + chr(34) + mark + chr(34) if mark else ""}>{_e(label)}</a>'
     mark = "page" if len(current) == 1 else "true"
     return (f'<nav class="bchips" aria-label="{_e(_t("boards.title"), quote=True)}">' + one("/", _t("boards.all"), "" if current else "page")
-            + "".join(one(href_of(n), n, mark if n in current else "") for n in names) + "</nav>")
+            + "".join(one(href_of(n), n, mark if n in current else "") for n in names) + tip + "</nav>")
 
 
 def totals(reads: list[_ab.Read]) -> dict[str, int]:
@@ -143,8 +151,9 @@ def _head(rd: _ab.Read, href_of: Callable[[str], str]) -> str:
     return f'<div class="bhead"><h2 class="bname">{link}</h2><span class="bcs">{bits}</span></div>'
 
 
-def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool) -> str:
-    """One board: its sticky header over its four lists, or, for a board that did not answer, the grey section with the reason and nothing else."""
+def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool, solo: bool = False) -> str:
+    """One board: its sticky header over its four lists, or, for a board that did not answer, the grey section with the reason and nothing else. `solo` (the page shows this board alone): the header's
+    name and counts are the page's title and cards already, so the section draws no header of its own."""
     sid = "board-" + rd.name
     name = _e(rd.name)
     if not rd.ok:
@@ -152,8 +161,9 @@ def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool) ->
         return (f'<section id="{_e(sid, quote=True)}" class="bsec off"><div class="bhead"><h2 class="bname">{name}</h2>{tip}</div>'
                 f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p></section>')
     c, lists, prefix = rd.data["counts"], rd.data["lists"], rd.data["prefix"]
+    head = "" if solo else _head(rd, href_of)
     if not any(c[k] for k in _SHOWN):
-        return f'<section id="{_e(sid, quote=True)}" class="bsec empty">{_head(rd, href_of)}<p class="empty">{_e(_t("boards.empty"))}</p></section>'
+        return f'<section id="{_e(sid, quote=True)}" class="bsec empty">{head}<p class="empty">{_e(_t("boards.empty"))}</p></section>'
     parts = []
     for which in _SHOWN:
         rows = [place(m, rd.name, prefix, foreign) for m in lists[which]]
@@ -163,13 +173,11 @@ def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool) ->
         fold = _e(sid + "-" + which, quote=True)
         parts.append(f'<details class="fold sub" id="{fold}" data-list="{_ANCHOR[which]}" data-fold="{fold}"{" open" if which in _ALL_SHOWN and rows else ""}>'
                      f'<summary>{_e(_kit.title(_KIND[which]))} <span class="count">{c[which]}</span></summary>{inner}</details>')
-    return f'<section id="{_e(sid, quote=True)}" class="bsec">{_head(rd, href_of)}{"".join(parts)}</section>'
+    return f'<section id="{_e(sid, quote=True)}" class="bsec">{head}{"".join(parts)}</section>'
 
 
 def body(reads: list[_ab.Read], href_of: Callable[[str], str], own_of: Callable[[str], bool], heading: str = "") -> str:
     """The page's main content under the header, for the `reads` (all_boards.read_all) of the page's scope, every board of the person's or the one or few it names: one section per board. `href_of(name)` is a board's
     home link, `own_of(name)` whether this server serves it, `heading` the page's one h1 (the list's title unless the page is scoped)."""
-    off = sum(1 for r in reads if not r.ok)
-    note = _xp.explain("totals", _t("boards.tip_total") + (" " + _t("boards.total_off", n=off) if off else ""), _t("boards.title"))
-    return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div class="bnote">{note}</div><div id="boards">'
-            + "".join(board_section(r, href_of, not own_of(r.name)) for r in reads) + "</div>" + JS)
+    return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div id="boards">'
+            + "".join(board_section(r, href_of, not own_of(r.name), len(reads) == 1) for r in reads) + "</div>" + JS)

@@ -13,7 +13,7 @@ import html
 
 from stackshot.web import i18n as _i18n
 
-SWAPPED = ("#counts", ".bchips", "#sent-notes", ".bnote", "#boards")      # the parts the update replaces; the header's menus and search box and the page's scripts are never touched
+SWAPPED = ("#counts", ".bchips", "#sent-notes", "#boards")      # the parts the update replaces; the header's menus and search box and the page's scripts are never touched
 
 _JS = r"""(function(){var B=document.getElementById('conn'),M=document.querySelector('meta[name="stackshot-landing"]');if(!B||!M)return;
 var H=M.content,S=@SWAPPED@,KF='stackshot.landing.for',down=false,newer=false,out=false,told=false,timer=null,last=0,inflight=null;
