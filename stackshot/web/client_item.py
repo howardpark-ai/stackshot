@@ -36,7 +36,6 @@ from stackshot.service import client_reads as _cr
 from stackshot.service.store import _load, _path
 from stackshot.web import render as _rmod
 from stackshot.web.page_debts import _shown_needs
-from stackshot.web.ui import canvas as _ui_canvas
 
 
 def _updated(item: dict[str, Any], gid: str) -> float:
@@ -53,8 +52,9 @@ def _updated(item: dict[str, Any], gid: str) -> float:
 
 
 def _canvases(gid: str) -> list[dict[str, Any]]:
+    # BOARD_URL already ends in the board's name, so the path joins it bare: ui.under() would add the name a second time.
     base = _inst.BOARD_URL.rstrip("/")
-    return [{"number": r["number"], "title": r["title"], "url": base + _ui_canvas.address(r["number"])} for r in _canvas.all_for_item(gid)]
+    return [{"number": r["number"], "title": r["title"], "url": f"{base}{_canvas.PATH}/{r['number']}"} for r in _canvas.all_for_item(gid)]
 
 
 def payload(key: str) -> tuple[int, dict[str, Any]]:
