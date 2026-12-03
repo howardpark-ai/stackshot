@@ -627,7 +627,7 @@ Left for later, and printed as `stub`: the front door's own entry (the plan prin
 stackshot board check NAME|CONFIG [--live] [--unit-dir DIR]
 ```
 
-`board-create` makes a board that starts, with the template's value for everything else. A second board went live that way and a probe found, one by one, what the first board has and it lacked. The check reads the board's own config (NAME is a folder of `[board_create] boards_dir`; or the path of its `stackshot.toml`; `stackshot/core/board_check.py`) and prints one line per missing piece, `FAIL <where>: <what>. Fix: <what to do>`; it exits 1 when any is, 0 when none is, 2 when the board is not found. It writes nothing and changes no config. `deploy.sh` runs it with `--live` for each board it restarted, after the front door's check; there its findings are WARNING lines and never a failed deploy.
+`board-create` makes a board that starts, with the template's value for everything else. A second board went live that way and a probe found, one by one, what the first board has and it lacked. The check reads the board's own config (NAME is a folder of `[board_create] boards_dir`; or the path of its `stackshot.toml`; `stackshot/tools/board_check.py`) and prints one line per missing piece, `FAIL <where>: <what>. Fix: <what to do>`; it exits 1 when any is, 0 when none is, 2 when the board is not found. It writes nothing and changes no config. `deploy.sh` runs it with `--live` for each board it restarted, after the front door's check; there its findings are WARNING lines and never a failed deploy.
 
 | Piece | What it proves | Always, or `--live` |
 |---|---|---|

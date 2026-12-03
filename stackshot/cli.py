@@ -617,8 +617,8 @@ def cmd_board_create(a: argparse.Namespace) -> int:
 
 
 def cmd_board_check(a: argparse.Namespace) -> int:
-    """`stackshot board check NAME|CONFIG [--live]`: one line per piece of a board that is still the template's or missing (core/board_check.py). Exit 1 when any is; 2 for a board not found."""
-    from stackshot.core import board_check as chk
+    """`stackshot board check NAME|CONFIG [--live]`: one line per piece of a board that is still the template's or missing (tools/board_check.py). Exit 1 when any is; 2 for a board not found."""
+    from stackshot.tools import board_check as chk
     from stackshot.core import board_create as bc
     arg = Path(os.path.expanduser(a.board))
     if arg.is_file():

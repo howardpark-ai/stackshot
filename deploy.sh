@@ -287,7 +287,7 @@ front_check() {   # a real tool call through the front door's parts that are tur
     local wait="${DEPLOY_FRONT_WAIT:-90}"; case "$wait" in ''|*[!0-9]*) wait=90 ;; esac
     "$UV" run --project "$HERE" --locked --extra server python -m stackshot.frontdoor.check --installed --wait "$wait" 2>&1 | sed 's/^/  /'      # pipefail: the check's own exit status
 }
-board_wiring() {   # `stackshot board check --live` for each board this deploy restarted (stackshot/core/board_check.py): what it finds is WARNING lines, never a failed deploy, as the minute runner's are
+board_wiring() {   # `stackshot board check --live` for each board this deploy restarted (stackshot/tools/board_check.py): what it finds is WARNING lines, never a failed deploy, as the minute runner's are
     local u
     for u in $BOARDS_DONE; do
         timeout 120 "$UV" run --project "$HERE" --locked --extra server stackshot board check "$(board_cfg "$u")" --live 2>&1 | sed "s/^/  $u: /" \

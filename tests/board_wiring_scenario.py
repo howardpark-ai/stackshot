@@ -1,4 +1,4 @@
-"""Scenario test for `stackshot board check` (stackshot/core/board_check.py, cli.py cmd_board_check; docs/front-door.md, *Checking a board*). Offline and hermetic: a board config
+"""Scenario test for `stackshot board check` (stackshot/tools/board_check.py, cli.py cmd_board_check; docs/front-door.md, *Checking a board*). Offline and hermetic: a board config
 built from the shipped template in a scratch folder, unit files in a scratch folder, a stub HTTP server on loopback for the route probe.
 
 Covers:
@@ -22,7 +22,7 @@ os.environ["HOME"] = str(HOME)
 for k in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG"): os.environ.pop(k, None)
 
 from stackshot import cli
-from stackshot.core import board_check as chk
+from stackshot.tools import board_check as chk
 
 fails, ran = [], []
 
