@@ -2,13 +2,13 @@
 the part of install.sh that renders it). Nothing outside a temp dir: HOME is a temp folder.
 
 Covers: with no other board among the `[[frontdoor.backends]]` tables the rendered Caddyfile is the one the template always gave; each other board
-(kind = "board", not the one the catch-all serves) gets `handle /<address>/*` with a proxy to its own loopback port, inside the route, after the /mcp
+(kind = "board", not the one the catch-all serves) gets a matcher `@b_<address> path /<address> /<address>/*` (the bare address too) with a proxy to its own loopback port, inside the route, after the /mcp
 check and the /client line and before the catch-all, in the order of the tables; the address is the `address` key or else the name; a brain or the
 board on the splitter's own board port gets none; a bad address, a url that is not plain loopback http with a port, and two boards with one address
 are refused with a message, nothing is rendered, and `units` leaves an installed Caddyfile as it was. With a `caddy` on PATH the output is validated.
 
     tests/run-suite splitter_boards        → exit 0 / 1"""
-import os, pathlib, re, shutil, subprocess, sys
+import json, os, pathlib, re, shutil, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 
@@ -47,7 +47,8 @@ def units(cfg, home):
     r = subprocess.run([os.path.join(STACK, "install.sh"), "units", "--config", cfg], capture_output=True, text=True, env={**ENV, "HOME": str(home)}, stdin=subprocess.DEVNULL, timeout=180)
     return r.returncode, r.stdout + r.stderr
 def code(text): return [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
-def handles(text): return re.findall(r"(?m)^\t\thandle (\S+) \{\n\t\t\treverse_proxy (\S+)\n\t\t\}$", text)
+BLOCK = r"\t\t@b_(\S+) path /\1 /\1/\*\n\t\treverse_proxy @b_\1 (\S+)\n"      # one board's two lines: the matcher (the bare address and everything under it), then the proxy
+def handles(text): return [(f"/{a}/*", hp) for a, hp in re.findall(BLOCK, text)]
 
 H = T / "home"
 # ---------------------------------------------------------------- zero
@@ -67,13 +68,15 @@ rc, two, err = render(conf("two.toml", board("second", 18040, 'address = "ops-ro
 check("two other boards: both blocks, in the order of the tables, the address key winning over the name",
       rc == 0 and handles(two) == [("/ops-room/*", "127.0.0.1:18040"), ("/third/*", "127.0.0.1:18041")], (rc, err[-300:], handles(two)))
 for label, text, n_ in (("one", one, 1), ("two", two, 2)):
-    stripped = re.sub(r"\t\t# the other boards[^\n]*\n", "", re.sub(r"\t\thandle \S+ \{\n\t\t\treverse_proxy \S+\n\t\t\}\n", "", text))
+    stripped = re.sub(r"\t\t# the other boards[^\n]*\n", "", re.sub(BLOCK, "", text))
     check(f"{label}: without the handle blocks the output is the output with no other board", stripped == zero)
     c = code(text)
-    i = [k for k, l in enumerate(c) if l.startswith("handle ")]
+    i = [k for k, l in enumerate(c) if l.startswith("@b_")]
     check(f"{label}: the blocks come after the /mcp check and the /client line and before the catch-all",
           i and c.index("reverse_proxy @client 127.0.0.1:18010") < i[0] and i[-1] < c.index("reverse_proxy 127.0.0.1:18010 {") and c.index("reverse_proxy @mcp 127.0.0.1:18030") < i[0], c)
-check("handle keeps the prefix (never handle_path)", "handle_path" not in two)
+check("the prefix is kept (never handle_path or uri strip_prefix)", "handle_path" not in two and "strip_prefix" not in two)
+check("each board's matcher names the bare address and the address with a slash and more, never a prefix of the name",
+      re.findall(r"(?m)^\t\t@b_\S+ path (.*)$", two) == ["/ops-room /ops-room/*", "/third /third/*"], re.findall(r"(?m)^\t\t@b_\S+ path (.*)$", two))
 rc, ipv6, _ = render(conf("v6.toml", 'name = "v6"\nkind = "board"\nurl = "http://[::1]:18042/mcp"', 'name = "lo"\nkind = "board"\nurl = "http://localhost:18043/mcp"'), H)
 check("a loopback name and the IPv6 loopback address are accepted", handles(ipv6) == [("/v6/*", "[::1]:18042"), ("/lo/*", "localhost:18043")], handles(ipv6))
 
@@ -127,6 +130,20 @@ if shutil.which("caddy"):
     f = T / "Caddyfile"; f.write_text(two, encoding="utf-8")
     v = subprocess.run(["caddy", "validate", "--config", str(f), "--adapter", "caddyfile"], capture_output=True, text=True, timeout=120, env={**os.environ, "HOME": str(T / "chome"), "XDG_CONFIG_HOME": str(T / "cx"), "XDG_DATA_HOME": str(T / "cd")})
     check("real Caddy: validates the Caddyfile with two other boards", v.returncode == 0, v.stderr[-600:])
+    a = subprocess.run(["caddy", "adapt", "--config", str(f), "--adapter", "caddyfile"], capture_output=True, text=True, timeout=120, env={**os.environ, "HOME": str(T / "chome"), "XDG_CONFIG_HOME": str(T / "cx"), "XDG_DATA_HOME": str(T / "cd")})
+    def paths(node):
+        """Every `path` matcher list and the dial address of the proxy next to it, in the adapted JSON, in order."""
+        if isinstance(node, dict):
+            for m in node.get("match") or []:
+                if isinstance(m, dict) and "path" in m: yield m["path"], [h.get("upstreams") for h in node.get("handle", []) if isinstance(h, dict)] or [h.get("upstreams") for sub in node.get("handle", []) for h in sub.get("routes", [])]
+            for v_ in node.values(): yield from paths(v_)
+        elif isinstance(node, list):
+            for v_ in node: yield from paths(v_)
+    got = [(pp, str(up)) for pp, up in paths(json.loads(a.stdout))] if a.returncode == 0 else []
+    check("real Caddy: each other board's path matcher is its bare address and the address with a slash and more, each to the board's own port",
+          ["/ops-room", "/ops-room/*"] in [g[0] for g in got] and ["/third", "/third/*"] in [g[0] for g in got]
+          and any(pp == ["/third", "/third/*"] and "18041" in up for pp, up in got) and any(pp == ["/ops-room", "/ops-room/*"] and "18040" in up for pp, up in got), (a.returncode, a.stderr[-300:], got))
+    check("real Caddy: no matcher takes `/third*` or `/third` as a bare prefix, so `/thirdfoo` goes to the catch-all", all("/third*" not in pp for pp, _u in got))
 else:
     print("skipped: the real Caddy check (no caddy on PATH)", flush=True)
 

@@ -102,7 +102,7 @@ cfg2 = {**door({"name": "main", "address": OWN, "url": "http://127.0.0.1:8010/mc
                {"name": "stackshot-dev", "url": "http://127.0.0.1:8011/mcp"}), "server": {"port": 8010, "host": "127.0.0.1"}}
 routes, why = sp.board_routes(cfg2)
 check("the splitter routes the name of the board to the board and no other address", routes == [("stackshot-dev", "127.0.0.1:8011")] and not why, (routes, why))
-check("the Caddyfile text has a handle for the name", "handle /stackshot-dev/*" in sp.board_routes_text(cfg2))
+check("the Caddyfile text routes the name, bare and with a path, to the board", "@b_stackshot-dev path /stackshot-dev /stackshot-dev/*" in sp.board_routes_text(cfg2) and "reverse_proxy @b_stackshot-dev 127.0.0.1:8011" in sp.board_routes_text(cfg2))
 (T / ba.FILE).write_text(json.dumps({"stackshot-dev": "dev-board"}), encoding="utf-8")
 routes, _ = sp.board_routes(cfg2)
 check("the splitter routes the name stored for a board, the same one the board answers at", routes[0][0] == "dev-board", routes)
