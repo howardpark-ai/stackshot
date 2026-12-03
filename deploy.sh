@@ -65,6 +65,8 @@
 # The front door's health check: when a front door unit is turned on, `python -m stackshot.frontdoor.check --installed` runs after /healthz (after the republish and the minute unit's
 # check): a real tool call through the parts that are on, since a /healthz of theirs answers with the board down. It waits up to DEPLOY_FRONT_WAIT seconds (default 90) for them,
 # and a failure fails the deploy exactly as an unanswered /healthz does (exit 1; release.sh then reports "merged, not live" and pauses its queue; nothing is rolled back by it).
+# After the front door's check, each board this deploy restarted gets `stackshot board check <its config> --live` (docs/front-door.md, Checking a board): one FAIL line per piece it still lacks
+# (template values, units, token, the route of /client/* through the front door, the all-boards read ...). What it finds is a WARNING line, never a failed deploy.
 # Code is restarted here, deliberately; stackshot-reload.path only reloads the config file (SIGHUP). It is still held
 # while the units are reinstalled, so a config change never reloads a service whose unit is being replaced.
 # After a server restart the board is published once more, so a change to the renderer is live at once and not at the next timer.
@@ -257,10 +259,13 @@ board_restart() {   # like front_restart: a restart that fails is a WARNING line
     if systemctl --user restart "$1"; then echo "  restarted $1"; BOARDS_DONE="$BOARDS_DONE $1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; fi
 }
 for u in $boards; do board_restart "$u"; done
-board_port() {   # the port of a board unit's own config: the one its unit names (STACKSHOT_CONFIG), else the board folder's default place; empty when it cannot be read
+board_cfg() {   # the config of a board unit: the one its unit names (STACKSHOT_CONFIG), else the board folder's default place
     local n="${1#stackshot-board-}" cfg; n="${n%.service}"
     cfg="$(systemctl --user show -p Environment --value "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^STACKSHOT_CONFIG=//p;T;q')"
-    STACKSHOT_CONFIG="${cfg:-$HOME/.config/stackshot/boards/$n/stackshot.toml}" python3 stackshot/core/config.py get server.port 2>/dev/null || true
+    echo "${cfg:-$HOME/.config/stackshot/boards/$n/stackshot.toml}"
+}
+board_port() {   # the port of a board unit's own config; empty when it cannot be read
+    STACKSHOT_CONFIG="$(board_cfg "$1")" python3 stackshot/core/config.py get server.port 2>/dev/null || true
 }
 BOARD_WAIT="${DEPLOY_BOARD_WAIT:-180}"; case "$BOARD_WAIT" in ''|*[!0-9]*) BOARD_WAIT=180 ;; esac
 board_check() {   # each restarted board's /healthz, like the main one's; returns 1 when one does not answer in BOARD_WAIT seconds (a board whose port cannot be read is a WARNING line, not a failure)
@@ -281,6 +286,14 @@ front_check() {   # a real tool call through the front door's parts that are tur
     front_on stackshot-frontdoor.service || front_on stackshot-signin.service || front_on stackshot-splitter.service || return 0
     local wait="${DEPLOY_FRONT_WAIT:-90}"; case "$wait" in ''|*[!0-9]*) wait=90 ;; esac
     "$UV" run --project "$HERE" --locked --extra server python -m stackshot.frontdoor.check --installed --wait "$wait" 2>&1 | sed 's/^/  /'      # pipefail: the check's own exit status
+}
+board_wiring() {   # `stackshot board check --live` for each board this deploy restarted (stackshot/core/board_check.py): what it finds is WARNING lines, never a failed deploy, as the minute runner's are
+    local u
+    for u in $BOARDS_DONE; do
+        "$UV" run --project "$HERE" --locked --extra server stackshot board check "$(board_cfg "$u")" --live 2>&1 | sed "s/^/  $u: /" \
+            || echo "  WARNING: $u is not completely wired (the lines above say what is missing; docs/front-door.md, Checking a board)"
+    done
+    return 0
 }
 port="$(python3 stackshot/core/config.py get server.port)"
 # Wait up to 180 s: a start reads thousands of files in turn, and on a busy disk (a weekly fstrim, for one)
@@ -341,6 +354,7 @@ while [ $SECONDS -lt $deadline ]; do
         if [ -n "$beat_since" ]; then minute_check "$beat_since"; fi      # only when this deploy restarted the minute unit (so never at "inline": it is not installed there)
         board_check || { echo "a board's health check failed after the deploy (the lines above say which board)" >&2; exit 1; }
         front_check || { echo "the front door check failed after the deploy (the lines above say which part)" >&2; exit 1; }
+        board_wiring
         exit 0
     fi
     sleep 2
