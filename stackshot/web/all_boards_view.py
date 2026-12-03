@@ -5,8 +5,8 @@ at the board they came from (`place`), makes their ids unique on a page that hol
 the decision cards, the note box with its Send, the Done chip, the item link. Top to bottom:
 
   1. the header (routes/my_boards.py): the four count cards, each the sum of what the boards that answered counted, a link to its list on this page, and the row of board links (`chips`);
-  2. one section per board in the members file's order, each with a sticky header (the board's name and its four counts) over its Your move, On agent, Queued for release and Waiting lists, the
-     rows of each in the list's own order; a board with nothing open keeps its header, muted; a board that did not answer is a grey section with its name and a short reason, no count and no rows.
+  2. one section per board in the members file's order, each with a sticky header (the board's name) over its Your move, On agent, Queued for release and Waiting lists, the
+     rows of each in the list's own order; a board with nothing open keeps its name, muted; a board that did not answer is a grey section with its name and a short reason, no count and no rows.
 
 Every text goes through the string table and is escaped as it is put in; every explanation is a "?" control, never a title or an inline sentence."""
 from __future__ import annotations
@@ -25,15 +25,14 @@ LIST_OPEN = 10      # rows of On agent and Waiting shown before "Show N more": a
 _ALL_SHOWN = ("your-move", "release")
 
 CSS = """
-nav.bchips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-block;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
+nav.bchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-flex;align-items:center;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
 nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
 header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
-main .hcards{margin-top:0}nav.bchips .xp{align-self:center}
+header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}
 section.bsec{margin:0 0 8px}
-section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:24px 0 8px;padding:8px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:12px 0 6px;padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line)}
 section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow-wrap:anywhere}section.bsec>.bhead .xp{margin-left:-6px}
-section.bsec>.bhead .bcs{display:flex;flex-wrap:wrap;gap:0 12px;font-size:13px;color:var(--mut)}section.bsec>.bhead .bcs b{color:var(--fg);font-variant-numeric:tabular-nums}section.bsec>.bhead .bcs .call b{color:var(--t-you)}
-section.bsec.empty>.bhead h2.bname,section.bsec.empty>.bhead .bcs b{color:var(--mut);font-weight:400}section.bsec.empty>.bhead h2.bname a{color:var(--mut)}
+section.bsec.empty>.bhead h2.bname{color:var(--mut);font-weight:400}section.bsec.empty>.bhead h2.bname a{color:var(--mut)}
 section.bsec.off{opacity:.78}section.bsec.off h2.bname{color:var(--mut)}section.bsec.off p.why{margin:0 0 4px;color:var(--mut);font-size:13px}
 section.bsec details.fold.sub{margin:6px 0}section.bsec details.fold.sub>summary{font-size:15px}
 section.bsec details.more{margin-top:8px}section.bsec details.more>summary{cursor:pointer;color:var(--mut);font-size:13px}
@@ -152,16 +151,15 @@ def totals(reads: list[_ab.Read]) -> dict[str, int]:
 
 
 def _head(rd: _ab.Read, href_of: Callable[[str], str]) -> str:
-    """A board's sticky header: its name (a link to the board's home) and its four counts, each the board's own."""
+    """A board's sticky header: its name, a link to the board's home, and nothing else. The four counts are not repeated here: the header cards above add them up and each list's summary below carries
+    the board's own."""
     link = f'<a href="{_e(href_of(rd.name), quote=True)}">{_e(rd.name)}</a>'
-    c = rd.data["counts"]
-    bits = "".join(f'<span class="{"call" if k == "your-move" else ""}"><b>{c[k]}</b> {_e(_t("home.queued_short") if k == "release" else _kit.title(_KIND[k]))}</span>' for k in _SHOWN)
-    return f'<div class="bhead"><h2 class="bname">{link}</h2><span class="bcs">{bits}</span></div>'
+    return f'<div class="bhead"><h2 class="bname">{link}</h2></div>'
 
 
 def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool, solo: bool = False) -> str:
-    """One board: its sticky header over its four lists, or, for a board that did not answer, the grey section with the reason and nothing else. `solo` (the page shows this board alone): the header's
-    name and counts are the page's title and cards already, so the section draws no header of its own."""
+    """One board: its sticky header (the name only) over its four lists, or, for a board that did not answer, the grey section with the reason and nothing else. `solo` (the page shows this board alone): the header's
+    name is the page's title already, so the section draws no header of its own."""
     sid = "board-" + rd.name
     name = _e(rd.name)
     if not rd.ok:
