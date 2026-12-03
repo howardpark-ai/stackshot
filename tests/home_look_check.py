@@ -16,7 +16,7 @@ the other board's rows come from a loopback stand-in that answers the read the r
     tests/run-suite home_look_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     HOME_LOOK_SHOTS=<folder> saves a screenshot of each rendering there: home-<scope>-<width>-<theme>.png"""
-import os, sys
+import os, sys, urllib.parse
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -79,7 +79,15 @@ try:
             def f(href):
                 if HL.edge(href):
                     return 200      # the edge's route: another server answers it, which this check stands in for
-                return api[who].get(href, max_redirects=5).status
+                cur = href
+                for _ in range(6):      # the request's own redirect following raises on a one-hop redirect here, so follow by hand: at most 5 hops
+                    r = api[who].get(cur, max_redirects=0)
+                    loc = r.headers.get("location")
+                    if r.status not in (301, 302, 303, 307, 308) or not loc:
+                        return r.status
+                    cur = urllib.parse.urljoin(env.base + cur, loc)
+                    if cur.startswith(env.base): cur = cur[len(env.base):]
+                return "too many redirects"
             return f
         local = lambda h: h.startswith("/") and not h.startswith("//")
         if SHOTS: os.makedirs(SHOTS, exist_ok=True)
