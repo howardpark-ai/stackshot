@@ -196,7 +196,8 @@ try:
         H = Hold(pg, "**/items/a1/answer"); pg.evaluate(PRESSES, SEND); pg.evaluate(REC, SEND); pg.click(SEND); H.arrived(); pg.wait_for_timeout(300)
         mid = pg.evaluate("window.__rec"); press_again(pg, SEND); pressed = pg.evaluate("window.__presses")
         check("send (slow reply): the label and the width hold while it is pending", labels(mid) == [lab] and widths(mid) == [round(w0, 2)], (labels(mid), widths(mid)))
-        check("send (slow reply): the button was pressed again while the request was out, and one request went", pressed >= 2 and len(H.calls) == 1, (pressed, H.calls))
+        off = pg.evaluate("sel => { const b = document.querySelector(sel); return [b.disabled, b.getAttribute('aria-busy')] }", SEND)
+        check("send (slow reply): the button is off and busy while the request is out (a press on it reaches nothing), and one request went", off == [True, "true"] and pressed == 1 and len(H.calls) == 1, (off, pressed, H.calls))
         H.release(); pg.wait_for_url(BASE + "/items/a1?sent=decision")
         ctx.close(); br.close()
 finally:
