@@ -1343,8 +1343,8 @@ def set_page(project: str, page: str, *, replace: bool = False, by: str = "", io
     copied or moved, and no page line is written (run `mirror` after if the page should carry the lines); `create` and `adopt` answer 409 on an existing project, `move-page` needs an old page, and `mirror`
     reports `none` while no pointer exists, so this is the one way to give a project a pointer it never had (or, with `replace`, another one: the old key goes to `former_keys`, as in a move).
     Refused (nothing written): 400 an empty key, a `.` or `..` segment, a backslash, a control character, a link, a key not under the board's page dirs or below another page, a sub-page's key as the project; 404 no such project; 409 the entry has another page and
-    `replace` is not set, or the key is the page (or a former page, or the reserved id row) of another project, compared without regard to letter case. The key the entry has already changes nothing. With no dry run an undo file is kept the way
-    `restore` keeps one (`restore --undo FILE --apply`), and the server's history commit of the record is a revision `restore --from-git` can read. → {project, key, changed, dry, entry, old, new, undo, lines}."""
+    `replace` is not set, or the key is the page (or a former page, or the reserved id row of a project that has an entry) of another project, compared without regard to letter case. An id row for the key whose id has NO project entry (an orphan, e.g. left by a page moved to another brain) is dropped, with its marks and pending agents, and the answer says so (`dropped_id_row`, a `warning`, a line, also in a dry run); items stamped with that id are repaired by the project-id pass, not here. The key the entry has already changes nothing. With no dry run an undo file is kept the way
+    `restore` keeps one (`restore --undo FILE --apply`), and the server's history commit of the record is a revision `restore --from-git` can read. → {project, key, changed, dry, entry, old, new, undo, lines, dropped_id_row?, warning?}."""
     key = _norm_key(page)
     if not key:
         raise VerbError(400, "set-page needs a page key: " + " or ".join(d + "/<slug>" for d in _cfg.page_dirs()))
@@ -1376,8 +1376,11 @@ def set_page(project: str, page: str, *, replace: bool = False, by: str = "", io
         if former and former != pid:
             raise VerbError(409, f"{key} is a former page of project {former}: that project moved away from it")
         reserved = next((i for i, k in sorted(ctx.d["ids"].items()) if k == key and i != pid), "")
-        if reserved:
+        dropped = ""
+        if reserved and reserved in ctx.ents:
             raise VerbError(409, f"{key} is the page of project {reserved} in the id table: a page belongs to one project")
+        if reserved:                                            # an orphan row: no project entry holds this id, so nothing owns the page; drop it (and what hangs off it, as `adopt` and the sub-page drop do)
+            dropped = reserved
         low = key.lower()
         clash = next((i for k, i in sorted(pr.by_page(ctx.ents).items()) if k.lower() == low and k != key and i != pid), "") \
             or next((i for k, i in sorted(pr.by_former_key(ctx.ents).items()) if k.lower() == low and k != key and i != pid), "") \
@@ -1391,8 +1394,12 @@ def set_page(project: str, page: str, *, replace: bool = False, by: str = "", io
         if old and old not in fk:
             fk.append(old)
         e["former_keys"] = fk
+        if dropped:
+            for slot in ("ids", "marks", "pending_agents"):
+                ctx.d[slot].pop(dropped, None)
+            ctx.warn = f"the id row {dropped} -> {key} had no project entry (an orphan row); it was dropped so {pid} could take the page. Items stamped with {dropped} are repaired by the project-id pass (tools/project_id_report.py)"
         ctx.d["ids"][pid] = key
-        return {"pid": pid, "old": raw_old, "same": False}
+        return {"pid": pid, "old": raw_old, "same": False, "dropped": dropped}
 
     pages = pages if pages is not None else preread(project, io)
     out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages, undo=None if dry else undo)
@@ -1401,9 +1408,12 @@ def set_page(project: str, page: str, *, replace: bool = False, by: str = "", io
         lines = [f"{pid} points at {key} already; nothing to change"]
     else:
         lines = [("dry run: " if dry else "") + f"page of {pid}: {old or '(none)'} -> {key}"]
+        if out.get("dropped"):
+            lines.append(("would drop" if dry else "dropped") + f" the orphan id row {out['dropped']} -> {key} (no project entry holds that id)")
         lines.append("nothing written" if dry else (f"undo file {undo['file']}; to undo: project.py restore --undo {undo['file']} --apply" if undo.get("file") else "written"))
     e = ents.get(pid) or {}
     return {"project": pid, "key": key, "changed": changed, "dry": dry, "entry": copy.deepcopy(e), "old": old, "new": key, "undo": undo.get("file"), "lines": lines,
+            **({"dropped_id_row": out["dropped"]} if out.get("dropped") else {}),
             **({"warning": out["warning"]} if out.get("warning") else {})}
 
 
