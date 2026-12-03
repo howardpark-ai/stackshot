@@ -245,6 +245,18 @@ try: released_svc.released(PR, sha=M[41]); check("refused: no last-good recorded
 except ToolError as e: check("refused: no last-good recorded", "no last-good commit is recorded" in str(e), str(e))
 try: released_svc.sweep_released(); check("the sweep refused: no last-good recorded", False)
 except ToolError as e: check("the sweep refused: no last-good recorded", "no last-good commit is recorded" in str(e), str(e))
+# a second board's server (the dev board) has no record of its own: [released] last_good names the one the release keeps for main
+OTHER = T / "main-state/releases/last-good"; OTHER.parent.mkdir(parents=True)
+_cfg.CFG.setdefault("released", {})["last_good"] = str(OTHER)
+check("[released] last_good: the file read is the one named, not this board's own", rlive_svc.last_good_path() == OTHER and rlive_svc.last_good() == "", (rlive_svc.last_good_path(), rlive_svc.last_good()))
+try: released_svc.released(PR, sha=M[41]); check("refused: the named record is absent, and the message names it", False)
+except ToolError as e: check("refused: the named record is absent, and the message names it", f"({OTHER})" in str(e), str(e))
+OTHER.write_text(M[43] + "\n")
+check("[released] last_good: a record there is read although this board's own is absent", rlive_svc.last_good() == M[43], rlive_svc.last_good())
+d = released_svc.released(PR, sha=M[41], dry=True)
+check("[released] last_good: the release settles against it (dry run lists the item)", any(x.get("ref") == "PR #41" and x.get("action") == "closed" for x in d["items"]), d)
+del _cfg.CFG["released"]["last_good"]
+check("[released] last_good unset: this board's own record again", rlive_svc.last_good_path() == LAST_GOOD, rlive_svc.last_good_path())
 good(M[43])
 check("…nothing written", not same(s0))
 

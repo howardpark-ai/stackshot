@@ -156,9 +156,26 @@ check("release: the unreadable boards are lines, not failures", "board nostore s
 dev_srv.answer = {"items": [], "pr": PR(7)}
 rc, said = run_released()
 check("release: no item on any board: the old line, and the boards it looked on", rc == 0 and f"no open item has a release step for PR {PR(7)} (looked on: main, dev)" in said, (rc, said))
+# a board folder that holds only puller/stackshot.toml (the agents box: no stackshot.toml, no store) is asked by the release lookup and by nothing else
+from stackshot.core import boards as _boards
+(T / "boards/pullonly").mkdir(); po_srv = serve({"items": [{"ref": "PR #7", "pr": 7, "item": "s11", "kind": "pr_live", "action": "ticked", "reason": "released", "subject": "[home] pull only"}], "pr": PR(7)})
+po_pull = T / "boards/pullonly/puller"; po_pull.mkdir()
+(po_pull / "stackshot.toml").write_text(f'[paths]\nsecrets = "{po_pull / "secrets"}"\nstate = "{po_pull / "state"}"\n[client]\nself_update = false\n')
+give(po_pull, po_srv, "po-token")
+check("boards.listing: a folder with only puller/stackshot.toml is no board for the other readers (anchor-hub)", "pullonly" not in [b.name for b in _boards.listing()[0]] and "pullonly" not in [n for n, _ in _boards.listing()[1]], _boards.listing())
+lb = {b.name: b for b in _boards.listing(client_only=True)[0]}
+check("boards.listing(client_only=True): it is listed with its puller config and no store or state; the other boards are listed as before", "pullonly" in lb and lb["pullonly"].store is None and lb["pullonly"].state is None
+      and lb["pullonly"].client_config == str(po_pull / "stackshot.toml") and lb["dev"].store is not None and [b.name for b in _boards.listing()[0]] == [b.name for b in _boards.listing(client_only=True)[0] if b.name != "pullonly"], lb.keys())
+dev_srv.asked.clear()
+rc, said = run_released()
+check("release: the client-only board's item is found, its line names the board, it was asked with its own token", rc == 0 and "stackshot: [pullonly] PR #7: ticked the release step of s11" in said and po_srv.asked == [("/client/released", "Bearer po-token")], (rc, said, po_srv.asked))
+po_srv.shutdown(); po_srv.server_close()
+rc, said = run_released()
+check("release: that board down is a skipped line, and the 'no item' line names it among the boards not asked", rc == 0 and "board pullonly skipped" in said and "(looked on: main, dev)" in said and "(not asked: " in said and "pullonly" in said.split("(not asked: ")[-1], (rc, said))
 dev_srv.shutdown(); dev_srv.server_close()
 rc, said = run_released()
 check("release: a board that cannot be reached is one skipped line, the exit stays 0", rc == 0 and "board dev skipped" in said and "no open item has a release step" in said, (rc, said))
+check("release: only main answered and boards were not asked: the line still says where it looked and what it did not ask", "(looked on: main)" in said and "dev" in said.split("(not asked: ")[-1] and "nostore" in said.split("(not asked: ")[-1], said)
 main_srv.shutdown(); main_srv.server_close()
 
 # ---- 7. a board that read fine and then breaks, or is removed: its routes go, nothing of its is delivered through this board (real folders, no patched reader)

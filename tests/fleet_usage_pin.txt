@@ -417,8 +417,10 @@ runs on every box.
                                 or a session other than the mover, or completed are left alone, each with why. --dry-run prints what it
                                 would do and writes nothing. One line per item. Exit 0 · 1 refused or not reached. The items are looked for on
                                 this server's board and on every other board of [board_create] boards_dir on this machine (each asked with its
-                                own client config, puller/stackshot.toml of its folder when it has one); a line of another board's item
-                                reads "stackshot: [<board>] …", a board that cannot be asked is one "skipped" line and never changes the exit.
+                                own client config, puller/stackshot.toml of its folder when it has one, a folder that holds only that file
+                                too); a line of another board's item reads "stackshot: [<board>] …", a board that cannot be asked is one
+                                "skipped" line and never changes the exit, and the "no open item" line names the boards looked on and
+                                those not asked. A second board's server reads the last-good record named by its [released] last_good.
   client.py sweep-released [--dry-run]
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
