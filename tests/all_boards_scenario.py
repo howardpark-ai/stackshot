@@ -93,7 +93,7 @@ def item(i, subject, age, **meta):
                                                     "confirmed": now - age, "metadata": meta}))
 
 
-item(1, "[work] main agent job", 3 * H, mover="alpha-build", next="alpha-build: build it")
+item(1, "[work] main agent job", 3 * H, mover="alpha-build", next="alpha-build: build it", last_activity={"at": now - 300, "kind": "audit", "what": "fix commit on PR 124"})      # the On agent row carries the last-activity age and pill
 item(2, "[work] main decision", 6 * D, needs=["decision"], ask="Decide: decide the main thing? · Recommend: yes · Stakes: low · By: Mon", next="ada: decide the main thing")
 item(3, "[work] main second decision", 1 * H, needs=["decision"], ask="Decide: decide the second thing? · Recommend: no · Stakes: low · By: Tue", next="ada: decide the second thing")
 item(4, "[work] main blocked", 2 * D, after=["a1"], next="alpha-build: continue once a1 is done")
@@ -454,6 +454,18 @@ try:
         check("placing every row the check takes leaves each form told its board with an address under it, and each link under it too", len(corpus) >= 2 and not bad, bad[:3])
         real = [x for k in ALL5 for x in got["lists"][k]]
         check("... and takes every row the board's real renderer drew (decision cards, note box, step, Done chip)", len(real) >= 4 and all(_rows.valid(_row(x)) for x in real) and any("<textarea" in x for x in real), len(real))
+
+        pill_rows = [x for x in got["lists"]["agents"] if 'class="ir-pill"' in x]
+        pill_attrs = ("data-at=", "data-b=", "data-w-ok=", "data-w-warn=", "data-w-bad=")
+        check("an On agent row with the last-activity pill, as the real renderer draws it, is taken, and so is the board that holds it (not state=error)",
+              pill_rows and all(a in pill_rows[0] for a in pill_attrs) and all(_rows.valid(_row(x)) for x in pill_rows) and _rows.valid({**one, "counts": {**one["counts"], "agents": len(pill_rows)}, "lists": {**one["lists"], "agents": pill_rows}}), pill_rows[:1])
+        check("... and place keeps the pill's five attributes on it", all(all(a in _view.place(x, "zz", "", True) for a in pill_attrs) for x in pill_rows), None)
+        if pill_rows:
+            pr = pill_rows[0]
+            tampered = [pr.replace('class="ir-pill"', 'class="ir-pill" data-evil="1"', 1), pr.replace('class="ir-pill"', 'class="ir-pill" onclick="x()"', 1), pr.replace(' data-b="ok"', ' data-b="red"', 1),
+                        re.sub(r'data-at="\d+"', 'data-at="1e9"', pr, count=1), re.sub(r'data-w-ok="[^"]*"', 'data-w-ok="a<b"', pr, count=1)]
+            check("a row whose pill carries an unknown attribute, an event attribute, a band that is not ok, warn or bad, a time that is not digits or a word with `<` is still refused",
+                  all(x != pr for x in tampered) and not any(_rows.valid(_row(x)) for x in tampered), [x for x in tampered if _rows.valid(_row(x))][:1])
 
         # ============================================================ the check and place read a row once (home_rows.parse), and an HTML reader reads the tags they read
         import html as _html, random

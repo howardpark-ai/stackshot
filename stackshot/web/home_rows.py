@@ -27,11 +27,11 @@ VERSION = 2
 # A row is checked, not cleaned: one thing outside this list refuses the whole row (and so the board's answer), so the page never holds markup that a browser could read differently from this scan.
 _TAGS = frozenset({"li", "div", "span", "a", "p", "b", "i", "em", "strong", "small", "br", "ul", "label", "form", "input", "textarea", "button", "pre", "code", "svg", "path"})
 _VOID = frozenset({"input", "br", "path"})      # path is written `<path .../>`
-_ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expanded", "aria-hidden", "aria-label", "aria-labelledby", "checked", "class", "d", "data-cards", "data-gid", "data-needs-text", "data-st",
-                    "data-step", "data-tip", "data-ts", "data-xp", "disabled", "fill", "for", "height", "hidden", "href", "id", "maxlength", "method", "name", "rel", "role", "rows", "stroke", "stroke-linecap",
+_ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expanded", "aria-hidden", "aria-label", "aria-labelledby", "checked", "class", "d", "data-at", "data-b", "data-cards", "data-gid", "data-needs-text", "data-st",
+                    "data-step", "data-tip", "data-ts", "data-w-bad", "data-w-ok", "data-w-warn", "data-xp", "disabled", "fill", "for", "height", "hidden", "href", "id", "maxlength", "method", "name", "rel", "role", "rows", "stroke", "stroke-linecap",
                     "stroke-linejoin", "stroke-width", "tabindex", "target", "title", "type", "value", "viewBox", "width"})      # not data-base, data-board: only the page that places a row writes those
 _BARE = frozenset({"checked", "data-cards", "data-needs-text", "data-step", "disabled", "hidden"})      # the flags, which the board writes with no value and only so; every other attribute has one
-_TEXT_ATTRS = frozenset({"title", "aria-label", "data-tip", "value"})      # free text a person reads: the one place a row may hold an entity
+_TEXT_ATTRS = frozenset({"title", "aria-label", "data-tip", "data-w-bad", "data-w-ok", "data-w-warn", "value"})      # free text a person reads: the one place a row may hold an entity
 _PATH = re.compile(r"/(?![/\\])[^\x00-\x20\"'<>\\`]*")      # one slash, then not a slash or a backslash: an address on the same host
 _BAD_SEG = re.compile(r"(?:^|/)(?:\.|%2e){1,2}(?:/|$)|%2f|%5c", re.I)      # a `.` or `..` segment, in the letters or percent-encoded, or an encoded slash or backslash: a path that can leave the board
 _FRAG = re.compile(r"#[^\x00-\x20\"'<>\\`]*")
@@ -41,7 +41,7 @@ _NAME = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
 _GID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 _BY_NAME = {"id": _NAME, "for": _NAME, "aria-controls": _NAME, "aria-describedby": _NAME, "aria-labelledby": _NAME, "data-xp": _NAME, "data-gid": _GID, "action": _ACTION,
             "target": re.compile(r"_blank"), "rel": re.compile(r"noopener( noreferrer)?"), "method": re.compile(r"post"), "name": _NAME,
-            "type": re.compile(r"hidden|radio|submit|button|checkbox"), "data-ts": re.compile(r"[0-9]{1,12}"), "maxlength": re.compile(r"[0-9]{1,6}"), "rows": re.compile(r"[0-9]{1,3}"),
+            "type": re.compile(r"hidden|radio|submit|button|checkbox"), "data-ts": re.compile(r"[0-9]{1,12}"), "data-at": re.compile(r"[0-9]{1,12}"), "data-b": re.compile(r"ok|warn|bad"), "maxlength": re.compile(r"[0-9]{1,6}"), "rows": re.compile(r"[0-9]{1,3}"),
             "tabindex": re.compile(r"-?[0-9]"), "role": re.compile(r"[a-z]{1,20}"), "data-st": re.compile(r"[a-z-]{1,20}")}      # each held with fullmatch: `$` would take a value that ends in a newline
 
 # A row is read once, by `parse`, into tokens, and the check and the page that places a row (all_boards_view.place) both use that one list: the check passes or refuses the list, and place writes the row
