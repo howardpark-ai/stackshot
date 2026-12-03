@@ -415,7 +415,10 @@ runs on every box.
                                 step is ticked; the item's other open steps remain"; none when every other open step is a release of another
                                 PR), stamped on the item so a rerun never sends a second. Parked items, whose needs name a decision
                                 or a session other than the mover, or completed are left alone, each with why. --dry-run prints what it
-                                would do and writes nothing. One line per item. Exit 0 · 1 refused or not reached.
+                                would do and writes nothing. One line per item. Exit 0 · 1 refused or not reached. The items are looked for on
+                                this server's board and on every other board of [board_create] boards_dir on this machine (each asked with its
+                                own client config, puller/stackshot.toml of its folder when it has one); a line of another board's item
+                                reads "stackshot: [<board>] …", a board that cannot be asked is one "skipped" line and never changes the exit.
   client.py sweep-released [--dry-run]
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
@@ -500,7 +503,7 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import datetime, getpass, glob, hashlib, json, os, re, secrets, socket, stat, sys, urllib.error, urllib.parse, urllib.request
+import datetime, getpass, glob, hashlib, json, os, re, secrets, socket, stat, subprocess, sys, urllib.error, urllib.parse, urllib.request
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
@@ -732,13 +735,13 @@ RELEASED_USAGE = "usage: client.py released --pr <PR url> --sha <merge commit> [
 SWEEP_RELEASED_USAGE = "usage: client.py sweep-released [--dry-run]"
 
 
-def _released_lines(d: dict, dry: bool) -> list[str]:
-    """One line per item the server settled (or, with --dry-run, would settle)."""
+def _released_lines(d: dict, dry: bool, board: str = "", none_line: bool = True) -> list[str]:
+    """One line per item the server settled (or, with --dry-run, would settle). `board` names the board of an item that is not this server's own: its lines read `stackshot: [<board>] …`."""
     out = []
     for x in d.get("items") or []:
         ref = x.get("ref") or (f"PR #{x['pr']}" if x.get("pr") else "PR")
         pr = f"{ref}: " if x.get("pr") else ""
-        head = f"stackshot: {pr}{'would ' if dry else ''}"
+        head = f"stackshot: {f'[{board}] ' if board else ''}{pr}{'would ' if dry else ''}"
         merged = x.get("kind") == "pr_merged"
         what = {"closed": ("close" if dry else "closed") + f" {x.get('item')} (outcome done: {x.get('reason') or ''})",
                 "ticked": ("tick" if dry else "ticked") + f" the {'merge' if merged else 'release'} step of {x.get('item')}" + (" (every other open step " + ("waits on another pull request: " if merged else "releases another PR: ") + ("nobody to be told)" if dry else "nobody told)") if x.get("quiet")
@@ -747,11 +750,35 @@ def _released_lines(d: dict, dry: bool) -> list[str]:
                         else ("tell" if dry else "told") + f" the mover {x.get('told') or x.get('mover') or '(none)'} of {x.get('item')} that the PR is {'merged' if merged else 'live'} and its {'merge' if merged else 'release'} step is not ticked (it names a follow-up or a condition, so the step stays open)",
                 "left": f"leave {x.get('item')} alone: {x.get('why')}" if dry else f"left {x.get('item')} alone: {x.get('why')}"}.get(str(x.get("action")), f"{x.get('action')} {x.get('item')}")
         out.append(f"{head}{what} — {x.get('subject') or ''}"[:400])
-    return out or ["stackshot: no open item has a release step for " + (f"PR {d.get('pr')}" if d.get("pr") else "a pull request that is live")]
+    return out or (["stackshot: no open item has a release step for " + (f"PR {d.get('pr')}" if d.get("pr") else "a pull request that is live")] if none_line else [])
+
+
+def _released_other(board, opt: dict, dry: bool, timeout: float) -> tuple[list[str], str]:
+    """The release lookup on one other board: (its lines, "") or ([], why it was skipped). The call is `client.py released-one` run with the board's own client config (its address and token: the module's are fixed at import to this process's)."""
+    cmd = [sys.executable, os.path.abspath(__file__), "released-one", "--pr", opt["pr"], "--sha", opt["sha"], *(["--dry-run"] if dry else [])]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 15, env={**{k: v for k, v in os.environ.items() if k not in ("STACKSHOT_URL", PASS_ENV)}, "STACKSHOT_CONFIG": board.client_config})      # this server's address and pass are not the other board's
+        got = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+    except Exception as e:
+        return [], f"{type(e).__name__}: {str(e)[:120]}"
+    if got.get("status") != 200 or not isinstance(got.get("d"), dict):
+        return [], f"[{got.get('status', 0)}] {str(got.get('error') or r.stderr.strip()[-120:] or 'no answer')[:160]}"
+    return _released_lines(got["d"], dry, board=board.name, none_line=False), ""
+
+
+def released_one(argv: list[str], timeout: float = 60.0) -> int:
+    """The call `released` makes of another board's client config: prints one JSON line {status, d | error} and exits 0."""
+    a = list(argv); dry = "--dry-run" in a
+    opt = _opts([x for x in a if x != "--dry-run"], ("pr", "sha"), RELEASED_USAGE)
+    if not opt or not opt.get("pr") or not opt.get("sha"): return 1
+    status, d = post("released", {**opt, "dry_run": dry}, timeout)
+    print(json.dumps({"status": status, "d": d} if isinstance(d, dict) else {"status": status, "error": str(d)[:200]}))
+    return 0
 
 
 def released(argv: list[str], timeout: float = 60.0) -> int:
-    """release.sh, after main's tests passed on a released merge: the server settles the items built for that PR → exit 0, 1 refused or not reached."""
+    """release.sh, after main's tests passed on a released merge: the server settles the items built for that PR → exit 0, 1 refused or not reached (this board's own server: another board that cannot be asked is a line, never a failure).
+    The items with a release step are looked for on every board of `[board_create] boards_dir` (core/boards.py) beside this server's own, and a line of another board's item names the board."""
     a = list(argv); dry = "--dry-run" in a
     a = [x for x in a if x != "--dry-run"]
     opt = _opts(a, ("pr", "sha"), RELEASED_USAGE)
@@ -759,10 +786,24 @@ def released(argv: list[str], timeout: float = 60.0) -> int:
         if opt is not None: print(RELEASED_USAGE, file=sys.stderr)
         return 1
     status, d = post("released", {**opt, "dry_run": dry}, timeout)
+    rc = 0; lines: list[str] = []
     if status != 200 or not isinstance(d, dict):
-        print(f"stackshot: items not settled [{status}] {d.get('error') if isinstance(d, dict) else d}"[:600]); return 1
-    print("\n".join(_released_lines(d, dry)))
-    return 0
+        print(f"stackshot: items not settled [{status}] {d.get('error') if isinstance(d, dict) else d}"[:600]); rc = 1
+    else:
+        lines = _released_lines(d, dry, none_line=False)
+    from stackshot.core import boards as _boards
+    try: others, skipped = _boards.listing()
+    except Exception as e: others, skipped = [], [("boards", f"{type(e).__name__}: {str(e)[:120]}")]
+    for name, why in skipped: print(f"stackshot: board {name} skipped: {why}"[:400])
+    seen = ["main"]
+    for b in (x for x in others if not x.main):
+        got, why = _released_other(b, opt, dry, timeout)
+        if why: print(f"stackshot: board {b.name} skipped: {why}"[:400]); continue
+        seen.append(b.name); lines += got
+    if rc == 0 and not lines:
+        lines = ["stackshot: no open item has a release step for " + (f"PR {d.get('pr')}" if isinstance(d, dict) and d.get("pr") else "a pull request that is live") + (f" (looked on: {', '.join(seen)})" if len(seen) > 1 else "")]
+    if lines: print("\n".join(lines))
+    return rc
 
 
 EVENT_USAGE = ("usage: client.py event --kind recycle|fleet_op|job_run [--machine M] [--verb V] [--name N] [--sessions N] [--result R] [--text \"<what happened>\"]"
@@ -1574,6 +1615,9 @@ def main(argv: list[str]) -> int:
     if cmd == "recycle-due":
         try: return recycle_due(argv[2:])
         except Exception as e: print(f"stackshot: recycle not marked ({type(e).__name__}: {str(e)[:160]})"); return 1
+    if cmd == "released-one":
+        try: return released_one(argv[2:])
+        except Exception as e: print(json.dumps({"status": 0, "error": f"{type(e).__name__}: {str(e)[:160]}"})); return 0
     if cmd == "released":
         try: return released(argv[2:])
         except Exception as e: print(f"stackshot: items not settled ({type(e).__name__}: {str(e)[:160]})"); return 1

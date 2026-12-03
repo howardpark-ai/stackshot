@@ -415,7 +415,10 @@ runs on every box.
                                 step is ticked; the item's other open steps remain"; none when every other open step is a release of another
                                 PR), stamped on the item so a rerun never sends a second. Parked items, whose needs name a decision
                                 or a session other than the mover, or completed are left alone, each with why. --dry-run prints what it
-                                would do and writes nothing. One line per item. Exit 0 · 1 refused or not reached.
+                                would do and writes nothing. One line per item. Exit 0 · 1 refused or not reached. The items are looked for on
+                                this server's board and on every other board of [board_create] boards_dir on this machine (each asked with its
+                                own client config, puller/stackshot.toml of its folder when it has one); a line of another board's item
+                                reads "stackshot: [<board>] …", a board that cannot be asked is one "skipped" line and never changes the exit.
   client.py sweep-released [--dry-run]
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
