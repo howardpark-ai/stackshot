@@ -421,7 +421,7 @@ def _watch_answer(item: dict[str, Any], meta: dict[str, Any], eff: dict[str, str
         front, post = post, _watching._front_to_background(post, meta) or post
         did = "asked a question" if eff.get("question") else "answered in words"      # a question typed in the box is no answer (model/note_read.py)
         _watch.turn_alive(meta, post, f'{who} {did}: "{_clip_line(eff.get("text") or "", 300)}"', now)
-        meta.pop("options", None); meta.pop("ask", None)
+        meta.pop("options", None); meta.pop("ask", None); meta.pop("links", None)      # the reference links go with the ask
         if keep:
             meta["watch"] = {**(meta.get("watch") if isinstance(meta.get("watch"), dict) else {}), "was": keep}
         return f"{did} → {_watching.watch_label(post)}" + _watching.passed_note(front if front != post else "")

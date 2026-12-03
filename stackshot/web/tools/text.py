@@ -9,7 +9,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.instance import NAME
 from stackshot.core.lines import MSG_MAX      # re-exported: server.py and the tools read it from here
-from stackshot.model import brief_text as _brief_text, draft as _draft, step_commands as _sc
+from stackshot.model import brief_text as _brief_text, draft as _draft, ref_links as _ref_links, step_commands as _sc
 from stackshot.waits import event_waits as _ew, waiting as _wt
 from stackshot.web import render as _rmod
 from stackshot.model.decision_gates import _OPT_FORM
@@ -107,6 +107,9 @@ VALUES = {
     "OPTIONS_MAX": str(_rmod.OPTIONS_MAX),
     "OPTION_LINE_MAX": str(_rmod.OPTION_LINE_MAX),
     "DRAFT_MAX": str(_draft.MAX),
+    "LINKS_MAX": str(_ref_links.MAX_LINKS),
+    "LINK_LABEL_MAX": str(_ref_links.LABEL_MAX),
+    "LINK_URL_MAX": str(_ref_links.URL_MAX),
     "BRIEF_MAX": str(_brief_text.MAX),
     "DRAFT_STEMS": str(_draft.STEMS),
 }
@@ -155,6 +158,7 @@ _REASON_PARAM = Annotated[str, Field(description=_T.param("REASON"))]
 _SUBJECT_PARAM = Annotated[str, Field(description=_T.param("SUBJECT"))]
 _DESCRIPTION_PARAM = Annotated[str, Field(description=_T.param("DESCRIPTION"))]
 _OPTIONS_PARAM = Annotated[list[dict[str, Any]] | str | None, Field(description=_T.param("OPTIONS"))]
+_LINKS_PARAM = Annotated[list[dict[str, str]] | str | None, Field(description=_T.param("LINKS"))]
 _CHECK_PARAM = Annotated[str, Field(description=_T.param("CHECK"))]
 _STEP_PROOF_PARAM = Annotated[list[dict[str, Any]] | str | None, Field(description=_T.param("STEP_PROOF"))]
 _WAIT_KIND_PARAM = Annotated[str, Field(description=_T.param("WAIT_KIND"))]

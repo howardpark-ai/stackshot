@@ -785,6 +785,7 @@ def update_unlocked(
     clear_wait: bool = False,
     draft: str = "",
     clear_draft: bool = False,
+    links: Any = None,
     brief: str = "",
     clear_brief: bool = False,
     clear_next: bool = False,
@@ -909,6 +910,7 @@ def update_unlocked(
     state_st, state_given, step_withdrawn = fc.call(_gates.gate_state_args, {"expected_by": expected_by, "expected_reason": expected_reason, "step": step, "supplies": supplies}, split_note=split_note, default=("", {}, False))   # a bad value is refused before anything is written
     brief_set, clear_brief = fc.call(_gates.gate_brief_args, brief, clear_brief, default=("", clear_brief))   # a bad brief is refused before anything is written
     draft_set, clear_draft = fc.call(_gates.gate_draft_args, draft, clear_draft, default=("", clear_draft))   # a bad draft is refused before anything is written
+    links_set = fc.call(_gates.gate_links_arg, links, default=None)      # the reference links (ref_links.py): None leaves them, [] clears; a bad value is refused before anything is written
     list_end_words = _list_end_words(waits, wake, clear_wake, meta)      # read on the item as it stands, before the write changes it
     n_wait_args = fc.count
     list_plan = fc.call(_list_plan, waits, wait_mode, gid=gid, meta=meta, proj_for=project or str(meta.get("project") or ""), wake=wake, clear_wake=clear_wake, status=status or str(item.get("status") or ""),
@@ -1099,6 +1101,8 @@ def update_unlocked(
         fc.add(f"Refused: reopening {gid} needs a new next: the step that comes now")
     if draft_set and (status or item.get("status")) == "completed":
         fc.add("Refused: a completed item keeps no draft (a close drops it); draft goes with an open item")
+    if links_set and (status or item.get("status")) == "completed":
+        fc.add("Refused: a completed item keeps no links (a close drops them); links go with an open item")
     owing = h.owing_note(debtor) if state_change else ""      # a write is never refused or held for a page debt: the reply says the write went through and the page is still owed (read here, before this write records its own debt)
     desc_sent = description      # as the call passed it, before the server's own form fixes (the Goal note compares it)
     description = _fg.fix_bare_urls(description, str(item_was.get("description") or ""), session=_writes.session_next())       # a bare address in a description becomes a link to itself (the reply says so); next and ask keep the refusal
@@ -1545,6 +1549,11 @@ def update_unlocked(
         meta["draft"] = draft_set
         meta.pop(_draft.RETIRED, None)
         meta[_draft.CLOSED] = True                                             # set by this write, the same text too: the save reads it as new (draft.settle)
+    if links_set is not None:                                                  # the reference links: a filing edit like the draft; a change counts as the ask's own fields changing (ask_leaves.fields_changed)
+        if links_set:
+            meta["links"] = links_set
+        else:
+            meta.pop("links", None)
     if (needs_set or agent.strip()) and "mover" not in model_set and "mover" not in model_drop and _old_holder_goes(meta):    # a hand-off by needs moves the item: a stored mover that is not among the sessions now named is the old holder, so it goes
         meta.pop("mover", None)
     needs_replaced: list[str] = []      # the session this write put into `needs` in place of the mover it came from: it hears the hand-off notice, not a second "now needs you"

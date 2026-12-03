@@ -477,6 +477,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             if meta.get("ask"):
                 rec["ask"] = str(meta["ask"])   # the ask he answered stays with his answer: the item drops it, and a decision asked again within an hour with that same ask is refused (gates.gate_decision_again)
             meta.pop("ask", None)
+            meta.pop("links", None)         # the reference links stood beside that ask: they go with it (his answer keeps the ask's words)
             meta.pop(_askl.LEFT, None)      # an answered ask leaves no "taken off" record: a late pick on an older ask reads stale
             _holders._state_end(meta, "your-call")   # the call is made: a stored your-call no longer stands (a park picked below reads as derived)
             if matched:                 # a pick among the options settles the question: ask and options go, his answer keeps the label and line
