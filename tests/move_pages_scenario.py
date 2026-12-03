@@ -49,6 +49,11 @@ class Brain:
 
 SRC, DST = Brain("src"), Brain("dst")
 def err(code): return 1, json.dumps({"error": code, "code": code, "message": code})
+def drops_rows(b, s_, new):
+    """What gbrain's put does: a put whose text has fewer dated timeline rows than the page holds is refused, nothing written."""
+    n = len(mp.DATED.findall(b.pages[s_][0])) if s_ in b.pages else 0
+    return n and len(mp.DATED.findall(new)) < n
+REFUSED = "Error [timeline_rows_would_be_removed]: This put_page has no Timeline section, so it would delete rows; nothing was written\n"
 # A thin-client brain (what the main brain is on a client box). Shapes read from the real CLI of such a client: `call <tool>` exits 1 with the error on stderr and nothing on stdout;
 # `list ... --json` answers with the bare array of rows (slug, source_id, type, title, updated_at, updated_at_iso), at most 100 a call; `get` answers as the local one; `timeline SLUG --json`
 # answers with a bare array of rows (id, page_id, date, source, summary, detail, trust_tier, origin, ...) and `[]` for a page it has not; `get` of a missing page exits 1 with page_not_found.
@@ -78,6 +83,7 @@ def thin_gb(b, side, args, stdin):
     if args[0] == "put":
         s_ = args[1]
         if s_ in b.pages and b.pages[s_][1] != flag("--expected-revision"): return 1, "Error [revision_conflict]: stale\n"
+        if drops_rows(b, s_, stdin): return 1, REFUSED
         b.log.append(("put", s_)); b.set(s_, stdin); return 0, "{}"
     return 1, "Error [unknown_command]\n"
 def fake_gb(side, args, stdin=None):
@@ -112,6 +118,7 @@ def fake_gb(side, args, stdin=None):
         if s in b.pages:
             if "--expected-revision" not in args: return err("revision_required")
             if b.pages[s][1] != args[args.index("--expected-revision") + 1]: return err("revision_conflict")
+        if drops_rows(b, s, stdin): return 1, REFUSED
         b.log.append(("put", s)); b.set(s, b.mangle(s, stdin) if b.mangle else stdin); return 0, "{}"
     return 1, "{}"
 REAL_GB = mp.gb
@@ -440,6 +447,34 @@ check("pointer page we stubbed: copy skips it, verify checks the target against 
 DST.pages[NS][0] = DST.pages[NS][0].replace("plain", "plaim")
 rc, out = run(*KEEP, "--phase", "verify", "--apply")
 check("pointer page we stubbed: a changed target is still a FAIL in verify", rc == 1 and f"FAIL {NS}: stubbed; target differs from the manifest" in out, out)
+
+# ---- the stub keeps the source page's timeline rows (the brain refuses a put that would drop them) and adds its own row after them
+import types
+A = types.SimpleNamespace(to_name="the new brain", to_mirror=MIRROR, why="moved")
+TODAY = mp.datetime.datetime.now(mp._cfg.tz()).strftime("%Y-%m-%d")
+NEWROW = f"- **{TODAY}** | " + str(mp._cfg.get("pages", "timeline_source") or "stackshot") + " - Moved to the new brain: moved\n"
+def rows_of(t): return re.findall(r"(?m)^- \*\*\d{4}-\d\d-\d\d\*\*.*$", t)
+src_page = page("Stackshot", "body", ["one", "two", "three"])
+st = mp.stub_text(src_page, "projects/demo", A)
+check("stub text: every source row is kept unchanged and the new row follows them in order", rows_of(st) == rows_of(src_page) + [NEWROW.rstrip("\n")] and st.endswith(NEWROW) and "<!-- timeline -->" in st and st.startswith("---\ntype: redirect\n"), st)
+head = src_page.split("<!-- timeline -->")[0] + "<!-- timeline -->\n\n## Timeline\n"
+rows = "".join(f"- **2026-02-0{i}** | src - r{i}\n" for i in (1, 2))
+st = mp.stub_text(head + rows, "projects/demo", A)
+check("stub text: a page with a `## Timeline` heading keeps marker, heading and rows", st.endswith("<!-- timeline -->\n\n## Timeline\n" + rows + NEWROW) and mp.is_redirect(st), st)
+st = mp.stub_text(page("Notes", "plain", []), "projects/demo/notes", A)
+check("stub text: a page without rows gets the same stub as before", st == "---\ntype: redirect\ntitle: moved to the new brain: projects/demo/notes\nredirect_to: projects/demo/notes\ntags:\n  - t1\n---\n\n# moved to the new brain\n\n"
+      "This page moved to the new brain under the same slug `projects/demo/notes`: [Notes](" + MIRROR.replace("{slug}", "projects/demo/notes") + ")\n\n" + NEWROW, st)
+st = mp.stub_text("---\ntype: project\nname: Bare\n---\n# Bare\n\nno timeline at all\n", "projects/demo/bare", A)
+check("stub text: a page with no timeline section ends with the new row alone", rows_of(st) == [NEWROW.rstrip("\n")] and "<!-- timeline -->" not in st, st)
+seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply")
+before = {k: SRC.pages[k][0] for k in SET}
+rc, out = run(*KEEP, "--phase", "stub", "--apply")
+check("stub: the brain, which refuses a put that drops rows, takes every pointer and the source keeps all its rows", rc == 0 and "timeline_rows_would_be_removed" not in out
+      and all(SRC.pages[k][0].startswith("---\ntype: redirect") and rows_of(SRC.pages[k][0])[:-1] == rows_of(before[k]) for k in SET), out)
+mp.stub_text = lambda c, s_, a: "---\ntype: redirect\n---\n\n# moved\n"        # the old stub: no rows at all
+seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply")
+rc, out = run(*KEEP, "--phase", "stub", "--apply")
+check("stub: the fake brain refuses a rowless pointer (so the checks above fail without the fix)", rc == 1 and "timeline_rows_would_be_removed" in out and SRC.pages["projects/demo"][0].startswith("---\ntype: project"), out)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
