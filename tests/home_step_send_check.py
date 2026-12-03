@@ -1,4 +1,4 @@
-"""Home step-buttons check (a manual check, CONTRIBUTING.md; not in the suite loop: CI's runner has no browser). Starts the server in-process on 127.0.0.1 with a temporary
+"""Home step-buttons check (a browser; run by .github/workflows/home-look.yml, not in the suite loop). Starts the server in-process on 127.0.0.1 with a temporary
 config and fixture data (no live store, no network), signs a browser in with the board's cookie, and loads the home page in Chromium:
 
   - a "your step" row's Done is enabled once the page script has shown the form, with the box empty (Done finishes the step with or without a note), and stays enabled after a note
