@@ -999,7 +999,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             add("owner_mover", f"{what} would be left with {H} as its mover but nothing for him to do: {gap}, so his item page shows no Your step and no ask. " + fix)
         why = ctx.mover_problem(mod.mover, project)
         if why:
-            who = f"its mover, {ctx.label(mod.mover)}, {why}" if mod.mover else "it names no mover (no session in needs, and no project builder or -main agent)"
+            who = f"its mover, {ctx.label(mod.mover)}, {why}" if mod.mover else "it names no mover (no session in needs, and no project builder or lead)"
             add("mover", f"{what} is alive and {who}. An alive item's mover is {H}, a live session or the project's "
                          f"background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait.")
     elif mod.state == _model.WAITING and mod.wait is not None:
@@ -1031,9 +1031,9 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             add("wait_input", f"{what} waits on {_wait_text(w, m)} but its input is missing: " + " ".join(miss) + "." + drop_hint)
         why = ctx.mover_problem(w.mover, project)
         if why:
-            who = f"the mover who takes it then, {ctx.label(w.mover)}, {why}" if w.mover else "it names no mover to take it then (no session in needs, and no project builder or -main agent)"
+            who = f"the mover who takes it then, {ctx.label(w.mover)}, {why}" if w.mover else "it names no mover to take it then (no session in needs, and no project builder or lead)"
             add("post_wake", f"{what}'s wait: {who}. Set mover=<{H}, a live session or the project's background agent> "
-                             f"(when it is unset, the first session in needs, else the project's builder or -main agent, takes it)." + drop_hint)
+                             f"(when it is unset, the first session in needs, else the project's builder or lead, takes it)." + drop_hint)
         on_until = until_wait or bool(_wt.stored_until(m))
         stated_time = clean(m.get("wait_kind")).lower() == "time" or hold_given
         wake = "" if on_until and not (stated_time and date_given) else clean(_wt.wake_value(m))      # a wait on a date alone carries its reason as a bare wake did: wait_reason (the self-wait gate). A time wait stated as one (wait_kind=time, or hold=true in this write) carries the basis or his words when this write gives its date, as a hold's wake does, written as wake or as until; a date the server chose (a kind with no date) or one stored earlier is not rejudged

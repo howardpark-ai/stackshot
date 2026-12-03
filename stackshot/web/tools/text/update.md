@@ -292,7 +292,7 @@ decision or an open after item, needs=external, outside, verifying, blocked). An
 not parked but names it: after=["<board name>#N"]. Nor is one that waits on {{OWNER}}: needs=decision with its ask, after=<the item that carries the ask>, or his call parked as above. An item that waits on a named person outside (needs=external) is not parked,
 unless the thread it waits on is anchored to it (anchors(project, add=[url], items=[its id])) and named in next: park
 that one with a backstop date (until, at most [waiting] cap_days out unless his words are on the item), since the notice may
-never come; the server releases the park when the project's router (or the project's builder, else its -main agent)
+never come; the server releases the park when the project's router (or the project's builder, else its lead)
 passes or merges a notice from that anchor (never when it drops one; in a project nobody rules, when any notice from
 it arrives), and tells the sessions in its needs (else the project's builder, else the front agent). clear_hold=true
 releases it now (its date goes with it); until="none" drops the date: an item that waits on
