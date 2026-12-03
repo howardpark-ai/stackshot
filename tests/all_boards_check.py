@@ -172,9 +172,11 @@ with sync_playwright() as p:
             head = pg.evaluate("() => { const h = document.querySelector('#board-side .bhead'); return h ? {name: h.querySelector('h2').textContent, counts: h.querySelectorAll('.bcs, b').length} : null }")
             check(f"{tag}: a board's header shows its name and no count line (the cards above hold the sums)", bool(head) and head["name"] == "side" and head["counts"] == 0, head)
             chipg = pg.evaluate("() => { const cs = [...document.querySelectorAll('nav.bchips a.bchip')], nav = document.querySelector('nav.bchips'), s0 = document.querySelector('section.bsec'), xp = nav.querySelector('.xp-b'); return {chips: cs.map(a => { const r = a.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(a); const t = g.getBoundingClientRect(); return {h: r.height, w: r.width, dy: (t.top + t.bottom) / 2 - (r.top + r.bottom) / 2, lh: parseFloat(getComputedStyle(a).lineHeight)} }), gap: s0.getBoundingClientRect().top - nav.getBoundingClientRect().bottom, xph: xp.getBoundingClientRect().height} }")
-            hs = [c["h"] for c in chipg["chips"]]
-            check(f"{tag}: the chips are one height, under 40 px and within 12 px of their line height (a 44 px `?` in the row does not stretch them)", max(hs) - min(hs) <= 1 and max(hs) < 40 and all(c["h"] <= c["lh"] + 12 for c in chipg["chips"]), chipg)
-            check(f"{tag}: each chip's label is centred in its box and the chips are pills (wider than tall)", all(abs(c["dy"]) <= 1 and c["w"] > c["h"] for c in chipg["chips"]), chipg)
+            one_line = [c for c in chipg["chips"] if c["h"] < 2 * c["lh"]]  # the 72-character board name wraps on a phone, and its chip is as tall as its lines
+            hs = [c["h"] for c in one_line]
+            check(f"{tag}: the one-line chips are one height, under 40 px and within 12 px of their line height (a 44 px `?` in the row does not stretch them)", len(one_line) >= 3 and max(hs) - min(hs) <= 1 and max(hs) < 40 and all(c["h"] <= c["lh"] + 12 for c in one_line), chipg)
+            check(f"{tag}: every chip's label, a wrapped one too, is centred in its box, and the one-line chips are pills (wider than tall)", all(abs(c["dy"]) <= 1 for c in chipg["chips"]) and all(c["w"] > c["h"] for c in one_line), chipg)
+            if phone: check(f"{tag}: the `?` is a 44 px target on a phone (so the chip height check is not vacuous)", chipg["xph"] >= 44, chipg)
             check(f"{tag}: no empty band under the chips row (the first board starts within 24 px of it)", 0 <= chipg["gap"] <= 24, chipg)
             cl = pg.evaluate("() => { const c = [...document.querySelectorAll('nav.hcards a.hcard')]; const k = c[4]; return {n: c.length, href: k && k.getAttribute('href'), text: k && k.textContent} }")
             check(f"{tag}: five header cards, the fifth Closed: it counts every board and opens the Closed lists", cl["n"] == 5 and cl["href"] == "#closed-list" and cl["text"].startswith("2"), cl)

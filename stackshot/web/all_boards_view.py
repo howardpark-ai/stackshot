@@ -158,8 +158,8 @@ def _head(rd: _ab.Read, href_of: Callable[[str], str]) -> str:
 
 
 def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool, solo: bool = False) -> str:
-    """One board: its sticky header over its four lists, or, for a board that did not answer, the grey section with the reason and nothing else. `solo` (the page shows this board alone): the header's
-    name and counts are the page's title and cards already, so the section draws no header of its own."""
+    """One board: its sticky header (the name only) over its four lists, or, for a board that did not answer, the grey section with the reason and nothing else. `solo` (the page shows this board alone): the header's
+    name is the page's title already, so the section draws no header of its own."""
     sid = "board-" + rd.name
     name = _e(rd.name)
     if not rd.ok:
