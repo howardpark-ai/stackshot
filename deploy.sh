@@ -223,6 +223,20 @@ if [ $MINUTE_DROP = 1 ]; then echo "note: $target predates stackshot-minute.serv
 if [ -n "$ROLLBACK" ] && [ -z "$FROM" ] && ! $G show "$NEW:deploy.sh" 2>/dev/null | grep DEPLOY_ROLLED_BACK_FROM >/dev/null; then   # not grep -q: it stops at its first match, git show then gets SIGPIPE on the rest of the file, and pipefail turns that into a false refusal; so grep reads to the end
     echo "deploy refused: the deploy.sh of $target predates the rollback's second step; roll back by hand" >&2; exit 1
 fi
+locale_gate() {   # the language files (outside the repository, [ui] locale_dir) must give every key of the catalog the deploy brings: 0 when they do, none is set, or NEW has no such check (an older tree), 1 on a gap (the keys are printed),
+    # and anything the check could not read or run is a WARNING only. It runs on NEW's own tree (git archive), so the catalog it compares is the one about to go live, and the checkout is not touched
+    $G cat-file -e "$NEW:stackshot/tools/locale_gap.py" 2>/dev/null || return 0
+    local t out rc=0; t="$(mktemp -d)" || return 0
+    if $G archive "$NEW" stackshot | tar -x -C "$t"; then out="$(PYTHONPATH="$t" python3 -m stackshot.tools.locale_gap 2>&1)" || rc=$?; else rc=2; out=""; fi
+    rm -rf "$t"
+    [ -z "$out" ] || echo "$out" | sed 's/^/  /' >&2
+    case "$out" in *"locale_gap:"*) ;; *) [ $rc = 0 ] || rc=2 ;; esac      # a failure that is not the check's own words (an import error) is not a gap
+    if [ $rc = 2 ] || [ $rc -gt 2 ]; then echo "  WARNING: the language files could not be checked (the deploy goes on)" >&2; return 0; fi
+    return $rc
+}
+if [ -z "$ROLLBACK" ] && [ $server = 1 ]; then
+    locale_gate || { echo "deploy refused: a language file lacks a key of the catalog this deploy brings (the lines above name them); add the keys to the file, then release again; the checkout is unchanged" >&2; exit 1; }
+fi
 [ $DRY = 1 ] && exit 0
 if [ -n "$ROLLBACK" ] && [ -z "$FROM" ]; then   # step one: the checkout goes back, and the commit's own deploy.sh does the rest (its file map, its units, its restarts)
     if [ $MINUTE_DROP = 1 ]; then   # the minute unit would run on against the older server and checkout, and the older deploy.sh will never stop it: out first (stopped, disabled, removed), and a failure of that stops the rollback with the checkout untouched
