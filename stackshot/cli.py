@@ -8,6 +8,7 @@
   stackshot autonomy PERSON KIND   print the person's level for a kind of action (auto, when-told, ask-first, hand-on); exit 0, 10, 11, 12
   stackshot client install   store a machine token, start the puller and add the four Claude Code hooks
   stackshot client mint NAME mint a token for another machine (on the server box); prints the token file's path
+  stackshot board check NAME|CONFIG [--live]  one FAIL line per piece a board still lacks or has as the template's (locale, names, audit, router, units, token, front-door route ...); exit 1 on any (docs/front-door.md, Checking a board)
   stackshot board-create NAME ADDRESS...  print the plan for one more board with its brain (database, process, token) and, per address, a new member or an existing one; with --yes make it (docs/front-door.md, Creating a board)
 
   stackshot <program> ...    run one of the package's programs with the arguments it takes: `stackshot pages clear <key>`,
@@ -613,6 +614,31 @@ def cmd_board_create(a: argparse.Namespace) -> int:
         f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')} and {plan.home / ('stackshot-brain-' + req.name + '.service')}, "
         f"and tell each member (the invite mail is the admin's own step).")
     return 0
+
+
+def cmd_board_check(a: argparse.Namespace) -> int:
+    """`stackshot board check NAME|CONFIG [--live]`: one line per piece of a board that is still the template's or missing (tools/board_check.py). Exit 1 when any is; 2 for a board not found."""
+    from stackshot.tools import board_check as chk
+    from stackshot.core import board_create as bc
+    arg = Path(os.path.expanduser(a.board))
+    if arg.is_file():
+        config = arg
+    else:
+        main = default_config()
+        boards_dir = bc.settings_of(load_config(main)).boards_dir if main.exists() else bc.DEFAULT_BOARDS_DIR
+        config = Path(os.path.expanduser(boards_dir)) / a.board / "stackshot.toml"
+    if not config.is_file():
+        say(f"board check: no config at {config} (give the board's name, or the path of its stackshot.toml)")
+        return 2
+    name = "" if arg.is_file() else a.board           # a path: the board's name is its [behind_frontdoor] board_name (check reads it)
+    main = Path(os.path.expanduser(a.main_config)) if a.main_config else None
+    fails, skips = chk.check(config, a.live, Path(os.path.expanduser(a.unit_dir)), name=name, main_config=main)
+    for line in fails + skips:
+        say(line)
+    parts = ([f"{len(fails)} piece(s) missing"] if fails else []) + ([f"{len(skips)} probe(s) not run"] if skips else [])
+    tail = "" if not skips else (f" ({', '.join(chk.skipped(skips))})" if a.live else " (run with --live on the box where the board runs)")
+    say(f"board check {name or config.parent.name}: " + (", ".join(parts) if parts else "complete") + tail)
+    return 1 if fails else 0
 
 
 def _address_world():
@@ -1387,6 +1413,24 @@ def setup_main(argv: list[str]) -> int:
                                     "Without --yes nothing is written. With --yes the proposals are written to board-addresses.json beside the members file, in one rename.")
     ba.add_argument("--yes", action="store_true", help="write the proposed names")
     ba.set_defaults(fn=cmd_board_addresses)
+
+    bk = sub.add_parser("board", help="check a board's wiring (board check)",
+                        description="Commands on one board. `check` is the only one so far.")
+    bks = bk.add_subparsers(dest="board_cmd", required=True)
+    ck = bks.add_parser("check", help="fail, one line per missing piece, for a board that is still the template's (exit 1)",
+                        description="Read the board's own config (NAME is a board of [board_create] boards_dir; or the path of its stackshot.toml) and print one FAIL line per piece that is still the "
+                                    "template's value or missing: [ui] locale_dir, [paths] fleet_names, [audit], [router], [agents_box], [anchor_hub], [canvas] write, the board's minute, audit and "
+                                    "anchor-hub units (a file check: installed, and pointing at this config by STACKSHOT_CONFIG, the audit with its timer; not a check that they run), its machine token and inbox, its pages checkout. With --live it also probes the running board: "
+                                    "/client/whoami through the front door with its own token, the sessions its machines' polls hold, the main instance's all-boards read of it and the main instance's "
+                                    "brain read of its pages (a FAIL when they are not registered in the main instance's config), and `systemctl --user is-enabled` of its minute unit and audit timer; without it each is printed "
+                                    "`SKIP (needs a live board)`. A probe that cannot run here is a SKIP line, counted as `not run`, never as complete. Exit 0 when nothing is missing (a skipped probe never fails it), "
+                                    "1 when anything is missing, 2 when the board is not found. "
+                                    "It writes nothing and changes no config (docs/front-door.md, Checking a board).")
+    ck.add_argument("board", help="the board's name, or the path of its stackshot.toml")
+    ck.add_argument("--live", action="store_true", help="also probe the running board (run it where the board and the front door run)")
+    ck.add_argument("--unit-dir", default="~/.config/systemd/user", help="where the units are installed (default ~/.config/systemd/user)")
+    ck.add_argument("--main-config", default="", help="the main instance's config, read for its front door and [[brains]] (default ~/.config/stackshot/stackshot.toml, never STACKSHOT_CONFIG)")
+    ck.set_defaults(fn=cmd_board_check)
 
     rg = sub.add_parser("registry", help="the registry database: import the members and board addresses files into it",
                         description="import: compare the members file and board-addresses.json with the registry database ([registry_database] of the config) and print one line per member and "

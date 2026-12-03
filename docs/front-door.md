@@ -621,6 +621,32 @@ Left for later, and printed as `stub`: the front door's own entry (the plan prin
 
 `tests/board_create_scenario.py` covers the plan and each refusal, a run and its repeat, a failing database step and a failing file step (nothing left behind), the members file, and the command through the CLI; where a PostgreSQL server can be started it also runs `PsqlServer` against a throwaway one, elsewhere it says that it skipped that part.
 
+## Checking a board
+
+```
+stackshot board check NAME|CONFIG [--live] [--unit-dir DIR] [--main-config FILE]
+```
+
+`board-create` makes a board that starts, with the template's value for everything else. A second board went live that way and a probe found, one by one, what the first board has and it lacked. The check reads the board's own config (NAME is a folder of `[board_create] boards_dir`; or the path of its `stackshot.toml`; `stackshot/tools/board_check.py`) and prints one line per missing piece, `FAIL <where>: <what>. Fix: <what to do>`; it exits 1 when any is, 0 when none is, 2 when the board is not found. It writes nothing and changes no config. `deploy.sh` runs it with `--live` for each board it restarted, after the front door's check; there its findings are WARNING lines and never a failed deploy.
+
+| Piece | What it proves | Always, or `--live` |
+|---|---|---|
+| `[ui] locale_dir`, `[paths] fleet_names` | set, and the folder and the file exist: the pages are not English by accident and a machine is not shown as `a` | always |
+| `[audit] agent`, `builder`, `project`, `[anchor_hub] hook_url`, `[router] command` | not the shipped template's value (compared with `stackshot.example.toml`, so a change to the template follows) and not empty (`""` or `[]` counts as unset) | always |
+| `[audit] enabled`, `[anchor_hub] enabled` | on (false is the template's) | always |
+| `[agents_box] ssh` | set, so the router's and the audit's calls run where a login is | always |
+| `[canvas] write` | on, when `<state>/canvas/` holds canvases | always |
+| the minute, audit and anchor-hub units | a unit "installed and pointing at this config" (a file check, not a check that it runs) in `--unit-dir` (default `~/.config/systemd/user`): `Environment=STACKSHOT_CONFIG=` (the unit's or a drop-in's) is this config and its `ExecStart`, after the drop-ins (an empty `ExecStart=` clears the ones before it), runs `stackshot minute`, `stackshot audit cue scheduled` or `stackshot anchor-hub` (the forms of `units/*.service.in`). The audit also needs its `.timer` beside it (`units/stackshot-audit.timer.in`): without it the audit never runs on its own | always |
+| the token and the inbox | `<secrets>/clients.json` holds a machine and `<state>/inbox/` exists: a puller can poll the board and a pushed line can wait | always |
+| the pages checkout | `[paths] brain` is a folder with a `.git` and a page in it: the main instance's second-brain read (`projects/brains.py unusable`) will not call it "not a git copy" | always |
+| the route of `/client/*` | `GET <[client] url>/client/whoami` with the board's own minted token answers 200 with a machine. Only the board knows its token, so a 302 to the sign-in, a 404 or the first board's 401 (the front door sends `/client/*` to the first board) fails here | `--live` |
+| the heartbeat | `<state>/clients/state.json` holds at least one session that is not gone: a puller reaches the board and reports | `--live` |
+| the all-boards read | the main instance's `all_boards` reads the board as `state=ok` (not `error`, which is `home_rows.valid` refusing its rows) | `--live` |
+| the main brain read | a `[[brains]]` entry of the main instance's config (`--main-config`, default `~/.config/stackshot/stackshot.toml`, read from that file and never from the `STACKSHOT_CONFIG` the process holds) points at the board's pages folder and is usable; not registered is `FAIL brain <name>: not registered in the main instance`. The same main config gives the front door settings of the all-boards read. A main config that cannot be read is a `SKIP` line | `--live` |
+| the units enabled | `systemctl --user is-enabled` of the minute unit and the audit timer found above; one that is not enabled fails. No `systemctl`, or no user session bus: one `SKIP` line | `--live` |
+
+Without `--live` the five probes of the last rows print `SKIP (needs a live board)` and do not fail the run, so CI says what it did not prove. With `--live`, an empty `[client] url` or no `client-tokens/*.token` file is a `FAIL route /client/*` line (the route cannot be proved), and a probe that cannot run here (the server extra missing, the main config unreadable, `systemctl` absent, the board's name not known) prints `SKIP (cannot run here): <probe>: <why>`. The board's name for the probes is NAME, or for a path the config's `[behind_frontdoor] board_name`; the same one goes to every probe. The last line says `N probe(s) not run` (and after `--live` which ones) and never `complete` when any was skipped. Nothing raises: a config that is not TOML or cannot be read is `FAIL config <path>`, a folder or token file that cannot be read is a FAIL line of its piece, and a shipped template that cannot be read leaves out the comparison with a `SKIP` line. `deploy.sh` runs the check under `timeout 120`, so a stuck probe cannot hold a release. `[router] live` is not checked: the router has no such switch (it is read only to be ignored). `[web] path_prefix` is not checked either: a board's name may come from `board-addresses.json` and override the key, so whether the key is needed cannot be told from the config alone. `tests/board_wiring_scenario.py` builds a board config from the template and asserts each missing piece is named, that a hand-completed config passes, that the route probe tells a board's 200 from a redirect, a 404 and a refusal (a stub server on loopback), and that the CLI exits 1, 0 and 2; the live probes run in `deploy.sh`.
+
 ## Moving items to another board
 
 `tools/move_item.py` moves open items, and items completed within the last 14 days, from one board to another and leaves a forwarding stub on each old number. It is an operator tool, not an MCP tool. A board is named by the path of its `stackshot.toml`, by a folder of `[board_create] boards_dir`, or by the first board's own name; any board can go to any board.
