@@ -101,24 +101,136 @@ got, e = route("pat", to="shared-main")
 check("a recipient on both boards is refused, naming the choices and the fix", not got and e == 'board required: you are on 2 boards (board-a, board-b); pass board="board-a" or "board-b" on this call.', (got, e))
 got, e = route("pat", to="gamma-main")
 check("a recipient only a board of someone else's has is not the caller's: the choices are named", not got and e.startswith("board required:") and "board-c" not in e, (got, e))
+got, e = route("pat", item_id="g7", to="alpha-main")
+check("an item id and a recipient of the same board agree: that board", got == "board-a", (got, e))
 got, e = route("pat", item_id="g7", to="beta-main")
-check("the item id decides before the recipient", got == "board-a", (got, e))
+check("an item id one board claims and a recipient only the other has is a conflict, both named, never the first's pick", not got and "board-a" in e and "board-b" in e and "item id" in e and 'pass board="board-a" or "board-b"' in e, (got, e))
+got, e = route("pat", item_id="s12", to="shared-main")
+check("... an item id one board claims with a recipient both have is that board's", got == "board-b", (got, e))
 got, e = route("pat", item_id="x99", to="beta-main")
 check("an id no board claims leaves the recipient to decide", got == "board-b", (got, e))
 got, e = route("pat")
 check("no id and no recipient asks no board and is refused with the choices", not got and e.startswith("board required:") and not asked, (got, e, asked))
 DOWN.add("board-b")
 got, e = route("pat", to="shared-main")
-check("a board that does not answer claims nothing: the other's claim then decides", got == "board-a", (got, e))
+check("a board that does not answer: the other's single yes does not decide, the silent board is named with the fix", not got and e == 'board "board-b" did not answer, so this call cannot be told apart from its words alone; pass board="board-a" or "board-b" on this call.', (got, e))
+got, e = route("pat", item_id="g7")
+check("... the same for a bare id", not got and "board-b" in e and "did not answer" in e, (got, e))
 got, e = route("pat", to="beta-main")
-check("... and a recipient only the silent board has is refused, not sent elsewhere", not got and e.startswith("board required:"), (got, e))
+check("... a recipient only the silent board has is refused too, the choices named (no yes to rest a pick on)", not got and e.startswith("board required:") and "board-b" in e, (got, e))
+got, e = route("pat", to="nobody-has-it")
+check("... a recipient no answering board has is the plain refusal (nothing was picked)", not got and e.startswith("board required:"), (got, e))
+got, e = route("pat", board="board-a", to="shared-main")
+check("... an explicit board needs no answer", got == "board-a", (got, e))
 DOWN.clear()
+
+# a board named by one letter: `a#12` is that board's item, not a bare id
+LET = T / "members-letters.json"
+LET.write_text(json.dumps({"pat": ["a", "s"]}), encoding="utf-8")
+lsettings, _ = fc.parse({"frontdoor": {"identity_header": "x-user", "members_file": str(LET),
+                                       "backends": [dict(BASE, name=n, url=f"http://127.0.0.1:{8020 + i}/mcp") for i, n in enumerate(("a", "s"))]}})
+ldoor = prov.Door(lsettings, fdback.Backends(lsettings))
+HAS.update({"a": {"items": {"a1"}, "to": set()}, "s": {"items": {"s1"}, "to": set()}})
+ldoor.probe = probe
+HASH = chr(35)
+asked.clear()
+got = asyncio.run(ldoor.route("pat", {"item_id": "a" + HASH + "12"}))
+check("a one-letter board name before the hash names the board by its name, with no question asked", got == "a" and not asked, (got, asked))
+got = asyncio.run(ldoor.route("pat", {"item_id": "S" + HASH + "7"}))
+check("... the other letter, in any case", got == "s" and not asked, (got, asked))
+try:
+    asyncio.run(ldoor.route("pat", {"item_id": "a12"})); r12 = ""
+except Exception as ex:
+    r12 = str(ex)
+check("the same letters with no hash are a bare id: asked, and refused with the choices when no board has it", r12.startswith("board required:") and any(a[1] == "a12" for a in asked), (r12, asked))
+asked.clear()
+got = asyncio.run(ldoor.route("pat", {"item_id": "s1"}))
+check("... a bare id of one board's form (s1) goes to it", got == "s" and {a[0] for a in asked} == {"a", "s"}, (got, asked))
+try:
+    asyncio.run(ldoor.route("pat", {"item_id": "z" + HASH + "5"})); rz = ""
+except Exception as ex:
+    rz = str(ex)
+check("... a letter that is no board's name or alias, before a hash, is read as a bare id: no board has it, so the choices are named", rz.startswith("board required:") and not rz.startswith("board 'z'"), rz)
 
 # one board
 got, e = route("lee", item_id="s12", to="gamma-main")
 check("a caller on one board needs no board and asks none", got == "board-c" and not asked, (got, e, asked))
 got, e = route("nobody", item_id="s12")
 check("a caller on no board is refused as before", not got and e == prov.not_a_member("nobody"), (got, e))
+
+# the real probe (`infer.over_http`): URL, headers, timeout and JSON guard, against stand-in boards answering /frontdoor/owns on the loopback
+async def real_probe():
+    from urllib.parse import parse_qs, urlsplit
+    ident_file = T / "identity.key"
+    fd = os.open(ident_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f: f.write("identity-secret-0123456789abcdef\n")
+    tokens = {}
+    for n in ("north", "south", "slow", "junk", "oops"):
+        tokens[n] = T / f"{n}.token"
+        fd = os.open(tokens[n], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f: f.write(f"TOKEN-{n}-0123456789abcdef\n")
+    seen, release, tasks, servers = [], asyncio.Event(), set(), {}
+    body_of = {"north": b'{"item": true, "to": null}', "south": b'{"item": false, "to": null}', "junk": b"<html>not json</html>", "oops": b"", "slow": b""}
+
+    def handler(name):
+        async def serve(reader, writer):
+            tasks.add(asyncio.current_task())
+            try:
+                head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1").split("\r\n")
+                hdr = {k.lower(): v for k, _, v in (ln.partition(": ") for ln in head[1:] if ln)}
+                seen.append((name, head[0], hdr))
+                if name == "slow":
+                    await release.wait()
+                    return
+                status = b"500 Internal Server Error" if name == "oops" else b"200 OK"
+                body = body_of[name]
+                writer.write(b"HTTP/1.1 " + status + b"\r\nContent-Type: application/json\r\nContent-Length: " + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n" + body)
+                await writer.drain()
+            except (asyncio.CancelledError, ConnectionError, asyncio.IncompleteReadError):
+                pass
+            finally:
+                writer.close()
+        return serve
+    try:
+        for n in body_of:
+            servers[n] = await asyncio.start_server(handler(n), "127.0.0.1", 0)
+        port = {n: sv.sockets[0].getsockname()[1] for n, sv in servers.items()}
+        mf = T / "members-real.json"; mf.write_text(json.dumps({"pat": ["north", "south", "slow", "junk", "oops"]}), encoding="utf-8")
+        st, _ = fc.parse({"frontdoor": {"identity_header": "x-user", "members_file": str(mf), "identity_secret_file": str(ident_file), "backend_timeout_seconds": 0.5,
+                                        "backends": [dict(kind="board", name=n, url=f"http://127.0.0.1:{port[n]}/mcp", token_file=str(tokens[n])) for n in tokens]}})
+        d = prov.Door(st, fdback.Backends(st))
+        got = await infer.over_http(d, "north", "pat", "s12", "alpha-main")
+        check("the real probe asks <board origin>/frontdoor/owns with item and to, and reads the JSON object", got == {"item": True, "to": None}, got)
+        sent = [x for x in seen if x[0] == "north"]
+        q = parse_qs(urlsplit(sent[0][1].split(" ")[1]).query) if sent else {}
+        check("... the request line, the board's own bearer and the signed identity of the caller",
+              sent and sent[0][1].startswith("GET /frontdoor/owns?") and q == {"item": ["s12"], "to": ["alpha-main"]} and sent[0][2].get("authorization") == "Bearer TOKEN-north-0123456789abcdef"
+              and sent[0][2].get("x-stackshot-identity", "").startswith("v1."), sent)
+        await infer.over_http(d, "north", "pat", None, "alpha-main")
+        last = [x for x in seen if x[0] == "north"][-1]
+        check("... a question without an item sends no item", "item" not in parse_qs(urlsplit(last[1].split(" ")[1]).query), last)
+        t0 = asyncio.get_running_loop().time()
+        got = await infer.over_http(d, "slow", "pat", "s12", None)
+        took = asyncio.get_running_loop().time() - t0
+        check("a board that never answers is None inside the timeout (0.5 s here), and the wait ends", got is None and took < 3, (got, took))
+        check("... a body that is no JSON, and an HTTP 500, are None", await infer.over_http(d, "junk", "pat", "s12", None) is None and await infer.over_http(d, "oops", "pat", "s12", None) is None)
+        d.members = lambda: {"pat": ["north", "south", "slow"]}
+        try:
+            await d.route("pat", {"item_id": "s12"}); r = ""
+        except Exception as ex:
+            r = str(ex)
+        check("through the door: south says no, north says yes, slow never answers: refused, slow named, the fix given",
+              r == 'board "slow" did not answer, so this call cannot be told apart from its words alone; pass board="north", "south" or "slow" on this call.', r)
+        d.members = lambda: {"pat": ["north", "south"]}
+        got = await d.route("pat", {"item_id": "s12"})
+        check("through the door: with both boards answering, one yes decides", got == "north", got)
+    finally:
+        release.set()
+        for t in list(tasks): t.cancel()
+        for sv in servers.values(): sv.close()
+        for sv in servers.values(): await sv.wait_closed()
+
+asyncio.run(real_probe())
 
 # texts
 check("the refusal names the one-line fix", prov.board_required(["a", "b"]) == 'board required: you are on 2 boards (a, b); pass board="a" or "b" on this call.', prov.board_required(["a", "b"]))

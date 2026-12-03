@@ -73,25 +73,46 @@ async def claims(door: Any, mine: list[str], user: str, item: str | None, to: st
     return {b: g for b, g in zip(mine, got) if g}
 
 
+def silent_board(names: list[str], shown: list[str]) -> str:
+    """The refusal of a call whose pick would rest on one board's yes while another of the caller's boards did not answer (that one may have said yes too)."""
+    who = ", ".join(f'"{n}"' for n in names)
+    return f"board {who} did not answer, so this call cannot be told apart from its words alone; pass board={quoted(shown)} on this call."
+
+
+def conflict(item_board: str, to_board: str, shown: list[str]) -> str:
+    """The refusal of an item id that one board claims and a recipient that only another has."""
+    return f'the item id belongs to board "{item_board}" but the recipient is on board "{to_board}"; pass board={quoted(shown)} on this call.'
+
+
 async def infer(door: Any, user: str | None, mine: list[str], args: dict[str, Any]) -> str:
     """The board id of a call with no `board` whose caller is on the boards `mine` (two or more), or the ToolError a client shows as it is."""
     from stackshot.frontdoor.provider import board_required, not_your_board      # provider imports this module
     shown = [door.name_of(n) for n in mine]
     item = args.get(ITEM_ARG) if isinstance(args.get(ITEM_ARG), str) else ""
     to = args.get(RECIPIENT_ARG) if isinstance(args.get(RECIPIENT_ARG), str) else ""
+    word = split_id(item)[0]
+    if word:
+        hit = door.pick(mine, word)      # a board's name or alias before the hash names it first, a one-letter name included (`a#12` is board a's item, not a bare id)
+        if hit is not None:
+            return hit
     name = qualified_name(item)
     if name:
-        hit = door.pick(mine, name)
-        if hit is None:
-            raise ToolError(not_your_board(name[:60], shown))
-        return hit
+        raise ToolError(not_your_board(name[:60], shown))
     ask_item = item.strip() if is_bare(item) else None
     ask_to = to.strip() or None
     if user and (ask_item or ask_to):
         seen = await claims(door, mine, user, ask_item, ask_to)
+        picks: dict[str, str] = {}
         for key, asked in (("item", ask_item), ("to", ask_to)):
             if asked:
                 yes = [b for b in mine if seen.get(b, {}).get(key) is True]
                 if len(yes) == 1:
-                    return yes[0]
+                    picks[key] = yes[0]
+        if picks:
+            silent = [door.name_of(b) for b in mine if b not in seen]      # a board that answered no is an answer; one that did not answer may have said yes
+            if silent:
+                raise ToolError(silent_board(silent, shown))
+            if len(set(picks.values())) > 1:
+                raise ToolError(conflict(door.name_of(picks["item"]), door.name_of(picks["to"]), shown))
+            return next(iter(picks.values()))
     raise ToolError(board_required(shown))
