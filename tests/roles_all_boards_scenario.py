@@ -1,14 +1,14 @@
 """Scenario test: the roles.json the fleet reads lists the agents of every board kept on the machine, so an agent that sits only on another board keeps its role entry.
 
 The boards are real folders in a temp dir (this board's stackshot.toml, and a second board in its `[board_create] boards_dir` with its own store and state); the second board's server is stood in
-for by the `<state>/roles.json` it would write. No sala is run (none is reachable, so no entry carries `live`), no network.
+for by the `<state>/roles-own.json` it would write. No sala is run (none is reachable, so no entry carries `live`), no network.
 
   1  alone      with no other board the file is what file_roles gives, as before (no `ids` key when the registry resolves none), and no read of another folder changes it
   2  merged     a name only the second board holds gets its entry (role, project, keeper, live as that board wrote it) and its id; a name both boards hold keeps this board's entry and id;
                 a name this board holds is never touched; the file is rewritten when the second board's file changed (the 60-s pass), and not when nothing changed
   3  gone       a name that leaves the second board's file leaves this board's; a missing file, a file that is not JSON, one with no `sessions`, an entry that is no object or has no string
                 role, and a board whose store is unreadable add nothing and break nothing
-  4  keeps      the merge reads the second board's roles.json only (a record, an item or a page of that board is never read: planted with a name that must not appear)
+  4  keeps      the merge reads the second board's roles-own.json only (a record, an item or a page of that board is never read: planted with a name that must not appear)
   5  overlap    board-check's one-board check still reports an agent on the record of both boards
   6  three      with three boards each publishes its own entries apart (roles-own.json, nothing merged in) and reads only the others' own files: an agent a board dropped from its merged
                 roles.json is not brought back, and the own file of a board that is not rewritten for over an hour (a retired board) adds nothing
@@ -54,7 +54,7 @@ from stackshot.anchors import anchors as A
 from stackshot.projects import project_registry as PR
 from stackshot.core import boards as B
 p.cmd_registry(quiet=True)
-RJ = main / "state/roles.json"; DJ = dev / "state/roles.json"
+RJ = main / "state/roles.json"; DJ = dev / "state/roles-own.json"
 def mine(): return json.loads(RJ.read_text())
 def theirs(sessions, ids=None): DJ.write_text(json.dumps({"generated": "2026-12-03T00:00:00Z", "sessions": sessions, **({"ids": ids} if ids else {})}))
 t = time.time()
@@ -99,7 +99,7 @@ check("3: a broken board and a board with no store beside it stop nothing: the r
 (dev / "store/project-record.json").write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "agents": {"only-in-record": "talks"}}}}))
 (dev / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[home] only-in-item", "status": "open", "metadata": {"owner": "only-in-item"}}))
 PR._roles_sync(now=t + 350)
-check("4: a name only in the second board's record or an item of it is not merged (its roles.json is the one thing read)", not ({"only-in-record", "only-in-item"} & set(mine()["sessions"])), list(mine()["sessions"]))
+check("4: a name only in the second board's record or an item of it is not merged (its roles-own.json is the one thing read)", not ({"only-in-record", "only-in-item"} & set(mine()["sessions"])), list(mine()["sessions"]))
 
 # ---- 5. the one-board check still sees the overlap
 (main / "store/project-record.json").write_text(json.dumps({"projects": {"m": {"page": "projects/mine", "agents": {"home-shared": "talks"}}}}))
