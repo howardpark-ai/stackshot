@@ -62,7 +62,7 @@ class Instructions:
             boards = d.boards_of(user)
             line = "You are on: " + ", ".join(f"{d.backends.by_name[n].kind} {d.name_of(n)}" for n in mine) + "."
             if boards:
-                line += " Every board tool takes an optional `board` argument naming the board the call is for, by its name; leave it out when you are on only one board."
+                line += " Every board tool takes an optional `board` argument naming the board the call is for, by its name; leave it out when you are on only one board, or when the call names its board itself (an item id written `<board>#N`, a bare id in one board's form, or a `to` that only one of your boards has)."
             parts.append(line)
         texts = await asyncio.gather(*(self._of(n, user or "") for n in mine))
         groups: list[tuple[str, list[str]]] = []

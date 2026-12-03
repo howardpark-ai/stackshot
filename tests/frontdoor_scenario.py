@@ -530,10 +530,10 @@ async def main():
         check("routing: board=a reaches board a, board=b reaches board b", (ra["board"], rb["board"]) == ("a", "b"), (ra, rb))
         check("routing: the other arguments are passed on and `board` is not", await call(c, "brief", {"board": "b", "project": "p", "limit": 3}) == "board-b brief project='p' limit=3")
         check("routing: a structured result comes back as the board gave it", (await c.call_tool("get", {"id": "x1", "board": "a", "fields": ["f"]})).data == {"board": "a", "id": "x1", "fields": ["f"]})
-        e = await refusal(c, "whoami"); check("refusal: on two boards, no board", e == "board required: you are on 2 boards (a, b); pass board='<name>' on this call.", e)
+        e = await refusal(c, "whoami"); check("refusal: on two boards, no board", e == "board required: you are on 2 boards (a, b); pass board=\"a\" or \"b\" on this call.", e)
         e = await refusal(c, "whoami", {"board": "c"}); check("refusal: a board that exists but is not the caller's", e == "board 'c' is not one of your boards. You are on: a, b.", e)
         e = await refusal(c, "whoami", {"board": "zzz"}); check("refusal: an unknown board gets the same text", e == "board 'zzz' is not one of your boards. You are on: a, b.", e)
-        e = await refusal(c, "whoami", {"board": ""}); check("refusal: an empty board counts as none", e == "board required: you are on 2 boards (a, b); pass board='<name>' on this call.", e)
+        e = await refusal(c, "whoami", {"board": ""}); check("refusal: an empty board counts as none", e == "board required: you are on 2 boards (a, b); pass board=\"a\" or \"b\" on this call.", e)
         e = await refusal(c, "whoami", {"board": 7}); check("refusal: a board that is not text is refused in words (not a crash)", e is not None and "board" in e, e)
         check("refusal: the session is still usable after a refusal", json.loads(await call(c, "whoami", {"board": "b"}))["board"] == "b")
         e = await refusal(c, "refuse", {"board": "a"}); check("a board's own tool error reaches the client as the board wrote it", e == "the board says no, with its own words", e)
@@ -546,7 +546,7 @@ async def main():
     adoor, afront, anotes = start_door(front_cfg(servers, backends=[{"name": "a", "kind": "board", "url": servers["a"].url + "/mcp", "token_file": board_tok_file["a"], "address": "north"},
                                                                     {"name": "b", "kind": "board", "url": servers["b"].url + "/mcp", "token_file": board_tok_file["b"]}]))
     async with client_to(afront, "bob") as c:
-        e = await refusal(c, "whoami"); check("address: the refusal for no board names the address, not the id", e == "board required: you are on 2 boards (north, b); pass board='<name>' on this call.", e)
+        e = await refusal(c, "whoami"); check("address: the refusal for no board names the address, not the id", e == "board required: you are on 2 boards (north, b); pass board=\"north\" or \"b\" on this call.", e)
         e = await refusal(c, "whoami", {"board": "c"}); check("address: the refusal for a board that is not the caller's lists the addresses", e == "board 'c' is not one of your boards. You are on: north, b.", e)
         for name in ("north", "NORTH", "a"):
             check(f"address: board={name} reaches the board whose address is north", json.loads(await call(c, "whoami", {"board": name}))["board"] == "a")
