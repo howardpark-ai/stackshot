@@ -28,11 +28,11 @@ stored in `metadata.answers` (with `by`, the name of the person who sent it, fro
 neither. Each is pushed to the item's mover and to the sessions named in needs (and reaches the item's contact and the front agents he is talking to, as the first bullet below says; on a project with a builder, a front agent named in needs that neither moves the item nor takes it gets the line as a held line, as the bullet after the first one says), and with the mirror on becomes the issue's comment
 headed `[author: <owner> · board]`, a header only the server writes (a tool `sender` that names the owner is refused).
 The line that takes words he typed with no button (a comment from the board or from GitHub, an answer sent with no pick,
-a note on a step another member has a part in) to the mover and to the sessions in needs also says that an answer or
-result asked for belongs on the item, not only in the session's own pane (`telling.ON_ITEM`); a held line beside it does
+a note on a step another member has a part in) to the mover and to the sessions in needs also says that the answer or
+result asked for belongs in the Answer part of the item's brief (`metadata.brief`, a labeled `Answer:` part; the panel draws the brief, not the description), not only in the session's own pane (`telling.ON_BRIEF`); a held line beside it does
 not. A
 decision, or a note on his step, that no session it went to has followed with a write within 30 min goes to the
-project's keeper once (`<state>/answers.json`). One exception: when the project has no keeper, or its keeper is the
+project's keeper once (`<state>/answers.json`). A comment (a note on an item with no step of his, a question among them) is tracked the same way, with the Answer part as it stood (`answer_was`): it is settled only by a write of a session told of it that leaves another, non-empty Answer part (the part holds the latest answer only, a new one replaces it; any other write leaves the note pending), at 30 min its mover is sent one reminder to write the Answer part, and the keeper is told 30 min after that (`_answer_tick`). One exception: when the project has no keeper, or its keeper is the
 item's mover at that time, nobody is told; the server logs it and drops the pending answer. There is no idle pass: a mover that goes quiet is the stall pass's and the hand-off ladder's ([below](stall-and-ladder.md)). A raise to the owner's call stored before the last rung
 existed keeps its "Park until <day>" button, which the server still applies itself (the park and its wake, a YYYY-MM-DD written in the box changes the day; `[idle] park_days` is only its
 fallback). The older `[idle] hours` key is no longer read.

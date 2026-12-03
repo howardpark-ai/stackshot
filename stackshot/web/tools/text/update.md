@@ -328,11 +328,12 @@ soon, for nothing (a flag set before the provision recycled the box too early). 
 a recycle is never an item of its own (create refuses one), and for a change no item covers, {{WHEN_IDLE}};
 {{FLEET_TOOL}} runs a flagged recycle itself, the board shows one "Pane recycle pending for … ({{FLEET_TOOL}} runs
 it)" status line while an open item not parked carries it, and when {{FLEET_TOOL}} reports the recycle done the
-server clears it and tells you to re-read the item and resume. clear_recycle=true takes it off by hand. A question {{OWNER}} asks on an item (in his answer, a note on his step or a comment on it) is
-answered by the mover on the item itself, not only in its own pane: rewrite the description, and the options where it is
-a pick, the description saying it answers his question. A result he asks for there belongs on the item too. His question is never posted with said and never taken as his call; only his
+server clears it and tells you to re-read the item and resume. clear_recycle=true takes it off by hand. A question {{OWNER}} asks, or a request he makes, on an item (in his answer, a note on his step or a comment on it) is
+answered by the mover in the item's brief, not only in its own pane: write the Answer: part of the brief (brief=, the other parts kept as they are), which holds the latest answer only, so a new
+one replaces it; the panel shows the brief, not the description. A result he asks for belongs there too. The notice that carries his note says so; if the Answer part has not changed 30 minutes after it, the mover is
+reminded once, and the project's keeper is told 30 minutes after that. A write that leaves the Answer part alone does not settle it. His question is never posted with said and never taken as his call; only his
 conclusions are. An answer or comment he types with no option picked that is nothing but a question is marked as one by the server. Typed in place of a decision it takes the item off his call with nothing decided:
-answer it as above, then put the decision back (needs=decision with its ask); the same ask line is accepted at once after the description is rewritten, and refused before. A pick, and words that open with a yes or a
+answer it as above and rewrite the description with the answer, then put the decision back (needs=decision with its ask); the same ask line is accepted at once after the description is rewritten, and refused before. A pick, and words that open with a yes or a
 no, or hold a sentence that asks nothing (or a part set off by a semicolon or a dash), are his decision; a statement joined to its question by a comma alone, with no yes or no in front, reads as a question. {{NEEDS_FORM}} {{CHECK_FORM}}check="" changes nothing, and a new check passed replaces the old one.
 
 ## param project
