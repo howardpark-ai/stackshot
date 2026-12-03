@@ -36,7 +36,7 @@ def _is_text(data: bytes) -> bool:
 
 def _address(gid: str, rec: dict[str, Any]) -> str:
     """Where a machine with a token fetches the file: the client route, as `get` lists it."""
-    return f"{_inst.BOARD_URL.rstrip('/')}/client/items/{_gh.href_id(gid)}/files/{rec['id']}/{quote(str(rec['name']), safe='')}"
+    return f"{_inst.BOARD_URL.rstrip('/')}/client{_gh.item_path(gid, '/files/' + str(rec['id']) + '/' + quote(str(rec['name']), safe=''))}"
 
 
 def _note(name: str, size: int, kind: str, address: str, why: str) -> str:
