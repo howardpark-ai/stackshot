@@ -57,6 +57,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _store
@@ -641,6 +642,13 @@ def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
     live = None if rows is None else set().union(*_anc.sessions_of(rows))
     sessions = _anc.file_roles(reg, live, renames)
     ids = _anc.role_ids(sessions)          # step B: beside each name its permanent id where the registry resolves it (an extra top-level key; the keys of `sessions` stay names)
+    try:
+        theirs, their_ids = _boards.other_roles()      # an agent that sits only on another board keeps its entry (one board each): the other boards' files are read, this board's own entry wins a name both hold
+    except Exception as e:  # noqa: BLE001 — another board's file must never stop this board's roles
+        print(f"roles.json: the other boards' roles were not read ({e!r})", file=sys.stderr, flush=True)
+        theirs, their_ids = {}, {}
+    ids = {**{n: i for n, i in their_ids.items() if n not in sessions}, **ids}        # a name this board holds keeps its entry and its id (or none) as it has them
+    sessions = {**theirs, **sessions}
     with _ROLES_LOCK:
         try:
             old = json.loads(ROLES.read_text(encoding="utf-8"))

@@ -153,3 +153,35 @@ def agent_boards(boards: list[Board], unreadable: list[tuple[str, str]] | None =
                 if isinstance(name, str) and name:
                     out.setdefault(name, []).append((b.name, project_label(key, entry)))
     return out
+
+
+ROLES_FILE = "roles.json"       # projects/project_registry.py ROLES: not imported, that module is above this one
+
+
+def other_roles() -> tuple[dict[str, dict], dict[str, str]]:
+    """({session name: roles entry}, {session name: permanent id}) read from the `roles.json` of each other board of `listing()` (the files their servers keep in their own state folders), the earlier board
+    of the listing first where two hold a name. Only the `sessions` and `ids` maps are read, never an item or a record. A board with no state folder, no file, or one that is not JSON with an object
+    `sessions` adds nothing, and an entry that is not an object with a string `role` is left out: this never raises, and one broken board never stops the others."""
+    sessions: dict[str, dict] = {}
+    ids: dict[str, str] = {}
+    try:
+        boards = listing()[0]
+    except OSError:
+        return sessions, ids
+    for b in boards:
+        if b.main or b.state is None:
+            continue
+        try:
+            doc = json.loads((b.state / ROLES_FILE).read_text(encoding="utf-8"))
+            got, gid = doc["sessions"], doc.get("ids") or {}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if not isinstance(got, dict):
+            continue
+        for name, entry in got.items():
+            if name in sessions or not isinstance(name, str) or not isinstance(entry, dict) or not isinstance(entry.get("role"), str):
+                continue
+            sessions[name] = entry
+            if isinstance(gid, dict) and isinstance(gid.get(name), str):
+                ids[name] = gid[name]
+    return sessions, ids
