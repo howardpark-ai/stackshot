@@ -199,6 +199,7 @@ def create_item(
     wait_event: str = "",
     ask_by: str = "",
     draft: str = "",
+    links: Any = None,
     brief: str = "",
     step_proof: list[dict[str, Any]] | str | None = None,
     contact: str = "",
@@ -316,6 +317,7 @@ def create_item(
         meta["contact"] = contact_v
     brief_txt, _ = fc.call(_gates.gate_brief_args, brief, False, default=("", False))             # the item's brief (brief_text.py): a decision's mover writes it, a create stores it as written
     draft_txt, _ = fc.call(_gates.gate_draft_args, draft, False, default=("", False))             # the verbatim text the owner pastes elsewhere; a create has no state to guard it by (the guard runs when an update sets your-step)
+    links_txt = fc.call(_gates.gate_links_arg, links, default=None)                               # the reference links (ref_links.py), drawn beside the ask; never in the draft
     if anchors:
         fc.add("Refused: anchors belong to the project, not the item — create the item, then anchors(project=<its project>, add=[url…], items=[<its id>]) for a thread about this item, or without items for a project-wide one", text=True)
     owing = h.owing_note(owner) if not by else ""      # a script owes no page; a session's create is never refused or held for a page debt: the reply says it went through and the page is still owed
@@ -348,6 +350,8 @@ def create_item(
     then_note += h.owner_then_default(None, meta, "open", _session_label(owner) or owner, "then" in model_set, mover.strip())      # D9: an item created for his call has the agent doing the work as its then (a builder that files its own decision item is its own then), not the front agent that relayed it
     if draft_txt:
         meta["draft"] = draft_txt
+    if links_txt:
+        meta["links"] = links_txt
     if brief_txt:
         meta["brief"] = brief_txt
     fc.call(_gates.gate_metadata, meta, creating=True)

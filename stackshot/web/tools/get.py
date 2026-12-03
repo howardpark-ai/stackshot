@@ -20,6 +20,7 @@ from stackshot.model import brief_text as _brief_text
 from stackshot.model import draft as _draft
 from stackshot.model import item_project as _ip
 from stackshot.model import member_gates as _mgates
+from stackshot.model import ref_links as _ref_links
 from stackshot.model import model as _model
 from stackshot.model import said as _said
 from stackshot.model import states as _states
@@ -147,6 +148,9 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     if item.get("status") == "open":         # where it stands: the stored state with the fields it carries; an item that stores none shows no state line (the model line below says alive or waiting)
         out.extend(w for w in [_states.words(item, lambda i_: _item_read._after_open(i_.get("metadata") or {}))] if w)
         out.extend(f"{k}: {v}" for k, v in _states.carry_of(item).items())
+        ls_ = _ref_links.of(item.get("metadata"))    # the reference links the card shows beside the ask, label: url, one per line
+        if ls_:
+            out.append("links:\n" + "\n".join(f"{x['label']}: {x['url']}" for x in ls_))
         d_ = _draft.kept(item)                       # the verbatim text the owner pastes elsewhere, as stored (many lines); the brief, which loads into every session, only says it is there
         if d_:
             size_ = f"{len(d_.splitlines())} lines, {len(d_)} characters"

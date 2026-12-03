@@ -17,7 +17,8 @@ from stackshot.web.ui import releasing as _rel   # which pull requests are in th
 RELEASE_LIST = "release"   # the home page's fourth list, beside home.py's three: the agents' items whose pull request is in the release queue (Board.home_lists)
 from stackshot.model import title_label as _tl   # the leading tag an older title still carries, hidden wherever a title is shown (title_label.py)
 from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
-from stackshot.model import ask_ref as _askref   # the reference of an open question, a hidden field of the forms that answer it (ask_ref.py)
+from stackshot.model import ref_links as _reflinks   # the reference links of a decision, drawn as chips beside its ask (ref_links.py)
+from stackshot.model import ask_ref as _askref  # the reference of an open question, a hidden field of the forms that answer it (ask_ref.py)
 from stackshot.core import store as _cstore   # is_test: a test item is read by no list
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
@@ -532,11 +533,20 @@ def mockup_url(r):
         hit = mockup_hit(text)
         if hit: return hit
     return ""
+def ref_links(r):
+    """The reference links of an open decision (metadata.links, model/ref_links.py) as the one row of chips drawn beside its question, "" when it has none or is no open decision. Every place the ask is
+    drawn (the home row, the item page, the brief) calls this and nothing else, so the links sit in one place in one style and never inside the draft. Each chip is an outside link (a new tab); label and url are escaped."""
+    if r.get("status") == "completed" or needs_kind(r) != "call": return ""
+    ls = _reflinks.of(r.get("metadata"))
+    if not ls: return ""
+    return ' <span class="reflinks">' + "".join(f'<a class="reflink" href="{esc(x["url"])}" target="_blank" rel="noopener">{esc(x["label"])} ↗</a>' for x in ls) + "</span>"
 def mockup_link(r, shown=""):
     """The "Mockup ↗" link drawn beside an open decision's question (an outside link: a new tab), "" when the item names no mockup, or when `shown`, the question text
-    the page draws, already carries that link (the refusal tells a session to put [mockup](url) in the ask, so the chip would sit beside the same link)."""
+    the page draws, already carries that link (the refusal tells a session to put [mockup](url) in the ask, so the chip would sit beside the same link), or when a typed reference link
+    (ref_links) already is that mockup: one chip for one link."""
     u = mockup_url(r)
     if u and u in shown: return ""
+    if u and any(x["url"] == u for x in _reflinks.of(r.get("metadata"))): return ""
     return f' <a class="mockup" href="{esc(u)}" target="_blank" rel="noopener" title="{esc(_t("link.mockup_tip"))}">{esc(_t("link.mockup_chip"))}</a>' if u else ""
 def stale_tip(r, label=str):
     """The tooltip of a stale item's ⚠: a your-call item's ask may be out of date; any other lane has gone unconfirmed (a parked item is never stale)."""
@@ -2989,9 +2999,9 @@ class Board:
         # ---- the ask, the options, the answer box: while the owner moves it
         waitq = _ww.question(ask) if ask else None      # the server's own wait question: the question and what it waits for, each on its line; its options are the cards, never part of the line
         if waitq: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b>' + "".join(f'<p>{L(x)}</p>' for x in waitq if x) + '</div>'
-        elif pa: ask_html = (f'<div class="iask"><b>{_t("item.ask")}</b><dl>' + "".join(f'<dt>{lb}</dt><dd>{L(pa[k_])}{mockup_link(r, ask) if k_ == "decide" else ""}</dd>' for lb, k_ in
+        elif pa: ask_html = (f'<div class="iask"><b>{_t("item.ask")}</b><dl>' + "".join(f'<dt>{lb}</dt><dd>{L(pa[k_])}{(ref_links(r) + mockup_link(r, ask)) if k_ == "decide" else ""}</dd>' for lb, k_ in
                            ((_t("item.ask.decide"), "decide"), (_t("item.ask.recommend"), "recommend"), (_t("item.ask.stakes"), "stakes"), (_t("item.ask.by"), "by"))) + '</dl></div>')
-        elif ask: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b><p>{L(ask)}{mockup_link(r, ask)}</p></div>'   # present but misshaped (a hand edit): the raw line
+        elif ask: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b><p>{L(ask)}{ref_links(r)}{mockup_link(r, ask)}</p></div>'   # present but misshaped (a hand edit): the raw line
         else: ask_html = ""
         opts = _ww.options(ask, open_options(r))      # the options, one line each, the recommended one marked; only while his decision is open
         ol = ""
@@ -3487,7 +3497,7 @@ li.hrow{padding:10px 12px;min-width:0;font-size:14px;line-height:1.4;scroll-marg
 .hmeta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-width:0;font-size:12px;line-height:1.4;color:var(--mut);overflow-wrap:anywhere}.hmeta .iwarn,.hmeta .badge{margin:0}.hl1{min-width:0;margin-top:4px}.hg{display:block;min-width:0}a.hnum{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mut);white-space:nowrap}a.hnum:hover{color:var(--acc)}a.hgoal{display:block;min-width:0;font-weight:600;color:var(--fg);overflow-wrap:anywhere}a.hgoal:hover{color:var(--acc)}
 .hnote .badge{margin:0}.hage{flex:none;font-size:12px;color:var(--mut);white-space:nowrap}.hage.amber{color:var(--warn);font-weight:600}.hage.red{color:var(--p1);font-weight:600}.hage.hnot{color:var(--call);font-weight:600;white-space:normal;flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
 .hl2 .hthen,.hl2 .hby{font-size:12px;color:var(--fg);min-width:0;margin-left:12px}.hl2 .hlab{color:var(--mut)}.hl2.hind .hwait{display:inline}.hbody{margin:6px 0 0 6px;padding-left:10px;border-left:1px solid var(--mut);min-width:0}.hbody>:first-child{margin-top:0}.hnote.hnstep{margin-left:16px}
-.hl2{margin-top:4px;min-width:0;font-size:13px;color:var(--mut)}.hnext,.hwait{display:block;min-width:0;overflow-wrap:anywhere;color:var(--fg)}.hwait{color:var(--mut)}.hwait .hon{color:var(--fg)}.hnext.hq{font-weight:500}a.mockup{white-space:nowrap;font-weight:500}
+.hl2{margin-top:4px;min-width:0;font-size:13px;color:var(--mut)}.hnext,.hwait{display:block;min-width:0;overflow-wrap:anywhere;color:var(--fg)}.hwait{color:var(--mut)}.hwait .hon{color:var(--fg)}.hnext.hq{font-weight:500}a.mockup{white-space:nowrap;font-weight:500}.reflinks{display:inline}a.reflink{display:inline-flex;align-items:center;min-height:24px;margin:2px 0 2px 6px;padding:0 10px;border:1px solid var(--line);border-radius:999px;font-size:13px;font-weight:500;line-height:1.3;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:baseline}a.reflink:hover{border-color:var(--acc);text-decoration:none}@media(pointer:coarse){a.reflink{min-height:32px;padding:0 12px}}
 .hwho{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mut)}.hwho.own{font-family:inherit;font-weight:600;font-size:12px;color:var(--call)}a.hwho:hover{color:var(--acc)}
 .iask .istepbody>b.osub{display:block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--call);font-weight:600;margin:10px 0 4px}.draft{margin:6px 0 4px}.draft .dhead{margin:0 0 4px}.draft .dlab{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--call);font-weight:600}.draft button.copy{margin-left:8px;vertical-align:baseline}.draft pre{margin:0;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.5;color:var(--fg)}.draft pre code{font:inherit;border:0;padding:0;background:none;color:var(--fg)}.hdraft{margin:4px 0 2px;font-size:13px}.hdraft summary{cursor:pointer;color:var(--mut);font-size:12px}.hdraft .dlab{font-size:12px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--mut)}.hdraft pre{margin:4px 0 0;background:var(--bg);font-size:13px;line-height:1.45}.hnote{margin-top:4px;font-size:12px;color:var(--mut);overflow-wrap:anywhere}.hnote .hwho{font-size:12px}li.hrow .cmd{margin:6px 0 2px;color:var(--fg)}ol.stepol{margin:4px 0 6px;padding-left:22px}ol.stepol>li{margin:6px 0;line-height:1.5}ol.stepol ul.stepsub{list-style:disc;margin:3px 0 2px;padding-left:20px}ol.stepol ul.stepsub>li{margin:2px 0}p.sp{margin:4px 0}.stepol .cmd{margin:6px 0 2px}
 .hask{margin-top:6px}form.hanswer{margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}form.hanswer[hidden]{display:none}form.hanswer .abtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}form.hanswer .abtns-opt{margin-top:0}form.hanswer textarea{display:block;box-sizing:border-box;width:100%;min-height:3.2em;margin-top:8px;padding:6px 8px;font:inherit;font-size:14px;color:var(--fg);background:var(--ifill);border:1px solid var(--ibd);border-radius:6px;resize:none}form.hanswer textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}ul.hdones li.hdone{display:block;min-width:0}.hdl1{display:flex;flex-wrap:nowrap;align-items:baseline;gap:2px 8px;min-width:0}ul.hdones .isubj{flex:1 1 0;grid-column:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}ul.hdones .badge{flex:none;margin:0;white-space:nowrap}ul.hdones .iage{flex:none;margin-left:auto;font-size:12px;color:var(--mut);white-space:nowrap}.hdl2{margin-top:2px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mut)}ul.hdones a.hnum{flex:none}
@@ -3996,7 +4006,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         only when it gets one, so the static page carries no token; until then (and for a viewer who is not signed in) the row links the item page."""
         q = self.ask_question(r)
         if q is None: return None
-        return self.question_html(q, r["gid"]) + mockup_link(r, q), self.cards_form(r, token)       # the mockup a design decision is about, beside the question
+        return self.question_html(q, r["gid"]) + ref_links(r) + mockup_link(r, q), self.cards_form(r, token)       # the mockup a design decision is about, beside the question
     def cards_form(self, ref, *a, **k):
         """The method it wraps, `_cards_form`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
         with _ww.in_language(self.words_language(ref)):
@@ -4194,7 +4204,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         actions = ""
         if theirs:
             q = self.ask_question(r)
-            detail = f'<span class="hnext hq">{self.question_html(q, gid)}{mockup_link(r, q)}</span>' if q is not None else f'<span class="hnext">{nxt}</span>'
+            detail = f'<span class="hnext hq">{self.question_html(q, gid)}{ref_links(r)}{mockup_link(r, q)}</span>' if q is not None else f'<span class="hnext">{nxt}</span>'
         elif which == _home.WAITING: detail = f'<span class="hwait">{self.home_wait(r, mod)}</span>' + (f'<span class="hnext hafter"><span class="dim">{esc(_t("home.after_wait"))}</span> {nxt}</span>' if step else "")
         elif ask: detail, actions = f'<span class="hnext hq">{ask[0]}</span>{dr}', ask[1]
         elif pick:

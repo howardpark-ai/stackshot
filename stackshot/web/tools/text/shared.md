@@ -279,6 +279,12 @@ symptom or cause goes in a later `Problem:` bullet, {{OWNER}}'s words go in a bu
 parallel bullets go under one parent bullet, indented two spaces. A longer bullet is split onto further lines, which
 count toward the {{DESC_MAX_LINES}}.
 
+## param LINKS
+The reference links of a decision (the Gmail draft, canvas, page or mockup to open before deciding): links=[{"label": "Gmail draft", "url": "https://mail.google.com/..."}],
+1 to {{LINKS_MAX}} pairs, a label of at most {{LINK_LABEL_MAX}} characters on one line, an https url of at most {{LINK_URL_MAX}} characters with no space in it; a second pair with the same url is dropped. Never put a link in the
+draft text: the card shows these as clickable chips beside the ask, and the paste box holds only text to paste. links=[] (or "none") removes them; a write that does not pass links keeps the stored ones. A write that changes them while
+the item stands on his move counts as changing its question, as a change to the draft or the options does.
+
 ## param OPTIONS
 The alternatives of a decision, one per line: options=[{"label": "Approve", "line": "Approve the schema",
 "recommended": true}, {"label": "Decline", "line": "Wait a week", "recommended": false}]
@@ -336,6 +342,8 @@ draft, with a step that names a text to post, send or paste ({{DRAFT_STEMS}}, an
 links the document that holds the text (an https:// link to a doc, Drive file, Notion page or Slack thread; a GitHub
 issue, pull request or commit link, or a link to the board, does not count). draft="none" (or update clear_draft=true)
 removes it; a create can store one before the step exists.
+Reference links for the decision (a Gmail draft, a canvas, a page): pass them as links=[{label, url}], never inside the draft text; the card shows them as clickable chips beside the ask. The paste box holds only text to paste.
+A close, or an answer that takes the ask off his move, drops them.
 
 ## text BRIEF_FORM lead trail
 brief (the item's brief, a field of the item; not the `brief` tool, which lists the board): the text the mover writes when it asks for {{OWNER}}'s call or hands him a step, so he

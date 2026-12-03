@@ -1428,6 +1428,8 @@ class Board:
                                else f"state cleared (was {e(pm.get('state'))})"))
                 if s_ != "completed" and (pm.get("draft") or "") != (m.get("draft") or ""):   # the draft's own line its text is on the item
                     ev.append(("edit", "draft cleared" if not m.get("draft") else "draft edited" if pm.get("draft") else "draft set"))
+                if s_ != "completed" and (pm.get("links") or None) != (m.get("links") or None):   # the reference links beside the ask
+                    ev.append(("edit", "links cleared" if not m.get("links") else "links edited" if pm.get("links") else "links set"))
                 if s_ != "completed" and pm.get("rank") != m.get("rank"):   # the builder's queue order
                     ev.append(("hold", f"rank set to <b>{e(m['rank'])}</b>" if m.get("rank") else f"rank cleared (was {e(pm.get('rank'))})"))
                 if s_ != "completed":                       # a step the stall pass took (its mover's pane had no turn running), one line each, said by stackshot

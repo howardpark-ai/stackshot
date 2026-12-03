@@ -43,6 +43,7 @@ from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
 from stackshot.model import brief_text as _brief_text, draft as _draft
 from stackshot.model import faults as _faults
+from stackshot.model import ref_links as _ref_links
 from stackshot.model import field_gates as _fg
 from stackshot.model.ids import _norm_id
 from stackshot.model import holders as _holders
@@ -552,6 +553,14 @@ def gate_draft_args(draft: Any, clear: bool) -> tuple[str, bool]:
     if faults:
         raise _faults.refusals(faults)
     return (text if text.strip() else ""), bool(clear)
+
+
+def gate_links_arg(links: Any) -> list[dict[str, str]] | None:
+    """create/update(links=...): the reference links as they are to be stored, [] to clear, None when not passed (ref_links.parse). A bad value is refused with every fault, each naming links and the fix."""
+    got, faults = _ref_links.parse(links)
+    if faults:
+        raise _faults.refusals(faults)
+    return got
 
 
 def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
@@ -1614,7 +1623,7 @@ def _ask_pre_read(gid: str, item: dict[str, Any]) -> "dict[str, Any]":
     for k in _ASK_HELD_TEXT_KEYS:
         v = meta.get(k)
         held += [e.get("text") if isinstance(e, dict) else e for e in (v if isinstance(v, list) else [v])]
-    return {"gid": gid, "ask": h.ask_stands(item), "rec": dict(_askl.rec_of(meta)), "look": _askl.look_back(meta), "meta": {k: meta.get(k) for k in ("draft", "options")}, "old": "\n".join(x for v in held for x in _askl.text_leaves(v) if x.strip())}
+    return {"gid": gid, "ask": h.ask_stands(item), "rec": dict(_askl.rec_of(meta)), "look": _askl.look_back(meta), "meta": {k: meta.get(k) for k in ("draft", "options", "links")}, "old": "\n".join(x for v in held for x in _askl.text_leaves(v) if x.strip())}
 
 
 def gate_contact(name: str, project: str, keep: tuple[str, ...] = ()) -> str:
