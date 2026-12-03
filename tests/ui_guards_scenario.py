@@ -377,10 +377,13 @@ def part_button_set():
 
     # ---- 4. the busy labels
     AJ = render._ANSWER_JS; LJ = render._LANDED_JS
-    check("the answer form: the pressed Send reads Sending… and is aria-busy, the form is busy, and a failure puts the label and the state back",
-          "s.textContent=SST('js.answer.sending')" in AJ and i18n_catalog.CATALOG["js.answer.sending"] == "Sending\u2026" and "s.name==='act'" in AJ and "s.setAttribute('aria-busy','true')" in AJ and "F.setAttribute('aria-busy','true')" in AJ and "S.innerHTML=L" in AJ and "S.removeAttribute('aria-busy')" in AJ, None)
-    check("Landed: only Clear all reads Clearing… (a row's Clear and Undo keep their label); all are aria-busy while the request runs; the label comes back when it ends",
-          "if(all)b.textContent=SST('js.closed.clearing')" in LJ and LJ.count("js.closed.clearing") == 1 and "if(!undo)b.textContent" not in LJ and "b.setAttribute('aria-busy','true')" in LJ and "b.removeAttribute('aria-busy');b.textContent=lab" in LJ and LJ.count("rest()") >= 2, None)
+    check("the answer form: the pressed Send keeps its label (no Sending\u2026 text, so its width never moves), is aria-busy, the form is busy, and a failure puts the label and the state back",
+          "SST('js.answer.sending')" not in AJ and "js.answer.sending" not in i18n_catalog.CATALOG and "s.setAttribute('aria-busy','true')" in AJ and "F.setAttribute('aria-busy','true')" in AJ and "S.innerHTML=L" in AJ and "S.removeAttribute('aria-busy')" in AJ, None)
+    check("busy buttons draw no ring: the pending look is a fill and a cursor, so no pending state adds layout to a button",
+          "::before{content" not in render._BTN_CSS and "ss-spin" not in render._BTN_CSS, None)
+    check("Landed: Clear, Undo and Clear all swap at once (optimistic), a second press while one is pending does nothing without a visual change, a failure puts the rows back and says why in the page's language",
+          "js.closed.clearing" not in LJ and "js.closed.clearing" not in i18n_catalog.CATALOG and "data-pending" in LJ and "SST('js.closed.failed')" in LJ and "js.closed.failed" in i18n_catalog.CATALOG
+          and "f.submit()" not in LJ and "aria-busy" not in LJ and LJ.index("setState(x,!undo") < LJ.index("fetch(f.action"), None)
     check("Landed rows: Clear and Undo share one fixed width so the swap never moves the text, and the swapped-in button has no colour fade",
           "li.lrow form.lclear .b,li.lrow form.lundo .b{width:64px;min-width:64px;" in css and "li.lrow .b{transition:none}" in css, None)
 
