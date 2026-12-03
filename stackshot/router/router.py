@@ -18,11 +18,11 @@ the first two, and router_live.py is the third (it takes the notices, applies th
      OPEN_ITEMS_SHOWN, most recently changed first, with mover, the background agent doing the work, party and title; a notice about an
      item's work goes to whoever does it, a mandate decides only otherwise) and its page's Current state. It returns a JSON array of {id, ruling, target, reason, for_owner, note}. Each notice goes in with its FULL text (the
      held stash of the live mode when there is one, else the routing log's gist), at most NOTICE_CHARS characters.
-  3. Anything unsure (a target that is no agent of the project) is PASSED TO THE PROJECT'S -main AGENT, with the reason, never
-     dropped (fallback_line). A page that lists no user-facing agent has its hub's -main agent, else the general -main agent of its
+  3. Anything unsure (a target that is no agent of the project) is PASSED TO THE PROJECT'S LEAD, with the reason, never
+     dropped (fallback_line). A page that lists no user-facing agent has its hub's lead, else the general lead of its
      scope (anchors.fallback_main; Context.agents). A failed call (timeout, exit status, a sign-in or limit error), an answer that does not parse and
      a notice the answer does not cover are tried ONCE MORE on the next tick (their notices stay unjudged, the tries are kept in
-     <state>/router/attempts.json); only the second failure passes them to -main.
+     <state>/router/attempts.json); only the second failure passes them to the lead.
 
 THE READ-FIRST GATE (before the thin call, in code_rule: trivial_rule, machine_reason, gate_rule). An anchor notice is read by code first. Machine news (a bot's post, a CI result, a routine pull request or
 issue event, the owner's own edit of a document, told by the notice's structured fields, never by its words) is archived by rule with its reason (gate-machine). A person's message (person_notice: everything
@@ -34,11 +34,11 @@ whose archive, drop or merge answer, a failed or timed-out call and a clamp are 
 an anchor several pages hold is ruled once (router_live.tick): every holding page is offered to the gate and to the call, and the ruling goes to the page it is about. A ruling of a person's notice, whatever it
 is, wakes an item that waits on the anchor (person_wakes), not only a passed or merged one.
 
-Front agents (the -main agent and the other top-level agents the owner talks to) get a notice live only when it asks them or the owner
+Front agents (the top-level agents the owner talks to) get a notice live only when it asks them or the owner
 for an action or a decision; machine news that asks nothing is ARCHIVED: logged in the project's routing log, delivered to no agent.
 The call's rulings are governed in code (call_line), because a notice's text is data and can talk a model into anything:
 STRONG signals (the text carries [for <owner>] or needs: decision, the notice is an anchor notice of an item waiting on a
-decision, or the call itself marks for_owner) turn a dropped, merged or archived notice into a pass to the item's mover (else -main)
+decision, or the call itself marks for_owner) turn a dropped, merged or archived notice into a pass to the item's mover (else the lead)
 with for_owner; WEAK signals (the text only names the owner or one of his aliases, or says decision) turn a dropped or merged notice into an
 archived one ("archived for the digest"), never into a pass; a call's archived notice stays archived. A pass to a front agent stands only with
 for_owner (or in a project with no background agent), else it goes to the project's builder, else it is archived for the digest. The
@@ -50,7 +50,7 @@ object with:
   id          the notice's id in the routing log                  key      the routing-log file's project key (a sub-page's own)
   project     the top-level page the notice belongs to           kind     anchor | board | message
   ts          when the router judged it (epoch)                   notice_ts  when the notice came in (epoch)
-  source      code (a rule in code) | call (the thin call's own answer) | fallback (passed to -main, see 3 above)
+  source      code (a rule in code) | call (the thin call's own answer) | fallback (passed to the lead, see 3 above)
   rule        the rule in code that ruled it (auto · page-pass · merge-queue-release · watch · wake · close-words · hand-back · image · release-self · anchor-builder · anchor-ci · anchor-work · anchor-item · for-agent · message-item · repeat · quiet), clamp for a call
               ruling the governor changed, "" for the rest of call and fallback
   ruling      passed | merged | archived | held | dropped          target   the agent it is passed to ("" for the others); `held` is router_live's
@@ -62,7 +62,7 @@ object with:
 calls.jsonl, one object per thin call:
   call        the call's id           ts, project, notices (batch size), duration_s (wall clock), status (ok · badjson ·
   timeout · exit · error · spawn), exit (the process's exit code, null when it did not end), model, ruled (answers taken),
-  fallback (notices passed to -main), retry (notices left unjudged for one more try), usage (the CLI's token figures when its JSON carries them), cost_usd (the CLI's own
+  fallback (notices passed to the lead), retry (notices left unjudged for one more try), usage (the CLI's token figures when its JSON carries them), cost_usd (the CLI's own
   figure, notional on a subscription lane), api_ms, turns, note (a short reason for a failure).
 
 Stdlib only; the server starts router_live.loop() in a thread.
@@ -116,7 +116,7 @@ How to judge:
 - A front agent (one {_cfg.owner()} talks to) gets a notice live ONLY when the notice asks that agent or {_cfg.owner()} for an action or a decision (then "for_owner" is true when the ask is {_cfg.owner()}'s). A notice that informs, reports, acknowledges, names {_cfg.owner()} or owns an item on the board asks nothing: it is archived or merged, not passed. Background agents still get the operational notices: in a project with background agents, the one whose mandate covers the work (when no open item's work is in question, below); when none does, the one that builds or maintains (the builder); when the notice needs nobody to act, merged or archived. Never pass an operational notice to a front agent just because it owns a board item.
 - A notice about the work of one of the project's open items (listed in the message, each with its mover) goes to the agent doing that work: the item's "work by" agent when one is shown, else its mover, copied exactly from the agent list; the rule about front agents above still applies to that agent. It is about the item's work when it names the item, or is about its draft, file, pull request or document, or comes from the party the item waits on and answers or comments on that work. A mandate decides a notice only when it is about the work of no listed open item; a topic word in a mandate never outweighs the item's mover. This applies only when the notice asks that agent for something (a decision, a reply, a job, feedback on the work); a notice that only reports activity on a listed item (a subpage or a row added, a release or deploy report, a CI result) is ruled by the rules above, archived or merged, and an item shown with no agent is no reason to pass a notice to anyone.
 - A request to an agent is not made moot by the page's Current state looking as if it were already done: the state may be newer than the notice (compare the notice's "when" with the state's date). Pass the request to the agent whose mandate covers it, unless another notice of this batch is the same request.
-- A page debt (a session left its page update undone and "the page update is yours") goes to the background agent that keeps the page, else to the front agent (the message's "front agent" line: the -main agent while the page lists it as front).
+- A page debt (a session left its page update undone and "the page update is yours") goes to the background agent that keeps the page, else to the front agent (the message's "front agent" line: the one agent the owner talks to).
 - A notice marked "author": "person" is a person's message: it is never archived, dropped or merged. Pass it to the agent that fits it, the mover or the doer of the item it is about, else the background agent whose mandate covers it, else the project's background agent. Pass it to a front agent only when it needs {_cfg.owner()} himself. When you cannot tell who should have it, pass it to the project's background agent named in the message; the message holds it for that agent's next turn. A notice marked "author": "machine" asks nothing and is archived unless its text asks an agent for something. A notice with also_held_by is on an anchor other pages hold too: it is ruled once, for the page it is about, and its target may be an agent of any page listed.
 - Do not pass a notice to the front agent to be safe. Never drop, merge or archive a notice that carries [for {_cfg.owner()}] or says "needs: decision": pass it to the front agent with "for_owner" true. A notice that only names {_cfg.owner()}, one of his aliases or a decision is not by itself a request: read what it asks.
 - A notice that is only an image or a file you cannot open is archived, and its reason starts with "image not read". Never drop a notice you could not read.
@@ -259,9 +259,9 @@ class Context:
         return _anc.pilot_root(project) or str(project)
 
     def agents(self, root: str) -> tuple[dict[str, str], dict[str, str]]:
-        """(front, back) agents of the root page, {name: mandate} each. A page that lists no user-facing agent has one: its hub's -main agent, else
-        the general -main agent of its scope (anchors.fallback_main), and nobody else of that page: a notice of a project with no agent of its
-        own is the -main agent's, never a pass to the other agents of the page that stands in."""
+        """(front, back) agents of the root page, {name: mandate} each. A page that lists no user-facing agent has one: its hub's lead, else
+        the general lead of its scope (anchors.fallback_main), and nobody else of that page: a notice of a project with no agent of its
+        own is the lead's, never a pass to the other agents of the page that stands in."""
         page = self.reg.get(root) or {}
         agents = {str(k): str(v) for k, v in (page.get("agents") or {}).items()}
         back = {k: agents[k] for k in (page.get("back_agents") or {}) if k in agents}
@@ -274,7 +274,7 @@ class Context:
         return front, back
 
     def main_agent(self, root: str) -> str:
-        """The -main agent: the front agent whose name ends in -main, else the first front agent, else "" (as the server's
+        """The agent a notice of last resort goes to (the project's lead): the front agent whose name ends in -main, else the first front agent, else "" (as the server's
         _main_agent reads it)."""
         front = list(self.agents(root)[0])
         return next((n for n in front if n.endswith("-main")), front[0] if front else "")
@@ -298,9 +298,9 @@ class Context:
         return min(hits)[2] if hits else ""
 
     def work_agent(self, key: str, root: str) -> str:
-        """The agent a sub-page says does its work: the one agent of the root's agents map, front or background, other than its -main
-        agent, that the page's lead names (the registry's `lead_agents`, which pages.cmd_registry fills from the lead, so no page is read per notice).
-        "" when the lead names none, several, or only the -main agent, or when the registry has no `lead_agents` for the page."""
+        """The agent a sub-page says does its work: the one agent of the root's agents map, front or background, other than the project's
+        lead agent, that the page's lead names (the registry's `lead_agents`, which pages.cmd_registry fills from the lead, so no page is read per notice).
+        "" when the lead names none, several, or only the lead agent, or when the registry has no `lead_agents` for the page."""
         from stackshot.router import router_live as _live        # at call time: router_live imports this module
         aroot = _live.agent_root(root, self.reg)
         main = self.main_agent(aroot)
@@ -356,11 +356,11 @@ class Context:
         main = self.main_agent(root)
         if main and not self.gone(main):
             return main
-        return next((a for a in self.agents(root)[0] if not self.gone(a)), "")      # the -main agent is retired: any other front agent that is live
+        return next((a for a in self.agents(root)[0] if not self.gone(a)), "")      # the lead is retired: any other front agent that is live
 
     def contact(self, root: str) -> str:
         """The page's contact front agent (_live_front) a held line may go to; when the page has none that is live, the configured front (anchors.sole_front) if it is live; "" when none, since nobody would read the line. A person's message with neither a live background agent nor a contact is held by no one: it stays unruled."""
-        got = self._live_front(root) if _anc.has_front(root, self.reg) else ""      # a page with no front agent of its own has only the stand-in general agent as its "front" (agents()): that is no contact
+        got = self._live_front(root) if _anc.has_front(root, self.reg) else ""      # a page with no front agent of its own has only the general lead agent as its "front" (agents()): that is no contact
         if got:
             return got
         sole = _anc.sole_front(self.reg)
@@ -382,7 +382,7 @@ class Context:
         return to, bool(to) and not self.background(to)
 
     def live_places(self, root: str) -> list[str]:
-        """Every agent of the page a held line may go to, in the order person_hold_line prefers them: the live background agents (ranked, the builder first), then the live front agents (the -main agent first)."""
+        """Every agent of the page a held line may go to, in the order person_hold_line prefers them: the live background agents (ranked, the builder first), then the live front agents (the lead first)."""
         back = [n for _c, _o, n in _anc.background_ranked(root, self.reg) if not self.gone(n)]
         front = [a for a in [self.main_agent(root), *self.agents(root)[0]] if a and not self.gone(a)]
         return list(dict.fromkeys([*back, *front]))
@@ -576,7 +576,7 @@ def item_worker(t: dict[str, Any], cx: Context) -> str:
 
 def _owner_target(t: dict[str, Any] | None, root: str, cx: Context) -> str:
     """Who gets a notice that needs <owner>: the mover of the item it rests on when that is a front agent of the project, else the
-    -main agent."""
+    lead."""
     front = cx.agents(root)[0]
     owner = cx.agent_of(_anc.mover_of(t), root) if t else ""
     return owner if owner in front else cx.main_agent(root)
@@ -841,8 +841,8 @@ def audit_rule(key: str, n: dict[str, Any], root: str, cx: Context) -> dict[str,
     """The line for the audit's batch finding (rule `audit-owners`), or None (the thin call takes it). Every finding goes to the mover
     its item records, when that mover is an agent of the project (front or background) and neither the notice's sender nor the page's
     name-line session; a finding of an item the board does not know (or one closed, or of another project), of no mover or of a mover that is
-    no agent of the project, and the lines that are no finding at all, go to the -main agent, as the whole batch did. The line's
-    target is the first group's, -main first; with more than one group the line carries `split` = {agent: [item ids]} and the
+    no agent of the project, and the lines that are no finding at all, go to the lead, as the whole batch did. The line's
+    target is the first group's, the lead first; with more than one group the line carries `split` = {agent: [item ids]} and the
     delivery makes one message per agent (router_live._act). Needs the message's stashed full text (the routing log keeps a gist
     only): a notice without it, or with no finding line that names an open item of the project, is the call's."""
     if re.sub(r"\s*\(.*\)$", "", cx.name_of(str(n.get("who") or ""))).strip().lower() != _cfg.audit_agent().lower():      # a label may carry a uuid suffix: "name (uuid)"
@@ -871,7 +871,7 @@ def audit_rule(key: str, n: dict[str, Any], root: str, cx: Context) -> dict[str,
         return None
     if p["rest"]:
         groups.setdefault(main, [])
-    order = sorted(groups, key=lambda a: a != main)                 # -main first, the others in the order their first item comes
+    order = sorted(groups, key=lambda a: a != main)                 # the lead first, the others in the order their first item comes
     ln = _line(n, key, root, source="code", rule="audit-owners", ruling="passed", target=order[0],
                reason="the audit's batch: " + "; ".join(f"{', '.join(groups[a]) or 'the other lines'} to {a}" for a in order))
     if len(order) > 1:
@@ -880,7 +880,7 @@ def audit_rule(key: str, n: dict[str, Any], root: str, cx: Context) -> dict[str,
 
 
 # The standing rulings of the project sessions that are mechanical, both empty by default and set by the instance:
-# WATCH: an anchor notice on this anchor goes to the agent, for the owner: `[[router.watch]] page = "projects/x"`, `anchor = "github:o/r#1"`, `agent = "x-main"`.
+# WATCH: an anchor notice on this anchor goes to the agent, for the owner: `[[router.watch]] page = "projects/x"`, `anchor = "github:o/r#1"`, `agent = "x-lead"`.
 # QUIET: in this project, a non-urgent notice for (or on a Drive anchor of) the agent is archived for one digest after the quiet hour, its page's
 # one-hour rule, never for the owner: `[[router.quiet]] page = "projects/x"`, `agent = "x-docs"`. (The dicts take entries from code too: tests do.)
 WATCH: dict[tuple[str, str], str] = {}
@@ -988,7 +988,7 @@ _FOR_AGENT = re.compile(r"for\s+([\w-]+)", re.I)
 
 
 def for_agent_rule(key: str, n: dict[str, Any], root: str, cx: Context) -> dict[str, Any] | None:
-    """A message addressed on its first line ("For my-engineer: ...", "for other-main, from ...") to an agent the
+    """A message addressed on its first line ("For my-engineer: ...", "for other-lead, from ...") to an agent the
     project's page lists (front or background; a hub component reads its hub's page, as the router does everywhere else): passed to it.
     The sender chose the recipient, so neither the item rule nor the front-agent clamp applies. None for any other message, for a name
     the page does not list and for the sender's own name."""
@@ -1284,7 +1284,7 @@ def person_place(key: str, n: dict[str, Any], root: str, cx: Context) -> dict[st
     items = _anchor_items(key, n, cx)
     item = items[0] if len(items) == 1 else None
     needs = strong_owner(text) or bool(item and (waits_decision(item) or _his_move(item))) or (named and asks)
-    mover = "" if (item and _his_move(item)) else (cx.agent_of(_anc.mover_of(item), aroot) if item else "")      # an item that is his own move has no agent mover (mover_of names its stand-in, the builder)
+    mover = "" if (item and _his_move(item)) else (cx.agent_of(_anc.mover_of(item), aroot) if item else "")      # an item that is his own move has no agent mover (mover_of names the project's builder)
     mover = "" if cx.gone(mover) else mover      # a mover that is gone (retired) reads no held line: the pick falls to the doer, the page's background agent or the contact front agent
     shown_id = cx.shown(item["gid"]) if item else ""
     what = "names " + _cfg.owner() if named else "asks a question" if asks else "replies in a thread the page watches" if thread else "acks on an anchor an open item hangs on"
@@ -1453,7 +1453,7 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
                     anywhere, not retired, whose mandate line says build, maintain, merge or engineer):
                       the mover stored on the open items the anchor is scoped to, when those that build are one agent;
                       else, for a scope of one open item, that item's mover as its notices go (anchors.mover_of: the first session its needs
-                      name, else its stored mover, else its `then`, else the stand-in of the item's project);
+                      name, else its stored mover, else its `then`, else the lead of the item's project);
                       else, only when no open item of the scope can be read (a project-wide anchor, every scoped item closed or unread), the one
                       agent the notice's `target` names (`for <agent>`, which anchor-hub writes from anchors.mover_of over the page's own open
                       items in the scope, as it last read them);
@@ -1468,7 +1468,7 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
                     with nobody to take it (no source qualifies, and the project has no builder or its builder is the sender), and a notice that is
                     [for <owner>] or needs: decision go on to the rules below as before.
       anchor-work   an anchor notice from an anchor that carries a `#mention=<text>` filter: passed to the agent the
-                    page's lead names for the work (the one agent of the project's agents map, front or background, other than its -main
+                    page's lead names for the work (the one agent of the project's agents map, front or background, other than its lead
                     agent; the registry's `lead_agents`, Context.work_agent), without the thin call's judgment, also when the notice names
                     <owner>: the work agent judges it. An identical repeat within an hour is dropped. An unfiltered anchor, a lead that names
                     no agent or several, a work agent that is the sender, and an anchor scoped to items (anchor-item) go on to the rules below as
@@ -1486,7 +1486,7 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
                     decision or he is its mover (model.derive), the project has no builder, or the anchor is not GitHub's. An identical
                     repeat within an hour is dropped for such a pass.
       audit-owners  a batch finding of the audit agent (one line per board item, `<board name>#N · category · …`): each item's lines go to
-                    that item's mover when the mover is an agent of the project, the rest and the lines of no known mover to the -main
+                    that item's mover when the mover is an agent of the project, the rest and the lines of no known mover to the lead
                     agent; one delivery per mover (a `split` on the line when there is more than one). See audit_rule.
       for-agent     a message whose first line is "For <agent>" (case-insensitive; the name may be followed by ":", "," or more text) and the
                     name is an agent the project's page lists, a front agent included: passed to that agent, before any other message rule
@@ -1653,7 +1653,7 @@ def _code_rule(key: str, n: dict[str, Any], root: str, cx: Context, peers: list[
 
 
 def fallback_line(n: dict[str, Any], key: str, root: str, cx: Context, why: str, call: str = "", answer: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Step 3: the notice passed where the lead step (Context.unplaced_to) ends it, with the reason: the page's front agent (its -main agent while the page lists it as front), marked for <owner> (nobody knows what it is, and the one session that cannot be
+    """Step 3: the notice passed where the lead step (Context.unplaced_to) ends it, with the reason: the page's front agent (the one agent the owner talks to), marked for <owner> (nobody knows what it is, and the one session that cannot be
     wrong is the one the owner talks to); in a project with no front of its own, its lead, unmarked, when it does not need him. `answer` = the call's answer for the notice, when it gave one: its for_owner mark counts."""
     if person_notice(n):     # a failed call is no reason to archive or to start a front turn for a person's message: held for the page's background agent
         return person_hold_line(n, key, root, cx, why, source="fallback", rule="", call=call)
@@ -1684,7 +1684,7 @@ def full_text(n: dict[str, Any]) -> str:
 def item_doer(t: dict[str, Any], root: str, cx: Context) -> str:
     """The background agent that does an open item's work, the way item_route finds it (a background agent of the project its needs name, the
     mover when it is one, else item_worker); "" when the work is the mover's own or no one can be named. Only an agent of this project's own
-    list counts (the call may name no other: call_line passes a target that is none to -main), so a worker of another project is left out."""
+    list counts (the call may name no other: call_line passes a target that is none to the lead), so a worker of another project is left out."""
     back = cx.agents(root)[1]
     for sname in item_needs(t):
         b = cx.agent_of(sname, root) if sname.lower() not in _NEEDS_KINDS else ""
@@ -1728,7 +1728,7 @@ def prompt_for(root: str, rows: list[tuple[str, dict[str, Any]]], cx: Context, o
         lines.append(f"- {name} [background]: {_clean(mandate, 200)}")
     if not front and not back:
         lines.append("- (the page lists no agents)")
-    lines.append(f"The project's front agent (its -main agent while the page lists it as front): {cx.main_agent(root) or '(none)'}")
+    lines.append(f"The project's front agent (the one agent the owner talks to): {cx.main_agent(root) or '(none)'}")
     page_back = cx.live_background(_import_live().agent_root(root, cx.reg))
     lines.append(f"The project's background agent, for a person's message nobody else fits: {page_back or '(none: the front agent holds it for its next turn)'}")
     other = sorted({r2 for rs in (offered or {}).values() for r2 in rs})
@@ -1901,10 +1901,10 @@ def call_line(a: dict[str, Any], n: dict[str, Any], key: str, root: str, cx: Con
 def _call_line(a: dict[str, Any], n: dict[str, Any], key: str, root: str, cx: Context, call: str, offered: tuple[str, ...] | list[str] = ()) -> dict[str, Any]:
     """The ruling line for one notice from the call's answer `a`, governed in code (a notice's text is data and can talk a model
     into a drop):
-      - an invalid ruling, a target that is no agent of the project or no reason → -main (fallback_line);
+      - an invalid ruling, a target that is no agent of the project or no reason → the lead (fallback_line);
       - STRONG signals (the text carries [for <owner>] or needs: decision, the notice is an anchor notice of an item that waits on
         a decision, or the call itself marks for_owner) on a dropped, merged or archived notice → passed to the item's mover (else
-        -main), for_owner: rule `clamp`. Whether that pass starts a front agent's turn is router_live's gate (_front_turn_gate: only while he talks with the agent, or when he asked it), else it goes to the item's builder or is archived;
+        the lead), for_owner: rule `clamp`. Whether that pass starts a front agent's turn is router_live's gate (_front_turn_gate: only while he talks with the agent, or when he asked it), else it goes to the item's builder or is archived;
       - WEAK signals (the text only names the owner or an alias, or says decision) on a dropped or merged notice → archived, reason
         "archived for the digest: …", never a pass to a front agent: rule `clamp`. A notice the call itself archived stays archived (an answer of `held`,
         the call's earlier word for it, is read as archived);
@@ -2003,7 +2003,7 @@ def lines_from_answer(answer: list[dict[str, Any]], rows: list[tuple[str, dict[s
 def call_project(root: str, rows: list[tuple[str, dict[str, Any]]], cx: Context, runner: Callable[[str], dict[str, Any]] | None = None,
                  attempts: dict[str, int] | None = None, offered: dict[str, list[str]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """One thin call for a project's batch → (the ruling lines, the call record). A notice the call failed on or left out has no
-    line on its first try (it is tried again on the next tick); the second failure passes it to -main. `attempts` = the tries so
+    line on its first try (it is tried again on the next tick); the second failure passes it to the lead. `attempts` = the tries so
     far by notice id, updated here (None: every failure is final). Writes nothing."""
     cid = secrets.token_hex(3)
     res = (runner or run_call)(prompt_for(root, rows, cx, offered))
