@@ -129,7 +129,8 @@ def part_brief():
                 "Risk: briefrisk\nHow to check: open the page briefcheck\nFirst said: in his message briefsaid")
     ask_(24, brief=BRIEFTXT); ask_(25, brief=BRIEFTXT)         # a24 has a brief and a canvas, a25 a brief and none
     ask_(26, brief="Question: q26\nNow and after: oldcombinedword")         # a brief written with the old combined part
-    (T / "store/next-id").write_text("27"); (T / "store/anchors.json").write_text("{}")
+    item("a", 27, needs=["home-here"], brief="Answer: answerword27 the reply\nmore27")         # a brief that holds only the Answer part
+    (T / "store/next-id").write_text("28"); (T / "store/anchors.json").write_text("{}")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
     git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
     git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
@@ -423,10 +424,13 @@ def part_brief():
         (T / "store/a/25.json").write_text(raw25)      # the fixture as it was, for the check that a GET writes nothing
         check("a changed brief changes the block's fingerprint and shows its new words", fp_of(a25b) != before and "anotherrisk" in a25b, a25b[:300])
         from stackshot.web.i18n_catalog import CATALOG as _CAT
-        check("the labels of the seven parts are in the catalog, English, and the combined one is gone", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "now", "after", "risk", "check", "said")) and "brief.part.now_after" not in _CAT)
+        check("the labels of the eight parts are in the catalog, English, and the combined one is gone", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "now", "after", "risk", "check", "said", "answer")) and "brief.part.now_after" not in _CAT)
         check("the panel's \"?\" is at its top right corner, before the head, and says only what the panel is: its words are the catalog's, with no item field", a24.find('class="bhelp"') < a24.find('class="bhead') and a24.count('class="bhelp"') == 1 and d24.tips["xp-brief-help-a24"] == _CAT["brief.help"] and "canvas shows above" in _CAT["brief.help"]
               and not [w for w in ("briefq", "briefrisk", "titleword") if w in _CAT["brief.help"]], d24.tips)
         check("the old combined label of a stored brief still draws, as the Now part with its text", "Now" in re.findall(r'<b class="bpl">([^<]*)</b>', article(brief("a26")[0].text)) and "oldcombinedword" in article(brief("a26")[0].text))
+
+        a27 = article(brief("a27")[0].text)
+        check("the Answer part draws under its own label with its lines, on a brief that holds nothing else", re.findall(r'<b class="bpl">([^<]*)</b>', a27) == ["Answer"] and "answerword27 the reply" in a27 and "more27" in a27 and 'bpart bpart-answer' in a27, a27[:400])
 
         # ---- 5. the answer box in the brief
         foot = art.split('<div class="bfoot">', 1)
@@ -665,6 +669,7 @@ def part_item_brief():
     check("3 parts: text before the first label, and a brief with no label, is one piece with no key", BT.parts("some words\nmore words") == [("", "some words\nmore words")] and BT.parts("intro\nRisk: r")[0][0] == "" and BT.parts("intro\nRisk: r")[1] == ("risk", "r"))
     check("3 parts: another word for a part is read as the part, and a colon in a sentence is no label", BT.parts("Recommend: yes\nNote that: x")[0] == ("recommendation", "yes\nNote that: x"), BT.parts("Recommend: yes\nNote that: x"))
     check("3 parts: the old combined label is read as the Now part, and its text is kept", BT.parts("Now and after: a\nb") == [("now", "a\nb")] and BT.parts("Before and after: a") == [("now", "a")] and BT.parts("Now / after: a") == [("now", "a")])
+    check("3 parts: the Answer part is read as a part, and answer_of gives its lines alone", BT.parts("Question: q\nAnswer: a\nb") == [("question", "q"), ("answer", "a\nb")] and BT.answer_of({"metadata": {"brief": "Question: q\nAnswer: a\nb"}}) == "a\nb" and BT.answer_of({"metadata": {"brief": "Question: q"}}) == "" and BT.answer_of({}) == "" and "answer" in dict(BT.LABELS))
     check("3 parts: an empty brief has no parts", BT.parts("") == [] and BT.kept({"metadata": {"brief": "  "}}) == "" and BT.kept({}) == "")
 
     # ================================================================ 4. the tool text
