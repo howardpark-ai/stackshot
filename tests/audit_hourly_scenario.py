@@ -538,7 +538,7 @@ put(7, act=90, last_activity={"at": now0 - 59 * MIN, "kind": "commit", "what": "
 tick()
 check("9 a tied pull request's merge, comment, CI result, review and new head commit each verify, in the record's words", all(lines(i_)[0]["text"] == f"Audit {hm(now0)}: verified {w_}" for i_, (k_, w_) in kinds9.items()), [lines(i_) for i_ in kinds9])
 check("9 a recorded commit under an hour old verifies (recorded, so the line is no live-only one) and one older than an hour verifies nothing (idle)", lines(7)[0]["text"] == f"Audit {hm(now0)}: verified commit on PR 4" and lines(7)[0]["kind"] == "audit"
-      and lines(6)[0]["text"].startswith(f"Audit {hm(now0)}: idle, nothing verified") and lines(6)[0]["kind"] == "audit_idle" and LA.PR_KINDS == frozenset({"ci_result", "review", "comment", "pr_merged", "commit", "verdict", "verdict_fail"}) and LA.PR_VERIFIED == LA.PR_KINDS - {"verdict_fail"}, [lines(6), lines(7)])
+      and lines(6)[0]["text"].startswith(f"Audit {hm(now0)}: idle, nothing verified") and lines(6)[0]["kind"] == "audit_idle" and LA.PR_KINDS == frozenset({"ci_result", "review", "comment", "pr_merged", "pr_opened", "commit", "verdict", "verdict_fail"}) and LA.PR_VERIFIED == LA.PR_KINDS - {"verdict_fail"}, [lines(6), lines(7)])
 # an item with no timestamp at all
 nots = rd(1); [nots.pop(k_, None) for k_ in ("activity", "updated", "state_updated", "created", "confirmed", "written_at")]
 try: wt = HR.due({"a1": nots}, "a1", now0, audit_ticks_svc._silence_env(), lambda w: "busy", handoff_svc.ho_same)
