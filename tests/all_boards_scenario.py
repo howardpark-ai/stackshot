@@ -132,6 +132,8 @@ _signin._auth_mode = lambda: "google"
 with _writes.ITEM_LOCK:
     for k in ("1", "2", "3", "4", "5", "6", "7"):
         _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
+from stackshot.service import landed as _ldsvc
+_ldsvc.record("a7", now - 2 * D, "done", by="alpha-build", project="projects/alpha")      # an agent's close that he has not cleared: the Closed card's "1 new"
 
 
 def real_rows(viewer):
@@ -209,7 +211,11 @@ def section(page, name):
 
 
 def cards(page):
-    return [int(n) for n in re.findall(r'<a class="hcard[^"]*" href="#[a-z-]+"[^>]*><b>(\d+)</b>', page)]
+    return [int(n) for n in re.findall(r'<a class="hcard[^"]*" href="[^"]*"[^>]*><b>(\d+)</b>', page)]
+
+
+def tiles(page):
+    return re.findall(r'<a class="hcard[^"]*" href="([^"]*)"', page)
 
 
 def forms(markup):
@@ -256,12 +262,30 @@ try:
         main_s, side_s = section(page, "main"), section(page, "side")
         heads = re.findall(r'<div class="bhead"><h2 class="bname"><a href="([^"]*)">(.*?)</a></h2></div>', page)
         check("each answering board has a sticky header with its name (a link to its home) and nothing else: no per-board count line repeats the header cards", heads == [("/index.html", "main"), ("/side/", "side")] and 'class="bcs"' not in page and "bcs" not in _view.CSS and "position:sticky" in _view.CSS, heads)
-        check("the board's own counts stay in its lists' summaries (five, the Closed one last)", re.findall(r'<span class="count">(\d+)</span></summary>', main_s)[:5] == [str(MAIN[k]) for k in KEYS], re.findall(r'<span class="count">(\d+)</span>', main_s))
+        check("the board's own counts stay in its lists' summaries (the four lists: no Closed one)", re.findall(r'<span class="count">(\d+)</span></summary>', main_s) == [str(MAIN[k]) for k in KEYS[:4]], re.findall(r'<span class="count">(\d+)</span>', main_s))
         check("the chips row centres its items on the line (align-items:center), so the 44 px `?` of a touch screen never stretches the chips, and its margin keeps the row at the chips' height; the header leaves 12 px, not the shell's 32, above the first board", "header.top{margin-bottom:12px}" in _view.CSS and "nav.bchips{display:flex;flex-wrap:wrap;align-items:center" in _view.CSS and "nav.bchips .xp{align-self:center;margin:-8px 0}" in _view.CSS)
         check("the header cards add up every board that answered (main and side) and open their list on this page", cards(page) == SUM and 'href="#your-move"' in page and 'href="#queued-release"' in page, cards(page))
-        check("the fifth card is Closed: it counts the closes of every board, shows the new ones, and opens the Closed lists of the boards on this page", MAIN["closed"] == 1 and cards(page)[4] == SUM[4] == 1 + 1 and 'href="#closed-list"' in page and "main shipped" in main_s and 'data-list="closed-list"' in main_s, cards(page))
+        ALLB = ["main", "side", "lag", "bad", "nope", "gone", "ghost"]
+        tile = tiles(page)[4]
+        check("the fifth card is Closed: it counts the closes of every board and shows the new ones", MAIN["closed"] == 1 and cards(page)[4] == SUM[4] == 1 + 1 and 'class="hnew' in page, cards(page))
+        check("... and it opens the review page, never an in-page anchor: /closed with the boards of this page", not tile.startswith("#") and tile == "/closed?board=" + ",".join(ALLB) and "closed-list" not in page, tiles(page))
+        check("the page has no Closed section: no closed rows, no list fold, no 'more on the Closed page' line", 'data-list="closed-list"' not in page and "main shipped" not in page and _i18n.t("boards.closed_more", n=1)[2:] not in page, main_s[:300])
+        rv = req(tile, ADA)
+        rp = rv.text
+        check("the tile's address is the review page: 200 html, never cached, one section per board of the page", rv.status_code == 200 and rv.headers["content-type"].startswith("text/html") and rv.headers["cache-control"] == "no-store" and re.findall(r'<section id="(board-[^"]*)"', rp) == ["board-" + n for n in ALLB], (rv.status_code, re.findall(r'<section id="([^"]*)"', rp)))
+        check("... each board links to its own Closed page, where its New closes are cleared: this server's at /closed, another's at /<name>/closed", 'href="/closed"' in section(rp, "main") and all(f'href="/{n}/closed"' in section(rp, n) for n in ALLB[1:]) and "hidden" not in rp, [re.findall(r'href="[^"]*closed[^"]*"', section(rp, n)) for n in ALLB])
+        check("... and tells each answering board's new closes", "1 new" in text_of(section(rp, "main")) or "1</b> new" in section(rp, "main") or re.search(r"\b1\b[^<]*new", text_of(section(rp, "main"))) is not None, text_of(section(rp, "main"))[:200])
+        check("... a board that did not answer is grey with its reason and still a link to its page", 'class="bsec off"' in section(rp, "lag") and 'href="/lag/closed"' in section(rp, "lag"), section(rp, "lag")[:300])
+        own = req("/closed", ADA)
+        check("this board's own review page stays: New with a Clear form per close and Clear all, and the Last 14 days", own.status_code == 200 and 'class="lclear"' in own.text and 'action="/landed/clear"' in own.text and 'class="lmark"' in own.text and "main shipped" in own.text and 'id="completed"' in own.text, own.status_code)
+        mv = req("/closed?board=side,main", ADA)
+        check("the old addresses keep working: /closed, /landed (a redirect that keeps its query), and a combination in any order", req("/landed", ADA).status_code == 301 and req("/landed", ADA).headers["location"] == "/closed" and req("/landed?board=side,main", ADA).headers["location"] == "/closed?board=side,main" and mv.status_code == 200 and re.findall(r'<section id="(board-[^"]*)"', mv.text) == ["board-main", "board-side"], (mv.status_code,))
+        check("one board in ?board= is that board's own page: this server's is /closed, another's /<name>/closed", req("/closed?board=main", ADA).headers.get("location") == "/closed" and req("/closed?board=side", ADA).headers.get("location") == "/side/closed", (req("/closed?board=side", ADA).status_code,))
+        k404 = lambda x: (x.status_code, x.text)
+        check("a board of someone else's, or none, is the one 404 here too; signed out the page is behind the sign-in", k404(req("/closed?board=main,hidden", ADA)) == (404, "not found") and k404(req("/closed?board=nonesuch,main", ADA)) == (404, "not found")
+              and req("/closed?board=main,side").status_code in (302, 401, 403) and "side" not in req("/closed?board=main,side").text and req("/closed", None).status_code in (302, 401, 403), (req("/closed?board=main,side").status_code,))
         folds = re.findall(r'<details class="fold sub" id="board-main-([a-z-]+)" data-list="([a-z-]+)"', main_s)
-        check("a board's four lists carry the home page's own section ids, which the cards open", folds == [("your-move", "your-move"), ("agents", "agents-at-work"), ("release", "queued-release"), ("waiting", "waiting-list"), ("closed", "closed-list")], folds)
+        check("a board's four lists carry the home page's own section ids, which the cards open", folds == [("your-move", "your-move"), ("agents", "agents-at-work"), ("release", "queued-release"), ("waiting", "waiting-list")], folds)
         # each row kind, drawn by the board
         check("a decision row is drawn by the board's own renderer: decision cards, a note box with Send, the question",
               'class="hanswer" data-cards' in main_s and 'class="abox"' in main_s and 'name="act" value="answer"' in main_s and "decide the main thing" in main_s, main_s[:300])
@@ -318,6 +342,7 @@ try:
         check("... its rows post to /side, and the cards count that board alone", all(a.startswith("/side/") for a in actions(page)) and actions(page) and cards(page) == [SIDE[k] for k in KEYS], (actions(page)[:2], cards(page)))
         for n in ("main", "lag", "ghost", "nope", "gone", "bad"):
             check(f"... and {n} is not named on their page", f"/{n}/" not in page and f'board-{n}' not in page and "/index.html" not in page and f">{n}<" not in page, n)
+        check("... the Closed card opens that board's own page at the edge", tiles(page)[4] == "/side/closed", tiles(page))
         check("... the chips row has all and their one board", re.findall(r'<a class="bchip" href="([^"]*)"', page) == ["/", "/side/"])
         _ab.clear()
         for n in STAND: HITS[n].clear()
@@ -325,6 +350,7 @@ try:
         page = r.text
         check("a person on this server's own board only: one section, read in place, no outgoing request", re.findall(r'<section id="(board-[^"]*)"', page) == ["board-main"] and hits(*STAND) == 0, {n: HITS[n] for n in STAND})
         check("... one board, nothing to add up: no repeated count line under the cards, no `?` for totals, no empty row, and the header's title is the instance's", 'class="bhead"' not in page and 'data-xp="totals"' not in page and '<div class="bnote">' not in page and 'class="btag"' not in page and "<title>My boards</title>" in page, None)
+        check("... the Closed card of a person on one board opens that board's page", tiles(page)[4] == "/closed", tiles(page))
         check("... the cards are that board's, and the board's own header is kept as every page of the board has it", cards(page) == [DEE_C[k] for k in KEYS] and 'class="hcards"' in page and '<header class="top">' in page, cards(page))
         check("... its Your move row is dee's decision, drawn with its form", "decide the fifth thing" in page and 'action="/items/a5/answer"' in page, None)
 
@@ -599,6 +625,8 @@ try:
                 for label, pg_ in (("/", allp), ("/?board=side,main", two), ("/main/", one)):
                     check(f"{label}: one control, the chips: the ▾ menu draws no board row and no check mark, so the page shows one selection (the chips'), which the title names",
                           re.search(r'<nav class="bchips"', pg_) is not None and 'class="bmi cur"' not in pg_ and 'class="bmi" role="menuitem" href' not in pg_ and "&#10003;" not in pg_ and pg_.count('class="bmi out"') == 1, label)
+                check("... the Closed card opens the review of those two boards, and a page of one board (/main/) the board's own", tiles(two)[4] == "/closed?board=main,side" and tiles(one)[4] == "/main/closed" and tiles(allp)[4].startswith("/closed?board=main,side,lag"), (tiles(two), tiles(one)))
+                check("... the review page of the combination is served under the board's prefix too, linking each board's page", preq("/main/closed?board=main,side", ADA).status_code == 200 and 'href="/main/closed"' in section(preq("/main/closed?board=main,side", ADA).text, "main") and 'href="/side/closed"' in section(preq("/main/closed?board=main,side", ADA).text, "side"))
                 check("... the cards add up those two boards, and no other board is asked, drawn or sent a request", cards(two) == SUM and hits("lag", "bad", "nope", "quiet", "hidden") == 0 and "board-lag" not in two, (cards(two), {n: len(HITS[n]) for n in STAND}))
                 check("... each chip of the two is marked, `all` is not, and the links are the same plain ones", 'href="/main/" aria-current="true">main' in two and 'href="/side/" aria-current="true">side' in two and 'href="/" aria-current' not in two and 'href="/lag/" aria-current' not in two, links_of(two)[:4])
                 check("... a board's form posts to its own board: /side/ for side, /main/ for main, and no form of one under the other", all(a.startswith("/side/") for a in actions(section(two, "side"))) and all(a.startswith("/main/") for a in actions(section(two, "main"))) and actions(section(two, "side")) and actions(section(two, "main")))

@@ -179,7 +179,7 @@ with sync_playwright() as p:
             if phone: check(f"{tag}: the `?` is a 44 px target on a phone (so the chip height check is not vacuous)", chipg["xph"] >= 44, chipg)
             check(f"{tag}: no empty band under the chips row (the first board starts within 24 px of it)", 0 <= chipg["gap"] <= 24, chipg)
             cl = pg.evaluate("() => { const c = [...document.querySelectorAll('nav.hcards a.hcard')]; const k = c[4]; return {n: c.length, href: k && k.getAttribute('href'), text: k && k.textContent} }")
-            check(f"{tag}: five header cards, the fifth Closed: it counts every board and opens the Closed lists", cl["n"] == 5 and cl["href"] == "#closed-list" and cl["text"].startswith("2"), cl)
+            check(f"{tag}: five header cards, the fifth Closed: it counts every board and opens the review page, never an anchor", cl["n"] == 5 and cl["href"].startswith("/closed") and cl["text"].startswith("2"), cl)
             # sticky: scroll into side, its header stays at the top
             pg.evaluate("() => { const s = document.getElementById('board-side'); window.scrollTo(0, s.getBoundingClientRect().top + window.scrollY + 300) }"); pg.wait_for_timeout(100)
             top = pg.evaluate("() => { const h = document.querySelector('#board-side .bhead'), r = h.getBoundingClientRect(), hd = document.querySelector('header.top'), hh = hd && getComputedStyle(hd).position === 'sticky' ? hd.getBoundingClientRect().bottom : 0; return {top: r.top, hh, vis: r.bottom > 0} }")
