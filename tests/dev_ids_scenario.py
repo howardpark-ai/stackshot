@@ -84,9 +84,10 @@ refs = _agent_names._item_refs(f"see {q(D, N, S)} and {sid2}, then {page_old} an
 check("a text that names the item in any form names it, each once (the receiver's reader)", refs == [sid, sid2], refs)
 
 with TestClient(server.mcp.http_app()) as c:
+    same = lambda r: re.sub(r'data-ts="\d+"', "", r.text)      # the page's "rendered <time>" stamp is the second it was drawn: two draws of one page differ in it by design
     new = c.get(page_new, follow_redirects=False); old = c.get(page_old, follow_redirects=False); old_follow = c.get(page_old); none = c.get("/items/999", follow_redirects=False)
     check("the page is /items/<n>; the old /items/<letter><n> is a 301 to it and opens the same page; an unknown number is 404",
-          new.status_code == 200 and old.status_code == 301 and old.headers["location"] == page_new and old_follow.status_code == 200 and old_follow.text == new.text and none.status_code == 404,
+          new.status_code == 200 and old.status_code == 301 and old.headers["location"] == page_new and old_follow.status_code == 200 and same(old_follow) == same(new) and none.status_code == 404,
           (new.status_code, new.text[:200], old.status_code, old.headers.get("location"), old_follow.status_code, none.status_code))
     check("the page writes the item as <board name>#<n> and no <letter><n> label", q(D, N) in new.text and not re.search(f">{sid}<", new.text), re.findall(f"[^>]{{0,30}}{sid}[^<]{{0,30}}", new.text)[:3])
 
