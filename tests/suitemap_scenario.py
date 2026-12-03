@@ -1485,9 +1485,9 @@ plan_step = next(st for st in pj["steps"] if st.get("id") == "plan")
 measure_step = next(st for st in mj["steps"] if st.get("name") == "run this shard's suites")
 suites_steps = [st.get("name") for st in uj["steps"]]
 prj = y["jobs"]["proof"]
-check(f"tests.yml: the shards need the proof job and the measure job the proof and the plan, as a matrix of 0..{sm.SHARDS - 1} with fail-fast off; both carry `!cancelled()` (the proof job is skipped on every event but main's push, and a skipped need skips what needs it)",
+check(f"tests.yml: the shards need the proof job and the measure job the proof and the plan, as a matrix the plan hands on (0..{sm.SHARDS - 1} for a whole run) with fail-fast off; both carry `!cancelled()` (the proof job is skipped on every event but main's push, and a skipped need skips what needs it)",
       pj["needs"] == "proof" and mj["needs"] == ["proof", "shards"] and "!cancelled()" in pj["if"] and "!cancelled()" in mj["if"] and "needs.shards.result == 'success'" in mj["if"]
-      and mj["strategy"]["matrix"]["shard"] == list(range(sm.SHARDS)) and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), mj.get("needs"), pj.get("needs")))
+      and mj["strategy"]["matrix"] == "${{ fromJSON(needs.shards.outputs.matrix) }}" and json.loads(next(l for l in real("plan", "--of", str(sm.SHARDS)).stdout.splitlines() if l.startswith("matrix=")).split("=", 1)[1]) == {"shard": list(range(sm.SHARDS))} and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), mj.get("needs"), pj.get("needs")))
 # one plan: made once, in the shards job, from the map, handed on as six outputs; every shard of the matrix runs the list it is given and plans nothing
 check(f"tests.yml: the plan is made once, by the shards job: `suitemap.py plan --of {sm.SHARDS}` with the cached map, and its {sm.SHARDS} lists are the job's outputs",
       f"suitemap.py plan --of {sm.SHARDS} " in plan_step["run"] and "--map .suitemap/map.json" in plan_step["run"] and "GITHUB_OUTPUT" in plan_step["run"]
@@ -1495,7 +1495,7 @@ check(f"tests.yml: the plan is made once, by the shards job: `suitemap.py plan -
 # a pull request's selection (a large one runs in these same shards): made once, in the shards job, and handed on as two more outputs; the shards' lists are of that selection alone
 select_step = next(st for st in pj["steps"] if st.get("id") == "select")
 check("tests.yml: the shards job makes a pull request's selection once (the `select` step, for a pull request only, `suitemap.py select --map .suitemap/map.json --to HEAD --base HEAD^1`, a failure of it is every suite) and hands it on as `selected`, with `large` from the plan",
-      [k for k in pj["outputs"] if not k.startswith("shard")] == ["large", "selected"] and "steps.plan.outputs.large" in pj["outputs"]["large"] and "steps.select.outputs.selected" in pj["outputs"]["selected"]
+      [k for k in pj["outputs"] if not k.startswith("shard")] == ["matrix", "large", "selected"] and "steps.plan.outputs.large" in pj["outputs"]["large"] and "steps.select.outputs.selected" in pj["outputs"]["selected"]
       and select_step["if"].strip() == "github.event_name == 'pull_request'" and "suitemap.py select --map .suitemap/map.json --to HEAD --base HEAD^1)" in select_step["run"] and "sel=all" in select_step["run"]
       and plan_step["env"]["SELECTED"] == "${{ steps.select.outputs.selected }}" and "--only $SELECTED" in plan_step["run"] and "pull_request" in plan_step["run"], (select_step, plan_step))
 check("tests.yml: every shard runs the list the plan job gave it (its own output, by the matrix index) and plans nothing, PLAINLY on every event: `suitemap.py run -T \"$SUITE_T\" --report .suitemap/run-<shard>.json`: no measure, no --prev, no strace, no map or cache read in the shard",
@@ -1694,9 +1694,9 @@ def plan_lines(*extra):
     return r.returncode, {l.split("=", 1)[0]: l.split("=", 1)[1].split() for l in r.stdout.splitlines()}
 rc0, pl_nomap = plan_lines(); rc1, pl_timed = plan_lines("--map", str(TIMES)); rc2, pl_miss = plan_lines("--map", str(T / "no-such-map.json"))
 check(f"plan: {sm.SHARDS} lines shard0..shard{sm.SHARDS - 1}=names, the same lists as `shard --index` gives, with a map and without one",
-      rc0 == rc1 == 0 and sorted(pl_nomap) == sorted(pl_timed) == [f"shard{i}" for i in range(sm.SHARDS)]
+      rc0 == rc1 == 0 and sorted(pl_nomap) == sorted(pl_timed) == sorted([f"shard{i}" for i in range(sm.SHARDS)] + ["matrix"])
       and [pl_nomap[f"shard{i}"] for i in range(sm.SHARDS)] == nomap and [pl_timed[f"shard{i}"] for i in range(sm.SHARDS)] == timed, (pl_nomap, nomap))
-check("plan: a map that is not there (a cache miss) gives the hash plan, for all six lists alike, every suite in exactly one", rc2 == 0 and pl_miss == pl_nomap and once(list(pl_miss.values())), pl_miss)
+check("plan: a map that is not there (a cache miss) gives the hash plan, for all six lists alike, every suite in exactly one", rc2 == 0 and pl_miss == pl_nomap and once([v for k, v in pl_miss.items() if k != "matrix"]), pl_miss)
 (T / "garbage.json").write_text("not json")
 check("plan: an unreadable map gives the hash plan too", plan_lines("--map", str(T / "garbage.json"))[1] == pl_nomap)
 # ---- a pull request's selection in the shards: the plan command with --only, the workflow's steps run for real (uv stubbed: the suitemap commands run, a `run` only says what it would run), and the structure with a mutation
@@ -1710,7 +1710,7 @@ lists = lambda po: [po[f"shard{i}"] for i in range(sm.SHARDS)]
 def exactly(po, names): return sorted(x for p in lists(po) for x in p) == sorted(names)
 check("suitemap.py: SHARD_MIN is an integer between SHARDS and the number of suites, so a small selection is not sharded and a whole run always is", isinstance(sm.SHARD_MIN, int) and sm.SHARDS < sm.SHARD_MIN < len(every), (sm.SHARD_MIN, len(every)))
 check(f"plan --only: the lines are shard0..shard{sm.SHARDS - 1} and `large`, which is true for SHARD_MIN ({LARGE_N}) suites and false for one fewer; the lists hold the named suites alone, each in one shard",
-      rc_s == rc_l == rc_a == 0 and sorted(po_small) == sorted(po_large) == sorted(po_all) == sorted([f"shard{i}" for i in range(sm.SHARDS)] + ["large"])
+      rc_s == rc_l == rc_a == 0 and sorted(po_small) == sorted(po_large) == sorted(po_all) == sorted([f"shard{i}" for i in range(sm.SHARDS)] + ["large", "matrix"])
       and po_small["large"] == ["false"] and po_large["large"] == ["true"] and po_all["large"] == ["true"]
       and exactly(po_small, every[:LARGE_N - 1]) and exactly(po_large, every[:LARGE_N]) and exactly(po_all, every), (po_small.get("large"), po_large.get("large"), rc_s, rc_l))
 check("plan --only with a map is balanced by it like the whole plan (here the whole set: the same lists), and with no name plans nothing: six empty lists, `large` false, no error (a change that reaches no suite)",
@@ -1737,11 +1737,11 @@ for n, k in SIZES:
           rc_n == 0 and matrix_of(po_n) == {"shard": list(range(k))} and used(po_n) == list(range(k)) and exactly(po_n, every[:n]) and sorted(po_n) == sorted([f"shard{i}" for i in range(sm.SHARDS)] + ["large", "matrix"]),
           (rc_n, po_n.get("matrix"), used(po_n)))
 full_lines = {l.split("=", 1)[0]: l.split("=", 1)[1].split() for l in real("plan", "--of", str(sm.SHARDS)).stdout.splitlines()}
-check("plan: a selection under SHARD_MIN, or none at all, has a matrix of shard 0 (the measure job does not run for it), and a plan with no --only (an entry's and main's) lists every shard",
-      matrix_of(po_small) == {"shard": [0]} and matrix_of(po_empty) == {"shard": [0]} and matrix_of(full_lines) == {"shard": list(range(sm.SHARDS))},
+check("plan: a selection of one suite, or none at all, has a matrix of shard 0 (the measure job does not run for it), and a plan with no --only (an entry's and main's) lists every shard",
+      matrix_of(plan_only(every[:1])[1]) == {"shard": [0]} and matrix_of(po_empty) == {"shard": [0]} and matrix_of(full_lines) == {"shard": list(range(sm.SHARDS))},
       (po_small.get("matrix"), po_empty.get("matrix"), full_lines.get("matrix")))
 check("tests.yml: the measure matrix is the plan's `matrix` output (fromJSON), so a leg that is not planned is never started and holds no runner; the shards job hands the output on",
-      mj["strategy"]["matrix"] == "}" and pj["outputs"].get("matrix") == "}" and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), pj.get("outputs")))
+      mj["strategy"]["matrix"] == "${{ fromJSON(needs.shards.outputs.matrix) }}" and pj["outputs"].get("matrix") == "${{ steps.plan.outputs.matrix }}" and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), pj.get("outputs")))
 # the steps' shell, with uv stubbed. GitHub's default shell is `bash -e`.
 STUB = T / "stubbin"; STUB.mkdir()
 (STUB / "uv").write_text(f"""#!/bin/sh
