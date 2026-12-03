@@ -207,7 +207,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the page without a header or menu (a person who is no member of this board) has the Sign out link and no menu", nm.count(out_link) == 1 and 'class="bsw"' not in nm and "<header" not in body_of(nm), body_of(nm)[:300])
     mem = _mb.page((("main", "x"),), member=True)
     check("the member's page has the link too", mem.count(out_link) == 1)
-    for path in ("/index.html", "/items/a1", "/"):
+    for path in ("/index.html", "/items/a1"):
         for who, nrows in ((ADA, 3), (DEE, 2)):
             menu = re.search(r'<div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', req("GET", path, who).text, flags=re.S)
             items = re.findall(r'<a class="([^"]*)" role="menuitem"[^>]*href="([^"]*)"><span class="bmn">(.*?)</span>', menu.group(1) if menu else "")
@@ -229,7 +229,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     # ================================================================ the board's own header and panel are for this board's members
     MARKERS = ('<header class="top">', 'class="site"', 'class="hcards"', 'class="hcard', 'id="counts"', 'action="/search"', '<aside id="panel"', '<!--ps:', 'id="panel-colors"')
     mem = req("GET", "/", ADA).text
-    site = re.search(r'<p class="site"><a href="[^"]*">(?:<img[^>]*>)?(.*?)</a></p>', mem)
+    site = re.search(r'<(?:p|h1) class="site"><a href="[^"]*">(?:<img[^>]*>)?(.*?)</a></(?:p|h1)>', req("GET", "/index.html", ADA).text)      # the board's own page names the instance; the landing page names its scope (`all`, which the chips say too)
     check("a member of this board sees every header and panel marker (so the next checks are not vacuous)", all(m in mem for m in MARKERS) and site is not None and site.group(1), [m for m in MARKERS if m not in mem])
     site_title = site.group(1) if site else "\0"
     counts = re.findall(r'<a class="hcard[^"]*"[^>]*><b>(\d+)</b>', mem)
@@ -299,11 +299,22 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{why}: every row (the boards as links, then Sign out as a button) is a menuitem in a role=menu, and only the current row carries the check", body.count('role="menuitem"') == nrows + 1 and body.count("<a ") == nrows and body.count("<button") == 1 and body.endswith(_i18n.t("boards.signout") + "</span></button></form>") and body.count('class="bmi out"') == 1 and body.count("&#10003;") == 1 and menu is not None, body[:500])
         check(f"{why}: the helper sentence is the menu's tooltip, not a visible row", menu is not None and _i18n.t("boards.tip") == menu.group(1) and _i18n.t("boards.tip") not in visible(r.text), menu.group(1) if menu else None)
     # the menu lists every board of the person, this board's row marked as the current one (the header is drawn once for everyone, the menu is filled per request)
-    for path in ("/index.html", "/items/a1", "/"):
+    for path in ("/index.html", "/items/a1"):
         r = req("GET", path, ADA)
         menu = re.search(r'<div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
         mrows = re.findall(r'<a class="(bmi(?: cur)?)" role="menuitem"[^>]*href="([^"]*)"><span class="bmn">(.*?)</span>', menu.group(1) if menu else "")
         check(f"{path}: the menu lists main (current, with its title) and side, in the file's order", [(c, h) for c, h, _n in mrows] == [("bmi cur", "/index.html"), ("bmi", "/side/")], mrows)      # each board at the scoped page's canonical address, never `/<name>/`; this board, with no prefix, is still its /index.html
+    # one control: the page that draws the chips (the landing page, at any scope) has the chips as its only board selector; its ▾ menu holds the account's actions alone, so the page never shows two selections
+    for path in ("/", "/?board=main,side", "/?board=side,main"):
+        r = req("GET", path, ADA)
+        menu = re.search(r'<details class="bsw"><summary class="bsw-b" aria-label="([^"]*)">&#9662;</summary><div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
+        body = menu.group(2) if menu else ""
+        head = re.search(r"<header class=\"top\">.*?</header>", r.text, flags=re.S).group(0)
+        check(f"{path}: the ▾ menu holds Sign out alone, a button in a form to /ui/logout: no board row, no link, no check mark, nothing marked current",
+              menu is not None and body == f'<form class="bso" method="get" action="/ui/logout"><button type="submit" class="bmi out" role="menuitem"><span class="bmn">{_i18n.t("boards.signout")}</span></button></form>'
+              and "<a " not in body and "&#10003;" not in head and "aria-current=\"true\"" not in re.sub(r'<nav class="bchips".*?</nav>', "", head, flags=re.S) and 'class="bmi cur"' not in r.text, body[:400])
+        check(f"{path}: the ▾ is named for the account, not for switching boards, and the board-list tooltip is gone", menu is not None and menu.group(1) == _i18n.t("boards.account") and _i18n.t("boards.tip") not in r.text and _i18n.t("boards.switch") not in r.text, menu.group(1) if menu else None)
+        check(f"{path}: the chips are the page's one board selector, and the title names what they select", 'class="bchips"' in r.text and r.text.count("<nav class=\"bchips\"") == 1 and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?(all|main, side)</a></p>', r.text) is not None, re.findall(r'<p class="site">.*?</p>', r.text))
     import html as _h
     for path in ("/index.html", "/items/a1"):
         r = req("GET", path, ADA)

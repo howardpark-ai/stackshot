@@ -77,6 +77,7 @@ CATALOG: dict[str, str] = {
     "boards.unknown.link": "Go to my boards",
     "boards.current": "current board",
     "boards.switch": "Switch board",
+    "boards.account": "Account",
     "boards.tip": "Other boards appear here once you are invited to them",
     "boards.signout": "Sign out",
     "boards.totals": "Totals over all your boards",

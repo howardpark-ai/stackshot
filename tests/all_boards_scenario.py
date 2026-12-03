@@ -582,13 +582,17 @@ try:
                 tips = re.search(r'<nav class="bchips".*?</nav>', preq("/", ADA).text, re.S).group(0)
                 check("/ with several boards: the one `?` that explains the totals sits in the chips row (a click opens it, Esc closes it), and no empty row of its own is drawn", tips.count('data-xp="totals"') == 1 and tips.count("<button") == 1 and 'aria-expanded="false"' in tips and '<div class="bnote">' not in preq("/", ADA).text and preq("/", ADA).text.count('class="bhead"') >= 2)
                 check("/ is the same page for every board: `My boards`, no tag, every board's section, the chips as plain links to /<board>",
-                      "<title>My boards</title>" in allp and 'class="btag"' not in allp and re.findall(r'<section id="(board-[^"]*)"', allp)[:2] == ["board-main", "board-side"]
+                      "<title>My boards</title>" in allp and 'class="btag"' not in allp and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?all</a></p>', allp) is not None and re.findall(r'<section id="(board-[^"]*)"', allp)[:2] == ["board-main", "board-side"]
                       and links_of(allp)[:3] == [("/", "all"), ("/main/", "main"), ("/side/", "side")] and 'href="/" aria-current="page">all' in allp, links_of(allp)[:3])
                 # a combination
                 for n in STAND: HITS[n].clear()
                 _ab.clear()
                 r = preq("/?board=side,main", ADA); two = r.text
                 check("?board=a,b is a combination: those boards only, in the file's order, `My boards`, no tag", r.status_code == 200 and re.findall(r'<section id="(board-[^"]*)"', two) == ["board-main", "board-side"] and "<title>My boards</title>" in two and 'class="btag"' not in two, re.findall(r'<section id="([^"]*)"', two))
+                check("... the header's title names the combination (the boards' names in the file's order), once", re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?main, side</a></p>', two) is not None and '<h1 class="sr">main, side</h1>' in two, re.findall(r'<p class="site">.*?</p>', two))
+                for label, pg_ in (("/", allp), ("/?board=side,main", two), ("/main/", one)):
+                    check(f"{label}: one control, the chips: the ▾ menu draws no board row and no check mark, so the page shows one selection (the chips'), which the title names",
+                          re.search(r'<nav class="bchips"', pg_) is not None and 'class="bmi cur"' not in pg_ and 'class="bmi" role="menuitem" href' not in pg_ and "&#10003;" not in pg_ and pg_.count('class="bmi out"') == 1, label)
                 check("... the cards add up those two boards, and no other board is asked, drawn or sent a request", cards(two) == SUM and hits("lag", "bad", "nope", "quiet", "hidden") == 0 and "board-lag" not in two, (cards(two), {n: len(HITS[n]) for n in STAND}))
                 check("... each chip of the two is marked, `all` is not, and the links are the same plain ones", 'href="/main/" aria-current="true">main' in two and 'href="/side/" aria-current="true">side' in two and 'href="/" aria-current' not in two and 'href="/lag/" aria-current' not in two, links_of(two)[:4])
                 check("... a board's form posts to its own board: /side/ for side, /main/ for main, and no form of one under the other", all(a.startswith("/side/") for a in actions(section(two, "side"))) and all(a.startswith("/main/") for a in actions(section(two, "main"))) and actions(section(two, "side")) and actions(section(two, "main")))

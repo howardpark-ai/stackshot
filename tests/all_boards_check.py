@@ -153,6 +153,8 @@ with sync_playwright() as p:
             grounds.setdefault(scheme, set()).add(g["bg"])
             chip = pg.evaluate("() => [...document.querySelectorAll('nav.bchips a')].map(a => [a.getAttribute('href'), a.textContent, a.hasAttribute('aria-current')])")
             check(f"{tag}: the chips are links, all first and marked", chip[0] == ["/", "all", True] and [c[0] for c in chip[1:3]] == ["/index.html", "/side/"] and sum(1 for c in chip if c[2]) == 1, chip)
+            sel = pg.evaluate("() => ({site: document.querySelector('header.top .site a').textContent.trim(), rows: [...document.querySelectorAll('details.bsw .bmenu [role=menuitem]')].map(x => x.tagName + ':' + x.textContent.trim()), checks: document.querySelectorAll('details.bsw .bmc').length})")
+            check(f"{tag}: one control: the title names the chips' selection (all), and the ▾ menu, when the page has one, holds Sign out alone, with no board row and no check", sel["site"] == "all" and sel["rows"] in ([], ["BUTTON:Sign out"]) and sel["checks"] == 0, sel)
             # the tokens: this board's forms ask this server, another board's ask its own address
             asked = [a[1] for a in ASKED if a[0] == "GET"]
             check(f"{tag}: the forms of this board ask /answer-tokens and the forms of side ask /side/answer-tokens", any(a.startswith("/answer-tokens") for a in asked) and any(a.startswith("/side/answer-tokens") for a in asked) and not any(a.startswith("/main/") for a in asked), asked)

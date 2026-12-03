@@ -1030,10 +1030,11 @@ _HDR_JS = ("(function(){var h=document.querySelector('header.top');if(!h)return;
 # the page's own heading is the h1 (the item's subject, the project's name, Landed, Search), the same markup is a <p>, so a page has one h1. The link takes the
 # text colour and is underlined only on hover and keyboard focus (.site in the CSS). On the home page it also clears a #hash: a click on a link to "/" there
 # loads the page without it. `src` is the logo's address: the home page's is relative (its markup is published as a file), the others' absolute.
-def _board_switcher(title: str) -> str:
-    """The ▾ menu beside the board's name, at the top of every board page ('' on a board with no list of boards): its first entry is the list of the person's boards."""
+def _board_switcher(title: str, rows: bool = True) -> str:
+    """The ▾ menu beside the board's name, at the top of every board page ('' on a board with no list of boards): the person's boards, then Sign out. `rows` False (a page that draws the row of board chips,
+    the landing page) leaves the boards out: the chips are that page's one board selector, and the menu holds the account's actions alone."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-    return _mb.switcher(title)
+    return _mb.switcher(title, rows)
 def _viewer_is_admin() -> bool:
     """Whether the page being drawn is the admin's (core/members.py is_admin_viewer): Machines, Runners, Anchor hub and Audit are drawn for the admin only."""
     from stackshot.web.board_home import viewer as _viewer
@@ -4478,7 +4479,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         counts = self.home_counts(off_home=True) if counts is None else counts
         rl = (_rendered_line(self.stamp(self.now), _t("home.drawn_tip", when=self.when(self.now))) if rstamp is None
               else _rendered_line(rstamp))         # a page drawn per request says when it was drawn; home's line is about the published board
-        return (f'<header class="top">\n{_theme_btn()}{_panel_btn()}\n{conn}<div class="hbar">{_site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{_board_switcher(self.title)}{rl}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n{chips}</header>')
+        return (f'<header class="top">\n{_theme_btn()}{_panel_btn()}\n{conn}<div class="hbar">{_site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{_board_switcher(self.title, not chips)}{rl}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n{chips}</header>')
 
     def panel_tail(self) -> str:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same
