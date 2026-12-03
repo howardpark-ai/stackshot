@@ -132,14 +132,14 @@ if shutil.which("caddy"):
     check("real Caddy: validates the Caddyfile with two other boards", v.returncode == 0, v.stderr[-600:])
     a = subprocess.run(["caddy", "adapt", "--config", str(f), "--adapter", "caddyfile"], capture_output=True, text=True, timeout=120, env={**os.environ, "HOME": str(T / "chome"), "XDG_CONFIG_HOME": str(T / "cx"), "XDG_DATA_HOME": str(T / "cd")})
     def paths(node):
-        """Every `path` matcher list and the dial address of the proxy next to it, in the adapted JSON, in order."""
+        """Every route of the adapted JSON that has a `path` matcher: (the path list, the route's text, which holds the proxy's dial address), at any depth."""
         if isinstance(node, dict):
             for m in node.get("match") or []:
-                if isinstance(m, dict) and "path" in m: yield m["path"], [h.get("upstreams") for h in node.get("handle", []) if isinstance(h, dict)] or [h.get("upstreams") for sub in node.get("handle", []) for h in sub.get("routes", [])]
+                if isinstance(m, dict) and "path" in m: yield m["path"], json.dumps(node.get("handle"))
             for v_ in node.values(): yield from paths(v_)
         elif isinstance(node, list):
             for v_ in node: yield from paths(v_)
-    got = [(pp, str(up)) for pp, up in paths(json.loads(a.stdout))] if a.returncode == 0 else []
+    got = list(paths(json.loads(a.stdout))) if a.returncode == 0 else []
     check("real Caddy: each other board's path matcher is its bare address and the address with a slash and more, each to the board's own port",
           ["/ops-room", "/ops-room/*"] in [g[0] for g in got] and ["/third", "/third/*"] in [g[0] for g in got]
           and any(pp == ["/third", "/third/*"] and "18041" in up for pp, up in got) and any(pp == ["/ops-room", "/ops-room/*"] and "18040" in up for pp, up in got), (a.returncode, a.stderr[-300:], got))
