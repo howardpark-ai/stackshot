@@ -15,7 +15,8 @@ Phases (run in this order, each one repeatable):
     verify  source against target: pages, bytes, timeline rows and facts rows in total, and the body of each page byte for byte (frontmatter and trailing newlines left out: the brain stamps its own keys and trims trailing blank lines). A page that matches is
             marked verified in the manifest (with --apply).
     stub    only a page whose copy verified and whose source revision still equals the manifest's: the source page becomes a short pointer to the new
-            brain. A page that changed since the copy is refused and reported (copy it again, verify again).
+            brain. Its timeline section (marker, heading and every dated row) is kept as it stands and the "Moved to" row follows the last one, because the brain
+            refuses a put that would drop timeline rows. A page that changed since the copy is refused and reported (copy it again, verify again).
 
 Which pages: the slugs of the SOURCE brain's own list that are `--prefix` (required: the project's top page) or stand under it, compared with the
 project record's page keys (pages the record lacks and record keys with no page are reported). `--keep SLUG` (repeatable) leaves a page out;
@@ -389,8 +390,24 @@ def phase_verify(run, whole, work):
     if run.apply: run.save()
     else: run.say("dry run: the verified marks are not recorded (--apply)")
 
+TL_HEAD = re.compile(r"(?m)^## Timeline[ \t]*$")
+TL_MARK = "<!-- timeline -->"
+
+def timeline_section(body):
+    """The page's own timeline, from its `## Timeline` heading (with the marker line right above it) or else from the marker line, to the end; "" when it holds no dated row."""
+    m = TL_HEAD.search(body)
+    if m:
+        i = body.rfind(TL_MARK, 0, m.start())
+        start = i if i != -1 and not body[i + len(TL_MARK):m.start()].strip() else m.start()
+    else:
+        start = body.find(TL_MARK)
+        if start == -1: return ""
+    sec = body[start:]
+    return sec.rstrip("\n") + "\n" if DATED.search(sec) else ""
+
 def stub_text(content, slug, a):
     fm, _body = _rp.split_fm(content)
+    keep = timeline_section(_body)
     tags = re.search(r"(?m)^tags:\n((?:[ \t]+- .*\n?)+)", fm + "\n")
     title = re.search(r"(?m)^name:[ \t]*(.+)$", fm) or re.search(r"(?m)^title:[ \t]*(.+)$", fm)
     label = title.group(1).strip().strip("'\"") if title else slug.rsplit("/", 1)[-1]
@@ -398,7 +415,7 @@ def stub_text(content, slug, a):
     link = f"[{label}]({a.to_mirror.replace('{slug}', slug)})" if a.to_mirror else f"{label} (no link: no --to-mirror was given)"
     today = datetime.datetime.now(_cfg.tz()).strftime("%Y-%m-%d")
     return ("---\ntype: redirect\ntitle: moved to " + name + ": " + slug + "\nredirect_to: " + slug + "\n" + ("tags:\n" + tags.group(1).rstrip("\n") + "\n" if tags else "") + "---\n\n"
-            "# moved to " + name + "\n\nThis page moved to " + name + " under the same slug `" + slug + "`: " + link + "\n\n"
+            "# moved to " + name + "\n\nThis page moved to " + name + " under the same slug `" + slug + "`: " + link + "\n\n" + keep +
             "- **" + today + "** | " + str(_cfg.get("pages", "timeline_source") or "stackshot") + " - Moved to " + name + ": " + a.why + "\n")
 
 def phase_stub(run, whole, work):
