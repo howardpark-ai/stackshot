@@ -308,6 +308,12 @@ def _skip(name: str, why: str):
     if _WARNED.get(name) != why: log.warning("board %s skipped: %s", name, why); _WARNED[name] = why
 
 
+_REFUSED: set[str] = set()      # boards whose refused notices were said once
+def _refuse(board: str, anchor: str):
+    """A notice for a board that has no state now (skipped, broken or gone) is not delivered: it would fall back to this board's own routing log and inbox."""
+    if board not in _REFUSED: log.warning("notice for board %s (%s) not delivered: the board has no state", board, anchor); _REFUSED.add(board)
+
+
 def load_board_routes() -> dict[str, dict[str, list[dict]]]:
     """board name → anchor id → [route] for every board but this one that boards_dir lists (core/boards.py). A board that cannot be read is skipped with one log line, never stops the others, and keeps the routes
     it had when it last could be read (its bindings do not vanish for a failed read); a board folder that is gone drops them."""
@@ -315,10 +321,10 @@ def load_board_routes() -> dict[str, dict[str, list[dict]]]:
     except Exception as e: log.warning("boards not listed: %s", str(e)[:160]); others, skipped = [], []
     others = [b for b in others if not b.main]
     for name, why in skipped: _skip(name, why)
-    names = {b.name for b in others} | {n for n, _ in skipped}
+    names = {b.name for b in others}      # a skipped board (broken toml, store gone) is not here: it has no board state to deliver through, so its routes go with it
     for k in [k for k in _PULLED if k not in names]: del _PULLED[k]
-    for k in [k for k in _WARNED if k not in names]: del _WARNED[k]
-    _BOARDS.clear(); _BOARDS.update({b.name: b for b in others})
+    for k in [k for k in _WARNED if k not in names and k not in {n for n, _ in skipped}]: del _WARNED[k]
+    _BOARDS.clear(); _BOARDS.update({b.name: b for b in others}); _REFUSED.intersection_update(names)
     for b in others:
         st, now = _stamp(b), time.time(); cur = _PULLED.get(b.name)
         if cur and cur["stamp"] == st and now - cur["at"] < BOARD_PULL: continue
@@ -712,6 +718,7 @@ class Hub:
     def send(self, anchor: str, session: str, text: str, ev: "Event", gist: str, board: str = ""):
         """Record the notice in the routing log of every project this (anchor, session) serves, then deliver it. For a
         project in the pilot the text also says whom the notice is for and carries the id the ruling is made on."""
+        if board and not _board_state(board): _refuse(board, anchor); return        # a board with no state is never delivered through this board's
         tags, held, kept = [], [], 0
         for r in _ROUTES.get(anchor, []):
             if r["session"] != session or r.get("board", "") != board: continue
@@ -758,6 +765,7 @@ class Hub:
 
     def deliver(self, anchor: str, session: str, text: str, board: str = ""):
         _ro.guard("anchor-hub delivery")
+        if board and not _board_state(board): _refuse(board, anchor); return
         with self.lock: self.inflight += 1
         try: r = subprocess.run([*_interp.resilient(PUSH), "--from", "anchor-hub", session, text], capture_output=True, text=True, **({"env": self._push_env(board)} if board else {}))
         finally:

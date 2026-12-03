@@ -161,4 +161,29 @@ rc, said = run_released()
 check("release: a board that cannot be reached is one skipped line, the exit stays 0", rc == 0 and "board dev skipped" in said and "no open item has a release step" in said, (rc, said))
 main_srv.shutdown(); main_srv.server_close()
 
+# ---- 7. a board that read fine and then breaks, or is removed: its routes go, nothing of its is delivered through this board (real folders, no patched reader)
+import shutil
+TMPA, TMPB = 4, 5
+for nm, n in (("brk", TMPA), ("gone", TMPB)): make_board(T / f"boards/{nm}", "home-beta", B, [PR(n)])
+hub.rescan()
+check("a new board is read: its anchor is bound on it", AN(TMPA) in hub.board_bindings.get("brk", {}) and AN(TMPB) in hub.board_bindings.get("gone", {}), hub.board_bindings.keys())
+(T / "boards/brk/stackshot.toml").write_text("[paths\nstore = ")        # its toml breaks after a good read
+shutil.rmtree(T / "boards/gone")                                      # and the other's folder is removed
+logs.clear(); hub.rescan()
+check("a board whose toml broke or whose folder is gone: its routes are not kept in the bindings", AN(TMPA) not in hub.bindings and AN(TMPB) not in hub.bindings and "brk" not in hub.board_bindings and "gone" not in hub.board_bindings and not any(r.get("board") in ("brk", "gone") for v in core._ROUTES.values() for r in v), (sorted(hub.bindings), list(hub.board_bindings)))
+check("…the broken one is said once and the removed one is not an error", sum("board brk skipped" in x for x in logs) == 1, logs)
+logs.clear(); hub.rescan()
+check("…still broken on the next rescan: not said again", not any("board brk skipped" in x for x in logs), logs)
+snap = lambda st: sorted((str(p.relative_to(st)), p.stat().st_size) for p in st.rglob("*") if p.is_file() and p.name not in ("status.json", "unbound.log"))       # an unbound anchor is noted in unbound.log (as ever), and status.json is the hub's own
+before_state, before_n = snap(main_state), hub.status["notices"]
+ev(TMPA); ev(TMPB)
+check("an event for the broken or removed board's anchor: nothing in this board's routing log, queue or inbox, nothing delivered", snap(main_state) == before_state and hub.status["notices"] == before_n and not any(k[0] in (AN(TMPA), AN(TMPB)) for k in hub.pending), (snap(main_state), hub.status["notices"], before_n))
+# a notice that was already pending for the board (made before it broke) is refused by send and deliver, not sent through this board's own state
+logs.clear()
+hub.send(AN(TMPA), B, "notice for a board with no state", None, "x", "brk"); hub.deliver(AN(TMPA), B, "notice for a board with no state", "brk"); hub.deliver(AN(TMPA), B, "again", "brk")
+check("send and deliver refuse a notice for a board with no state: nothing written to this board, nothing counted, one log line", snap(main_state) == before_state and hub.status["notices"] == before_n and sum("board brk" in x and "not delivered" in x for x in logs) == 1, (logs, hub.status["notices"]))
+hub.pending.clear(); n_main = len(rlog(main_state, AN(MAIN_ONLY)))
+ev(MAIN_ONLY, "after the others broke")
+check("this board's own notices still go through in the same run", len(rlog(main_state, AN(MAIN_ONLY))) == n_main + 1 and AN(MAIN_ONLY) in hub.main_bindings, (n_main, len(rlog(main_state, AN(MAIN_ONLY)))))
+
 print(("FAIL " + ", ".join(fails)) if fails else f"ok anchor_boards ({len(ran)} checks)"); sys.exit(1 if fails else 0)
