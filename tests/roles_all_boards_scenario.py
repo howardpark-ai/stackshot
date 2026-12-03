@@ -1,15 +1,17 @@
 """Scenario test: the roles.json the fleet reads lists the agents of every board kept on the machine, so an agent that sits only on another board keeps its role entry.
 
 The boards are real folders in a temp dir (this board's stackshot.toml, and a second board in its `[board_create] boards_dir` with its own store and state); the second board's server is stood in
-for by the `<state>/roles.json` it would write. No sala is run (none is reachable, so no entry carries `live`), no network.
+for by the `<state>/roles-own.json` it would write. No sala is run (none is reachable, so no entry carries `live`), no network.
 
   1  alone      with no other board the file is what file_roles gives, as before (no `ids` key when the registry resolves none), and no read of another folder changes it
   2  merged     a name only the second board holds gets its entry (role, project, keeper, live as that board wrote it) and its id; a name both boards hold keeps this board's entry and id;
                 a name this board holds is never touched; the file is rewritten when the second board's file changed (the 60-s pass), and not when nothing changed
   3  gone       a name that leaves the second board's file leaves this board's; a missing file, a file that is not JSON, one with no `sessions`, an entry that is no object or has no string
                 role, and a board whose store is unreadable add nothing and break nothing
-  4  keeps      the merge reads the second board's roles.json only (a record, an item or a page of that board is never read: planted with a name that must not appear)
+  4  keeps      the merge reads the second board's roles-own.json only (a record, an item or a page of that board is never read: planted with a name that must not appear)
   5  overlap    board-check's one-board check still reports an agent on the record of both boards
+  6  three      with three boards each publishes its own entries apart (roles-own.json, nothing merged in) and reads only the others' own files: an agent a board dropped from its merged
+                roles.json is not brought back, and the own file of a board that is not rewritten for over an hour (a retired board) adds nothing
 
     tests/run-suite roles_all_boards        → exit 0 / 1"""
 import json, os, re, sys, pathlib, logging, time
@@ -52,7 +54,7 @@ from stackshot.anchors import anchors as A
 from stackshot.projects import project_registry as PR
 from stackshot.core import boards as B
 p.cmd_registry(quiet=True)
-RJ = main / "state/roles.json"; DJ = dev / "state/roles.json"
+RJ = main / "state/roles.json"; DJ = dev / "state/roles-own.json"
 def mine(): return json.loads(RJ.read_text())
 def theirs(sessions, ids=None): DJ.write_text(json.dumps({"generated": "2026-12-03T00:00:00Z", "sessions": sessions, **({"ids": ids} if ids else {})}))
 t = time.time()
@@ -97,13 +99,38 @@ check("3: a broken board and a board with no store beside it stop nothing: the r
 (dev / "store/project-record.json").write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "agents": {"only-in-record": "talks"}}}}))
 (dev / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[home] only-in-item", "status": "open", "metadata": {"owner": "only-in-item"}}))
 PR._roles_sync(now=t + 350)
-check("4: a name only in the second board's record or an item of it is not merged (its roles.json is the one thing read)", not ({"only-in-record", "only-in-item"} & set(mine()["sessions"])), list(mine()["sessions"]))
+check("4: a name only in the second board's record or an item of it is not merged (its roles-own.json is the one thing read)", not ({"only-in-record", "only-in-item"} & set(mine()["sessions"])), list(mine()["sessions"]))
 
 # ---- 5. the one-board check still sees the overlap
 (main / "store/project-record.json").write_text(json.dumps({"projects": {"m": {"page": "projects/mine", "agents": {"home-shared": "talks"}}}}))
 (dev / "store/project-record.json").write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "agents": {"home-shared": "talks"}}}}))
 got = B.agent_boards(B.listing()[0])
 check("5: an agent on the record of both boards is still listed under both (board-check reports it)", {b for b, _ in got.get("home-shared", [])} == {"main", "dev"}, got)
+
+# ---- 6. three boards: the own-entries file, and the age cutoff
+dev2 = T / "boards/dev2"
+for d in ("store/a", "state", "brain/projects", "secrets", "touch"): (dev2 / d).mkdir(parents=True)
+(dev2 / "store/next-id").write_text("10"); (dev2 / "store/anchors.json").write_text("{}"); (dev2 / "stackshot.toml").write_text(toml_of(dev2), encoding="utf-8")
+def put(root, name, sessions, age=0.0):
+    f = root / "state" / name; f.write_text(json.dumps({"generated": "2026-12-03T00:00:00Z", "sessions": sessions})); os.utime(f, (time.time() - age,) * 2); return f
+for root in (dev, dev2):
+    for gone in ("roles.json", "roles-own.json"): (root / "state" / gone).unlink(missing_ok=True)
+put(dev, "roles-own.json", {"infra-eng": {"role": "front", "project": "projects/dev"}})
+put(dev2, "roles-own.json", {"ops-eng": {"role": "front", "project": "projects/dev2"}})
+put(dev, "roles.json", {"infra-eng": {"role": "front", "project": "projects/dev"}, "ops-eng": {"role": "front", "project": "projects/dev2"}, "ghost-eng": {"role": "front", "project": "projects/gone"}})
+put(dev2, "roles.json", {"ops-eng": {"role": "front", "project": "projects/dev2"}, "ghost-eng": {"role": "front", "project": "projects/gone"}})
+PR._roles_sync(now=t + 400)
+S = mine()["sessions"]
+check("6: the own files of both other boards are merged", S.get("infra-eng") == {"role": "front", "project": "projects/dev"} and S.get("ops-eng") == {"role": "front", "project": "projects/dev2"}, list(S))
+check("6: an agent that is only in another board's merged roles.json (it dropped the agent) is not brought back", "ghost-eng" not in S, list(S))
+OWN = main / "state/roles-own.json"
+check("6: this board publishes its own entries apart, with none of the others' names", OWN.exists() and json.loads(OWN.read_text())["sessions"] == own, OWN.read_text() if OWN.exists() else "no file")
+put(dev2, "roles-own.json", {"ops-eng": {"role": "front", "project": "projects/dev2"}}, age=30 * 60)
+PR._roles_sync(now=t + 410)
+check("6: an own file 30 minutes old still counts", "ops-eng" in mine()["sessions"], list(mine()["sessions"]))
+put(dev2, "roles-own.json", {"ops-eng": {"role": "front", "project": "projects/dev2"}}, age=2 * 3600)
+PR._roles_sync(now=t + 420)
+check("6: an own file over an hour old (a board that retired) adds nothing", "ops-eng" not in mine()["sessions"] and "infra-eng" in mine()["sessions"], list(mine()["sessions"]))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

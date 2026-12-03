@@ -1960,7 +1960,7 @@ class Board:
         n_call  = [r for r in needs if needs_kind(r) == "call"]
         n_relay = [r for r in needs if needs_kind(r) == "relay"]
         agent   = sorted([r for r in live if not needs_kind(r)], key=sort_key)   # the next move is a session's (status is open|completed, no in-progress)
-        done    = sorted([r for r in rows if r.get("status") == "completed" and (now - r["_updated"]).days <= 14], key=lambda r: r["_updated"], reverse=True)
+        done    = sorted([r for r in rows if r.get("status") == "completed" and not _model.is_moved_stub(r) and (now - r["_updated"]).days <= 14], key=lambda r: r["_updated"], reverse=True)
         n_open  = len(needs) + len(agent)              # active open items only; the totals drawn (brief(), the stat tiles, board.md) add the held ones
         open_rows = needs + agent + held               # on hold is a kind of on agent: parked work on the agent side keeps its project row
         by_proj = {}                                   # project page → open items (the index is by project, sessions are a column)
@@ -4288,7 +4288,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                     + card("#waiting-list", "", _ui.title(_ui.WAITING), totals[_home.WAITING])
                     + card(closed_href, "" if totals["closed"] else " zero", _ui.word(_ui.CLOSED), totals["closed"], _t("home.closed_tip") + (_t("home.closed_tip_new", n=totals["new"]) if totals["new"] else ""), new=totals["new"]) + '</nav>')
         nl = self.landed_count()        # the closes of agents that he has not cleared: exactly the lines of the New section of the Closed page
-        nd = len(self.done)             # the items closed in the last 14 days, done, dropped and superseded alike: exactly the rows of the Last 14 days section
+        nd = len(self.done)             # the items closed in the last 14 days, done, dropped and superseded alike, a stub a move left behind not among them: exactly the rows of the Last 14 days section
         return (f'<nav class="hcards" id="counts" aria-label="{esc(_t("home.counts"))}">'
                 + card(at + "#your-move", " call", _ui.title(_ui.YOUR_MOVE), len(lists[_home.YOUR_MOVE]))
                 + card(at + "#agents-at-work", "", _ui.title(_ui.AGENT), len(lists[_home.AGENTS]))

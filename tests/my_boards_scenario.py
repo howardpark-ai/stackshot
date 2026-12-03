@@ -3,11 +3,11 @@ web/auth/signin.py _ui_signed_address and _landing, web/ui/render.py page_header
 
 Covers:
   * signed in at `/`: a member of several boards sees exactly the boards the members file lists for the signing-in address: each a link labelled with the board's one name, in the file's order, a
-    brain and a name that cannot be an address left out; a member of exactly one board gets the list too, with that one row (never a redirect to the board);
+    brain and a name that cannot be an address left out; a member of exactly one board gets the list too, with that one row (its link is `/?board=<name>`; `/` itself is not redirected);
   * a member taken off a board, or off all of them, in the file while a session is open sees that from the next request, with no restart;
   * a signed-in address on no board of the list (a brain only) gets the one sentence and the response holds no board name; an address the file does not list on any board (struck out, or taken off the last board) is signed out: the sign-in redirect, or the 401 for a script;
   * a member of B never gets a text that names A: the `/` body of a member of B is diffed against A's name and address;
-  * `/<name>/` (the mark of this board's own address) is the home, `/` the list; `/boards` redirects to `/`;
+  * `/<name>/` (the mark of this board's own address) is a 302 to `/?board=<name>`, `/` the list; `/boards` redirects to `/`;
   * a `title` key is ignored with a note: a board has no second label;
   * the board switcher (a ▾ beside the name, its rows only, no heading line, this board marked current, the helper sentence a tooltip) is on the home, an item page and a project page, once each, and not on /join; a board without the members file, or with the sign-in left to the edge (`[auth] ui_open`), has no
     list and no link, and its `/` is the home as before;
@@ -171,7 +171,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     # ================================================================ who sees which boards
     r = req("GET", "/", ADA)
     check("a member's page is 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
-    check("the member of three listed names sees main and side only: a brain and a reserved word are no board of the list", rows(r.text) == [("/index.html", TITLE), ("/side/", "side")], rows(r.text))
+    check("the member of three listed names sees main and side only: a brain and a reserved word are no board of the list", rows(r.text) == [("/?board=main", TITLE), ("/?board=side", "side")], rows(r.text))
     check("a `title` key does not make a second label: no text of it is in the page", "desk" not in visible(r.text) and "shared brain" not in visible(r.text) and "extra room" not in visible(r.text), r.text[:300])
     check("the page is in the shared shell: the header with the site title and the board switcher, the theme head, the side panel and the font and color rules",
           all(m in r.text for m in ('<header class="top">', 'class="site"', 'class="bsw"', '<main id="top">', "color-scheme", "--bg")) and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
@@ -181,20 +181,20 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the shell markers are the home page's", all(m in home for m in ('<header class="top">', 'id="layout"', 'class="bsw"')))
     # a link is a path the route table serves: this server's own board is its home page, answered to the member
     for href, _t in rows(r.text):
-        if href == "/index.html":
-            check("the link of this server's own board is served: a member gets the home page at it, not the not-found page", req("GET", href, ADA).status_code == 200)
+        if href == "/?board=main":
+            check("the link of this server's own board is served: a member gets the home filtered to it, not the not-found page", req("GET", href, ADA).status_code == 200)
     from stackshot.web import ui as _ui
     _ui.PREFIX = "/main"
     try:
-        check("once [web] path_prefix names this board, its link is /main/ and another board's stays /<name>/", [_mb._href("main"), _mb._href("side")] == ["/main/", "/side/"], (_mb._href("main"), _mb._href("side")))
+        check("once [web] path_prefix names this board, its link is still /?board=main: one address for every board", [_mb._scope_href("main"), _mb._scope_href("side")] == ["/?board=main", "/?board=side"], (_mb._scope_href("main"), _mb._scope_href("side")))
     finally:
         _ui.PREFIX = ""
     check("the link is not the /<name>/ address of this board while no path_prefix names it", req("GET", "/main/", ADA).status_code == 404)
     r = req("GET", "/", BEA)
-    check("a member of one board (another one) gets the list with that one row: no redirect, no-store", r.status_code == 200 and "location" not in r.headers and rows(r.text) == [("/side/", "side")] and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
+    check("a member of one board (another one) gets the list with that one row: no redirect, no-store", r.status_code == 200 and "location" not in r.headers and rows(r.text) == [("/?board=side", "side")] and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
     check("the list of one board is a page, not a shortcut: no meta refresh", "http-equiv" not in r.text.lower())
     r = req("GET", "/", DEE)
-    check("a member of the one board this server serves at the root address gets the list too, with this board's row and no redirect", r.status_code == 200 and rows(r.text) == [("/index.html", TITLE)] and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
+    check("a member of the one board this server serves at the root address gets the list too, with this board's row and no redirect", r.status_code == 200 and rows(r.text) == [("/?board=main", TITLE)] and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
     r = req("GET", "/", GUS)
     check("a member of a brain only is on no board: the sentence", r.status_code == 200 and _i18n.t("boards.none") in r.text and "<li>" not in r.text and not re.search(r"\b(main|side|brain|shared)\b", visible(r.text)), r.text[-300:])
 
@@ -241,7 +241,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{why}: no board title or search box in the page, and no switcher", site_title.lower() not in visible(r.text) and 'name="q"' not in r.text and 'class="bsw"' not in r.text, (site_title, 'name="q"' in r.text))
         check(f"{why}: the shared look is kept (head, theme, styles)", "color-scheme" in r.text and "--bg" in r.text and "header.top{" in r.text and '<main id="top">' in r.text)
     fay = req("GET", "/", FAY).text
-    check("a member of other boards sees their own boards in the list, with no header", rows(fay) == [("/side/", "side"), ("/extra/", "extra")] and "<header" not in fay, rows(fay))
+    check("a member of other boards sees their own boards in the list, with no header", rows(fay) == [("/?board=side", "side"), ("/?board=extra", "extra")] and "<header" not in fay, rows(fay))
     check("a member of this board only (dee) sees the header and the panel", all(m in req("GET", "/", DEE).text for m in MARKERS))
 
     # ================================================================ an address the file does not list on any board is signed out
@@ -260,14 +260,14 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{why}: the response holds no board name or title", not re.search(r"\b(main|side|brain|items|desk|shared|extra)\b", visible(r.text)) and 'href="/main' not in low and "/side" not in low, r.text[-300:])
 
     # ================================================================ a member removed while the session is open
-    check("before the removal bea's list is side", rows(req("GET", "/", BEA).text) == [("/side/", "side")])
+    check("before the removal bea's list is side", rows(req("GET", "/", BEA).text) == [("/?board=side", "side")])
     write_members({**BASE_MEMBERS, "bea": {"boards": ["main"], "emails": [BEA]}})
     r = req("GET", "/", BEA)
-    check("a board taken off a member is gone from the next request, the session unchanged: the list is the one left", r.status_code == 200 and "location" not in r.headers and rows(r.text) == [("/index.html", TITLE)], (r.status_code, dict(r.headers)))
+    check("a board taken off a member is gone from the next request, the session unchanged: the list is the one left", r.status_code == 200 and "location" not in r.headers and rows(r.text) == [("/?board=main", TITLE)], (r.status_code, dict(r.headers)))
     write_members({**BASE_MEMBERS, "bea": {"boards": ["side", "extra"], "emails": [BEA]}})
-    check("a board added to a member is in the list at the next request", rows(req("GET", "/", BEA).text) == [("/side/", "side"), ("/extra/", "extra")])
+    check("a board added to a member is in the list at the next request", rows(req("GET", "/", BEA).text) == [("/?board=side", "side"), ("/?board=extra", "extra")])
     write_members({**BASE_MEMBERS, "bea": {"boards": ["extra"], "emails": [BEA]}})
-    check("two boards taken down to one: the list of the one left at the next request", rows(req("GET", "/", BEA).text) == [("/extra/", "extra")])
+    check("two boards taken down to one: the list of the one left at the next request", rows(req("GET", "/", BEA).text) == [("/?board=extra", "extra")])
     write_members({k: v for k, v in BASE_MEMBERS.items() if k != "bea"})
     r = req("GET", "/", BEA)
     r = req("GET", "/", BEA, headers={"sec-fetch-mode": "navigate"})
@@ -279,7 +279,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     r = req("GET", "/", ADA)
     check("a members file that cannot be read is nobody's boards (never everybody's): the sign-in is refused too, and no name is shown", "<li>" not in r.text and not re.search(r"\b(main|side|brain)\b", visible(r.text)), r.text[-300:])
     write_members(BASE_MEMBERS)
-    check("the file back, the list is back at the next request", rows(req("GET", "/", ADA).text) == [("/index.html", TITLE), ("/side/", "side")])
+    check("the file back, the list is back at the next request", rows(req("GET", "/", ADA).text) == [("/?board=main", TITLE), ("/?board=side", "side")])
 
     # ================================================================ the link on the board's pages
     alone = None
@@ -293,9 +293,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{why}: the board name has the ▾ menu, with one board as with several", menu is not None, r.text[:300])
         body = menu.group(2) if menu else ""
         check(f"{why}: the menu has no heading row and no link to /; it starts with this board's row marked as the current one",
-              'class="bmh"' not in body and 'href="/"' not in body and "My boards list" not in r.text and re.match(r'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="[^"]*, current board" href="/index.html"><span class="bmn">', body) is not None and "&#9662;" not in body, body[:400])
+              'class="bmh"' not in body and 'href="/"' not in body and "My boards list" not in r.text and re.match(r'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="[^"]*, current board" href="/\?board=main"><span class="bmn">', body) is not None and "&#9662;" not in body, body[:400])
         check(f"{why}: the current row shows a check after its name and no word, and the check is hidden from screen readers while the row's label says the board is current",
-              body.count('class="bmc"') == 1 and '<span class="bmc" aria-hidden="true">&#10003;</span></a>' in body and "current" not in re.sub(r"<[^>]*>", "", body) and re.search(r'aria-label="([^"]*), current board" href="/index.html"><span class="bmn">\1</span>', body) is not None, body[:500])
+              body.count('class="bmc"') == 1 and '<span class="bmc" aria-hidden="true">&#10003;</span></a>' in body and "current" not in re.sub(r"<[^>]*>", "", body) and re.search(r'aria-label="([^"]*), current board" href="/\?board=main"><span class="bmn">\1</span>', body) is not None, body[:500])
         check(f"{why}: every row (the boards as links, then Sign out as a button) is a menuitem in a role=menu, and only the current row carries the check", body.count('role="menuitem"') == nrows + 1 and body.count("<a ") == nrows and body.count("<button") == 1 and body.endswith(_i18n.t("boards.signout") + "</span></button></form>") and body.count('class="bmi out"') == 1 and body.count("&#10003;") == 1 and menu is not None, body[:500])
         check(f"{why}: the helper sentence is the menu's tooltip, not a visible row", menu is not None and _i18n.t("boards.tip") == menu.group(1) and _i18n.t("boards.tip") not in visible(r.text), menu.group(1) if menu else None)
     # the menu lists every board of the person, this board's row marked as the current one (the header is drawn once for everyone, the menu is filled per request)
@@ -303,7 +303,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         r = req("GET", path, ADA)
         menu = re.search(r'<div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
         mrows = re.findall(r'<a class="(bmi(?: cur)?)" role="menuitem"[^>]*href="([^"]*)"><span class="bmn">(.*?)</span>', menu.group(1) if menu else "")
-        check(f"{path}: the menu lists main (current, with its title) and side, in the file's order", [(c, h) for c, h, _n in mrows] == [("bmi cur", "/index.html"), ("bmi", "/side/")], mrows)      # each board at the scoped page's canonical address, never `/<name>/`; this board, with no prefix, is still its /index.html
+        check(f"{path}: the menu lists main (current, with its title) and side, in the file's order", [(c, h) for c, h, _n in mrows] == [("bmi cur", "/?board=main"), ("bmi", "/?board=side")], mrows)      # each board at the scoped page's canonical address, never `/<name>/`; this board, with no prefix, is still its /index.html
     # one control: the page that draws the chips (the landing page, at any scope) has the chips as its only board selector; its ▾ menu holds the account's actions alone, so the page never shows two selections
     for path in ("/", "/?board=main,side", "/?board=side,main"):
         r = req("GET", path, ADA)
@@ -315,7 +315,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
               and "<a " not in body and "&#10003;" not in head and "aria-current=\"true\"" not in re.sub(r'<nav class="bchips".*?</nav>', "", head, flags=re.S) and 'class="bmi cur"' not in r.text, body[:400])
         check(f"{path}: the ▾ is named for the account, not for switching boards, and the board-list tooltip is gone", menu is not None and menu.group(1) == _i18n.t("boards.account") and _i18n.t("boards.tip") not in r.text and _i18n.t("boards.switch") not in r.text, menu.group(1) if menu else None)
         check(f"{path}: the chips are the page's one board selector, and the title names what they select", 'class="bchips"' in r.text and r.text.count("<nav class=\"bchips\"") == 1 and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?(all|main, side)</a></p>', r.text) is not None, re.findall(r'<p class="site">.*?</p>', r.text))
-    # a person on exactly one board (dee) has chips at `/` too, so the menu is Sign out alone there as well; the title is the instance's, and the board's tag is only at /<name>/
+    # a person on exactly one board (dee) has chips at `/` too, so the menu is Sign out alone there as well; the title is the instance's, and the board's tag is only on `/?board=<name>`
     r = req("GET", "/", DEE)
     menu = re.search(r'<details class="bsw"><summary class="bsw-b" aria-label="([^"]*)">&#9662;</summary><div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
     body = menu.group(2) if menu else ""
@@ -333,7 +333,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the other rows read their board's name, no page title in any row", others == ["side"], others)
     r = req("GET", "/index.html", IAN)
     check("a board with an address and no title is a menu row and a list row under its address, never its id",
-          rows(req("GET", "/", IAN).text)[1:] == [("/north-aux/", "north-aux")] and 'href="/north-aux/"><span class="bmn">north-aux</span>' in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
+          rows(req("GET", "/", IAN).text)[1:] == [("/?board=north-aux", "north-aux")] and 'href="/?board=north-aux"><span class="bmn">north-aux</span>' in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
     # the menu's rules, as the page carries them (the real-browser measure is tests/board_menu_check.py)
     r = req("GET", "/index.html", ADA)
     rules = {}
@@ -370,7 +370,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the sign-in left to the edge: no alias (404 at /boards) and no link, since the server does not know the caller", r.status_code == 404 and _mb.switcher("x") == "", (r.status_code, _mb.switcher("x")))
     check("... and `/` is the old home, for a person the server does not know", h.status_code == 200 and 'class="hcard' in h.text and "<li>" not in h.text and h.headers["cache-control"] == "no-store", h.status_code)
     _cfg.CFG["auth"]["ui_open"] = False
-    check("the settings back, the list and the link are back", rows(req("GET", "/", ADA).text) == [("/index.html", TITLE), ("/side/", "side")] and mylinks(_mb.switcher("x")) == 1, _mb.switcher("x"))
+    check("the settings back, the list and the link are back", rows(req("GET", "/", ADA).text) == [("/?board=main", TITLE), ("/?board=side", "side")] and mylinks(_mb.switcher("x")) == 1, _mb.switcher("x"))
 
     # ================================================================ logged out, and the landing
     r = req("GET", "/")
@@ -402,16 +402,16 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     import html as _html
     A_ADDRESS = "main"
     bodies = {who: re.sub(r"(?is)<(style|script)\b.*?</\1>", " ", req("GET", "/", who).text) for who in (ADA, FAY, GUS, HAL)}
-    check("the member of A sees A's name and address (so the diff below is not vacuous)", _html.escape(TITLE) in bodies[ADA] and 'href="/index.html"' in bodies[ADA])
+    check("the member of A sees A's name and address (so the diff below is not vacuous)", _html.escape(TITLE) in bodies[ADA] and 'href="/?board=main"' in bodies[ADA])
     for who, why in ((FAY, "a member of B and C"), (HAL, "another member of a brain only"), (GUS, "a member of a brain only")):
         check(f"{why}: A's address is no word of the text, no link and no form of the `/` body", not re.search(rf"\b{A_ADDRESS}\b", visible(bodies[who])) and not re.search(rf'(?i)(href|action|src)="[^"]*{A_ADDRESS}', bodies[who]), visible(bodies[who])[:300])
     write_members({**BASE_MEMBERS, "bea": {"boards": ["extra"], "emails": [BEA]}})
     r = req("GET", "/", BEA)
-    check("the list of a member of B says nothing of A: its one row is B's, and no word or header of it is A's", rows(r.text) == [("/extra/", "extra")] and not re.search(rf"\b{A_ADDRESS}\b", visible(r.text)) and not any(A_ADDRESS in str(v).lower() for v in r.headers.values()), dict(r.headers))
+    check("the list of a member of B says nothing of A: its one row is B's, and no word or header of it is A's", rows(r.text) == [("/?board=extra", "extra")] and not re.search(rf"\b{A_ADDRESS}\b", visible(r.text)) and not any(A_ADDRESS in str(v).lower() for v in r.headers.values()), dict(r.headers))
     write_members(BASE_MEMBERS)
     check("a signed-in person on no board gets the same words whoever they are: not told which boards exist", visible(bodies[HAL]) == visible(bodies[GUS]) and "<li>" not in bodies[HAL] and "extra" not in visible(bodies[HAL]), visible(bodies[HAL])[:200])
 
-    # ================================================================ `/<name>/` is the board's home, `/` the list (the mark BoardAddress puts on the request)
+    # ================================================================ `/<name>/` is a 302 to `/?board=<name>`, `/` the list (the mark BoardAddress puts on the request)
     from stackshot.web import app as _webapp
     _ui.PREFIX = "/main"
     try:
@@ -420,15 +420,17 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
                 pc.cookies.clear(); pc.cookies.set(_signin._UI_COOKIE, COOKIE[who])
                 return pc.get(path, follow_redirects=False)
             r = preq("/main/", ADA)
-            check("with the board's own address, /main/ is the landing page scoped to the board: its title and tag, this board's section alone", r.status_code == 200 and "<title>stackshot: main</title>" in r.text and 'class="btag"' not in r.text and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?main</a></p>', r.text) and re.findall(r'<section id="(board-[^"]*)"', r.text) == ["board-main"], r.status_code)
+            check("with the board's own address, /main/ is a redirect to /?board=main, never a page of its own", r.status_code == 302 and r.headers["location"] == "/?board=main", (r.status_code, dict(r.headers)))
+            r = preq("/main", ADA)
+            check("... and so is the bare /main", r.status_code == 302 and r.headers["location"] == "/?board=main", (r.status_code, dict(r.headers)))
+            r = preq("/?board=main", ADA)
+            check("... and /?board=main is the landing page of the board in place: this board's section alone, at /", r.status_code == 200 and re.findall(r'<section id="(board-[^"]*)"', r.text) == ["board-main"], r.status_code)
             r = preq("/", ADA)
-            check("... and / is still the list, with this board's row at /main/", r.status_code == 200 and rows(r.text) == [("/main/", TITLE), ("/side/", "side")], rows(r.text))
+            check("... and / is still the list, with this board's row at /?board=main", r.status_code == 200 and rows(r.text) == [("/?board=main", TITLE), ("/?board=side", "side")], rows(r.text))
             r = preq("/", DEE)
-            check("... a member of this board only gets the list with the one row, /main/", r.status_code == 200 and rows(r.text) == [("/main/", TITLE)], (r.status_code, dict(r.headers)))
-            r = preq("/main/", DEE)
-            check("... and at /main/ the same person has the board's tag, while the menu is still Sign out alone", r.status_code == 200 and r.text.count('class="btag"') == 1 and re.search(r'<div class="bmenu" role="menu"[^>]*><form class="bso"[^>]*><button[^>]*><span class="bmn">' + re.escape(_i18n.t("boards.signout")) + '</span></button></form></div>', r.text) is not None, (r.status_code, re.findall(r'<[^>]*btag[^>]*>', r.text)))
+            check("... a member of this board only gets the list with the one row, /?board=main", r.status_code == 200 and rows(r.text) == [("/?board=main", TITLE)], (r.status_code, dict(r.headers)))
             r = preq("/", BEA)
-            check("... a member of side gets the list with the one row, /side/, the edge's address", r.status_code == 200 and rows(r.text) == [("/side/", "side")], (r.status_code, dict(r.headers)))
+            check("... a member of side gets the list with the one row, /?board=side", r.status_code == 200 and rows(r.text) == [("/?board=side", "side")], (r.status_code, dict(r.headers)))
             r = preq("/main/", BEA)
             check("... a member of side gets the one 404 at /main/", r.status_code == 404 and r.text == "not found", r.status_code)
 
@@ -438,17 +440,17 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
                 return m.group(1) if m else None
             def live(t):
                 return fp(t) is not None and t.count('id="conn"') == 1 and "@BUSY@" not in t and "@SWAPPED@" not in t and "fetch(location.pathname+location.search" in t and "function busy(" in t
-            r1, r2 = preq("/main/", ADA), preq("/main/", ADA)
-            check("the page at /main/ carries the fingerprint, the connection notice and the polling script, with the home's busy guard in it", live(r1.text), r1.text[-400:])
+            r1, r2 = preq("/?board=main", ADA), preq("/?board=main", ADA)
+            check("the page at /?board=main carries the fingerprint, the connection notice and the polling script, with the home's busy guard in it", live(r1.text), r1.text[-400:])
             check("... a notice of three messages with the home's texts: can't reach, newer board with Reload, signed out", all(k in r1.text for k in ('class="c-down"', 'class="c-new"', 'id="conn-reload"', 'class="c-out"', 'id="conn-signin"')))
             check("... it polls every 60 s, again on focus, visibility, online and a restored page, and a 401 ends it as the home's does", all(k in r1.text for k in ("setTimeout(poll,60000)", "addEventListener('focus',poll)", "addEventListener('online',poll)", "visibilitychange", "e.persisted", "r.status===401")))
             check("... the same boards in the same state draw the same fingerprint", fp(r1.text) == fp(r2.text), (fp(r1.text), fp(r2.text)))
             write_members({**BASE_MEMBERS, "ada": {"boards": ["main", "side", "brain", "items", "extra"], "emails": [ADA]}})
-            r3 = preq("/main/", ADA)
+            r3 = preq("/?board=main", ADA)
             write_members(BASE_MEMBERS)
             check("... a changed page (a board added to the person, so its chip) has another fingerprint, which the script swaps in", fp(r3.text) not in (None, fp(r1.text)), (fp(r1.text), fp(r3.text)))
             check("... the fingerprint tells nothing of the page: 16 hex digits", re.fullmatch(r"[0-9a-f]{16}", fp(r1.text) or "") is not None, fp(r1.text))
-            r4 = preq("/main/", BEA)
+            r4 = preq("/?board=main", BEA)
             check("... a board that is not the person's has no page and no script: the one 404", r4.status_code == 404 and r4.text == "not found" and fp(r4.text) is None)
             r5 = req("GET", "/", ADA)
             check("... `/` and `?board=a,b` carry it as well", live(r5.text) and live(req("GET", "/?board=main,side", ADA).text))
@@ -507,10 +509,10 @@ function settle(){return new Promise(function(r){setImmediate(r)})}
     try:
         cur = re.search(r'<a class="bmi cur"[^>]*href="([^"]*)"', _mb.switcher("x"))
         chip = _mb._scope_href("dev")
-        check("a board whose id is not its address: the current row links /dev/, the chip's link (with its trailing slash), never its id /main", bool(cur) and cur.group(1) == "/dev/" == chip, (cur and cur.group(1), chip))
+        check("a board whose id is not its address: the current row links /?board=dev, the chip's link, never its id /?board=main", bool(cur) and cur.group(1) == "/?board=dev" == chip, (cur and cur.group(1), chip))
         got = re.findall(r'<a class="bmi(?: cur)?" role="menuitem"(?: aria-current="true")?[^>]*?href="(/[^"]*)"><span class="bmn">([^<]*)', _mb.with_boards(_mb.switcher("x"), ADA))
         got = [g for g in got if g[0] != _mb.LOGOUT]
-        check("... and with_boards keeps that row first and adds the other board, each chip link with its trailing slash (the bare address is no board's page behind the splitter)", got == [("/dev/", "dev"), ("/side/", "side")], got)
+        check("... and with_boards keeps that row first and adds the other board, each chip link one address", got == [("/?board=dev", "dev"), ("/?board=side", "side")], got)
     finally:
         _door_members.own_address, _ui.PREFIX = _own0, ""
         write_members(BASE_MEMBERS)

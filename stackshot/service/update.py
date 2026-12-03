@@ -1528,7 +1528,7 @@ def update_unlocked(
         for k in ("outcome", "outcome_text", "reason", "superseded_by", _model.OUTCOME_SERVER_KEY):
             meta.pop(k, None)
     if clear_ask:
-        meta.pop("ask", None)
+        meta.pop("ask", None); meta.pop("links", None)      # the reference links stood beside that ask: they go with it
     if clear_needs and not needs_set and not agent.strip():
         meta.pop("needs", None)
     if clear_due and not due:     # a postponement with no new date (an item with a due date had no way off)

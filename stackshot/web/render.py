@@ -883,7 +883,7 @@ class Board:
         n_call  = [r for r in needs if needs_kind(r) == "call"]
         n_relay = [r for r in needs if needs_kind(r) == "relay"]
         agent   = sorted([r for r in live if not needs_kind(r)], key=sort_key)   # the next move is a session's (status is open|completed, no in-progress)
-        done    = sorted([r for r in rows if r.get("status") == "completed" and (now - r["_updated"]).days <= 14], key=lambda r: r["_updated"], reverse=True)
+        done    = sorted([r for r in rows if r.get("status") == "completed" and not _model.is_moved_stub(r) and (now - r["_updated"]).days <= 14], key=lambda r: r["_updated"], reverse=True)
         n_open  = len(needs) + len(agent)              # active open items only; the totals drawn (brief(), the stat tiles, board.md) add the held ones
         open_rows = needs + agent + held               # on hold is a kind of on agent: parked work on the agent side keeps its project row
         by_proj = {}                                   # project page → open items (the index is by project, sessions are a column)

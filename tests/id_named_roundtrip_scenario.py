@@ -329,7 +329,7 @@ CENSUS = {
     **{("stackshot/" + f, o): PR for f, o in (
         ("anchors/merge_log.py", "_ANCHOR"), ("audit/audit_checks.py", "_PR_REF_RX"), ("audit/busy_hold.py", "_OTHER_PR"), ("audit/busy_hold.py", "_PR_NUM"),
         ("model/last_activity.py", "_PR_NUMBER"), ("model/merge_tie.py", "BARE"), ("model/next_rules.py", "RX_PAST"), ("model/next_rules.py", "RX_STATUS"),
-        ("model/step_proof.py", "_REF"), ("router/router.py", "_MQ_LINE"), ("service/proofs.py", "proof_ref"), ("service/released.py", "sweep_released"),
+        ("model/step_proof.py", "_REF"), ("router/router.py", "_MQ_LINE"), ("service/green_tick.py", "WAITS_FOR_PR"), ("service/proofs.py", "proof_ref"), ("service/released.py", "sweep_released"),
         ("service/released_live.py", "RELEASED_MERGE"), ("waits/event_waits.py", "_PR"), ("waits/wait_end.py", "_BARE_PR"), ("waits/wait_end.py", "_DELIVERY_WHOLE"), ("waits/wait_end.py", "_PURE_WAIT"),
         ("waits/wait_end.py", "_REPO_REF"), ("waits/wait_end.py", "_delivery_gap"), ("web/ui/releasing.py", "_OTHER_PR"), ("web/ui/releasing.py", "_PR_NUM"))},
     **{("stackshot/" + f, o): WORDS for f, o in (
