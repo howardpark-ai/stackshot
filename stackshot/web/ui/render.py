@@ -1422,7 +1422,7 @@ def _abox(textarea: str, inner: str = "") -> str:
 # the Send arrow: sala's up arrow (16 px, stroke 2), the label only in aria-label, the button the page's main .b made a 30 px square (with a 44 px tap area on every side, that takes no room)
 _SEND_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M6 10l6-6 6 6"/></svg>'
 def _step_done_chip(gid: str, disabled: bool = False) -> str:
-    """The step form's Done chip: a small plain .b above the box at its left (_ABOX_CSS), for a step finished with nothing to say (it posts act=done, as before), and the click-open "?" that says what it does and where a note goes.
+    """The step form's Done chip: an accent-filled .b.done (the main button's solid --acc fill and --on-acc label) above the box at its left (_ABOX_CSS), for a step finished with nothing to say (it posts act=done, as before), and the click-open "?" that says what it does and where a note goes.
     It follows the box in the markup, so the box's Send is the form's first act button (Ctrl+Enter sends the note)."""
     return (f'<div class="astepdone"><button type="submit" class="b done" name="act" value="done"{" disabled" if disabled else ""}>{esc(_t("home.step_done"))}</button>'
             + _xp.explain(f"step-done-{gid}", _t("home.step_done_hint"), _t("home.step_done")) + '</div>')
