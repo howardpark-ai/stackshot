@@ -378,6 +378,28 @@ try:
         check("... Your move holds the member's two decisions and a step, oldest first, drawn with their forms, with the board's prefix told", "decide the main thing" in got["lists"]["your-move"][0] and "decide the second thing" in got["lists"]["your-move"][2] and 'hstep' in got["lists"]["your-move"][1] and len(got["lists"]["your-move"]) == 3 and all('class="hanswer' in y for y in got["lists"]["your-move"]) and got["prefix"] == "", got["lists"]["your-move"][:1])
         check("... the Closed list is the board's closed rows, the count the whole list's, and the number of new closes is told", got["counts"]["closed"] == 1 and len(got["lists"]["closed"]) == 1 and "main shipped" in got["lists"]["closed"][0] and type(got["new"]) is int, got.get("counts"))
         check("... the route is read only: POST is not allowed", c.post(P, headers=sign("ada")).status_code in (404, 405))
+        # the board's answer to the front door's question of which board an id or a recipient belongs to (routes/door_owns.py; the door's side is tests/frontdoor_infer_scenario.py)
+        from stackshot.web.routes import door_owns as _owns
+        from stackshot.github import ghsync as _ghs
+        Q = "/frontdoor/owns"
+        letter = _ghs.letter(); other = "s" if letter != "s" else "t"
+        r = c.get(Q + f"?item={letter}7&to=nobody-here", headers=sign("ada"))
+        check("owns: a member is told an id in this board's letter form is its own, and a recipient it has not is not", r.status_code == 200 and r.json() == {"item": True, "to": False} and r.headers["cache-control"] == "no-store", r.text[:200])
+        r = c.get(Q + f"?item={other}12", headers=sign("ada"))
+        check("... an id in another letter form is not claimed, and the asked-for parameter alone is answered (the other is null)", r.json() == {"item": False, "to": None}, r.text[:200])
+        r = c.get(Q + "?item=7", headers=sign("ada"))
+        check("... a bare number fits every board and is claimed by none", r.json() == {"item": False, "to": None}, r.text[:200])
+        r = c.get(Q, headers=sign("ada"))
+        check("... no question is no answer (both null)", r.json() == {"item": None, "to": None}, r.text[:200])
+        check("... no identity is 403, a person the board does not list is 403, a longer value than a name is 400, POST is not allowed",
+              c.get(Q).status_code == 403 and c.get(Q, headers=sign("zed")).status_code == 403 and c.get(Q + "?to=" + "x" * 300, headers=sign("ada")).status_code == 400 and c.post(Q, headers=sign("ada")).status_code in (404, 405))
+        _reg, _res = _owns._anc.registry, _owns._sr.resolve
+        try:
+            _owns._anc.registry = lambda: {"projects/alpha": {}}; _owns._sr.resolve = lambda x: "perm-1" if x == "sparrow" else None
+            check("owns: a recipient is a project page of the registry (by its key, with or without .md) or a session of the sessions registry, nothing else",
+                  _owns.owns_recipient("projects/alpha") and _owns.owns_recipient("projects/alpha.md") and _owns.owns_recipient("sparrow") and not _owns.owns_recipient("projects/beta") and not _owns.owns_recipient("robin") and not _owns.owns_recipient(""))
+        finally:
+            _owns._anc.registry, _owns._sr.resolve = _reg, _res
         ALL5 = _rows.LISTS + (_rows.CLOSED,)
         good = {"v": 2, "prefix": "", "new": 0, "counts": {k: 0 for k in ALL5}, "lists": {k: [] for k in ALL5}}
         one = {**good, "counts": {**good["counts"], "waiting": 1}}
