@@ -313,7 +313,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the other rows read their board's name, no page title in any row", others == ["side"], others)
     r = req("GET", "/index.html", IAN)
     check("a board with an address and no title is a menu row and a list row under its address, never its id",
-          rows(req("GET", "/", IAN).text)[1:] == [("/north-aux", "north-aux")] and 'href="/north-aux"><span class="bmn">north-aux</span>' in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
+          rows(req("GET", "/", IAN).text)[1:] == [("/north-aux/", "north-aux")] and 'href="/north-aux/"><span class="bmn">north-aux</span>' in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
     # the menu's rules, as the page carries them (the real-browser measure is tests/board_menu_check.py)
     r = req("GET", "/index.html", ADA)
     rules = {}
