@@ -1,6 +1,6 @@
 """green_tick.py: a pull request that is green and mergeable and nobody moves.
 
-A pull request tied to an open board item (service/merge_progress.py `_merge_tied`: an anchor scoped to the item, the description naming `board#N`, the item's own words) can sit green and mergeable with
+A pull request tied to an open board item (service/merge_progress.py `_merge_tied`: an anchor scoped to the item, the description naming `board#N`, the item's own words; an item the body names or an anchor ties owns the pull request, and the item's own words are used only for one nobody owns) can sit green and mergeable with
 no one queueing it and no wait stored on the item. The pass reads the open pull requests of the repositories in `[green_pr] repos` and of the repositories of the pull requests anchored to open items (one list call per repository, paced by `[check] github_minutes`), asks GitHub for the
 state of each one that is tied to an item the board shows as live (an item waiting, held or in the owner's lane is left out by `_merge_tied`: that is the stated wait), and keeps when each one turned
 green (<state>/green-pr.json, the clock restarts when the head commit changes, when the pull request stops being green or is queued, and starts when the pass first sees it green). "Green and mergeable" is
@@ -8,7 +8,8 @@ GitHub's `mergeable_state` "clean" on a pull request that is open and not a draf
 
 A pull request is queued when GitHub shows auto-merge enabled on it, or when a marker file exists at <state>/queued/<owner>__<repo>/<number> (a queue writes it when it takes the pull request, and removes it when
 it merges or drops it; a marker not touched for `MARKER_HOURS` hours is not read, so one a queue forgot silences nothing for long).
-A pull request of the repository release.sh serves that is listed in release.sh's own queue (<state>/releases/queue) is queued too; GitHub's merge queue is not read (the pull request read does not carry it).
+A pull request of the repository release.sh serves that is listed in release.sh's own queue (<state>/releases/queue) is queued too, and so is one that is an entry of its repository's GitHub merge queue (one GraphQL read per repository per pass, only for a
+repository with a green pull request that is not queued otherwise; an answer that fails, or a repository with no merge queue, is "unknown": the pull request is then not counted as queued).
 
 After `[green_pr] minutes` (30) green, unqueued and with no wait: (1) the item's mover is told once per hour ("PR <repo>#<n> has been green and mergeable for <m> min and is not queued or waiting"), a History line on
 the item says it, and a front agent gets the History line alone (as `ladder_quiet_look` does: no item notice wakes one); (2) `minutes` after the first notice, still green and unqueued, the item enters the
@@ -38,6 +39,7 @@ from stackshot.core import config as _cfg
 from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import holders as _holders
+from stackshot.model.ids import _norm_id
 from stackshot.service import checks as _checks
 from stackshot.service import ladder as _laddersvc
 from stackshot.service import merge_progress as _mp
@@ -145,10 +147,30 @@ def release_queue() -> set[int]:
         return set()
 
 
-def queued(repo: str, n: int, auto_merge: Any, now: float) -> bool:
-    """Is the pull request queued: GitHub shows auto-merge on it, a marker file for it was touched within `MARKER_HOURS`, or (a pull request of the repository release.sh serves) it is in release.sh's queue.
-    GitHub's own merge queue is not read: the pull request read has no field for it, and a graphql call per pull request is not made."""
-    if auto_merge:
+MERGE_QUEUE_QUERY = "query($org: String!, $repo: String!, $branch: String!) { repository(" + "own" + "er: $org, name: $repo) { mergeQueue(branch: $branch) { entries(first: 100) { nodes { pullRequest { number } } } } } }"
+
+
+def _queue_entries(repo: str) -> set[int] | None:
+    """The numbers of the pull requests in `repo`'s GitHub merge queue (branch main); None when that is not known (no merge queue on the repository, an error, a rate limit): never raises."""
+    try:
+        c = _checks.check_gh(repo)
+        org, _, name = repo.partition("/")
+        r = c.request("POST", "/graphql", {"query": MERGE_QUEUE_QUERY, "variables": {"org": org, "repo": name, "branch": "main"}}, read=True)
+        if not isinstance(r, dict) or r.get("errors"):
+            return None
+        mq = (((r.get("data") or {}).get("repository") or {}).get("mergeQueue"))
+        if not isinstance(mq, dict):
+            return None
+        return {int(x["pullRequest"]["number"]) for x in ((mq.get("entries") or {}).get("nodes") or []) if isinstance(x, dict) and isinstance(x.get("pullRequest"), dict)}
+    except Exception as e:  # noqa: BLE001  — unknown, not queued: the pass goes on as it did before the merge queue was read
+        print(f"green pr: {repo} merge queue not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
+        return None
+
+
+def queued(repo: str, n: int, auto_merge: Any, now: float, entries: set[int] | None = None) -> bool:
+    """Is the pull request queued: GitHub shows auto-merge on it, it is one of `entries` (the numbers in its repository's GitHub merge queue, None when unknown), a marker file for it was touched within `MARKER_HOURS`,
+    or (a pull request of the repository release.sh serves) it is in release.sh's queue."""
+    if auto_merge or (entries is not None and int(n) in entries):
         return True
     try:
         if now - marker_path(repo, n).stat().st_mtime < MARKER_HOURS * 3600.0:
@@ -212,7 +234,7 @@ def _tell_mover(gid: str, who: str, text: str, line: str, now: float, tag: str) 
 
 def _alarm(key: str, rec: dict[str, Any], gids: list[str], now: float, minutes: float, ladder_on: bool) -> list[str]:
     """One PR's step when it is past the minutes: the hourly notice, then the ladder. → the items acted on."""
-    gid = sorted(gids)[0]
+    gid = gids[0]
     item = _load_open(gid)
     if item is None:
         return []
@@ -234,6 +256,28 @@ def _alarm(key: str, rec: dict[str, Any], gids: list[str], now: float, minutes: 
     return []
 
 
+def _opened(gid: str) -> bool:
+    try:
+        return _load_open(gid) is not None
+    except Exception:  # noqa: BLE001  — an id that names no item
+        return False
+
+
+def _tellable(row: dict[str, Any], key: str, t: dict[str, str], anchored: dict[str, set[str]]) -> list[str]:
+    """The live items a pull request is told to. An open item that the pull request's body names (`board#N`) or that an anchor ties to it owns it: when there is one, only such an item is told, and none when it is
+    the one the board shows waiting or held (that is the stated wait; another item's words that mention the number are no reason to tell that item). Only a pull request nobody owns goes by the items' own words."""
+    named: set[str] = set()
+    for ref in row.get("refs") or []:
+        try:
+            g = _norm_id(str(ref))
+        except Exception:  # noqa: BLE001  — a word that only looks like an id
+            continue
+        named.add(g)
+    named |= {g for g, ks in anchored.items() if key in ks}
+    named = {g for g in named if _opened(g)}
+    return sorted((g for g in t if g in named) if named else t, key=lambda g: (len(g), g))
+
+
 def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
     minutes = green_minutes()
     ladder_on = _laddersvc.ladder_on()
@@ -245,12 +289,18 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
         if got is not None:
             listed.add(repo); rows.extend(got)
     tied = _mp._merge_tied([{"repo": r["repo"], "n": r["n"], "refs": r["refs"]} for r in rows], now) if rows else []
-    live: dict[str, list[str]] = {key: sorted(t) for (_row, key, t) in tied if t}
+    anchored = _rlive.released_anchors()
+    live: dict[str, list[str]] = {}
+    for row, key, t in tied:
+        ids = _tellable(row, key, t, anchored)
+        if ids:
+            live[key] = ids
     by_key = {f"{_cfg.canon_repo(r['repo'])}#{r['n']}": r for r in rows}
     for key in list(prs):
         if _cfg.canon_repo(key.partition("#")[0]) in listed and key not in live:
             del prs[key]      # merged or closed, or no live item is tied to it now (a wait, a hold, a close): the clock is dropped
     acted: list[str] = []
+    mq: dict[str, set[int] | None] = {}      # per repository, one read a pass
     for key, gids in live.items():
         row = by_key[key]
         d = _detail(row["repo"], row["n"])
@@ -259,7 +309,12 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
             continue
         green = is_green(d) and not row["draft"]
         sha = str((d.get("head") or {}).get("sha") or row["sha"])
-        if not green or queued(row["repo"], row["n"], d.get("auto_merge"), now):
+        is_q = green and queued(row["repo"], row["n"], d.get("auto_merge"), now)
+        if green and not is_q:      # the merge queue is read only when nothing else says queued
+            if row["repo"] not in mq:
+                mq[row["repo"]] = _queue_entries(row["repo"])
+            is_q = queued(row["repo"], row["n"], d.get("auto_merge"), now, mq[row["repo"]])
+        if not green or is_q:
             prs[key] = {"sha": sha}      # not green, a draft, or queued: no clock
             continue
         if rec.get("sha") != sha or not rec.get("since"):

@@ -744,12 +744,12 @@ class GitHub:
         ([github] issues_repo_id: it survives a transfer, and a write is not redirected), else /repos/<owner>/<name><rest>."""
         return (f"/repositories/{self.repo_id}" if self.repo_id else f"/repos/{self.repo}") + rest
 
-    def request(self, method: str, path: str, body: Any = None, params: dict[str, Any] | None = None, etag: bool = False, max_wait: float | None = None, caller: str = "") -> Any:
+    def request(self, method: str, path: str, body: Any = None, params: dict[str, Any] | None = None, etag: bool = False, max_wait: float | None = None, caller: str = "", read: bool = False) -> Any:
         """One call. `max_wait` (a write): the most seconds the write may wait for its place under the pace and the hour's budget; over it GitHubBudget is
         raised and nothing is sent. `etag` (a GET read again and again): the last answer's
         ETag goes out as If-None-Match and a 304, which GitHub does not count against the 5,000 an hour, gives the last
         answer back; the answers are kept in this client, for the process. `caller` (ghbudget.CALLERS): who asked, kept with the call in the host's
-        ledger; none given, the thread's tag (`with ghbudget.tag(...)`), else the client's own, else "other"."""
+        ledger; none given, the thread's tag (`with ghbudget.tag(...)`), else the client's own, else "other". `read` (a POST that only reads, a GraphQL query): the call is counted and paced as a read, not as a write."""
         who = caller or _gb.current() or self.caller
         url = self.api + path + (("?" + urllib.parse.urlencode(params)) if params else "")
         data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -759,7 +759,7 @@ class GitHub:
             headers["Authorization"] = f"Bearer {t}"
         if data is not None:
             headers["Content-Type"] = "application/json"
-        is_write = method in ("POST", "PATCH", "PUT", "DELETE")
+        is_write = method in ("POST", "PATCH", "PUT", "DELETE") and not read
         if is_write:
             _ro.guard("GitHub write")
         counts_read = self.shared and not is_write and path != "/rate_limit"      # GET /rate_limit costs GitHub nothing: never counted
