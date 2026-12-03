@@ -5,7 +5,7 @@ holds is read by web/all_boards.py, only for boards the file lists for the perso
 The one renderer draws the page for any scope: `/` is every board the person is on, `/?board=a,b` a combination of their boards, and `/<name>` (also `/<name>/`) this server's own board alone, titled `stackshot: <name>` with the board's tag; the chips
 are plain links to `/<name>`. A board the person is not on and a board there is none of get the same 404 as BoardAddress gives (`not_found`). Every other address under `/<name>/` is as before.
 A page that shows boards keeps itself current (web/landing_live.py): it polls its own address and swaps what changed in place, or shows the home's "newer board" notice while the home's busy guard holds.
-`GET /boards` is an alias that sends the browser to `/`.
+The Closed card of these pages opens the review (`closed_href`): one board's own Closed page, or for several `GET /closed?board=a,b` (`closed_review`, one section per board linking to its own page). `GET /boards` is an alias that sends the browser to `/`.
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
 header made from a bearer token), so the caller is known from the board's own session, and the boards are those the front door's members file lists for that sign-in address
@@ -121,14 +121,24 @@ def _scope_href(name: str) -> str:
     return _href(name)
 
 
-def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), scoped: bool = False) -> str:
+def closed_of(name: str) -> str:
+    """Where a board's own Closed page is, the review where its new closes are cleared: this server's board under its prefix (`/closed`, `/<name>/closed` once `[web] path_prefix` names it), another board at `/<name>/closed`, the address the edge gives it."""
+    return _ui.under("/closed") if _own(name) else "/" + name + "/closed"
+
+
+def closed_href(names: list[str]) -> str:
+    """Where the Closed card of a page that shows the boards `names` goes: one board's own Closed page, several the review of the combination (`/closed?board=a,b`, `closed_review`). Never an in-page anchor."""
+    return closed_of(names[0]) if len(names) == 1 else "/closed?board=" + ",".join(quote(n, safe="") for n in names)
+
+
+def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), scoped: bool = False, closed: bool = False) -> str:
     """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, search) and its side panel are drawn only
     for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board. The header's count
     cards add up every board of the page's scope (`all_boards.totals`) and the row of board links sits under the search box; a person with no header gets both at the top of the page.
     `scope` names the boards the page shows (none: every board of the person's); `scoped` is the page of one board at `/<name>` (a one-name scope): its title in the tab is `stackshot: <name>`; the header's title is the board's name alone for a person on several boards, else the instance's title with the board's tag."""
     from stackshot.web.ui import render as R
-    title = html.escape(_i18n.t("boards.title"))
-    named = len(boards) > 1      # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
+    title = html.escape(_i18n.t("boards.closed.title" if closed else "boards.title"))      # `closed`: the review of a combination (closed_review), the same page with a body of its own
+    named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
     head, board = _head(None if scoped else title)
     top = ""
@@ -136,8 +146,9 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     cards = chips = ""
     heading = ", ".join(scope) if named and scope else board.title if scoped else ""
     if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
-        cards, chips = board.home_counts(totals=_view.totals(reads)), _view.chips([n for n, _t in boards], _scope_href, scope, _view.totals_tip(reads))
-        body = board.sent_notes_html() + _view.body(reads, _scope_href, _own, heading)
+        cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards]))
+        chips = _view.chips([n for n, _t in boards], _scope_href, scope, _view.totals_tip(reads))
+        body = board.sent_notes_html() + (_view.closed_body(reads, closed_of) if closed else _view.body(reads, _scope_href, _own, heading))
         tail = R.row_scripts()
         conn = _live.banner(board.when(board.now))
     else:
@@ -222,6 +233,26 @@ async def root(request: Request) -> Response:
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
     return HTMLResponse(page(boards, member=member, reads=reads, scope=scope), headers=_HEADERS)
+
+
+async def closed_review(request: Request) -> Response:
+    """`GET /closed?board=a,b` (routes/ui_api.py landed_page sends it here when the query names boards): the Closed card's page for a combination. One section per named board with its new closes and a link to
+    that board's own Closed page, where the New section is cleared (Board.landed_html: a Clear form per close, Clear all, Undo). One board is a redirect to its page, a name that is no board of the person's the
+    one 404 `root` gives, and a person who is signed out gets what `root` gives. The forms stay each board's own: another board's are on its server, so this page links to them and holds none."""
+    who = _signin._ui_signed_address(request)
+    if not who or not _door_members.listed(who):
+        if not _signin._ui_is_navigation(request):
+            return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
+        return RedirectResponse("/ui/login?next=" + quote("/closed" + ("?" + request.url.query if request.url.query else ""), safe="/"), status_code=302, headers=_HEADERS)
+    boards = _door_members.boards_of(who) or ()
+    scope = asked(request, boards)
+    if not scope:
+        return not_found()
+    if len(scope) == 1:
+        return RedirectResponse(closed_of(scope[0]), status_code=302, headers=_HEADERS)
+    ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope))
+    return HTMLResponse(page(boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True), headers=_HEADERS)
 
 
 async def my_boards(request: Request) -> Response:

@@ -4248,14 +4248,15 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         if not pairs: return _top_fold(sid, f'<h2>{esc(title)} <span class="count">0</span></h2>', f'<p class="empty">{esc(empty)}</p>', is_open=(which in (_home.YOUR_MOVE, RELEASE_LIST)), aside=aside)
         body = self.scope_sections(f"home.{sid}", pairs, lambda p: self.home_row(p[0], p[1], which, named=True), row=lambda p: p[0])
         return _top_fold(sid, f'<h2>{esc(title)} <span class="count">{len(pairs)}</span></h2>', body, is_open=(which in (_home.YOUR_MOVE, RELEASE_LIST)), aside=aside)
-    def home_counts(self, lists=None, off_home=False, totals=None):
+    def home_counts(self, lists=None, off_home=False, totals=None, closed_href=""):
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):
         one card per count, the number over its label, each a link: Your move, On agent, Queued for release and Waiting to their lists, Closed to the Closed page (/closed, the Landed page renamed).
         Closed: the number is the items closed in the last 14 days, done, dropped and superseded alike (len(self.done), the Last 14 days section's count), and on the label line, right after the word "Closed", the count
         "N new" as green text (the number stands alone above it where the line has room; where the label line is too narrow for it, "N new" moves up beside the number, never clipped), N the closes of agents that he has not cleared (landed_count, the New section's count, which reaches back over all the days landed.py keeps a close, not only the 14); no count at 0. The card look is the board's old state tiles (.stat). Closed is drawn at 0 too, number muted: the row keeps one shape.
         Every card is 60 px tall at every width (a label never wraps; Queued for release says "Queued" where the column is narrow); the count is part of that. The column is the same with the side panel closed as with it pinned (the CSS caps the column to the pinned one's in every state),
         so the cards' size and that wording never follow the panel.
-        `totals` (the all-boards page at `/`: {your-move, agents, release, waiting, closed, new} -> the count over every board the person is on) draws the five cards from those numbers (plus `closed` and `new`), each linking to its own list on that page.
+        `totals` (the all-boards page at `/`: {your-move, agents, release, waiting, closed, new} -> the count over every board the person is on) draws the five cards from those numbers (plus `closed` and `new`): the four lists link to their own list on that page, Closed to `closed_href`, the review page of the boards the page shows
+        (never an in-page anchor: that page has no Closed section; routes/my_boards.py closed_href says which address).
         `lists` is home_lists() (default: drawn here, so a page that is not home gets the same four counts home shows from the same code). `off_home=True` (every page but home): the four list cards link to home
         with that list open (`/#your-move` and so on: home opens the section a hash names, _FOLD_JS), where on home itself they are the bare `#your-move` that filters in place."""
         lists = self.home_lists() if lists is None and totals is None else lists
@@ -4273,7 +4274,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                     + card("#agents-at-work", "", _ui.title(_ui.AGENT), totals[_home.AGENTS])
                     + card("#queued-release", "", _ui.title(_ui.RELEASE), totals[RELEASE_LIST], _t("home.queued_tip"), short=_t("home.queued_short"))
                     + card("#waiting-list", "", _ui.title(_ui.WAITING), totals[_home.WAITING])
-                    + card("#closed-list", "" if totals["closed"] else " zero", _ui.word(_ui.CLOSED), totals["closed"], _t("home.closed_tip") + (_t("home.closed_tip_new", n=totals["new"]) if totals["new"] else ""), new=totals["new"]) + '</nav>')
+                    + card(closed_href, "" if totals["closed"] else " zero", _ui.word(_ui.CLOSED), totals["closed"], _t("home.closed_tip") + (_t("home.closed_tip_new", n=totals["new"]) if totals["new"] else ""), new=totals["new"]) + '</nav>')
         nl = self.landed_count()        # the closes of agents that he has not cleared: exactly the lines of the New section of the Closed page
         nd = len(self.done)             # the items closed in the last 14 days, done, dropped and superseded alike: exactly the rows of the Last 14 days section
         return (f'<nav class="hcards" id="counts" aria-label="{esc(_t("home.counts"))}">'
