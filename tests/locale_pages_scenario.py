@@ -536,7 +536,7 @@ def locale_audits_part():
         kc = ko["/closed"].text; kcb = body(kc)
         check("Closed: the headings, the Clear all button and the note are the test locale's, the items' subjects stay", MARK(EN["closed.last14"]) in kcb and MARK(EN["closed.clear_all"]) in kcb and TITLE in kcb, kcb[:600])
         check("Closed: the script reads its words from the table: SST keys, no English message, and the relative words come from age.*",
-              all(f"SST('js.closed.{w}')" in kc for w in ("clear", "undo", "not_restored", "clearing")) and "SST('js.closed.aria'" in kc and "js.closed.note" not in kc
+              all(f"SST('js.closed.{w}')" in kc for w in ("clear", "undo", "not_restored", "failed")) and "SST('js.closed.aria'" in kc and "js.closed.note" not in kc
               and "age.min" in kc and "'Undo'" not in kc and "'Clear'" not in kc and "'just now'" not in kc and "m ago" not in visible(kc).split("<script>")[-1], re.findall(r"SST\([^)]*\)", kc)[:12])
         check("Closed: the page's head hands the script the js.closed.* and age.* tables (SST reads them)", "js.closed.clear" in kc and "age.min" in kc, kc[:300])
 

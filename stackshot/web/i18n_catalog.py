@@ -209,7 +209,7 @@ CATALOG: dict[str, str] = {
     "js.closed.clear": "Clear",
     "js.closed.undo": "Undo",
     "js.closed.aria": "{label} {id}",
-    "js.closed.clearing": "Clearing…",
+    "js.closed.failed": "Could not save. Try again.",
     "js.closed.not_restored": "Not restored",
 
     # ------------------------------------------------------------------ the Projects page
@@ -948,7 +948,6 @@ CATALOG: dict[str, str] = {
     "wait.anchor_none": "an anchor (none recorded)",
     "wait.more": "+{n} more",
     "js.answer.nothing_sent": "Nothing sent: {why}",
-    "js.answer.sending": "Sending…",
     "js.answer.unexpected_page": "with an unexpected page",
     "js.answer.bad_reply": "the board answered {what}. Your text is still in the box; reload the page to sign in again if it asks.",
     "js.answer.no_answer": "the board did not answer. Your text is still in the box; check the connection and send again.",

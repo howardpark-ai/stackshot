@@ -362,7 +362,7 @@ produce.
 
 ## Where CI runs: GitHub's hosted runners
 
-Every job of the workflows (`tests.yml`, `clean-text.yml`, `answer-frame.yml`, `canvas.yml`, `explain.yml`, `brief.yml`, `board-menu.yml`) runs on GitHub's hosted runners (`ubuntu-latest`). No repository variable is needed for that.
+Every job of the workflows (`tests.yml`, `clean-text.yml`, `answer-frame.yml`, `canvas.yml`, `explain.yml`, `brief.yml`, `board-menu.yml`, `pending-buttons.yml`) runs on GitHub's hosted runners (`ubuntu-latest`). No repository variable is needed for that.
 
 - **A trial from a branch**: `gh workflow run tests.yml --ref <branch>`. `tests.yml` also takes `-f suites="pilot release"` (names, space-separated) for a manual run of those suites, plainly; with no names it runs every suite, plainly, without the suite map. The suite map itself is `gh workflow run suitemap-refresh.yml --ref main`, a measured run of every suite that saves and publishes the map.
   `clean-text.yml` on a manual run checks the branch's commits against `main`.

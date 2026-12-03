@@ -636,13 +636,12 @@ _aj = render._ANSWER_JS
 check("send pending: the home page carries the one shared send script once (the item page's), every home answer form (decision and step) has the error line it shows a refusal in, and the script is not a copy per form",
       h.count(_aj) == 1 and "form.ianswer,form.hanswer" in _aj and re.findall(r"<form class=\"hanswer.*?</form>", h, re.S) and all(f.count(chr(60) + "p class=\"isent warn aerr\" role=\"alert\" hidden></p>") == 1 for f in re.findall(r"<form class=\"hanswer.*?</form>", h, re.S)), None)
 _css = render.Board._css(None)
-check("send pending: a busy button draws a spinner from the existing text colour, still under reduced motion (slower), and a sending card dims; no new colour",
-      ".b[aria-busy=true]::before{" in _css and "border:2px solid currentColor" in _css and "@keyframes ss-spin" in _css and "prefers-reduced-motion:reduce){.b[aria-busy=true]::before{animation-duration:2.4s}}" in _css
-      and "[data-sending]{opacity:.6;pointer-events:none" in _css and not re.search(r"\.b\[aria-busy=true\]::before\{[^}]*#[0-9a-f]{3,6}", _css))
+check("send pending: a busy button draws no ring (nothing that takes layout), and a sending card dims; no new colour",
+      "::before{content" not in _css.split(".b.done.busy")[1].split("[data-sending]")[0] and "ss-spin" not in _css and "[data-sending]{opacity:.6;pointer-events:none" in _css)
 if shutil.which("node"):
     _send_js = r"""
 const src = require('fs').readFileSync(0, 'utf8').replace(/^<script>/, '').replace(/<\/script>$/, ''); const out = []; let handler = null, resolve, reject, calls = [], replaced = null;
-const SSD = {'js.answer.sending': 'Sending', 'js.answer.nothing_sent': 'Nothing sent: {why}', 'js.answer.bad_reply': 'bad {what}', 'js.answer.no_answer': 'no answer', 'js.answer.unexpected_page': 'page'};
+const SSD = {'js.answer.nothing_sent': 'Nothing sent: {why}', 'js.answer.bad_reply': 'bad {what}', 'js.answer.no_answer': 'no answer', 'js.answer.unexpected_page': 'page'};
 const attrs = el => el.attrs;
 function el(extra) { const e = Object.assign({attrs: {}, hidden: false, disabled: false, textContent: '', innerHTML: ''}, extra);
   e.setAttribute = (k, v) => { e.attrs[k] = v }; e.removeAttribute = k => { delete e.attrs[k] }; e.hasAttribute = k => k in e.attrs; return e; }

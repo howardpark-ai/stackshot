@@ -144,6 +144,7 @@ li.irow:target{background:color-mix(in srgb,var(--acc) 8%,var(--card));box-shado
 .ir-act form.hanswer{margin:0;padding:0;border:0;background:none}
 .ir-act form.hanswer textarea{font-size:15px}
 .ir-act form.lclear,.ir-act form.lundo{margin:0}
+.lerr{color:var(--warn);font-size:.85em;margin-left:8px}
 .ir-act .abtns{margin-top:8px}.ir-act .abtns-opt{margin-top:0}.ir-act .abox{margin-top:8px}
 /* the actions of a row whose only action (the answer form) is still hidden take no room */
 .ir-act:has(>form[hidden]:only-child){display:none}

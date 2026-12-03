@@ -481,7 +481,7 @@ check("the attach button's reset puts the module's look back over the board's .b
       all(x in _ac for x in (_AB + ":hover:not(:disabled){background:none", _AB + ":active:not(:disabled){background:none", _AB + ".busy,", _AB + "[aria-busy=true],", "form[data-attach][aria-busy] .attach-btn.b{background:none",
                              _AB + ":disabled{opacity:.45", ":root:not([data-theme=light]) " + _AB + ".attach-btn:disabled", ":root[data-theme=dark] " + _AB + ".attach-btn:disabled"))
       and "!important" not in _ac and not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", _ac), _ac[-900:])
-check("…and the board's busy ring on the button's ::before (12px, bordered, spinning) gives way to the module's 30px square: width, height, border, radius and animation set on a selector above the board's",
-      _AB + "[aria-busy=true]::before{width:30px;height:30px;border:0;border-radius:8px;animation:none}" in _ac and "!important" not in _ac and not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", _ac), _ac[-600:])
+check("…and the board has no busy ring on the button's ::before any more, so the module sets none",
+      "::before" not in _ac and "!important" not in _ac and not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", _ac), _ac[-600:])
 
 print(("ok" if not fails else "FAILED") + f": memo files scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

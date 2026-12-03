@@ -1135,8 +1135,8 @@ check("the project page says the router rules every notice; the watch words name
 
 # the Closed page's script keeps a cleared line in place, and re-enables Clear all after a successful request
 LJ = r2._LANDED_JS
-check("Closed: the page script restores the Clear all button before it draws the new state, and a Clear all shows 'Clearing…' on the button alone",
-      "function rest(){if(b){b.disabled=false;b.removeAttribute('aria-busy');b.textContent=lab}}" in LJ and "if(!d||!d.ok)throw 0;rest();lis.forEach(function(x){setState(x,!undo," in LJ and "if(all)b.textContent=SST('js.closed.clearing')" in LJ, LJ[1500:1900])
+check("Closed: the page script draws the new state before the request and puts it back on a failure; no label is swapped for a pending word",
+      "function rest(" not in LJ and "js.closed.clearing" not in LJ and LJ.index("setState(x,!undo") < LJ.index("fetch(f.action") and "if(!d||!d.ok)throw 0" in LJ and "SST('js.closed.failed')" in LJ, LJ[1500:1900])
 check("Closed: a cleared line keeps its place (no fade) and Clear and Undo share one fixed width, so the row does not jump", "li.lrow .b{transition:none}" in css
       and "li.lrow form.lclear .b,li.lrow form.lundo .b{width:64px;min-width:64px;padding-left:0;padding-right:0}" in css and re.search(r"span\.lgone\{[^}]*min-width:64px", css) is not None)
 check("the stylesheet carries no board number in a note of its own", "board#" not in css and "task-a-" not in css)

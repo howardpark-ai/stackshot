@@ -220,7 +220,7 @@ if(p._said!==sig){p._said=sig;tellIn(p,k,lines)}}
 // every form of an item with a send under way is shut, wherever it is drawn, until the reply
 function lock(f,v){if(f.hasAttribute('data-lock'))return;f.setAttribute('data-lock','');f.setAttribute('aria-busy','true');
 all('button[name=act]',f).forEach(function(b){b.disabled=true;if(!b.hasAttribute('data-spent'))b.setAttribute('data-spent','lock');
-if(b.value===v){b._label=b.innerHTML;b.setAttribute('aria-busy','true');if(!b.classList.contains('sendbtn'))b.textContent=SST('js.answer.sending')}})}
+if(b.value===v){b._label=b.innerHTML;b.setAttribute('aria-busy','true')}})}
 function unlock(f){if(!f.hasAttribute('data-lock'))return;f.removeAttribute('data-lock');f.removeAttribute('aria-busy');var tk=$('input[name=token]',f);
 all('button[name=act]',f).forEach(function(b){if(b.getAttribute('data-spent')==='lock'){b.removeAttribute('data-spent');b.disabled=!(tk&&tk.value)}
 if(b._label!==undefined){b.innerHTML=b._label;delete b._label;b.removeAttribute('aria-busy')}});sync(f)}

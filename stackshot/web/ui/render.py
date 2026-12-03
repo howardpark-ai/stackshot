@@ -1349,15 +1349,15 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&drag){e.pre
 # is disabled; a refusal or no answer shows inline under the buttons with the server's own words, the form left as it was.
 # Without script, or a browser without SubmitEvent.submitter, the form is the plain POST and 303 it always was.
 # This one script serves every send form of a decision or memo (the item page's form.ianswer and the home rows' form.hanswer, the step forms' note arrow and Done chip included), by one delegated listener, so the home
-# page's in-place swap needs no re-binding. The moment Send is pressed: the form is aria-busy (a second press does nothing), its buttons are off, the pressed one is aria-busy (the spinner of .b[aria-busy], _BTN_CSS)
-# and reads Sending…, and the card around the form (the home row, else the form) carries data-sending, which dims it. The POST asks for JSON ({sent}, and for a home row {to}, the page the redirect would open);
+# page's in-place swap needs no re-binding. The moment Send is pressed: the form is aria-busy (a second press does nothing), its buttons are off, the pressed one is aria-busy (a fill and a cursor, never a ring or a new label, so its width holds)
+# and keeps its label, and the card around the form (the home row, else the form) carries data-sending, which dims it. The POST asks for JSON ({sent}, and for a home row {to}, the page the redirect would open);
 # on success the page opens there, on any failure the card, the label and the typed text come back as they were and the .aerr line says why.
 _ANSWER_JS = r"""<script>(function(){if(!window.fetch||!window.URLSearchParams)return;
 function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.disabled=!on})}
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
-btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true');if(s.name==='act'&&!s.classList.contains('sendbtn'))s.textContent=SST('js.answer.sending')}if(E)E.hidden=true;
+btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true')}if(E)E.hidden=true;
 function fail(t){if(window.ssDecided){var m=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||'');if(m)ssDecided(m[1],false)}btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
 fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
 return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}
@@ -1397,9 +1397,6 @@ _BTN_CSS = """
 @media(hover:hover){.b.done:hover:not(:disabled){background:color-mix(in srgb,var(--fg) 14%,var(--acc));border-color:color-mix(in srgb,var(--fg) 14%,var(--acc));color:var(--on-acc)}}
 .b.done:active:not(:disabled){background:color-mix(in srgb,var(--fg) 24%,var(--acc));border-color:color-mix(in srgb,var(--fg) 24%,var(--acc));color:var(--on-acc)}
 .b.done.busy,.b.done[aria-busy=true],form[aria-busy] .b.done{background:var(--acc);border-color:var(--acc);color:var(--on-acc);opacity:.75}
-.b[aria-busy=true]::before{content:"";flex:none;width:12px;height:12px;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:ss-spin .8s linear infinite}
-@keyframes ss-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.b[aria-busy=true]::before{animation-duration:2.4s}}
 [data-sending]{opacity:.6;pointer-events:none;transition:opacity .12s}
 """
 # The panel order's style: the grip at the right end of a section's header (28 px, 36 on a coarse pointer, laid over the section's top padding, --pt, so the header's height stays the title's),
@@ -1591,7 +1588,7 @@ if(!n){var u=S.querySelector('ul.fy-list');if(u){var p=document.createElement('p
 }).catch(function(){if(b){b.disabled=false;b.removeAttribute('aria-busy')}f.submit()})},true)})();"""
 # The Landed page's script. Clear, Clear all and Undo ask the server (POST /landed/clear, /landed/unclear with Accept: application/json) without leaving the page: a cleared line stays where it is, dimmed, its Clear
 # replaced by an Undo that stays until the page is reloaded (a reload draws only what the server holds uncleared); Clear all leaves every line it cleared with its own Undo. The counts on the page follow; the home Landed count is
-# the server's (it republishes after each change, and an open home page picks that up). Without JavaScript, or when the request fails, the forms post as they always did (303 back to the page). Nothing here inserts HTML: text goes in with
+# the server's (it republishes after each change, and an open home page picks that up). Without JavaScript the forms post as they always did (303 back to the page). The new state is drawn at once, before the reply (no pending word, no ring, so the button never changes width); a failed request puts the rows back and shows the .lerr line. Nothing here inserts HTML: text goes in with
 # textContent, and the only nodes made are a form, an input and a button. The relative times redraw every 30 s (ago() says what render.landed_ago says; keep them in step).
 _LANDED_JS = r"""(function(){var M=document.querySelector('main#top');if(!M||!window.fetch||!window.URLSearchParams)return;
 """ + _AGE_FN + r"""
@@ -1612,13 +1609,18 @@ else if(cleared)nf=mk('lundo','b','@ROOT@/landed/unclear',k,SST('js.closed.undo'
 else nf=mk('lclear','b','@ROOT@/landed/clear',k,SST('js.closed.clear'),id);
 if(old)old.replaceWith(nf);else act.insertBefore(nf,act.firstChild)}
 document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.lclear,form.lundo,form.lmark'))return;
-ev.preventDefault();var all=f.classList.contains('lmark'),undo=f.classList.contains('lundo'),li=f.closest('li.lrow'),inp=f.querySelector('input[name=keys]'),b=f.querySelector('button');
+ev.preventDefault();var all=f.classList.contains('lmark'),undo=f.classList.contains('lundo'),li=f.closest('li.lrow'),inp=f.querySelector('input[name=keys]');
 var lis=all?live(M):li?[li]:[];if(all)inp.value=lis.map(function(x){return x.getAttribute('data-key')}).join(',');
-if(!inp.value)return;var lab=b&&b.textContent;function rest(){if(b){b.disabled=false;b.removeAttribute('aria-busy');b.textContent=lab}}
-if(b){b.disabled=true;b.setAttribute('aria-busy','true');if(all)b.textContent=SST('js.closed.clearing')}
+if(!inp.value||f.hasAttribute('data-pending')||lis.some(function(x){return x.hasAttribute('data-pending')}))return;
+[].forEach.call(M.querySelectorAll('.lerr'),function(e){e.remove()});
+var was=lis.map(function(x){return x.classList.contains('lcleared')});
+function mark(on){lis.forEach(function(x){if(on)x.setAttribute('data-pending','');else x.removeAttribute('data-pending')});if(on)f.setAttribute('data-pending','');else f.removeAttribute('data-pending')}
+function back(){mark(false);lis.forEach(function(x,i){setState(x,was[i],true)});counts();var e=document.createElement('span');e.className='lerr';e.setAttribute('role','alert');e.textContent=SST('js.closed.failed');
+var h=f.isConnected?f.parentNode:(lis[0]&&lis[0].querySelector('.ir-act'));if(h)h.appendChild(e)}
+mark(true);lis.forEach(function(x){setState(x,!undo,true)});counts();
 fetch(f.action,{method:'POST',body:new URLSearchParams({keys:inp.value}),credentials:'same-origin',headers:{'Accept':'application/json'},redirect:'manual'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
-if(!d||!d.ok)throw 0;rest();lis.forEach(function(x){setState(x,!undo,undo&&!d.changed?false:true)});counts()
-}).catch(function(){rest();f.submit()})},true)})();"""
+if(!d||!d.ok)throw 0;mark(false);if(undo&&!d.changed)lis.forEach(function(x){setState(x,false,false)});counts()
+}).catch(back)},true)})();"""
 # A page restored from the back-forward cache is the copy from when it was left: an item page (and a project page) reloads
 # instead, so Back always shows the item as it is now. They are served no-store as well; Chrome may still keep a no-store
 # page in that cache, so the reload is what holds. The board has its own pageshow handler (_LIVE_JS): it polls the render
