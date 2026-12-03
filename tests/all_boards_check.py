@@ -5,7 +5,7 @@ and the answer's post, from a loopback server of its own, which records every ad
 
   - the page does not scroll sideways, and every row, section, header card and chip lies inside the window;
   - the header cards come first, then the board chips, then the boards in the file's order; a card opens its list on every board and brings the first one with rows into view;
-  - a board's header stays at the top while its rows scroll under it, and shows the board's name and its counts; an empty board's header is muted;
+  - a board's header stays at the top while its rows scroll under it, and shows the board's name and no count line; the chips share one pill height, centre their labels and leave no band under the row; an empty board's header is muted;
   - the forms of this server's own board ask this server for their token, a form of another board asks that board's address (`/side/answer-tokens`), and each then shows its note box;
   - a note sent from a row of another board is posted to `/side/items/<id>/answer` and to no other address, and the page returns with the notice linking that board's item;
   - the step's Done chip posts act=done to its own board the same way;
@@ -169,8 +169,13 @@ with sync_playwright() as p:
             pg.click("nav.bchips .xp-b"); pg.wait_for_timeout(80); pg.keyboard.press("Escape"); pg.wait_for_timeout(80)
             o3 = pg.evaluate("() => !document.querySelector('nav.bchips .xp-pop').hidden")
             check(f"{tag}: the `?` opens on a click, a second click closes it, and Escape closes it", o1 and not o2 and not o3, (o1, o2, o3))
-            head = pg.evaluate("() => { const h = document.querySelector('#board-side .bhead'); return h ? {name: h.querySelector('h2').textContent, counts: [...h.querySelectorAll('.bcs b')].map(b => b.textContent)} : null }")
-            check(f"{tag}: a board's header shows its name and its five counts", bool(head) and head["name"] == "side" and len(head["counts"]) == 5 and head["counts"][1] == "12", head)
+            head = pg.evaluate("() => { const h = document.querySelector('#board-side .bhead'); return h ? {name: h.querySelector('h2').textContent, counts: h.querySelectorAll('.bcs, b').length} : null }")
+            check(f"{tag}: a board's header shows its name and no count line (the cards above hold the sums)", bool(head) and head["name"] == "side" and head["counts"] == 0, head)
+            chipg = pg.evaluate("() => { const cs = [...document.querySelectorAll('nav.bchips a.bchip')], nav = document.querySelector('nav.bchips'), s0 = document.querySelector('section.bsec'), xp = nav.querySelector('.xp-b'); return {chips: cs.map(a => { const r = a.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(a); const t = g.getBoundingClientRect(); return {h: r.height, w: r.width, dy: (t.top + t.bottom) / 2 - (r.top + r.bottom) / 2, lh: parseFloat(getComputedStyle(a).lineHeight)} }), gap: s0.getBoundingClientRect().top - nav.getBoundingClientRect().bottom, xph: xp.getBoundingClientRect().height} }")
+            hs = [c["h"] for c in chipg["chips"]]
+            check(f"{tag}: the chips are one height, under 40 px and within 12 px of their line height (a 44 px `?` in the row does not stretch them)", max(hs) - min(hs) <= 1 and max(hs) < 40 and all(c["h"] <= c["lh"] + 12 for c in chipg["chips"]), chipg)
+            check(f"{tag}: each chip's label is centred in its box and the chips are pills (wider than tall)", all(abs(c["dy"]) <= 1 and c["w"] > c["h"] for c in chipg["chips"]), chipg)
+            check(f"{tag}: no empty band under the chips row (the first board starts within 24 px of it)", 0 <= chipg["gap"] <= 24, chipg)
             cl = pg.evaluate("() => { const c = [...document.querySelectorAll('nav.hcards a.hcard')]; const k = c[4]; return {n: c.length, href: k && k.getAttribute('href'), text: k && k.textContent} }")
             check(f"{tag}: five header cards, the fifth Closed: it counts every board and opens the Closed lists", cl["n"] == 5 and cl["href"] == "#closed-list" and cl["text"].startswith("2"), cl)
             # sticky: scroll into side, its header stays at the top
