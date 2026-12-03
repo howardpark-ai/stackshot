@@ -39,6 +39,12 @@ class Board:
         return self.name == MAIN
 
 
+def boards_dir_of(doc: dict) -> Path:
+    """The boards folder a parsed config names ([board_create] boards_dir, else the default)."""
+    bc = doc.get("board_create") if isinstance(doc.get("board_create"), dict) else {}
+    return Path(os.path.expanduser(str(bc.get("boards_dir") or DEFAULT_BOARDS_DIR)))
+
+
 def boards_dir() -> Path:
     return Path(os.path.expanduser(str(_cfg.get("board_create", "boards_dir") or DEFAULT_BOARDS_DIR)))
 
@@ -78,24 +84,27 @@ def _client_only(folder: Path) -> Board | None:
     return Board(folder.name, "", None, None, str(pull))
 
 
-def listing(client_only: bool = False) -> tuple[list[Board], list[tuple[str, str]]]:
-    """(the main board and every other board of boards_dir, in that order and the others by name; (name, why) of each board folder that cannot be read). A board whose store is the main board's is the main board and is not listed twice.
+def readable_in(folder: Path, client_only: bool = False) -> tuple[list[Board], list[tuple[str, str]]]:
+    """(the boards of `folder` that can be read, by name; (name, why) of each that cannot). The main board is not among them.
     With `client_only`, a folder that holds only `puller/stackshot.toml` is listed too, as a board with no store or state (see the module text)."""
-    main = main_board()
-    out, skipped = [main], []
+    out, skipped = [], []
     try:
-        folders = sorted(d for d in boards_dir().iterdir() if d.is_dir() and ((d / "stackshot.toml").is_file() or (client_only and _client_only(d))))
+        folders = sorted(d for d in folder.iterdir() if d.is_dir() and ((d / "stackshot.toml").is_file() or (client_only and _client_only(d))))
     except OSError:
-        return out, skipped          # no boards folder: the main board alone
+        return out, skipped          # no boards folder
     for d in folders:
         if d.name == MAIN:
             continue
         try:
-            b = _client_only(d) or _read(d)
+            out.append(_client_only(d) or _read(d))
         except (OSError, ValueError) as e:
             skipped.append((d.name, str(e)[:160]))
-            continue
-        if b.store is not None and os.path.realpath(b.store) == os.path.realpath(main.store):
-            continue
-        out.append(b)
     return out, skipped
+
+
+def listing(client_only: bool = False) -> tuple[list[Board], list[tuple[str, str]]]:
+    """(the main board and every other board of boards_dir, in that order and the others by name; (name, why) of each board folder that cannot be read). A board whose store is the main board's is the main board and is not listed twice.
+    With `client_only`, a folder that holds only `puller/stackshot.toml` is listed too, as a board with no store or state (see the module text)."""
+    main = main_board()
+    found, skipped = readable_in(boards_dir(), client_only)
+    return [main] + [b for b in found if b.store is None or os.path.realpath(b.store) != os.path.realpath(main.store)], skipped
