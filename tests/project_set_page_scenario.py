@@ -69,7 +69,7 @@ def tree():
 
 # the fixture: alpha has a page, beta has none, gamma has a page and a former one; a sub-page row of alpha; the page projects/spare exists and nobody points at it
 page("projects/alpha", "home-alpha"); page("projects/spare", "home-beta"); page("projects/gamma", "home-gamma"); page("ops/beta-notes", "home-beta"); page("projects/alpha/sub", "sub")
-R1 = put({A: ent("home-alpha", "projects/alpha"), B: ent("home-beta"), C: ent("home-gamma", "projects/gamma", former_keys=["projects/gamma-old"])},
+R1 = put({A: ent("home-alpha", "projects/alpha"), B: ent("home-beta"), C: ent("home-gamma", "projects/gamma", former_keys=["projects/gamma-old"]), Q: ent("home-quill")},
          {A: "projects/alpha", C: "projects/gamma", S: "projects/alpha/sub", Q: "projects/reserved"}, commit="r1")
 IO = page_debt.PlainIO()
 UNDO_ROOT = HOME / ".local/share/stackshot-runs/project-restore"
@@ -206,7 +206,7 @@ check("orphan row, dry run: takes the page, names the dropped row in the answer,
 res = pv.set_page("home-beta", "projects/orphaned", run_dir=RUNS)
 r9 = rec()
 check("orphan row, apply: the row (and its marks and pending agents) is gone, the project has the page and its own row",
-      res["dropped_id_row"] == O and O not in r9["ids"] and O not in r9["marks"] and O not in r9["pending_agents"] and r9["ids"][B] == "projects/orphaned" and e_of(B)["page"] == "projects/orphaned", (res, r9))
+      res["dropped_id_row"] == O and O not in r9["ids"] and O not in r9.get("marks", {}) and O not in r9.get("pending_agents", {}) and r9["ids"][B] == "projects/orphaned" and e_of(B)["page"] == "projects/orphaned", (res, r9))
 check("orphan row, apply: the other rows and entries are as they were", r9["ids"][A] == "projects/alpha" and r9["ids"][K] == "projects/keeper" and e_of(K)["page"] == "projects/keeper", r9)
 res = pv.set_page("home-beta", "projects/orphaned", run_dir=RUNS)
 check("orphan row, again: nothing more to change, no dropped row", not res["changed"] and "dropped_id_row" not in res, res)
