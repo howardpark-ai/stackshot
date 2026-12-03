@@ -10,6 +10,7 @@ import sys
 from typing import Any
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import call_log as _calls
 from stackshot.model import merge_tie as _mt
 from stackshot.model import steps as _steps
 from stackshot.service import item_read as _item_read
@@ -37,5 +38,6 @@ def note(gid: str, item: dict[str, Any], keeper: str = "") -> str:
         return ""
     if n <= MAX_STEPS and m <= MAX_PRS:
         return ""
+    _calls.noted("size")   # the call log counts the calls whose answer carried this line (a `note` tag, no text)
     return (f"\n(note: this item has {n} open steps and {m} PR anchors, and the limit is {MAX_STEPS} open steps and {MAX_PRS} PR anchors: "
             "open a new item for the later stages, put the plan on the project page under a `Plan` heading with one list line per step naming its item as `board#N`, and keep this item to the current stage)")
