@@ -10,6 +10,8 @@ Starlette's test client, the real `stackshot standby-copy` as a process; no live
                  the machine route takes a client token and refuses one that is wrong
   5  clean       items closed 30 days ago lose their files, an item closed 5 days ago, an open one and one that cannot be read keep them; an upload pending for 24 hours goes, a younger one stays; --dry-run removes nothing;
                  a read-only standby changes nothing; the timer's units and the installer's lines exist
+  4c get_file    the `get_file` tool: an image up to 1 MB comes back as an image, a bigger one as its size, type and address; a text file up to 100 KB as its text; any other file as name, size, type and address, never bytes;
+                 an unknown item or file is one refusal line
   6  standby     a copy taken while memo files are stored (60 MB) and an upload is still growing: the run succeeds, holds the locks for no longer than a copy of the same box without the files plus a margin,
                  carries the stored files, and leaves the partial upload out
 
@@ -340,6 +342,52 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     rcl = send("a4", act="comment", text="", files=cl["id"])
     check("a files-only note on a closed item is refused (nothing recorded) and its files stay pending", rcl.json().get("sent") == "closed" and cl["id"] in pending("a4") and not any(cl["id"] == f.get("id") for a_ in rd(4)["metadata"]["answers"] for f in a_.get("files", [])), (rcl.text[:200], pending("a4")))
     shutil_.rmtree(MEMO / "pending" / "a4", ignore_errors=True)
+
+    # ---- 4c. the `get_file` tool: a session reads a comment file with no token (files stored by hand under item a17)
+    import asyncio, base64
+    from fastmcp.exceptions import ToolError
+    from stackshot.web.tools import files as _wt_files
+    item(17)
+    kib = 1 << 10; E9, RC = chr(0xe9), chr(0xfffd)
+    stock = {  # name -> bytes; each is stored where a sent file lives and listed on one answer
+        "small.png": PNG + b"small", "edge.png": (PNG + b"e" * MB)[:MB], "big.png": PNG + b"b" * MB,
+        "notes.txt": ("caf" + E9 + " notes\nline two\n").encode(), "edge.txt": b"t" * (100 * kib), "long.txt": b"t" * (100 * kib + 1),
+        "bad.txt": b"ok \xff\xfe " + b"still text " * 20, "doc.pdf": b"%PDF-1.4\n\0\1\2 binary \xff\xd8", "fake.png": b"<html>not an image</html>"}
+    fids = {n: f"{i:032x}" for i, n in enumerate(stock, 1)}
+    for n, data in stock.items():
+        (MEMO / "a17" / fids[n]).mkdir(parents=True); (MEMO / "a17" / fids[n] / n).write_bytes(data)
+    it17 = rd(17); it17["metadata"]["answers"] = [{"ts": now, "kind": "comment", "text": "files", "files": [{"id": fids[n], "name": n, "size": len(d), "type": "file"} for n, d in stock.items()]}]
+    (STORE / "a/17.json").write_text(json.dumps(it17))
+    gf = lambda i, f: asyncio.run(server.mcp.call_tool("get_file", {"item_id": i, "file_id": f}))
+    blocks = lambda r: r.content
+    addr = lambda n: f"{BOARD}/client/items/{G.href_id('a17')}/files/{fids[n]}/{n}"
+    r = gf("a17", fids["small.png"]); img = [b for b in blocks(r) if b.type == "image"]
+    check("get_file: an image under 1 MB comes back as an image the model sees: its bytes, its own type", len(img) == 1 and base64.b64decode(img[0].data) == stock["small.png"] and img[0].mime_type == "image/png", [(b.type, getattr(b, "mime_type", "")) for b in blocks(r)])
+    check("get_file: ...with one text block naming the file and its size, and no token or address", any(b.type == "text" and "small.png" in b.text and memo.size_words(len(stock["small.png"])) in b.text for b in blocks(r)) and not any("Bearer" in getattr(b, "text", "") for b in blocks(r)))
+    r = gf("a17", fids["edge.png"]); check("get_file: an image of exactly 1 MB is still shown", [b.type for b in blocks(r)].count("image") == 1 and len(stock["edge.png"]) == MB, [b.type for b in blocks(r)])
+    r = gf("a17", fids["big.png"]); t = "".join(getattr(b, "text", "") for b in blocks(r))
+    check("get_file: an image 1 byte over 1 MB returns its name, size, type and the client address, no image", not [b for b in blocks(r) if b.type == "image"] and "big.png" in t and "1.0 MB" in t and "image/png" in t and addr("big.png") in t, t)
+    r = gf("a17", fids["notes.txt"]); t = "".join(getattr(b, "text", "") for b in blocks(r))
+    check("get_file: a text file comes back as its text, decoded as utf-8", "caf" + E9 + " notes\nline two\n" in t and "notes.txt" in t and [b.type for b in blocks(r)] == ["text"], t)
+    t = _wt_files.stackshot_get_file("a17", fids["edge.txt"]); check("get_file: a text file of exactly 100 KB comes back whole", isinstance(t, str) and "t" * (100 * kib) in t)
+    t = _wt_files.stackshot_get_file("a17", fids["long.txt"])
+    check("get_file: a text file 1 byte over 100 KB returns name, size, type and the address, none of its text", isinstance(t, str) and "long.txt" in t and addr("long.txt") in t and "tttttttt" not in t and "text" in t, t[:300])
+    t = _wt_files.stackshot_get_file("a17", fids["bad.txt"]); check("get_file: bytes that are not utf-8 are replaced, not refused", "ok " + RC + RC + " still text" in t, t)
+    t = _wt_files.stackshot_get_file("a17", fids["doc.pdf"])
+    check("get_file: any other type returns name, size, type and the address, never its bytes", isinstance(t, str) and "doc.pdf" in t and addr("doc.pdf") in t and "binary" in t and "%PDF" not in t and "\0" not in t, t)
+    t = _wt_files.stackshot_get_file("a17", fids["fake.png"]); check("get_file: a name ending .png whose bytes are no image is read by its bytes (text here)", "<html>not an image</html>" in t and "image/" not in t, t)
+
+    def refusal(i, f):
+        try: _wt_files.stackshot_get_file(i, f)
+        except ToolError as e: return str(e)
+        return None
+    for what, i, f, words in (("an unknown item", "a99", fids["small.png"], "no item"), ("an item with no such file", "a1", "0" * 32, "no file"), ("an id that is no file id", "a17", "../../x", "no file"),
+                              ("another item's file", "a2", fids["small.png"], "no file"), ("a file id of nothing", "a17", "f" * 32, "no file"), ("a bad item id", "zz", fids["small.png"], "bad item id")):
+        e = refusal(i, f); check(f"get_file: {what} is one plain refusal line naming what was not found", bool(e) and words in e and "\n" not in e.strip() and "Traceback" not in e, e)
+    shutil_.rmtree(MEMO / "a17" / fids["small.png"])
+    e = refusal("a17", fids["small.png"]); check("get_file: a file removed from disk is a refusal that says so", bool(e) and "no file" in e and "30 days" in e, e)
+    check("get_file: the tool is registered once, read only (never in the write list)", sorted(t.name for t in asyncio.run(server.mcp.list_tools())).count("get_file") == 1 and "get_file" not in __import__("stackshot.web.middleware", fromlist=["x"])._RO_WRITE_TOOLS)
+    shutil_.rmtree(MEMO / "a17", ignore_errors=True)
 
 # ---- 5. clean
 def aged(path, t):

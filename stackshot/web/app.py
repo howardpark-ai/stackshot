@@ -22,6 +22,7 @@ from stackshot.web.tools.text import ZONE, _BOARD, _DESC_LINE_MAX, _DESC_MAX_LIN
 from stackshot.web.tools import notes as _tool_notes
 from stackshot.web.tools import brief as _tool_brief
 from stackshot.web.tools import get as _tool_get
+from stackshot.web.tools import files as _tool_files
 from stackshot.web.tools import create as _tool_create
 from stackshot.web.tools import update as _tool_update
 from stackshot.web.tools import complete as _tool_complete
@@ -452,6 +453,7 @@ def build(
     _tool_notes.bind(main_agent=main_agent)
     _tool_brief.register(mcp, handoff_brief=handoff_brief, is_parked=is_parked)
     _tool_get.register(mcp)
+    _tool_files.register(mcp)      # the `get_file` tool: a comment file read by a session with no token (web/tools/files.py)
     _tool_create.register(mcp, evwait_preread=evwait_preread, sender_not_owner=sender_not_owner)
     _tool_update.register(mcp, ask_after_write=ask_after_write, sender_not_owner=sender_not_owner, update=update, busy_live=busy_live)
     _tool_complete.register(mcp, sender_not_owner=sender_not_owner)

@@ -61,4 +61,4 @@ and when that is `expected:`, and a `last try:` line when the router's last judg
 gave up on shows `ruling: none, stuck` and its `reason:`); an id no routing log holds answers "no notice
 <id>". A note he sent with files shows them on its answer line (`[files: name (size), …]`) and, under his answers,
 a `files:` line for each with its address: fetch one with `Authorization: Bearer <this machine's client token>` (a GET to
-that address; the same token the client calls take). A file is kept until 30 days after the item closes. A reply that begins `moved to` followed by the new board, the new number and a link is a stub: the item left this board, and the new number is the one to use.{{STALL_FORM}}
+that address; the same token the client calls take); a session with no token reads it with `get_file` (the item id and the file id in that address). A file is kept until 30 days after the item closes. A reply that begins `moved to` followed by the new board, the new number and a link is a stub: the item left this board, and the new number is the one to use.{{STALL_FORM}}
