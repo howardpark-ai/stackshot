@@ -14,9 +14,9 @@ Covers:
     audit.pace.<word>, audit.mode.<word>, audit.source.<source>, the sent notices', the session flags') exists for each word the audit module and the render tables can give; every new key of stage 3b is
     used somewhere (a key nothing asks for is dead text);
   * the audit module's English words (its groups' names and descriptions, the paces, the modes, the card's notes, the sources) equal the catalog's English text, so a word cannot drift from its key;
-  * English is unchanged: the search page (results, no hit, a short query, a date window, the unticked kinds) and the runners page and /runners.json for a person who never picked a language carry no marker and no
+  * English is unchanged: the search page (results, no hit, a short query, a date window, the unticked kinds) and the runners page and /runners.json for a person who chose English carry no marker and no
     script table override; the colour tool's settings are the English ones and its localizing snippet changes nothing while the page carries no table (run in node); the Audits, routing, Projects and Closed pages
-    read the English the catalog holds, with no marker, for a person who never picked a language;
+    read the English the catalog holds, with no marker, for a person who chose English;
   * the second language: the search page and the runners page (cards, the machines' table, every state word, the Disable / Enable buttons, the as-of line, the placeholder, a GitHub error, the stale line) have
     every interface word in the test locale and none in English (every word left outside a marker is a fixture word: a runner, a branch, a repo, a title, a name), while item titles, project names, session
     names, runner names, branches and the reasons the data module gives stay as they are; the runners page's script reads its words with SST and holds no English message; the colour tool's snippet, run in node
@@ -303,6 +303,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     def post_lang(lang, who=MINA):
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
         return c.post("/prefs/lang", content=json.dumps({"lang": lang}), headers={"Origin": BOARD, "Content-Type": "application/json"}, follow_redirects=False)
+    post_lang("en", NOOR)      # the English person chose English: with no choice they would read the board's default (ko) once a locale is set
     R.reset(); BROKEN.clear(); CLOCK[0] = T0
     # the first request answers from nothing (the placeholder) and kicks the rebuild; the next one has the table
     first_ko = None
@@ -492,6 +493,7 @@ def locale_audits_part():
         def post_lang(lang, who=MINA):
             c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
             return c.post("/prefs/lang", content=json.dumps({"lang": lang}), headers={"Origin": BOARD, "Content-Type": "application/json"}, follow_redirects=False)
+        post_lang("en", NOOR)
         PAGES = ("/audits", "/projects", "/projects/alpha", "/closed")
         # ---- 5. English, no catalog loaded: every word is the catalog's, no marker
         set_dir(None); i18n._WARNED.clear(); i18n._LOADED.clear()
@@ -513,7 +515,7 @@ def locale_audits_part():
         ko = {p: get(p, MINA) for p in PAGES}
         check("the pages answer 200 in the test locale and <html lang> follows the person", all(r.status_code == 200 and '<html lang="ko">' in r.text for r in ko.values()), {p: r.status_code for p, r in ko.items()})
         en2 = {p: get(p, NOOR) for p in PAGES}
-        check("a person who never picked a language still reads English, no marker", all("[x:" not in r.text for r in en2.values()))
+        check("a person who chose English still reads English, no marker", all("[x:" not in r.text for r in en2.values()))
         for p in PAGES:
             h = ko[p].text
             left = words_left(h, DATA)

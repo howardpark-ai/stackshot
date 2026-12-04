@@ -537,7 +537,8 @@ def _hidden_record(plan: Plan, gid: str, read: dict[str, Any]) -> dict[str, Any]
 
 def _relay_owner(m: dict[str, Any], set_: dict[str, Any], picker: str = "") -> str:
     """Whom a relay wait's news comes to in the History line of a migrated item: the member the item's mover (as set, else the picker the wait names, else as stored) names, else what model.member_word says."""
-    p = _members.person_of(clean(set_.get("mover") or picker or m.get("mover")))
+    who = clean(set_.get("mover") or picker or m.get("mover"))
+    p = _members.person_of(who) or _members.agent_member(who)
     return p.name if p is not None else _model.member_word()
 
 

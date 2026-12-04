@@ -18,6 +18,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs
 from stackshot.web.auth import oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
+from stackshot.web.auth import render_cookie as _render_cookie
 from stackshot.web.board_home import _board_home_drop, use_viewer as _use_viewer
 from stackshot.web.tools.text import ZONE, _BOARD, _DESC_LINE_MAX, _DESC_MAX_LINES, _NEXT_WORDS, _SEVERAL, _WHO
 from stackshot.web.tools import notes as _tool_notes
@@ -62,8 +63,8 @@ _BOARD_OF = "the members'" if _SEVERAL else f"{_members.first_name()}'s"      # 
 
 
 def _request_lang(request) -> str:
-    """The language a request's page is drawn in: the signed-in person's stored choice (uiprefs.lang_of) when that language has a catalog loaded (i18n.available), else English. Worked out once per
-    request (kept on request.state); a visitor not signed in, a person who never picked one and a board with no locale folder read English without a second look at the catalog."""
+    """The language a request's page is drawn in: the signed-in person's stored choice (uiprefs.lang_of) when that language has a catalog loaded (i18n.available), else the board's default. Worked out once per
+    request (kept on request.state); a visitor not signed in and a board with no locale folder read English without a second look at the catalog; a signed-in person who never picked reads the board's default (i18n.board_default: Korean when the locale folder holds a loaded ko.json, else English), and a saved choice, English included, wins."""
     try:
         got = getattr(request.state, "ui_lang", None)
         if got is not None:
@@ -464,6 +465,7 @@ def build(
     mcp.add_middleware(_ArgShape(mcp))
     install_board_address(mcp)      # [web] path_prefix: the board's pages at /<name>/..., and the one answer for any other board's address (BoardAddress). Innermost, so the guards outside it treat its answers as a route's
     _door_guard.install(mcp)      # a board behind a front door checks the signed identity of a call to /mcp (web/door_guard.py); with no [behind_frontdoor] identity_secret_file it touches nothing. Before the request log's wrapper, so the log is the outermost and sees a refusal too
+    _render_cookie.install(mcp)      # a request with a read-only render cookie is served for GET and HEAD of page views only, and refused 403 otherwise (web/auth/render_cookie.py). Inside the frame guard, so its refusals say the frame headers too
     _frame_guard.install(mcp)      # every response says that only this server's own origin may frame it (web/frame_guard.py). Around the guard above, so its refusals say it too; inside the request log
     _canvas_guard.install(mcp)      # the isolation headers of every answer under /canvas and /mockup (web/canvas_guard.py): in front of every route's sign-in guard, and around the frame guard, whose headers it replaces there
     _stopping.install(mcp)      # a held client poll ends at once when the server is told to stop (web/stopping.py); touches nothing else

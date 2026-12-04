@@ -556,7 +556,7 @@ def part_brief():
         # ---- 10. the viewer's language
         (T / "locale/ko.json").write_text(json.dumps({"item.ask.recommend": "XX-reco", "item.ask.stakes": "XX-stakes", "brief.help_name": "XX-panel", "brief.close": "XX-close", "explain.about": "XX-about {what}"}), encoding="utf-8")
         _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
-        uiprefs.set_lang(EMAIL, "ko")
+        uiprefs.set_lang(EMAIL, "ko"); uiprefs.set_lang(EMAIL2, "en")      # the other viewer chose English: with no choice they would read the board's default (ko)
         r, d = brief("a1", cookie=ME)
         check("the brief is drawn in the viewer's language, the ? included", "XX-reco" in d.shown() and "XX-stakes: " in d.shown() and 'aria-label="XX-about XX-panel"' in r.text
               and 'aria-label="XX-about Send"' in r.text, (d.shown()[:600], d.tips))

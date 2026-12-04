@@ -8,6 +8,7 @@
   stackshot autonomy PERSON KIND   print the person's level for a kind of action (auto, when-told, ask-first, hand-on); exit 0, 10, 11, 12
   stackshot client install   store a machine token, start the puller and add the four Claude Code hooks
   stackshot client mint NAME mint a token for another machine (on the server box); prints the token file's path
+  stackshot render-cookie issue|list|revoke ID  (server box) a 30-day read-only cookie for a headless renderer: written to ~/.config/stackshot/render-cookie, never printed (docs/render-cookie.md)
   stackshot board check NAME|CONFIG [--live]  one FAIL line per piece a board still lacks or has as the template's (locale, names, audit, router, units, token, front-door route ...); exit 1 on any (docs/front-door.md, Checking a board)
   stackshot board-create NAME ADDRESS...  print the plan for one more board with its brain (database, process, token) and, per address, a new member or an existing one; with --yes make it (docs/front-door.md, Creating a board)
 
@@ -1302,6 +1303,7 @@ PROGRAMS = {
     "standby-push": ("stackshot.tools.standby_push", "push one consistent copy of the server's data to a standby over ssh, on the settings of [standby_copy] (docs/standby-copy.md)"),
     "memo-files-clean": ("stackshot.tools.memo_files_clean", "the daily pass over the memo-box files: remove them 30 days after the item closed and unsent uploads after 24 hours (docs/memo-files.md)"),
     "render": ("stackshot.web.render", "the board's text renderer"),
+    "render-cookie": ("stackshot.web.auth.render_cookie", "issue, list and revoke the read-only session cookie a headless renderer uses (server box only; needs the server extra; docs/render-cookie.md)"),
 }
 
 

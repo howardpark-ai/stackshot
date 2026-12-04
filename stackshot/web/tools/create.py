@@ -9,7 +9,7 @@ from pydantic import Field
 from stackshot.model import model as _model
 from stackshot.model import step_split as _step_split
 from stackshot.service import create as _create_svc, gates as _gates, released_live as _rlive, writes as _writes
-from stackshot.waits import wait_list_write as _wlw, waiting as _wt
+from stackshot.waits import browser_wait as _browser_wait, wait_list_write as _wlw, waiting as _wt
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _off_map_note, _owner_param
@@ -95,6 +95,9 @@ def stackshot_create(
         vals[f_], n_, fx_ = _gates.fix_front_mover(f_, v_, owner, project, "", None, words_, "create")       # a front agent gets no hand-off notice: another session's value becomes the project's builder, and the reply says so
         fix_note += n_; fixes += fx_
     mover, then = vals["mover"], vals["then"]
+    _why_browser = _browser_wait.refusal([wait_reason, wait_event], sets_wait=bool(until.strip() or ask_by.strip() or after or waits or wait_kind.strip() or wait_event.strip()))      # a wait that waits on a browser being connected (waits/browser_wait.py), before any model is asked
+    if _why_browser:
+        raise ToolError(_why_browser)
     _gates.gate_self_wait("", owner, next_text=next, mover=mover, needs=needs, after=after, wait_kind=_wlw.judged_as(waits) if _wlw.passed(waits) and not _wlw.clearing(waits) else wait_kind, wait_reason=wait_reason, creating={"subject": subject, "project": project})   # before the item lock: it may ask a model; a list names its blockers (its lines that are not dates)
     with _rlive.reading():      # one write: a [released.repos] checkout its waits name is read once, before the lock, and the gate under it uses that read
         _evwait_preread(wait_kind, wait_event)      # an event wait's facts (GitHub, git) are read before the item lock, not under it

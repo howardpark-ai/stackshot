@@ -162,7 +162,7 @@ function load(url){var c=window.AbortController?new AbortController():null,t=c?s
 return fetch(url,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'},signal:c?c.signal:undefined})
 .then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(x){clearTimeout(t);var a=new DOMParser().parseFromString(x,'text/html').querySelector('article.bitem');if(!a)throw 0;return a},function(e){clearTimeout(t);throw e})}
 // ---- the rows of the home page
-function keyOf(li){var a=li&&$('a.ir-link',li),m=a&&/\/items\/([^\/?#]+)$/.exec(a.getAttribute('href')||'');return m&&KEY.test(m[1])?m[1]:''}
+function keyOf(li){var a=li&&$('a.ir-link',li),h=a&&(a.getAttribute('href')||''),m=a&&/\/items\/([^\/?#]+)$/.exec(h);return m&&h===page(m[1])&&KEY.test(m[1])?m[1]:''}      // this board's own address only: a row of another board stays a link
 function rows(){return all('li.irow.hrow').filter(function(li){return li.getClientRects().length&&keyOf(li)})}
 function rowFor(k){return all('li.irow.hrow').filter(function(li){return keyOf(li)===k})[0]||null}
 function rowForm(li){return li?$('form.hanswer',li):null}

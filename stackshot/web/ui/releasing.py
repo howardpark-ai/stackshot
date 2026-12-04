@@ -11,7 +11,7 @@ repository with the same number does not count: an anchor names its repository, 
 An item is linked to a pull request three ways, any one is enough (Board.queued_release_ids reads the first from the anchors of every project's page, the others from the item):
   1. an anchor scoped to the item that is the PR's URL;
   2. an open step's proof (metadata.step_proof) naming pr_released or pr_merged of the PR;
-  3. an open step's words (next or checklist) that link the PR's URL or say "PR #N" / "pull request #N". Done and dropped steps and the description do not count: they say what was, not what is next.
+  3. an open step's words (next or checklist) that link the PR's URL or say "PR #N" / "PR N" / "pull request #N", or the status line of an open step (its work line) that does. Done and dropped steps and the description do not count: they say what was, not what is next.
 So a builder's step "release [PR #12](…)" puts its item in the section while PR #12's release runs, with no anchor needed.
 
 Read once per page render (Board.queued_release_ids); an answer that cannot be had (no systemctl, no user bus, a timeout) is "nothing queued" from the units here, and what a release box told this box is read
@@ -32,6 +32,8 @@ _UNIT_RX = re.compile(r"\bstackshot-release-(\d+)\.service\b")
 _PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
 _PR_NUM = re.compile(r"(?<![\w/#.-])(?:PR|pull request)\s*#(\d+)(?!\d)", re.I)   # "PR #12", "pull request #12"
 _OTHER_PR = re.compile(r"[\w.-]+/[\w.-]+\s+(?:PR|pull request)\s*#\d+", re.I)   # "owner/repo PR #12": that repository's, taken out before the words are read
+_PR_NUM_LOOSE = re.compile(r"(?<![\w/#.-])(?:PR|pull request)(?:\s*#|\s+)(\d+)(?!\d)", re.I)   # the same, and "PR 12" (a builder writes its step that way)
+_OTHER_PR_LOOSE = re.compile(r"[\w.-]+/[\w.-]+\s+(?:PR|pull request)(?:\s*#|\s+)\d+", re.I)
 _OWN: list[str] = []
 _ROOT = _paths.ROOT
 
@@ -79,13 +81,13 @@ def queued_items(scoped: dict[str, list[str]], rows: list[dict] | None = None) -
         return set()
     out = {str(g) for g, urls in scoped.items() if any(pr_of(u) in prs for u in urls)}
     for r in rows or []:
-        if r.get("status") != "completed" and str(r.get("gid")) not in out and step_prs(r.get("metadata")) & prs:
+        if r.get("status") != "completed" and str(r.get("gid")) not in out and step_prs(r.get("metadata"), loose=True) & prs:
             out.add(str(r["gid"]))
     return out
 
 
-def step_prs(meta: dict | None, keeper: str = "") -> set[int]:
-    """The numbers of this repository's pull requests an item's open steps are about: a step's stored proof (pr_released or pr_merged of this repository's PR), or its words linking the PR's URL or saying "PR #N". Only open steps count."""
+def step_prs(meta: dict | None, keeper: str = "", loose: bool = False) -> set[int]:
+    """The numbers of this repository's pull requests an item's open steps are about: a step's stored proof (pr_released or pr_merged of this repository's PR), or its words linking the PR's URL or saying "PR #N". Only open steps count. `loose` (the section's label, where a miss leaves an item under agents while its release runs; the busy hold keeps the strict reading, where a wrong match refuses a write): "PR N" without the # counts too, and so does the status line of an open step (the work line, unless its state is done)."""
     m = meta if isinstance(meta, dict) else {}
     proofs = m.get("step_proof") if isinstance(m.get("step_proof"), dict) else {}
     own = own_repo()
@@ -98,7 +100,16 @@ def step_prs(meta: dict | None, keeper: str = "") -> set[int]:
         repo, _, num = ref.rpartition("#")
         if kind in _sp.KINDS and num.isdigit() and own and _cfg.canon_repo(repo) == own:
             out.add(int(num))
-        out.update(n for n in (pr_of(u) for u in re.findall(r"https?://github\.com/[\w.-]+/[\w.-]+/pull/\d+", text, re.I)) if n)
-        if own:
-            out.update(int(n) for n in _PR_NUM.findall(_OTHER_PR.sub(" ", text)))
+        out |= _named(text, own, loose)
+        t = _steps.tag_of(s) if loose else None
+        if t and t["state"] != "done":
+            out |= _named(t["text"], own, loose)
+    return out
+
+
+def _named(text: str, own: str, loose: bool) -> set[int]:
+    """This repository's pull requests a line names: its URL, or "PR #N" (and "PR N" when `loose`)."""
+    out = {n for n in (pr_of(u) for u in re.findall(r"https?://github\.com/[\w.-]+/[\w.-]+/pull/\d+", text, re.I)) if n}
+    if own:
+        out.update(int(n) for n in (_PR_NUM_LOOSE if loose else _PR_NUM).findall((_OTHER_PR_LOOSE if loose else _OTHER_PR).sub(" ", text)))
     return out

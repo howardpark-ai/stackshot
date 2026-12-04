@@ -160,6 +160,13 @@ def audit_hourly_line() -> bool:
     return _get("audit", "hourly_line", default=True) is True
 
 
+def agent_state_shared_path() -> str:
+    """[agent_state] shared_path: the agent-state snapshot of ANOTHER board on the same box (its `<paths.state>/agent-state.json`), read by the audit when this board has no snapshot of its own (audit/agent_state.py `snapshot`).
+    A text path, `~` expanded; empty, missing or not a text (the default) = off. Read at use."""
+    v = _get("agent_state", "shared_path", default="")
+    return v.strip() if isinstance(v, str) else ""
+
+
 def audit_hand_idle() -> bool:
     """[audit] hand_idle: an item the hourly audit marked idle (nothing verified) goes to a free builder and the project's -main agent is told (audit/hand_idle.py). Default true (it is the net under the hourly line); a TOML false, or any value that is not a TOML true, switches it off, read at use."""
     return _get("audit", "hand_idle", default=True) is True
