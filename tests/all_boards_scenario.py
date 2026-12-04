@@ -150,7 +150,7 @@ def as_board(name, agents=0, subject=None):
     return d
 
 
-DATA = {"side": lambda: as_board("side", agents=12), "quiet": lambda: {"v": 2, "prefix": "", "new": 0, "counts": {k: 0 for k in _rows.LISTS + (_rows.CLOSED,)}, "lists": {k: [] for k in _rows.LISTS + (_rows.CLOSED,)}},
+DATA = {"side": lambda: as_board("side", agents=14), "quiet": lambda: {"v": 2, "prefix": "", "new": 0, "counts": {k: 0 for k in _rows.LISTS + (_rows.CLOSED,)}, "lists": {k: [] for k in _rows.LISTS + (_rows.CLOSED,)}},
         "hidden": lambda: as_board("hidden", subject="the hidden board's secret item")}
 MODE = {"side": "ok", "lag": "slow", "bad": "error", "nope": "refuse", "quiet": "ok", "hidden": "ok"}
 HITS = {n: [] for n in STAND}      # per stand-in: one (member the identity names or None, whether the bearer is this board's own token) for each request
@@ -276,7 +276,7 @@ try:
         # ============================================================ a person on seven boards
         _ab.clear(); _rows.clear()
         MAIN = real_rows(_rows.viewer_of(ADA))["counts"]      # what the board counts for ada: the numbers every check below is made of
-        SIDE = {**MAIN, "agents": 12}
+        SIDE = {**MAIN, "agents": 14}
         KEYS = ("your-move", "agents", "release", "waiting", "closed")
         SUM = [MAIN[k] + SIDE[k] for k in KEYS]
         DEE_C = real_rows(_rows.viewer_of(DEE))["counts"]
@@ -354,8 +354,10 @@ try:
         ids = re.findall(r'(?<![\w-])id="([^"]*)"', page)
         dup = {i for i in ids if ids.count(i) > 1 and not i.startswith("side--")}
         check("... no id is on the page twice except a board's own copies (side's long list repeats one row)", not dup, sorted(dup)[:6])
-        check("a long On agent list shows ten rows and the rest behind a 'Show 2 more' fold; Your move shows every row",
-              side_s.count('<details class="more">') == 1 and "Show 2 more" in side_s and re.search(r'<h3 class="iscope">side <span class="count">12</span></h3></summary>', side_s) is not None, side_s.count("<li"))
+        agents_side = re.search(r'<details class="fold sfold hscope" data-fold="home\.agents-at-work\.side".*?(?=<details class="fold sfold hscope"|</section>)', page, re.S)
+        agents_side = agents_side.group(0) if agents_side else ""
+        check("a board with 14 On agent items shows all 14 rows and no 'Show N more' fold",
+              agents_side.count('<li class="irow') == 14 and '<details class="more">' not in page and "Show 2 more" not in page and re.search(r'<h3 class="iscope">side <span class="count">14</span></h3></summary>', side_s) is not None, agents_side.count('<li class="irow'))
         check("an explanation is a click-to-open '?', never inline", 'class="xp-b"' in page and "<summary>" in page)
         # the boards that did not answer
         for name, why in (("lag", "did not answer in time"), ("bad", "could not be read"), ("nope", "did not accept this read"), ("gone", "is not reachable"), ("ghost", "cannot be asked from here")):

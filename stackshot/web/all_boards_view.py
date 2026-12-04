@@ -24,8 +24,6 @@ from stackshot.web import i18n as _i18n
 from stackshot.web.ui import explain as _xp
 from stackshot.web.ui import kit as _kit
 
-LIST_OPEN = 10      # rows of On agent and Waiting shown before "Show N more": a board's queue is as long as the board's, and the next board starts below it. Your move and Queued for release show every row.
-_ALL_SHOWN = ("your-move", "release")
 
 CSS = """
 nav.bchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-flex;align-items:center;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
@@ -38,7 +36,7 @@ section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow
 section.bsec.empty>.bhead h2.bname{color:var(--mut);font-weight:400}section.bsec.empty>.bhead h2.bname a{color:var(--mut)}
 section.bsec.off{opacity:.78}section.bsec.off h2.bname{color:var(--mut)}section.bsec.off p.why{margin:0 0 4px;color:var(--mut);font-size:13px}
 #boards details.sfold>summary>h3.iscope{border-bottom-color:var(--line)}
-#boards details.more{margin-top:8px}#boards details.more>summary{cursor:pointer;color:var(--mut);font-size:13px}
+
 """
 
 # A tap on a count card opens that state's section (the page's folds keep their own state otherwise) and brings it into view.
@@ -120,13 +118,6 @@ def _start(t: _rows.Start, name: str, prefix: str) -> str:
     return f"<{t.tag}{''.join(parts)}{'/' if t.void else ''}>"
 
 
-def _more(rows: list[str], which: str) -> str:
-    """The rows of one list: every one for Your move and Queued for release, else the first LIST_OPEN and the rest in a fold whose summary says how many more (a click opens it)."""
-    if which in _ALL_SHOWN or len(rows) <= LIST_OPEN:
-        return _kit.rows(rows)
-    return (_kit.rows(rows[:LIST_OPEN]) + f'<details class="more"><summary>{_e(_t("boards.more", n=len(rows) - LIST_OPEN))}</summary>' + _kit.rows(rows[LIST_OPEN:]) + "</details>")
-
-
 # ----------------------------------------------------------------------------- the pieces
 def totals_tip(reads: list[_ab.Read]) -> str:
     """The "?" that says what the header cards add up, for a page of several boards ('' for one: its cards are the board's own counts, so there is nothing to explain)."""
@@ -167,7 +158,7 @@ def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str],
     blocks = []
     for rd in shown:
         rows = [place(m, rd.name, rd.data["prefix"], foreign_of(rd.name)) for m in rd.data["lists"][which]]
-        inner = _more(rows, which)
+        inner = _kit.rows(rows)
         blocks.append(inner if len(reads) == 1 else _grp.fold_block(f"home.{sid}.{rd.name}", rd.name, rd.data["counts"][which], inner))
     return _r.state_fold(sid, _kit.title(_KIND[which]), sum(rd.data["counts"][which] for rd in shown), "".join(blocks), which)
 
