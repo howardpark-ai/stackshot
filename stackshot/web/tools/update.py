@@ -11,6 +11,7 @@ from stackshot.model import ask_leaves as _askl, model as _model, states as _sta
 from stackshot.model.ids import _norm_id
 from stackshot.service import ask_page_note as _ask_page_note, page_marks_note as _page_marks_note, canvas_words_note as _canvas_words_note, gates as _gates, telling as _telling, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.service.store import _load
+from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import until_write as _uw, wait_list_write as _wlw, waiting as _wt
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
@@ -217,6 +218,10 @@ def stackshot_update(
                 raise _gates.waits_clash(old_)
         wake, ask_by, until_wait, alias_used, alias_date = _gates.until_in(item_id, status, until, wake, ask_by, hold, "list" if list_in else wait_kind)     # the date as the gates below read it; wake, ask_by and hold are aliases of until
         alias_ends = _wait_fixes._wait_alias_gate(alias_used)
+        _why_browser = _browser_wait.refusal([wait_reason, wait_basis, wait_event, step], sets_wait=bool(wake or ask_by or hold or after or until_wait or list_in or wait_kind.strip() or wait_event.strip() or wait_basis.strip())
+                                             and str(status or "").strip().lower() not in ("completed", "closed", "done"))      # before the self-wait check asks a model: the service's own check (service/update.py) is the one every other route reaches
+        if _why_browser:
+            raise ToolError(_why_browser)
         _gates.gate_self_wait(_norm_id(item_id, bare=True), sender, next_text=next, wake=wake, mover=mover, needs=needs, after=after or "", wait_kind=_wlw.judged_as(waits) if list_in else wait_kind, hold=hold, wait_basis=wait_basis, state="your-step" if step.strip() else "blocked" if supplies.strip() else "",
                         status=status, wait_reason=wait_reason, clear_next=clear_next, clear_wake=clear_wake, clear_needs=clear_needs, clear_after=clear_after, clear_wait=clear_wait, clear_hold=clear_hold)   # before the item lock: it may ask a model
         gid_ = _norm_id(item_id, bare=True)

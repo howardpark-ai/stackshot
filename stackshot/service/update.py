@@ -69,6 +69,7 @@ from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _load, _shown_ids
+from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import handoff as _ho
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import stall as _stall
@@ -865,6 +866,10 @@ def update_unlocked(
     mark_was = str(meta.pop(_model.SERVER_END_KEY, "") or "")      # the end day an earlier write marked as the server's: set aside, so a mark in meta below is this write's own default; put back before the save
     old_ask = bool(str(meta.get("ask_by") or "").strip()) and not _watch.stored_kind(meta)      # an ask_by with no wait_kind, as stored before this write
     gives_wait = bool(wake or hold or after or waits or any(str(v or "").strip() for v in (ask_by, wait_kind, wait_anchor, wait_event)))
+    why_browser = _browser_wait.refusal([wait_reason, wait_basis, wait_event, step], sets_wait=bool(gives_wait or hold or until_wait or wait_basis.strip()) and item.get("status") == "open" and str(status or "").strip().lower() not in ("completed", "closed", "done"),
+                                         skip=[str(was_m.get("wait_basis") or ""), str(was_m.get("step") or "")])      # a park, a wait or a hold that waits on a browser being connected (waits/browser_wait.py); a reason the item stores is no new one
+    if why_browser:
+        fc.add(why_browser)
     if gives_wait and item.get("status") == "open" and _watch.dead_ask_by(meta, time.time()):
         meta.pop("ask_by", None)                       # a passed ask_by with no kind was nobody's date: the wait this write gives never takes it as its own
     before = json.loads(json.dumps({k: meta.get(k) for k in ("next", "needs", "check", "after")}))   # what the mover is told of, as it stood
