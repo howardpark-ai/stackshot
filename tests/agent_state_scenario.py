@@ -421,7 +421,7 @@ FILE.write_text("{torn")
 got = run(1)
 check("4 a torn file: UNKNOWN", got == ["a1"] and unknown_ok(1), lines(1))
 FILE.unlink()
-check("4 no message was sent by any pass", sent == [], sent)
+check("4 no message was sent by any pass but the mover's own tell (an item idle over an hour with its subagents unread, audit_hourly_scenario 28)", [x for x in sent if not (x[0] == "tell_woken" and "Idle over an hour" in x[1][2])] == [], sent)
 
 # ================================================================ 5. nothing else is read on that path
 SID = U["home-peer"]
@@ -534,7 +534,7 @@ rule("6 a live mover with a running subagent, a fresh snapshot present: the audi
 reset6()
 
 # ================================================================ 7. a repeated "could not tell" is the audit's fault
-def tells(): return [x for x in sent if x[0] == "tell_woken"]
+def tells(): return [x for x in sent if x[0] == "tell_woken" and "Idle over an hour" not in x[1][2]]      # the lead's alarm only: the mover's own tell (audit_hourly_scenario 28) is a separate message
 def pass_at(k, *ids, mover="home-peer"):
     """The hourly pass k * 50 minutes after now0 on items `ids` that exist already (no snapshot of any kind: the mover's subagents cannot be read)."""
     return audit_ticks_svc._hourly_tick(now=now0 + k * 50 * MIN)
@@ -557,9 +557,9 @@ def p_single():
     return len(tells()) == 0 and len(lines(1)) == 1 and lines(1)[0]["kind"] == "audit_unknown" or (tells(), lines(1))
 rule("7 a single unknown line alarms nobody", p_single, [(audit_ticks_svc, "UNREAD_RUN", 1)])
 
-def _no_break(meta, now=None):
+def _no_break(meta, now=None, key="told"):
     es = [e for e in HL.log_of(meta) if e.get("unread")]
-    return len(es), any(e.get("told") for e in es)
+    return len(es), any(e.get(key) for e in es)
 def p_new_run():
     setup7(1)
     pass_at(0); pass_at(1)                                              # told: a run of two

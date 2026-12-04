@@ -63,6 +63,22 @@ def audit_at() -> list[str]:
     return sorted(out) or [AUDIT_AT]
 
 
+def audit_hourly() -> bool:
+    """[audit] at = "hourly" (or a list that holds "hourly"): the audit runs at the top of every hour, over every board of the registry (audit/all_boards.py), instead of at times of day."""
+    v = _get("audit", "at")
+    return any(str(x or "").strip().lower() == "hourly" for x in (v if isinstance(v, (list, tuple)) else [v]))
+
+
+def audit_times() -> list[str]:
+    """What the timer's OnCalendar lines are made of, one per entry: ["*:00"] for the hourly audit, else the times of `audit_at`."""
+    return ["*:00"] if audit_hourly() else audit_at()
+
+
+def audit_registry_on() -> bool:
+    """Does a run the registry-level unit makes (STACKSHOT_AUDIT_REGISTRY=1, audit/all_boards.py) cover this board? Yes unless its own [audit] enabled says false: a board made by `board-create` carries no [audit] table and is audited."""
+    return _get("audit", "enabled") is not False
+
+
 AUDIT_MODES = ("script", "agent")
 AUDIT_ORPHAN_MODES = ("apply", "report", "off")
 AUDIT_WAIT_END_MODES = ("fix", "ask", "off")
