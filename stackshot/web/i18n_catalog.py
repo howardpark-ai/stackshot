@@ -87,6 +87,7 @@ CATALOG: dict[str, str] = {
     "boards.all": "all",
     "boards.closed.title": "Closed",
     "boards.closed.open": "Open this board's Closed page to review and clear",
+    "boards.row.undrawn": "This item could not be drawn here, open it",
     "boards.closed.older": "Older closes are on this board's Closed page",
     "boards.total_off": "{n} of your boards could not be read just now and are not in these numbers.",
     "boards.tip_off": "This board did not answer, so no count or row of it is shown. The other boards are shown as they were read, and this one is asked again when you reload.",

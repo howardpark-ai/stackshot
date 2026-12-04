@@ -595,6 +595,24 @@ try:
             check("an answer whose whole shape is wrong is still None (unread): a wrong version, a count smaller than its rows, a prefix off the board, a missing list, not a dict",
                   _rows.checked({**mix, "v": 1}) is None and _rows.checked({**mix, "counts": {**mix["counts"], "your-move": 1}}) is None and _rows.checked({**mix, "prefix": "http://x"}) is None
                   and _rows.checked({**mix, "lists": {k: v for k, v in mix["lists"].items() if k != "waiting"}}) is None and _rows.checked("x") is None and _rows.checked(None) is None)
+            more = {**mix, "new": 4, "counts": {**mix["counts"], "your-move": 5, "waiting": 9}, "lists": {**mix["lists"], "landed": [ok_a]}}
+            got_m = _rows.checked(more, "side")
+            check("the counts and `new` come back exactly as sent when they are above the rows kept (never made from the rows), a refused row among them", got_m is not None and got_m["counts"] == more["counts"] and got_m["new"] == 4 and len(got_m["lists"]["your-move"]) == 3 and got_m["lists"]["landed"] == [ok_a], got_m and (got_m["counts"], got_m["new"]))
+            check("a list the reader does not know is not passed on", _rows.checked({**mix, "lists": {**mix["lists"], "extra": ["<script>x</script>"]}}, "side")["lists"].keys() == mix["lists"].keys(), None)
+            check("the one-line row is itself a row the reader takes, and place writes its words in the page's language (a catalog key), after the board's id", _rows.parse(br) is not None and _rows.parse(odd["lists"]["waiting"][0]) is not None
+                  and _i18n.t("boards.row.undrawn") in _view.place(br, "zz", "", True) and "zz#21" in _view.place(br, "zz", "", True) and _rows.UNDRAWN in br, _view.place(br, "zz", "", True))
+            # the board's answer through the stand-in board and the real read: one refused row keeps the board readable
+            _was_side = DATA["side"]
+            try:
+                DATA["side"] = lambda: mix
+                _ab.clear(); _rows.clear()
+                _mem = _ab._members.member_key_of(ADA)
+                got_r = asyncio.run(_ab._one("side", "side", ADA, _mem, _ab._door.settings().board))
+                check("a board whose answer holds one refused row is read as ok through the real read, with its 3 Your move rows and its counts as sent",
+                      got_r.state == _ab.OK and got_r.data is not None and len(got_r.data["lists"]["your-move"]) == 3 and got_r.data["counts"]["your-move"] == 3 and got_r.data["lists"]["your-move"][0] == ok_a, (got_r.state, got_r.data and got_r.data["counts"]))
+            finally:
+                DATA["side"] = _was_side
+                _ab.clear(); _rows.clear()
         finally:
             _hl.removeHandler(_cap)
         # a board's markup is placed, never trusted whole

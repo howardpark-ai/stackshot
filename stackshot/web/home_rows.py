@@ -259,9 +259,10 @@ def valid(d: Any) -> bool:
     return w is not None and all(_row_ok(r) for _, rows in w for r in rows)
 
 
-_ITEM = re.compile(r'class="ir-id">#?([A-Za-z0-9._-]{0,40}#)?(\d{1,12})<|href="(?:/[a-z0-9][a-z0-9-]*)?/items/(\d{1,12})[/?#"]')
+_ITEM = re.compile(r'class="ir-id">#?([A-Za-z0-9._-]{0,40}#)?([0-9]{1,12})<|href="(?:/[a-z0-9][a-z0-9-]*)?/items/([0-9]{1,12})[/?#"]')
 _TAG = re.compile(r"<[^<>]*>")
-_NOTE = "this item could not be drawn, open it"
+UNDRAWN = "hgoal undrawn"      # the class of the one-line row's words: the page that places the row writes them in its language (boards.row.undrawn), so no language is cached with the answer
+_NOTE = "this item could not be drawn, open it"      # stands in until then
 
 
 def _item_of(r: Any) -> str:
@@ -284,7 +285,7 @@ def _plain(r: Any, board: str, name: str) -> str:
         row = f'<li class="irow hrow"><span class="hgoal">{html.escape(text)}</span></li>'
         if text and parse(row) is not None:
             return row
-    link = f'<a class="ir-link" href="/items/{item}"><span class="ir-id">#{item}</span> <span class="hgoal">{_NOTE}</span></a>' if item else f'<span class="hgoal">{_NOTE}</span>'
+    link = f'<a class="ir-link" href="/items/{item}"><span class="ir-id">#{item}</span> <span class="{UNDRAWN}">{_NOTE}</span></a>' if item else f'<span class="{UNDRAWN}">{_NOTE}</span>'
     return f'<li class="irow hrow">{link}</li>'
 
 
@@ -294,7 +295,7 @@ def checked(d: Any, board: str = "") -> dict[str, Any] | None:
     w = _whole(d)
     if w is None:
         return None
-    lists = dict(d["lists"])
+    lists = {}      # only the lists this reader knows: one more a board sends is not passed on unchecked
     for name, rows in w:
         lists[name] = [r if _row_ok(r) else _plain(r, board, name) for r in rows]
     return {**d, "lists": lists}
