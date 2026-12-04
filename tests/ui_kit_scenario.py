@@ -451,12 +451,12 @@ def count_card(h, href):
 def row_ids(sec): return re.findall(r'<span class="ir-id">(a\d+)</span>', sec)
 h = home_of(); q = section(h, "queued-release"); ag = section(h, "agents-at-work")
 check("queued: the home sections are Your move, On agent, Queued for release, Waiting, in that order", [x for x in re.findall(r'<section id="([^"]+)"', h) if x in ("your-move", "agents-at-work", "queued-release", "waiting-list")] == ["your-move", "agents-at-work", "queued-release", "waiting-list"])
-check("queued: an item whose PR is in the queue shows under Queued for release, count 1", row_ids(q) == ["a14"] and 'Queued for release <span class="count">1</span>' in q, row_ids(q))
+check("queued: an item whose PR is in the queue shows under Queued for release (an agent's, and a waiting one: its release is running), count 2", sorted(row_ids(q)) == ["a14", "a6"] and 'Queued for release <span class="count">2</span>' in q, row_ids(q))
 check("queued: the section is drawn open, On agent closed", '<details class="fold" data-fold="queued-release" open>' in q and '<details class="fold" data-fold="agents-at-work">' in ag)
 check("queued: that item has left On agent; one whose release is not queued (its PR is not in the queue, or is another repository's) stays there", "a14" not in row_ids(ag) and {"a31", "a32"} <= set(row_ids(ag)), row_ids(ag))
-check("queued: an item on Your move or Waiting is not moved by a queued PR", "a1" in row_ids(section(h, "your-move")) and "a6" in row_ids(section(h, "waiting-list")) and "a1" not in row_ids(q) and "a6" not in row_ids(q))
+check("queued: an item on Your move is not moved by a queued PR; a waiting one is (never left under Waiting)", "a1" in row_ids(section(h, "your-move")) and "a6" not in row_ids(section(h, "waiting-list")) and "a1" not in row_ids(q) and "a6" in row_ids(q))
 cq, ca = count_card(h, "#queued-release"), count_card(h, "#agents-at-work")
-check("queued: a count card beside the others, after On agent, with the section's count", cq == ("1", "Queued for release") and ca == (str(len(row_ids(ag))), "On agent"), (cq, ca))
+check("queued: a count card beside the others, after On agent, with the section's count", cq == ("2", "Queued for release") and ca == (str(len(row_ids(ag))), "On agent"), (cq, ca))
 check("queued: the cards are in the sections' order", re.findall(r'<a class="hcard[^"]*" href="#([a-z-]+)"', h[h.find('id="counts"'):h.find("</nav>", h.find('id="counts"'))]) == ["your-move", "agents-at-work", "queued-release", "waiting-list"])
 cn = h[h.find('<nav class="hcards"'):h.find("</nav>", h.find('<nav class="hcards"'))]
 check("cards: Queued for release has a short form (Queued, the rest in span.more), the other four cards are plain labels", '<span>Queued<span class="more"> for release</span></span>' in cn and cn.count('class="more"') == 1
