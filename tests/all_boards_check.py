@@ -262,20 +262,24 @@ with sync_playwright() as p:
             pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", fsel)
             pg.fill(fsel + " textarea", "a note for side"); pg.wait_for_timeout(100)
             check(f"{tag}: the Send of a row of another board takes the typed note", pg.evaluate("(s) => !document.querySelector(s + ' button.sendbtn').disabled", fsel))
+            before = pg.evaluate("() => { window.__same = 1; return [location.href, Math.round(window.scrollY)] }")
             pg.click(fsel + " button.sendbtn", force=True); pg.wait_for_timeout(700)
             posts = [a for a in ASKED if a[0] == "POST"]
             check(f"{tag}: the note is posted once, to /side/items/<id>/answer and no other address, with the note and the board's token", len(posts) == 1 and re.fullmatch(r"/side/items/a\d+/answer", posts[0][1]) and "a+note+for+side" in posts[0][2] and "token=tok-a" in posts[0][2], posts)
-            note = pg.evaluate("() => { const a = document.querySelector('a.isentl'); return a ? [a.getAttribute('href'), a.textContent] : null }")
-            check(f"{tag}: the page returns with the notice naming the board's item and linking it at /side/items/<id>", bool(note) and re.fullmatch(r"/side/items/a\d+", note[0]) and note[1].startswith("side#a"), (note, pg.url, pg.evaluate("() => (document.querySelector('p.isent') || {}).outerHTML || (document.getElementById('sent-notes') ? 'notes-present' : 'no-notes')")))
+            after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1, !!document.querySelector('a.isentl'), document.querySelectorAll('li.irow.hrow.sent .bsentline').length]")
+            check(f"{tag}: the answer is marked on the row, in place: same address and scroll, the document not reloaded, no ?sent= landing and no notice at the top, the row says Sent",
+                  after[:3] == before + [True] and after[3] is False and after[4] == 1 and "sent=" not in after[0], (before, after))
             # the step's Done chip of this board posts to this board
             ASKED.clear()
             pg.goto(URL); pg.wait_for_timeout(500)
             dsel = 'details[data-fold$=".main"] form.hstep button[value=done]'
             pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", dsel)
+            pg.evaluate("() => { window.__same = 1 }"); y0 = pg.evaluate("() => Math.round(window.scrollY)")
             pg.click(dsel, force=True); pg.wait_for_timeout(700)
+            check(f"{tag}: the Done chip leaves the page where it was (same address, scroll and document)", pg.evaluate("() => [location.pathname, location.search, window.__same === 1]") == ["/", "", True] and pg.evaluate("() => Math.round(window.scrollY)") == y0, pg.url)
             posts = [a for a in ASKED if a[0] == "POST"]
             check(f"{tag}: the Done chip of this board's step posts act=done to /items/<id>/answer", len(posts) == 1 and re.fullmatch(r"/items/a\d+/answer", posts[0][1]) and "act=done" in posts[0][2], posts)
-            # the side panel: an item's title on any row, another board's too, opens it on this page (the Done chip's post left the page for /items/<id>?sent=done, which this server does not draw: back to the page)
+            # the side panel: an item's title on any row, another board's too, opens it on this page (the Done chip's post leaves the page where it is; the load below starts from a fresh page all the same)
             pg.goto(URL); pg.wait_for_timeout(500)
             pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
             pr = pg.evaluate(PAIR)

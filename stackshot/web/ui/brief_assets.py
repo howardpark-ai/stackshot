@@ -264,7 +264,7 @@ load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){delete SE
 var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?($('.isent',s)||s).textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
 if(ok&&here)yours(s,[snap.l||snap.c,snap.t.trim()].filter(Boolean).join(': '));      // the panel stays on the item: the notice names his answer, then what happens next (drawn by the server under it)
 if(window.ssDecided)ssDecided(idOf(k),ok);      // a canvas's decision block that asked for this send is told whether it was recorded
-if(ok){ANSWERED[k]=1;rowSent(k,said)}else if(rec)rowReset(k);
+if(ok){if(!!form(a)&&rowFor(k))rowAgain(k,said);else{ANSWERED[k]=1;rowSent(k,said)}}else if(rec)rowReset(k);      // an item that still asks keeps its row usable (the row is drawn again from the page); one that does not is dimmed as Sent
 lockAll();
 if(here&&snap.quiet.indexOf(code)>=0)failure(k,said);
 else if(here){cur.n++;cur.sent=ok?s.cloneNode(true):null;cur.sentFp=a.getAttribute('data-fp')||'';render(a);show()}
@@ -276,8 +276,17 @@ else failure(k,SST('js.answer.nothing_sent',{why:noticeOf(code,1)}));
 window.dispatchEvent(new Event('focus'))})}
 function yours(s,words){if(!words||$('.bsaid',s))return;var p=el('p','bnow bsaid',SST('js.brief.you_said',{what:words.length>300?words.slice(0,300)+'…':words}));s.insertBefore(p,s.children[1]||null)}
 function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();sync(f);if(D[k])put(k,f,false)}}
-function rowSent(k,said){var li=rowFor(k);if(!li)return;li.classList.add('sent');var f=rowForm(li);if(f){f.reset();f.hidden=true;f.removeAttribute('data-gid')}
+function rowSent(k,said){rowDim(rowFor(k),said)}
+function rowDim(li,said){if(!li)return;li.classList.add('sent');var f=rowForm(li);if(f){f.reset();f.hidden=true;f.removeAttribute('data-gid')}
 if(!$('.bsentline',li)){var p=el('p','isent ok bsentline',said);li.appendChild(p)}}
+// the item still asks after the send (a note on a step that stays open, a tick that leaves other steps): the row is read again from the page itself and put back in its place, so its form
+// takes the next send; the page's address, scroll and panel are not touched. A page that cannot be read, or a row it no longer has, leaves the row as it was, form kept and reset, with the Sent line.
+function rowAgain(k,said){var li=rowFor(k),id=li&&li.id;if(!li)return;var keep=function(){var f=rowForm(li);if(f){f.reset();sync(f)}if(!$('.bsentline',li))li.appendChild(el('p','isent ok bsentline',said))};
+if(!id||!window.fetch){keep();return}
+fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
+var D=new DOMParser().parseFromString(t,'text/html'),n=[].filter.call(D.querySelectorAll('li[id]'),function(x){return x.id===id})[0],cur_=rowFor(k);
+if(!cur_)return;if(!n||!$('form.hanswer',n)){rowDim(cur_,said);ANSWERED[k]=1;return}
+var x=document.importNode(n,true);cur_.parentNode.replaceChild(x,cur_);x.appendChild(el('p','isent ok bsentline',said));document.dispatchEvent(new Event('stackshot:swapped'))},function(){keep()})}
 // ---- the brief itself
 function show(){if(P)P.focus({preventScroll:true});else window.scrollTo(0,0)}
 function nextButton(s){if(P&&!$('.bnext',s))s.appendChild(btn('b bnext',SST('js.brief.next')))}
@@ -427,7 +436,8 @@ all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)ret
 // (a draft of an item that has left the lists is kept in the browser and holds nothing up). takes: a title's link opens the panel, in the installed app too.
 window.ssBrief={draft:function(){if(Object.keys(SENDING).length)return true;return Object.keys(D).some(function(k){var d=D[k];if(!(d.c||d.t||(!stored&&d.h)))return false;if(!stored)return true;
 var li=rowFor(k);return !!(cur&&cur.k===k&&boxForm())||!!(li&&rowForm(li)&&!li.classList.contains('sent'))})},
-row:function(f,code){var k=keyOf(f.closest('li.irow.hrow'));if(!k)return false;var p=chosen(f);SENDING[k]={v:''};answered(k,code,{c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:noticeOf(code,0)==='ok'?[code]:[],quiet:[]});return true},      // a row's send answered with `code`: the row says Sent in place, as the panel's own send does
+row:function(f,code){var li=f.closest('li.irow.hrow')||f.closest('li'),k=keyOf(li);if(!k){rowDim(li,noticeOf(code,1));return true}      // a row whose link names no item this script reads is still marked sent in place: the page never reloads for a row
+var p=chosen(f);SENDING[k]={v:''};answered(k,code,{c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:noticeOf(code,0)==='ok'?[code]:[],quiet:[]});return true},      // a row's send answered with `code`: the row says Sent in place, as the panel's own send does
 takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest('li.irow.hrow'))}};
 // the canvas frame is told the board's theme (dark or light, when the person chose one; none: the device's), on load, when a panel is drawn and when the theme switch is used
 function tint(){fitIn(document)}

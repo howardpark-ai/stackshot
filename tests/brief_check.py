@@ -604,6 +604,41 @@ def sc_double(pg, say):
         pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]") == where + [True], (where, pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same]")))
 
 
+STEP_ITEM = dict(ask=None, opts=None, state="your-step", step="run the one line `true`", needs=["home-here"])
+TRIGGERS = {      # what a person does on the row, each one the form's own submit
+    "option pick": lambda pg, n: pg.evaluate(ROW_SEND, row(n)),
+    "comment": lambda pg, n: (rowtype(pg, n, "a comment from the row"), pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[name=act]')) }", row(n))),
+    "Done": lambda pg, n: pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[value=done]')) }", row(n)),
+    "step note": lambda pg, n: (rowtype(pg, n, "a note, the step stays open"), pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[value=note]')) }", row(n))),
+}
+
+
+def inplace(pg, say, kind, url, width):
+    """a row's send keeps the page where it was: the same address (path and query), scroll and document, nothing navigated, the row says Sent. `url` is the page the row is on (a chip's `/?board=main` is read by the page
+    script the same way on this one-board server: the query rides in the address and must come out of the send unchanged)."""
+    n = fresh(**(STEP_ITEM if kind in ("Done", "step note") else {})); tag = f"{kind} at {width}px on {url}"
+    pg.set_viewport_size({"width": width, "height": 844 if width < 800 else 800})
+    pg.goto(BOARD + "/"); pg.evaluate("() => sessionStorage.clear()"); pg.goto(BOARD + url); pg.wait_for_selector(f"{row(n)} a.ir-link", state="attached"); tokened(pg, n)
+    pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", row(n)); pg.wait_for_timeout(200)
+    before = pg.evaluate("() => { window.__same = 1; return [location.href, Math.round(window.scrollY)] }")
+    TRIGGERS[kind](pg, n)
+    ok = soon(pg, "(s) => !!document.querySelector(s + ' .bsentline')", row(n)); pg.wait_for_timeout(300)
+    after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]")
+    say(f"{tag}: the row says Sent in place and the page stays where it was (same address and query, same scroll, same document)", ok and after == before + [True] and "sent=" not in after[0], (before, after))
+    if kind in ("step note", "comment"):
+        say(f"{tag}: the item still asks, so the row can take the next send (its form is drawn again, not hidden)", soon(pg, "(s) => { const f = document.querySelector(s + ' form.hanswer'); return !!f && !f.hidden }", row(n)), pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 300)", row(n)))
+
+
+def sc_inplace_pick(pg, say): inplace(pg, say, "option pick", "/", 1280)
+def sc_inplace_comment(pg, say): inplace(pg, say, "comment", "/", 1280)
+def sc_inplace_done(pg, say): inplace(pg, say, "Done", "/", 1280)
+def sc_inplace_note(pg, say): inplace(pg, say, "step note", "/", 1280)
+def sc_inplace_chip(pg, say):
+    for kind in ("option pick", "Done"): inplace(pg, say, kind, "/?board=main", 1280)
+def sc_inplace_phone(pg, say):
+    for kind in ("option pick", "Done", "step note"): inplace(pg, say, kind, "/", 390)
+
+
 def sc_replied(pg, say):
     """a row's send the server has answered is no longer in flight: the page opened again never says a send was under way when it was left; a send that got no answer still does"""
     a, b = fresh(), fresh()
@@ -916,7 +951,7 @@ def sc_resize_phone(pg, say):
     pg.set_viewport_size({"width": 800, "height": 800}); say("at 800 px it is there", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") != "none")
 
 
-SCENARIOS = (sc_resize, sc_resize_phone, sc_double, sc_replied, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
+SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
     ("the server's reply does not end a row's in-flight marker", "if(D[k])delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),

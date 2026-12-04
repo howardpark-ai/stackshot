@@ -379,6 +379,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     rx = [post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": b}, headers={**SAME, "Accept": "application/json"}).json().get("to") for b in ("/?board=a,b&x=1", "/items/a12?board=a", "//evil.example/?board=a", "/?board=a%2Cb", "/?board=a,B")]
     check("home answer: a send from /?board=a,b returns to that combination (`scope`), and a back with any other query, a combination on another page or an address of another origin is dropped",
           rs.status_code == 200 and rs.json() == {"sent": "empty", "to": "/?sent=empty&item=a12&scope=side%2Cmain#task-a-12"} and rx == [None] * 5, (rs.text, rx))
+    # (a guard on the server half only: the server already built these addresses before the row script stopped using them, so these pass on the old code; the client half is asserted in all_boards_scenario and brief_check)
     r1 = post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": "/?board=side#task-a-12"}, headers={**SAME, "Accept": "application/json"})
     r0 = post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": "/"}, headers={**SAME, "Accept": "application/json"})
     check("home answer: a send from /?board=side returns to that one board (`scope`, the sent marker never `board`), one from / with no chip returns to / with no board at all, and an off-site back gets no `to`",
