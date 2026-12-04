@@ -1548,7 +1548,8 @@ def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=Fal
     e = e.replace("!cancelled()", "True").replace("always()", "True")
     e = re.sub(r"hashFiles\([^)]*\) != ''", "True", e)
     e = re.sub(r"startsWith\(github\.ref, '([^']*)'\)", lambda m: repr(ref.startswith(m.group(1))), e)
-    e = re.sub(r"github\.event\.pull_request\.draft (==|!=) false", lambda m: repr(bool(ready) == (m.group(1) == "==")), e)   # a pull request that is not a draft: `ready`
+    e = re.sub(r"github\.event\.pull_request\.draft == false && github\.event\.action != 'synchronize'", repr(bool(ready)), e)   # the one full run of a ready pull request (not a draft, and not a push to it): `ready`
+    if "pull_request.draft" in e: raise ValueError(f"a draft test outside the full-run form: {expr!r}")
     e = re.sub(r"github\.event_name (==|!=) '([^']*)'", lambda m: repr((event == m.group(2)) == (m.group(1) == "==")), e)
     e = re.sub(r"github\.ref (==|!=) '([^']*)'", lambda m: repr((ref == m.group(2)) == (m.group(1) == "==")), e)
     e = re.sub(r"needs\.proof\.outputs\.proven (==|!=) 'true'", lambda m: repr(bool(proven) == (m.group(1) == "==")), e)
@@ -1804,8 +1805,17 @@ check("select step, a ready pull request (READY=true): the selection is every su
       rd_rc == 0 and len(rd_lines) == 1 and sorted(rd_lines[0].split("=", 1)[1].split()) == sorted(every) and not any(" select " in " " + l + " " for l in rd_log) and any(" list" in l for l in rd_log), (rd_rc, rd_log, rd_lines[:1]))
 check("select step, a draft (READY=false): the selection is made by `suitemap.py select ... --base HEAD^1` as before",
       dr_rc == 0 and any(" select " in " " + l + " " and "--base HEAD^1" in l for l in dr_log), (dr_rc, dr_log))
-check("tests.yml: the select step reads READY from `github.event.pull_request.draft == false`, and the pull_request trigger lists ready_for_review (a draft marked ready runs at once) with opened, synchronize and reopened",
-      select_step["env"]["READY"].replace(" ", "").startswith("${{github.event.pull_request.draft==false}}") and y[True]["pull_request"]["types"] == ["opened", "synchronize", "reopened", "ready_for_review"], (select_step.get("env"), y[True]["pull_request"]))
+check("tests.yml: the select step reads READY from `github.event.pull_request.draft == false && github.event.action != 'synchronize'` (the one full run of a ready pull request), and the pull_request trigger lists ready_for_review (a draft marked ready runs at once) with opened, synchronize and reopened",
+      select_step["env"]["READY"].replace(" ", "").startswith("${{github.event.pull_request.draft==false&&github.event.action!='synchronize'}}") and y[True]["pull_request"]["types"] == ["opened", "synchronize", "reopened", "ready_for_review"], (select_step.get("env"), y[True]["pull_request"]))
+# a ready pull request is tested whole ONCE: the full-run condition is the same text in every place that decides it, true for opened, reopened and ready_for_review of a non-draft, false for a push (synchronize) to a ready pull request and for a draft
+FULL_EXPR = "github.event.pull_request.draft == false && github.event.action != 'synchronize'"
+def full_for(draft, action): return (draft is False) and action != "synchronize"
+check("tests.yml: every place that decides the full run of a pull request uses one form (draft == false && action != 'synchronize'): the select step, the tip step, the report upload, the reports download, the check and the verdict step, and none tests the draft alone",
+      json.dumps(y).count("github.event.pull_request.draft") == json.dumps(y).count(FULL_EXPR) == 6, (json.dumps(y).count("github.event.pull_request.draft"), json.dumps(y).count(FULL_EXPR)))
+check("the full-run condition: opened, reopened and ready_for_review of a ready pull request are full; a push (synchronize) to it, and any event of a draft, are not",
+      [full_for(False, a) for a in ("opened", "reopened", "ready_for_review", "synchronize")] == [True, True, True, False] and not any(full_for(True, a) for a in ("opened", "reopened", "ready_for_review", "synchronize")))
+sync_run = what_runs(*EVENTS["a pull request"][:3], ready=full_for(False, "synchronize"))
+check("a push to a ready pull request runs what a draft's push runs (the selection, no verdict step, no reports), and its `suites` job still runs, as the required check", sync_run == got["a pull request"] and sync_run["suites job"] is True and sync_run["measured steps"] == [], sync_run)
 # the plan of a ready pull request (every suite named as its selection) is the plan an entry gets: the same six lists of the same suites, balanced by the same map
 rd_plan = plan_only(every, "--map", str(TIMES))[1]
 check("plan --only <every suite> (a ready pull request) gives the same shard lists and matrix as the plan of an entry (no --only), and says large=true so the shards run",
@@ -2035,7 +2045,7 @@ for what, new in VERD_MUT.items():
     check(f"mutation: with {what} in tests.yml, the verdict wiring check fails (and the text did contain it)", WF_TEXT.count(VERD_OLD) == 1 and mutated != WF_TEXT and not verdict_wired(yaml.safe_load(mutated)), what)
 MUT_STRUCT = {
     "the check step's `complete` call": (WF_TEXT.replace("suitemap.py complete \"$@\"", "suitemap.py list"), "check step"),
-    "the check step's own condition": (WF_TEXT.replace("        id: check\n        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)\n", "        id: check\n        if: github.event_name == 'pull_request'\n"), "check step"),
+    "the check step's own condition": (WF_TEXT.replace("        id: check\n        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (github.event.pull_request.draft == false && github.event.action != 'synchronize'))\n", "        id: check\n        if: github.event_name == 'pull_request'\n"), "check step"),
 }
 for what, (mutated, _) in MUT_STRUCT.items():
     yy = yaml.safe_load(mutated)
