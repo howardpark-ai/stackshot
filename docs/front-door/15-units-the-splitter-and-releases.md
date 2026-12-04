@@ -1,0 +1,81 @@
+## Units, the splitter and releases
+
+### The units
+
+`./install.sh units` renders a user unit for each part of the front door whose table the config has. A config without the tables installs exactly what it installed before.
+
+| Unit | Rendered when | What it runs |
+| --- | --- | --- |
+| `stackshot-frontdoor.service` | `[frontdoor]` | the front door |
+| `stackshot-signin.service` | `[frontdoor_signin]` | the sign-in service |
+| `stackshot-splitter.service`, with `~/.config/stackshot/splitter.Caddyfile` | `[frontdoor_splitter]`, `[frontdoor]` with an identity header and `[frontdoor_signin]`, and a `listen_port` that `[server] port` does not give the board | the splitter, a Caddy on 127.0.0.1 |
+
+Nothing here turns one on: not `setup`, not `./install.sh units` with or without `--start`, not a release. A person does it once, with `systemctl --user enable --now <unit>` (a release restarts a front door or sign-in unit that is turned on, which starts an enabled one that is stopped: [Releases](#releases)). With `--restart` or `--start`, `install.sh` restarts a front door unit whose file changed only when it runs already. A unit an earlier run installed is not removed when its table goes.
+
+The front door and the sign-in service are `PartOf=stackshot.service`: a restart of the board restarts them and a stop of the board stops them. Once enabled they are also wanted by the board, so starting it starts them.
+
+### The splitter
+
+The splitter takes the address the board's clients already use. It sends the MCP path (`/mcp`) through the sign-in service's check to the front door and everything else to the board. Before anything reads a request it removes the identity headers a client sends; it answers the board's token check (`/frontdoor/*`) with 404; its admin API is off; it trusts `X-Forwarded-*` from the loopback address only; and it listens on 127.0.0.1 only. It needs Caddy 2.11.8 or later ([why](#caddy-in-front)) at `[frontdoor_splitter] caddy` (`/usr/bin/caddy` by default).
+
+Moving a board that clients reach on a port behind the splitter, in this order:
+
+1. Give the board another port (`[server] port`). Point at that port everything that asks the board directly: the board's `url` and `health_url` in `[[frontdoor.backends]]`, `[frontdoor_signin] board_verify_url`, and a client on this machine that must not go through the front door. Add the board's `[behind_frontdoor]` table with `verify_secret_file`, which the sign-in service needs. Restart the board.
+2. Add `[frontdoor_splitter]` with `listen_port` set to the old port, run `./install.sh units`, and enable the front door and the sign-in service.
+3. Enable the splitter: `systemctl --user enable --now stackshot-splitter.service`. From here the old address reaches the splitter.
+
+The splitter cannot take the port while it is the board's. `install.sh` renders no splitter whose `listen_port` is the one `[server] port` gives the board, and the unit checks again before every start, a reboot's included (`ExecStartPre`, `stackshot/frontdoor/splitter.py`): it does not start unless the values it was rendered with are what the config says now, the config still allows a splitter and the Caddy is new enough.
+
+To undo, stop the splitter first:
+
+1. `systemctl --user disable --now stackshot-splitter.service`. The check runs only when the splitter starts, so a splitter that is still running keeps the port, and the board cannot bind it.
+2. Give the board its port back (`[server] port`, and the addresses of step 1), restart it, and disable the front door and the sign-in service if they are not to run.
+
+A splitter left enabled after the config gave the port back does not start at the next boot; `systemctl --user --failed` shows it.
+
+Before the server is rolled back to a commit from before the splitter's unit existed, undo the move with the two steps above. Such a rollback takes the module of the splitter's check out of the checkout and leaves the unit installed: a splitter that is running goes on, but from its next start, a reboot's included, the check cannot run, so the splitter does not start and nothing answers at the old address.
+
+### Releases
+
+`deploy.sh` restarts the front door and the sign-in service with the board, where their units are turned on: enabled, or running. A unit that failed and is not enabled is off (`disable --now` leaves the failed state behind), so no release restarts or checks it. It restarts a running splitter only when the splitter's unit or Caddyfile template changed. After the board's health check, with at least one front door unit turned on, the deploy runs
+
+```
+uv run --project <checkout> --locked --extra server python -m stackshot.frontdoor.check --installed --wait 90
+```
+
+and fails, as it fails on a board that does not answer, when a part does not do its work (a release then reports it, pauses deploys (for a single release, not the release queue, which has handed off at the merge; a group still pauses the queue) and rolls the checkout back to the last good commit). A health route is not enough here: the front door answers its own routes and an MCP initialize with its board down. So the check makes a real tool call (`sessions`, which only reads): through the front door with a member's identity, and through the splitter with the board's machine token. It also asks the sign-in service's token check, and sees that the splitter refuses a client's own identity header and the token check path. With `accept_portal_token` off the machine token is refused through the splitter by design: the check says so and makes no tool call that way. The token checks need to know which board is this machine's: the `[[frontdoor.backends]]` entry whose url is a loopback address on `[server] port`, else the only board listed. Where that cannot be told, the front door is still called on every board listed, the sign-in service and the splitter are checked without a token, and their lines say that the token was not tried. With no board listed, the front door's health route alone is asked. The units are found by the names above; a part run another way is not checked.
+
+**The other boards' servers.** Each extra board runs its own `stackshot server` from this checkout as `stackshot-board-<name>.service` ([Creating a board](#creating-a-board)). Whenever the deploy restarts `stackshot.service`, it restarts every such unit that systemd lists as active (`systemctl --user list-units`), after the front door's units and with `reset-failed` first, and the release report names each in "restarted". A unit that is stopped on purpose, or not installed on the box, is left alone, so a box without boards does nothing here. A restart that fails is a WARNING line. After the main `/healthz`, the deploy asks each restarted board's own `/healthz`, at the port of the config its unit names (`STACKSHOT_CONFIG`, else `~/.config/stackshot/boards/<name>/stackshot.toml`), for up to `DEPLOY_BOARD_WAIT` seconds (default 180); a board that does not answer fails the deploy, as a front door that does not answer does.
+
+The same check by hand, against an address:
+
+```
+uv run --project <checkout> --locked --extra server python -m stackshot.frontdoor.check --door http://127.0.0.1:8030 [--as MEMBER] [--board NAME]
+uv run --project <checkout> --locked --extra server python -m stackshot.frontdoor.check --signin http://127.0.0.1:8031 [--board NAME]
+uv run --project <checkout> --locked --extra server python -m stackshot.frontdoor.check --splitter http://127.0.0.1:8020 [--board NAME]
+```
+
+Set `STACKSHOT_CONFIG` to the instance's config. `--door` sends the identity header itself, naming a member of the board; `--splitter` and `--signin` read the board's machine token from the front door's `token_file`. The token is never printed or passed as an argument, and is not sent over plain http to another machine. Exit 0: passed; 1: something did not, and the last line says what; 2: the arguments or the config allow no check.
+
+### After a new machine token
+
+The front door keeps its own copy of the board's machine token (`[[frontdoor.backends]] token_file`). After a new token in `<paths.secrets>/oauth.env`:
+
+1. Restart the board: it reads the file at its start only.
+2. At once, copy the token: `stackshot frontdoor-token` (or `uv run --project <checkout> --locked python -m stackshot.frontdoor.boardtoken`), with `--board NAME` when more than one of the front door's boards is on this config's `[server] port`. Without `--board` the board is this config's own (a loopback url on `[server] port`) and the token is the one in `<paths.secrets>/oauth.env`. With `--board NAME` for another board on this machine (a loopback url on another port, such as one `stackshot board-create` made), the token is the one in the `oauth.env` beside that entry's `token_file` (`<board folder>/secrets/`, where board-create puts both). A board whose url is no loopback address is refused: no `oauth.env` here is its own. The front door reads its token file at each request, so it needs no restart; between step 1 and this step its calls to the board are refused.
+3. Check with a real call: `python -m stackshot.frontdoor.check`, as above.
+
+The command writes a new file, readable by its owner only, and moves it over the old one in one step. It prints no value and takes none as an argument. `--check` says whether the file holds the board's token and writes nothing (exit 0 it does, 1 it does not, 2 it cannot tell). Where releases run, hold them around the steps (next).
+
+### Holding releases
+
+A release restarts the board. While work on the server must not have that in its middle, hold releases:
+
+```
+./release.sh hold --minutes 30 --by "<who>" --why "<what for>"
+./release.sh hold --status
+./release.sh hold --end
+```
+
+While the hold stands no release deploys: one started by hand or by the queue still merges its PR, then waits before its deploy, says in its log and in one message who holds and why, and goes on by itself when the hold ends. A rollback waits too. `release.sh queue --list` shows the hold. It ends after the minutes given, 120 at most, or by `--end`. The command first waits for a deploy that is under way. `deploy.sh` run by hand does not look at the hold. Where `release.sh` runs on another machine than the server (`[release] deploy_ssh`), run the hold there.
+

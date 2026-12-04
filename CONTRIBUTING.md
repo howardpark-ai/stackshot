@@ -313,7 +313,7 @@ Two thresholds, the keys `max_open_to_live_median_minutes` (default 60) and `max
 A few files conflict between open PRs because most PRs edit them. A file that a generator writes from a source is edited only by running the generator: `.github/single-writer-files` lists
 such files (one path per line), and the `single-writer` job of `tests.yml` (pull requests only; `tools/single_writer.py`, `tests/single_writer_scenario.py`) fails a PR that edits a listed file
 into something its generator does not write, or deletes or renames one. A PR that changes the source and commits what the generator wrote passes. Today the list holds
-`tests/tool_text.snapshot.json` (`python3 tools/tool_text.py update`). A file with no generator is not listed (`stackshot.example.toml` and `docs/configuration*.md` are written by hand): list a
+`tests/tool_text.snapshot.json` (`python3 tools/tool_text.py update`) and the four docs written in parts, `docs/item-model.md`, `docs/stall-and-ladder.md`, `docs/board-ui.md` and `docs/front-door.md` (`python3 tools/docs_parts.py`). Those four docs are written as parts, one file per bullet or section in `docs/<name>/NN-<slug>.md`, and the page at the old path is generated from them: edit or add a part, run the command, and commit the part with the page it wrote (`--check` says whether the page is current; `tests/docs_split_scenario.py` runs it), so two PRs that change two bullets touch two files. A file with no generator is not listed (`stackshot.example.toml` and `docs/configuration*.md` are written by hand): list a
 file only together with the generator, which is a line in `GENERATORS` of `tools/single_writer.py`.
 
 ## The tool-text gates

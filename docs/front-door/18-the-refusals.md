@@ -1,0 +1,16 @@
+## The refusals
+
+Each is a tool error whose text a client shows as it is; a refused tool list is a protocol error (invalid request) with the same text:
+
+| When | Text |
+| --- | --- |
+| on several boards, no `board`, and the call's item id or `to` does not decide it (also: a board did not answer, or the item id and the recipient are on different boards; the text then says so) | `board required: you are on 2 boards (a, b); pass board="a" or "b" on this call.` |
+| a board that is not the caller's, or does not exist | `board '<x>' is not one of your boards. You are on: a.` (for a brain tool: the boards of the caller's brains) |
+| a member of no board | `you are not a member of any board.`, followed, where the identity is an address, by `The address that signed in: <address>.` |
+| a sign-in a registration refuses ([Inviting a person](#inviting-a-person)) | `you are not a member of any board. <address> signed in and is not let in. <reason>` |
+| every backend of the caller is a board that does not list the caller (its members and the front door's differ), on a list or a call | `Refused: <identity> is not allowed on this board` |
+| a board down, on a call | `board '<b>' did not answer (unreachable). Other boards you are on are unaffected.` |
+| every board of the caller down, on a list | `none of your boards answered (b). Check /healthz.` |
+| a brain tool not in the credential's list | `tool '<name>' is not offered to this connection (its credential is limited to what the tool list shows; admin-scoped tools are not part of it).` |
+| a write under `team-skills/` by a member who is not the owner or an editor | `you may not change "team-skills/x": the shared skills are changed by the board's owner and its editors. Put your proposal at skill-proposals/x/<short name> (any member may write there); the board's owner reads it and applies it.` |
+
