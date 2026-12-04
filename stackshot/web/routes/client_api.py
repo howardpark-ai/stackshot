@@ -1,4 +1,4 @@
-"""client_api.py: the client API, /client/...: what a machine's puller and a session's hooks call (write, for-you seen, item watch and the read calls of /client/{what}).
+"""client_api.py: the client API, /client/...: what a machine's puller and a session's hooks call (write, for-you seen and the read calls of /client/{what}).
 
 `_client_post` is the POST dispatcher of /client/{what}: one branch per `what`, each handing the body to the service that does the work (service/recycle.py, released.py, question.py, terminal_prompt.py, job_gap.py, job_alert.py, item_open.py, catches.py and the others) and answering (status, JSON).
 It is the surface's: it names the services and the status codes, and writes nothing itself. A suite that replaces a function of one of those services sets it on that module and calls `_client_post` here.

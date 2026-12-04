@@ -11,7 +11,7 @@ make a row; a due date within 24 h makes one row per due date, urgent and posted
 long past, an unwatched item makes none; a failed release message makes NO row but is still delivered as a message to the project; a
 for-you.json from before this (a release_failed row) loads without the stale row and the next write removes it; the board's For you section (newest first, link, time in the instance timezone, a seen form) is built but the board page hides it behind ui_render._SHOW_FOR_YOU (Sun Oct 25th 2026), an item
 page the Watch / Mute control; the watch and seen routes refuse a visitor who is not signed in, a wrong token and a foreign
-origin; seen clears a row, "all" clears every one; `client.py get for-you` returns the rows and the flags as JSON.
+origin; seen clears a row, "all" clears every one; `client.py get for-you` returns the rows as JSON.
 
     tests/run-suite for_you        → exit 0 / 1"""
 import contextlib, io, json, logging, os, pathlib, re, socket, subprocess, sys, tempfile, threading, time

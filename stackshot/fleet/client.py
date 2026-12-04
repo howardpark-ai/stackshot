@@ -1635,7 +1635,8 @@ def main(argv: list[str]) -> int:
         except Exception as e: print(f"stackshot: agent not listed ({type(e).__name__}: {str(e)[:160]})"); return 1
     for verb, fn, what in (("project", project_new, "project not made"), ("project-list", project_list, "project not listed"),
                           ("project-agent-mandate", project_agent_mandate, "mandate not changed"),
-                          ("project-agent-rename", project_agent_rename, "agent not renamed"), ("project-agent-retire", project_agent_retire, "agent not retired"), ("for-you-seen", for_you_seen, "not marked seen"),                          ("inbox-hold", inbox_hold, "hold not made"), ("inbox-release", inbox_release, "hold not lifted")):
+                          ("project-agent-rename", project_agent_rename, "agent not renamed"), ("project-agent-retire", project_agent_retire, "agent not retired"), ("for-you-seen", for_you_seen, "not marked seen"),
+                          ("inbox-hold", inbox_hold, "hold not made"), ("inbox-release", inbox_release, "hold not lifted")):
         if cmd == "post" and len(argv) > 2 and argv[2] == verb:
             try: return fn(argv[3:])
             except Exception as e: print(f"stackshot: {what} ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
