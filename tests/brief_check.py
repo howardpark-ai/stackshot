@@ -183,7 +183,7 @@ ROW_PUT_AWAY = """(s) => { const li = document.querySelector(s); if (!li) return
 
 def row_put_away(pg, i):
     """(whether, the row now) once the row of a sent item has no box to send it twice, waiting up to 10 s. Two rows are right: the one the panel marked (class `sent`, a Sent line, the box hidden),
-    and the one the lists' own refresh drew from the board after the answer (the item no longer asks, so no box and no mark). Which of the two is on the page when this reads depends on the timing
+    and the one the lists' own refresh drew from the board after the answer (the item no longer asks, so no box, and the page puts one Sent line back, dimmed). Which of the two is on the page when this reads depends on the timing
     of that refresh, so neither is asserted alone; a box that is still there and shown, or a mark with no Sent line, is what fails."""
     try:
         pg.wait_for_function(ROW_PUT_AWAY, arg=row(i), timeout=10000)
@@ -905,25 +905,25 @@ def sc_next_folded(pg, say):
 
 
 def sc_row_redrawn(pg, say):
-    """the lists' refresh lands right after a send and draws the row anew, as it does at random in the check above: the row then has no box and no mark, and that is right"""
+    """the lists' refresh lands right after a send and draws the row anew, as it does at random in the check above: the row then has no box and keeps one Sent line (dimmed, class `sent`): the page puts the line back on a row the board no longer asks a question of"""
     n = fresh(); home(pg); open_(pg, n); pg.click("#brief .acard:has-text('Drop')")
     meta = "() => +((document.querySelector('meta[name=\"stackshot-rendered\"]') || {}).content || 0)"
     seen = pg.evaluate(meta)    # the stamp the page holds at the send
     pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent .bnext")
-    unmarked = f"() => {{ const l = document.querySelector({json.dumps(row(n))}); return !l || !l.classList.contains('sent') }}"
+    drawn = f"() => {{ const l = document.querySelector({json.dumps(row(n))}); return !!l && !l.querySelector('form.hanswer') && l.querySelectorAll('.bsentline').length === 1 }}"
     # The page swaps the lists only for a render stamp later than the one it holds (the server draws the board again right after the write, with a later stamp even within the same second)
     # and only while nothing is focused, picked or typed. A focus before that leaves the marked row as it is, so the focus waits for the stamp, and the fields are let go first.
-    # The page's own refresh may land first and draw the row anew, taking the newest stamp: an unmarked row passes as well as a stamp later than the one seen at the send.
-    newer = f"""async (seen) => {{ if (await ({unmarked})()) return true;
+    # The page's own refresh may land first and draw the row anew, taking the newest stamp: a row drawn anew (no box, one Sent line) passes as well as a stamp later than the one seen at the send.
+    newer = f"""async (seen) => {{ if (await ({drawn})()) return true;
         try {{ const r = await fetch('/render-stamp', {{cache: 'no-store', credentials: 'same-origin'}}); return (await r.json()).ts > seen }} catch (e) {{ return false }} }}"""
     stamped = until(pg, newer, seen)
     stamp_now = "async () => { try { return (await (await fetch('/render-stamp', {cache: 'no-store', credentials: 'same-origin'})).json()).ts } catch (e) { return String(e) } }"
     server = pg.evaluate(stamp_now)
     pg.evaluate("() => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur() }")
     say("the server draws a newer board after the send, for the lists to take", stamped, f"stamp seen at the send {seen}, server stamp {server}, page stamp now {pg.evaluate(meta)}, row {rowstate(pg, n)}")
-    poll(pg, unmarked)      # the focus brings the refresh now, not at the page's own pace
-    redrawn = soon(pg, unmarked)
-    say("the lists' refresh after a send draws the row anew, with no mark of the panel's", redrawn, {"page stamp": pg.evaluate(meta), "server stamp": pg.evaluate(stamp_now), **rowstate(pg, n)})
+    poll(pg, drawn)      # the focus brings the refresh now, not at the page's own pace
+    redrawn = soon(pg, drawn)
+    say("the lists' refresh after a send draws the row anew, with no box and one Sent line", redrawn, {"page stamp": pg.evaluate(meta), "server stamp": pg.evaluate(stamp_now), **rowstate(pg, n)})
     ok, r = row_put_away(pg, n)
     say("…and the row then has no box to send it twice", ok and not r.get("form"), r)
 
