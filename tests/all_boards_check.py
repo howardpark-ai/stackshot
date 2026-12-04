@@ -275,7 +275,8 @@ with sync_playwright() as p:
             pg.click(dsel, force=True); pg.wait_for_timeout(700)
             posts = [a for a in ASKED if a[0] == "POST"]
             check(f"{tag}: the Done chip of this board's step posts act=done to /items/<id>/answer", len(posts) == 1 and re.fullmatch(r"/items/a\d+/answer", posts[0][1]) and "act=done" in posts[0][2], posts)
-            # the side panel: an item's title on any row, another board's too, opens it on this page
+            # the side panel: an item's title on any row, another board's too, opens it on this page (the Done chip's post left the page for /items/<id>?sent=done, which this server does not draw: back to the page)
+            pg.goto(URL); pg.wait_for_timeout(500)
             pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
             pr = pg.evaluate(PAIR)
             check(f"{tag}: the other board's rows carry their board (data-bd), and no title of theirs opens a tab of its own", bool(pr["both"]) and pr["side_n"] >= 3 and pr["tabbed"] == 0 and pr["marked"] == pr["side_n"], pr)
