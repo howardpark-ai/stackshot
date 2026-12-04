@@ -399,6 +399,9 @@ var p=chosen(f),d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=noteOf(f);d.c=p?
 var s=SENDING[k]={v:e.submitter?e.submitter.value:'',row:true};save();
 setTimeout(lockAll,0);      // after the form's data is taken: a button shut now would not be sent
 setTimeout(function(){if(SENDING[k]!==s)return;delete SENDING[k];lockAll();failure(k,SST('js.brief.unsure'))},LIMIT)},true);
+// the server answered a row's send (ui/render.py _ANSWER_JS says so before it opens the reply's page, and on a refusal): that send is no longer in flight, so it can never be "under way when the page was left"
+document.addEventListener('stackshot:replied',function(e){var f=e.target,k=f&&f.closest?keyOf(f.closest('li.irow.hrow')):'';if(!k)return;
+if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k])delete D[k].s;save();if(!(e.detail&&e.detail.ok))lockAll()});
 // the panel opens from a row's title link alone: a click on the title (not one with a modifier key, which keeps the link's own new tab) opens it; a click anywhere else on the row does nothing of its own
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest('li.irow.hrow');
 var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});
