@@ -5,6 +5,7 @@ source keeps every page until a pointer replaces it, and nothing is ever deleted
 anywhere (no brain, no manifest, no ledger) until `--apply`.
 
     move_pages.py --from-home DIR --to-home DIR [--from-env FILE] [--to-env FILE] --phase plan|copy|verify|stub --prefix SLUG [--apply] [options]
+    move_pages.py ... --phase stub --to-mirror URL --restub [--apply]   rewrite the link of a pointer page this tool already stubbed
     move_pages.py ... --undo-copy [--apply]     delete from the TARGET the pages the ledger lists (never the source)
 
 Phases (run in this order, each one repeatable):
@@ -18,6 +19,9 @@ Phases (run in this order, each one repeatable):
             brain. Its timeline section (marker, heading and every dated row) is kept as it stands and the "Moved to" row follows the last one, because the brain
             refuses a put that would drop timeline rows. A page that changed since the copy is refused and reported (copy it again, verify again).
             The brain refuses a put that shrinks a page over 256 KB to under half (page_shrink_refused); the stub then retries once with --allow-shrink (the revision guard stays) and says so, because the page is a verified copy.
+            --restub (only with --phase stub and --to-mirror): a page the manifest marks `stubbed` is not skipped but gets its pointer's link rewritten to --to-mirror (the label is the target page's
+            name or title); nothing else in the pointer changes, its timeline rows included. A page that is not stubbed is left alone. The live pointer is read first: one that already carries the
+            link is not put again. The manifest entry records `restubbed` (the URL), so a second run skips the page. A dry run (the default) writes nothing.
 
 Which pages: the slugs of the SOURCE brain's own list that are `--prefix` (required: the project's top page) or stand under it, compared with the
 project record's page keys (pages the record lacks and record keys with no page are reported). `--keep SLUG` (repeatable) leaves a page out;
@@ -406,12 +410,17 @@ def timeline_section(body):
     sec = body[start:]
     return sec.rstrip("\n") + "\n" if DATED.search(sec) else ""
 
+def page_label(content, slug):
+    """The page's own name (or title) from its frontmatter, else the last part of the slug: the text of the pointer's link."""
+    fm = _rp.split_fm(content)[0]
+    title = re.search(r"(?m)^name:[ \t]*(.+)$", fm) or re.search(r"(?m)^title:[ \t]*(.+)$", fm)
+    return title.group(1).strip().strip("'\"") if title else slug.rsplit("/", 1)[-1]
+
 def stub_text(content, slug, a):
     fm, _body = _rp.split_fm(content)
     keep = timeline_section(_body)
     tags = re.search(r"(?m)^tags:\n((?:[ \t]+- .*\n?)+)", fm + "\n")
-    title = re.search(r"(?m)^name:[ \t]*(.+)$", fm) or re.search(r"(?m)^title:[ \t]*(.+)$", fm)
-    label = title.group(1).strip().strip("'\"") if title else slug.rsplit("/", 1)[-1]
+    label = page_label(content, slug)
     name = a.to_name or "the new brain"
     link = f"[{label}]({a.to_mirror.replace('{slug}', slug)})" if a.to_mirror else f"{label} (no link: no --to-mirror was given)"
     today = datetime.datetime.now(_cfg.tz()).strftime("%Y-%m-%d")
@@ -420,6 +429,7 @@ def stub_text(content, slug, a):
             "- **" + today + "** | " + str(_cfg.get("pages", "timeline_source") or "stackshot") + " - Moved to " + name + ": " + a.why + "\n")
 
 def phase_stub(run, whole, work):
+    if run.a.restub: return phase_restub(run, whole, work)
     for s in work:
         m = run.m["pages"].get(s, {})
         if m.get("stubbed"): run.say(f"skip {s}: already stubbed"); continue
@@ -438,6 +448,33 @@ def phase_stub(run, whole, work):
             rc, res = gb(run.src, [*put, "--allow-shrink"], stdin=text); forced = " (forced past the shrink guard: verified copy)"
         if rc != 0 or '"error"' in res: run.fail(f"stub {s}: {res.strip()[:300]}"); continue
         m["stubbed"] = True; run.ledger("stub", s, rev=p.rev); run.save(); run.say(f"stub {s}{forced}")
+
+def restub_text(stub, slug, label, a):
+    """The pointer page `stub` with the link after "under the same slug `slug`: " replaced by the one for --to-mirror; None when the pointer has no such line (not one of ours)."""
+    new = f"[{label}]({a.to_mirror.replace('{slug}', slug)})"
+    pat = re.compile(r"(?m)^(This page moved to .* under the same slug `" + re.escape(slug) + r"`: ).*$")
+    if len(pat.findall(stub)) != 1: return None
+    return pat.sub(lambda m: m.group(1) + new, stub)
+
+def phase_restub(run, whole, work):
+    for s in work:
+        m = run.m["pages"].get(s, {}); url = run.a.to_mirror.replace("{slug}", s)
+        if not m.get("stubbed"): run.say(f"skip {s}: not stubbed by this tool; --restub leaves it alone"); continue
+        if m.get("restubbed") == url: run.say(f"skip {s}: already restubbed"); continue
+        try: p = read(run.src, s); t = read(run.dst, s)
+        except Unreadable as e: run.fail(str(e)); continue
+        if p is None: run.fail(f"{s}: not readable on the source"); continue
+        if not is_redirect(p.content): run.fail(f"{s}: marked stubbed but the source is not a pointer page; not touched"); continue
+        if t is None: run.fail(f"{s}: not in the target; not touched"); continue
+        text = restub_text(p.content, s, page_label(t.content, s), run.a)
+        if text is None: run.fail(f"{s}: the pointer has no 'This page moved to ... under the same slug' line to rewrite; not touched"); continue
+        same = text == p.content
+        if not run.apply: run.say(f"dry run: {'the pointer already carries the link, would only record it:' if same else 'would restub'} {s}"); continue
+        if not same:
+            rc, res = gb(run.src, ["put", s, "--expected-revision", p.rev], stdin=text)
+            if rc != 0 or '"error"' in res: run.fail(f"restub {s}: {res.strip()[:300]}"); continue
+            run.ledger("restub", s, rev=p.rev, url=url)
+        m["restubbed"] = url; run.save(); run.say(f"skip {s}: the pointer already carries the link" if same else f"restub {s}")
 
 def undo_copy(run):
     last = {}
@@ -477,6 +514,7 @@ def parser():
     p.add_argument("--undo-copy", action="store_true")
     p.add_argument("--mirror-url", default="", help="the notes repo's page link with {slug}, for the link report (default: [gbrain] mirror_url)")
     p.add_argument("--to-mirror", default="", help="the new brain's page link with {slug}, for the stub")
+    p.add_argument("--restub", action="store_true", help="with --phase stub and --to-mirror: rewrite the link of a pointer page already stubbed by this tool (recorded as restubbed in the manifest)")
     p.add_argument("--to-name", default=""); p.add_argument("--why", default="the project's pages moved to the new brain.")
     return p
 
@@ -490,6 +528,8 @@ def main(argv=None):
         hit = [k for k in ("GBRAIN_DATABASE_URL", "DATABASE_URL") if os.environ.get(k) and k not in have]
         if hit:
             print(f"FAIL the {side.name} brain has no env file that sets {' / '.join(hit)}, and the environment sets it: both sides could reach one database. Give each side an env file (--from-env, --to-env) that sets it, or unset it"); return 2
+    if a.restub and (a.phase != "stub" or not a.to_mirror or a.undo_copy):
+        print("FAIL --restub needs --phase stub and --to-mirror (and no --undo-copy)"); return 2
     run = Run(a, src, dst)
     run.say(f"move_pages: {a.phase if not a.undo_copy else 'undo-copy'}, {'APPLY' if a.apply else 'dry run (nothing is written)'}")
     try:

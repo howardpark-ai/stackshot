@@ -504,6 +504,50 @@ for thin in (False, True):
     rc, out = run(*KEEP, "--phase", "stub", "--apply")
     check(tag + "stub: a shrink refusal that persists with the override is a failure after one retry", rc == 1 and "FAIL stub projects/demo" in out and "page_shrink_refused" in out and len([1 for s_, a in SRC.putargs if s_ == "projects/demo"]) == 2
           and SRC.pages["projects/demo"][0].startswith("---\ntype: project") and "projects/demo" not in [k for k, v in json.loads(MAN.read_text())["pages"].items() if v.get("stubbed")], (out, SRC.putargs))
+# ---- --restub: a stubbed pointer gets the mirror link; dry run by default, one page with --limit 1, idempotent, only stubbed pages
+NEWMIR = "https://mirror.example.invalid/acme/brain/blob/main/{slug}.md"
+RS = ["--phase", "stub", "--to-mirror", NEWMIR, "--restub"]
+def stubbed_seed(only=None):
+    seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply"); run(*KEEP, "--phase", "stub", "--apply", *(["--only", only] if only else []))
+    SRC.log.clear(); SRC.putargs.clear()
+stubbed_seed(); old = {k: SRC.pages[k][0] for k in SET}; oldm = MAN.read_text()
+rc, out = run(*KEEP, *RS)
+check("restub dry run: says what it would do, writes nothing (no put, no manifest change, no ledger row)", rc == 0 and out.count("would restub") == 3 and not SRC.writes() and MAN.read_text() == oldm
+      and all(SRC.pages[k][0] == old[k] for k in SET) and "restub" not in LED.read_text(), out)
+rc, out = run(*KEEP, *RS, "--apply", "--limit", "1")
+man = json.loads(MAN.read_text())["pages"]; done = [k for k in SET if "restubbed" in man[k]]
+url0 = NEWMIR.replace("{slug}", "projects/demo")
+check("restub --apply --limit 1: one page is rewritten, with the mirror link and its target label; the manifest records the URL", rc == 0 and done == ["projects/demo"] and SRC.writes() == [("put", "projects/demo")]
+      and f"[Stackshot]({url0})" in SRC.pages["projects/demo"][0] and man["projects/demo"]["restubbed"] == url0 and man["projects/demo"]["stubbed"], (out, man))
+new0 = SRC.pages["projects/demo"][0]
+check("restub: only the link line changed, the pointer keeps its frontmatter and its timeline rows", mp.is_redirect(new0) and rows_of(new0) == rows_of(old["projects/demo"])
+      and [l for l in new0.split("\n") if l not in old["projects/demo"].split("\n")] == [l for l in new0.split("\n") if url0 in l] and SRC.putargs[0][1][0] == "--expected-revision", new0)
+check("restub: the other pages were not touched", all(SRC.pages[k][0] == old[k] for k in SET if k != "projects/demo"))
+rc, out = run(*KEEP, *RS, "--apply", "--limit", "1")
+check("restub: a second run of the same page skips it and writes nothing", rc == 0 and "skip projects/demo: already restubbed" in out and len(SRC.writes()) == 1, out)
+rc, out = run(*KEEP, *RS, "--apply")
+man = json.loads(MAN.read_text())["pages"]
+check("restub: the full run does the other two and skips the done one", rc == 0 and out.count("already restubbed") == 1 and len(SRC.writes()) == 3 and all(man[k]["restubbed"] == NEWMIR.replace("{slug}", k) for k in SET), out)
+rc, out = run(*KEEP, *RS, "--apply")
+check("restub: a third run is a no-op", rc == 0 and out.count("already restubbed") == 3 and len(SRC.writes()) == 3, out)
+# the live pointer already carries the link (manifest lost the mark): not put again, the mark is recorded
+mm = json.loads(MAN.read_text()); [e.pop("restubbed") for e in mm["pages"].values()]; MAN.write_text(json.dumps(mm))
+rc, out = run(*KEEP, *RS, "--apply")
+check("restub: a pointer that already carries the link is not put again, the manifest gets the mark", rc == 0 and len(SRC.writes()) == 3 and out.count("already carries the link") == 3 and all("restubbed" in e for e in json.loads(MAN.read_text())["pages"].values()), out)
+# a page that is not stubbed is not touched
+stubbed_seed(only="projects/demo"); before_pages = {k: SRC.pages[k][0] for k in SET}
+rc, out = run(*KEEP, *RS, "--apply")
+man = json.loads(MAN.read_text())["pages"]
+check("restub: a page that is not stubbed is left alone (said, no FAIL, no put, no mark)", rc == 0 and "skip projects/demo/design: not stubbed by this tool" in out and "skip projects/demo/notes: not stubbed by this tool" in out
+      and all(SRC.pages[k][0] == before_pages[k] for k in SET if k != "projects/demo") and SRC.writes() == [("put", "projects/demo")] and "restubbed" not in man["projects/demo/design"] and "restubbed" in man["projects/demo"], (out, man))
+# the flag is valid only with --phase stub and --to-mirror
+bad = [run("--phase", "stub", "--restub"), run("--phase", "copy", "--restub", "--to-mirror", NEWMIR), run("--restub", "--undo-copy", "--phase", "stub", "--to-mirror", NEWMIR)]
+check("restub: refused (exit 2, nothing read) without --phase stub, without --to-mirror, or with --undo-copy", all(rc == 2 and "--restub needs" in out for rc, out in bad), bad)
+# a pointer that is not in our stub shape is not guessed at
+stubbed_seed(); SRC.set("projects/demo/notes", SRC.pages["projects/demo/notes"][0].replace("This page moved to", "Gone to")); SRC.log.clear()
+rc, out = run(*KEEP, *RS, "--apply", "--only", "projects/demo/notes")
+check("restub: a pointer with no stub link line is refused and left alone", rc == 1 and "no 'This page moved to" in out and not SRC.writes(), out)
+
 reset()
 mp.stub_text = lambda c, s_, a: "---\ntype: redirect\n---\n\n# moved\n"        # the old stub: no rows at all
 seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply")
