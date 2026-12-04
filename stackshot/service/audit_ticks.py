@@ -649,8 +649,20 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
 
 def _hand_idle_builders(project: str) -> list[str]:
     """The sessions an idle item of `project` may be handed to, best first: the project's own background agents (`_handoff.handoff_background`) and no other project's. A project's work is built, reviewed and released by its
-    own builder, so a builder of an unrelated project is never a candidate, however idle. A project with no free background agent of its own keeps the item, and `_hand_idle_tick` says so to its -main agent."""
+    own builder, so a builder of an unrelated project is never a candidate, however idle. A project with no free background agent of its own keeps the item, and `_hand_idle_tick` says so to its -main agent.
+    The tick narrows this list to the builders for an item whose mover is a builder or a front agent (`_hand_idle_receivers`)."""
     return list(_handoff.handoff_background(project))
+
+
+def _hand_idle_receivers(project: str) -> list[str]:
+    """The project's background agents whose mandate is no builder's (`_handoff.handoff_ranked` class 2: not build, maintain, merge or engineer; a receiver of anchors or deliveries, say). Front agents are in no
+    class, so they are never here and never a candidate."""
+    return [n for c, _o, n in _handoff.handoff_ranked(project) if c >= 2]
+
+
+def _hand_idle_build_only(cands: list[str], receivers: list[str]) -> list[str]:
+    """`cands` less the receivers: build work (an item whose mover is a builder or a front agent) is handed to a builder alone, and the order is kept."""
+    return [c for c in cands if not any(_handoff.ho_same(r, c) for r in receivers)]
 
 
 def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None, status: "Callable[[str], str] | None" = None,
@@ -682,6 +694,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     told_mover: dict[str, list[tuple[str, str]]] = {}      # mover -> (item, line) of its message: an idle item with no builder free tells the session that holds it
     builders: dict[str, list[str]] = {}      # per project, read once a pass (the role map is not read again for every item)
     mains: dict[str, str] = {}
+    receivers: dict[str, list[str]] = {}      # per project, read once a pass
     for gid, row in rows:
         if len(handed) >= _hi.MAX_PER_TICK:
             break
@@ -689,7 +702,13 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
             if row["project"] not in builders:
                 builders[row["project"]] = _hand_idle_builders(row["project"])
                 mains[row["project"]] = _agents._main_agent(row["project"])
-            to = _hi.pick_free(builders[row["project"]], busy, status, dead, _handoff.ho_same, row["mover"])
+            if row["project"] not in receivers:
+                receivers[row["project"]] = _hand_idle_receivers(row["project"])
+            cands = builders[row["project"]]
+            recv = receivers[row["project"]]
+            if (any(_handoff.ho_same(c, row["mover"]) for c in cands) and not any(_handoff.ho_same(r, row["mover"]) for r in recv)) or (front is not None and front(row["mover"], row["project"])):      # build work (its mover builds, or is a front agent) goes to a builder alone; any other item keeps the whole list
+                cands = _hand_idle_build_only(cands, recv)
+            to = _hi.pick_free(cands, busy, status, dead, _handoff.ho_same, row["mover"])
             main = mains[row["project"]]
             if main and _members.is_member(main):
                 main = ""      # the owner is told nothing by this pass, whatever the page names as -main
