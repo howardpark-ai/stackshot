@@ -195,9 +195,9 @@ gate_git = lambda *a: subprocess.run(["git", "-C", str(gate_repo), "-c", "user.n
 gate_git("init", "-q"); gate_git("add", "-A"); gate_git("commit", "-q", "-m", "tree")
 (gate_t / "stackshot.toml").write_text(f'[ui]\nlocale_dir = "{LOC}"\n', encoding="utf-8")
 gate_src = subprocess.run(["sed", "-n", "/^locale_gate() {/,/^}/p", os.path.join(STACK, "deploy.sh")], capture_output=True, text=True).stdout
-def run_gate(new="HEAD", cfg=True):
+def run_gate(new="HEAD", cfg=True, cwd=None):
     env = {**os.environ, "STACKSHOT_CONFIG": str(gate_t / "stackshot.toml" if cfg else gate_t / "none.toml")}
-    r = subprocess.run(["bash", "-c", gate_src + f'\nG="git -C {gate_repo}"; NEW={new}; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=env)
+    r = subprocess.run(["bash", "-c", gate_src + f'\nG="git -C {gate_repo}"; NEW={new}; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=env, cwd=cwd)
     return r.stdout + r.stderr
 write_ko(test_locale()); g_ok = run_gate()
 check("deploy.sh's gate: a file that gives every key lets the deploy go on", "gate-exit=0" in g_ok and "WARNING" not in g_ok, g_ok[-300:])
@@ -205,8 +205,18 @@ whole = test_locale(); whole.pop("home.send"); write_ko(whole); g_gap = run_gate
 check("deploy.sh's gate: a file that lacks a key stops it (exit 1) and names the key", "gate-exit=1" in g_gap and "home.send" in g_gap, g_gap[-300:])
 write_ko(None, "not json"); g_bad = run_gate()
 check("deploy.sh's gate: a file that cannot be read is a warning, the deploy goes on", "gate-exit=0" in g_bad and "WARNING" in g_bad, g_bad[-300:])
+nohome_env = {k: v for k, v in os.environ.items() if k not in ("HOME", "STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}
+r_nh = subprocess.run(["bash", "-c", "set -u\n" + gate_src + f'\nG="git -C {gate_repo}"; NEW=HEAD; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=nohome_env, cwd=gate_t); g_nh = r_nh.stdout + r_nh.stderr
+check("deploy.sh's gate: with HOME unset under set -u it does not abort on an unbound variable", "unbound variable" not in g_nh and "gate-exit=0" in g_nh, g_nh[-300:])
 g_old = run_gate(new="no-such-commit")
 check("deploy.sh's gate: a tree without the check (an older commit) is let through quietly", "gate-exit=0" in g_old and "WARNING" not in g_old, g_old[-300:])
+# the live checkout (the directory deploy.sh runs in) holds an OLDER catalog than the tree about to go live: the check must compare the new one, so it runs from the extracted tree
+live = gate_t / "live"; _sh.copytree(os.path.join(STACK, "stackshot"), live / "stackshot", ignore=_sh.ignore_patterns("__pycache__"))
+cat_p = live / "stackshot" / "web" / "i18n_catalog.py"; cat_old = cat_p.read_text(encoding="utf-8"); cat_new = cat_old.replace('    "home.send": "Send",\n', "", 1); assert cat_new != cat_old
+cat_p.write_text(cat_new, encoding="utf-8")
+whole = test_locale(); whole.pop("home.send"); write_ko(whole); g_live = run_gate(cwd=str(live))
+check("deploy.sh's gate: it compares the catalog of the tree about to go live, not the older one of the checkout it runs in (stops, names the key)", "gate-exit=1" in g_live and "home.send" in g_live, g_live[-300:])
+
 # release.sh's own check, before the merge: `queue` (queue_checks_gate) and the release (just before the enqueue) run the check on the PR head's tree against the host's folder. The head here is a second commit of the git copy
 # that adds one catalog key (zz.new_key); the functions are cut out of release.sh and run beside a fake gh
 with open(gate_repo / "stackshot" / "web" / "i18n.py", "a", encoding="utf-8") as _f: _f.write('\nEN["zz.new_key"] = "New thing"\n')
@@ -243,7 +253,7 @@ check("release.sh's check: a head that is not here and cannot be fetched is a wa
 r_none, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new, cfg=False)
 check("release.sh's check: a config file that does not exist is no gap (exit 0, at most a warning)", "exit=0" in r_none and "refused" not in r_none, r_none[-300:])
 rel_text = open(os.path.join(STACK, "release.sh"), encoding="utf-8").read()
-loop = rel_text[rel_text.index('lg_out="$(locale_gap_check "$pr" "$headsha"'):rel_text.index("    q_fail=pause   # from here a failure is one of a merged release")]
+loop = rel_text[rel_text.index('lg_out="$(locale_gap_check "$pr" "$headsha"'):rel_text.index("    q_fail=after   # from here a failure is one of a merged release")]
 check("release: the check runs inside the enqueue loop, before enqueue_pr and before q_fail turns to pause, and a gap fails the release (a skip)",
       loop.index("locale_gap_check") < loop.index("enqueue_pr") and "q_fail=pause" not in loop and 'fail "language files"' in loop and loop.index('fail "language files"') < loop.index("enqueue_pr"), loop[:300])
 write_ko(test_locale()); reset_warned()

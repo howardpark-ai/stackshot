@@ -226,8 +226,11 @@ fi
 locale_gate() {   # the language files (outside the repository, [ui] locale_dir) must give every key of the catalog the deploy brings: 0 when they do, none is set, or NEW has no such check (an older tree), 1 on a gap (the keys are printed),
     # and anything the check could not read or run is a WARNING only. It runs on NEW's own tree (git archive), so the catalog it compares is the one about to go live, and the checkout is not touched
     $G cat-file -e "$NEW:stackshot/tools/locale_gap.py" 2>/dev/null || return 0
-    local t out rc=0; t="$(mktemp -d)" || return 0
-    if $G archive "$NEW" stackshot | tar -x -C "$t"; then out="$(PYTHONPATH="$t" python3 -m stackshot.tools.locale_gap 2>&1)" || rc=$?; else rc=2; out=""; fi
+    local t out rc=0 cfg="${STACKSHOT_CONFIG:-${BOARD_MCP_CONFIG:-}}"; t="$(mktemp -d)" || return 0
+    # the check runs from the extracted tree (python puts the working directory first on sys.path, and here that is the live checkout, whose older catalog would win); the config is found by path from the live checkout, as it was when the check ran there
+    case "$cfg" in ""|/*|"~"*) ;; *) cfg="$PWD/$cfg" ;; esac
+    [ -n "$cfg" ] || [ -f "${HOME:-}/.config/stackshot/stackshot.toml" ] || [ ! -f "$PWD/stackshot.toml" ] || cfg="$PWD/stackshot.toml"
+    if $G archive "$NEW" stackshot | tar -x -C "$t"; then out="$(cd "$t" && STACKSHOT_CONFIG="$cfg" PYTHONPATH="$t" python3 -m stackshot.tools.locale_gap 2>&1)" || rc=$?; else rc=2; out=""; fi
     rm -rf "$t"
     [ -z "$out" ] || echo "$out" | sed 's/^/  /' >&2
     case "$out" in *"locale_gap:"*) ;; *) [ $rc = 0 ] || rc=2 ;; esac      # a failure that is not the check's own words (an import error) is not a gap
