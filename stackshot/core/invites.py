@@ -43,6 +43,7 @@ from stackshot.core import frontdoor_files as _files
 from stackshot.core import readonly as _ro
 from stackshot.core.frontdoor_config import NAME
 from stackshot.registry import connect as _regdb
+from stackshot.registry import file_reads as _filereads
 from stackshot.registry import exchange as _regexchange
 from stackshot.registry import store as _regstore
 
@@ -169,7 +170,20 @@ class _Object(dict):
         self.pairs = pairs
 
 
-def _document(path: str) -> _Object:
+def _document(path: str, reader: str) -> _Object:
+    """The registry the invite reads answer from, as the members file would write it: from the registry database when `[registry_database] read_from_database` is on and the database is loaded
+    (with the migration that holds an entry's other fields, `invited` among them); else the members file (`_document_file`), counted as a file read as source under the name `reader`
+    (`registry/file_reads.py`). FileError when the file is the source and cannot be used."""
+    from stackshot.registry import reader as _regreader
+    got = _regreader.read()
+    pairs = got.documents() if got is not None else None
+    if pairs is not None:
+        return _Object(pairs)
+    _filereads.note(reader)
+    return _document_file(path)
+
+
+def _document_file(path: str) -> _Object:
     """The members file as parsed. FileError when it cannot be used."""
     raw = _files._read_text(path, "members_file")
     try:
@@ -275,7 +289,8 @@ def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str =
     real = os.path.realpath(os.path.expanduser(path))
     try:
         with _locked(real):
-            doc = _document(real)
+            _filereads.note("invites_change")
+            doc = _document_file(real)
             if _twice(doc):
                 raise InviteError(f"the members file {real} writes a name twice, so changing it here would lose one: fix the file first")
             before = json.loads(json.dumps(doc))
@@ -308,6 +323,8 @@ def _change_database(path: str, edit: Callable[[_Object], tuple[Any, bool]], eve
     except Exception as e:      # noqa: BLE001  (the driver's errors, a password file, a database that is not loaded)
         raise InviteError(f"the registry database cannot be changed ({_regstore.why(e)}): nothing was written") from None
     if changed:
+        from stackshot.registry import reader as _regreader
+        _regreader.reset()      # the invite reads that follow in this process see the write, not the read of up to `cache_seconds` ago
         _access.event(event, "ok", actor=actor, account=account, board=board, changes=_access.diff(before, doc))
         _regexchange.export_quietly(path)
     return answer
@@ -339,7 +356,7 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
     address = str(email or "").strip().lower()
     account = sub if isinstance(sub, str) else ""
     try:
-        held = _held(_document(path), address)
+        held = _held(_document(path, "invites_admit"), address)
     except _files.FileError as e:
         _log._tell(str(e))
         return UNREADABLE
@@ -377,7 +394,7 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
 
 def invited(path: str, address: str) -> bool:
     """Whether the members file `path` holds an invited entry for `address`. FileError when the file cannot be used."""
-    return bool(_invitations(_document(path), address.strip().lower()))
+    return bool(_invitations(_document(path, "invites_invited"), address.strip().lower()))
 
 
 def session_account(email: str, sub: str) -> str:
@@ -395,7 +412,7 @@ def session_holds(email: str, sub: str) -> bool:
     if path is None:
         return True
     try:
-        held = _held(_document(path), email.strip().lower())
+        held = _held(_document(path, "invites_session_holds"), email.strip().lower())
     except _files.FileError as e:
         _log._tell(str(e))
         return False
@@ -408,7 +425,7 @@ def has_former(address: str, s: Settings) -> bool:
     """Whether the entry of `address` lists earlier accounts in `former_subs` (they are refused on this registration). False when the file cannot be read."""
     try:
         path = s.members_file
-        return any(_former(v) for v in _invitations(_document(path), address.strip().lower()))
+        return any(_former(v) for v in _invitations(_document(path, "invites_has_former"), address.strip().lower()))
     except _files.FileError:
         return False
 

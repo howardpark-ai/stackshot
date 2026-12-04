@@ -193,9 +193,10 @@ def part_plan():
     fake = Fake()
     st = settings()
     req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
-    before = sorted(str(p) for p in T.rglob("*"))
+    def tree(): return sorted(str(p) for p in T.rglob("*") if "registry-file-reads" not in str(p))      # the file-read counter (registry/file_reads.py) is not a write of the plan
+    before = tree()
     plan = bc.make_plan(st, req, fake, lambda: "b" * 32, MINT)
-    check("plan: planning writes nothing", before == sorted(str(p) for p in T.rglob("*")) and not BOARDS.exists())
+    check("plan: planning writes nothing", before == tree() and not BOARDS.exists())
     check("plan: the login and database are brain_ plus the id", plan.login == "brain_" + "b" * 32 and plan.board_id == "b" * 32, plan.login)
     s = states(plan)
     check("plan: everything is new on an empty tree", all(s[k] == "new" for k in ("board id", "config", "data repository", "process", "secret", "brain process", "brain secret", "brain token", "brain database", "members")), s)

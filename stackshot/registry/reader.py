@@ -28,6 +28,14 @@ class Read:
     state: str                                   # "database" | "not-loaded" | "down"
     members: Pairs = field(default_factory=list)  # (member, {"boards": [...], "aliases": [...], "emails": [...]}) in the file's order
     addresses: dict[str, str] = field(default_factory=dict)
+    extras: dict[str, dict] | None = None        # member -> the other fields of its entry (an `invited` object), whole; None when the database is below the migration that holds them
+
+    def documents(self) -> Pairs | None:
+        """The members as the members file holds them, every field of an entry kept (what the invite tool reads); None when this read does not carry the other fields."""
+        if self.state != "database" or self.extras is None:
+            return None
+        return [(n, {"boards": list(e["boards"]), **({"aliases": list(e["aliases"])} if e["aliases"] else {}), **({"emails": list(e["emails"])} if e["emails"] else {}),
+                     **self.extras.get(n, {})}) for n, e in self.members]
 
 
 _lock = threading.Lock()
@@ -45,7 +53,7 @@ def reset() -> None:
 def _load(conn) -> Read:
     with conn.transaction():
         conn.execute("SET TRANSACTION READ ONLY ISOLATION LEVEL REPEATABLE READ")
-        row = conn.execute("SELECT loaded FROM registry_state WHERE id = 1").fetchone()
+        row = conn.execute("SELECT loaded, schema_version FROM registry_state WHERE id = 1").fetchone()
         if row is None or row[0] is not True:
             return Read("not-loaded")
         members = conn.execute("SELECT id, name FROM members ORDER BY ord").fetchall()
@@ -56,7 +64,10 @@ def _load(conn) -> Read:
             for mid, val in conn.execute(f"SELECT member_id, {col} FROM {table} ORDER BY member_id, ord").fetchall():
                 lists[mid][key].append(val)
         addresses = {b: a for b, a in conn.execute("SELECT board, address FROM board_addresses").fetchall()}
-        return Read("database", [(n, lists[i]) for i, n in members], addresses)
+        extras = None
+        if row[1] is not None and int(row[1]) >= 2:         # the migration that adds members.extra; below it the column is not there to read
+            extras = {n: dict(x or {}) for n, x in conn.execute("SELECT name, extra FROM members").fetchall()}
+        return Read("database", [(n, lists[i]) for i, n in members], addresses, extras)
 
 
 def _bounded(s: _connect.Settings) -> Read:
