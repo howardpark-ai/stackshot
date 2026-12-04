@@ -897,11 +897,15 @@ check("render: the board's word is the mover and its label the mover's, before t
 
 
 # ================================================================ resolve reads the number after the # for a board name with a digit
-renv = M.Env({"g7": {}, "g5": {}, "g2": {}, "s5": {}}, ctx, anc, today)
+renv = M.Env({"g7": {}, "g5": {}, "g3": {}, "g2": {}, "s5": {}}, ctx, anc, today)
 check("resolve: a board name with a digit (web2#7, x9-dev#5) resolves to the number after the #, not to the digit in the name",
       renv.resolve("web2#7") == "g7" and renv.resolve("x9-dev#5") == "g5" and renv.resolve("see x9-dev#5 now") == "g5", [renv.resolve(t) for t in ("web2#7", "x9-dev#5")])
 check("resolve: board#N, #N, gN, sN and team-dev#N still resolve",
       renv.resolve("board#7") == "g7" and renv.resolve("#5") == "g5" and renv.resolve("g2") == "g2" and renv.resolve("s5") == "s5" and renv.resolve("team-dev#5") == "g5", None)
+
+
+check("resolve: the match that starts first wins, a later board name does not beat an earlier plain id",
+      renv.resolve("g3 blocked by team#7") == "g3" and renv.resolve("s5 and board#7") == "s5", [renv.resolve(t) for t in ("g3 blocked by team#7", "s5 and board#7")])
 
 
 # ================================================================ the example config documents the switches

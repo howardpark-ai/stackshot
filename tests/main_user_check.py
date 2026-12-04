@@ -1,0 +1,130 @@
+"""The board's main user in a browser (run by .github/workflows/main-user.yml, not in the suite loop): the owner is signed in on a seeded two-board Korean board (tests/_main_user.py: the real server of tests/_home_look.py
+and five items of the owner's move, two decisions with Yes and No, a decision with three options, a step to finish and a step with a command in a Copy box) and presses every your-move action of the home, one by one, on a page reloaded
+for each. A defect the owner would meet on the home fails here before it merges. Per rendering (1280 and 390 px, light and dark: four runs, each in a process and on a fresh board of its own, since Done and a pick use an item up):
+
+  the home       answers a page, no script error, no error line (`.aerr`) shown, no closed section (no section or fold named closed, no heading of the Closed word)
+  each action    of tests/_main_user.py ACTIONS (pick a card, type a note, Send, Done, Copy): the form's buttons can be pressed, the server answers the send with a 200 and `{sent}`, no error line shows, no script error, and the item's
+                 record in the store is different afterwards (the result is read from the store, not only from the page)
+  the Closed card  is a link, says the Closed word in Korean, opens the review page (a 200 with a main), with no script error
+
+A failure prints `FAIL <rendering>: <what>`. The other board's rows (`sidekick`, a stand-in server's copy of the same rows) are drawn but not pressed: its forms post to an address the edge routes to another server. The page's network
+is the loopback alone (fonts are stopped), as in tests/home_look_check.py.
+
+    tests/run-suite main_user_check            -> the four runs, exit 0 / 1
+    tests/run-suite main_user_check --width 390 --scheme dark       one run
+    (the browser, once per machine: uvx playwright@1.63.0 install chromium)
+    MAIN_USER_SHOTS=<folder> saves a screenshot of each home and of each failing step there: main-<width>-<scheme>-<step>.png"""
+import argparse, os, re, subprocess, sys
+
+SCR = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, SCR)
+SHOTS = os.environ.get("MAIN_USER_SHOTS", "")
+RENDERINGS = ((1280, "light"), (1280, "dark"), (390, "light"), (390, "dark"))
+
+
+def parent() -> int:
+    bad = 0
+    for width, scheme in RENDERINGS:
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), "--width", str(width), "--scheme", scheme])
+        bad += r.returncode != 0
+    print(("ok" if not bad else "FAILED") + f": main user check, {len(RENDERINGS)} renderings" + (f", {bad} failed" if bad else "")); sys.stdout.flush()
+    return 1 if bad else 0
+
+
+def one(width: int, scheme: str) -> int:
+    import _main_user as MU
+    import _home_look as HL
+    tag = f"{width} px, {scheme}"; fails = []
+
+    def check(name, cond, got=None):
+        if not cond:
+            fails.append(name); print(f"FAIL {tag}: {name}" + (f": {str(got)[:1200]}" if got is not None else ""), flush=True)
+
+    env = MU.start()
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            try: br = p.chromium.launch()
+            except Exception as e:
+                print(f"no browser: {str(e).splitlines()[0][:200]}\n  install it once: uvx playwright@1.63.0 install chromium"); return 1
+            phone = width < 600
+            ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {}))
+            ctx.add_cookies([env.cookie(HL.ADA)])
+            ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(env.base) else route.abort())
+            pg = ctx.new_page(); errs = []
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            if SHOTS: os.makedirs(SHOTS, exist_ok=True)
+
+            def shot(step):
+                if SHOTS:
+                    try: pg.screenshot(path=os.path.join(SHOTS, f"main-{width}-{scheme}-{step}.png"), full_page=True)
+                    except Exception: pass
+
+            def errlines():
+                return pg.evaluate("() => [...document.querySelectorAll('.aerr')].filter(e => !e.hidden && e.checkVisibility()).map(e => e.textContent.trim())")
+
+            def home(*gids):
+                resp = pg.goto(env.base + "/", wait_until="load")
+                check("the home answers a page", resp is not None and resp.status == 200 and "<title>" in pg.content(), resp.status if resp else None)
+                for gid in gids:
+                    pg.wait_for_selector(f'[data-fold$=".{HL.OWN_NAME}"] form[data-gid="{gid}"]', state="attached", timeout=10000)
+                pg.wait_for_timeout(700)      # the page's script has asked for the tokens and shown the forms
+
+            def own(gid):
+                """The row's form on the board's own sub-section (the other board's section holds a copy of the same rows)."""
+                return pg.locator(f'[data-fold$=".{HL.OWN_NAME}"] form[data-gid="{gid}"]')
+
+            home(*[a["gid"] for a in MU.ACTIONS]); shot("home")
+            check("no script error on the home", not errs, errs); check("no error line on the home", not errlines(), errlines())
+            closed = pg.evaluate(r"""(w) => ({
+              sections: [...document.querySelectorAll('main section, main details')].filter(e => /closed/i.test(e.id || '') || /closed/i.test(e.getAttribute('data-fold') || '')).map(e => e.id || e.getAttribute('data-fold')),
+              headings: [...document.querySelectorAll('main h2, main h3')].filter(e => e.textContent.trim().startsWith(w)).map(e => e.textContent.trim())})""", MU.CLOSED_KO)
+            check("the home draws no closed section", not closed["sections"] and not closed["headings"], closed)
+
+            for a in MU.ACTIONS:
+                gid = a["gid"]; step = f"{gid}"
+                try:
+                    home(gid); f = own(gid)
+                    check(f"{gid}: the row's form is shown", f.is_visible(), None)
+                    before = MU.stored(gid); sent = None
+                    for act in a["press"]:
+                        if act[0] == "pick": f.locator("label.acard").nth(act[1]).click()
+                        elif act[0] == "type": f.locator("textarea").fill(act[1])
+                        elif act[0] == "copy": f.locator("xpath=ancestor::li[1]").locator("button.copy").first.click()
+                        elif act[0] == "send":
+                            with pg.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/answer"), timeout=10000) as ri:
+                                f.locator(f'button[name="act"][value="{act[1]}"]').click()
+                            sent = ri.value
+                    if sent is not None:
+                        check(f"{gid}: the server takes the send", sent.status == 200, sent.status)
+                        pg.wait_for_timeout(700)      # the page then opens where the server said
+                        check(f"{gid}: no error line after the send", not errlines(), errlines())
+                    check(f"{gid}: the item's record is different after the press", MU.stored(gid) != before)
+                    check(f"{gid}: no script error", not errs, errs)
+                except Exception as e:
+                    check(f"{gid}: the action could be pressed", False, str(e).splitlines()[0] if str(e) else repr(e)); shot(step)
+                errs.clear()
+
+            home()
+            tile = pg.locator('nav#counts a.hcard[href*="/closed"]')
+            check("the Closed card is one link to the review page", tile.count() == 1, tile.count())
+            if tile.count() == 1:
+                check("the Closed card says the Closed word in Korean", MU.CLOSED_KO in tile.inner_text(), tile.inner_text())
+                try:
+                    with pg.expect_navigation(timeout=10000) as nav: tile.click()
+                    pg.wait_for_timeout(700)
+                    check("the Closed card opens the review page", nav.value.status == 200 and "/closed" in pg.url and pg.locator("main").count() > 0, (nav.value.status, pg.url))
+                    check("no script error on the review page", not errs, errs); shot("closed")
+                except Exception as e:
+                    check("the Closed card opens the review page", False, str(e).splitlines()[0]); shot("closed")
+            ctx.close(); br.close()
+    finally:
+        env.stop()
+    print(("ok" if not fails else "FAILED") + f": main user check, {tag}" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(); ap.add_argument("--width", type=int); ap.add_argument("--scheme", choices=("light", "dark"))
+    a = ap.parse_args()
+    code = one(a.width, a.scheme) if a.width and a.scheme else parent()
+    sys.stdout.flush(); os._exit(code)
