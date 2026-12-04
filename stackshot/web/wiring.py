@@ -64,6 +64,7 @@ from stackshot.service import create as _create_svc
 from stackshot.service import gates as _gates
 from stackshot.service import update as _update_svc
 from stackshot.service import item_read as _item_read
+from stackshot.service import admission as _admission
 from stackshot.service import agents as _agents
 from stackshot.service import contacts as _contacts
 from stackshot.service import pane_recovery as _pane_recovery
@@ -241,6 +242,7 @@ def install_late() -> None:
     # is looked up on that module when it runs), the page keepers of a project's agents, the page debt's marks and the time zone. A hook leaves this table when the area that holds it
     # moves under service/ and does not import the telling.
     _telling.install(_telling.Hooks(
+        admission_pick=_late_in(_admission, "pick_for"),
         back_agent=_late_in(_agent_names, "_back_agent"),
         builder_for=_late_in(_agents, "_builder_for"),
         check_changed=lambda *a, **k: _checks.check_changed(*a, **k),

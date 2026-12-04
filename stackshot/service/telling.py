@@ -64,6 +64,7 @@ _title = _anc.notice_title  # the one helper every notice line in this file name
 class Hooks:
     """What the telling still reaches in server.py (the hand-off record's functions, the page keepers of a project's agents, the page debt's marks and the time zone), in the names they have
     there without the leading underscore. web/wiring.py builds one and gives it to `install`. A hook that reads a value is a function with no argument."""
+    admission_pick: Callable[..., Any]  # service/admission.py: pick_for (admission reads the telling, so the telling cannot import it)
     back_agent: Callable[..., Any]  # service/agent_names.py _back_agent
     builder_for: Callable[..., Any]  # agents._builder_for
     check_changed: Callable[..., Any]  # server lambda to checks.check_changed
@@ -588,18 +589,12 @@ def no_front(who: str, project: str, admit: bool = False, stamp: bool = False) -
         return who
     if not front_sender(who):
         if admit and who == h.builder_for(project):
-            return _admitted(project, stamp) or who
+            return h.admission_pick(project, write=stamp) or who
         return who
     if admit:
-        return _admitted(project, stamp)
+        return h.admission_pick(project, write=stamp)
     b = h.handoff_builder(project)
     return b[0] if b else ""
-
-
-def _admitted(project: str, stamp: bool) -> str:
-    from stackshot.service import admission as _admission      # admission reads the telling module: imported where it is used
-    b = _admission.pick_for(project, write=stamp)
-    return b
 
 
 def auto_mover(who: str, project: str, admit: bool = False, stamp: bool = False) -> str:
