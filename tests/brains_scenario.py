@@ -503,7 +503,7 @@ def refused_with(label, want):
         tl_ = page_debt.page_io().add_timeline("projects/beta-one", "2026-11-02", "s", "", "test")
     c_ = calls()
     check(f"14 {label}: put refused, read None, timeline says why, none runs the CLI, nothing raised",
-          st_ == "refused" and content_ is None and str(SF) in note_ and want in note_ and str(SF) in tl_ and c_ == [], (st_, note_, content_, tl_, c_))
+          st_ == "refused" and content_ is None and str(SF) in note_ and want in err_.getvalue() and str(SF) in tl_ and c_ == [], (st_, note_, content_, tl_, c_))   # the note is cut at about 200 characters: a long temp path pushes the reason past it, so the reason is checked on stderr (whole)
     check(f"14 {label}: said once, naming the brain and the path, and carries no secret", err_.getvalue().count("second brain 'second'") == 1 and str(SF) in err_.getvalue()
           and not leaks(err_.getvalue(), note_, tl_), err_.getvalue())
 SF.unlink()
@@ -1166,7 +1166,7 @@ try:
         c_ = calls(); err_ = e_.getvalue()
         check(f"21 {label}: every call is refused (exit 2) with 'refused: the default brain: secret_file <path> ...', and no CLI ran",
               (rc_, rc2_) == (2, 2) and out_.startswith("refused: the default brain: secret_file ") and str(DSF) in out_ and want in out_ and out2_ == out_ and c_ == [], (rc_, out_, rc2_, c_))
-        check(f"21 {label}: the page store refuses a put, reads None and puts the reason on a timeline line", st_ == "refused" and want in note_ and got_[0] is None and want[:7] in tl_, (st_, note_, got_, tl_))   # the timeline line is cut at about 200 characters
+        check(f"21 {label}: the page store refuses a put, reads None and puts the reason on a timeline line", st_ == "refused" and want in why_ and "refused: the default brain: secret_file" in note_ and got_[0] is None and "refused: the default brain: secret_file" in tl_, (st_, note_, got_, tl_, why_))   # the note and the timeline line are cut at about 200 characters, so a long temp path pushes the reason past the cut: the reason is checked on prepare's whole text, the cut texts only by their stable prefix
         check(f"21 {label}: the environment it comes with holds no secret (not even the parent's)", why_ and SK not in env_, (env_, why_))
         check(f"21 {label}: said once on stderr, naming the default brain and the path", err_.count("brains: the default brain: ") == 1 and str(DSF) in err_ and "its gbrain CLI calls are refused" in err_, err_)
         check(f"21 {label}: no value in any text", not dleaks(err_, out_, out2_, note_, tl_, why_, _cfg.notes()), (err_, out_))
