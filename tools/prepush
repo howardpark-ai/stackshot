@@ -2,7 +2,7 @@
 """tools/prepush — the checks to run on a branch before pushing it (CONTRIBUTING.md, "Before a push"). Stdlib only (Python 3.12+).
 
     tools/prepush [--body-file F] [--title T]   the quick checks of HEAD against origin/main: seconds, and no test suite
-    tools/prepush --suites [...]                the same, then the suites that scan whole trees: only where tests may run
+    tools/prepush --suites [...]                the same, then the suites that scan whole trees, each sent to the test runner
     tools/prepush --hook                        the part .githooks/pre-push runs: the retired-terms lint of the checked-out tree
 
 Every check is an existing tool or suite run as a command; none of their logic is here. Quick checks: the branch name, commit
@@ -11,10 +11,18 @@ snapshot or the PR body's line (tools/tool_text.py touched); the suite pick (tes
 ran and what is left to you. A --title with no Conventional prefix also prints one `warn title:` line (tools/title_check.py); it is
 advice, not a check, and does not change the exit code. Exit 0: every check that ran passed. Exit 1: one failed or could not run. Exit 2: wrong usage.
 
+--suites sends each whole-tree suite to the test runner instead of running it where it was typed: `dio-run --timeout 900 -- tests/run-suite
+<name>` from the checkout (`--git history` for the suite that reads git history), so the checks above stay on this machine. When dio-run
+exits 75 (its host is unreachable, the suite never ran) the machine's own test launcher (docs/development.md, "Sending test runs to another machine") gets the
+suite, if one is configured. Already under a runner (it sets DIO_RUN, GWEN_RUN or STACKSHOT_TEST_LAUNCHED), or with no dio-run on PATH, the
+suites run in place. A machine that runs no tests names itself in the environment variable STACKSHOT_NO_TEST_HOSTS (host names) or in
+the file `stackshot/no-test-hosts` of the config folder (one per line): there a plain `tools/prepush --suites` is refused with exit 2 and a
+line naming the way out, `dio-run --timeout 1800 -- tools/prepush --suites ...`.
+
 An extra check of your own: set STACKSHOT_PREPUSH_EXTRA to a shell command (empty by default). It runs from the checkout's root
 after the quick checks (not with --hook), with PREPUSH_BASE (the fork point), PREPUSH_BODY_FILE and PREPUSH_TITLE (empty when not
 given) in its environment, and a non-zero exit fails this command."""
-import argparse, os, subprocess, sys
+import argparse, os, shutil, socket, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,6 +30,10 @@ ROOT = Path(__file__).resolve().parent.parent
 # by name can fail them: they run before every push, whatever the pick says.
 WHOLE_TREE = ("until_write", "retired_terms", "neutral_install", "tool_text", "suitemap")
 SUITE_TIMEOUT = 900
+RUNNER = "dio-run"
+UNREACHABLE = 75                       # the runner's exit when its host could not be reached and the command never ran
+RUNNING_UNDER = ("DIO_RUN", "GWEN_RUN", "STACKSHOT_TEST_LAUNCHED")   # set in the environment of a command a runner or the launcher started
+HISTORY_SUITES = ("suitemap",)         # the suites that read the checkout's git history: the runner's copy keeps it (`--git history`)
 RUN = "uv run --locked --only-group tests python tests/suitemap.py run -T 600"
 
 
@@ -87,13 +99,55 @@ def pick_suites(report, base):
     return "all" if words == ["all"] else words
 
 
+def under_runner():
+    """True when a test runner or the test launcher carries this process (it sets one of RUNNING_UNDER in the command's environment)"""
+    return any(os.environ.get(v) for v in RUNNING_UNDER)
+
+
+def no_test_hosts():
+    """the host names that run no tests: STACKSHOT_NO_TEST_HOSTS (commas or spaces), else the lines of <config home>/stackshot/no-test-hosts"""
+    said = os.environ.get("STACKSHOT_NO_TEST_HOSTS")
+    if said is None:
+        path = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "stackshot" / "no-test-hosts"
+        try:
+            said = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            said = ""
+    return {w for line in said.splitlines() for w in line.split("#")[0].replace(",", " ").split()}
+
+
+def refusal():
+    """the one line that refuses `--suites` on a machine that runs no tests and is not under a runner, or None"""
+    host = socket.gethostname()
+    if under_runner() or host not in no_test_hosts():
+        return None
+    return f"prepush: --suites runs no suite on {host}: type it under the runner: `{RUNNER} --timeout 1800 -- tools/prepush --suites ...`"
+
+
+def run_suite(name):
+    """(exit code, stdout, stderr) of one suite. Under a runner already, or with no runner on PATH: tests/run-suite in place. Otherwise
+    through the runner, and when it cannot reach its host (75: the suite never ran) through the machine's test launcher, if it has one."""
+    inner = [ROOT / "tests/run-suite", name]
+    if under_runner() or not shutil.which(RUNNER):
+        return call(inner, timeout=SUITE_TIMEOUT)
+    mode = "history" if name in HISTORY_SUITES else "snapshot"
+    # the runner's copy and queue time come on top of the suite's own limit
+    rc, out, err = call([RUNNER, "--timeout", SUITE_TIMEOUT, "--git", mode, "--", "tests/run-suite", name], timeout=SUITE_TIMEOUT + 300)
+    if rc == UNREACHABLE and (ROOT / "tests/_launcher.py").is_file():
+        # the launcher's own line is the answer to "is one configured and usable": it prints nothing when the run stays here
+        lrc, line, _ = call([sys.executable, ROOT / "tests/_launcher.py", "resolve", name], env={**os.environ, "STACKSHOT_TEST_LAUNCHER_QUIET": "1"})
+        if lrc == 0 and line.strip():
+            rc, out, err = call(inner, timeout=SUITE_TIMEOUT + 300)
+    return rc, out, err
+
+
 def run_suites(report):
-    """the whole-tree suites, one at a time through tests/run-suite (which sets up the environment and any configured launcher)"""
+    """the whole-tree suites, one at a time, each through the test runner (see suite_command)"""
     for name in WHOLE_TREE:
         if not (ROOT / f"tests/{name}_scenario.py").is_file():
             report.result(f"suite {name}", False, "could not run: no such suite in this checkout")
             continue
-        rc, out, err = call([ROOT / "tests/run-suite", name], timeout=SUITE_TIMEOUT)
+        rc, out, err = run_suite(name)
         if rc != 0:
             # the failing checks alone when the suite names them (its last lines may be noise), else the end of what it printed
             failed = [line[:400] for line in out.splitlines() if line.startswith("FAIL")]
@@ -108,9 +162,12 @@ def main(argv=None):
     ap.add_argument("--body-file", metavar="F", help="the PR body: its text is checked, and its `tool-text: unchanged:` line counts")
     ap.add_argument("--title", help="the PR title: its text is checked")
     mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--suites", action="store_true", help="also run the whole-tree suites (only on a machine that may run tests)")
+    mode.add_argument("--suites", action="store_true", help="also run the whole-tree suites, each through the test runner (refused on a machine named in STACKSHOT_NO_TEST_HOSTS, unless under the runner)")
     mode.add_argument("--hook", action="store_true", help="the pre-push hook's part: the retired-terms lint only")
     a = ap.parse_args(argv)
+    if a.suites and (said := refusal()):
+        print(said, file=sys.stderr)
+        return 2
     body = str(Path(a.body_file).resolve()) if a.body_file else ""
     report = Report()
     lint = ("retired terms", "tools/retired_terms.py", "--root", ROOT, "--config", ROOT / "tests/retired_terms.toml")
@@ -159,13 +216,13 @@ def main(argv=None):
     print(f"\nprepush: ran {len(report.ran)} check(s): {', '.join(report.ran)}")
     left = []
     if not a.suites:
-        left.append(f"the whole-tree suites, on a machine that may run tests (or rerun there with --suites):\n      {RUN} {' '.join(WHOLE_TREE)}")
+        left.append(f"the whole-tree suites, sent to the test runner (or rerun with --suites, under the runner where this machine runs no tests):\n      {RUN} {' '.join(WHOLE_TREE)}")
     if picked == "all":
         left.append("the pick is every suite: CI runs it on the PR; run here what covers your change (`tests/run-suite <name>`)")
     elif picked is None:
         left.append("the suites your change reaches: the pick could not be made")
     elif rest := [s for s in picked if s not in WHOLE_TREE]:
-        left.append(f"the picked suites, on a machine that may run tests:\n      {RUN} {' '.join(rest)}")
+        left.append(f"the picked suites, sent to the test runner:\n      {RUN} {' '.join(rest)}")
     if a.title is None or not body:
         left.append("the PR title and body text: pass --title and --body-file")
     print("prepush: left to you:" + ("".join(f"\n  - {x}" for x in left) if left else " nothing"))

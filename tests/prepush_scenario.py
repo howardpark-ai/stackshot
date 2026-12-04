@@ -3,7 +3,7 @@
 called. Each mistake a check exists for is planted on a branch and the command must fail on it; the clean branch must pass.
 
     tests/run-suite prepush   (or python3: stdlib and git only)   → exit 0 / 1"""
-import importlib.machinery, importlib.util, os, pathlib, shutil, subprocess, sys
+import importlib.machinery, importlib.util, os, pathlib, shutil, socket, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -137,27 +137,74 @@ check("--suites with --hook is wrong usage", rc == 2, (rc, out))
 
 # ---- --suites
 branch("fix/suites"); commit()
-rc, out = run("--suites")
-check("--suites runs every whole-tree suite through the runner", rc == 0 and calls()[1:] == [f"suite {n}" for n in WHOLE], (rc, calls(), out))
+rc, out = run("--suites", DIO_RUN="1")
+check("--suites under a runner runs every whole-tree suite in place", rc == 0 and calls()[1:] == [f"suite {n}" for n in WHOLE], (rc, calls(), out))
 check("and leaves only the other picked suites", "run -T 600 alpha\n" in out and "the whole-tree suites," not in out, out)
-rc, out = run("--suites", BAD="neutral_install")
+rc, out = run("--suites", BAD="neutral_install", DIO_RUN="1")
 check("a failing suite fails the command and shows its failing check once", rc == 1 and line(out, "suite neutral_install") == "FAIL" and out.count("a planted check") == 1
       and line(out, "suite suitemap") == "ok  ", (rc, out))
 os.remove(R / "tests/tool_text_scenario.py")
-rc, out = run("--suites")
+rc, out = run("--suites", DIO_RUN="1")
 check("a whole-tree suite that is missing fails as could not run", rc == 1 and line(out, "suite tool_text") == "FAIL" and "could not run" in out, (rc, out))
+write("tests/tool_text_scenario.py", "")
+
+# ---- --suites through the test runner: a fake dio-run that records its words and runs the command after `--`, and a fake launcher
+BIN = T / "bin"; BIN.mkdir()
+(BIN / "dio-run").write_text('#!/bin/sh\necho "dio-run $*" >>"$CALLS"\nwhile [ "$1" != -- ]; do shift; done; shift\n[ -z "${DIO_EXIT:-}" ] || exit "$DIO_EXIT"\nDIO_RUN=1 exec "$@"\n')
+(BIN / "launch").write_text("#!/bin/sh\nexit 0\n")
+for f in (BIN / "dio-run", BIN / "launch"): f.chmod(0o755)
+NOBIN = T / "nobin"; NOBIN.mkdir(); (NOBIN / "git").symlink_to(shutil.which("git"))
+VIA = {"PATH": f"{BIN}:{ENV['PATH']}"}
+HOST = socket.gethostname()
+def fresh(*args, **env):
+    (T / "calls").write_text("")
+    return run(*args, **env)
+INPLACE = [f"suite {n}" for n in WHOLE]
+branch("fix/runner"); shutil.copy(os.path.join(SCR, "_launcher.py"), R / "tests/_launcher.py"); commit()
+rc, out = fresh("--suites", **VIA)
+want = [f"dio-run --timeout 900 --git {'history' if n == 'suitemap' else 'snapshot'} -- tests/run-suite {n}" for n in WHOLE]
+check("--suites sends each whole-tree suite to dio-run (history for the one that reads it), and the quick checks stay here",
+      rc == 0 and calls()[1:] == [x for n, w in zip(WHOLE, want) for x in (w, f"suite {n}")] and line(out, "tool text") == "ok  ", (rc, calls(), out))
+rc, out = fresh("--suites", DIO_EXIT="75", **VIA)
+check("dio-run that cannot reach its host (75) and no launcher: the suite fails and nothing runs here",
+      rc == 1 and line(out, "suite until_write") == "FAIL" and not any(c.startswith("suite ") for c in calls()), (rc, calls(), out))
+rc, out = fresh("--suites", DIO_EXIT="75", STACKSHOT_TEST_LAUNCHER="launch", **VIA)
+check("dio-run that cannot reach its host (75), with a launcher: the suite goes to the machine's launcher through tests/run-suite",
+      rc == 0 and calls()[1:3] == [want[0], f"suite {WHOLE[0]}"], (rc, calls(), out))
+rc, out = fresh("--suites", DIO_EXIT="3", STACKSHOT_TEST_LAUNCHER="launch", **VIA)
+check("any other exit of dio-run is the suite's own: no second run, and the suite fails",
+      rc == 1 and line(out, "suite until_write") == "FAIL" and not any(c.startswith("suite ") for c in calls()), (rc, calls(), out))
+for var in ("DIO_RUN", "GWEN_RUN", "STACKSHOT_TEST_LAUNCHED"):
+    rc, out = fresh("--suites", **{var: "1"}, **VIA)
+    check(f"already under a runner ({var} set): no runner is started again", rc == 0 and calls()[1:] == INPLACE, (rc, calls(), out))
+rc, out = fresh("--suites", PATH=str(NOBIN))
+check("no dio-run installed, not a machine that runs no tests: the suites run in place", rc == 0 and calls()[1:] == INPLACE, (rc, calls(), out))
+
+# ---- --suites is refused on a machine that runs no tests (named in STACKSHOT_NO_TEST_HOSTS or the config file), unless a runner carries it
+for how, env in (("the environment", {"STACKSHOT_NO_TEST_HOSTS": f"other-box, {HOST}"}), ("the config file", {})):
+    if not env: (T / "xdg/stackshot").mkdir(parents=True); (T / "xdg/stackshot/no-test-hosts").write_text(f"# the hosts\nother-box\n{HOST}  # this one\n")
+    rc, out = fresh("--suites", **env, **VIA)
+    check(f"--suites on a machine named in {how}, outside a runner, is refused with the dio-run command on one line, and nothing ran",
+          rc == 2 and "dio-run --timeout 1800 -- tools/prepush --suites" in out and len(out.strip().splitlines()) == 1 and calls() == [], (rc, calls(), out))
+    rc, out = fresh("--suites", DIO_RUN="1", **env, **VIA)
+    check(f"on a machine named in {how}, under dio-run, the suites run in place", rc == 0 and calls()[1:] == INPLACE, (rc, calls(), out))
+    rc, out = fresh(**env, **VIA)
+    check(f"without --suites a machine named in {how} runs the quick checks as before, and no suite", rc == 0 and calls() == [f"select --base {base} --to HEAD"], (rc, calls(), out))
+rc, out = fresh("--suites", STACKSHOT_NO_TEST_HOSTS="other-box", **VIA)
+check("a machine that is not named is not refused", rc == 0 and calls()[1] == want[0], (rc, calls(), out))
+shutil.rmtree(T / "xdg")
 
 # ---- the extra check
 branch("fix/extra"); commit()
-rc, out = run()
+rc, out = fresh()
 check("no extra check unless the setting holds one", "extra check" not in out, out)
-rc, out = run(STACKSHOT_PREPUSH_EXTRA='echo "seen $PREPUSH_BASE"')
+rc, out = fresh(STACKSHOT_PREPUSH_EXTRA='echo "seen $PREPUSH_BASE"')
 check("the extra check runs with the fork point", rc == 0 and f"seen {base}" in out, (rc, out))
-rc, out = run(STACKSHOT_PREPUSH_EXTRA="exit 3")
+rc, out = fresh(STACKSHOT_PREPUSH_EXTRA="exit 3")
 check("a failing extra check fails the command", rc == 1 and line(out, "extra check") == "FAIL", (rc, out))
-rc, out = run(STACKSHOT_PREPUSH_EXTRA="no-such-command-here")
+rc, out = fresh(STACKSHOT_PREPUSH_EXTRA="no-such-command-here")
 check("an extra check that cannot run fails the command", rc == 1 and line(out, "extra check") == "FAIL", (rc, out))
-rc, out = run("--hook", STACKSHOT_PREPUSH_EXTRA="exit 3")
+rc, out = fresh("--hook", STACKSHOT_PREPUSH_EXTRA="exit 3")
 check("--hook runs the retired-terms lint only", rc == 0 and "extra check" not in out and "tool text" not in out and not any(c.startswith("suite ") for c in calls()), (rc, calls(), out))
 
 # ---- the pre-push hook
