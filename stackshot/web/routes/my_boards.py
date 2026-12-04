@@ -4,7 +4,7 @@
 holds is read by web/all_boards.py, only for boards the file lists for the person), one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
 The one renderer draws the page for any scope, always at `/`: every board of the person's, `/?board=a` one board, `/?board=a,b` a combination. A chip filters in place and never changes the path; this server's own bare address `/<name>` (also `/<name>/`, the mark BoardAddress puts on the request) is a redirect to `/?board=<name>`, after its sign-in and membership check, and the board's other addresses under `/<name>/` are as before. A board the person is not on and a board there is none of get the same 404 as BoardAddress gives (`not_found`).
 A page that shows boards keeps itself current (web/landing_live.py): it polls its own address and swaps what changed in place, or shows the home's "newer board" notice while the home's busy guard holds.
-The Closed card of these pages opens the review (`closed_href`): one board's own Closed page, or for several `GET /closed?board=a,b` (`closed_review`, one section per board linking to its own page). `GET /boards` is an alias that sends the browser to `/`.
+The Closed card of these pages opens the review (`closed_href`): one board's own Closed page, or for several `GET /closed?board=a,b` (`closed_review`, the Closed page's New and Last 14 days sections with each board nested in them). `GET /boards` is an alias that sends the browser to `/`.
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
 header made from a bearer token), so the caller is known from the board's own session, and the boards are those the front door's members file lists for that sign-in address
@@ -175,8 +175,8 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
         cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards]))
         chips = _view.chips([n for n, _t in boards], _scope_href, scope, _view.totals_tip(reads))
-        body = board.sent_notes_html() + (_view.closed_body(reads, closed_of) if closed else _view.body(reads, _own, heading))
-        tail = R.row_scripts(f"<script>{R._brief.JS}</script>")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py)
+        body = board.sent_notes_html() + (_view.closed_body(reads, _own, closed_of) if closed else _view.body(reads, _own, heading))
+        tail = R.row_scripts(f"<script>{R._brief.JS}</script>") + (f"<script>{R._LANDED_JS}</script>" if closed else "")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py); the Closed page's own script: Clear, Clear all and Undo in place, each post to the board its form names
         panel = R._brief.panel_html()
         conn = _live.banner(board.when(board.now))
     else:
@@ -263,9 +263,9 @@ async def root(request: Request) -> Response:
 
 
 async def closed_review(request: Request) -> Response:
-    """`GET /closed?board=a,b` (routes/ui_api.py landed_page sends it here when the query names boards): the Closed card's page for a combination. One section per named board with its new closes and a link to
-    that board's own Closed page, where the New section is cleared (Board.landed_html: a Clear form per close, Clear all, Undo). One board is a redirect to its page, a name that is no board of the person's the
-    one 404 `root` gives, and a person who is signed out gets what `root` gives. The forms stay each board's own: another board's are on its server, so this page links to them and holds none."""
+    """`GET /closed?board=a,b` (routes/ui_api.py landed_page sends it here when the query names boards): the Closed card's page for a combination: the Closed page's New and Last 14 days sections with a sub-section per named board in each
+    (all_boards_view.closed_body), a Clear form per close, Clear all per board and Undo, each posting to the board the close belongs to (this server's own `/landed/clear`, another board's `/<name>/landed/clear` at the edge).
+    One board is a redirect to its own page, a name that is no board of the person's the one 404 `root` gives, and a person who is signed out gets what `root` gives."""
     who = _signin._ui_signed_address(request)
     if not who or not _door_members.listed(who):
         if not _signin._ui_is_navigation(request):

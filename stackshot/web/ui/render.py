@@ -1031,6 +1031,12 @@ def _top_fold(sid: str, h2: str, body: str, is_open: bool = False, aside: str = 
     # content and merges its name into the summary's ("Runners Move Runners section"); beside it, the summary keeps the title as its name and the grip its own.
     grip = _pgrip(sid) if sid in _PANEL_LABELS else ""
     return f'<section id="{sid}"><details class="fold" data-fold="{sid}"{" open" if is_open else ""}><summary>{h2}</summary>{body}</details>{grip}{aside}</section>'
+def new_head(n: int) -> str:
+    """The heading of the Closed page's New section (the h2, its count and its "?"): the board's own page and the all-boards page's review draw it here."""
+    return _xp.head(f'<h2 class="lsec">{_t("closed.new")} <span class="count">{n}</span></h2>', _xp.explain("closed-new", _t("closed.new_help"), _t("closed.new")))
+def completed_head(n: int) -> str:
+    """The heading of the Closed page's Last 14 days section."""
+    return _xp.head(f'<h2 class="lsec">{_t("closed.last14")} <span class="count">{n}</span></h2>', _xp.explain("closed-last14", _t("closed.last14_note"), _t("closed.last14")))
 def state_fold(sid: str, title: str, n: int, body: str, which: str) -> str:
     # The one heading of a state list (Your move, On agent, Queued for release, Waiting): the h2 with its count, open by default for Your move and Queued for release, and Queued for release's "?" beside it.
     # The home page's lists and the all-boards page's state sections both draw their heading here, so the two cannot drift apart.
@@ -1617,19 +1623,20 @@ tick();setInterval(tick,30000);
 function live(sec){return [].filter.call(sec.querySelectorAll('li.lrow'),function(x){return!x.classList.contains('lcleared')})}
 function counts(){var n=live(M).length;
 [].forEach.call(M.querySelectorAll('#new details.hscope'),function(g){var c=g.querySelector('summary h3 .count');if(c)c.textContent=String(live(g).length)});
-var h=M.querySelector('#new h2.lsec .count');if(h)h.textContent=String(n);var a=M.querySelector('form.lmark');if(a)a.hidden=!n}
+var h=M.querySelector('#new h2.lsec .count');if(h)h.textContent=String(n);[].forEach.call(M.querySelectorAll('form.lmark'),function(a){a.hidden=!live(a.closest('details.hscope')||M).length})}
 function mk(cls,look,action,key,label,aria){var f=document.createElement('form');f.className=cls;f.method='post';f.action=action;
 var i=document.createElement('input');i.type='hidden';i.name='keys';i.value=key;var b=document.createElement('button');b.type='submit';b.className=look;b.textContent=label;b.setAttribute('aria-label',SST('js.closed.aria',{label:label,id:aria}));
 f.appendChild(i);f.appendChild(b);return f}
 function setState(li,cleared,ok){var act=li.querySelector('.ir-act');if(!act){act=document.createElement('div');act.className='ir-act';li.appendChild(act)}var old=act.querySelector('form, span.lgone'),k=li.getAttribute('data-key'),id=(li.querySelector('.ir-id')||{}).textContent||'';
 li.classList.toggle('lcleared',cleared||ok===false);var nf;
 if(ok===false){nf=document.createElement('span');nf.className='lgone';nf.textContent=SST('js.closed.not_restored')}
-else if(cleared)nf=mk('lundo','b','@ROOT@/landed/unclear',k,SST('js.closed.undo'),id);
-else nf=mk('lclear','b','@ROOT@/landed/clear',k,SST('js.closed.clear'),id);
+else{var R='@ROOT@',U='@ROOT@/landed/unclear',C='@ROOT@/landed/clear',m=/^(.*)\/landed\/(un)?clear$/.exec(old?old.getAttribute('action')||'':'');if(m&&m[1]!==R){U=m[1]+U.slice(R.length);C=m[1]+C.slice(R.length)}      /* a board's own form keeps its board's address (the page of several boards) */
+if(cleared)nf=mk('lundo','b',U,k,SST('js.closed.undo'),id);
+else nf=mk('lclear','b',C,k,SST('js.closed.clear'),id)}
 if(old)old.replaceWith(nf);else act.insertBefore(nf,act.firstChild)}
 document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.lclear,form.lundo,form.lmark'))return;
 ev.preventDefault();var all=f.classList.contains('lmark'),undo=f.classList.contains('lundo'),li=f.closest('li.lrow'),inp=f.querySelector('input[name=keys]');
-var lis=all?live(M):li?[li]:[];if(all)inp.value=lis.map(function(x){return x.getAttribute('data-key')}).join(',');
+var lis=all?live(f.closest('details.hscope')||M):li?[li]:[];if(all)inp.value=lis.map(function(x){return x.getAttribute('data-key')}).join(',');
 if(!inp.value||f.hasAttribute('data-pending')||lis.some(function(x){return x.hasAttribute('data-pending')}))return;
 [].forEach.call(M.querySelectorAll('.lerr'),function(e){e.remove()});
 var was=lis.map(function(x){return x.classList.contains('lcleared')});
@@ -4333,7 +4340,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                  f'{side(_t("closed.older"), page + 1 if page < pages else 0, "next")}</nav>') if pages > 1 else ""
         body = self.scope_sections("closed.completed", rows, lambda r: self.done_row(r, named=True)) if rows else f'<p class="empty">{_t("page.none")}</p>'
         showing = f'<p class="lpgnote">{esc(_t("closed.showing", first=first + 1, last=first + len(rows), n=n))}</p>' if rows and pages > 1 else ""
-        head = _xp.head(f'<h2 class="lsec">{_t("closed.last14")} <span class="count">{n}</span></h2>', _xp.explain("closed-last14", _t("closed.last14_note"), _t("closed.last14")))
+        head = completed_head(n)
         return f'<section id="completed" class="lcompleted">{head}{showing}{body}{pager}</section>'
 
     # ---------------- Landed ----------------
@@ -4360,6 +4367,18 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         entry = self.proj.get(k) if isinstance(self.proj.get(k), dict) else {}
         sc = _prj.scope_of(k, entry, self.proj)
         return sc, (order.index(sc) if sc in order else len(order))
+    def landed_line(self, rec, r, mark=True):
+        """One close of the New section as the one row: the outcome as its tag, `#id title` with the close's age at the right, the close reason behind the guide line, Clear under the reason (where Your move has its Send; none for mark=False).
+        The Closed page draws it, and so does the row list the board sends the all-boards page (home_rows.py), whose Clear form posts to this board's own `/landed/clear`."""
+        e = esc
+        oc, why, _sup = outcome_of(r)
+        key = _ld.key(rec["gid"], rec["ts"])
+        clear = (f'<form class="lclear" method="post" action="{under("/landed/clear")}"><input type="hidden" name="keys" value="{e(key)}">'
+                 f'<button type="submit" class="b" aria-label="{e(_t("js.closed.aria", label=_t("js.closed.clear"), id=rid(r)))}">{_t("js.closed.clear")}</button></form>') if mark else ""
+        when = (f'<span class="tip ir-age lago" data-ts="{int(rec["ts"])}" data-tip="{e(self.when(rec["ts"]))} {e(_cfg.tz_abbr(datetime.datetime.fromtimestamp(rec["ts"], self.now.tzinfo)))}" title="">'
+                f'{e(landed_ago(self.now.timestamp() - rec["ts"]))}</span>')
+        return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=self.bare(r["subject"]), age_html=when, detail_html=e(why) if why else "",
+                       actions_html=clear, li_class="lrow", data=f'data-key="{e(key)}"', project_html=self.project_line(r), edge=_ui.NEW)
     def landed_html(self, mark=True, page=None) -> str:
         """The Closed page (GET /closed, the Landed page renamed, behind the board's sign-in; /landed redirects here): two sections, New (one entry per close that the owner has not cleared) and Last 14 days (completed_html). Both draw their rows the way home's lists do (scope_sections, ui/groups.py): one foldable subsection per scope (work, home, ops as sala's sidebar has them, from the project's scope in projects.py) in [project_scopes] order, the scope's name and its row count in the summary, open by default; the entries of a scope newest first. A row names its project in a small line above the title (project_line), as home's rows do, and its card has the green New edge.
         An entry is the one row (ui/kit.py): the outcome tag (Done, Dropped), `#id title` with the close's age beside it ("12m ago", "30h ago"; the exact time in the board's zone on hover), the close reason behind the guide line (wrapped, never cut),
@@ -4367,21 +4386,10 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         Clear all (every key on the page) button, and opening the page clears nothing. The page's script (_LANDED_JS) keeps a cleared line in place, dimmed, with an Undo (`/landed/unclear`) until the page is reloaded. Clear all sits at the top, above the list. mark=False draws no buttons.
         Below the groups, the Completed section (completed_html); `page` is the page of it asked for (?page=N)."""
         e = esc; rows = self.landed_rows()
-        now_ts = self.now.timestamp()
-        def line(rec, r):
-            oc, why, _sup = outcome_of(r)
-            key = _ld.key(rec["gid"], rec["ts"])
-            clear = (f'<form class="lclear" method="post" action="{under("/landed/clear")}"><input type="hidden" name="keys" value="{e(key)}">'
-                     f'<button type="submit" class="b" aria-label="{e(_t("js.closed.aria", label=_t("js.closed.clear"), id=rid(r)))}">{_t("js.closed.clear")}</button></form>') if mark else ""
-            when = (f'<span class="tip ir-age lago" data-ts="{int(rec["ts"])}" data-tip="{e(self.when(rec["ts"]))} {e(_cfg.tz_abbr(datetime.datetime.fromtimestamp(rec["ts"], self.now.tzinfo)))}" title="">'
-                    f'{e(landed_ago(now_ts - rec["ts"]))}</span>')
-            # the one row: the outcome as its tag, `#id title` with the close's age at the right, the close reason behind the guide line, Clear under the reason (where Your move has its Send)
-            return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=self.bare(r["subject"]), age_html=when, detail_html=e(why) if why else "",
-                           actions_html=clear, li_class="lrow", data=f'data-key="{e(key)}"', project_html=self.project_line(r), edge=_ui.NEW)
         # the same subsections as home's lists (scope_sections): one foldable subsection per scope in [project_scopes] order, the entries of a scope newest first (landed_rows is), each a row with no who line
-        secs = self.scope_sections("closed.new", rows, lambda pr: line(*pr), row=lambda pr: pr[1])
+        secs = self.scope_sections("closed.new", rows, lambda pr: self.landed_line(*pr, mark=mark), row=lambda pr: pr[1])
         none = "" if rows else f'<p class="lnote">{esc(_t("closed.new_none"))}</p>'
-        newhead = _xp.head(f'<h2 class="lsec">{_t("closed.new")} <span class="count">{len(rows)}</span></h2>', _xp.explain("closed-new", _t("closed.new_help"), _t("closed.new")))
+        newhead = new_head(len(rows))
         btn = ('<form class="lmark" method="post" action="' + under("/landed/clear") + '"><input type="hidden" name="keys" value="' + e(",".join(self.landed_keys())) + '">'
                '<button type="submit" class="b">' + _t("closed.clear_all") + '</button></form>') if rows and mark else ""
         font_css = str(_cfg.get("instance", "font_css") or "")

@@ -6,6 +6,8 @@ markup, and the address prefix the markup was drawn with (`prefix`: the `[web] p
 board. The rows hold no token: the form is drawn hidden and the page's script asks the board's own `/answer-tokens` for it, as on the home page. The answer is kept for CACHE_SECONDS per viewer, so a
 burst of page loads draws the board once. Read only: nothing is written.
 
+`lists["landed"]` (the closes not cleared yet, the New section of the board's Closed page, each row with its own Clear form to this board's `/landed/clear`) and `lists["closed"]` (the last 14 days) are what the all-boards page's review of several boards (`/closed?board=a,b`) draws; a board of an older release sends no `landed` list, and the review links that board's own Closed page.
+
 `valid(d)` is what a reader checks before it puts a board's answer in its page: the version, the counts, and each row a string made only of the tags and attributes the board's own renderer writes (an allowlist scan, not a deny list), with every address a path on the same host.
 `parse(row)` reads one row into its tokens, the one reading both that check and the page that places a row (all_boards_view.place) use."""
 from __future__ import annotations
@@ -21,13 +23,14 @@ CACHE_SECONDS = 5.0
 CACHE_MAX = 64
 CLOSED = "closed"            # the fifth list: what the board closed in the last 14 days (the Closed card); not an actionable list, so not in LISTS
 CLOSED_ROWS = 50             # its rows kept; its count is the whole list's
+LANDED = "landed"            # the sixth list, in `lists` only: the closes not cleared yet (the New section of the board's Closed page), each with its own Clear form; its count is `new`. A board of an older release sends none
 LISTS = ("your-move", "agents", "release", "waiting")      # the home page's four lists (web/home.py YOUR_MOVE, AGENTS, ui/render.py RELEASE_LIST, web/home.py WAITING)
 VERSION = 2
 # What a row may hold: the tags and attributes the board's own home rows emit (ui/render.py home_row, ui/kit.py row, the decision cards, the note box, the step block, the Done chip, the item link) and nothing else.
 # A row is checked, not cleaned: one thing outside this list refuses the whole row (and so the board's answer), so the page never holds markup that a browser could read differently from this scan.
 _TAGS = frozenset({"li", "div", "span", "a", "p", "b", "i", "em", "strong", "small", "br", "ul", "label", "form", "input", "textarea", "button", "pre", "code", "svg", "path"})
 _VOID = frozenset({"input", "br", "path"})      # path is written `<path .../>`
-_ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expanded", "aria-hidden", "aria-label", "aria-labelledby", "checked", "class", "d", "data-at", "data-b", "data-cards", "data-gid", "data-needs-text", "data-st",
+_ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expanded", "aria-hidden", "aria-label", "aria-labelledby", "checked", "class", "d", "data-at", "data-b", "data-cards", "data-gid", "data-key", "data-needs-text", "data-st",
                     "data-step", "data-tip", "data-ts", "data-w-bad", "data-w-ok", "data-w-warn", "data-xp", "disabled", "fill", "for", "height", "hidden", "href", "id", "maxlength", "method", "name", "rel", "role", "rows", "stroke", "stroke-linecap",
                     "stroke-linejoin", "stroke-width", "tabindex", "target", "title", "type", "value", "viewBox", "width"})      # not data-base, data-board: only the page that places a row writes those
 _BARE = frozenset({"checked", "data-cards", "data-needs-text", "data-step", "disabled", "hidden"})      # the flags, which the board writes with no value and only so; every other attribute has one
@@ -36,10 +39,10 @@ _PATH = re.compile(r"/(?![/\\])[^\x00-\x20\"'<>\\`]*")      # one slash, then no
 _BAD_SEG = re.compile(r"(?:^|/)(?:\.|%2e){1,2}(?:/|$)|%2f|%5c", re.I)      # a `.` or `..` segment, in the letters or percent-encoded, or an encoded slash or backslash: a path that can leave the board
 _FRAG = re.compile(r"#[^\x00-\x20\"'<>\\`]*")
 _ABS = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][^\x00-\x20\"'<>\\`]*)?")      # a link in a row's text, on an <a> only
-_ACTION = re.compile(r"(?:/[a-z0-9][a-z0-9-]*)?/" + "items" + r"/[A-Za-z0-9._-]+/answer")      # the answer form's address, spelled so the address scans see no item page literal
+_ACTION = re.compile(r"(?:/[a-z0-9][a-z0-9-]*)?/(?:" + "items" + r"/[A-Za-z0-9._-]+/answer|landed/clear)")      # the answer form's address, spelled so the address scans see no item page literal, and the Clear form's of a New close
 _NAME = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
 _GID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-_BY_NAME = {"id": _NAME, "for": _NAME, "aria-controls": _NAME, "aria-describedby": _NAME, "aria-labelledby": _NAME, "data-xp": _NAME, "data-gid": _GID, "action": _ACTION,
+_BY_NAME = {"id": _NAME, "for": _NAME, "aria-controls": _NAME, "aria-describedby": _NAME, "aria-labelledby": _NAME, "data-xp": _NAME, "data-gid": _GID, "data-key": _NAME, "action": _ACTION,
             "target": re.compile(r"_blank"), "rel": re.compile(r"noopener( noreferrer)?"), "method": re.compile(r"post"), "name": _NAME,
             "type": re.compile(r"hidden|radio|submit|button|checkbox"), "data-ts": re.compile(r"[0-9]{1,12}"), "data-at": re.compile(r"[0-9]{1,12}"), "data-b": re.compile(r"ok|warn|bad"), "maxlength": re.compile(r"[0-9]{1,6}"), "rows": re.compile(r"[0-9]{1,3}"),
             "tabindex": re.compile(r"-?[0-9]"), "role": re.compile(r"[a-z]{1,20}"), "data-st": re.compile(r"[a-z-]{1,20}")}      # each held with fullmatch: `$` would take a value that ends in a newline
@@ -171,6 +174,7 @@ def _draw(viewer: str) -> dict[str, Any]:
     out["counts"][CLOSED] = len(board.done)
     out["lists"][CLOSED] = [board.done_row(r, named=True) for r in board.done[:CLOSED_ROWS]]
     out["new"] = board.landed_count()      # the closes of agents not cleared yet: the "N new" of the Closed card
+    out["lists"][LANDED] = [board.landed_line(rec, r) for rec, r in board.landed_rows()[:ROWS_MAX]]      # the rows of the New section, newest first: the page that shows several boards' closed rows places them and posts each Clear to this board
     return out
 
 
@@ -211,6 +215,12 @@ def valid(d: Any) -> bool:
             for r in rows:
                 if not isinstance(r, str) or len(r) > ROW_BYTES_MAX or parse(r) is None:
                     return False
+        rows = d["lists"].get(LANDED, [])      # absent from a board of an older release: the page then links that board's own Closed page
+        if not isinstance(rows, list) or len(rows) > min(d["new"], ROWS_MAX):
+            return False
+        for r in rows:
+            if not isinstance(r, str) or len(r) > ROW_BYTES_MAX or parse(r) is None:
+                return False
         return True
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, AttributeError):
         return False
