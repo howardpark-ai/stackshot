@@ -7,6 +7,7 @@ writes the line itself, so the owner never sees an item on an agent idle for ove
   due(items, gid, now, env, pane, same, subagents, anchored, queue)   the line an item is owed now, None when none: {"text", "verified", "kind"}
   pass_(items, now, env, pane, same, subagents, anchored)      [(gid, line)] of every open item that is owed one; reads only
   last_line(meta)                              the newest audit line on an item (its log entry), None when it has none
+  unread_run(meta)                             how many of its newest lines in a row said "the mover's subagents could not be read" (the audit's fault), and whether the run was told
   stamp_signal(line, now)                      the `audit` signal a line that verified something stamps as the item's last_activity, None for one that did not
 
 An item is owed a line when all of these hold, using the shared readings of silence.py (`silence.reading`, `silence.clock`):
@@ -33,7 +34,7 @@ What the pass verifies, from data the server already holds, and says in the line
     front agent's busy pane still verifies each of its items (its items are never handed on, and a stream of idle lines for a session the owner talks to says nothing true). And when the audit cannot tell, the
     item is UNKNOWN, not idle: the mover has a running subagent that is tied to none of its items (a brief that names no item and no pull request, a Build subagent started before its pull request exists), or the
     mover's state or subagents could not be read at all (an error, or no fresh snapshot naming the mover: a snapshot that is missing, older than `agent_state.MAX_AGE_S`, that does not list the mover or did not read it). An unknown line (`Audit hh:mm: a subagent of the mover is running, not tied to an item, nothing
-    verified`, kind `audit_unknown`) stamps nothing and is not `audit_idle`, so the row stays as it is and audit/hand_idle.py does not hand the item on while a subagent may be building it;
+    verified`, kind `audit_unknown`) stamps nothing and is not `audit_idle`, so the row stays as it is and audit/hand_idle.py does not hand the item on while a subagent may be building it. An unknown line of the second kind, "could not be read", is the audit's own fault, not the item's: its log entry carries `"unread": true`, and the same line twice in a row on an item, or on most of one mover's items in one pass, goes to the project's lead (service/audit_ticks.py `_unread_alarm`), once per run, never into the item's History;
   - a pull request tied to the item had a new head commit, a verification verdict (a comment whose first line is a `verify:` line, anchors/event_log.py `is_verdict`), a merge, a CI result, a review or a comment
     by a person in the last hour (a verdict whose outcome is FAIL is no verified work: the line is idle and names it, `verdict FAIL on PR n, not verified`; a newer event of any kind takes its place), as `metadata.last_pr_event` keeps it (model/last_activity.py `pr_event`): the mover's later update, step or state change takes `last_activity` over and does not hide it.
 
@@ -92,6 +93,20 @@ def last_line(meta: dict[str, Any] | None, now: float | None = None) -> dict[str
         if e.get("kind") in (KIND_OK, KIND_IDLE, KIND_UNKNOWN) and isinstance(e.get("at"), (int, float)) and not isinstance(e.get("at"), bool) and (now is None or e["at"] <= now + HOUR) and (best is None or e["at"] >= best["at"]):
             best = e
     return best
+
+
+def unread_run(meta: dict[str, Any] | None, now: float | None = None) -> tuple[int, bool]:
+    """(how many of the item's newest audit lines in a row are `unread` ones, whether one of them was already told to the project's lead). The newest line counts first and the run ends at the first line that is not one (a line dated far ahead of `now` is not read, as in `last_line`).
+    What audit_ticks._unread_alarm reads: two in a row is an audit fault, told once per run."""
+    n, told = 0, False
+    for e in sorted(_log.log_of(meta), key=lambda x: x["at"], reverse=True):
+        if now is not None and e["at"] > now + HOUR:
+            continue
+        if e.get("kind") != KIND_UNKNOWN or not e.get("unread"):
+            break
+        n += 1
+        told = told or bool(e.get("told"))
+    return n, told
 
 
 def idle_marked(meta: dict[str, Any] | None, now: float | None = None) -> bool:
@@ -200,7 +215,7 @@ def text(now: float, what: list[str], recorded: list[str] | None = None, why: li
 
 def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None, pane: Callable[[str], str] | None = None, same: Any = None,
         subagents: Callable[[str], list[dict[str, Any]]] | None = None, anchored: dict[str, Any] | None = None, queue: dict[str, str] | None = None) -> dict[str, Any] | None:
-    """The line the open item `gid` is owed now (see the module doc), or None. → {"text", "verified" (the phrases), "recorded" (those that rest on a recorded event), "kind" (audit, audit_idle or audit_unknown)}. `env.is_front(name, project)` says who is a front agent (None reads none as front). `queue` is {item: the item it is queued behind} (`silence.queued`, model/queued.py; None reads it here).
+    """The line the open item `gid` is owed now (see the module doc), or None. → {"text", "verified" (the phrases), "recorded" (those that rest on a recorded event), "kind" (audit, audit_idle or audit_unknown), "mover", and for an unknown line of the mover's subagents that could not be read "unread": the reader's reason}. `env.is_front(name, project)` says who is a front agent (None reads none as front). `queue` is {item: the item it is queued behind} (`silence.queued`, model/queued.py; None reads it here).
     `subagents(mover)` → the mover's running subagents ([{"text": description and brief, ...}], as `_mover_subagents` gives them from the agent-state snapshot; None reads none; one that raises reads the mover's subagents as unknown), `anchored` {item id: the pull requests ("owner/repo#n") anchored to it}: a subagent counts for the item only when it names
     the item or one of those pull requests."""
     item = items.get(gid) or {}
@@ -248,11 +263,13 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
     is_front = front(mover, str(meta.get("project") or ""))
     subs: list[dict[str, Any]] = []
     readable = True
+    unread = ""      # why the mover's subagents could not be read (the reader's own words), for the audit-fault message
     if subagents is not None:
         try:
             subs = [s for s in (subagents(mover) or []) if isinstance(s, dict)]
-        except Exception:  # noqa: BLE001  (a read error is no proof that nothing runs)
+        except Exception as e:  # noqa: BLE001  (a read error is no proof that nothing runs)
             readable = False
+            unread = " ".join(str(e).split())[:200] or e.__class__.__name__
     anch = anchored or {}
     cands = {g: (_nr.shown(g), anch.get(g, ())) for g in [gid, *mine]}      # the items a running subagent of the mover may be at work on
     ties = [_tie.tied_to(s, cands) for s in subs]      # each by its description first, its brief only when the description names none of them
@@ -260,21 +277,24 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
     # a busy pane verifies the item when it is the mover's one item on an agent, or the mover is a front agent (the owner's own session: its items are never handed on, and its pane in a turn is the old, honest claim)
     what, recorded = verified(it, meta, mover, now, pane, same, lambda: tied_here, lambda: is_front or not elsewhere)
     if what:
-        return {"text": text(now, what, recorded), "verified": what, "recorded": recorded, "kind": KIND_OK}
+        return {"text": text(now, what, recorded), "verified": what, "recorded": recorded, "kind": KIND_OK, "mover": mover}
     why = ""
     if not readable:
         why = "the mover's subagents could not be read"
     elif any(not t for t in ties):
         why = "a subagent of the mover is running, not tied to an item"
     if why:      # unknown, not idle: nothing is verified and nothing is stamped, but the item is not marked idle either (audit/hand_idle.py reads `audit_idle` alone), so it is not handed on over a subagent that may be building it
-        return {"text": f"{PREFIX}{dt.datetime.fromtimestamp(now, _cfg.tz()).strftime('%H:%M')}: {why}, nothing verified", "verified": [], "recorded": [], "kind": KIND_UNKNOWN}
+        out = {"text": f"{PREFIX}{dt.datetime.fromtimestamp(now, _cfg.tz()).strftime('%H:%M')}: {why}, nothing verified", "verified": [], "recorded": [], "kind": KIND_UNKNOWN, "mover": mover}
+        if not readable:
+            out["unread"] = unread      # the audit's own fault, not the item's: what `unread_run` counts (a subagent that is tied to no item is a real subagent, not a fault)
+        return out
     state = ""
     try:
         state = str(pane(mover) or "") if pane is not None else ""      # the same reading `verified` made; one that raises is unknown
     except Exception:  # noqa: BLE001
         pass
     running = sum(1 for t in ties if t)      # the running subagents, each tied to some other item of the mover's (an untied one made the line unknown above)
-    return {"text": text(now, [], [], ([failed] if (failed := failed_why(it, now)) else []) + idle_why(state, elsewhere, running)), "verified": [], "recorded": [], "kind": KIND_IDLE}
+    return {"text": text(now, [], [], ([failed] if (failed := failed_why(it, now)) else []) + idle_why(state, elsewhere, running)), "verified": [], "recorded": [], "kind": KIND_IDLE, "mover": mover}
 
 
 def pass_(items: dict[str, dict[str, Any]], now: float, env: Any = None, pane: Callable[[str], str] | None = None, same: Any = None,
