@@ -10,13 +10,17 @@ A cookie named `stackshot_ui`, the one the board's own sign-in sets, signed with
 
 ## How a session gets one
 
-On the server box, as the user that runs the board:
+On the server box, as the user that runs the board. Each board server has its own state folder and its own `render-cookies.json`, so a cookie works only on the board that issued it: issue one per board, with that board's config.
 
 ```
-uv run --extra server stackshot render-cookie issue
+STACKSHOT_CONFIG=<that board's stackshot.toml> uv run --extra server stackshot render-cookie issue
 ```
 
-It prints the cookie's id, its expiry date and the file's path, and nothing else. The value is written to `~/.config/stackshot/render-cookie` as one line, `stackshot_ui=<value>`: the file is made 0600 from the start in the same folder, fsynced and renamed over the old one. The value is never printed, never taken from the command line and never logged. A headless renderer reads the file and sends the line as its `Cookie` header. Issuing again replaces the file; the earlier cookie stays valid until it expires or is revoked.
+It prints the cookie's id, its expiry date and the file's path, and nothing else. The value is written as one line, `stackshot_ui=<value>`, to one file per board: `~/.config/stackshot/render-cookie` for the owner board (`main`, or a board with no front-door name) and `~/.config/stackshot/render-cookie.<board>` for any other, where `<board>` is its `[behind_frontdoor] board_name` (the stackshot-dev board's is `~/.config/stackshot/render-cookie.stackshot-dev`). The file is made 0600 from the start in the same folder, fsynced and renamed over the old one. The value is never printed, never taken from the command line and never logged. A headless renderer reads the file and sends the line as its `Cookie` header. Issuing again for the same board replaces that board's file; the earlier cookie stays valid until it expires or is revoked. Issuing for one board never touches another board's file.
+
+A headless renderer picks the file by the URL's first path segment: if the segment is a board name and `~/.config/stackshot/render-cookie.<segment>` exists it should read that file, else `~/.config/stackshot/render-cookie`. A `?board=` query on `/` stays on the default file.
+
+A cookie sent to a board that did not issue it (its id is not in that board's `render-cookies.json`) is refused 403 with "this render cookie is not known to this board: issue one for this board on the server box", apart from the revoked-or-expired text.
 
 The command refuses on a box that is not the server host (the key is not there), and on a read-only standby.
 

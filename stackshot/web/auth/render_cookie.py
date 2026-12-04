@@ -28,7 +28,7 @@ from typing import Any, Iterator
 from stackshot.core import config as _cfg
 
 COOKIE_DAYS = 30
-COOKIE_FILE = "~/.config/stackshot/render-cookie"      # what a headless renderer reads: one line, `stackshot_ui=<value>`
+COOKIE_FILE = "~/.config/stackshot/render-cookie"      # what a headless renderer reads: one line, `stackshot_ui=<value>`; the owner board's file, and any other board's is `<this>.<board>`
 STATE_FILE = "render-cookies.json"                      # under <paths.state>: ids and times only
 
 # The paths a read-only cookie may GET or HEAD, with the board's own address (/<name>) taken off: the signed-in page views and the static files they load. Everything else is refused 403, whatever the method:
@@ -49,6 +49,7 @@ _PAGE_RX = re.compile("|".join(f"(?:{p})" for p in PAGE_VIEWS))
 REFUSE_WRITE = "refused: a render cookie reads pages only (GET and HEAD); this request would change something"
 REFUSE_PATH = "refused: a render cookie reads pages only; this address is not a page view"
 REFUSE_STATE = "refused: this render cookie is revoked or has expired; issue a new one on the server box"
+REFUSE_UNKNOWN = "refused: this render cookie is not known to this board: issue one for this board on the server box"
 REFUSE_BAD = "refused: this cookie does not verify"
 
 
@@ -60,6 +61,17 @@ def _ui():
 # ----------------------------------------------------------------------------- the state file: ids and times, written atomically
 def _state_path() -> Path:
     return _cfg.state(STATE_FILE)
+
+
+def cookie_file() -> Path:
+    """The file `issue` writes for the loaded board: render-cookie for the owner board (and a board with no front-door name), render-cookie.<board> for any other."""
+    from stackshot.core import board_names as _names, behind_door_settings as _door
+    try:
+        board = _door.settings().board
+    except Exception:  # noqa: BLE001
+        board = ""
+    base = Path(os.path.expanduser(COOKIE_FILE))
+    return base if not board or board == _names.OWNER_BOARD else base.with_name(f"{base.name}.{board}")
 
 
 def atomic_write(path: Path, data: bytes) -> None:
@@ -129,7 +141,7 @@ def issue(now: float | None = None) -> tuple[str, float, Path]:
     with _locked():
         rows = [r for r in load() if float(r.get("exp") or 0) > now - COOKIE_DAYS * 86400]      # one that ran out a month ago is forgotten
         _save(rows + [{"id": rid, "issued": int(now), "exp": exp, "revoked": None}])
-    out = Path(os.path.expanduser(COOKIE_FILE))
+    out = cookie_file()
     try:
         atomic_write(out, f"{s._UI_COOKIE}={value}\n".encode("utf-8"))
     except BaseException:
@@ -210,7 +222,7 @@ def judge(scope: dict[str, Any]) -> tuple[str, str, str]:
     if not why and float(d.get("exp") or 0) <= s._ui_now():
         why = "expired"
     if why:
-        return REFUSE_STATE, why, rid
+        return (REFUSE_UNKNOWN if why == "unknown" else REFUSE_STATE), why, rid
     method, path = str(scope.get("method") or ""), str(scope.get("path") or "/")
     text = is_page_view(method, path)
     return (text, "write_refused" if method not in ("GET", "HEAD") else "not_a_page", rid) if text else ("", "", rid)
