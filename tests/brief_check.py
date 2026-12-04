@@ -604,6 +604,11 @@ def sc_double(pg, say):
         pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]") == where + [True], (where, pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same]")))
 
 
+ROW_WATCH = """(s) => { window.__rowlog = []; const t0 = performance.now(); let last = '';
+    new MutationObserver(() => { const r = document.querySelector(s), f = r && r.querySelector('form.hanswer');
+        const v = r ? [r.querySelectorAll('.bsentline').length, r.classList.contains('sent'), !!f, !!f && f.hidden].join() : 'no row';
+        if (v !== last) { last = v; window.__rowlog.push([Math.round(performance.now() - t0), v]) } }).observe(document.body, {childList: true, subtree: true, attributes: true}) }"""      # [ms after the send, "Sent lines, dimmed, has a form, form hidden"] at each change of the row
+
 STEP_ITEM = dict(ask=None, opts=None, state="your-step", step="run the one line `true`", needs=["home-here"])
 TRIGGERS = {      # what a person does on the row, each one the form's own submit
     "option pick": lambda pg, n: pg.evaluate(ROW_SEND, row(n)),
@@ -622,10 +627,12 @@ def inplace(pg, say, kind, url, width):
     pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", row(n)); pg.wait_for_timeout(200)
     before = pg.evaluate("() => { window.__same = 1; return [location.href, Math.round(window.scrollY)] }")
     bodies = []; pg.on("request", lambda q: bodies.append(q.post_data or "") if q.method == "POST" and q.url.endswith(f"/items/a{n}/answer") else None)
+    pg.evaluate(ROW_WATCH, row(n))      # what the row went through after the send, for the message of a check that fails
     TRIGGERS[kind](pg, n)
     ok = soon(pg, "(s) => !!document.querySelector(s + ' .bsentline')", row(n)); pg.wait_for_timeout(300)
     after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]")
-    say(f"{tag}: the row says Sent in place and the page stays where it was (same address and query, same scroll, same document)", ok and after == before + [True] and "sent=" not in after[0], (before, after))
+    say(f"{tag}: the row says Sent in place and the page stays where it was (same address and query, same scroll, same document)", ok and after == before + [True] and "sent=" not in after[0],
+        (before, after, pg.evaluate("() => window.__rowlog")))
     if kind in ("step note", "comment"):
         say(f"{tag}: the item still asks, so the row can take the next send (its form is drawn again, not hidden)", soon(pg, "(s) => { const f = document.querySelector(s + ' form.hanswer'); return !!f && !f.hidden }", row(n)), pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 300)", row(n)))
         # and it does take it: a second send goes out from the row as it was drawn again, the page stays where it was, and the row ends with one Sent line (the line the second send drew)

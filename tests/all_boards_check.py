@@ -296,9 +296,10 @@ with sync_playwright() as p:
             try: pg.wait_for_function("(i) => { const l = document.getElementById(i).querySelector('.bsentline'); return !!l && l !== window.__line }", arg=rid, timeout=5000)
             except Exception: pass
             posts = [a for a in ASKED if a[0] == "POST"]; line = pg.evaluate(ROWLINES, rid)
+            redrawn = pg.evaluate("(i) => { const l = document.getElementById(i).querySelector('.bsentline'); return !!l && l !== window.__line }", rid)      # the line is the one the second send drew, not the first one left in place
             check(f"{tag}: a second send from the row posts the second note to the same address, the page still where it was, one Sent line on the row",
-                  len(posts) == 2 and posts[1][1] == posts[0][1] and "a+second+note+for+side" in posts[1][2] and line == [1, False, True]
-                  and pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]") == before + [True], (posts, line))
+                  len(posts) == 2 and posts[1][1] == posts[0][1] and "a+second+note+for+side" in posts[1][2] and line == [1, False, True] and redrawn
+                  and pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]") == before + [True], (posts, line, redrawn))
             # the step's Done chip of this board posts to this board
             ASKED.clear()
             pg.goto(URL); pg.wait_for_timeout(500)
