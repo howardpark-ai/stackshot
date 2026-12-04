@@ -1,0 +1,67 @@
+"""tests/_main_user.py: the board's main user on a seeded two-board Korean board, for the main-user check (tests/main_user_check.py) and the scenario that proves its steps without a browser (tests/main_user_scenario.py).
+
+The base is tests/_home_look.py (the real server, two boards `harbor` and `sidekick`, `ada` on both and Korean on, `ada` the signed-in owner), unchanged. This file adds what a home with only that base lacks, put in the store once the server
+is up (the page reads the store on each request): a decision with three stored options, and a step with a command in a Copy box, next to the base's two decisions and its one step. Every item of the owner's move is in `ACTIONS`,
+one row per button a person presses on the home, with what pressing it must leave in the store (`changed`: the item's record is different after the press; the base's items and these are all "open" before it).
+
+    env = start()      # env.base, env.cookie(who), env.stop(), env.tmp, as _home_look.start(); the extra items are in the store
+    ACTIONS            # the table below
+    stored(gid)        # the item's record now, for a before/after comparison
+"""
+import json, os, sys, time
+
+SCR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, SCR)
+import _home_look as HL
+
+CLOSED_KO = chr(0xC644) + chr(0xB8CC)      # the Closed count card's word in Korean (the base's locale folder lacks it); written with chr(), so this file holds no Hangul
+HL.KOR.setdefault("state.closed", CLOSED_KO)      # before start(): the base writes its locale folder from this table
+
+DECISION, STEP = "decision", "step"
+# gid: the item's store id on the board's own list; kind; what is pressed, in order: ("pick", n) a decision card by its place, ("type", text) the note box, ("send", value) a button by its `value`, ("copy",) the Copy box.
+ACTIONS = (
+    {"gid": "a2", "kind": DECISION, "press": (("pick", 0), ("send", "answer"))},        # the base's decision, no stored options: Yes and No
+    {"gid": "a3", "kind": DECISION, "press": (("type", "A note for the decision."), ("send", "answer"))},      # a note alone answers
+    {"gid": "a8", "kind": DECISION, "press": (("pick", 1), ("send", "answer"))},        # three stored options
+    {"gid": "a6", "kind": STEP, "press": (("send", "done"),)},                           # the base's step: Done with the box empty
+    {"gid": "a9", "kind": STEP, "press": (("copy",), ("type", "A note for the step."), ("send", "note"))},      # a step with a command in a Copy box, then a note
+)
+
+
+def _item(tmp, i, subject, **meta):
+    now = time.time()
+    path = os.path.join(tmp, "store", "a", f"{i}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"id": str(i), "subject": subject, "description": "- A fixture item.", "status": "open", "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600,
+                 "metadata": {"owner": "00000000-0000-4000-8000-000000000001", "project": "projects/alpha", **meta}}, f)
+
+
+def start() -> "HL.Env":
+    env = HL.start()
+    _item(env.tmp, 8, "[work] harbor decision with options", needs=["decision"], next="ada: choose the plan",
+          ask="Decide: which plan? · Recommend: B · Stakes: low · By: Mon",
+          options=[{"label": "A · Wait", "line": "Hold the plan.", "recommended": False}, {"label": "B · Go", "line": "Run the plan now.", "recommended": True},
+                   {"label": "C · Drop", "line": "Drop the plan.", "recommended": False}])
+    _item(env.tmp, 9, "[work] harbor step with a command", state="your-step", step="ada: run `make deploy` on the box", owner_step="ada: run `make deploy` on the box", next="ada: run `make deploy` on the box")
+    from stackshot.service import store as _svcstore, writes as _writes
+    with _writes.ITEM_LOCK:
+        for k in ("8", "9"):
+            _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
+    warm(env)
+    return env
+
+
+def warm(env) -> None:
+    """One read of the home before anyone looks: the first read of a cold server can pass the other board's answer time (the page then draws that board as slow), and a check must not meet that."""
+    import urllib.request
+    c = env.cookie(HL.ADA)
+    for _ in range(3):
+        try:
+            urllib.request.urlopen(urllib.request.Request(env.base + "/", headers={"Cookie": f"{c['name']}={c['value']}", **HL.NAV}), timeout=20).read()
+        except Exception: pass
+
+
+def stored(gid: str) -> str:
+    """The item's record as the store holds it now (a string: two are equal when nothing was written to the item)."""
+    from stackshot.service import store as _svcstore
+    return json.dumps(_svcstore._load(gid), sort_keys=True, default=str)
