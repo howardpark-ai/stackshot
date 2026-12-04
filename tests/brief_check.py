@@ -633,19 +633,40 @@ def inplace(pg, say, kind, url, width):
     after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]")
     say(f"{tag}: the row says Sent in place and the page stays where it was (same address and query, same scroll, same document)", ok and after == before + [True] and "sent=" not in after[0],
         (before, after, pg.evaluate("() => window.__rowlog")))
-    if kind == "comment":      # only a question typed with no pick leaves the ask standing; words that are not one are the decision (a step note goes to the then-mover, a Done ends the step), and then the item asks no more
-        say(f"{tag}: the item still asks, so the row can take the next send (its form is drawn again, not hidden)", soon(pg, "(s) => { const f = document.querySelector(s + ' form.hanswer'); return !!f && !f.hidden }", row(n)), pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 300)", row(n)))
-        # and it does take it: a second send goes out from the row as it was drawn again, the page stays where it was, and the row ends with one Sent line (the line the second send drew)
-        line = "(s) => document.querySelectorAll(s + ' .bsentline').length"; text2 = "is the second one sent again?"
-        tokened(pg, n); pg.evaluate("(s) => { window.__line = document.querySelector(s + ' .bsentline') }", row(n)); TRIGGERS[kind](pg, n, text2)
-        for _ in range(50):
-            if len(bodies) >= 2: break
-            pg.wait_for_timeout(100)
-        redrawn = soon(pg, "(s) => { const l = document.querySelector(s + ' .bsentline'); return !!l && l !== window.__line }", row(n))
-        after2 = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]")
-        say(f"{tag}: a second send goes out (a second post to the item, carrying the second text) and the page stays where it was",
-            len(bodies) == 2 and "second+one+sent+again%3F" in bodies[1] and after2 == before + [True] and "sent=" not in after2[0], (bodies, before, after2))
-        say(f"{tag}: after the second send the row has exactly one Sent line and a live form", redrawn and pg.evaluate(line, row(n)) == 1 and pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); return !!f && !f.hidden }", row(n)), pg.evaluate(line, row(n)))
+    if kind in ("comment", "step note", "Done"):      # words typed with no pick are the decision (act=answer), a step note or a Done ends the step: the server takes the ask or the step off, the item asks no more, so the row is dimmed as Sent and its form put away (the `rowAgain` dim branch)
+        say(f"{tag}: the item asks no more, so the row is dimmed as Sent, its form put away, with one Sent line", soon(pg, "(s) => { const l = document.querySelector(s); const f = l && l.querySelector('form.hanswer'); return !!l && l.classList.contains('sent') && (!f || f.hidden) && l.querySelectorAll('.bsentline').length === 1 }", row(n)),
+            pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 300)", row(n)))
+
+
+NEW_ASK = "Decide: whether to hold the release for a week · Recommend: hold · Stakes: the fix is not tested yet · By: no date"
+NEW_OPTS = [{"label": "Hold", "line": "Hold the release a week", "recommended": True}, {"label": "Go", "line": "Release it now", "recommended": False}]
+
+
+def sc_inplace_again(pg, say):
+    """a send that REALLY leaves the item asking: the question changed after the page drew the row, so his pick with a note is kept as a comment (`stalenote`) and the ask stands, now with other options. The row is
+    drawn again from the page (`rowAgain`) and takes a second send, which the server records as the decision; the page stays where it was throughout."""
+    n = fresh(); tag = "a pick on a question that changed"
+    pg.set_viewport_size({"width": 1280, "height": 800})
+    pg.goto(BOARD + "/"); pg.evaluate("() => sessionStorage.clear()"); pg.goto(BOARD + "/"); pg.wait_for_selector(f"{row(n)} a.ir-link", state="attached"); tokened(pg, n)
+    pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", row(n)); pg.wait_for_timeout(200)
+    before = pg.evaluate("() => { window.__same = 1; return [location.href, Math.round(window.scrollY)] }")
+    bodies = []; pg.on("request", lambda q: bodies.append(q.post_data or "") if q.method == "POST" and q.url.endswith(f"/items/a{n}/answer") else None)
+    pg.evaluate("(s) => document.querySelector(s + ' form.hanswer input[name=choice]').click()", row(n)); rowtype(pg, n, "my note on the old question")      # picked and typed: the lists' refresh leaves the row alone while it holds a draft
+    rewrite(n, ask=NEW_ASK, options=NEW_OPTS)
+    pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[name=act]')) }", row(n))
+    soon(pg, "(s) => !!document.querySelector(s + ' .bsentline')", row(n)); pg.wait_for_timeout(500)
+    meta = rd(n)["metadata"]; kinds = [a.get("kind") for a in meta.get("answers") or []]
+    say(f"{tag}: the note is kept as a comment and the item still asks", kinds == ["comment"] and "decision" in (meta.get("needs") or []) and meta.get("ask") == NEW_ASK, (kinds, meta))
+    live = soon(pg, "(s) => { const l = document.querySelector(s), f = l && l.querySelector('form.hanswer'); return !!f && !f.hidden && !!f.querySelector('input[name=choice][value=Go]') && !l.classList.contains('sent') }", row(n))
+    say(f"{tag}: the row is drawn again with the new question's options and a live form, and one Sent line", live and pg.evaluate("(s) => document.querySelectorAll(s + ' .bsentline').length", row(n)) == 1,
+        pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 400)", row(n)))
+    tokened(pg, n)
+    pg.evaluate("(s) => { window.__line = document.querySelector(s + ' .bsentline'); const f = document.querySelector(s + ' form.hanswer'); f.querySelector('input[name=choice][value=Go]').click(); f.requestSubmit(f.querySelector('button[name=act]')) }", row(n))
+    done = soon(pg, "(s) => { const l = document.querySelector(s + ' .bsentline'), r = document.querySelector(s); return !!l && l !== window.__line && r.classList.contains('sent') }", row(n)); pg.wait_for_timeout(300)
+    after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]"); got = answers(n)
+    say(f"{tag}: a second send from the drawn-again row is recorded as the decision, the row is dimmed with one Sent line, and the page stays where it was",
+        done and len(bodies) == 2 and len(got) == 1 and got[0].get("choice") == "Go" and pg.evaluate("(s) => document.querySelectorAll(s + ' .bsentline').length", row(n)) == 1 and after == before + [True] and "sent=" not in after[0],
+        (bodies, got, before, after, pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 400)", row(n))))
 
 
 def sc_inplace_pick(pg, say): inplace(pg, say, "option pick", "/", 1280)
@@ -992,7 +1013,7 @@ def sc_resize_phone(pg, say):
     pg.set_viewport_size({"width": 800, "height": 800}); say("at 800 px it is there", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") != "none")
 
 
-SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
+SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_again, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
     ("the server's reply does not end a row's in-flight marker", "if(D[k])delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),

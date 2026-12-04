@@ -287,7 +287,7 @@ with sync_playwright() as p:
             after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1, !!document.querySelector('a.isentl')]"); line = pg.evaluate(ROWLINES, rid)
             check(f"{tag}: the answer is marked on the row, in place: same address and scroll, the document not reloaded, no ?sent= landing and no notice at the top",
                   bool(rid) and after[:3] == before + [True] and after[3] is False and "sent=" not in after[0], (rid, before, after))
-            check(f"{tag}: the item still asks, so its row has exactly one Sent line, is not dimmed, and its form is live", line == [1, False, True], (rid, line))
+            check(f"{tag}: the read after the send (the stub's, a crafted answer that still draws the item's box; the real server's case is brief_check's sc_inplace_again) says the item still asks, so its row has exactly one Sent line, is not dimmed, and its form is live", line == [1, False, True], (rid, line))
             # a second send from that row goes out, and the row still has one Sent line
             pg.evaluate("(i) => { window.__line = document.getElementById(i).querySelector('.bsentline') }", rid)
             pg.fill(fsel + " textarea", "a second note for side"); pg.wait_for_timeout(100)
