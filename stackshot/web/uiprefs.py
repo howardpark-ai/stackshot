@@ -9,8 +9,8 @@ What is stored, in one small JSON file in the state dir (<state>/ui-prefs.json),
   panel_open   whether the side panel is open (pinned beside the page) on a wide screen, as the person last left it: the same on every page. The default is open and is
                stored as no key; only a person who closed it has `"panel_open": false`, and opening it again removes the key. A key of any other value reads as open, so a file
                written before this key existed needs no migration. Under 800 px the panel is a drawer that starts closed whatever this says, and the drawer is never stored.
-  lang         the language the person reads the pages in, a code of i18n.LANGS. English is the default and is stored as no key; only a person who picked another language has `"lang": "<code>"`,
-               and picking English again removes the key. A value that is not one of LANGS reads as English. Whether that language has a catalog is the page renderer's question (i18n.available), not this file's.
+  lang         the language the person reads the pages in, a code of i18n.LANGS. A person who never picked has no key and reads the board's default language (i18n.board_default: its configured locale, else English); a pick, English included, is stored as `"lang": "<code>"` and wins over it.
+               A value that is not one of LANGS counts as no pick. Whether that language has a catalog is the page renderer's question (i18n.available), not this file's.
 
 A file that does not parse (or is not a JSON object) is moved aside to ui-prefs.json.bad-<epoch> and the settings start empty; nothing in it is worth
 more than the person's next drag. A file that cannot be read at all (any error but "no such file") is a different matter: it may hold other people's orders, so a
@@ -169,24 +169,19 @@ def _open_of(entry: Any) -> bool:
 
 
 def _put_lang(d: dict[str, Any], email: str, lang: str) -> None:
-    """Set the person's language in the loaded settings; English (the default) is no key."""
-    if lang == _i18n.DEFAULT:
-        u = d["users"].get(email)
-        if isinstance(u, dict):
-            u.pop("lang", None)
-            _tidy(d, email)
-    else:
-        d["users"].setdefault(email, {})["lang"] = lang
+    """Set the person's language in the loaded settings. English is stored too (`"lang": "en"`), so a person who chose it is told apart from one who never chose."""
+    d["users"].setdefault(email, {})["lang"] = lang
 
 
-def _lang_of(entry: Any) -> str:
-    """The entry's language when it is one of i18n.LANGS, else English."""
+def _lang_of(entry: Any) -> str | None:
+    """The language the entry saved when it is one of i18n.LANGS, else None (never chose, or a value this version does not know)."""
     v = entry.get("lang") if isinstance(entry, dict) else None
-    return v if isinstance(v, str) and v in _i18n.LANGS else _i18n.DEFAULT
+    return v if isinstance(v, str) and v in _i18n.LANGS else None
 
 
 def lang_of(email: str) -> str:
-    """The language the person reads the pages in ("en" for someone who never picked one, for nobody signed in, for a value this version does not know and for a file that cannot be read)."""
+    """The language the person reads the pages in: their saved choice (English included) when they made one, else the board's own default (i18n.board_default: its configured locale, else English).
+    Nobody signed in reads English; a file that cannot be read gives English too."""
     if not email:
         return _i18n.DEFAULT
     try:
@@ -194,17 +189,17 @@ def lang_of(email: str) -> str:
             entry = _load()["users"].get(email, {})
     except OSError:
         return _i18n.DEFAULT
-    return _lang_of(entry)
+    return _lang_of(entry) or _i18n.board_default()
 
 
 def set_lang(email: str, lang: Any) -> str:
-    """Save the person's language and return it. `lang` must be one of i18n.LANGS (ValueError otherwise, nothing is changed). English is stored as no key; choosing the language already stored writes nothing.
+    """Save the person's language and return it. `lang` must be one of i18n.LANGS (ValueError otherwise, nothing is changed). English is stored like any other code, so it wins over the board default; choosing the language already stored writes nothing.
     Raises OSError when the file cannot be read or written; nothing is changed then."""
     if not isinstance(lang, str) or lang not in _i18n.LANGS:
         raise ValueError(f"lang must be one of {', '.join(_i18n.LANGS)}")
     with _LOCK:
         d = _load()
-        if _lang_of(d["users"].get(email, {})) == lang:
+        if _lang_of(d["users"].get(email, {})) == lang:   # the saved value, not the default: a person with no choice who picks the default still gets it written
             return lang
         _put_lang(d, email, lang)
         _save(d)

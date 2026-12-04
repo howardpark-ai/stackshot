@@ -363,9 +363,17 @@ check("…one person's language is not another's", up.lang_of(NOOR) == "en")
 up.set_panel_open(MINA, False); up.set_panel_order(MINA, ["audit-panel", "machines"])
 check("the language and the other settings keep each other", up.lang_of(MINA) == "ko" and up.panel_open(MINA) is False and up.panel_order(MINA)[0] == "audit-panel")
 up.set_lang(MINA, "en")
-check("English is stored as no key, and the other settings stay", "lang" not in json.loads(UI.read_text())["users"][MINA] and up.lang_of(MINA) == "en" and up.panel_open(MINA) is False)
+check("English is stored as a choice of its own, and the other settings stay", json.loads(UI.read_text())["users"][MINA]["lang"] == "en" and up.lang_of(MINA) == "en" and up.panel_open(MINA) is False)
+# the board's default: a person with no saved language reads the board's configured locale; a saved choice (English too) wins
+set_dir(LOC); write_ko(test_locale()); reset_warned()
+check("board default: a locale folder with a ko.json makes ko the default of a person with no saved language", i18n.board_default() == "ko" and up.lang_of(NOOR) == "ko" and up.lang_of("") == "en")
+check("board default: a saved English choice stays English", up.lang_of(MINA) == "en")
+up.set_lang(MINA, "ko"); check("board default: a saved ko choice is ko", up.lang_of(MINA) == "ko")
+set_dir(None); reset_warned()
+check("board default: no locale folder, a person with no saved language reads English; the saved ko choice is kept", i18n.board_default() == "en" and up.lang_of(NOOR) == "en" and up.lang_of(MINA) == "ko")
+up.set_lang(MINA, "en")
 up.set_panel_open(MINA, True); up.reset_panel_order(MINA)
-check("a person left with no setting has no entry", json.loads(UI.read_text()) == {"users": {}}, UI.read_text())
+check("a person left with no setting but a language keeps only the language", json.loads(UI.read_text()) == {"users": {MINA: {"lang": "en"}}}, UI.read_text())
 before = UI.read_text()
 refused = []
 for bad_v in ("fr", "", "EN", None, 3, ["ko"], {"lang": "ko"}):
@@ -441,7 +449,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           and json.loads(UI.read_text())["users"] == {MINA: {"lang": "ko"}}, (r.status_code, r.text, UI.read_text()))
     check("…with the answer not cached", "no-store" in r.headers.get("cache-control", ""))
     r = post({"lang": "en"})
-    check("save: English removes the key", r.status_code == 200 and r.json() == {"lang": "en"} and up.lang_of(MINA) == "en" and json.loads(UI.read_text()) == {"users": {}}, UI.read_text())
+    check("save: English is stored as a choice", r.status_code == 200 and r.json() == {"lang": "en"} and up.lang_of(MINA) == "en" and json.loads(UI.read_text()) == {"users": {MINA: {"lang": "en"}}}, UI.read_text())
     # a saved language with no catalog behind it reads English and the page is not an error
     post({"lang": "ko"})
     h = get("/")
@@ -450,6 +458,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     # -- the test locale loaded: the switch, the language of the pages
     write_ko(test_locale()); set_dir(LOC); reset_warned(); _web_board_home._board_home_drop()
+    up.set_lang(NOOR, "en")      # the board now has a default (ko): the English person chose English
     en_home = get("/", NOOR).text
     check("English person, locale loaded: <html lang=\"en\">, the home in English with no marker, the switch drawn with EN pressed", '<html lang="en">' in en_home and "[x:" not in en_home and 'id="ssi"' not in en_home
           and 'data-lang="en"' in lang_toggle(en_home) and re.search(r'data-lang="en"[^>]*aria-pressed="true"', lang_toggle(en_home)) and re.search(r'data-lang="ko"[^>]*aria-pressed="false"', lang_toggle(en_home)), lang_toggle(en_home))

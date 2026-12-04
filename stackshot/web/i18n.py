@@ -168,6 +168,14 @@ def available() -> list[str]:
     return [DEFAULT] + [c for c in LANGS if c != DEFAULT and load(c) is not None]
 
 
+def board_default() -> str:
+    """The language a person with no saved choice reads: the board's own configured locale, i.e. `ko` when `[ui] locale_dir` holds a ko.json that loaded, else English."""
+    for c in LANGS:
+        if c != DEFAULT and load(c) is not None:
+            return c
+    return DEFAULT
+
+
 def signature() -> tuple:
     """What the pages' words depend on: each available language with the stamp of its file. A kept draw of a page is made again when this changes (a catalog added, removed or edited), without waiting for its
     time to run out."""
