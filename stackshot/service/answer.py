@@ -435,9 +435,9 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             _pm = dict(meta); _watch.end_wait(_pm)      # who takes it is read with any leftover wait already ended (a stored wait would make the item read as waiting, with no then)
             then = _model.derive({**item, "metadata": _pm}).then
             if then and not _members.is_member(then) and not _model.norm_who(meta.get("then")):      # no stored `then`: the default is the first session in needs; a front agent there is not who takes the item after his step, the project's builder is (a builderless project keeps the front agent)
-                then = _handover._builder_for_front(then, meta) or then
+                then = _handover._builder_for_front(then, meta, stamp=True) or then
             if not then or _members.is_member(then):      # no default mover and no session in needs: the front agent that holds the item's next open named step when the project has a builder; a project with no builder hands it to the session its next open step names, else its contact; else the item goes to its project's keeper at once, as mover
-                then = _handover._front_step_holder(meta) or _holders._builderless_answer_to(meta, str(meta.get("project") or "")) or _telling.auto_mover(_telling.project_keeper(str(meta.get("project") or ""), ""), str(meta.get("project") or ""))      # never a front agent when the project has a builder
+                then = _handover._front_step_holder(meta) or _holders._builderless_answer_to(meta, str(meta.get("project") or "")) or _telling.auto_mover(_telling.project_keeper(str(meta.get("project") or ""), ""), str(meta.get("project") or ""), admit=True, stamp=True)      # never a front agent when the project has a builder
             if not shared and (not then or _members.is_member(then)):      # nobody to take it (no default mover, no session in needs, no keeper): not recorded, nothing written
                 return "nomover"
         if shared:                      # another member has a part in the step: it stays a step, with one of them

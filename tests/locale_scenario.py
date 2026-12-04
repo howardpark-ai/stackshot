@@ -10,7 +10,7 @@ Covers:
     one warning line per file and reason, never one per call; a file changed on disk is read again;
   * fmt_date and fmt_age: English output equals the helpers they replaced (compared on a range of days, hours and spans), and in the test locale come out of the catalog's templates;
   * the catalog: every key a page, a script or a helper asks for exists in English, every English value is a plain template, and no source file of the repository holds a Hangul letter;
-  * uiprefs: the language of a person who never picked one is English, a round trip, English stored as no key, other settings kept beside it, an unknown stored value reads as English, a bad value is refused;
+  * uiprefs: the language of a person who never picked one is the board's default (ko with a locale folder, else English), a round trip, English stored as a choice that wins over that default, other settings kept beside it, an unknown stored value reads as English, a bad value is refused;
   * the route (POST /prefs/lang): refused without sign-in, from a foreign origin, without a JSON content type, with a bad value, with no value; a good body is stored; GET is 405;
   * the switch: drawn at the side panel's foot only when a second language has loaded (none with no folder), as real buttons with the pressed one marked, for English and the other language alike;
   * the pages: <html lang> follows the person's language; the home page and the side panel (title, buttons, headings, state words, count cards, ages, the fixed buttons, the script words) are in the test
@@ -195,9 +195,9 @@ gate_git = lambda *a: subprocess.run(["git", "-C", str(gate_repo), "-c", "user.n
 gate_git("init", "-q"); gate_git("add", "-A"); gate_git("commit", "-q", "-m", "tree")
 (gate_t / "stackshot.toml").write_text(f'[ui]\nlocale_dir = "{LOC}"\n', encoding="utf-8")
 gate_src = subprocess.run(["sed", "-n", "/^locale_gate() {/,/^}/p", os.path.join(STACK, "deploy.sh")], capture_output=True, text=True).stdout
-def run_gate(new="HEAD", cfg=True):
+def run_gate(new="HEAD", cfg=True, cwd=None):
     env = {**os.environ, "STACKSHOT_CONFIG": str(gate_t / "stackshot.toml" if cfg else gate_t / "none.toml")}
-    r = subprocess.run(["bash", "-c", gate_src + f'\nG="git -C {gate_repo}"; NEW={new}; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=env)
+    r = subprocess.run(["bash", "-c", gate_src + f'\nG="git -C {gate_repo}"; NEW={new}; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=env, cwd=cwd)
     return r.stdout + r.stderr
 write_ko(test_locale()); g_ok = run_gate()
 check("deploy.sh's gate: a file that gives every key lets the deploy go on", "gate-exit=0" in g_ok and "WARNING" not in g_ok, g_ok[-300:])
@@ -205,8 +205,57 @@ whole = test_locale(); whole.pop("home.send"); write_ko(whole); g_gap = run_gate
 check("deploy.sh's gate: a file that lacks a key stops it (exit 1) and names the key", "gate-exit=1" in g_gap and "home.send" in g_gap, g_gap[-300:])
 write_ko(None, "not json"); g_bad = run_gate()
 check("deploy.sh's gate: a file that cannot be read is a warning, the deploy goes on", "gate-exit=0" in g_bad and "WARNING" in g_bad, g_bad[-300:])
+nohome_env = {k: v for k, v in os.environ.items() if k not in ("HOME", "STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}
+r_nh = subprocess.run(["bash", "-c", "set -u\n" + gate_src + f'\nG="git -C {gate_repo}"; NEW=HEAD; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=nohome_env, cwd=gate_t); g_nh = r_nh.stdout + r_nh.stderr
+check("deploy.sh's gate: with HOME unset under set -u it does not abort on an unbound variable", "unbound variable" not in g_nh and "gate-exit=0" in g_nh, g_nh[-300:])
 g_old = run_gate(new="no-such-commit")
 check("deploy.sh's gate: a tree without the check (an older commit) is let through quietly", "gate-exit=0" in g_old and "WARNING" not in g_old, g_old[-300:])
+# the live checkout (the directory deploy.sh runs in) holds an OLDER catalog than the tree about to go live: the check must compare the new one, so it runs from the extracted tree
+live = gate_t / "live"; _sh.copytree(os.path.join(STACK, "stackshot"), live / "stackshot", ignore=_sh.ignore_patterns("__pycache__"))
+cat_p = live / "stackshot" / "web" / "i18n_catalog.py"; cat_old = cat_p.read_text(encoding="utf-8"); cat_new = cat_old.replace('    "home.send": "Send",\n', "", 1); assert cat_new != cat_old
+cat_p.write_text(cat_new, encoding="utf-8")
+whole = test_locale(); whole.pop("home.send"); write_ko(whole); g_live = run_gate(cwd=str(live))
+check("deploy.sh's gate: it compares the catalog of the tree about to go live, not the older one of the checkout it runs in (stops, names the key)", "gate-exit=1" in g_live and "home.send" in g_live, g_live[-300:])
+
+# release.sh's own check, before the merge: `queue` (queue_checks_gate) and the release (just before the enqueue) run the check on the PR head's tree against the host's folder. The head here is a second commit of the git copy
+# that adds one catalog key (zz.new_key); the functions are cut out of release.sh and run beside a fake gh
+with open(gate_repo / "stackshot" / "web" / "i18n.py", "a", encoding="utf-8") as _f: _f.write('\nEN["zz.new_key"] = "New thing"\n')
+gate_git("add", "-A"); gate_git("commit", "-q", "-m", "a catalog key"); head_new = gate_git("rev-parse", "HEAD").stdout.strip()
+head_old = gate_git("rev-parse", "HEAD~1").stdout.strip()
+(gate_t / "bin").mkdir(exist_ok=True)
+(gate_t / "bin" / "gh").write_text('#!/bin/bash\ncase "$*" in "pr checks"*) echo "[]" ;; esac\n', encoding="utf-8"); (gate_t / "bin" / "gh").chmod(0o755)
+# what `git ls-remote origin refs/pull/N/head` reads in the queue: PR 77 is the head with the new key, PR 78 the one before it
+subprocess.run(["git", "init", "-q", "--bare", str(gate_t / "origin.git")], check=True); gate_git("remote", "add", "origin", str(gate_t / "origin.git"))
+gate_git("push", "-q", "origin", f"{head_new}:refs/pull/77/head", f"{head_old}:refs/pull/78/head")
+rel_src = "".join(subprocess.run(["sed", "-n", f"/^{fn}() {{/,/^}}/p", os.path.join(STACK, "release.sh")], capture_output=True, text=True).stdout for fn in ("locale_gap_check", "queue_checks_gate"))
+def run_rel(call, head, cfg=True):
+    st = gate_t / "state"; _sh.rmtree(st, ignore_errors=True); st.mkdir()
+    env = {**os.environ, "STACKSHOT_CONFIG": str(gate_t / "stackshot.toml" if cfg else gate_t / "none.toml"), "PATH": f"{gate_t / 'bin'}:{os.environ['PATH']}", "FAKE_HEAD": head}
+    r = subprocess.run(["bash", "-c", 'trace() { :; }; q_read() { q=(); }; q_log() { echo "$*" >> "$ST/qlog"; }\n' + rel_src + f'\ncd {gate_repo}; REPO=o/r; ST={st}; {call}; echo "exit=$?"'], capture_output=True, text=True, timeout=120, env=env)
+    return r.stdout + r.stderr, sorted(p.name for p in st.iterdir())
+whole = test_locale(); whole.pop("zz.new_key", None); write_ko(whole)
+r_gap, r_files = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a head with a new catalog key and a locale folder lacking it refuses (exit 1) and names the key", "exit=1" in r_gap and "zz.new_key" in r_gap and "refused: PR #77" in r_gap and "must get the key" in r_gap, r_gap[-400:])
+r_q, r_qf = run_rel("queue_checks_gate 77", head_new)
+check("queue: the same head is refused before it is queued, the key named, nothing queued, and no pause file written (a skip, not a pause)", "exit=1" in r_q and "zz.new_key" in r_q and "nothing was queued" in r_q and not any("paused" in n for n in r_qf), (r_q[-400:], r_qf))
+r_oldq, _ = run_rel("queue_checks_gate 78", head_old)
+check("queue: the head before the key was added (its catalog is whole) is accepted", "exit=0" in r_oldq and "refused" not in r_oldq, r_oldq[-300:])
+write_ko(test_locale(**{"zz.new_key": MARK("New thing")})); r_ok, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: with the key in the language file the head passes, quietly", r_ok.strip() == "exit=0", r_ok[-300:])
+r_okq, _ = run_rel("queue_checks_gate 77", head_new)
+check("queue: with the key in the language file the head is accepted", "exit=0" in r_okq and "refused" not in r_okq and "WARNING" not in r_okq, r_okq[-300:])
+write_ko(None, "not json"); r_bad, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a language file that cannot be read is a warning and the PR goes on (exit 0)", "exit=0" in r_bad and "WARNING" in r_bad and "refused" not in r_bad, r_bad[-300:])
+r_badq, _ = run_rel("queue_checks_gate 77", head_new)
+check("queue: an unreadable language file warns and the PR is still accepted", "exit=0" in r_badq and "WARNING" in r_badq and "refused" not in r_badq, r_badq[-300:])
+r_nohead, _ = run_rel("locale_gap_check 77 " + "0" * 40, "0" * 40)
+check("release.sh's check: a head that is not here and cannot be fetched is a warning, not a refusal", "exit=0" in r_nohead and "WARNING" in r_nohead, r_nohead[-300:])
+r_none, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new, cfg=False)
+check("release.sh's check: a config file that does not exist is no gap (exit 0, at most a warning)", "exit=0" in r_none and "refused" not in r_none, r_none[-300:])
+rel_text = open(os.path.join(STACK, "release.sh"), encoding="utf-8").read()
+loop = rel_text[rel_text.index('lg_out="$(locale_gap_check "$pr" "$headsha"'):rel_text.index("    q_fail=after   # from here a failure is one of a merged release")]
+check("release: the check runs inside the enqueue loop, before enqueue_pr and before q_fail turns to pause, and a gap fails the release (a skip)",
+      loop.index("locale_gap_check") < loop.index("enqueue_pr") and "q_fail=pause" not in loop and 'fail "language files"' in loop and loop.index('fail "language files"') < loop.index("enqueue_pr"), loop[:300])
 write_ko(test_locale()); reset_warned()
 with i18n.use("ko"):
     inside = [i18n.current(), i18n.t("home.send")]
@@ -314,9 +363,17 @@ check("…one person's language is not another's", up.lang_of(NOOR) == "en")
 up.set_panel_open(MINA, False); up.set_panel_order(MINA, ["audit-panel", "machines"])
 check("the language and the other settings keep each other", up.lang_of(MINA) == "ko" and up.panel_open(MINA) is False and up.panel_order(MINA)[0] == "audit-panel")
 up.set_lang(MINA, "en")
-check("English is stored as no key, and the other settings stay", "lang" not in json.loads(UI.read_text())["users"][MINA] and up.lang_of(MINA) == "en" and up.panel_open(MINA) is False)
+check("English is stored as a choice of its own, and the other settings stay", json.loads(UI.read_text())["users"][MINA]["lang"] == "en" and up.lang_of(MINA) == "en" and up.panel_open(MINA) is False)
+# the board's default: a person with no saved language reads the board's configured locale; a saved choice (English too) wins
+set_dir(LOC); write_ko(test_locale()); reset_warned()
+check("board default: a locale folder with a ko.json makes ko the default of a person with no saved language", i18n.board_default() == "ko" and up.lang_of(NOOR) == "ko" and up.lang_of("") == "en")
+check("board default: a saved English choice stays English", up.lang_of(MINA) == "en")
+up.set_lang(MINA, "ko"); check("board default: a saved ko choice is ko", up.lang_of(MINA) == "ko")
+set_dir(None); reset_warned()
+check("board default: no locale folder, a person with no saved language reads English; the saved ko choice is kept", i18n.board_default() == "en" and up.lang_of(NOOR) == "en" and up.lang_of(MINA) == "ko")
+up.set_lang(MINA, "en")
 up.set_panel_open(MINA, True); up.reset_panel_order(MINA)
-check("a person left with no setting has no entry", json.loads(UI.read_text()) == {"users": {}}, UI.read_text())
+check("a person left with no setting but a language keeps only the language", json.loads(UI.read_text()) == {"users": {MINA: {"lang": "en"}}}, UI.read_text())
 before = UI.read_text()
 refused = []
 for bad_v in ("fr", "", "EN", None, 3, ["ko"], {"lang": "ko"}):
@@ -392,7 +449,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           and json.loads(UI.read_text())["users"] == {MINA: {"lang": "ko"}}, (r.status_code, r.text, UI.read_text()))
     check("…with the answer not cached", "no-store" in r.headers.get("cache-control", ""))
     r = post({"lang": "en"})
-    check("save: English removes the key", r.status_code == 200 and r.json() == {"lang": "en"} and up.lang_of(MINA) == "en" and json.loads(UI.read_text()) == {"users": {}}, UI.read_text())
+    check("save: English is stored as a choice", r.status_code == 200 and r.json() == {"lang": "en"} and up.lang_of(MINA) == "en" and json.loads(UI.read_text()) == {"users": {MINA: {"lang": "en"}}}, UI.read_text())
     # a saved language with no catalog behind it reads English and the page is not an error
     post({"lang": "ko"})
     h = get("/")
@@ -401,6 +458,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     # -- the test locale loaded: the switch, the language of the pages
     write_ko(test_locale()); set_dir(LOC); reset_warned(); _web_board_home._board_home_drop()
+    up.set_lang(NOOR, "en")      # the board now has a default (ko): the English person chose English
     en_home = get("/", NOOR).text
     check("English person, locale loaded: <html lang=\"en\">, the home in English with no marker, the switch drawn with EN pressed", '<html lang="en">' in en_home and "[x:" not in en_home and 'id="ssi"' not in en_home
           and 'data-lang="en"' in lang_toggle(en_home) and re.search(r'data-lang="en"[^>]*aria-pressed="true"', lang_toggle(en_home)) and re.search(r'data-lang="ko"[^>]*aria-pressed="false"', lang_toggle(en_home)), lang_toggle(en_home))

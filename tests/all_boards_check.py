@@ -10,7 +10,7 @@ and the answer's post, from a loopback server of its own, which records every ad
   - the forms of this server's own board ask this server for their token, a form of another board asks that board's address (`/side/answer-tokens`), and each then shows its note box;
   - a note sent from a row of another board is posted to `/side/items/<id>/answer` and to no other address, and the page returns with the notice linking that board's item;
   - the step's Done chip posts act=done to its own board the same way;
-  - a list longer than ten rows shows ten and a tap on "Show N more" shows the rest; a grey section shows its name and reason and no count;
+  - a list of 12 rows shows all 12 and no "Show N more" fold; a grey section shows its name and reason and no count;
   - every "?" opens its explanation on a click or tap, inside the window, and Escape closes it; a fold opens and closes on a tap of its summary;
   - `/?board=main`, the same page filtered to one board (`scope-<width>-<scheme>.png`): no sideways scroll, the header's title is the board's name, one section, its chip marked;
   - the light and dark grounds differ, and there is no script error.
@@ -82,6 +82,7 @@ READS = [_ab.Read("main", "main", "ok", board_rows("main")),
          _ab.Read("slow", "slow", _ab.SLOW), _ab.Read("away", "away", _ab.AWAY)]
 OWN = {"main"}
 _mb._own = lambda name: name in OWN      # this check's server is the board "main": the rest are placed as boards it does not serve
+_mb.enabled = lambda: True      # and it offers the sign-in, as a signed-in member's server does: the page has the header's ▾ menu with Sign out, not the bare link at the bottom
 page = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS)
 page_one = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",))      # `/?board=main`: the same renderer, one board
 check("the page is drawn for the made-up boards (the grey ones their own section, the others in the states)", all(f'id="board-{r.name}"' in page for r in READS[3:]) and all(f'id="{i}"' in page for i in ("your-move", "agents-at-work", "queued-release", "waiting-list")))
@@ -176,6 +177,10 @@ with sync_playwright() as p:
             check(f"{tag}: every board sub-heading is an h3.iscope with a chevron that differs between folded and open, no lighter than a scope group's heading on the home page", len(hd["subs"]) >= 3 and all(x["h3"] and x["shut"] and x["open"] and x["shut"] != x["open"] and x["weight"] >= hd["ref"][1] for x in hd["subs"]), hd["subs"])
             check(f"{tag}: the home page's own heading, put in this page, shows a chevron too (so the two checks above are not vacuous)", hd["refchev"][0] and hd["refchev"][1] and hd["refchev"][0] != hd["refchev"][1] and hd["ref"][0] >= 600, (hd["refchev"], hd["ref"]))
             check(f"{tag}: a state's count is the sum of its boards' counts", all(a == b for _i, a, b in hd["sums"]) and all(a > 0 for _i, a, _b in hd["sums"] if _i != "queued-release") and hd["sums"][2][1] == 0, hd["sums"])
+            so = pg.evaluate("() => ({forms: [...document.querySelectorAll('form[action=\"/ui/logout\"]')].map(f => !!f.closest('header.top')), links: document.querySelectorAll('a[href*=logout]').length})")
+            check(f"{tag}: exactly one sign-out control, a form[action=/ui/logout] inside header.top, and no a[href*=logout] anywhere on the page", so["forms"] == [True] and so["links"] == 0, so)
+            SUB = "() => { const s = e => { const c = getComputedStyle(e); return {fw: c.fontWeight, tt: c.textTransform, ls: c.letterSpacing, color: c.color, rule: c.borderBottomColor, fs: parseFloat(c.fontSize)} }; return {st: s(document.querySelector('#boards>section>details.fold>summary>h2')), sub: s(document.querySelector('#boards details.sfold>summary>h3'))} }"
+            sty = pg.evaluate(SUB)
             grounds.setdefault(scheme, set()).add(g["bg"])
             chip = pg.evaluate("() => [...document.querySelectorAll('nav.bchips a')].map(a => [a.getAttribute('href'), a.textContent, a.hasAttribute('aria-current')])")
             check(f"{tag}: the chips are links, all first and marked", chip[0] == ["/", "all", True] and [c[0] for c in chip[1:3]] == ["/?board=main", "/?board=side"] and sum(1 for c in chip if c[2]) == 1, chip)
@@ -208,11 +213,9 @@ with sync_playwright() as p:
             pg.click("nav.hcards a[href='#agents-at-work']", force=True); pg.wait_for_timeout(150)
             op = pg.evaluate("() => { const sec = document.getElementById('agents-at-work'), d = sec.querySelector(':scope>details.fold'), r = sec.getBoundingClientRect(); return {open: d.open, top: r.top, subs: d.querySelectorAll(':scope>details.sfold').length} }")
             check(f"{tag}: a card opens its state (closed by default) with a sub-section per board that has rows in it, and brings it to the top of the window", op["open"] and op["subs"] == 2 and -2 <= op["top"] <= 400, op)
-            s = pg.evaluate(SIDE)
-            check(f"{tag}: side's long On agent list shows ten rows and a 'Show N more' fold (2)", "Show 2 more" in s["summaries"] and 10 in s["shown"], s)
             pg.evaluate("() => document.querySelectorAll('details.fold[data-fold$=\".side\"]').forEach(d => d.open = true)")
-            pg.click("#agents-at-work details.more > summary", force=True); pg.wait_for_timeout(60)
-            check(f"{tag}: a tap on 'Show N more' shows the rest", pg.evaluate("() => document.querySelectorAll('#agents-at-work details.more[open] li.irow').length") >= 2)
+            s = pg.evaluate(SIDE)
+            check(f"{tag}: side's long On agent list shows every row (12) and no 'Show N more' fold", s["more"] == 0 and not s["summaries"] and 12 in s["shown"], s)
             off = pg.evaluate(OFF)
             check(f"{tag}: a grey section shows its name and a reason, and no count or row", len(off) == 2 and all(o["count"] == 0 and o["rows"] == 0 and o["why"] for o in off), off)
             fold = "section#waiting-list > details.fold"
@@ -255,6 +258,10 @@ with sync_playwright() as p:
             check(f"{tag}: /?board=main does not scroll sideways and everything lies inside the window", g1["sw"] <= g1["vw"] + 0.5 and not g1["outside"], (g1["sw"], g1["vw"], g1["outside"][:5]))
             one = pg.evaluate("() => { const h = document.querySelector('header.top'), s0 = document.querySelector('#boards>section'), site = document.querySelector('header.top .site a'); return {title: document.title, site: site ? site.textContent.trim() : '', tags: document.querySelectorAll('header.top .btag').length, heads: document.querySelectorAll('.bhead').length, tips: document.querySelectorAll('[data-xp=totals]').length, gap: h && s0 ? s0.getBoundingClientRect().top - h.getBoundingClientRect().bottom : -1, sections: [...document.querySelectorAll('#boards>section')].map(s => s.id), subs: document.querySelectorAll('#boards details.sfold').length, cur: [...document.querySelectorAll('nav.bchips a[aria-current]')].map(a => a.textContent), cards: document.querySelectorAll('nav.hcards a.hcard').length} }")
             check(f"{tag}: /?board=main is one board's page: the header's title is the board's name once with no tag, no repeated count line, no `?` of its own, no empty gap under the header, the four states with the rows flat under each heading (no board sub-section), its chip marked, five cards", one["site"] == "main" and one["tags"] == 0 and one["heads"] == 0 and one["tips"] == 0 and 0 <= one["gap"] <= 80 and one["sections"] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and one["subs"] == 0 and one["cur"] == ["main"] and one["cards"] == 5, one)
+            home1 = pg.evaluate("() => { const c = getComputedStyle(document.querySelector('#boards>section>details.fold>summary>h2')); return {fw: c.fontWeight, tt: c.textTransform, ls: c.letterSpacing, color: c.color, rule: c.borderBottomColor, fs: parseFloat(c.fontSize)} }")
+            st, sub = sty["st"], sty["sub"]
+            check(f"{tag}: a state heading of the all-boards page draws like the single-board home's section heading (weight, case, spacing, colour, rule)", st == home1, (st, home1))
+            check(f"{tag}: a board's sub-heading is flat and dim like the single-board home's section heading: its weight, case, spacing, text colour and rule colour, and no larger", all(sub[k] == home1[k] for k in ("fw", "tt", "ls", "color", "rule")) and sub["fs"] <= home1["fs"], (sub, home1))
             if SHOTS:
                 pg.evaluate("() => window.scrollTo(0, 0)"); pg.screenshot(path=os.path.join(SHOTS, f"scope-{width}-{scheme}.png"), full_page=True)
             check(f"{tag}: no script error", not errs, errs)

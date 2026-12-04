@@ -39,7 +39,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model.field_gates import _close_reason_max, _fit, _next_line_max, _subject_max, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
-from stackshot.service import agents as _agents
+from stackshot.service import admission as _admission
 from stackshot.service import create as _create_svc
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
@@ -425,7 +425,7 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
         return bad
     assert rec is not None
     key = rec["key"]
-    builder = _jobalert_lead(key, _agents._builder_agent(key))
+    builder = _jobalert_lead(key, _admission.pick_for(key))      # the least-loaded builder (service/admission.py), else the first with a pane
     mover = builder or _telling.stand_in_keeper(key) or owner
     notes = [why] if why else ([str(rec["via"])] if rec.get("via") else [])
     if not builder:

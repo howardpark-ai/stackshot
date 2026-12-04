@@ -285,6 +285,26 @@ RAISE.pop("gate_subject")
 check("4 the first gate is the subject's: nothing is called before it", [n for n in stop if n not in FLAG_READS][:1] == ["gate_subject"], stop)
 check("4 …the other form gates run on past it (one refusal holds them all), and the write is not saved", {"gate_description", "gate_next", "gate_said"} <= set(stop) and "save" not in stop, stop)
 
+# admission (service/admission.py): an item nothing names a mover for is stored with the project's least-loaded builder; a failed admission leaves the derived default and never refuses the create
+import io, contextlib
+real_fb, real_place = create._telling.fallback_mover, create._admission.place_new
+asked = []
+def fake_place(meta, now=None):
+    asked.append(meta.get("project")); meta["mover"] = "wr3-aux"; return "wr3-aux"
+import types
+real_model_of = create._item_read._model_of
+create._item_read._model_of = lambda item: types.SimpleNamespace(state=create._model.ALIVE, mover="wr3-back")
+create._telling.fallback_mover = lambda project: "wr3-back"; create._admission.place_new = fake_place
+LOG.clear(); before_ids = set(files())
+gid_ad, _ = mk()
+check("4b a create that names no mover asks admission for the project's builder, once", asked == ["projects/alpha"], asked)
+create._admission.place_new = lambda meta, now=None: (_ for _ in ()).throw(OSError("store unreadable"))
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    LOG.clear(); gid_ad2, _ = mk()
+check("4b an admission that fails refuses nothing: the item is made and the line goes to stderr", "save" in names() and "admission not asked: OSError" in err.getvalue(), (names(), err.getvalue()))
+create._telling.fallback_mover, create._admission.place_new, create._item_read._model_of = real_fb, real_place, real_model_of
+
 # ---------------------------------------------------------------- 5. request map
 real_remember = create._remember_request
 def remember(rid, gid):

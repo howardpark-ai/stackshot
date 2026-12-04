@@ -179,14 +179,22 @@ def handoff_started(who: str, idx: dict[str, Any] | None = None) -> float:
 
 
 def handoff_background(project: str) -> list[str]:
-    """The project's background agents, the one to hand to first first (the send-time guard names one): the builder before the rest, the names' alphabetical order within each (anchors.background_ranked)."""
-    return [n for _a, _b, n in handoff_ranked(project)]
+    """The project's background agents, the one to hand to first first (the send-time guard names one): the builders before the rest, the builders in admission order (fewest open items first, the lead after an equal non-lead; service/admission.py `order`), the rest by the names' alphabetical order (anchors.background_ranked)."""
+    names = [n for _a, _b, n in handoff_ranked(project)]
+    from stackshot.service import admission as _admission      # admission reads this module: imported where it is used
+    return _admission.order(project, names)
 
 
 def handoff_ranked(project: str) -> list[tuple[int, int, str]]:
     """(class, order, name) of the project's background agents, best first (anchors.background_ranked): class 0 a mandate that says build, 1 one that says maintain, merge or engineer, 2 the rest.
     The builder is the first of class 0 or 1."""
     return _anc.background_ranked(project)
+
+
+def handoff_admitted(project: str) -> list[str]:
+    """The project's builders in admission order (fewest open items first; service/admission.py `order`): where a hand-off nobody took falls first, so the ladder's next builder is the least-loaded one that was not tried."""
+    from stackshot.service import admission as _admission      # admission reads this module: imported where it is used
+    return _admission.order(project, [n for c, _o, n in handoff_ranked(project) if c < 2])
 
 
 def handoff_builder(project: str) -> list[str]:
@@ -287,7 +295,7 @@ def handoff_env(now: float) -> "_ho.Env":
         return reminded[key]
     return _ho.Env(now=now, derive=ho_derive, same=ho_same, minutes=handoff_minutes(), idle_grace=handoff_num("handoff_idle_seconds", _ho.IDLE_GRACE),
                    gone_days=handoff_num("handoff_gone_days", _ho.GONE_DAYS), cold_call=cold_call_on(), pane=lambda w: handoff_pane(w, idx),
-                   inbox_grace=handoff_num("handoff_inbox_grace_minutes", 10.0), status=lambda w: handoff_status(w, idx), started=lambda w: handoff_started(w, idx), background=handoff_builder,
+                   inbox_grace=handoff_num("handoff_inbox_grace_minutes", 10.0), status=lambda w: handoff_status(w, idx), started=lambda w: handoff_started(w, idx), background=handoff_admitted,
                    exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_hooks().switchover_on(), is_front=lambda w, _p: _telling.front_sender(w), anchored=anchored, remind=remind,
                    ladder=_hooks().ladder_on(), laddered=lambda g, w, at: _hooks().laddered(g, w, now, at))
 

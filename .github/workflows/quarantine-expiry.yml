@@ -1,0 +1,20 @@
+# The nightly check on tests/quarantine.toml: a quarantined suite has an owner and an expiry date, and a run that finds an entry past its date goes red (`::error::quarantine entry <suite> expired <date> (owner <owner>)`).
+# The red scheduled run is the whole signal: no issue is opened and no mail is sent beyond what GitHub does for a failed scheduled run. An expired entry is no quarantine already (tests/suitemap.py run counts its suite's failure
+# as a failure), so this check only says that the entry is due for a fix, a removal or a renewal (a new date, at most 30 days away).
+# It reads one tracked file and needs no secret, no token beyond the checkout's, and no test environment (the standard library's tomllib, Python 3.11 or later: the runner's own python3).
+# The schedule runs on the default branch, at 15:17 UTC (GitHub's schedule runs late at the top of an hour).
+name: quarantine-expiry
+on:
+  schedule:
+    - cron: '17 15 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quarantine-expiry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: no quarantine entry is past its expiry
+        run: python3 tests/suitemap.py quarantine-check

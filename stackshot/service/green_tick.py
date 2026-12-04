@@ -15,6 +15,11 @@ After `[green_pr] minutes` (30) green, unqueued and with no wait: (1) the item's
 the item says it, and a front agent gets the History line alone (as `ladder_quiet_look` does: no item notice wakes one); (2) `minutes` after the first notice, still green and unqueued, the item enters the
 one ladder at its look rung (`ladder_enter_quiet`, as the dates pass does), once per episode, when `[ladder] enabled` is on; the stall pass then walks the rungs. With the ladder off, the hourly notice is all.
 
+Feeder-skipped check (same pass, same notice kind): the release feeder never queues a pull request that conflicts with main, has a failed check, or is a draft, and says nothing. A tied pull request that reads as one of
+these (from the detail already read: `mergeable_state` dirty or `mergeable` false; `unstable`; draft; a `blocked` one only when a check run on its head failed, one more read of the commit's check runs, made when it is due and at most every ten minutes)
+for `minutes` (30 from when the pass first read it as skipped, kept in <state>/green-pr.json `skipped` with the head, the first-seen time and the reason) tells its item's mover once. A new head restarts the clock; a changed reason keeps the first-seen
+time and takes the new reason; a pull request that stops being skipped, closes or merges drops its record. A body line `Release: hold` never alarms. A green pull request without a verdict is not covered.
+
 Second check: an item whose `next` line says a step waits for a pull request ("waits for PR 482") while no wait is stored on it (no `after`, no event wait, no date) is flagged once per wording: a History line
 and a notice to its mover to store an event wait (pr_released or pr_merged) or remove the line.
 
@@ -105,7 +110,9 @@ def _load_state() -> dict[str, Any]:
         if since is not None and (isinstance(since, bool) or not isinstance(since, (int, float))):
             rec = {k2: v for k2, v in rec.items() if k2 not in ("since", "alarm_at", "ladder_at")}
         keep[k] = rec
-    return {"prs": keep, "flags": d["flags"] if isinstance(d.get("flags"), dict) else {}}
+    sk = d["skipped"] if isinstance(d.get("skipped"), dict) else {}
+    return {"prs": keep, "flags": d["flags"] if isinstance(d.get("flags"), dict) else {},
+            "skipped": {k: r for k, r in sk.items() if isinstance(r, dict) and isinstance(r.get("since"), (int, float)) and not isinstance(r.get("since"), bool)}}
 
 
 def _save_state(st: dict[str, Any]) -> None:
@@ -147,21 +154,36 @@ def release_queue() -> set[int]:
         return set()
 
 
-MERGE_QUEUE_QUERY = "query($org: String!, $repo: String!, $branch: String!) { repository(" + "own" + "er: $org, name: $repo) { mergeQueue(branch: $branch) { entries(first: 100) { nodes { pullRequest { number } } } } } }"
+MERGE_QUEUE_QUERY = ("query($org: String!, $repo: String!, $branch: String!, $after: String) { repository(" + "own" + "er: $org, name: $repo) { mergeQueue(branch: $branch) { entries(first: 100, after: $after) "
+                     "{ pageInfo { hasNextPage endCursor } nodes { pullRequest { number } } } } } }")
+QUEUE_PAGES = 5      # pages of 100 entries read per queue; a queue longer than that is read as far as this, and the rest counts as not queued (the notice is the same one any unqueued pull request gets)
 
 
-def _queue_entries(repo: str) -> set[int] | None:
-    """The numbers of the pull requests in `repo`'s GitHub merge queue (branch main); None when that is not known (no merge queue on the repository, an error, a rate limit): never raises."""
+def _queue_entries(repo: str, branch: str = "main") -> set[int] | None:
+    """The numbers of the pull requests in the GitHub merge queue of `repo`'s `branch`; None when that is not known (no merge queue on the branch, an error, a rate limit): never raises.
+    One page holds 100 entries, so the pages are followed by the cursor (up to QUEUE_PAGES): a pull request past position 100 is still seen as queued, not given a false notice."""
     try:
         c = _checks.check_gh(repo)
         org, _, name = repo.partition("/")
-        r = c.request("POST", "/graphql", {"query": MERGE_QUEUE_QUERY, "variables": {"org": org, "repo": name, "branch": "main"}}, read=True)
-        if not isinstance(r, dict) or r.get("errors"):
-            return None
-        mq = (((r.get("data") or {}).get("repository") or {}).get("mergeQueue"))
-        if not isinstance(mq, dict):
-            return None
-        return {int(x["pullRequest"]["number"]) for x in ((mq.get("entries") or {}).get("nodes") or []) if isinstance(x, dict) and isinstance(x.get("pullRequest"), dict)}
+        out: set[int] = set()
+        after: str | None = None
+        for _page in range(QUEUE_PAGES):
+            v: dict[str, Any] = {"org": org, "repo": name, "branch": branch}
+            if after:
+                v["after"] = after
+            r = c.request("POST", "/graphql", {"query": MERGE_QUEUE_QUERY, "variables": v}, read=True)
+            if not isinstance(r, dict) or r.get("errors"):
+                return None
+            mq = (((r.get("data") or {}).get("repository") or {}).get("mergeQueue"))
+            if not isinstance(mq, dict):
+                return None
+            es = mq.get("entries") or {}
+            out |= {int(x["pullRequest"]["number"]) for x in (es.get("nodes") or []) if isinstance(x, dict) and isinstance(x.get("pullRequest"), dict)}
+            pi = es.get("pageInfo") or {}
+            after = str(pi.get("endCursor") or "")
+            if not pi.get("hasNextPage") or not after:
+                break
+        return out
     except Exception as e:  # noqa: BLE001  — unknown, not queued: the pass goes on as it did before the merge queue was read
         print(f"green pr: {repo} merge queue not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
         return None
@@ -187,7 +209,7 @@ def _client_get(repo: str, rest: str, params: dict[str, Any] | None = None) -> A
 
 
 def _open_prs(repo: str) -> list[dict[str, Any]] | None:
-    """The open pull requests of `repo` as {repo, n, refs, sha, draft}; None when GitHub could not be read (the repository's records are left as they are)."""
+    """The open pull requests of `repo` as {repo, n, refs, sha, draft, base} (base: the branch the pull request merges into, which is the branch of the merge queue it waits in); None when GitHub could not be read (the repository's records are left as they are)."""
     try:
         r = _client_get(repo, "/pulls", {"state": "open", "per_page": LIST_MAX})
     except (_gh.GitHubDown, _gh.GitHubError) as e:
@@ -196,7 +218,8 @@ def _open_prs(repo: str) -> list[dict[str, Any]] | None:
     out: list[dict[str, Any]] = []
     for p in r if isinstance(r, list) else []:
         try:
-            out.append({"repo": repo, "n": int(p["number"]), "refs": _mlog.refs(p.get("body")), "sha": str((p.get("head") or {}).get("sha") or ""), "draft": bool(p.get("draft"))})
+            out.append({"repo": repo, "n": int(p["number"]), "refs": _mlog.refs(p.get("body")), "sha": str((p.get("head") or {}).get("sha") or ""), "draft": bool(p.get("draft")), "body": str(p.get("body") or ""),
+                        "base": str((p.get("base") or {}).get("ref") or "main")})
         except (KeyError, TypeError, ValueError):
             continue
     return out
@@ -256,6 +279,79 @@ def _alarm(key: str, rec: dict[str, Any], gids: list[str], now: float, minutes: 
     return []
 
 
+HOLD_LINE = re.compile(r"(?m)^Release: hold")       # the feeder's own word: a pull request whose body holds the release is never pushed at
+FAILED_CONCLUSIONS = {"failure", "cancelled", "timed_out", "startup_failure", "action_required", "stale"}      # the feeder's list, in GitHub REST's lower case
+SKIP_CHECK_S = 600.0        # a blocked pull request's check runs are read at most this often
+SKIP_WHY = {"conflict": "it conflicts with main", "check": "a required check failed", "draft": "it is a draft"}
+SKIP_DO = {"conflict": "Rebase it on main and resolve the conflict.", "check": "Fix the failing check (or re-run it if it was a flake).", "draft": "Mark it ready for review, or close it if it is not going to ship."}
+
+
+def _failed_check(repo: str, sha: str) -> bool:
+    """Did a check run on the head commit fail (one read of the commit's check runs, first page); False when that cannot be read."""
+    try:
+        r = _client_get(repo, f"/commits/{sha}/check-runs", {"per_page": LIST_MAX})
+    except (_gh.GitHubDown, _gh.GitHubError) as e:
+        print(f"green pr: {repo}@{sha[:8]} checks not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
+        return False
+    runs = r.get("check_runs") if isinstance(r, dict) else None
+    return any(isinstance(x, dict) and str(x.get("conclusion") or "").lower() in FAILED_CONCLUSIONS for x in runs or [])
+
+
+def skip_reason(d: dict[str, Any], row: dict[str, Any]) -> str | None:
+    """Why the release feeder skips an open pull request, from the detail already read: "draft", "conflict", "check" (GitHub's `unstable`: a check failed), "blocked" (required checks or a
+    review hold the merge: whether a check failed is read only when the pull request is about to be told), or None (nothing the feeder skips on, a hold, or not open). A body line `Release: hold` is the owner's stated hold: never told."""
+    if d.get("state") != "open" or d.get("merged") or HOLD_LINE.search(str(row.get("body") or d.get("body") or "")):
+        return None
+    ms = str(d.get("mergeable_state") or "").lower()
+    if d.get("draft") or row.get("draft") or ms == "draft":
+        return "draft"
+    if ms == "dirty" or d.get("mergeable") is False:
+        return "conflict"
+    return {"unstable": "check", "blocked": "blocked"}.get(ms)
+
+
+def _skip_step(key: str, gids: list[str], row: dict[str, Any], d: dict[str, Any], sha: str, skipped: dict[str, dict[str, Any]], now: float, minutes: float) -> list[str]:
+    """One live pull request's step in the feeder-skipped alarm. The record (`skipped[key]`: head sha, when it first read as skipped, the reason, when its item was told) is dropped when the pull request is not
+    skipped, restarts on a new head, and keeps its first-seen time when the reason changes. After `minutes` the item's mover is told once, whatever the reason does later. → the items acted on."""
+    why = skip_reason(d, row)
+    rec = skipped.get(key)
+    if why is None:
+        skipped.pop(key, None)
+        return []
+    if rec is None or rec.get("sha") != sha:
+        rec = skipped[key] = {"sha": sha, "since": now, "reason": why}
+    elif not (why == "blocked" and rec.get("reason") == "check"):
+        rec["reason"] = why
+    if rec.get("told") or now - float(rec["since"]) < minutes * 60.0:
+        return []
+    if why == "blocked":      # required checks or a review: only a check that failed is a skip the pass can name
+        if now - float(rec.get("checked_at") or 0.0) < SKIP_CHECK_S:
+            return []
+        rec["checked_at"] = now
+        if not _failed_check(row["repo"], sha):
+            return []
+        why = rec["reason"] = "check"
+    gid = gids[0]
+    item = _load_open(gid)
+    if item is None:
+        return []
+    age = int((now - float(rec["since"])) // 60)
+    line = f"PR {key} has been skipped by the release feeder for {age} min: {SKIP_WHY[why]}"
+    text = (f"{line} ({_gh.shown(gid)}). {SKIP_DO[why]} If something has to happen first, store the wait on the item (an event wait, kind pr_released or pr_merged) so the server watches it. "
+            f"This is told once.")
+    if _tell_mover(gid, _stallsvc.stall_mover(gid, item), text, line, now, "green_pr"):
+        rec["told"] = now
+        return [gid]
+    return []
+
+
+def _skip_drop(skipped: dict[str, dict[str, Any]], live: dict[str, list[str]], listed: set[str]) -> None:
+    """A record of a pull request that merged, closed, or has no live item tied to it now is dropped (only for a repository whose list was read)."""
+    for key in list(skipped):
+        if _cfg.canon_repo(key.partition("#")[0]) in listed and key not in live:
+            del skipped[key]
+
+
 def _opened(gid: str) -> bool:
     try:
         return _load_open(gid) is not None
@@ -299,8 +395,9 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
     for key in list(prs):
         if _cfg.canon_repo(key.partition("#")[0]) in listed and key not in live:
             del prs[key]      # merged or closed, or no live item is tied to it now (a wait, a hold, a close): the clock is dropped
+    _skip_drop(st.setdefault("skipped", {}), live, listed)
     acted: list[str] = []
-    mq: dict[str, set[int] | None] = {}      # per repository, one read a pass
+    mq: dict[tuple[str, str], set[int] | None] = {}      # per repository and base branch, one read a pass
     for key, gids in live.items():
         row = by_key[key]
         d = _detail(row["repo"], row["n"])
@@ -309,11 +406,16 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
             continue
         green = is_green(d) and not row["draft"]
         sha = str((d.get("head") or {}).get("sha") or row["sha"])
+        try:
+            acted += _skip_step(key, gids, row, d, sha, st["skipped"], now, minutes)
+        except Exception as e:  # noqa: BLE001  — one pull request's failure never stops the rest
+            print(f"green pr: {key} skip not checked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         is_q = green and queued(row["repo"], row["n"], d.get("auto_merge"), now)
         if green and not is_q:      # the merge queue is read only when nothing else says queued
-            if row["repo"] not in mq:
-                mq[row["repo"]] = _queue_entries(row["repo"])
-            is_q = queued(row["repo"], row["n"], d.get("auto_merge"), now, mq[row["repo"]])
+            qk = (row["repo"], row["base"])
+            if qk not in mq:
+                mq[qk] = _queue_entries(row["repo"], row["base"])
+            is_q = queued(row["repo"], row["n"], d.get("auto_merge"), now, mq[qk])
         if not green or is_q:
             prs[key] = {"sha": sha}      # not green, a draft, or queued: no clock
             continue

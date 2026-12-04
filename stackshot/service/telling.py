@@ -64,6 +64,7 @@ _title = _anc.notice_title  # the one helper every notice line in this file name
 class Hooks:
     """What the telling still reaches in server.py (the hand-off record's functions, the page keepers of a project's agents, the page debt's marks and the time zone), in the names they have
     there without the leading underscore. web/wiring.py builds one and gives it to `install`. A hook that reads a value is a function with no argument."""
+    admission_pick: Callable[..., Any]  # service/admission.py: pick_for (admission reads the telling, so the telling cannot import it)
     back_agent: Callable[..., Any]  # service/agent_names.py _back_agent
     builder_for: Callable[..., Any]  # agents._builder_for
     check_changed: Callable[..., Any]  # server lambda to checks.check_changed
@@ -579,19 +580,27 @@ def gate_result() -> tuple[str, str]:
     return getattr(FRONT_HINT, "result", ("", ""))
 
 
-def no_front(who: str, project: str) -> str:
-    """`who` unless it is a front agent, then the project's builder (service/handoff.py `handoff_builder`: a list of one, or none), "" when the project has none."""
+def no_front(who: str, project: str, admit: bool = False, stamp: bool = False) -> str:
+    """`who` unless it is a front agent, then the project's builder (service/handoff.py `handoff_builder`: a list of one, or none), "" when the project has none. With `admit` the builder is the one admission picks
+    (service/admission.py: the least-loaded of the project, the lead one among equals) rather than the first, and a `who` that is only the derived default builder (the project's first, nobody's choice) gives way to it too;
+    `stamp` records that the builder was handed the item (a caller that only asks whether a builder could take it leaves it off)."""
     h = _hooks()
-    if not who or not front_sender(who):
+    if not who:
         return who
+    if not front_sender(who):
+        if admit and who == h.builder_for(project):
+            return h.admission_pick(project, write=stamp) or who
+        return who
+    if admit:
+        return h.admission_pick(project, write=stamp)
     b = h.handoff_builder(project)
     return b[0] if b else ""
 
 
-def auto_mover(who: str, project: str) -> str:
-    """a mover stackshot picks by itself (a fallback, never one a session or the owner wrote): `who`, moved to the project's builder when `who` is a front agent. A project
-    with no builder keeps `who`: the item (his answer, an ended wait) has no other holder to stay with, and it is the item model's own default."""
-    return no_front(who, project) or who
+def auto_mover(who: str, project: str, admit: bool = False, stamp: bool = False) -> str:
+    """a mover stackshot picks by itself (a fallback, never one a session or the owner wrote): `who`, moved to the project's builder when `who` is a front agent (with `admit`, to the builder admission picks:
+    see no_front). A project with no builder keeps `who`: the item (his answer, an ended wait) has no other holder to stay with, and it is the item model's own default."""
+    return no_front(who, project, admit, stamp) or who
 
 
 def presence_minutes() -> float:

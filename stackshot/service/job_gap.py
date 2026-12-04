@@ -22,7 +22,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model.field_gates import _close_reason_max, _fit, _next_line_max, _subject_max, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
-from stackshot.service import agents as _agents
+from stackshot.service import admission as _admission
 from stackshot.service import create as _create_svc
 from stackshot.service import item_read as _item_read
 from stackshot.service import owner_words as _owner_words
@@ -173,7 +173,7 @@ def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, c
     if not front:
         return 409, {"error": f"{key} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; a front agent lists itself first (client.py post project-agent)"}
     owner = front[0]
-    builder = _agents._builder_agent(key)
+    builder = _admission.pick_for(key)      # the least-loaded builder of the project (service/admission.py)
     mover = builder or owner
     task, what = _JOBGAP_WORDS.get(code, (f"Fix the {code} gap of {{unit}}", f"has the gap {code}"))
     fix = _JOBGAP_FIX.get(code, _JOBGAP_FIX_OTHER).format(unit=timer, repo=repo)

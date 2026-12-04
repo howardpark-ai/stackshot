@@ -33,6 +33,7 @@ from stackshot.projects import project_archive as _archive
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.router import router as _router
+from stackshot.service import admission as _admission
 from stackshot.service import agents as _agents
 from stackshot.service import audit_notice as _notice
 from stackshot.service import fleet_events as _fleetev
@@ -243,7 +244,7 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
                  subagents: "Callable[[str], list[dict[str, Any]]] | None" = None, anchored: "dict[str, Any] | None" = None) -> list[str]:
     """The hourly audit line (audit/hourly.py, `[audit] hourly_line`, on by default), run from the ten-minute audit tick: an open item on an agent with no activity for 45 minutes (`hourly.EVERY`, so the line lands inside the hour), and no audit line in the last
     45 minutes, gets ONE History line, `Audit hh:mm: verified …` or `Audit hh:mm: idle, nothing verified`, one every 45 minutes (`hourly.FAST_GAP`) for the first 24 hours of silence and then one every 6 hours (an entry of `metadata.hourly_audit.log`, kept apart from the stall ladder's
-    `metadata.stall.log`; kind `audit`, `audit_idle` or `audit_unknown`: a line for an item the audit could not tell about, because a running subagent of the mover is tied to no item or the mover's subagents could not be read).
+    `metadata.stall.log`; kind `audit`, `audit_idle` or `audit_unknown`: a line for an item the audit could not tell about, because a running subagent of the mover is tied to no item or the mover's subagents could not be read). The "could not be read" line is the audit's own fault: twice in a row on an item, or on most of one mover's items in a pass, it is told to the project's lead (`_unread_alarm`), once per run, and written into no History.
     What is verified is recorded data: the mover's pane in a turn and the subagents it has running, as the fleet's session manager last pushed them (audit/agent_state.py, `POST /client/agent-state`; this server reads no pane registry and no transcript of its own: a mover the snapshot cannot give, because it is stale, missing or unread, is unknown), a running subagent of the mover whose description or brief names THIS item or a pull request anchored to it (`_mover_subagents`, audit/subagent_tie.py: a step status in progress is only the mover's claim and is not read), and a tied pull
     request's CI result, review, comment, merge or commit in `metadata.last_activity`; nothing is read from GitHub. A line that rests on live states alone (a busy pane, a subagent) says so. A line that verified something is stamped as the item's last-activity record (kind `audit`, `hourly.stamp_signal`: it is the hourly update, so the On agent row shows it;
     newest wins), one that verified nothing is not, and neither is one that rests on a recorded event alone (the event is in the record already). The save is
@@ -280,6 +281,7 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
             anchored = {}
             print(f"audit: anchors not read for the hourly line: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     written: list[str] = []
+    rows: list[dict[str, Any]] = []      # what the pass wrote, for the audit-fault alarm (`_unread_alarm`)
     for gid, _line in _hourly.pass_(items, now, env, pane, _handoff.ho_same, subagents, anchored):
         try:
             with _writes.ITEM_LOCK:
@@ -287,16 +289,81 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
                 line = _hourly.due({**items, gid: item}, gid, now, env, pane, _handoff.ho_same, subagents, anchored)      # read again under the lock: the item may have been written, held or closed since
                 if line is None:
                     continue
-                _hlog.note(item.setdefault("metadata", {}), now, line["text"], line["kind"], pane_only=_hourly.pane_only(line))
+                meta = item.setdefault("metadata", {})
+                before, told = _hourly.unread_run(meta, now)      # the run of "could not be read" lines this one continues
+                _hlog.note(meta, now, line["text"], line["kind"], pane_only=_hourly.pane_only(line), unread="unread" in line)
+                rows.append({"gid": gid, "mover": str(line.get("mover") or ""), "project": str(meta.get("project") or ""), "unread": "unread" in line, "why": str(line.get("unread") or ""), "run": before + 1 if "unread" in line else 0, "told": told})
                 _hourly.stamp(item, line, now)      # a line that verified something is the hourly update: it is the item's last activity too, newest wins and never backwards (an idle line stamps nothing)
                 _writes.save(gid, item, note="audit: hourly line")
             written.append(gid)
             print(f"audit: {gid} hourly line: {line['text']}", file=sys.stderr, flush=True)
         except Exception as e:  # noqa: BLE001  — one item never stops the others
             print(f"audit: {gid} hourly line not written: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        _unread_alarm(rows, items, now)
+    except Exception as e:  # noqa: BLE001  — the alarm is extra: it never undoes the lines written
+        print(f"audit: the unread-state alarm not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if written:
         _hooks().publish()
     return written
+
+
+UNREAD_RUN = 2           # the same "could not be read" line this many times in a row on an item is an audit fault
+UNREAD_MOVER_MIN = 3     # …and so is one on more than half (and at least this many) of the items of one mover that were given a line in the same pass
+
+
+def _unread_alarm(rows: "list[dict[str, Any]]", items: "dict[str, dict[str, Any]]", now: float) -> "list[str]":
+    """The audit's own fault goes to the project's lead, not into the item's History: a pass wrote the unknown line "the mover's subagents could not be read" (the agent-state snapshot is missing, old or does not name the mover:
+    audit/agent_state.py) for an item whose newest line before it said the same (`UNREAD_RUN` in a row), or for more than half, and at least `UNREAD_MOVER_MIN`, of the items of one mover that were given a line in this pass. One message
+    per project's -main agent (`_agents._main_agent`, as the busy-stretch tell), sent as the busy-stretch tell sends (`telling.tell_woken`), and the run of lines is marked told (`hourly_log.mark_told`, a flag on its newest entry), so a run is told once;
+    where no -main agent is found the fault is a stderr line and the run is not marked (the next pass tries again). `rows`: what `_hourly_tick` wrote, one per item ({gid, mover, project, unread, why, run, told}). → the ids told."""
+    hit: dict[str, str] = {}      # item -> why it is told: "twice" (the same line in a row) or "most" (most of its mover's items)
+    for r in rows:
+        if r["unread"] and not r["told"] and r["run"] >= UNREAD_RUN:
+            hit[r["gid"]] = "twice"
+    by_mover: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_mover.setdefault(r["mover"].casefold(), []).append(r)
+    for rs in by_mover.values():
+        un = [r for r in rs if r["unread"]]
+        if len(un) >= UNREAD_MOVER_MIN and 2 * len(un) > len(rs):
+            for r in un:
+                if not r["told"]:
+                    hit.setdefault(r["gid"], "most")
+    if not hit:
+        return []
+    told: dict[str, list[tuple[str, str]]] = {}      # recipient -> (item, line)
+    mains: dict[str, str] = {}
+    why = {r["gid"]: r for r in rows}
+    for gid, kind in hit.items():
+        r = why[gid]
+        if r["project"] not in mains:
+            mains[r["project"]] = _agents._main_agent(r["project"])
+        to = mains[r["project"]]
+        if not to or _members.is_member(to):
+            _balance_log_once(gid, "unread-alarm-no-main", now, f"audit: {gid} the mover's subagents could not be read ({r['why']}), no -main agent to tell")
+            continue
+        try:
+            with _writes.ITEM_LOCK:
+                item = _svcstore._load(gid)
+                _hooks().audit_mod("hourly_log").mark_told(item.setdefault("metadata", {}))
+                _writes.save(gid, item, note="audit: unread state told")
+        except Exception as e:  # noqa: BLE001  — an item not marked is told again next pass, not skipped
+            print(f"audit: {gid} unread state not marked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+            continue
+        label = _sr._session_label(r["mover"]) or r["mover"]
+        what = (f"the same \"could not tell\" twice in a row for {label}'s item" if kind == "twice" else f"\"could not tell\" for most of {label}'s items in one pass")
+        told.setdefault(to, []).append((gid, f"{_gh.shown(gid)} \"{_anc.notice_title(items.get(gid) or {})}\" ({r['project']}): {what}; the reader said: {r['why'] or 'no reason given'}"))
+    out: list[str] = []
+    for to, rows_ in told.items():
+        gids, lines = [g for g, _l in rows_], [l for _g, l in rows_]
+        body = ("The hourly audit could not read what these items' movers have running, so its lines say nothing about them. This is a fault of the audit's agent-state feed, not of the items: check that the fleet's push reaches this board (docs/agents-box.md).\n"
+                + "\n".join("- " + x for x in lines))
+        _telling.tell_woken(",".join(gids), _hooks().session_id(to) or to, f"[stackshot] Audit fault: {body}\n{_notice.no_reply_owed()} → "
+                            + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
+        out.extend(gids)
+        print(f"audit: {len(gids)} item(s) with an unread agent state told to {to}", file=sys.stderr, flush=True)
+    return out
 
 
 def _busy_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None) -> list[str]:
@@ -507,7 +574,7 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
     """An idle front agent's item with an open step of its own goes to a free background agent of its project (audit/front_handon.py; `[audit] hand_idle` must be on, and it rides `[audit] hourly_line` like the pick-up), run from the ten-minute
     audit tick right after the idle hand-over and before the pick-up (`_front_pickup_tick`, its fallback). The item must pass the pick-up's own test (`front_pickup.eligible`: the board shows it on an agent, a front agent of its project moves it, its leading
     open step is that agent's own, the snapshot says the agent is idle, nobody is in that conversation, 45 minutes of quiet) and not have been handed on by the idle pass in the last 24 hours (`metadata.hand_idle`, the hand-over's own guard, written
-    by this move too). The new mover is the first free background agent of the item's own project (`hand_idle.pick_free` over `_handoff.handoff_background`, the builder first): not the mover of any open item on an agent, and the snapshot says it is
+    by this move too). The new mover is the first free background agent of the item's own project (`hand_idle.pick_free` over `_handoff.handoff_background`: the builders in admission order, then the rest): not the mover of any open item on an agent, and the snapshot says it is
     idle (fresh, read, state `idle`, as the idle hand-over reads it; busy, unknown, stale, missing are not free), and its pane may exist (`handoff_pane`). The move is the idle hand-over's own write (`_handoff.handoff_exec` -> `handoff_write_move`, `via` orphan): the background
     agent heads `needs`, the hand-off record is made from the server and it is told by the hand-off notice; the front agent stays named in `needs` (`Step.keep_frm`) and the item's contact is not touched. One History line says why and names the mover it left.
     Nobody else is told, and never the owner. With none free (or no background agent in the project) nothing is written and the pick-up has the item. `acted` (an out-set the tick gives) receives every item this pass looked at as handed on or tried to
@@ -572,6 +639,7 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
                 continue
             handed.append(gid)
             busy.append(to)
+            _admission.stamp(to, now)      # the builder was handed an item now: the tie-break between equal loads (service/admission.py)
             print(f"audit: {gid} idle front agent {row['mover']}'s own step, handed to {to}", file=sys.stderr, flush=True)
         except Exception as e:  # noqa: BLE001  — one item never stops the others
             acted.add(gid)
@@ -638,6 +706,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                     continue
                 handed.append(gid)
                 busy.append(to)
+                _admission.stamp(to, now)
                 if main:
                     told.setdefault(main, []).append((gid, f"{lead}: no activity for an hour and nothing the audit could verify, so it went from {_sr._session_label(row['mover'])} to {_sr._session_label(to)}"))
                 print(f"audit: {gid} idle, handed from {row['mover']} to {to}", file=sys.stderr, flush=True)

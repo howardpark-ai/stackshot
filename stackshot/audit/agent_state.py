@@ -6,7 +6,7 @@ transcript of its own: the machine that runs the panes pushes one snapshot of th
   state_of(name, now, snap, aliases)   -> AgentState(state, why, pane, since, subagents): `busy` or `idle` only when a FRESH snapshot names the agent, says it was read and says so itself; else `unknown` and why
   pane_of(st)                          the pane word the hourly line reads: "busy" for a pane in a turn, the pane's own word otherwise, "" when the state is unknown
   subagents_of(st)                     the subagent entries of a busy agent as the audit ties them: {"id", "description", "brief", "text", "at", "quiet"?, "unreadable"?}
-  snapshot()                           the stored snapshot, None when there is none that reads
+  snapshot()                           the stored snapshot, else the shared one (`[agent_state] shared_path`, for a board whose box gets the push on another board), None when there is none that reads
 
 FAIL CLOSED. A snapshot that is absent, torn, of another schema, older than `MAX_AGE_S` (15 minutes: three missed pushes) or dated ahead of the clock by more than `SKEW_S`, an agent the snapshot does not name, an entry whose
 `read` is false and a `state` that is not busy or idle are all UNKNOWN, never idle: the audit then writes its unknown line, flags nothing and hands nothing on. The sender decides the state (busy: the pane is in a turn or a
@@ -38,8 +38,8 @@ class AgentState(NamedTuple):
 
 
 def snapshot() -> dict[str, Any] | None:
-    """The stored snapshot as the route wrote it, None when there is none that reads."""
-    return _svc.load()
+    """The stored snapshot as the route wrote it; when this board has none that reads, the shared one (`[agent_state] shared_path`, off by default: service/agent_state.py `load_shared`). None when neither reads. Only a MISSING or unreadable own snapshot falls back: an own snapshot that reads is the one judged, old or not, and the shared one is judged by `state_of` like any other (older than `MAX_AGE_S` is unknown, never idle)."""
+    return _svc.load() or _svc.load_shared()
 
 
 def _finite(v: Any) -> float | None:

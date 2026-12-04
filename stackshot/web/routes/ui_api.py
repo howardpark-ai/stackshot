@@ -83,7 +83,7 @@ async def panel_open_save(request: Request):
 async def lang_save(request: Request):
     """Save the language the signed-in person reads the board's pages in: the page's KO/EN switch at the foot of the side panel sends it. Body (JSON): {"lang": "en"} or {"lang": "ko"}, one of the codes
     in i18n.LANGS (anything else, a body that is not an object, or no `lang` is 400). Kept per person on the server beside the panel settings (uiprefs.py), so every page, reload, browser and device reads
-    the same language; English is the default and is stored as no key. A code with no catalog loaded is kept all the same and draws in English until its catalog (the folder [ui] locale_dir names) loads.
+    the same language; a person with no saved choice reads the board's default (Korean when the locale folder holds a loaded ko.json, else English), and English is stored as a saved choice like any other. A code with no catalog loaded is kept all the same and draws in English until its catalog (the folder [ui] locale_dir names) loads.
     The gates are the order save's (_prefs_body): signed in to the board (403 otherwise), from the board's own origin (403), a JSON body of at most 4 KB (413, 415, 400). A settings file that cannot be
     read or written is 503 ("could not be saved"), and nothing is changed. Answers {"lang": code}."""
     email, d, refused = await _prefs_body(request, "language")
