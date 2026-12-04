@@ -253,7 +253,7 @@ function failure(k,why){if(window.ssDecided)ssDecided(idOf(k),false);var d=entry
 function send(f,b){var k=cur.k,art=f.closest('article.bitem');if(SENDING[k])return;
 var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.value);
 var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
-var d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=snap.t;d.c=snap.c;d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=1;delete d.e;
+var d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=snap.t;d.c=snap.c;d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=Date.now();delete d.e;
 SENDING[k]={v:b?b.value:''};cur.n++;save();lockAll();notes();rowNote(k);
 post(f.getAttribute('action'),data,function(code){answered(k,code,snap)},function(why){delete SENDING[k];guard();lockAll();failure(k,why);if(cur&&cur.k===k)check()})}
 // the board replied with a code: a code that recorded something ends the draft (what he typed meanwhile stays), any other keeps all of it. Then the item is read again.
@@ -327,7 +327,8 @@ if(P){var q0=new URLSearchParams(location.search),sk=q0.get('sent'),si=q0.get('i
 if(si&&q0.get('board'))si=q0.get('board')+'/'+si;      // a row of another board comes back with that board's name beside the number
 if(sk&&si&&D[si]){var d0=D[si];delete d0.s;if(noticeOf(sk,0)==='ok'){d0.t='';d0.c='';d0.f='';delete d0.e;delete d0.x}}}
 // a send that never came back to a page: it may have been recorded
-function lost(){Object.keys(D).forEach(function(k){if(D[k].s&&!SENDING[k]){delete D[k].s;D[k].e=SST('js.brief.was_sending')}});save()}
+// the marker holds the time it was set: one older than a few minutes (or an old build's, a plain 1) is a send long settled, and says nothing
+function lost(){var now=Date.now();Object.keys(D).forEach(function(k){var d=D[k];if(d.s&&!SENDING[k]){if(now-d.s<300000)d.e=SST('js.brief.was_sending');delete d.s}});save()}
 lost();
 if(!P){var art=$('article.bitem',FULL);if(art){cur={k:art.getAttribute('data-key'),fp:art.getAttribute('data-fp')||'',sent:null,sentFp:'',n:0};var first=form(art);
 put(cur.k,first,true);if(first)sync(first);lockAll();notes()}
@@ -395,7 +396,7 @@ restore();lockAll();mark();check()});
 // a row's own Send: one at a time per item, and the item's other forms are shut with it
 document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.matches||!f.matches('form.hanswer')||e.defaultPrevented)return;var k=keyOf(f.closest('li.irow.hrow')),tk=$('input[name=token]',f);if(!k||!tk||!tk.value)return;
 if(SENDING[k]){e.preventDefault();return}
-var p=chosen(f),d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=noteOf(f);d.c=p?p.value:'';d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=1;delete d.e;
+var p=chosen(f),d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=noteOf(f);d.c=p?p.value:'';d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=Date.now();delete d.e;
 var s=SENDING[k]={v:e.submitter?e.submitter.value:'',row:true};save();
 setTimeout(lockAll,0);      // after the form's data is taken: a button shut now would not be sent
 setTimeout(function(){if(SENDING[k]!==s)return;delete SENDING[k];lockAll();failure(k,SST('js.brief.unsure'))},LIMIT)},true);
