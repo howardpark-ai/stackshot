@@ -205,6 +205,9 @@ whole = test_locale(); whole.pop("home.send"); write_ko(whole); g_gap = run_gate
 check("deploy.sh's gate: a file that lacks a key stops it (exit 1) and names the key", "gate-exit=1" in g_gap and "home.send" in g_gap, g_gap[-300:])
 write_ko(None, "not json"); g_bad = run_gate()
 check("deploy.sh's gate: a file that cannot be read is a warning, the deploy goes on", "gate-exit=0" in g_bad and "WARNING" in g_bad, g_bad[-300:])
+nohome_env = {k: v for k, v in os.environ.items() if k not in ("HOME", "STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}
+r_nh = subprocess.run(["bash", "-c", "set -u\n" + gate_src + f'\nG="git -C {gate_repo}"; NEW=HEAD; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=nohome_env, cwd=gate_t); g_nh = r_nh.stdout + r_nh.stderr
+check("deploy.sh's gate: with HOME unset under set -u it does not abort on an unbound variable", "unbound variable" not in g_nh and "gate-exit=0" in g_nh, g_nh[-300:])
 g_old = run_gate(new="no-such-commit")
 check("deploy.sh's gate: a tree without the check (an older commit) is let through quietly", "gate-exit=0" in g_old and "WARNING" not in g_old, g_old[-300:])
 # the live checkout (the directory deploy.sh runs in) holds an OLDER catalog than the tree about to go live: the check must compare the new one, so it runs from the extracted tree

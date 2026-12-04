@@ -229,7 +229,7 @@ locale_gate() {   # the language files (outside the repository, [ui] locale_dir)
     local t out rc=0 cfg="${STACKSHOT_CONFIG:-${BOARD_MCP_CONFIG:-}}"; t="$(mktemp -d)" || return 0
     # the check runs from the extracted tree (python puts the working directory first on sys.path, and here that is the live checkout, whose older catalog would win); the config is found by path from the live checkout, as it was when the check ran there
     case "$cfg" in ""|/*|"~"*) ;; *) cfg="$PWD/$cfg" ;; esac
-    [ -n "$cfg" ] || [ -f "$HOME/.config/stackshot/stackshot.toml" ] || [ ! -f "$PWD/stackshot.toml" ] || cfg="$PWD/stackshot.toml"
+    [ -n "$cfg" ] || [ -f "${HOME:-}/.config/stackshot/stackshot.toml" ] || [ ! -f "$PWD/stackshot.toml" ] || cfg="$PWD/stackshot.toml"
     if $G archive "$NEW" stackshot | tar -x -C "$t"; then out="$(cd "$t" && STACKSHOT_CONFIG="$cfg" PYTHONPATH="$t" python3 -m stackshot.tools.locale_gap 2>&1)" || rc=$?; else rc=2; out=""; fi
     rm -rf "$t"
     [ -z "$out" ] || echo "$out" | sed 's/^/  /' >&2
