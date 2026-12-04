@@ -123,7 +123,7 @@ def issue(now: float | None = None) -> tuple[str, float, Path]:
     person = _members.first()
     email = person.emails[0] if person.emails else ""
     if not email or not _invites.session_holds(email, ""):
-        raise SystemExit("render-cookie: the board owner has no address that signs in without a Google account id, so no cookie can stand for it")
+        raise SystemExit("render-cookie: the board's first member has no address that signs in without a Google account id, so no cookie can stand for it")
     rid, exp = secrets.token_hex(8), int(now) + COOKIE_DAYS * 86400
     value = s._ui_sign(json.dumps({"email": email, "exp": exp, "ro": 1, "rid": rid}))
     with _locked():
