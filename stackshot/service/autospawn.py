@@ -133,6 +133,8 @@ def ask_sala(gid: str, project: str, lead: str) -> tuple[int | None, dict[str, A
     """The one request: `sala op spawn --from stackshot --kind server --reason <item id> --project <key> --role back --lead <lead>` → (exit code, the JSON object sala printed, {} when none).
     The code is None for a call that did not end in [autospawn] sala_timeout seconds (a stuck spawn: read as 15) and 127 for a sala that cannot be started. The name and the mandate file are stage 2's."""
     limit = _as.minutes(_cfg.get("autospawn", "sala_timeout", default=_as.SALA_TIMEOUT), _as.SALA_TIMEOUT)
+    if _as.refusable(gid, project, lead):
+        return 13, {}       # an option-like word never reaches the command line: read as the gate's refusal, never asked again
     cmd = [sala_exe(), "op", "spawn", "--from", "stackshot", "--kind", "server", "--reason", gid, "--project", project, "--role", "back", "--lead", lead]
     try:
         r = subprocess.run(_ab.argv(cmd, remote_timeout=limit), capture_output=True, text=True, timeout=limit, stdin=subprocess.DEVNULL, start_new_session=True)
@@ -183,6 +185,7 @@ def _pass(now: float) -> list[str]:
     over = _busy_over()
     per_project = _as.count(_cfg.get("autospawn", "per_project", default=_as.PER_PROJECT), _as.PER_PROJECT)
     total = _as.count(_cfg.get("autospawn", "total", default=_as.TOTAL), _as.TOTAL)
+    per_pass = _as.count(_cfg.get("autospawn", "per_pass", default=_as.PER_PASS), _as.PER_PASS)
     st = load()
     seen, recs = st["seen"], st["items"]
     keep_seen: dict[str, dict[str, Any]] = {}
@@ -214,11 +217,12 @@ def _pass(now: float) -> list[str]:
                 cand.append((max(prog["at"] if prog else 0.0, since), gid, it, project, lead, who))
         except Exception as e:  # noqa: BLE001  — one item's failure never stops the rest
             print(f"autospawn: {gid} not looked at: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    for gid in [g for g, r in recs.items() if r.get("active") and g not in open_gids]:
+    for gid in [g for g, r in recs.items() if _as.live(r) and g not in open_gids]:
         recs.pop(gid)       # the item closed: its engineer no longer counts toward the caps (a later stage retires it)
     st["seen"] = keep_seen
     out: list[str] = []
     loads: dict[str, int] = {}
+    asked = 0
     for _since, gid, it, project, lead, _who in sorted(cand, key=lambda c: (c[0], c[1])):
         try:
             if lead not in loads:
@@ -226,7 +230,7 @@ def _pass(now: float) -> list[str]:
             if not _as.busy(loads[lead], over):
                 continue
             rec = {**(recs.get(gid) or {}), "project": project, "lead": lead}
-            active = [r for r in recs.values() if r.get("active")]
+            active = [r for g, r in recs.items() if g != gid and _as.live(r)]
             hit = _as.cap_hit(sum(1 for r in active if r.get("project") == project), len(active), per_project, total)
             if hit:
                 if not rec.get("told"):
@@ -238,6 +242,9 @@ def _pass(now: float) -> list[str]:
                 rec["capped"] = True
                 recs[gid] = rec
                 continue
+            if asked >= per_pass:
+                break       # the rest are still due: the next pass asks about them
+            asked += 1
             code, got = ask_sala(gid, project, lead)
             eff = _as.STUCK if code is None else code
             o = _as.outcome(eff)
@@ -255,6 +262,7 @@ def _pass(now: float) -> list[str]:
                                                                        else "did not answer twice")))
                 rec["told"] = True
             recs[gid] = rec
+            save(st)        # per request: a crash later in the pass never loses a spawn already asked for
             if o.kind == "spawned":
                 out.append(gid)
         except Exception as e:  # noqa: BLE001
