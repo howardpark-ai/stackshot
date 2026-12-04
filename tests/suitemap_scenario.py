@@ -1644,7 +1644,8 @@ for kind, (ev, ref, *_) in EVENTS.items():
             have_pool = pool(job["runs-on"], ev, ref, hv, hi)
             if have_pool != want: bad.append((jname, kind, hv, hi, have_pool, want))
         # the shards (`measure`) follow the repository variable HEAVY_RUNNER: hosted while it is unset or empty, the labels it holds otherwise, for every kind of event
-        for var, want in ((None, [UBU]), ("", [UBU]), ('["self-hosted","heavy"]', HEAVY_SELF), ('["ubuntu-latest"]', [UBU])):
+        # ...except a merge-queue entry (merge_group): always hosted, so the queue never waits behind pull_request runs on the local pool
+        for var, want in ((None, [UBU]), ("", [UBU]), ('["self-hosted","heavy"]', [UBU] if ev == "merge_group" else HEAVY_SELF), ('["ubuntu-latest"]', [UBU])):
             have_pool = pool(mj["runs-on"], ev, ref, hv, hi, var)
             if have_pool != want: bad.append(("measure", kind, var, have_pool, want))
 check("tests.yml: the proof job, the shard plan and the `suites` job run on ubuntu-latest for every kind of event, and the shards (`measure`) on ubuntu-latest while HEAVY_RUNNER is unset or empty and on the runner it names otherwise (the whole `runs-on` expression evaluated)",

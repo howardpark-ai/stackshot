@@ -3,7 +3,7 @@
 `read(viewer)` draws the four lists of the home page (Your move, On agent, Queued for release, Waiting) the way `ui/render.py` `Board.home_row` draws a row of the home page: the same card, with
 the decision cards, the note box and its Send, the Done chip and the item link. It returns the lists' counts (the lists' own lengths, never the length of the cut rows) and each list's first rows as
 markup, and the address prefix the markup was drawn with (`prefix`: the `[web] path_prefix` of this board, "" for none), which the page that places the rows needs to point their addresses at this
-board. The rows hold no token: the form is drawn hidden and the page's script asks the board's own `/answer-tokens` for it, as on the home page. The answer is kept for CACHE_SECONDS per viewer, so a
+board. The rows hold no token: the form is drawn hidden and the page's script asks the board's own `/answer-tokens` for it, as on the home page. The answer is kept for CACHE_SECONDS per viewer and language, so a
 burst of page loads draws the board once. Read only: nothing is written.
 
 `lists["landed"]` (the closes not cleared yet, the New section of the board's Closed page, each row with its own Clear form to this board's `/landed/clear`) and `lists["closed"]` (the last 14 days) are what the all-boards page's review of several boards (`/closed?board=a,b`) draws; a board of an older release sends no `landed` list, and the review links that board's own Closed page.
@@ -149,7 +149,7 @@ def _start_ok(t: Start) -> bool:
     return t.tag != "form" or "action" in at
 
 _lock = threading.Lock()
-_kept: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
+_kept: dict[tuple[str, str, int], tuple[float, dict[str, Any]]] = {}      # (language, viewer, page) -> (when, rows)
 
 
 def viewer_of(address: str) -> str:
@@ -186,15 +186,17 @@ def _draw(viewer: str, page: int = 1) -> dict[str, Any]:
 
 
 def read(viewer: str, page: int = 1) -> dict[str, Any]:
-    """The rows for `viewer` ("" for the shared page), from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page)."""
+    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages."""
+    from stackshot.web import i18n as _i18n
+    key = (_i18n.current(), viewer, page)
     now = time.monotonic()
     with _lock:
-        have = _kept.get((viewer, page))
+        have = _kept.get(key)
         if have and now - have[0] < CACHE_SECONDS:
             return have[1]
     got = _draw(viewer, page)
     with _lock:
-        _kept[(viewer, page)] = (time.monotonic(), got)
+        _kept[key] = (time.monotonic(), got)
         while len(_kept) > CACHE_MAX:
             _kept.pop(min(_kept, key=lambda k: _kept[k][0]))
     return got

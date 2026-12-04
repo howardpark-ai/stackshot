@@ -115,8 +115,8 @@ def norm(s: str) -> str:
 
 
 def shown(n: Node) -> bool:
-    """False for a node that is not drawn at all: `hidden`, a script or style, or a part of a closed `<details>` that is not its summary."""
-    if n.tag in SKIP or "hidden" in n.attrs:
+    """False for a node that is not drawn at all: `hidden`, a script or style, or a closed `<dialog>`, a part of a closed `<details>` that is not its summary."""
+    if n.tag in SKIP or "hidden" in n.attrs or (n.tag == "dialog" and "open" not in n.attrs):      # a dialog that is not open draws nothing
         return False
     p = n.parent
     if p is not None and p.tag == "details" and "open" not in p.attrs and n.tag != "summary":
@@ -221,7 +221,7 @@ def _selected_chips(root: Node) -> list[Node]:
 
 
 def settings_agree(root: Node, named: bool = True) -> list[str]:
-    """[setting-agrees]: the header's title is `stackshot:<primary email>`, the Log out menu's trigger (`.acct-n`), with one address in the whole header and no board name or tag: the chips are the page's one board
+    """[setting-agrees]: the header's title is `stackshot: <display name>` (`.acct-n`, a link to `/`), with no address anywhere in the header and no board name or tag: the chips are the page's one board
     selector (`named` is kept for callers and read by nothing). Nothing in the header (a menu row, a check mark, an aria-current or aria-selected) marks a board when the chips are there."""
     out = []
     chips = root.first("nav.bchips")
@@ -233,11 +233,11 @@ def settings_agree(root: Node, named: bool = True) -> list[str]:
     title = vtext(acct) if acct is not None else ""
     if not labels:
         out.append(f"[setting-agrees] nav.bchips: no chip is marked (aria-current), so the page shows no selection ({[vtext(a) for a in chips.find('a')]})")
-    if not re.fullmatch(r"stackshot:[^\s@]+@[^\s@]+", title):
-        out.append(f"[setting-agrees] header .acct-n: the title says {title!r}, not `stackshot:<one email>`")
+    if not re.fullmatch(r"stackshot: [^@]+", title):
+        out.append(f"[setting-agrees] header .acct-n: the title says {title!r}, not `stackshot: <a name>`")
     addresses = re.findall(r"[^\s@:]+@[^\s@]+", vtext(header))
-    if len(addresses) != 1:
-        out.append(f"[setting-agrees] header: {len(addresses)} email addresses are shown, the title's alone belongs there ({addresses!r})")
+    if addresses:
+        out.append(f"[setting-agrees] header: {len(addresses)} email addresses are shown, and no address belongs in the title ({addresses!r})")
     for tag in header.find(".btag"):
         out.append(f"[setting-agrees] {tag.desc()} ({tag.path()}): a board tag {vtext(tag)!r} in the header, whose title names no board")
     own = set(map(id, chips.walk()))      # the chips are the one board selector: their marks are the selection
