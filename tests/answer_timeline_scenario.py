@@ -1,7 +1,7 @@
 """Scenario test for the timeline line of the person's answer (service/answer_timeline.py): fixture data, a fake page store, no live store, no brain, no network.
 
 The server writes ONE timeline line on the item's project page for a decision answered on the board: with the id and the board's name on a page of the default brain, in plain words (no id, no link) on a page of a second
-brain, never on a page of a brain marked shared unless `[answer_timeline] desilo` is on, and then only through the one named exception (BrainIO.add_answer_line).
+brain, never on a page of a brain marked shared unless `[answer_timeline] second_brain` is on, and then only through the one named exception (BrainIO.add_answer_line).
 
   1  off by default: an answer writes no line and queues nothing
   2  on: a decision on a test item gives exactly one line on a fake page of the default brain, with the board id and the subject; the same answer again (a re-read, a double click, a restart) adds none
@@ -9,7 +9,7 @@ brain, never on a page of a brain marked shared unless `[answer_timeline] desilo
   4  a failing write leaves the answer stored; the retry writes the line once, and a later pass writes no second
   5  a write that no retry could land for a day moves to `failed` and the keeper is told once
   6  what does not count: a comment, a question, a bare Done on a step, a mail tick, a note on a step; a test item with no store handed in writes nothing
-  7  a shared brain: nothing without `desilo`; with it, only the plain line, and every other write to a shared brain is still refused
+  7  a shared brain: nothing without `second_brain`; with it, only the plain line, and every other write to a shared brain is still refused
 
     tests/run-suite answer_timeline  -> exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys, time
@@ -58,6 +58,7 @@ def item(i, project="projects/alpha", status="open", **meta):
 for i, kw in ((1, {"test": True}), (2, {}), (3, {"test": True}), (4, {"test": True}), (5, {"test": True}), (6, {"test": True}), (9, {"test": True})):
     item(i, **kw, needs=["decision"], ask=ASK, options=OPTS)
 item(3, project="projects/beta", test=True, needs=["decision"], ask=ASK, options=OPTS)
+item(14, project="projects/beta", test=True, needs=["decision"], ask=ASK, options=OPTS)
 item(4, project="projects/gamma", test=True, needs=["decision"], ask=ASK, options=OPTS)
 item(7, test=True, state="your-step", step=STEP, needs=["home-agent"])
 item(8, test=True, needs=["home-agent"])
@@ -87,6 +88,7 @@ _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 told = []
 telling.tell_woken = lambda gid, owner, note, tag="wake", **kw: told.append((gid, owner, note, tag))
 telling.page_keeper = lambda project: "keeper-session"
+OWN = _cfg.owner()
 TL.SPAWN[0] = lambda fn: fn()          # the first write runs at once, in this thread
 
 
@@ -106,15 +108,15 @@ def state(): return json.loads(TL.state_path().read_text()) if TL.state_path().e
 fake = Fake()
 real_enabled = TL.enabled
 # ---- 1. off by default
-check("1 the setting is off in the example config and in the code", real_enabled() is False and TL.desilo() is False and _cfg.get("answer_timeline", "enabled") is False)
+check("1 the setting is off in the example config and in the code", real_enabled() is False and TL.second_brain() is False and _cfg.get("answer_timeline", "enabled") is False)
 TL.IO[0] = fake
 check("1 off: a decision answer is recorded and writes no line, queues nothing", answer_svc._answer("a1", "Ship", "go", "answer") == "decision" and fake.lines == [] and not TL.state_path().exists())
 # switch it on for the rest (the setting is read at each use; the suite sets what the toml would)
 _cfg_get = _cfg.get
 def cfg_get(*a, **k):
-    if a[:1] == ("answer_timeline",): return {"enabled": ON[0], "desilo": DESILO[0]}.get(a[1], k.get("default"))
+    if a[:1] == ("answer_timeline",): return {"enabled": ON[0], "second_brain": SECOND[0]}.get(a[1], k.get("default"))
     return _cfg_get(*a, **k)
-ON, DESILO = [True], [False]
+ON, SECOND = [True], [False]
 _cfg.get = cfg_get
 check("1 on: the setting reads true", TL.enabled() is True)
 
@@ -134,9 +136,11 @@ st0 = json.dumps(state()); TL.run_due(time.time() + 99999)
 check("2 a restart (state read afresh) and a pass later write nothing", len(fake.lines) == 1 and json.dumps(state()) == st0)
 
 # ---- 3. a second brain: plain words
+check("3 a non-default brain's page gets no line while the second_brain switch is off", answer_svc._answer("a14", "Ship", "x", "answer") == "decision" and not any(x[0] == "projects/beta" for x in fake.lines))
+SECOND[0] = True
 check("3 a decision on a page of a second brain: answered", answer_svc._answer("a3", "Ship", "yes", "answer") == "decision")
 P = [x for x in fake.lines if x[0] == "projects/beta"]
-check("3 one line, plain: no id, no link, no board name, the owner's assistant as source", len(P) == 1 and P[0][2] == "Oliver decided: item a3: Ship — yes." and P[0][4] == "Oliver's assistant"
+check("3 one line, plain: no id, no link, no board name, the owner's assistant as source", len(P) == 1 and P[0][2] == OWN + " decided: item a3: Ship — yes." and P[0][4] == OWN + "'s assistant"
       and "#" not in P[0][2] and "a3" not in P[0][2].replace("item a3", "") and "http" not in P[0][2] and P[0][3] == "", P)
 
 # ---- 4. a failing write
@@ -183,20 +187,21 @@ shared_io = pd.BrainIO(Fake())
 shared_io.gb = Fake()
 n2 = len(fake.lines)
 TL.IO[0] = shared_io
+SECOND[0] = False
 answer_svc._answer("a4", "Ship", "ok", "answer")
-check("7 a shared brain's page, `desilo` off: nothing is queued or written", shared_io.gb.lines == [] and not any(k.startswith("a4:") for k in {**state()["queue"], **state()["done"]}), state())
-DESILO[0] = True
+check("7 a shared brain's page, `second_brain` off: nothing is queued or written", shared_io.gb.lines == [] and not any(k.startswith("a4:") for k in {**state()["queue"], **state()["done"]}), state())
+SECOND[0] = True
 answer_svc._answer("a11", "Ship", "ok then", "answer")
 G = shared_io.gb.lines
-check("7 `desilo` on: the plain line is written on the shared page through the exception, and nothing else is", len(G) == 1 and G[0][0] == "projects/gamma" and G[0][2] == "Oliver decided: item a11: Ship — ok then."
-      and G[0][4] == "Oliver's assistant" and "#" not in G[0][2] and G[0][3] == "" and shared_io.gb.other == [], G)
+check("7 `second_brain` on: the plain line is written on the shared page through the exception, and nothing else is", len(G) == 1 and G[0][0] == "projects/gamma" and G[0][2] == OWN + " decided: item a11: Ship — ok then."
+      and G[0][4] == OWN + "'s assistant" and "#" not in G[0][2] and G[0][3] == "" and shared_io.gb.other == [], G)
 r_tl = shared_io.add_timeline("projects/gamma", "2026-01-01", "x", "", "stackshot", "r1")
 r_put = shared_io.put("projects/gamma", "x", "rev"); r_cr = shared_io.create("projects/gamma", "x")
 check("7 every other write to the shared brain is still refused: a normal timeline line, a put, a create", "shared" in r_tl and r_put[0] == "refused" and r_cr[0] == "refused" and len(shared_io.gb.lines) == 1 and shared_io.gb.other == [], (r_tl, r_put, r_cr))
 shared_io.base = Fake()
 check("7 the exception names no default-brain page: it answers by the page's own rule", shared_io.add_answer_line("projects/alpha", "2026-01-01", "x", "s", "r") != "" and shared_io.base.lines == [])
-DESILO[0] = False
+SECOND[0] = False
 item(13, project="projects/gamma", test=True, needs=["decision"], ask=ASK, options=OPTS)
-check("7 `desilo` back off: the setting is the only gate (no line on a shared page)", answer_svc._answer("a13", "Ship", "again", "answer") == "decision" and len(shared_io.gb.lines) == 1)
+check("7 `second_brain` back off: the setting is the only gate (no line on a shared page)", answer_svc._answer("a13", "Ship", "again", "answer") == "decision" and len(shared_io.gb.lines) == 1)
 
 print(("ok" if not fails else "FAILED") + f": answer timeline scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

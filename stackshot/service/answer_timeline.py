@@ -6,9 +6,9 @@ the server writes the line itself, once per answer, on the brain that holds the 
 Which answers count (`counts`): a decision (his pick of an option, or his words typed as the answer to a call that stood) given from the board. Not counted: a comment or a question, a note on a step
 (a step-reply: the mover judges it, it decides nothing), a bare Done on a step (no words, no decision), a mail tick of the server, an answer that was kept as a stale note.
 
-The line, by the brain the page is on (`brains.for_key`): a page of the default brain gets `<owner> answered <board name>#N <subject>: <choice> — <words>` with the source `stackshot`; a page of any other brain
+The line, by the brain the page is on (`brains.for_key`): a page of the default brain gets `<owner> answered the board name and item number <subject>: <choice> — <words>` with the source `stackshot`; a page of any other brain
 (a second notes brain, read by people who do not read the board) gets plain words, `<owner> decided: <subject>: <answer>.`, with the source `<owner>'s assistant` and no item id, session name or link. The date is the board's day.
-The words are cut at CUT characters. A page of a brain marked `shared` is never written (the page store refuses it) and the answer is not queued, with ONE named exception: `[answer_timeline] desilo = true` (default false, beside `enabled`) lets the plain line of a second brain's page through
+The words are cut at CUT characters. A page of a brain marked `shared` is never written (the page store refuses it) and the answer is not queued, with ONE named exception: `[answer_timeline] second_brain = true` (default false, beside `enabled`) lets the plain line of a second brain's page through
 `BrainIO.add_answer_line` (router/page_debt.py), which writes that dated line and nothing else; every other write to a shared brain is still refused.
 
 Once only: an answer is keyed `<item id>:<answer time>`. The state file `<state>/answer_timeline.json` keeps {"queue": {key: entry}, "done": {key: time}, "failed": {key: entry}}; a key in any of the three is never queued
@@ -52,9 +52,9 @@ def enabled() -> bool:
     return _cfg.get("answer_timeline", "enabled", default=False) is True
 
 
-def desilo() -> bool:
-    """[answer_timeline] desilo (default false): only a true lets the plain decision line onto a page of a brain marked `shared` (the exception to the mark; `enabled` must be on too)."""
-    return _cfg.get("answer_timeline", "desilo", default=False) is True
+def second_brain() -> bool:
+    """[answer_timeline] second_brain (default false): only a true also writes the plain decision line on a page of a non-default brain, a brain marked `shared` included (that one is the exception to the mark; `enabled` must be on too)."""
+    return _cfg.get("answer_timeline", "second_brain", default=False) is True
 
 
 def state_path() -> Path:
@@ -124,9 +124,11 @@ def note(gid: str, item: dict[str, Any], rec: dict[str, Any], choice: str = "") 
         page = _item_project.key_of(meta)
         if not page:
             return False
+        if not _brains.for_key(page).default and not second_brain():
+            return False        # a page of a non-default brain gets its line only with [answer_timeline] second_brain
         why = _brains.shared_refusal(page)
         shared = bool(why)
-        if shared and not (desilo() and not _brains.for_key(page).default):
+        if shared and not (second_brain() and not _brains.for_key(page).default):
             print(f"answer-timeline: {gid} not written: {why}", file=sys.stderr, flush=True)
             return False
         entry = compose(gid, page, _tl.bare(item.get("subject")), rec, choice)
@@ -170,7 +172,7 @@ def run_due(now: float | None = None) -> list[str]:
         e = st["queue"][k]
         try:
             if e.get("shared"):
-                results[k] = str((_store().add_answer_line(e["page"], e["date"], e["summary"], e["source"], e["rid"]) if desilo() else "the desilo setting is off") or "")
+                results[k] = str((_store().add_answer_line(e["page"], e["date"], e["summary"], e["source"], e["rid"]) if second_brain() else "the second_brain setting is off") or "")
             else:
                 results[k] = str(_store().add_timeline(e["page"], e["date"], e["summary"], "", e["source"], e["rid"]) or "")
         except Exception as ex:  # noqa: BLE001

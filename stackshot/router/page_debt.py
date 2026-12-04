@@ -445,7 +445,7 @@ class BrainIO:
         return self._io(slug).add_timeline(slug, date, summary, detail, source, request_id)
 
     def add_answer_line(self, slug: str, date: str, summary: str, source: str, request_id: str) -> str:
-        """The ONE write that passes the `shared` mark: the plain decision line of service/answer_timeline.py (`[answer_timeline] desilo = true`), a dated timeline line and nothing else (no detail, no put, no create,
+        """The ONE write that passes the `shared` mark: the plain decision line of service/answer_timeline.py (`[answer_timeline] second_brain = true`), a dated timeline line and nothing else (no detail, no put, no create,
         no edit). A page of the default brain is not let through (its shared mark stands whatever the caller says): only a second brain's page. -> "" when written, else why not."""
         if _brains.for_key(slug).default:
             return _brains.shared_refusal(slug) or "the shared-brain exception is for a second brain's page"
