@@ -162,8 +162,9 @@ try:
     file_reads.note("lvl")
     check("the log line is below WARNING, so a CLI run with no logging set up never prints it on stderr", LOGS.levels == {logging.INFO}, LOGS.levels)
     fresh_counter()
-    cli_run = subprocess.run([sys.executable, "-c", "from stackshot.registry import file_reads; file_reads.note('x'); file_reads.note('x')"], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(ROOT)}, timeout=120)
+    cli_run = subprocess.run([sys.executable, "-c", "from stackshot.registry import file_reads; file_reads.note('x'); file_reads.note('x')"], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(pathlib.Path(__file__).resolve().parent.parent)}, timeout=120)
     check("a process with no logging set up that counts a file read has an empty stderr", cli_run.returncode == 0 and cli_run.stderr == "", (cli_run.returncode, cli_run.stderr))
+    fresh_counter()
 
     ffiles.read_member_records(M)
     ba.stored(M); ba.read_strict(M)

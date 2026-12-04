@@ -383,7 +383,7 @@ class World:
         out = {}
         for top in (self.home, self.repo):
             for p in sorted(top.rglob("*")):
-                if p.name != "frontdoor-switch.lock":                 # the writing scripts' own lock
+                if p.name not in ("frontdoor-switch.lock", "registry-file-reads.jsonl"):   # the writing scripts' own lock; the file-read counter (registry/file_reads.py) is not a write of the plan
                     out[str(p)] = p.read_bytes() if p.is_file() else None
         return out
 
@@ -721,7 +721,7 @@ snapshot_fails("a data folder that is not there", "state exists", lambda w: shut
 snapshot_fails("a snapshot root inside the data", "is not inside", lambda w: w.env.update(FRONTDOOR_SNAPSHOT_ROOT=str(w.home / "state/snaps")), wrote=False)
 snapshot_fails("tar failing", "tar of the data folders", lambda w: w.fault("tar-make", 2))
 snapshot_fails("an archive that does not read back", "the archive reads back", lambda w: w.fault("tar-list", 2))
-snapshot_fails("an archive that lacks a file", "holds the content of the data folders (2 files, 1 not in it", lambda w: w.fault("tar-drop"))
+snapshot_fails("an archive that lacks a file", "holds the content of the data folders (3 files, 1 not in it", lambda w: w.fault("tar-drop"))      # 3: the file-read counter (registry/file_reads.py) is one of the state files
 snapshot_fails("a commit it cannot read", "commit can be read", lambda w: w.fault("rev-parse"), wrote=False)
 snapshot_fails("config notes it cannot read", "config notes can be read", lambda w: w.fault("notes"), wrote=False)
 for expect in ("2,2,3", "1,1,3", "1,2,4"):
