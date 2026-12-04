@@ -60,6 +60,9 @@
 #                            the units systemd lists as active now (`systemctl --user list-units`): a board that is stopped on purpose stays stopped, and a host with no board unit has nothing to do. Restarted after the front
 #                            door's units, with `reset-failed` first; a restart that fails is a WARNING line. After the main /healthz, each restarted board's own /healthz (the port of the config its unit names,
 #                            else ~/.config/stackshot/boards/<name>/stackshot.toml) is waited for up to DEPLOY_BOARD_WAIT seconds (default 180): one that does not answer fails the deploy, as the front door's check does
+#   stackshot-minute-<board>.service  a board's own minute runner, made by hand beside install.sh (nothing here installs it): whatever restarts stackshot.service or stackshot-minute.service (it imports the same modules), and only the units systemd lists as
+#                            active now. Restarted after the board servers, with `reset-failed` first, and checked for a heartbeat from its own config (its unit's STACKSHOT_CONFIG, else its board's) once the boards answer /healthz;
+#                            a restart that fails or a runner that shows no heartbeat is a WARNING line, never a failed deploy
 #   stackshot-splitter.service  its own templates (units/stackshot-splitter.*), and only while it runs: nothing here ever starts it, and a server restart leaves it running
 #                            (it holds the port the clients connect to)
 # The front door's health check: when a front door unit is turned on, `python -m stackshot.frontdoor.check --installed` runs after /healthz (after the republish and the minute unit's
@@ -197,6 +200,9 @@ front_running() {   # an installed front door unit that runs now
 board_units() {   # the per-board server units systemd lists as active now, one per line; none (or no user manager) prints nothing and returns 0
     { systemctl --user list-units --type=service --state=active --plain --no-legend 'stackshot-board-*.service' 2>/dev/null || true; } | awk '$1 ~ /^stackshot-board-.+\.service$/ {print $1}'
 }
+board_minute_units() {   # the per-board minute runner units systemd lists as active now (stackshot-minute-<board>.service, made by hand beside install.sh), one per line; the main stackshot-minute.service is not one of them
+    { systemctl --user list-units --type=service --state=active --plain --no-legend 'stackshot-minute-*.service' 2>/dev/null || true; } | awk '$1 ~ /^stackshot-minute-.+\.service$/ {print $1}'
+}
 MINUTE_UNIT="$HOME/.config/systemd/user/stackshot-minute.service"      # there only when install.sh put it there: [runner] process = "unit"
 MINUTE_DROP=0; [ -n "$ROLLBACK" ] && [ -z "$FROM" ] && [ -f "$MINUTE_UNIT" ] && ! $G cat-file -e "$NEW:units/stackshot-minute.service.in" 2>/dev/null && MINUTE_DROP=1     # a rollback's first step to a commit from before the unit: its own deploy.sh knows nothing of the unit, so this one takes it out before it hands over
 runner_mode() {   # [runner] process as the instance's config reads it ("inline" or "unit"), "unreadable" when the config cannot be read
@@ -217,6 +223,7 @@ if [ $door = 1 ] && front_on stackshot-frontdoor.service; then plan="$plan stack
 if [ $signin = 1 ] && front_on stackshot-signin.service; then plan="$plan stackshot-signin.service"; fi
 if [ $splitter = 1 ] && front_running stackshot-splitter.service; then plan="$plan stackshot-splitter.service"; fi
 boards=""; if [ $server = 1 ]; then boards="$(board_units)"; for u in $boards; do plan="$plan $u"; done; fi
+bminutes=""; if [ $server = 1 ] || [ $minute = 1 ]; then bminutes="$(board_minute_units)"; for u in $bminutes; do plan="$plan $u"; done; fi   # a board's own runner imports the server's modules, so it follows whatever restarts the server or the main runner
 echo "restarts:${plan:- none}"
 if [ $swap = 1 ]; then echo "note: stackshot-minute.service is installed but [runner] process reads \"inline\": install.sh removes it, and the server restarts in this deploy, since one started at \"unit\" runs no runner of its own"; fi
 if [ $MINUTE_DROP = 1 ]; then echo "note: $target predates stackshot-minute.service, whose removal this deploy runs first (install.sh minute-off): its own deploy.sh knows nothing of it, and the older server's runner starts with its restart"; fi
@@ -276,6 +283,12 @@ board_restart() {   # like front_restart: a restart that fails is a WARNING line
     if systemctl --user restart "$1"; then echo "  restarted $1"; BOARDS_DONE="$BOARDS_DONE $1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; fi
 }
 for u in $boards; do board_restart "$u"; done
+BMINUTES_DONE=""; bmin_since=""   # the per-board minute runners this deploy restarted, and the moment, for the heartbeat check below
+bminute_restart() {   # after the board servers (a runner waits for its server's /healthz at its own start); a restart that fails is a WARNING line and the deploy goes on
+    systemctl --user reset-failed "$1" 2>/dev/null || true
+    if systemctl --user restart "$1"; then echo "  restarted $1"; BMINUTES_DONE="$BMINUTES_DONE $1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; fi
+}
+if [ -n "$bminutes" ]; then bmin_since="$(python3 -c 'import time; print(time.time())')"; for u in $bminutes; do bminute_restart "$u"; done; fi
 board_cfg() {   # the config of a board unit: the one its unit names (STACKSHOT_CONFIG), else the board folder's default place
     local n="${1#stackshot-board-}" cfg; n="${n%.service}"
     cfg="$(systemctl --user show -p Environment --value "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^STACKSHOT_CONFIG=//p;T;q')"
@@ -323,7 +336,8 @@ HEALTH_WAIT=180; deadline=$((SECONDS + HEALTH_WAIT))
 # a nonzero exit as "merged, not live" and pauses its queue, which a runner that is only slow to start (it waits for /healthz, then imports the server's wiring, on a loaded box) must not do. The server's runner watchdog
 # and `stackshot doctor` still flag a runner that stays down.
 MINUTE_WAIT="${DEPLOY_MINUTE_WAIT:-90}"; case "$MINUTE_WAIT" in ''|*[!0-9]*) MINUTE_WAIT=90 ;; esac
-minute_seen() {   # minute_seen <since> <MainPID>: 0 when the runner of this unit wrote a heartbeat at or after <since> (epoch seconds); else 1 with what it saw on stdout
+minute_seen() {   # minute_seen <since> <MainPID> [config]: 0 when the runner of this unit wrote a heartbeat at or after <since> (epoch seconds); else 1 with what it saw on stdout. [config]: the config of a board's own runner (its own state folder)
+    if [ -n "${3:-}" ]; then export STACKSHOT_CONFIG="$3"; fi      # only ever called in a command substitution: the export does not leave it
     python3 -c 'import sys, time
 from stackshot.core import runner_files as f
 since, main = float(sys.argv[1]), int(sys.argv[2] or 0)
@@ -345,18 +359,22 @@ if main <= 0 or not of_unit(d["pid"]):
 if float(d["heartbeat"]) < since:
     print("the last heartbeat is %d s old, from before the restart" % age); sys.exit(1)' "$1" "$2" 2>/dev/null || { [ $? = 1 ] && return 1; echo "its heartbeat could not be read"; return 1; }
 }
-minute_check() {   # minute_check <since>: waits for the runner of the unit (see above); always 0: a runner that does not show is a WARNING line on stdout, never a failed deploy
-    local mdeadline=$((SECONDS + MINUTE_WAIT)) st main seen=""
+minute_cfg() {   # the config of a per-board minute unit: the one its unit names (STACKSHOT_CONFIG), else its board's (stackshot-minute-<board> -> stackshot-board-<board>)
+    local cfg; cfg="$(systemctl --user show -p Environment --value "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^STACKSHOT_CONFIG=//p;T;q')"
+    echo "${cfg:-$(board_cfg "stackshot-board-")}"
+}
+minute_check() {   # minute_check <since> [unit [config]]: waits for the runner of the unit (see above; the main one by default); always 0: a runner that does not show is a WARNING line on stdout, never a failed deploy
+    local mdeadline=$((SECONDS + MINUTE_WAIT)) st main seen="" unit="${2:-stackshot-minute.service}" cfg="${3:-}"
     while :; do
-        st="$(systemctl --user is-active stackshot-minute.service 2>/dev/null || true)"
-        main="$(systemctl --user show -p MainPID --value stackshot-minute.service 2>/dev/null || true)"
+        st="$(systemctl --user is-active "$unit" 2>/dev/null || true)"
+        main="$(systemctl --user show -p MainPID --value "$unit" 2>/dev/null || true)"
         if [ "$st" = active ]; then
-            if seen="$(minute_seen "$1" "${main:-0}")"; then echo "  stackshot-minute.service: running (heartbeat seen)"; return 0; fi
+            if seen="$(minute_seen "$1" "${main:-0}" "$cfg")"; then echo "  $unit: running (heartbeat seen)"; return 0; fi
         else seen=""; fi
         [ "$st" = failed ] || [ $SECONDS -ge $mdeadline ] && break
         sleep 2
     done
-    echo "  WARNING: stackshot-minute.service is ${st:-unknown} and shows no runner heartbeat after the restart (${seen:-no heartbeat seen, the unit is not active}; waited up to ${MINUTE_WAIT} s); the deploy is done and the server is up, but the runner is not: systemctl --user status stackshot-minute.service, journalctl --user -u stackshot-minute.service -n 50 (the server's runner watchdog and stackshot doctor flag a runner that stays down)"
+    echo "  WARNING: $unit is ${st:-unknown} and shows no runner heartbeat after the restart (${seen:-no heartbeat seen, the unit is not active}; waited up to ${MINUTE_WAIT} s); the deploy is done and the server is up, but the runner is not: systemctl --user status $unit, journalctl --user -u $unit -n 50 (the server's runner watchdog and stackshot doctor flag a runner that stays down)"
     return 0
 }
 while [ $SECONDS -lt $deadline ]; do
@@ -370,6 +388,7 @@ while [ $SECONDS -lt $deadline ]; do
         fi
         if [ -n "$beat_since" ]; then minute_check "$beat_since"; fi      # only when this deploy restarted the minute unit (so never at "inline": it is not installed there)
         board_check || { echo "a board's health check failed after the deploy (the lines above say which board)" >&2; exit 1; }
+        for u in $BMINUTES_DONE; do minute_check "$bmin_since" "$u" "$(minute_cfg "$u")"; done      # each per-board runner this deploy restarted: after its board's /healthz (a WARNING line when it shows no heartbeat, never a failed deploy)
         front_check || { echo "the front door check failed after the deploy (the lines above say which part)" >&2; exit 1; }
         board_wiring
         exit 0
