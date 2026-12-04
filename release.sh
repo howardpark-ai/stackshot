@@ -38,7 +38,7 @@
 #                                 dry run: the same for the files named (paths relative to the checkout); no GitHub call
 #   ./release.sh --status [<pr>]  the unit's state and the log's tail (the latest release when no pr is given)
 #   ./release.sh --group N N...   mode on only (THE TWO MERGE QUEUES below): two or more different PRs (at most 4) released as one group through salamander's merge queue; starts the unit stackshot-release-<first> and returns at once. The release queue starts it itself when two or more PRs wait
-#   ./release.sh queue N [N...]   add PRs to the release queue (<paths.state>/releases/queue), in order; a PR queued already stays where it is. Each PR it queues prints one `log <path>` line, the release log to tail. A PR with a failing, cancelled or timed-out check row is refused (exit 1, the rows printed, nothing queued), and so is one whose rows cannot be read. Every queued release that is not running starts at once, up to 4 running at a time (one is running from its start until it is
+#   ./release.sh queue N [N...]   add PRs to the release queue (<paths.state>/releases/queue), in order; a PR queued already stays where it is. Each PR it queues prints one `log <path>` line, the release log to tail. A PR with a failing, cancelled or timed-out check row is refused (exit 1, the rows printed, nothing queued), and so is one whose rows cannot be read. So is a PR whose catalog adds a key that a language file of the host's locale folder lacks (exit 1, the keys named, the language file must get the key, then queue again; a skip, no pause; the release asks again just before it enqueues; a check that cannot run is a warning). Every queued release that is not running starts at once, up to 4 running at a time (one is running from its start until it is
 #                                 deployed, the point after which it only waits on main's run; it stays in the queue file until then, so a killed one is still listed and --resume starts it again); each queued release that reaches "deployed" leaves the queue and starts the next waiting one. A queued PR that fails before its merge (its checks fail, it conflicts, it is closed, GitHub removes it from the merge queue, a lock is not had) is reported as any failure
 #                                 is, and skipped: the queue goes on. A failure after the merge (main's run failing for it, merged and not deployed or rolled back; its deploy failing) of a release the queue started pauses the queue: no new release starts, a release the queue had started already but not enqueued stops at
 #                                 "queue paused" and stays first in the queue, the PRs a rollback took out stay merged on main and are named in the report (the next release's deploy carries them), the rollback and the red report run as always. A plain
@@ -1985,11 +1985,34 @@ queue_cmd() {   # release.sh queue N [N...] | --list | --drop N | --resume
     hold_note
     q_locked queue_add_locked "$@"
 }
+locale_gap_check() {   # $1 = the PR, $2 = its head commit. 0 when the host's language files (the folder [ui] locale_dir names; they are not in the repository) give every key of the catalog the head brings, or none is set, or the head has no such check (an older
+                       # tree); 1 on a gap (the keys are printed); anything the check could not read or run (the head cannot be fetched, the folder is unreadable, the tool is missing) is a WARNING only, as in deploy.sh's locale_gate. It runs on the head's own
+                       # tree (git archive of its stackshot/, the checkout is not touched), so the catalog it compares is the one the PR would bring. Its words come out on stdout, the same for the queue and for the release
+    trace "fn locale_gap_check"
+    local pr="$1" sha="$2" t out rc=0 try
+    for try in 1 2; do git cat-file -e "$sha^{commit}" 2>/dev/null && break; git fetch --quiet origin "refs/pull/$pr/head" >/dev/null 2>&1 || true; done
+    git cat-file -e "$sha^{commit}" 2>/dev/null || { echo "  WARNING: the language files could not be checked for PR #$pr: its head ${sha:0:7} is not here and could not be fetched (it goes on)"; return 0; }
+    git cat-file -e "$sha:stackshot/tools/locale_gap.py" 2>/dev/null || return 0
+    t="$(mktemp -d)" || { echo "  WARNING: the language files could not be checked for PR #$pr: no temporary folder (it goes on)"; return 0; }
+    if ! git archive -o "$t/tree.tar" "$sha" stackshot 2>/dev/null || { [ -s "$t/tree.tar" ] && ! tar -x -C "$t" -f "$t/tree.tar"; }; then rc=2; out=""
+    elif [ ! -f "$t/stackshot/tools/locale_gap.py" ]; then rm -rf "$t"; return 0   # an archive that holds no such file (the cat-file above said it should) has nothing to run: the same quiet pass as an older tree
+    else out="$(cd "$t" && PYTHONPATH="$t" python3 -m stackshot.tools.locale_gap 2>&1)" || rc=$?; fi   # run from inside the archive: `python3 -m` puts the current folder first on the path, and that must not be this checkout's older catalog
+    rm -rf "$t"
+    case "$out" in *"locale_gap:"*) ;; *) [ $rc = 0 ] || rc=2 ;; esac      # a failure that is not the check's own words (an import error) is not a gap
+    if [ $rc = 2 ] || [ $rc -gt 2 ]; then echo "  WARNING: the language files could not be checked for PR #$pr (it goes on)${out:+: $(printf '%s' "$out" | head -1 | cut -c1-200)}"; return 0; fi
+    if [ $rc = 1 ]; then
+        echo "refused: PR #$pr: a language file lacks a key of the catalog this PR brings (the lines below name them)"
+        printf '%s\n' "$out" | sed 's/^/  /'
+        echo "  the language file must get the key (add it to the file in the host's locale folder), then queue the PR again"
+        return 1
+    fi
+    return 0
+}
 queue_checks_gate() {   # $@ = the PR numbers `release.sh queue` was given. 0 when none of them (not queued yet) has a check row that failed, was cancelled or timed out; else 1 with "refused: PR N has failing check rows:" and one line a row
     trace "fn queue_checks_gate"
                         # (name, state, link) on stderr, nothing queued. Rows that are pending, skipped or passing do not refuse, matrix shard rows count like any row. A PR whose rows cannot be read (gh fails, or says something that is
                         # not a list of rows) is refused too, with gh's error: never queued blindly. No bypass. The read is one `gh pr checks` per PR, made now (a cached answer could be a minute older than a failure that just came)
-    local n e seen=" " dup refused=0 out rc
+    local n e seen=" " dup refused=0 out rc hd
     q_read
     for n in "$@"; do
         dup=0; for e in "${q[@]}"; do [ "$e" != "$n" ] || dup=1; done
@@ -2013,9 +2036,16 @@ if bad:
     print("refused: PR %s has failing check rows:" % pr)
     for c in bad: print("  %s  %s  %s" % (c.get("name") or "(no name)", c.get("state") or c.get("bucket") or "?", c.get("link") or "(no link)"))
     sys.exit(1)' "$n" 2>&1 6>&- 7>&- 8>&- 9>&-)"; rc=$?
-        if [ $rc -ne 0 ]; then refused=1; printf '%s\n' "$out" >&2; q_log "refused PR #$n: ${out%%$'\n'*}"; fi
+        if [ $rc -ne 0 ]; then refused=1; printf '%s\n' "$out" >&2; q_log "refused PR #$n: ${out%%$'\n'*}"; continue; fi
+        # the language files: a key the PR's catalog adds and the host's file lacks is refused here, before any GitHub minute is spent on it (the release asks again just before it enqueues)
+        hd="$(timeout 60 git ls-remote origin "refs/pull/$n/head" 2>/dev/null | awk 'NR==1 {print $1}')"   # the head by git, not gh: the one `gh pr checks` read above is this command's only call to gh per PR
+        if [[ "$hd" =~ ^[0-9a-f]{40}$ ]]; then
+            out="$(locale_gap_check "$n" "$hd" 2>&1 6>&- 7>&- 8>&- 9>&-)"; rc=$?
+            [ -z "$out" ] || printf '%s\n' "$out" >&2
+            if [ $rc -ne 0 ]; then refused=1; q_log "refused PR #$n: ${out%%$'\n'*}"; fi
+        else q_log "PR #$n: its head commit could not be read now, so the language files are not checked at the queue; the release checks them again before it enqueues"; fi
     done
-    [ $refused = 0 ] || { echo "nothing was queued: queue again once the PR's checks pass" >&2; return 1; }
+    [ $refused = 0 ] || { echo "nothing was queued: queue again once the PR's checks pass and the language files give its keys" >&2; return 1; }
     return 0
 }
 queue_add_locked() {
@@ -2461,7 +2491,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
 
 run() {
     trace "fn run"
-    local pr="$1" recycle="${2:-}" log="$LOGDIR/pr-$1.log" title sha restarted step rc_note="" merge_note="" audit_note="" verified="" ROLLED_MARK="$LOGDIR/pr-$1.rolledback" mg_notlive="" q_fail=skip q_note="" q_riders="" qstart=0
+    local pr="$1" recycle="${2:-}" log="$LOGDIR/pr-$1.log" title sha restarted step rc_note="" merge_note="" audit_note="" verified="" ROLLED_MARK="$LOGDIR/pr-$1.rolledback" mg_notlive="" q_fail=skip q_note="" q_riders="" qstart=0 lg_out lg_rc lg_l
     exec > >(tee -a "$log") 2>&1
     TRAP_TEE="${!:-}"; TRAP_LOG="$log"; TRAP_OUT="$(readlink "/proc/$$/fd/1" 2>/dev/null)"   # for trap_out ($!: the tee, the process substitution just started)
     say "release of PR #$pr starts in $HERE ($REPO)"
@@ -2642,6 +2672,9 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
     mq_line_check   # a group release may have handed this PR to the salamander merge queue while this release waited for its checks (a hand-run release races a group that includes it): looked at again just before the merge
     # 3, 3a: enqueue and wait for GitHub to merge. A PR removed from the merge queue for a conflict that is only the snapshot is mended and enqueued again (at most REGEN_MAX times in the release); any other removal fails the release before a deploy
     while :; do
+        lg_out="$(locale_gap_check "$pr" "$headsha" 2>&1 9>&-)"; lg_rc=$?   # the language files again, on the head about to be enqueued (a regenerated head comes round this loop again); a gap fails as a skip, nothing is merged
+        [ -z "$lg_out" ] || printf '%s\n' "$lg_out" | while IFS= read -r lg_l; do say "$lg_l"; done
+        [ $lg_rc = 0 ] || fail "language files" "a language file lacks a key of the catalog PR #$pr brings; the language file must get the key, then queue the PR again (nothing was merged)"
         enqueue_pr
         wait_merged && break
         mergeable_stage removed

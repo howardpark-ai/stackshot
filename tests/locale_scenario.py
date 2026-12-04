@@ -207,6 +207,45 @@ write_ko(None, "not json"); g_bad = run_gate()
 check("deploy.sh's gate: a file that cannot be read is a warning, the deploy goes on", "gate-exit=0" in g_bad and "WARNING" in g_bad, g_bad[-300:])
 g_old = run_gate(new="no-such-commit")
 check("deploy.sh's gate: a tree without the check (an older commit) is let through quietly", "gate-exit=0" in g_old and "WARNING" not in g_old, g_old[-300:])
+# release.sh's own check, before the merge: `queue` (queue_checks_gate) and the release (just before the enqueue) run the check on the PR head's tree against the host's folder. The head here is a second commit of the git copy
+# that adds one catalog key (zz.new_key); the functions are cut out of release.sh and run beside a fake gh
+with open(gate_repo / "stackshot" / "web" / "i18n.py", "a", encoding="utf-8") as _f: _f.write('\nEN["zz.new_key"] = "New thing"\n')
+gate_git("add", "-A"); gate_git("commit", "-q", "-m", "a catalog key"); head_new = gate_git("rev-parse", "HEAD").stdout.strip()
+head_old = gate_git("rev-parse", "HEAD~1").stdout.strip()
+(gate_t / "bin").mkdir(exist_ok=True)
+(gate_t / "bin" / "gh").write_text('#!/bin/bash\ncase "$*" in "pr checks"*) echo "[]" ;; esac\n', encoding="utf-8"); (gate_t / "bin" / "gh").chmod(0o755)
+# what `git ls-remote origin refs/pull/N/head` reads in the queue: PR 77 is the head with the new key, PR 78 the one before it
+subprocess.run(["git", "init", "-q", "--bare", str(gate_t / "origin.git")], check=True); gate_git("remote", "add", "origin", str(gate_t / "origin.git"))
+gate_git("push", "-q", "origin", f"{head_new}:refs/pull/77/head", f"{head_old}:refs/pull/78/head")
+rel_src = "".join(subprocess.run(["sed", "-n", f"/^{fn}() {{/,/^}}/p", os.path.join(STACK, "release.sh")], capture_output=True, text=True).stdout for fn in ("locale_gap_check", "queue_checks_gate"))
+def run_rel(call, head, cfg=True):
+    st = gate_t / "state"; _sh.rmtree(st, ignore_errors=True); st.mkdir()
+    env = {**os.environ, "STACKSHOT_CONFIG": str(gate_t / "stackshot.toml" if cfg else gate_t / "none.toml"), "PATH": f"{gate_t / 'bin'}:{os.environ['PATH']}", "FAKE_HEAD": head}
+    r = subprocess.run(["bash", "-c", 'trace() { :; }; q_read() { q=(); }; q_log() { echo "$*" >> "$ST/qlog"; }\n' + rel_src + f'\ncd {gate_repo}; REPO=o/r; ST={st}; {call}; echo "exit=$?"'], capture_output=True, text=True, timeout=120, env=env)
+    return r.stdout + r.stderr, sorted(p.name for p in st.iterdir())
+whole = test_locale(); whole.pop("zz.new_key", None); write_ko(whole)
+r_gap, r_files = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a head with a new catalog key and a locale folder lacking it refuses (exit 1) and names the key", "exit=1" in r_gap and "zz.new_key" in r_gap and "refused: PR #77" in r_gap and "must get the key" in r_gap, r_gap[-400:])
+r_q, r_qf = run_rel("queue_checks_gate 77", head_new)
+check("queue: the same head is refused before it is queued, the key named, nothing queued, and no pause file written (a skip, not a pause)", "exit=1" in r_q and "zz.new_key" in r_q and "nothing was queued" in r_q and not any("paused" in n for n in r_qf), (r_q[-400:], r_qf))
+r_oldq, _ = run_rel("queue_checks_gate 78", head_old)
+check("queue: the head before the key was added (its catalog is whole) is accepted", "exit=0" in r_oldq and "refused" not in r_oldq, r_oldq[-300:])
+write_ko(test_locale(**{"zz.new_key": MARK("New thing")})); r_ok, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: with the key in the language file the head passes, quietly", r_ok.strip() == "exit=0", r_ok[-300:])
+r_okq, _ = run_rel("queue_checks_gate 77", head_new)
+check("queue: with the key in the language file the head is accepted", "exit=0" in r_okq and "refused" not in r_okq and "WARNING" not in r_okq, r_okq[-300:])
+write_ko(None, "not json"); r_bad, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a language file that cannot be read is a warning and the PR goes on (exit 0)", "exit=0" in r_bad and "WARNING" in r_bad and "refused" not in r_bad, r_bad[-300:])
+r_badq, _ = run_rel("queue_checks_gate 77", head_new)
+check("queue: an unreadable language file warns and the PR is still accepted", "exit=0" in r_badq and "WARNING" in r_badq and "refused" not in r_badq, r_badq[-300:])
+r_nohead, _ = run_rel("locale_gap_check 77 " + "0" * 40, "0" * 40)
+check("release.sh's check: a head that is not here and cannot be fetched is a warning, not a refusal", "exit=0" in r_nohead and "WARNING" in r_nohead, r_nohead[-300:])
+r_none, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new, cfg=False)
+check("release.sh's check: a config file that does not exist is no gap (exit 0, at most a warning)", "exit=0" in r_none and "refused" not in r_none, r_none[-300:])
+rel_text = open(os.path.join(STACK, "release.sh"), encoding="utf-8").read()
+loop = rel_text[rel_text.index('lg_out="$(locale_gap_check "$pr" "$headsha"'):rel_text.index("    q_fail=pause   # from here a failure is one of a merged release")]
+check("release: the check runs inside the enqueue loop, before enqueue_pr and before q_fail turns to pause, and a gap fails the release (a skip)",
+      loop.index("locale_gap_check") < loop.index("enqueue_pr") and "q_fail=pause" not in loop and 'fail "language files"' in loop and loop.index('fail "language files"') < loop.index("enqueue_pr"), loop[:300])
 write_ko(test_locale()); reset_warned()
 with i18n.use("ko"):
     inside = [i18n.current(), i18n.t("home.send")]
