@@ -612,7 +612,7 @@ ROW_WATCH = """(s) => { window.__rowlog = []; const t0 = performance.now(); let 
 STEP_ITEM = dict(ask=None, opts=None, state="your-step", step="run the one line `true`", needs=["home-here"])
 TRIGGERS = {      # what a person does on the row, each one the form's own submit
     "option pick": lambda pg, n: pg.evaluate(ROW_SEND, row(n)),
-    "comment": lambda pg, n, t="a comment from the row": (rowtype(pg, n, t), pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[name=act]')) }", row(n))),
+    "comment": lambda pg, n, t="why is this the one to ship?": (rowtype(pg, n, t), pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[name=act]')) }", row(n))),
     "Done": lambda pg, n: pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[value=done]')) }", row(n)),
     "step note": lambda pg, n, t="a note, the step stays open": (rowtype(pg, n, t), pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[value=note]')) }", row(n))),
 }
@@ -633,10 +633,10 @@ def inplace(pg, say, kind, url, width):
     after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]")
     say(f"{tag}: the row says Sent in place and the page stays where it was (same address and query, same scroll, same document)", ok and after == before + [True] and "sent=" not in after[0],
         (before, after, pg.evaluate("() => window.__rowlog")))
-    if kind in ("step note", "comment"):
+    if kind == "comment":      # only a question typed with no pick leaves the ask standing; words that are not one are the decision (a step note goes to the then-mover, a Done ends the step), and then the item asks no more
         say(f"{tag}: the item still asks, so the row can take the next send (its form is drawn again, not hidden)", soon(pg, "(s) => { const f = document.querySelector(s + ' form.hanswer'); return !!f && !f.hidden }", row(n)), pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 300)", row(n)))
         # and it does take it: a second send goes out from the row as it was drawn again, the page stays where it was, and the row ends with one Sent line (the line the second send drew)
-        line = "(s) => document.querySelectorAll(s + ' .bsentline').length"; text2 = "the second line, sent again"
+        line = "(s) => document.querySelectorAll(s + ' .bsentline').length"; text2 = "is the second one sent again?"
         tokened(pg, n); pg.evaluate("(s) => { window.__line = document.querySelector(s + ' .bsentline') }", row(n)); TRIGGERS[kind](pg, n, text2)
         for _ in range(50):
             if len(bodies) >= 2: break
@@ -644,7 +644,7 @@ def inplace(pg, say, kind, url, width):
         redrawn = soon(pg, "(s) => { const l = document.querySelector(s + ' .bsentline'); return !!l && l !== window.__line }", row(n))
         after2 = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]")
         say(f"{tag}: a second send goes out (a second post to the item, carrying the second text) and the page stays where it was",
-            len(bodies) == 2 and "second+line%2C+sent+again" in bodies[1] and after2 == before + [True] and "sent=" not in after2[0], (bodies, before, after2))
+            len(bodies) == 2 and "second+one+sent+again%3F" in bodies[1] and after2 == before + [True] and "sent=" not in after2[0], (bodies, before, after2))
         say(f"{tag}: after the second send the row has exactly one Sent line and a live form", redrawn and pg.evaluate(line, row(n)) == 1 and pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); return !!f && !f.hidden }", row(n)), pg.evaluate(line, row(n)))
 
 

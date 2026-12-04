@@ -148,7 +148,7 @@ if(!window.fetch||!window.DOMParser||!window.URLSearchParams)return;
 var P=document.getElementById('brief'),FULL=document.getElementById('brief-page'),V=P?document.getElementById('brief-main'):FULL;
 if(!V)return;
 var ID=/^([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)$/,KEY=/^(?:[a-z][a-z0-9-]{1,31}\/)?([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)$/,ADDR=/^(?:\/([A-Za-z0-9._-]+))?\/items\/([^\/?#]+)$/,OWN='@ROOT@'.slice(1),STORE='ss-brief-drafts',LIMIT=30000,
-D={},SENDING={},ANSWERED={},stored=true,armed=false,cur=null,toast=document.getElementById('brief-toast'),tt=0;
+D={},SENDING={},ANSWERED={},LINE={},stored=true,armed=false,cur=null,toast=document.getElementById('brief-toast'),tt=0;
 function $(s,r){return (r||document).querySelector(s)}
 function all(s,r){return [].slice.call((r||document).querySelectorAll(s))}
 // An item is keyed by its number on this page's own board (a2) and by board and number on any other (other/a2), so two boards that both have a2 are two items. `page` is where the key's item is served: another board's under
@@ -278,7 +278,8 @@ window.dispatchEvent(new Event('focus'))})}
 function yours(s,words){if(!words||$('.bsaid',s))return;var p=el('p','bnow bsaid',SST('js.brief.you_said',{what:words.length>300?words.slice(0,300)+'…':words}));s.insertBefore(p,s.children[1]||null)}
 function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();f._sent=0;sync(f);if(D[k])put(k,f,false)}}
 function rowSent(k,said){rowDim(rowFor(k),said)}
-function sentLine(li,said){var p=$('.bsentline',li);if(p)p.textContent=said;else li.appendChild(el('p','isent ok bsentline',said))}      // one Sent line on a row, saying the newest send
+function sentLine(li,said){var p=$('.bsentline',li),k=keyOf(li),f=rowForm(li);if(k)LINE[k]={s:said,r:f?refOf(f):(LINE[k]&&LINE[k].r)||''};if(p)p.textContent=said;else li.appendChild(el('p','isent ok bsentline',said))}      // one Sent line on a row, saying the newest send; LINE keeps it (and the question the row asked) for the lists' refresh, which draws the row anew
+function lineBack(){Object.keys(LINE).forEach(function(k){var li=rowFor(k),f=rowForm(li),l=LINE[k];if(!li||$('.bsentline',li))return;if(f&&l.r&&refOf(f)!==l.r){delete LINE[k];return}if(!f)li.classList.add('sent');sentLine(li,l.s)})}      // a row the refresh drew from the board keeps its Sent line, so the answer is not told for a moment and then gone; a row that asks another question now is clean
 function rowDim(li,said){if(!li)return;li.classList.add('sent');var f=rowForm(li);if(f){f.reset();f.hidden=true;f.removeAttribute('data-gid')}
 sentLine(li,said)}
 // the item still asks after the send (a note on a step that stays open, a tick that leaves other steps): the row is read again from the page itself and put back in its place, so its form
@@ -403,7 +404,7 @@ if(k)open(k,'step');else{close();say(SST('js.brief.all_done'))}}
 function restore(){all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)return;if(r&&!r._ss){r._ss=1;if(D[k]&&!li.classList.contains('sent'))put(k,r,!(cur&&cur.k===k&&boxForm()))}rowNote(k)})}
 document.addEventListener('stackshot:newer',function(e){if(cur&&cur.seen!==e.detail){cur.seen=e.detail;check()}});
 document.addEventListener('stackshot:swapped',function(){Object.keys(ANSWERED).forEach(function(k){var li=rowFor(k);if(li&&rowForm(li)&&!li.classList.contains('sent'))delete ANSWERED[k]});      // a row that asks again is open again
-restore();lockAll();mark();check()});
+lineBack();restore();lockAll();mark();check()});
 // a row's own Send: one at a time per item, and the item's other forms are shut with it
 document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.matches||!f.matches('form.hanswer')||e.defaultPrevented)return;var k=keyOf(f.closest('li.irow.hrow')),tk=$('input[name=token]',f);if(!k||!tk||!tk.value)return;
 if(SENDING[k]){e.preventDefault();return}
