@@ -1,0 +1,20 @@
+## Personal brains
+
+A brain backend with `personal = true` is one person's own brain. It is off until a backend sets the key; a brain without it is served exactly as before (shared by whoever the members file lists).
+
+```toml
+[[frontdoor.backends]]
+name = "olga-brain"
+kind = "brain"
+board = "olga-notes"
+# ...
+personal = true      # exactly one member in the members file: the person whose brain it is
+```
+
+- **Exactly one member.** The members file lists exactly one member for a personal brain. With two (or none) the front door does not start (`python -m stackshot.frontdoor` and `--check` exit 2 and name the brain and its members): it must fail loud and never serve. The file is read at each request, so the same fault under a running door (a second member added) serves the brain to nobody, with one log line that says why, until the file is right again. The key is `true` or `false`; any other value leaves the brain out with a config note, so a brain meant as one person's is never served as a shared one. On a board backend the key is a config note and is ignored.
+- **One function.** Every route to a brain goes through `Door.brain_for(caller, requested)`, which returns a backend only when the caller is a member of it. A brain that exists and is not the caller's gets the answer a name that does not exist gets (`board 'x' is not one of your boards. You are on: ...`, listing the caller's own), so nothing tells a person that another person's brain is there. This holds for every tool, the owner of the shared brain included: the owner reads another person's personal brain by no tool.
+- **Server-side calls carry a caller.** A call of a backend by the front door itself (`Backends.client`: a tool list, the instructions, a call) is made for a person, and a personal brain is opened for its one member only. A call with no caller reaches a shared brain only (it is sent with no identity), and a personal brain refuses it with `NotMember`. A health check reads the backend's open health route and no data of the brain.
+- **The log.** Every call to a personal brain, and every read of its tool list (`tool=tools/list`) or its instructions (`tool=instructions`), is one line in the door's log (`personal brain call: caller=... brain=... tool=...`), so a use by anyone but its person would show.
+- **The open health route.** `/healthz` needs no sign-in, so it never names a personal brain: its `backends` hold the shared backends by name, and the personal brains appear as `personal_brains: {count, ok}`. Their health still counts in `status`.
+- **The limit.** This does not hide a personal brain from the person who runs the server: the brain's database and its token sit on a machine that person administers, and no code on that machine hides data from its administrator. The rule is that no tool of the product reads another person's brain, and that a use through the door leaves a line. The AI surface's own memory is outside the board.
+
