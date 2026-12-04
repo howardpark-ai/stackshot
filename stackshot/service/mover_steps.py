@@ -160,7 +160,7 @@ def _owner_then(project: str, mover_before: str, sender: str, next_text: str, ne
             continue
         bid = _session_id(b)
         named = any(_session_id(x) == bid for x in needs)
-        if not named and next_text and not holds:
+        if not named and next_text and not holds and b == first_b:      # a line of the item's next naming a builder counts for the project's own builder only, as before: another builder is named by needs
             named = bool(re.search(r"(?mi)^\s*(?:[-*]\s+|\d+[.)]\s+)?" + re.escape(b) + r"\s*:", next_text))
         if named:      # a builder the writer named is the builder he chose
             _admission.stamp(b, time.time())
