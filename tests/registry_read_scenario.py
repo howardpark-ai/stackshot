@@ -61,7 +61,7 @@ BADFILE = T / "wrong.password"
 fd = os.open(BADFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, (OTHER + "\n").encode()); os.close(fd)
 LOOSE = T / "loose.password"; LOOSE.write_text(PASSWORD + "\n"); LOOSE.chmod(0o644)
 
-from stackshot.core import board_addresses as ba, config as cfgmod, frontdoor_files as ffiles, frontdoor_signin_config as sc, registry_snapshot as snap
+from stackshot.core import behind_door_members as behind_members, board_addresses as ba, config as cfgmod, frontdoor_files as ffiles, frontdoor_signin_config as sc, registry_snapshot as snap
 from stackshot.frontdoor import signin
 from stackshot.registry import connect as rconn, reader as rreader
 
@@ -110,6 +110,7 @@ def load_database(loaded=True, members=True):
         for t in ("member_boards", "member_aliases", "member_emails", "members", "board_addresses"): c.execute(f"DELETE FROM {t}")
         if members:
             mid = c.execute("INSERT INTO members (name, ord) VALUES ('dana', 0) RETURNING id").fetchone()[0]
+            c.execute("UPDATE members SET extra = %s::jsonb WHERE id = %s", (json.dumps({"display_name": "Dana D", "invited": "2026-01-02"}), mid))
             c.execute("INSERT INTO member_boards (member_id, board, ord) VALUES (%s, 'main', 0), (%s, 'side', 1)", (mid, mid))
             c.execute("INSERT INTO member_aliases (member_id, alias, ord) VALUES (%s, 'DD', 0)", (mid,))
             c.execute("INSERT INTO member_emails (member_id, email, ord) VALUES (%s, %s, 0)", (mid, DBMAIL))
@@ -187,6 +188,10 @@ async def go(board):
         check("loaded and up: the file's own member is no member now", await sign_in("tok-known") == (200, KNOWN) and "pat@example.invalid" not in ffiles.read_members(mf) and list(ffiles.read_members(mf)) == ["dana"])
         recs = ffiles.read_member_records(mf)
         check("loaded and up: boards, alias and address come as the database has them", list(recs) == ["dana"] and recs["dana"].boards == ("main", "side") and recs["dana"].aliases == ("DD",) and recs["dana"].emails == (DBMAIL,), recs)
+        entry = dict(rreader.read().members)["dana"]
+        check("loaded and up: a member's other fields (display_name, invited) come through the reader", entry.get("display_name") == "Dana D" and entry.get("invited") == "2026-01-02" and recs["dana"].display_name == "Dana D", entry)
+        door_cfg = {"behind_frontdoor": {"members_file": mf, "board_name": "main"}}
+        check("loaded and up: display_name_of shows the database's display_name", behind_members.display_name_of(DBMAIL, door_cfg) == "Dana D", behind_members.display_name_of(DBMAIL, door_cfg))
         check("loaded and up: the board addresses are the database's", ba.stored(mf) == {"main": "db-board"}, ba.stored(mf))
         check("loaded and up: /healthz is 200 ok, source database", await health() == (200, "ok", "database"), await health())
         check("read_strict (the writers' reader) is the file's, whatever the database holds", ba.read_strict(mf) == {"main": "file-board"})
