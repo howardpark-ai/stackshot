@@ -602,6 +602,22 @@ def sc_double(pg, say):
     say("a row's own send records once and leaves no draft of it", len(answers(c)) == 1 and f'"a{c}"' not in kept, (answers(c), kept))
 
 
+def sc_replied(pg, say):
+    """a row's send the server has answered is no longer in flight: the page opened again never says a send was under way when it was left; a send that got no answer still does"""
+    a, b = fresh(), fresh()
+    home(pg, clean=True); tokened(pg, a)
+    pg.route(f"**/items/a{a}/answer", lambda r: r.fulfill(status=403, content_type="text/plain", body="refused for this check"))
+    pg.evaluate(ROW_SEND, row(a)); soon(pg, "(s) => { const e = document.querySelector(s + ' .aerr'); return !!e && !e.hidden }", row(a))
+    kept = pg.evaluate(STORED)
+    say("a row's send the server refused leaves no in-flight marker", '"s":1' not in kept, kept)
+    pg.unroute(f"**/items/a{a}/answer"); home(pg)
+    say("…and the page opened again does not say it was left mid-send", "under way" not in pg.inner_text(row(a)), pg.inner_text(row(a)))
+    tokened(pg, b); pg.route(f"**/items/a{b}/answer", lambda r: r.abort())
+    pg.evaluate(ROW_SEND, row(b)); pg.wait_for_timeout(500)
+    pg.unroute(f"**/items/a{b}/answer"); home(pg)
+    say("a send that got no answer, then a reload, still says it may not have been recorded", "under way" in pg.inner_text(row(b)), pg.inner_text(row(b)))
+
+
 def sc_apart(pg, say):
     a, b = fresh(), fresh()
     home(pg); held = []
@@ -898,9 +914,10 @@ def sc_resize_phone(pg, say):
     pg.set_viewport_size({"width": 800, "height": 800}); say("at 800 px it is there", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") != "none")
 
 
-SCENARIOS = (sc_resize, sc_resize_phone, sc_double, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
+SCENARIOS = (sc_resize, sc_resize_phone, sc_double, sc_replied, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
+    ("the server's reply does not end a row's in-flight marker", "if(D[k])delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),
     ("the panel's width is not cut to the range", "clamp:function(n){return Math.min(W.max(),Math.max(W.min,n))}", "clamp:function(n){return n}", sc_resize, "a drag to the far left stops at the widest: the smaller of 900 px and 70% of the window"),
     ("the panel's width is not kept", "localStorage.setItem(W.key,String(n))", "0", sc_resize, "a reload keeps the width"),
     ("the handle shows on a phone", "@media(max-width:799.98px){#brief-resize{display:none}", "@media(max-width:799.98px){", sc_resize_phone, "at 390 px the handle is hidden, not just inert"),
