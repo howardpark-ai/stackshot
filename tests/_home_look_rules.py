@@ -221,7 +221,7 @@ def _selected_chips(root: Node) -> list[Node]:
 
 
 def settings_agree(root: Node, named: bool = True) -> list[str]:
-    """[setting-agrees]: the header's title is `stackshot:<display name>` (`.acct-n`, a link to `/`), with no address anywhere in the header and no board name or tag: the chips are the page's one board
+    """[setting-agrees]: the header's title is `stackshot: <display name>` (`.acct-n`, a link to `/`), with no address anywhere in the header and no board name or tag: the chips are the page's one board
     selector (`named` is kept for callers and read by nothing). Nothing in the header (a menu row, a check mark, an aria-current or aria-selected) marks a board when the chips are there."""
     out = []
     chips = root.first("nav.bchips")
@@ -233,8 +233,8 @@ def settings_agree(root: Node, named: bool = True) -> list[str]:
     title = vtext(acct) if acct is not None else ""
     if not labels:
         out.append(f"[setting-agrees] nav.bchips: no chip is marked (aria-current), so the page shows no selection ({[vtext(a) for a in chips.find('a')]})")
-    if not re.fullmatch(r"stackshot:[^@]+", title):
-        out.append(f"[setting-agrees] header .acct-n: the title says {title!r}, not `stackshot:<a name>`")
+    if not re.fullmatch(r"stackshot: [^@]+", title):
+        out.append(f"[setting-agrees] header .acct-n: the title says {title!r}, not `stackshot: <a name>`")
     addresses = re.findall(r"[^\s@:]+@[^\s@]+", vtext(header))
     if addresses:
         out.append(f"[setting-agrees] header: {len(addresses)} email addresses are shown, and no address belongs in the title ({addresses!r})")

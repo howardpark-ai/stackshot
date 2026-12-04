@@ -60,7 +60,7 @@ try:
               and root.first("button.lbtn") is not None and root.first("button.lbtn").attrs.get("aria-label") == root.first("button.lbtn").attrs.get("title") == HL.KOR["boards.signout"]
               and R.vtext(root.first("#logout-q")) == HL.KOR["boards.logout.ask"] and R.vtext(root.first("#logout-cancel")) == HL.KOR["boards.logout.cancel"] and R.vtext(root.first("#logout-confirm")) == HL.KOR["boards.signout"], name)
     for name in ("all", "two", "one"):
-        check(f"{name}: the title is `stackshot:<ada's display name>`, never her address, and nothing else (no board name), the one marked chip is the page's selection", R.vtext(R.parse(pages[name][0]).first("header.top").first(".acct-n")) == f"stackshot:{HL.ADA_NAME}" and "<title>stackshot:" + HL.ADA_NAME + "</title>" in pages[name][0] and HL.ADA not in R.vtext(R.parse(pages[name][0]).first("header.top")) and HL.ADA not in re.search(r"<title>.*?</title>", pages[name][0]).group(0) and R._selected_chips(R.parse(pages[name][0])), name)
+        check(f"{name}: the title is `stackshot: <ada's display name>`, never her address, and nothing else (no board name), the one marked chip is the page's selection", R.vtext(R.parse(pages[name][0]).first("header.top").first(".acct-n")) == f"stackshot: {HL.ADA_NAME}" and "<title>stackshot: " + HL.ADA_NAME + "</title>" in pages[name][0] and HL.ADA not in R.vtext(R.parse(pages[name][0]).first("header.top")) and HL.ADA not in re.search(r"<title>.*?</title>", pages[name][0]).group(0) and R._selected_chips(R.parse(pages[name][0])), name)
     check("the board rows carry the board's name before the number, once (harbor#a2, sidekick#a2)", "harbor#a2" in pages["all"][0] and "sidekick#a2" in pages["all"][0] and not re.search(r"(\w+)#\1#", pages["all"][0]))
 
     check("the person on both boards has Done chips on the real page (the own board's and the other's), the rule's input", all(R.parse(pages[n][0]).find("button.b.done") for n in ("all", "two", "board", "bare")), [len(R.parse(pages[n][0]).find("button.b.done")) for n in pages])
@@ -117,9 +117,9 @@ try:
     # (4) the title and the chips of one setting, and the menu's mark
     bad = solo.replace('</span></a></p>', '</span></a><span class="btag">harbor</span></p>', 1)
     check("(4a) a board tag in the header, whose title names no board, is flagged", bad != solo and any("a board tag" in p for p in R.settings_agree(R.parse(bad), False)), R.settings_agree(R.parse(bad), False))
-    bad = allp.replace(f'stackshot:<span class="acct-e">{HL.ADA_NAME}</span></a>', "harbor</a>", 1)
-    check("(4b) a title that names a board, not `stackshot:<name>`, is flagged", bad != allp and any("the title says" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
-    bad = allp.replace(f"stackshot:<span class=\"acct-e\">{HL.ADA_NAME}</span>", f"stackshot:<span class=\"acct-e\">{HL.ADA}</span>", 1)
+    bad = allp.replace(f'stackshot: <span class="acct-e">{HL.ADA_NAME}</span></a>', "harbor</a>", 1)
+    check("(4b) a title that names a board, not `stackshot: <name>`, is flagged", bad != allp and any("the title says" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
+    bad = allp.replace(f"stackshot: <span class=\"acct-e\">{HL.ADA_NAME}</span>", f"stackshot: <span class=\"acct-e\">{HL.ADA}</span>", 1)
     check("(4b) an email address in the header title is flagged", bad != allp and any("email addresses are shown" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
     row = '<a class="bmi cur" role="menuitem" aria-current="true" href="/harbor/"><span class="bmn">harbor</span><span class="bmc" aria-hidden="true">&#10003;</span></a>'
     bad = allp.replace("</header>", '<div class="bmenu" role="menu">' + row + "</div></header>", 1)

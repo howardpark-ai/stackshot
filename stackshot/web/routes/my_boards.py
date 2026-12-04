@@ -69,12 +69,12 @@ def acct_slot() -> str:
 
 
 def account_title(src: str) -> str:
-    """The landing page's header title, '' when this server offers no sign-in: the logo and `stackshot:<display name>` in one link to `/` (the all-boards home), in the title's own colour like the title of every other
+    """The landing page's header title, '' when this server offers no sign-in: the logo and `stackshot: <display name>` in one link to `/` (the all-boards home), in the title's own colour like the title of every other
     page. It is not a menu or a button; the way out is the icon button beside the theme and panel buttons (`logout_ui`). No board name and no address is in it; the name is the slot until `with_account` puts the person's in."""
     if not enabled():
         return ""
     return (f'<p class="site acct-n"><a href="/"><img class="logo" src="{html.escape(src, quote=True)}" alt="" aria-hidden="true">'
-            f'stackshot:<span class="acct-e">{acct_slot()}</span></a></p>')
+            f'stackshot: <span class="acct-e">{acct_slot()}</span></a></p>')
 
 
 _LOGOUT_ICON = ('<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
@@ -193,7 +193,7 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     `scope` names the boards the page shows (none: every board of the person's)."""
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.closed.title" if closed else "boards.title"))      # `closed`: the review of a combination (closed_review), the same page with a body of its own
-    tab = f"stackshot:{acct_slot()}" if member and enabled() and reads and boards else title      # the tab reads like the header: `stackshot:<display name>` (with_account fills it)
+    tab = f"stackshot: {acct_slot()}" if member and enabled() and reads and boards else title      # the tab reads like the header: `stackshot: <display name>` (with_account fills it)
     named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
     head, board = _head(tab, brief=bool(reads and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)

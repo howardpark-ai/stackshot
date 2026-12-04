@@ -1057,7 +1057,7 @@ def _board_switcher(title: str, rows: bool = True) -> str:
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return _mb.switcher(title, rows)
 def _account_title(src: str) -> str:
-    """The landing page's title, `stackshot:<display name>`, a link to `/` (my_boards.account_title); '' on a server with no sign-in, which keeps the board's own title."""
+    """The landing page's title, `stackshot: <display name>`, a link to `/` (my_boards.account_title); '' on a server with no sign-in, which keeps the board's own title."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return _mb.account_title(src)
 def _viewer_is_admin() -> bool:
