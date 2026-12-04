@@ -8,8 +8,8 @@ Covers: an empty list or a list of comments passes; a change to an unlisted file
 the listed file edited by hand (a value the generator does not write) fails, and the output names the file and the command that refreshes it; the source
 changed with the file regenerated passes; the source changed with the file left as it was fails; a PR that does not touch the listed file passes even when the
 file is stale on its own; a listed file deleted, renamed away, or replaced by a rename onto it from a changed file fails; a listed path no generator is
-known for is a configuration error whatever the PR changes; the list's comments, blank lines and surrounding spaces are read; the real list of this repository
-names only files with a generator.
+known for is a configuration error whatever the PR changes; the list's comments, blank lines and surrounding spaces are read; the docs written in parts: a part edited with the page regenerated passes, the page edited by hand fails, a page deleted fails; the real list of this repository
+names only files with a generator and every page written in parts.
 
     tests/run-suite single_writer   (or python3, stdlib only)   → exit 0 / 1"""
 import importlib.util, os, subprocess, sys
@@ -143,10 +143,53 @@ os.remove(os.path.join(repo, LIST))
 rc, out = verdict(repo)
 check("a repository with no list file passes", rc == 0, (rc, out))
 
+# the docs written in parts: the real tools/docs_parts.py in a throwaway repository with one split doc (docs/item-model/ and its page)
+DP = os.path.join(STACK, "tools", "docs_parts.py")
+PAGE = "docs/item-model.md"
+def with_parts():
+    repo = fresh(HEADER + PAGE + "\n")
+    write(repo, "tools/docs_parts.py", open(DP, encoding="utf-8").read())
+    write(repo, "docs/item-model/00-header.md", "# T\n\n"); write(repo, "docs/item-model/01-a.md", "**A** one.\n")
+    write(repo, PAGE, "# T\n\n**A** one.\n")
+    git(repo, "checkout", "-q", "main"); git(repo, "branch", "-q", "-D", "pr")      # the docs belong to the base: the PR starts from them
+    git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "docs base"); git(repo, "checkout", "-q", "-b", "pr")
+    return repo
+def regen(repo):
+    r = subprocess.run([sys.executable, "tools/docs_parts.py", "item-model"], cwd=repo, env=ENV, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+
+repo = with_parts()
+write(repo, "docs/item-model/01-a.md", "**A** two.\n"); regen(repo)
+rc, out = verdict(repo)
+check("a part edited and the page regenerated passes", rc == 0, (rc, out))
+
+repo = with_parts()
+write(repo, PAGE, "# T\n\n**A** by hand.\n")
+rc, out = verdict(repo)
+check("the generated page edited by hand fails, naming the command", rc == 1 and PAGE in out and "python3 tools/docs_parts.py" in out, (rc, out))
+
+repo = with_parts()
+write(repo, "docs/item-model/01-a.md", "**A** two.\n"); write(repo, PAGE, "# T\n\n**A** one.\n\nmore\n")
+rc, out = verdict(repo)
+check("a part changed and the page edited some other way fails", rc == 1, (rc, out))
+
+repo = with_parts()
+write(repo, "docs/item-model/02-b.md", "**B** new.\n"); regen(repo)
+rc, out = verdict(repo)
+check("a new part and the regenerated page passes", rc == 0, (rc, out))
+
+repo = with_parts()
+os.remove(os.path.join(repo, PAGE))
+rc, out = verdict(repo)
+check("a generated page deleted fails", rc == 1 and PAGE in out and "deleted" in out, (rc, out))
+
 # the repository's own list: every path has a generator
 spec = importlib.util.spec_from_file_location("single_writer", SCRIPT); sw = importlib.util.module_from_spec(spec); spec.loader.exec_module(sw)
 real = sw.read_list(open(os.path.join(STACK, LIST), encoding="utf-8").read())
 check("the list of this repository names the tool-text snapshot", SNAP in real, real)
+dspec = importlib.util.spec_from_file_location("docs_parts", DP); dp = importlib.util.module_from_spec(dspec); dspec.loader.exec_module(dp)
+check("the list of this repository names every page written in parts", all(f"docs/{n}.md" in real for n in dp.SPLIT), real)
+check("the split docs single_writer knows are the ones docs_parts builds", tuple(sw.DOCS_SPLIT) == tuple(dp.SPLIT), (sw.DOCS_SPLIT, dp.SPLIT))
 check("every file the list of this repository names has a generator", all(p in sw.GENERATORS for p in real), real)
 
 if fails: print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
