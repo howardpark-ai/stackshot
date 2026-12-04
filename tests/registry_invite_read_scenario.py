@@ -59,8 +59,10 @@ from stackshot.core import board_addresses as ba, config as cfgmod, frontdoor_fi
 from stackshot.registry import exchange, file_reads, reader as rreader
 
 class Capture(logging.Handler):
-    def __init__(self): super().__init__(); self.lines = []
-    def emit(self, record): self.lines.append(record.getMessage())
+    def __init__(self): super().__init__(); self.lines = []; self.levels = set()
+    def emit(self, record):
+        self.lines.append(record.getMessage())
+        if record.getMessage().startswith("registry: file read as source"): self.levels.add(record.levelno)
 LOGS = Capture(); logging.getLogger().addHandler(LOGS); logging.getLogger().setLevel(logging.DEBUG)
 def logged(reader): return sum(1 for l in LOGS.lines if l == f"registry: file read as source ({reader})")
 
@@ -157,6 +159,11 @@ try:
     clock[0] += 61; file_reads.note("x")
     check("the reads between two lines are kept in the next line: nothing is lost", [l["reads"] for l in counter_lines()] == [1, 3] and file_reads.counts() == {"x": 4}, counter_lines())
     file_reads._now = __import__("time").time; fresh_counter()
+    file_reads.note("lvl")
+    check("the log line is below WARNING, so a CLI run with no logging set up never prints it on stderr", LOGS.levels == {logging.INFO}, LOGS.levels)
+    fresh_counter()
+    cli_run = subprocess.run([sys.executable, "-c", "from stackshot.registry import file_reads; file_reads.note('x'); file_reads.note('x')"], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(ROOT)}, timeout=120)
+    check("a process with no logging set up that counts a file read has an empty stderr", cli_run.returncode == 0 and cli_run.stderr == "", (cli_run.returncode, cli_run.stderr))
 
     ffiles.read_member_records(M)
     ba.stored(M); ba.read_strict(M)

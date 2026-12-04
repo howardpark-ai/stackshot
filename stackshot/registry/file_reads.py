@@ -49,7 +49,7 @@ def note(reader: str) -> None:
                 return
             _pending[reader] = 0
             _last[reader] = now
-        log.warning("registry: file read as source (%s)", reader)
+        log.info("registry: file read as source (%s)", reader)      # info: a CLI run has no logging set up, so its stderr stays clean; the front door service logs at INFO
         p = _path()
         if p is None:
             return
