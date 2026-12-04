@@ -49,7 +49,7 @@ try:
         check(f"{name}: {path} answers a page (200 after its redirects)", r.status_code == 200 and "<title>" in r.text, (r.status_code, r.text[:120]))
         pages[name] = (r.text, who, named)
     check("the page is drawn in Korean (lang=ko, the Korean title and chip)", all('<html lang="ko">' in t for t, _w, _n in pages.values()) and HL.KOR["boards.all"] in pages["all"][0], pages["all"][0][:300])
-    check("the pages are the real renderer's: the other board's section comes from its own server's rows", ("home-rows",) in [(o[0],) for o in env.opens] and 'id="board-sidekick"' in pages["all"][0] and "sidekick#a2" in pages["all"][0], env.opens[:2])
+    check("the pages are the real renderer's: the other board's section comes from its own server's rows", ("home-rows",) in [(o[0],) for o in env.opens] and 'data-fold="home.your-move.sidekick"' in pages["all"][0] and "sidekick#a2" in pages["all"][0], env.opens[:2])
     for name, (markup, who, named) in pages.items():
         root = R.parse(opened(markup))
         for rule, found in (("empty-region", R.empty_regions(root)), ("repeated-text", R.repeated_text(root)), ("setting-agrees", R.settings_agree(root, named)), ("untranslated", R.untranslated(root, ENGLISH, other))):

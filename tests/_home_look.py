@@ -202,4 +202,8 @@ def english() -> set[str]:
 
 def other_board_section(n) -> bool:
     """A section the other board's server drew (the rows of `sidekick`): its words are that server's, not this page's language."""
+    if n.tag == "details":      # a state section's sub-section for a board (`home.<state>.<board>`)
+        fold = n.attrs.get("data-fold", "")
+        parts = fold.split(".")
+        return len(parts) == 3 and parts[0] == "home" and parts[2] not in ("", OWN_NAME)
     return n.tag == "section" and n.attrs.get("id", "").startswith("board-") and n.attrs.get("id") != "board-" + OWN_NAME
