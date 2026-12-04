@@ -60,6 +60,33 @@ def signout_row() -> str:
             f'<span class="bmn">{html.escape(_i18n.t("boards.signout"))}</span></button></form>')
 
 
+ACCT = "\x00acct\x00"      # where the header and the tab title put the signed-in person's address: the page is drawn once for everyone, `with_account` fills it per request
+
+
+def account_title(src: str) -> str:
+    """The landing page's header title, '' when this server offers no sign-in: the logo (a link to `/`) and the title `stackshot:<primary email>`, which is also the Log out menu's trigger. No board name and no
+    other address is in it; the address is `ACCT` until `with_account` puts the person's in."""
+    if not enabled():
+        return ""
+    return (f'<p class="site"><a href="/" aria-label="stackshot"><img class="logo" src="{html.escape(src, quote=True)}" alt="" aria-hidden="true"></a></p>'
+            f'<details class="bsw acct"><summary class="bsw-b acct-n">stackshot:<span class="acct-e">{ACCT}</span></summary>'
+            f'<div class="bmenu" role="menu" aria-label="{html.escape(_i18n.t("boards.account"), quote=True)}">' + signout_row() + '</div></details>' + _SWITCHER_JS)
+
+
+def primary_email(who: str) -> str:
+    """The one address a person is shown by: the first of the member's `emails` (the member record's own order), else the address they signed in with, '' when nobody is signed in."""
+    from stackshot.core import members as _members
+    if not who:
+        return ""
+    p = _members.person_of_email(who)
+    return _door_members.primary_email_of(who) or (p.emails[0] if p is not None and p.emails else who)
+
+
+def with_account(page: str, who: str) -> str:
+    """`page` with `ACCT` (the header's title and the tab's) replaced by the primary address of the signed-in person `who`, escaped; nobody signed in leaves it empty."""
+    return page.replace(ACCT, html.escape(primary_email(who), quote=True)) if ACCT in page else page
+
+
 def switcher(title: str, rows: bool = True) -> str:
     """The board switcher at the top of every board page, '' when there is no list of boards: a ▾ beside the board's name that opens a menu. Its rows are the person's boards, this board's own row
     marked as the current one (no heading line; the full list stays at `/`, which the menu does not link to). The helper sentence about boards a person is not on yet is the menu's
@@ -137,9 +164,10 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     `scope` names the boards the page shows (none: every board of the person's)."""
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.closed.title" if closed else "boards.title"))      # `closed`: the review of a combination (closed_review), the same page with a body of its own
+    tab = f"stackshot:{ACCT}" if member and enabled() and reads and boards else title      # the tab reads like the header: `stackshot:<primary email>` (with_account fills it)
     named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
-    head, board = _head(title, brief=bool(reads and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)
+    head, board = _head(tab, brief=bool(reads and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)
     top = ""
     tail = live = conn = panel = ""
     cards = chips = ""

@@ -105,6 +105,8 @@ item(6, "[work] main step", 5 * H, state="your-step", step="ada: run the deploy 
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 logging.disable(logging.INFO)
+TITLE_RE = re.compile(r'<title>stackshot:[^<@\s]+@[^<\s]+</title>')
+ACCT_RE = re.compile(r'acct-n">stackshot:<span class="acct-e">[^<@\s]+@[^<\s]+</span></summary>')
 fails, ran = [], []
 
 
@@ -293,7 +295,7 @@ try:
               links == [("/", "all")] + [(f"/?board={n}", n) for n in ("main", "side", "lag", "bad", "nope", "gone", "ghost")] and 'href="/" aria-current="page">all' in chips and chips.count("aria-current") == 1, chips[:500])
         links_only = re.sub(r'<span class="xp".*?</span></span>', "", chips, flags=re.S)
         check("the chips row is not a form, and its one button is the `?` of the totals", "<button" not in links_only and "<form" not in chips and "data-" not in links_only and chips.count("<button") == 1 and 'data-xp="totals"' in chips)
-        check("the stackshot logo links to /", re.search(r'<a href="/"><img class="logo"', page) is not None, re.findall(r'<a href="[^"]*"><img class="logo"', page))
+        check("the stackshot logo links to /", re.search(r'<a href="/" aria-label="stackshot"><img class="logo"', page) is not None, re.findall(r'<a href="[^"]*"[^>]*><img class="logo"', page))
         order = boards_in(page)
         check("the boards the page names are the file's, in its order (a board with rows in some state, and each grey one)", order == ["main", "side", "lag", "bad", "nope", "gone", "ghost"], order)
         main_s, side_s = part(page, "main"), part(page, "side")
@@ -400,7 +402,7 @@ try:
         r = req("/", DEE)
         page = r.text
         check("a person on this server's own board only: the states, rows flat, read in place, no outgoing request", [x[0] for x in states_of(page)] == STATE_IDS and not re.search(SUB, page) and "main#" in boards_html(page) and hits(*STAND) == 0, {n: HITS[n] for n in STAND})
-        check("... one board, nothing to add up: no repeated count line under the cards, no `?` for totals, no empty row, and the header's title is the instance's", 'class="bhead"' not in page and 'data-xp="totals"' not in page and '<div class="bnote">' not in page and 'class="btag"' not in page and "<title>My boards</title>" in page, None)
+        check("... one board, nothing to add up: no repeated count line under the cards, no `?` for totals, no empty row, and the header's title is the instance's", 'class="bhead"' not in page and 'data-xp="totals"' not in page and '<div class="bnote">' not in page and 'class="btag"' not in page and TITLE_RE.search(page) is not None, None)
         check("... the Closed card of a person on one board opens that board's page", tiles(page)[4] == "/closed", tiles(page))
         check("... the cards are that board's, and the board's own header is kept as every page of the board has it", cards(page) == [DEE_C[k] for k in KEYS] and 'class="hcards"' in page and '<header class="top">' in page, cards(page))
         check("... its Your move row is dee's decision, drawn with its form", "decide the fifth thing" in page and 'action="/items/a5/answer"' in page, None)
@@ -692,7 +694,7 @@ try:
                 r = preq("/?board=main", ADA)
                 one = r.text
                 check("/?board=main is the landing page filtered to this board, in place: 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
-                check("... the header's title is the board's name once: no second tag, no repeated heading line, no empty row under the chips", re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?main</a></p>', one) is not None
+                check("... the header's title is `stackshot:<email>`, no board name: no tag, no repeated heading line, no empty row under the chips", ACCT_RE.search(one) is not None and TITLE_RE.search(one) is not None
                       and 'class="btag"' not in one and 'class="bhead"' not in one and '<div class="bnote">' not in one and 'data-xp="totals"' not in one and '<h1 class="sr">main</h1>' in one, re.findall(r"<title>.*?</title>|<p class=\"site\">.*?</p>", one))
                 check("... one section, this board's, drawn by the same renderer: its rows, decision cards, note box, Done chip", [x[0] for x in states_of(one)] == STATE_IDS and not re.search(SUB, one) and "main#" in boards_html(one) and 'class="hanswer" data-cards' in one and 'name="act" value="done"' in one and 'class="abox"' in one, re.findall(r'<section id="([^"]*)"', one))
                 check("... the cards count this board alone", cards(one) == [MAIN[k] for k in KEYS], cards(one))
@@ -708,15 +710,15 @@ try:
                 r = preq("/", ADA); allp = r.text
                 tips = re.search(r'<nav class="bchips".*?</nav>', preq("/", ADA).text, re.S).group(0)
                 check("/ with several boards: the one `?` that explains the totals sits in the chips row (a click opens it, Esc closes it), and no empty row of its own is drawn", tips.count('data-xp="totals"') == 1 and tips.count("<button") == 1 and 'aria-expanded="false"' in tips and '<div class="bnote">' not in preq("/", ADA).text and preq("/", ADA).text.count('class="bhead"') >= 2)
-                check("/ is the same page for every board: `My boards`, no tag, every board's section, the chips as plain links to /<board>",
-                      "<title>My boards</title>" in allp and 'class="btag"' not in allp and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?all</a></p>', allp) is not None and boards_in(allp)[:2] == ["main", "side"]
+                check("/ is the same page for every board: `stackshot:<email>` as its title, no tag, every board's section, the chips as plain links to /<board>",
+                      TITLE_RE.search(allp) is not None and 'class="btag"' not in allp and ACCT_RE.search(allp) is not None and boards_in(allp)[:2] == ["main", "side"]
                       and links_of(allp)[:3] == [("/", "all"), ("/?board=main", "main"), ("/?board=side", "side")] and 'href="/" aria-current="page">all' in allp, links_of(allp)[:3])
                 # a combination
                 for n in STAND: HITS[n].clear()
                 _ab.clear()
                 r = preq("/?board=side,main", ADA); two = r.text
-                check("?board=a,b is a combination: those boards only, in the file's order, `My boards`, no tag", r.status_code == 200 and boards_in(two) == ["main", "side"] and "<title>My boards</title>" in two and 'class="btag"' not in two, re.findall(r'<section id="([^"]*)"', two))
-                check("... the header's title names the combination (the boards' names in the file's order), once", re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?main, side</a></p>', two) is not None and '<h1 class="sr">main, side</h1>' in two, re.findall(r'<p class="site">.*?</p>', two))
+                check("?board=a,b is a combination: those boards only, in the file's order, `stackshot:<email>`, no tag", r.status_code == 200 and boards_in(two) == ["main", "side"] and TITLE_RE.search(two) is not None and 'class="btag"' not in two, re.findall(r'<section id="([^"]*)"', two))
+                check("... the header's title is the same for a combination, with no board name in it", ACCT_RE.search(two) is not None and '<h1 class="sr">main, side</h1>' in two, re.findall(r'<p class="site">.*?</p>', two))
                 for label, pg_ in (("/", allp), ("/?board=side,main", two), ("/?board=main", one)):
                     check(f"{label}: one control, the chips: the ▾ menu draws no board row and no check mark, so the page shows one selection (the chips'), which the title names",
                           re.search(r'<nav class="bchips"', pg_) is not None and 'class="bmi cur"' not in pg_ and 'class="bmi" role="menuitem" href' not in pg_ and "&#10003;" not in pg_ and pg_.count('class="bmi out"') == 1, label)
