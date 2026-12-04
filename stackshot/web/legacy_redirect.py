@@ -39,6 +39,17 @@ def is_page(path: str) -> bool:
     return bool(first) and "/" in path[1:] and first.lower() in {d.split("/", 1)[0].lower() for d in _cfg.page_dirs()}      # /<page dir>/<slug>
 
 
+def shell_closed(path: str, query: str) -> bool:
+    """True for `/closed?board=...` on a server that offers the `/` shell (routes/my_boards.py): the shell's own Closed address, which stays at the root (the board's `/<name>/closed` redirects to it, so it must never redirect back)."""
+    if path != "/closed" or "board=" not in query:
+        return False
+    from urllib.parse import parse_qs
+    if not any(parse_qs(query).get("board")):
+        return False
+    from stackshot.web.routes import my_boards as _mb
+    return _mb.enabled()
+
+
 def enabled() -> bool:
     from stackshot.core import config as _cfg
     return _cfg.web_legacy_redirects()
@@ -49,7 +60,7 @@ def moved(prefix: str, address: str) -> str | None:
     if not prefix or not enabled():
         return None
     path = address.split("?", 1)[0].split("#", 1)[0]
-    if not is_page(path):
+    if not is_page(path) or shell_closed(path, address.partition("?")[2].split("#", 1)[0]):
         return None
     return prefix + "/" + address[len("/index.html"):] if path == "/index.html" else prefix + address      # the old home goes straight to the clean address `<prefix>/`
 
@@ -63,6 +74,8 @@ def target(scope: dict[str, Any], prefix: str) -> str | None:
     if path.startswith("//") or not is_page(path) or not raw.startswith("/") or not raw.isascii() or not raw.isprintable() or " " in raw:
         return None
     query = bytes(scope.get("query_string") or b"").decode("latin-1")
+    if shell_closed(path, query):
+        return None
     if path == "/index.html":      # the old home goes straight to the clean address `<prefix>/`, one hop (BoardAddress sends `<prefix>/index.html` there too)
         return prefix + "/" + ("?" + query if query else "")
     return prefix + raw + ("?" + query if query else "")
