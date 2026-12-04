@@ -24,10 +24,10 @@ import _scratch, _instance
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="one-shell-links-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
-ADA = "ada@example.invalid"
+ADA, BEA = "ada@example.invalid", "bea@example.invalid"
 MEMBERS = T / "members.json"
 SECRET = "[masked secret]" + "s" * 32
-MEMBERS.write_text(json.dumps({"ada": {"boards": ["main"], "emails": [ADA]}}), encoding="utf-8")
+MEMBERS.write_text(json.dumps({"ada": {"boards": ["main"], "emails": [ADA]}, "bea": {"boards": ["side"], "emails": [BEA]}}), encoding="utf-8")      # bea is on the front door's list, on another board only
 (T / "secrets").mkdir()
 (T / "secrets/identity").write_text(SECRET)
 (T / "secrets/main-token").write_text("token-main-" + "t" * 40)
@@ -126,10 +126,7 @@ LATER = {
     "item": (re.compile(r"^/main/items/"), "an item's page and its answer, watch and brief addresses (stage: item pages)"),
     "project page": (re.compile(r"^/main/projects/"), "a project's own page, the link on a row and in a list (stage: projects and project pages)"),
     "search": (re.compile(r"^/main/search(?:[?#]|$)"), "the search box and its results (stage: search)"),
-    "canvas": (re.compile(r"^/main/canvas/"), "a canvas page (stage: canvas)"),
     "clear": (re.compile(r"^/main/landed/"), "the Closed page's Clear, Clear all and Undo forms, which post to the board that owns the close (stage: Closed forms)"),
-    "for you": (re.compile(r"^/main/for-you/"), "the For you 'seen' forms (stage: item pages)"),
-    "project key": (re.compile(r"^/main/(?:alpha|work)(?:[?#]|$)"), "a project's page by its key (stage: projects and project pages)"),
 }
 ATTR = re.compile(r'''\b(?:href|action|data-base|data-items|src)\s*=\s*(?:"([^"]*)"|'([^']*)')''')
 
@@ -166,6 +163,7 @@ def strays(page):
 
 app = server.mcp.http_app()
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
+COOKIE_BEA = _signin._ui_sign(json.dumps({"email": BEA, "exp": time.time() + 3600}))
 try:
     _ui.PREFIX = "/main"
     with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as c:
@@ -207,6 +205,18 @@ try:
             r4 = req(f"{v}?board=")
             check(f"{v}?board= (a blank name) names no board: it is {v} with none", r4.status_code == 302 and r4.headers["location"].startswith(f"/main{v}"), (r4.status_code, r4.headers.get("location")))
 
+        # a person signed in who is not on this board: what `/main/<view>` gives them (BoardAddress), the shell's address gives too
+        def as_bea(path):
+            c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE_BEA)
+            return c.get(path, follow_redirects=False)
+        for v in ("/audits", "/runners", "/projects"):
+            old, new = as_bea(f"/main{v}"), as_bea(f"{v}?board=main")
+            check(f"a signed-in person who is not on this board gets the one 404 at {v}?board=main, byte for byte what /main{v} gives them", (old.status_code, old.text) == (404, "not found") and (new.status_code, new.text, new.headers.get("content-type")) == (old.status_code, old.text, old.headers.get("content-type")), (old.status_code, new.status_code, new.text[:120]))
+            nav = c.get(f"{v}?board=main", follow_redirects=False, headers={"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"})
+            nav_old = c.get(f"/main{v}", follow_redirects=False, headers={"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"})
+            check(f"... in a browser the same page as /main{v}'s, which says the board was not found and holds nothing of this board", nav.status_code == 404 == nav_old.status_code and nav.text == nav_old.text and "Alpha" not in nav.text, (nav.status_code, nav_old.status_code))
+        check("a member still gets the page at all three (200)", all(req(f"{v}?board=main").status_code == 200 for v in ("/audits", "/runners", "/projects")))
+
         # the pages the sidebar opens draw their own links to each other in the shell too: the count cards, the sidebar, the back link
         for v in ("/audits", "/runners", "/projects"):
             pg = req(f"{v}?board=main").text
@@ -214,6 +224,26 @@ try:
             check(f"{v}?board=main links no /main/audits, /main/runners or /main/projects", not own, own[:6])
             cards = re.findall(r'<a class="hcard[^"]*" href="([^"]*)"', pg)
             check(f"{v}?board=main: its count cards go to the shell's home and Closed page, never /main/", cards and all(a.startswith(("/?board=main", "/closed?board=main")) for a in cards), cards)
+
+        # the project page's back link, and every kind of LATER is still drawn on some page of the shell (a stale entry fails)
+        pp = req("/main/projects/alpha")
+        back = re.findall(r'<p class="pjback"><a href="([^"]*)"', pp.text)
+        check("a project page's back link is /projects?board=main", pp.status_code == 200 and back == ["/projects?board=main"], (pp.status_code, back))
+        kinds = set()
+        for page in seen.values():
+            kinds |= set(strays(page)[1])
+        check("every kind in LATER is drawn by some page of the shell (a line left after its stage moved it fails here)", kinds == set(LATER), sorted(set(LATER) - kinds))
+
+        # with the old addresses' redirects off ([web] legacy_redirects), the shell's addresses still answer, the old ones are the one 404
+        from stackshot.core import config as _cfgmod
+        real_lr = _cfgmod.web_legacy_redirects
+        _cfgmod.web_legacy_redirects = lambda: False
+        try:
+            for v in ("/audits", "/runners", "/projects", "/closed"):
+                check(f"with legacy_redirects off, {v}?board=main answers 200", req(f"{v}?board=main").status_code == 200, req(f"{v}?board=main").status_code)
+            check("... and an old root address such as /audits is the 404", req("/audits").status_code == 404, req("/audits").status_code)
+        finally:
+            _cfgmod.web_legacy_redirects = real_lr
 
     # a server that offers no shell keeps its own addresses
     from stackshot.web.routes import my_boards as _mb
