@@ -36,7 +36,7 @@ def check(name, cond, got=None):
         fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""), flush=True)
 
 drawn = []
-def fake_draw(viewer):
+def fake_draw(viewer, page=1):
     """What `_draw` does with the language: the Done chip's words are the request's, here and now."""
     drawn.append((viewer, _i18n.current()))
     return {"v": _rows.VERSION, "chip": _i18n.t("home.step_done"), "viewer": viewer}
