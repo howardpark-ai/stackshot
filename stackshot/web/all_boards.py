@@ -69,8 +69,8 @@ async def _over_http(settings: Any, backend: Any, member: str, page: int = 1) ->
         return Read(backend.name, "", REFUSED)
     if r.status_code != 200 or len(r.content) > 12_000_000:
         return Read(backend.name, "", ERROR)
-    data = r.json()
-    return Read(backend.name, "", OK, data) if _rows.valid(data) else Read(backend.name, "", ERROR)
+    data = _rows.checked(r.json(), backend.name)      # a row that fails its check is drawn as plain text and logged; only an answer whose whole shape is wrong reads as unread
+    return Read(backend.name, "", OK, data) if data is not None else Read(backend.name, "", ERROR)
 
 
 async def _one(bid: str, name: str, address: str, member: str, own: str, page: int = 1) -> Read:

@@ -380,7 +380,7 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
             skips.append(f"{SKIP_HERE}: {PROBES[2]}: {why}")
         elif state != "ok":
             out.append(("all-boards view", f"the main instance reads this board as state={state} {why}".strip(),
-                        "state=error: GET /frontdoor/home-rows of the board gave rows home_rows.valid refused (is the board on this release, is [web] path_prefix its name?); closed/refused/away: the backend, its token and the member"))
+                        "state=error: GET /frontdoor/home-rows of the board gave an answer home_rows.checked refused as a whole (is the board on this release, is [web] path_prefix its name?); closed/refused/away: the backend, its token and the member"))
         pages = _path(_get(cfg, "paths", "brain"))
         if pages is not None:
             state, why = probe_main_brain(main, pages)
