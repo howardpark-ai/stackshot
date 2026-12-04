@@ -137,6 +137,12 @@ def repo_id() -> int:
     return int(t) if t.isdigit() and int(t) > 0 else 0
 
 
+def graphql_url(api: str) -> str:
+    """The GraphQL endpoint of the REST base `api`: public GitHub's `<api>/graphql`; GitHub Enterprise Server's REST base ends `/api/v3` and its GraphQL is at `/api/graphql`."""
+    api = api.rstrip("/")
+    return api[: -len("/v3")] + "/graphql" if api.endswith("/api/v3") else api + "/graphql"
+
+
 def api_url() -> str:
     return str(_cfg.get("github", "api_url") or API_DEFAULT).rstrip("/")
 
@@ -751,7 +757,7 @@ class GitHub:
         answer back; the answers are kept in this client, for the process. `caller` (ghbudget.CALLERS): who asked, kept with the call in the host's
         ledger; none given, the thread's tag (`with ghbudget.tag(...)`), else the client's own, else "other". `read` (a POST that only reads, a GraphQL query): the call is counted and paced as a read, not as a write."""
         who = caller or _gb.current() or self.caller
-        url = self.api + path + (("?" + urllib.parse.urlencode(params)) if params else "")
+        url = (graphql_url(self.api) if path == "/graphql" else self.api + path) + (("?" + urllib.parse.urlencode(params)) if params else "")
         data = json.dumps(body).encode("utf-8") if body is not None else None
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "stackshot-ghsync"}
         t = self.tok()
