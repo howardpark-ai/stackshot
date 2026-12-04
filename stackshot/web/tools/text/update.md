@@ -353,7 +353,7 @@ or it is refused (a model may refuse it too when the step could be done now). No
 (wait_kind="time" with wait_basis), a wait on another item (after) and needs decision or external need none.
 A new wait_kind="time" within {{CAP_DAYS}} days is a park, which needs {{OWNER}}'s words (said) unless the item is
 already parked, on a time wait or verifying (a wait_basis does there): to check back on your own work send until and
-wait_reason with no wait_kind. A date after by, due or before is a deadline, not a wait.
+wait_reason with no wait_kind. A date after by, due or before is a deadline, not a wait. A wait, park or hold whose reason or step names Chrome or a connected browser is refused, because a visual check runs headless on a server box: do the render now (`render-page <url|file>`), or state the try with `headless try: render-page <what you ran> failed at <its failing step text>` in the reason, which lifts the refusal.
 
 ## description update
 {{UPDATE_DESC}}{{CONTACT_FORM}}{{GLOSSARY_FORM}}{{MODEL_FORM}}{{CHECKLIST_FORM}}{{STEP_PROOF_FORM}}{{DRAFT_FORM}}{{BRIEF_FORM}}{{STEP_FORM}}{{STALL_SHORT}}{{SELF_WAIT_FORM}}{{WAIT_FORM}}
