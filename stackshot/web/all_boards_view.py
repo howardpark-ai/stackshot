@@ -210,7 +210,7 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
         if shut:
             rows = [place(m, rd.name, rd.data["prefix"], not own[rd.name]) for m in rd.data["lists"][_rows.CLOSED]]
             rows = [m for m in rows if m]
-            done_blocks.append(_grp.fold_block(f"closed.completed.{rd.name}", rd.name, shut, _more(rows, _rows.CLOSED) + (link(rd, "boards.closed.older") if len(rows) < shut else "")))
+            done_blocks.append(_grp.fold_block(f"closed.completed.{rd.name}", rd.name, shut, _kit.rows(rows) + (link(rd, "boards.closed.older") if len(rows) < shut else "")))
     new_sec = f'<section id="new" class="lnew">{_r.new_head(n_new)}' + ("".join(new_blocks) or f'<p class="lnote">{_e(_t("closed.new_none"))}</p>') + "</section>"
     done_sec = f'<section id="completed" class="lcompleted">{_r.completed_head(n_done)}' + ("".join(done_blocks) or f'<p class="empty">{_e(_t("page.none"))}</p>') + "</section>"
     off = "".join(off_section(rd, link(rd, "boards.closed.open")) for rd in reads if not rd.ok)

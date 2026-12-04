@@ -370,6 +370,19 @@ try:
         check("... and Undo (the same board's own /landed/unclear) puts it back", back.status_code == 200 and back.json() == {"ok": True, "changed": 1} and [(n, c_) for n, c_, _b in closed_sections(req(tile, ADA).text)[0]] == [("main", 1), ("side", 1)], (back.status_code, back.text[:200]))
         DATA["side"] = _was
         _ab.clear(); _rows.clear()
+        # a board with a long list of closes: the review shows every close of the last 14 days (no "Show N more" fold), and the address answers a page, never a 500
+        def long_closed():
+            d = _was(); d["lists"]["closed"] = (d["lists"]["closed"] * 7)[:14]; d["counts"]["closed"] = 14
+            return d
+        DATA["side"] = long_closed
+        _ab.clear(); _rows.clear()
+        for addr in ("/closed?board=main,side", "/closed?board=side,main"):
+            lp = req(addr, ADA)
+            _lns, lds = closed_sections(lp.text)
+            check(f"the review of two boards ({addr}) answers 200 with the closes of both: main's two and all 14 of side's, in no fold", lp.status_code == 200 and dict((n, c_) for n, c_, _b in lds) == {"main": 2, "side": 14} and "main shipped" in lp.text and lp.text.count("side shipped") + lp.text.count("side older") >= 14 and 'details class="more"' not in lp.text, (addr, lp.status_code, [(n, c_) for n, c_, _b in lds]))
+        check("one board and an unknown board answer a page too: a redirect to the board's own page, the one 404", req("/closed?board=main", ADA).status_code == 302 and req("/closed?board=side", ADA).status_code == 302 and req("/closed?board=nonesuch", ADA).status_code == 404, None)
+        DATA["side"] = _was
+        _ab.clear(); _rows.clear()
         req("/", ADA)      # the boards' answers are kept again, as the checks below find them
         own = req("/closed", ADA)
         check("this board's own review page stays: New with a Clear form per close and Clear all, and the Last 14 days", own.status_code == 200 and 'class="lclear"' in own.text and 'action="/landed/clear"' in own.text and 'class="lmark"' in own.text and "main shipped" in own.text and 'id="completed"' in own.text, own.status_code)
