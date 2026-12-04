@@ -8,7 +8,7 @@
     tools/project.py language PROJECT LANG                                                the language the project's items are written in (en | ko; "" takes it off); its sub-pages follow it unless one sets its own
     tools/project.py archive PROJECT [--why W]                                            status archived (by, at, how); the page's status: line follows
     tools/project.py reopen PROJECT                                                       status active again
-    tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] --mandate "one line"        the agent on the project's agents map, then the page's agents: block
+    tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] --mandate "one line"        the agent on the project's agents map, then the page's agents: block; refused (409) when another board lists the name: retire it there first
     tools/project.py agent-mandate PROJECT NAME --mandate "one line"                      the mandate line of an agent already on the map changed (record first, then the page's agents: block)
     tools/project.py agent-background PROJECT NAME                                        a listed front agent turned background in place: its keeper mark and the project's status stay
     tools/project.py agent-retire PROJECT NAME                                            the agent off the map; the archive rule is applied (no agent and no open item archives)

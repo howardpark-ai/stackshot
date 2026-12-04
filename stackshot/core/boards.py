@@ -191,3 +191,36 @@ def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, st
             if isinstance(gid, dict) and isinstance(gid.get(name), str):
                 ids[name] = gid[name]
     return sessions, ids
+
+
+def other_board_of(name: str) -> tuple[str, str] | None:
+    """(board name, project label) of the project of another board that lists the agent `name` (matched without case), or None. One board per agent: a verb that lists an agent calls this and refuses on a hit.
+    The main board (this process's) is not looked at. An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles-own.json keeps only as the old name of
+    a renamed session (`renamed_to`) is none either. Never raises: a board that cannot be read lists nobody."""
+    try:
+        others = [b for b in listing()[0] if not b.main]
+    except OSError:
+        return None
+    want = name.casefold()
+    for b in others:
+        for agent, where in agent_boards([b]).items():
+            if agent.casefold() != want:
+                continue
+            try:
+                ent = json.loads((b.state / ROLES_FILE).read_text(encoding="utf-8"))["sessions"].get(agent) if b.state else None
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                ent = None
+            if isinstance(ent, dict) and ent.get("renamed_to"):
+                continue
+            return b.name, where[0][1]
+    return None
+
+
+def one_board_refusal(name: str) -> str:
+    """The refusal text for listing `name` when another board already has it, or "" when it is free."""
+    hit = other_board_of(name)
+    if hit is None:
+        return ""
+    board, label = hit
+    return (f"{name} is already listed on {label} of the board {board}, and an agent belongs to exactly one board: retire it there first "
+            f"(`agent-retire` on that board), or pick another name")

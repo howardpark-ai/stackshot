@@ -352,7 +352,12 @@ A large pull request selection (Fri Nov 13th 2026). A pull request's selection o
 `shards` job of tests.yml makes the selection itself on a pull request (`select`), hands it to `plan --of SHARDS --only <the suites>` and reads the line `large=` it prints: true when the selection holds SHARD_MIN suites or more. Then the
 `measure` matrix runs the lists plainly (`run`: nothing is measured, no map is made or kept) and the `suites` job passes only when the plan and every shard passed; a smaller selection (and one that is empty) runs in the `suites` job as before, from
 the same selection, which the plan job hands on, so the two jobs cannot disagree about it. When the plan job fails, the `suites` job selects for itself and runs serially, as before this change. A selection that fails is every suite, as ever, and
-then a large selection. A merge-queue entry and main's push run the same shards plainly, whole.
+then a large selection.
+A merge-queue entry and main's push run the same shards plainly, whole.
+
+Fewer shards for a smaller selection. A queued pull request's six shards each waited for a runner under the repository's 20-job cap (50 to 90 minutes, for tests of 10 to 14). `plan --only` now plans a selection
+into `shard_count(n)` = ceil(n / SHARD_BUDGET) lists (1 to SHARDS), prints the other lists empty and the line `matrix={"shard":[…]}` of the shards that have one; tests.yml's `measure` job takes its matrix from it (fromJSON), so a shard that
+is not planned is never started. The required check is the `suites` job, which judges the legs that ran.
 
 The index cache. `select` and `audit` index the code of two revisions (Names: every .py file of each, parsed and walked for the names it binds and reads), which
 took about a minute of CPU and 0.7 GB per call and was the same work for a revision the call before had indexed. Now the index is built from two layers
@@ -2642,6 +2647,14 @@ SHARDS = 6   # main's measured run: the matrix in tests.yml lists 0 .. SHARDS-1 
 # (a 27-suite selection took 7.2 minutes, a 200-suite one 22.6), and the sharded way costs about 4 minutes before the suites (the plan job, a shard's checkout and environment, the verdict job) plus a sixth of the serial time, so the two meet
 # near 5 minutes of serial work: 18 to 44 suites by those rates. 40 is the upper end: below it the serial run is within a minute or two of the sharded one, and it takes one runner, not six.
 SHARD_MIN = 40
+# A selection that is sharded gets only the shards it needs: ceil(selected / SHARD_BUDGET), from 1 to SHARDS. A runner a pull request does not need is a runner another one can have (the Free plan runs 20 jobs at a time; a queued pull
+# request's six shards waited 50 to 90 minutes for runners while its tests took 10 to 14). 20 suites a shard keeps a shard at about 2 to 6 minutes of tests, as the serial rate above says. SHARD_MIN suites get 2 shards, 120 or more all SHARDS.
+SHARD_BUDGET = 20
+
+
+def shard_count(n):
+    """how many of the SHARDS shards a selection of n suites runs in"""
+    return min(SHARDS, max(1, -(-n // SHARD_BUDGET)))
 
 
 def shard_plan(names, n, m=None):
@@ -2683,7 +2696,7 @@ def shard(args):
 
 
 def plan(args):
-    """the whole plan, one `shardI=names` line a shard (names separated by spaces: a suite's name has none), as a job's outputs"""
+    """the whole plan, one `shardI=names` line a shard (names separated by spaces: a suite's name has none), as a job's outputs, and the line `matrix={"shard":[0,…]}` of the shards that hold a list"""
     if args.of < 1:
         print("suitemap: --of must be at least 1", file=sys.stderr)
         return 2
@@ -2694,8 +2707,12 @@ def plan(args):
         if unknown:   # a name that is no suite is never planned away: the plan would drop it and the run would pass without it
             print(f"suitemap: not a suite of this checkout: {', '.join(unknown)}", file=sys.stderr)
             return 2
-    for i, names in enumerate(shard_plan(every if only is None else only, args.of, load_map(args.map) if args.map else None)):
-        print(f"shard{i}={' '.join(names)}")
+    names = every if only is None else only
+    k = args.of if only is None else min(args.of, shard_count(len(names)))   # a selection takes the shards it needs; the others are planned empty and never started
+    lists = shard_plan(names, k, load_map(args.map) if args.map else None) + [[] for _ in range(args.of - k)]
+    for i, one in enumerate(lists):
+        print(f"shard{i}={' '.join(one)}")
+    print("matrix=" + json.dumps({"shard": list(range(k))}, separators=(",", ":")))   # the `measure` job's matrix (fromJSON): the shards that have a list
     if only is not None:
         print(f"large={'true' if len(only) >= SHARD_MIN else 'false'}")
     return 0
