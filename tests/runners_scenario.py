@@ -1525,7 +1525,7 @@ check("persistence is off until the server turns it on: no file is written", not
 try:
     fresh(); R.PERSIST = True; R.snapshot(); f = T / "state" / R.SNAP_FILE
     check("with persistence on, a build writes the file (owner-only) with the figures only: no flags", f.exists() and (f.stat().st_mode & 0o077) == 0
-          and set(json.loads(f.read_text())) == {"version", "ts", "errors", "failed", "runners", "switch"}, f.exists() and sorted(json.loads(f.read_text())))
+          and set(json.loads(f.read_text())) == {"version", "ts", "errors", "failed", "runners", "switch", "route", "recent"}, f.exists() and sorted(json.loads(f.read_text())))
     check("…no temp file is left beside it", [p.name for p in f.parent.iterdir() if p.name != R.SNAP_FILE and p.name.startswith(".runners-")] == [])
     R.reset(); CALLS.clear()                                  # a restart: nothing cached
     check("after a restart restore() takes the file back", R.restore() is True and R.peek() is not None and R.peek()["ts"] == T0)
@@ -1908,7 +1908,8 @@ def jb(i, labels, made, began, runner, status="completed", concl="success"):
             "started_at": iso(T0 - began) if began is not None else None}
 RUNS16 = {"stackshot": [{"id": 31}, {"id": 32}], "salamander": []}
 JOBS.update({31: [jb(1, ["self-hosted", "heavy"], 600, 540, "ci-box-2"), jb(2, ["ubuntu-latest"], 600, 598, "GitHub Actions 5"), jb(3, ["ubuntu-latest"], 600, 599, "", concl="skipped")],
-             32: [jb(4, ["self-hosted", "heavy"], 300, None, "", status="queued"), jb(5, ["ubuntu-latest"], 100, 90, "GitHub Actions 7"), jb(6, ["self-hosted", "heavy"], 200, 80, "ci-box-1")]})
+             32: [jb(4, ["self-hosted", "heavy"], 300, 300, "", status="queued"), jb(7, ["self-hosted", "heavy"], 450, 450, "", status="queued"),      # GitHub's real shape of a queued job (read from a live run): started_at equals created_at, runner_name is empty
+                  jb(5, ["ubuntu-latest"], 100, 90, "GitHub Actions 7"), jb(6, ["self-hosted", "heavy"], 200, 80, "ci-box-1")]})
 JOBS[22] = [{"id": 221, "status": "in_progress", "runner_name": "ci-box-1", "started_at": iso(T0 - 5)}]
 VAR = {"stackshot": {"name": "HEAVY_RUNNER", "value": '["self-hosted","heavy"]', "created_at": iso(T0 - 5000), "updated_at": iso(T0 - 900)}}
 G16 = []
@@ -1939,18 +1940,19 @@ try:
     check("16: a variable the token cannot read is one plain line naming the permission (Variables: read), not a 'GitHub error:' line and not a broken page",
           'Variables: read' in snap["errors"]["route:salamander"] and "salamander: cannot read the variable HEAVY_RUNNER" in words(h) and "GitHub error: salamander: cannot" not in words(h), snap["errors"])
     rc = snap["recent"]["stackshot"]
-    check("16: recent jobs: 3 local (2 started, median 90 s, longest 120 s, 1 waiting 300 s) and 2 hosted (median 6 s, longest 10 s); the skipped job is not counted",
-          (rc["runs"], rc["local"]["jobs"], rc["local"]["started"], rc["local"]["median"], rc["local"]["longest"], rc["local"]["waiting"], rc["local"]["waiting_longest"]) == (2, 3, 2, 90.0, 120.0, 1, 300.0)
+    check("16: recent jobs: 4 local (2 started, median 90 s, longest 120 s, 2 queued: they wait, longest 450 s: a queued job with started_at = created_at is not a 0 s start) and 2 hosted (median 6 s, longest 10 s); the skipped job is not counted",
+          (rc["runs"], rc["local"]["jobs"], rc["local"]["started"], rc["local"]["median"], rc["local"]["longest"], rc["local"]["waiting"], rc["local"]["waiting_longest"]) == (2, 4, 2, 90.0, 120.0, 2, 450.0)
           and (rc["hosted"]["jobs"], rc["hosted"]["median"], rc["hosted"]["longest"], rc["hosted"]["waiting"]) == (2, 6.0, 10.0, 0), rc)
     rows16 = {m.group(1): re.findall(r"<td>(.*?)</td>", m.group(2)) for m in re.finditer(r'<tr class="\w+"><th scope="row">([^<]+)</th>(.*?)</tr>', h)}
-    check("16: the page draws the split: Local 3 jobs, 1m, 2m, '1 (longest 5m)'; Hosted 2 jobs, 6s, 10s, 0",
-          rows16 == {"Local": ["3", "1m", "2m", "1 (longest 5m)"], "Hosted": ["2", "6s", "10s", "0"]}, rows16)
+    check("16: the page draws the split: Local 4 jobs, 1m, 2m, '2 (longest 7m)'; Hosted 2 jobs, 6s, 10s, 0",
+          rows16 == {"Local": ["4", "1m", "2m", "2 (longest 7m)"], "Hosted": ["2", "6s", "10s", "0"]}, rows16)
     check("16: the recent jobs' explainer sits behind the click-to-open '?' (a button and a tooltip popup), never as bare text", 'class="xp-b"' in h and 'role="tooltip"' in h and h.count('data-xp="runners-recent"') == 1 and h.count('data-xp="runners-route"') == 1)
+    R._CACHE["snap"] = snap; n_before = len(G16) + len(WCALLS)
     pg = R2.page_html(ui_render.Board(str(T / "store")), snap)
-    R._CACHE["snap"] = snap
-    sec = runners_section(board_html())
+    sec = runners_section(board_html()); R2.table_html(snap, CLOCK[0]); R2.data(snap, CLOCK[0]); R.peek()
+    check("16: viewing the page, the panel and the JSON makes no GitHub call, with route_var and recent_runs on", len(G16) + len(WCALLS) == n_before, (n_before, len(G16) + len(WCALLS)))
     check("16: the panel's Runners section on the / page says where the heavy jobs run and has one card, ci-box", "stackshot: heavy jobs run on local runners" in words(sec) and list(card_lines(sec)) == ["ci-box"] and "recent" not in sec.lower(), words(sec)[:300])
-    check("16: the page and its JSON carry the route and the recent split", "Recent jobs" in pg and R2.data(snap, CLOCK[0])["recent"]["stackshot"]["local"]["jobs"] == 3 and R2.data(snap, CLOCK[0])["route"]["stackshot"]["ok"])
+    check("16: the page and its JSON carry the route and the recent split", "Recent jobs" in pg and R2.data(snap, CLOCK[0])["recent"]["stackshot"]["local"]["jobs"] == 4 and R2.data(snap, CLOCK[0])["route"]["stackshot"]["ok"])
     # cost: the route variable and the recent jobs are kept recent_cache_s (60 s) apart from the runners, which are read every cache_s (25 s)
     first = list(G16); check("16: one rebuild reads the variable once per repo (2), the run list once per repo (2) and each run's jobs once (2)",
           sum("/variables/" in p for p in first) == 2 and sum(p.endswith("per_page=2") for p in first) == 2 and sum("/jobs?" in p for p in first) == 2, first)
@@ -1958,6 +1960,21 @@ try:
     check("16: 30 s later a rebuild re-reads neither the variable nor the recent jobs (kept 60 s)", not [p for p in G16 if "/variables/" in p or "per_page=2" in p or "/runs/3" in p], G16)
     G16.clear(); CLOCK[0] = T0 + 70; R.snapshot(force=True)
     check("16: after 60 s they are read again", sum("/variables/" in p for p in G16) == 2, G16)
+    # the saved snapshot keeps the route and the recent jobs: a restart draws them at once
+    R.PERSIST = True; R.reset(); R._get = gh16; snap = R.snapshot(force=True); R.reset(); got = R.restore(); back = R._CACHE.get("snap") or {}
+    check("16: a restart takes the route line and the recent split back from the snapshot file", got and back.get("route", {}).get("stackshot", {}).get("local") is True and back.get("recent", {}).get("stackshot", {}).get("local", {}).get("jobs") == 4, back.keys())
+    clean_state()
+    # the Disable / Enable buttons obey switch = false even with a switch script set
+    R._cfg.CFG["runners"]["switch_script"] = str(T / "never-run.sh")
+    check("16: [runners] switch = false: no switch script, no buttons, a press runs nothing (even with switch_script set)", R.switch_enabled() is False and R.switch_script() == "" and R.switch_box("ci-box", "off")[0] is False
+          and 'class="mact"' not in R2.table_html(snap, CLOCK[0], token=lambda b: "t"))
+    R._cfg.CFG["runners"]["switch"] = True
+    check("16: …and with switch = true the same script is on", R.switch_enabled() is True)
+    R._cfg.CFG["runners"]["switch"] = False; R._cfg.CFG["runners"].pop("switch_script")
+    # an offline runner with no switch: restarting first, then a fault that says only "offline"
+    R.reset(); R._get = gh16; x0 = by(R.snapshot(force=True)); x1 = by(aged())
+    check("16: no switch: an offline runner reads 'offline for …' while restarting and plain 'offline' once it is a fault (no CI switch is named)",
+          x0["ci-box-3"]["kind"] == "restarting" and x0["ci-box-3"]["reason"].startswith("offline for ") and (x1["ci-box-3"]["kind"], x1["ci-box-3"]["reason"]) == ("fault", "offline"), (x0["ci-box-3"], x1["ci-box-3"]))
     # a token that cannot read the repo's runs: the recent jobs say which permission is missing; the runners still show
     R.reset(); G16.clear(); CLOCK[0] = T0
     def gh16_noruns(path, timeout=8):

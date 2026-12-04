@@ -661,7 +661,9 @@ _NOTE_MAX = 800
 
 
 def switch_script() -> str:
-    """The configured pool-mode.sh path (~ expanded); "" when none is set."""
+    """The configured pool-mode.sh path (~ expanded); "" when none is set, or when [runners] switch is false (no CI switch: no button, and the route refuses)."""
+    if not conf("switch"):
+        return ""
     return os.path.expanduser(str(conf("switch_script") or "").strip())
 
 
@@ -853,13 +855,15 @@ def _read_recent(repo: str, dl: float) -> dict[str, Any]:
                 if not isinstance(job, dict) or job.get("conclusion") == "skipped":
                     continue
                 made, began, name = _epoch(job.get("created_at")), _epoch(job.get("started_at")), str(job.get("runner_name") or "")
-                if not made or (job.get("status") == "completed" and not name):
+                done = job.get("status") == "completed"
+                if not made or (done and not name):
                     continue
+                waits = job.get("status") in ("queued", "waiting", "pending") or (not done and not name)      # GitHub gives a queued job started_at = created_at and no runner: it has not started, whatever started_at says
                 labels = [str(x).lower() for x in (job.get("labels") or [])]
                 local = "self-hosted" in labels if labels else bool(name) and not name.startswith("GitHub Actions")
                 s = side["local" if local else "hosted"]
                 since = made if not since else min(since, made)
-                if began:
+                if began and not waits:
                     s["waits"].append(max(0.0, began - made))
                 else:
                     s["waiting"].append(max(0.0, now - made))
@@ -1079,7 +1083,7 @@ def _save(snap: dict[str, Any]) -> None:
     p = _file()
     if not PERSIST or p is None or (not snap.get("runners") and (snap.get("failed") or (snap.get("errors") or {}).get("all"))):
         return
-    data = {"version": 1, **{k: snap[k] for k in ("ts", "errors", "failed", "runners", "switch") if k in snap}}
+    data = {"version": 1, **{k: snap[k] for k in ("ts", "errors", "failed", "runners", "switch", "route", "recent") if k in snap}}
     try:
         import tempfile
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1128,7 +1132,8 @@ def restore() -> bool:
     with _LOCK:
         if _CACHE.get("snap"):
             return False
-        _CACHE["snap"] = {"ts": float(d["ts"]), "errors": d["errors"], "failed": d["failed"], "runners": d["runners"], "switch": d["switch"], "stale": False}
+        _CACHE["snap"] = {"ts": float(d["ts"]), "errors": d["errors"], "failed": d["failed"], "runners": d["runners"], "switch": d["switch"], "stale": False,
+                          **{k: d[k] for k in ("route", "recent") if isinstance(d.get(k), dict)}}
     return True
 
 
