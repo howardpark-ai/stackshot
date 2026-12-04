@@ -883,8 +883,9 @@ def part_psql():
     if not bindir or not psql or os.geteuid() == 0:
         print("skipped: no PostgreSQL server can be started here (initdb, pg_ctl and psql, not as root); PsqlServer is covered by the stand-in only")
         return
-    data, sock = T / "pgdata", T / "pgsock"
-    sock.mkdir(); port = 54000 + os.getpid() % 900
+    data = T / "pgdata"
+    sock = pathlib.Path(_scratch.mkdtemp("bcpg-", short=True))      # a unix socket path is limited to 107 bytes: a CI runner's TMPDIR is longer than that, so the socket folder is under /tmp
+    port = 54000 + os.getpid() % 900
     run = lambda *a, **k: subprocess.run(a, capture_output=True, text=True, **k)
     r = run(os.path.join(bindir, "initdb"), "-D", str(data), "-U", "postgres", "-A", "trust", "--no-sync")
     check("psql: the throwaway server is initialised", r.returncode == 0, r.stderr[-400:])
