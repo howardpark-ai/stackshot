@@ -365,9 +365,7 @@ produce.
 
 ## Where CI runs: GitHub's hosted runners
 
-Every job of the workflows (`tests.yml`, `clean-text.yml`, `answer-frame.yml`, `canvas.yml`, `explain.yml`, `brief.yml`, `board-menu.yml`, `pending-buttons.yml`, `home-look.yml`, `quarantine-expiry.yml`) runs on GitHub's hosted runners (`ubuntu-latest`), with one exception: the `measure` shards of `tests.yml` (the full run's six shards, the longest jobs) run on the runner the repository variable `HEAVY_RUNNER` names, `runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}`.
-The variable holds a JSON list of labels: `["self-hosted","heavy"]` while a self-hosted runner labelled `heavy` is online, `["ubuntu-latest"]` otherwise. A timer outside this repository keeps it so; unset or empty it means hosted, so a repository without it (a fork, a mirror) needs no variable.
-The `suites` job (the merge queue's required check) and every other job stay on `ubuntu-latest`, so the gate never waits for a self-hosted runner.
+Every job of the workflows (`tests.yml`, `clean-text.yml`, `answer-frame.yml`, `canvas.yml`, `explain.yml`, `brief.yml`, `board-menu.yml`, `pending-buttons.yml`, `home-look.yml`, `quarantine-expiry.yml`) runs on GitHub's hosted runners (`ubuntu-latest`). No repository variable is needed for that.
 
 - **A trial from a branch**: `gh workflow run tests.yml --ref <branch>`. `tests.yml` also takes `-f suites="pilot release"` (names, space-separated) for a manual run of those suites, plainly; with no names it runs every suite, plainly, without the suite map. The suite map itself is `gh workflow run suitemap-refresh.yml --ref main`, a measured run of every suite that saves and publishes the map.
   `clean-text.yml` on a manual run checks the branch's commits against `main`.
