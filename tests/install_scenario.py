@@ -45,6 +45,7 @@ toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'sessio
 (T / "bin").mkdir(); (T / "bin/sudo").write_text(f'#!/bin/sh\ntouch {tmp}/sudo-called\necho "$*" >> {tmp}/sudo.log\nexit 1\n'); (T / "bin/sudo").chmod(0o755)
 ENV = {**os.environ, "PATH": f"{tmp}/bin:" + os.environ.get("PATH", "")}
 for k in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG"): ENV.pop(k, None)
+ENV["UV_PROJECT_ENVIRONMENT"] = f"{tmp}/uv-env"; ENV.pop("VIRTUAL_ENV", None)      # install.sh's `uv run` installs the project into its environment: a private one, never the shared test environment other runs on this box use at the same time
 fails = []; ran = []
 def check(name, cond, got=None):
     ran.append(name)
