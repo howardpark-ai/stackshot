@@ -51,6 +51,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^gmail_names = \{\}', 'gmail_names = { work = "Ada@Example.test", home = "bo@example.test" }', toml); assert n == 1   # a label, an address in another case
+toml, n = re.subn(r'(?m)^kind = "shared"', 'kind = "personal"', toml); assert n == 1      # a Gmail anchor is an account read: only a personal board's owner adds one
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
@@ -209,7 +210,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import text as _wt_text
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
-def anchors(**kw): return _wt_anchors._anchors("projects/alpha", who="tester", **kw)
+def anchors(**kw): return _wt_anchors._anchors("projects/alpha", who="you@example.com", **kw)
 def stored(): return [e["url"] for e in json.loads((T / "store/anchors.json").read_text()).get("projects/alpha", [])]
 def refuse(name, f, *want):
     try: out = f(); check(name, False, out)
@@ -415,10 +416,10 @@ for _lbl, _a, _b in (("#inbox and #all", URL_I, URL_A), ("/u/0/ and /u/1/", URL_
     out = anc.remove(st, PAGE, [_b])
     check(f"stored pair ({_lbl}): removing one form removes both entries, the page's list and the store included", out == [] and PAGE not in st, [out, st])
     st = pair(_a, _b)
-    anc.add(st, PAGE, [_b], ["a3"], by="x")
+    anc.add(st, PAGE, [_b], ["a3"], by="x", account_ok=True)
     check(f"stored pair ({_lbl}): adding the URL of one entry with another item widens that entry and adds no third", [(e["url"], e["items"]) for e in st[PAGE]] == [(_a, ["a1"]), (_b, ["a2", "a3"])], st[PAGE])
     st = pair(_a, _b)
-    anc.add(st, PAGE, [f"https://mail.google.com/mail/u/2/#sent/{TID}"], ["a3"], by="x")
+    anc.add(st, PAGE, [f"https://mail.google.com/mail/u/2/#sent/{TID}"], ["a3"], by="x", account_ok=True)
     check(f"stored pair ({_lbl}): adding a third form with another item widens the first entry and adds no third", [(e["url"], e["items"]) for e in st[PAGE]] == [(_a, ["a1", "a3"]), (_b, ["a2"])], st[PAGE])
 st = pair(URL_I, URL_A, i1=("a1",), i2=("a1", "a2"))
 check("stored pair (one item in both): the item's list has the thread once, the first URL added, and its anchors merge the items",

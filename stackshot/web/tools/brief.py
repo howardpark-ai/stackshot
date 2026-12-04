@@ -140,6 +140,7 @@ def _stackshot_brief_body() -> str:
         # board.md links an item to its card on the same page ([board#N](#task-g-7)), an anchor that spells the store id and
         # leads nowhere outside the board; the brief a session reads links the item's page instead, as a notice does (notice_link)
         head = re.sub(r"\]\(#task-([a-z])-([1-9]\d*)\)", lambda m_: f"]({_telling.notice_link(m_.group(1) + m_.group(2))})", head)
+    head = f"Board kind: {_cfg.board_kind()}" + ("\n\n" + head if head else "")
     changed = "\n".join(_wc.lines())                  # step 4b: what changed in the tools in the last 7 days (whatschanged.py, generated from the tools' text snapshot), at the top
     if changed:
         head = changed + ("\n\n" + head if head else "")

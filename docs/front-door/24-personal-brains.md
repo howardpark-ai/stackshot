@@ -1,6 +1,6 @@
 ## Personal brains
 
-A brain backend with `personal = true` is one person's own brain. It is off until a backend sets the key; a brain without it is served exactly as before (shared by whoever the members file lists).
+A brain backend with `personal = true` is one person's own brain. (A board's own `[gbrain]` or `[[brains]]` is a page store, not a read of a person's account, and is not touched by the board's `[board] kind`.) It is off until a backend sets the key; a brain without it is served exactly as before (shared by whoever the members file lists).
 
 ```toml
 [[frontdoor.backends]]

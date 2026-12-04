@@ -35,6 +35,7 @@ class Board:
     store: Path | None     # [paths] store: items, anchors.json, projects.json (None for a client-only board, see the module text)
     state: Path | None     # [paths] state: the board's anchor-hub folder, inbox, routing log (None for a client-only board)
     client_config: str     # see the module text
+    kind: str = "shared"   # [board] kind of its config: "personal" (one owner) or "shared"; a missing or bad value is "shared" (config.kind_of)
 
     @property
     def main(self) -> bool:
@@ -52,7 +53,7 @@ def boards_dir() -> Path:
 
 
 def main_board() -> Board:
-    return Board(MAIN, "", _cfg.path("paths", "store"), _cfg.path("paths", "state"), "")
+    return Board(MAIN, "", _cfg.path("paths", "store"), _cfg.path("paths", "state"), "", _cfg.board_kind())
 
 
 def _path(doc: dict, key: str) -> Path | None:
@@ -75,7 +76,8 @@ def _read(folder: Path) -> Board:
     if not store.is_dir() or not os.access(store, os.R_OK | os.X_OK):
         raise ValueError(f"its store {store} is no readable folder")
     pull = folder / "puller" / "stackshot.toml"
-    return Board(folder.name, str(conf), store, state, str(pull if pull.is_file() else conf))
+    return Board(folder.name, str(conf), store, state, str(pull if pull.is_file() else conf),
+                 _cfg.board_kind(doc))      # the same rule as the main board's: a personal board with more than one member is shared
 
 
 def _client_only(folder: Path) -> Board | None:

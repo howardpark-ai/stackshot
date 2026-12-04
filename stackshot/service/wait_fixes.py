@@ -290,6 +290,9 @@ def _wait_end_fix(gid: str, plan: "dict[str, Any]", now: float) -> "dict[str, An
             elif op == "anchor":
                 url = str(plan.get("url") or "")
                 project = str(meta.get("project") or "")
+                if _anc.reads_own_account(_anc.anchor_id(_anc.split_fragment(url)[0]) or ""):      # a link that reads a person's own account: only the board's person adds one, through the anchors tool; this pass has no caller
+                    print(f"wait end: {gid} not filed: {_clip_line(url, 50)} reads a person's own account, which only the board's person adds, with the anchors tool", file=sys.stderr, flush=True)
+                    return no("that link reads a person's own account; the board's person adds it with the anchors tool")
                 with _anc.LOCK:          # the read, the add and the save of the list in one hold (the sweep and the anchors tool take it too)
                     store = _anc.load()
                     if not any(_watching.same_anchor(e["url"], url) for e in _ascope.anchor_scope(store, gid, project)):
