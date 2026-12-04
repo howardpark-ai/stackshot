@@ -618,6 +618,28 @@ def sc_replied(pg, say):
     say("a send that got no answer, then a reload, still says it may not have been recorded", "under way" in pg.inner_text(row(b)), pg.inner_text(row(b)))
 
 
+def sc_left(pg, say):
+    """a decision answered by its option leaves no in-flight marker, from the panel as from the row; a stored marker says it was left mid-send only while it is a few minutes old, and Dismiss removes it from the storage"""
+    a, b = fresh(), fresh()
+    home(pg, clean=True); tokened(pg, a)
+    pg.focus(f"{row(a)} a.ir-link"); pg.keyboard.press("Enter"); loaded(pg, a)      # by key, as the checks above do
+    pg.evaluate("() => { const f = document.querySelector('#brief form.ianswer'); [...f.querySelectorAll('.acard')].find(c => c.textContent.includes('Drop')).querySelector('input[name=choice]').click(); f.requestSubmit(f.querySelector('button[name=act]')) }")
+    soon(pg, "() => !!document.querySelector('#brief .bsent')")
+    kept = pg.evaluate(STORED)
+    say("an option answered in the panel leaves no in-flight marker", len(answers(a)) == 1 and '"s":' not in kept, (answers(a), kept))
+    home(pg)
+    say("…and the page opened again does not say it was left mid-send", "under way" not in pg.inner_text(row(a)), pg.inner_text(row(a)))
+    seed = "([k, t]) => sessionStorage.setItem('ss-brief-drafts', JSON.stringify({[k]: {s: t, c: 'Drop'}}))"
+    pg.evaluate("() => sessionStorage.setItem('ss-brief-drafts', JSON.stringify({a12: {x: 'Drop'}}))"); home(pg)
+    say("a pick set aside for an item that asks nothing now is not told as unsent, and leaves the storage", "no longer asks" not in pg.inner_text(row(12)) and "Drop" not in pg.evaluate(STORED), (pg.inner_text(row(12)), pg.evaluate(STORED)))
+    pg.evaluate(seed, [f"a{b}", 1]); home(pg)
+    say("a stored marker with no time (an old build's) or an old one does not say it was left mid-send", "under way" not in pg.inner_text(row(b)), pg.inner_text(row(b)))
+    pg.evaluate(seed, [f"a{b}", int(time.time() * 1000) - 60000]); home(pg)
+    say("a stored marker of a minute ago still does", "under way" in pg.inner_text(row(b)), pg.inner_text(row(b)))
+    pg.evaluate("(s) => document.querySelector(s + ' .bdismiss').click()", row(b))
+    say("Dismiss takes the line out of the storage too", '"e"' not in pg.evaluate(STORED) and "under way" not in pg.inner_text(row(b)), pg.evaluate(STORED))
+
+
 def sc_apart(pg, say):
     a, b = fresh(), fresh()
     home(pg); held = []
@@ -914,10 +936,12 @@ def sc_resize_phone(pg, say):
     pg.set_viewport_size({"width": 800, "height": 800}); say("at 800 px it is there", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") != "none")
 
 
-SCENARIOS = (sc_resize, sc_resize_phone, sc_double, sc_replied, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
+SCENARIOS = (sc_resize, sc_resize_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
     ("the server's reply does not end a row's in-flight marker", "if(D[k])delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),
+    ("a pick for an item that asks nothing is still told", "if(d&&d.x&&!rowForm(li)){delete d.x;save()}", "", sc_left, "a pick set aside for an item that asks nothing now is not told as unsent, and leaves the storage"),
+    ("an old marker still says the send was left", "if(now-d.s<300000)d.e=", "d.e=", sc_left, "a stored marker with no time (an old build's) or an old one does not say it was left mid-send"),
     ("the panel's width is not cut to the range", "clamp:function(n){return Math.min(W.max(),Math.max(W.min,n))}", "clamp:function(n){return n}", sc_resize, "a drag to the far left stops at the widest: the smaller of 900 px and 70% of the window"),
     ("the panel's width is not kept", "localStorage.setItem(W.key,String(n))", "0", sc_resize, "a reload keeps the width"),
     ("the handle shows on a phone", "@media(max-width:799.98px){#brief-resize{display:none}", "@media(max-width:799.98px){", sc_resize_phone, "at 390 px the handle is hidden, not just inert"),
