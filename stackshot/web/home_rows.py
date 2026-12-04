@@ -9,14 +9,18 @@ burst of page loads draws the board once. Read only: nothing is written.
 `lists["landed"]` (the closes not cleared yet, the New section of the board's Closed page, each row with its own Clear form to this board's `/landed/clear`) and `lists["closed"]` (the last 14 days) are what the all-boards page's review of several boards (`/closed?board=a,b`) draws; a board of an older release sends no `landed` list, and the review links that board's own Closed page.
 
 `valid(d)` is what a reader checks before it puts a board's answer in its page: the version, the counts, and each row a string made only of the tags and attributes the board's own renderer writes (an allowlist scan, not a deny list), with every address a path on the same host.
+`checked(d, board)` is what the all-boards page uses: an answer whose whole shape is wrong is None (the board reads as unread), and a single row that fails its check is never hidden, it is drawn as plain text in its place (counts kept as the board sent them) and logged with its item.
 `parse(row)` reads one row into its tokens, the one reading both that check and the page that places a row (all_boards_view.place) use."""
 from __future__ import annotations
 
+import html
+import logging
 import re
 import threading
 import time
 from typing import Any, NamedTuple
 
+log = logging.getLogger("stackshot.home_rows")
 ROWS_MAX = 200               # rows kept of one list; its count is the whole list's
 ROW_BYTES_MAX = 200_000      # one row's markup
 CACHE_SECONDS = 5.0
@@ -207,29 +211,79 @@ def clear() -> None:
         _kept.clear()
 
 
-def valid(d: Any) -> bool:
-    """Whether `d` has the shape `read` gives: the version, a prefix that is empty or a path, a non-negative whole count for each list and at most that many rows of markup that carry no script."""
+def _whole(d: Any) -> list[tuple[str, list]] | None:
+    """The answer's lists as (name, rows) when its whole shape is right (the version, a prefix that is empty or a path, a non-negative whole count for each list and at most that many rows), else None.
+    The rows themselves are not looked at here: a row is held to its own check (`_row_ok`)."""
     try:
         if not isinstance(d, dict) or d.get("v") != VERSION:
-            return False
+            return None
         pre = d["prefix"]
         if not isinstance(pre, str) or (pre and not re.fullmatch(r"/[a-z0-9][a-z0-9-]*", pre)):
-            return False
+            return None
         if type(d["new"]) is not int or d["new"] < 0:
-            return False
+            return None
+        out = []
         for name in LISTS + (CLOSED,):
             n, rows = d["counts"][name], d["lists"][name]
             if type(n) is not int or n < 0 or not isinstance(rows, list) or len(rows) > min(n, ROWS_MAX):
-                return False
-            for r in rows:
-                if not isinstance(r, str) or len(r) > ROW_BYTES_MAX or parse(r) is None:
-                    return False
+                return None
+            out.append((name, rows))
         rows = d["lists"].get(LANDED, [])      # absent from a board of an older release: the page then links that board's own Closed page
         if not isinstance(rows, list) or len(rows) > min(d["new"], ROWS_MAX):
-            return False
-        for r in rows:
-            if not isinstance(r, str) or len(r) > ROW_BYTES_MAX or parse(r) is None:
-                return False
-        return True
+            return None
+        if LANDED in d["lists"]:
+            out.append((LANDED, rows))
+        return out
     except (KeyError, TypeError, AttributeError):
-        return False
+        return None
+
+
+def _row_ok(r: Any) -> bool:
+    return isinstance(r, str) and len(r) <= ROW_BYTES_MAX and parse(r) is not None
+
+
+def valid(d: Any) -> bool:
+    """Whether `d` has the shape `read` gives: the whole shape (`_whole`) and every row a row that carries no script (`_row_ok`)."""
+    w = _whole(d)
+    return w is not None and all(_row_ok(r) for _, rows in w for r in rows)
+
+
+_ITEM = re.compile(r'class="ir-id">#?([A-Za-z0-9._-]{0,40}#)?(\d{1,12})<|href="(?:/[a-z0-9][a-z0-9-]*)?/items/(\d{1,12})[/?#"]')
+_TAG = re.compile(r"<[^<>]*>")
+_NOTE = "this item could not be drawn, open it"
+
+
+def _item_of(r: Any) -> str:
+    """The item number a row names, from its id chip or its item link, or "" (read from the start of the row only, and only digits)."""
+    m = _ITEM.search(r[:4000]) if isinstance(r, str) else None
+    return (m.group(2) or m.group(3)) if m else ""
+
+
+def _plain(r: Any, board: str, name: str) -> str:
+    """A row that failed its check, drawn so that it stays in its list: first the row itself with each link that fails turned into plain text (a bare `<a>`), then the row's whole text as escaped plain text,
+    then a one-line row that links the item. Whatever comes back passes `_row_ok`."""
+    item = _item_of(r)
+    log.warning("home row of board %s refused (list %s, item %s): shown as plain text", board, name, item or "unknown")
+    if isinstance(r, str) and len(r) <= ROW_BYTES_MAX:
+        bare = re.sub(r"<a(?: [^<>]*)?>", lambda m: m.group() if parse("<li>" + m.group() + "x</a></li>") is not None else "<a>", r)
+        if parse(bare) is not None:
+            return bare
+        text = " ".join(html.unescape(_TAG.sub(" ", r)).split())
+        text = _CTRL.sub("", text)[:2000]
+        row = f'<li class="irow hrow"><span class="hgoal">{html.escape(text)}</span></li>'
+        if text and parse(row) is not None:
+            return row
+    link = f'<a class="ir-link" href="/items/{item}"><span class="ir-id">#{item}</span> <span class="hgoal">{_NOTE}</span></a>' if item else f'<span class="hgoal">{_NOTE}</span>'
+    return f'<li class="irow hrow">{link}</li>'
+
+
+def checked(d: Any, board: str = "") -> dict[str, Any] | None:
+    """The answer of board `board` ready to place, or None when its whole shape is wrong (the board then reads as unread). A row that fails its check is never dropped, and the counts stay the board's own: it
+    is drawn by `_plain` in its place and logged with its item."""
+    w = _whole(d)
+    if w is None:
+        return None
+    lists = dict(d["lists"])
+    for name, rows in w:
+        lists[name] = [r if _row_ok(r) else _plain(r, board, name) for r in rows]
+    return {**d, "lists": lists}

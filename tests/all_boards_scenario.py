@@ -564,6 +564,39 @@ try:
               _rows.valid({**one, "lists": {**one["lists"], "waiting": ["<li>ok</li>"]}}) and not _rows.valid({**got, "v": 1}) and not _rows.valid({**good, "lists": {**good["lists"], "waiting": ["<li>x</li>"]}})
               and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ["<li><script>1</script></li>"]}}) and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ['<li onclick="x()">x</li>']}})
               and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ['<li><a href=" JavaScript:x()">x</a></li>']}}) and not _rows.valid({**one, "prefix": "http://x"}) and not _rows.valid("x") and not _rows.valid(None))
+        # one row that fails its check is never hidden: it stays in its list as plain text, the counts stay the board's own, and the refusal is logged with its item
+        class _Cap(logging.Handler):
+            def __init__(self): super().__init__(); self.lines = []
+            def emit(self, rec): self.lines.append(rec.getMessage())
+        _cap = _Cap(); _hl = logging.getLogger("stackshot.home_rows"); _hl.addHandler(_cap)
+        try:
+            ok_a = '<li class="irow hrow"><a class="ir-link" href="/items/3"><span class="ir-id">#3</span> <span class="hgoal">first</span></a></li>'
+            ok_b = '<li class="irow hrow"><a class="ir-link" href="/items/9"><span class="ir-id">#9</span> <span class="hgoal">last</span></a></li>'
+            off = '<li class="irow hrow"><a class="ir-link" href="/items/7"><span class="ir-id">#7</span> <span class="hgoal">decide <a href="https://other.example/x" target="_self">this</a> now</span></a></li>'
+            mix = {**good, "counts": {**good["counts"], "your-move": 3}, "lists": {**good["lists"], "your-move": [ok_a, off, ok_b]}}
+            got_c = _rows.checked(mix, "side")
+            ym = got_c["lists"]["your-move"] if got_c else []
+            check("a row with an other-host link fails the strict check, but the answer is taken: the row stays in its place, the good rows are unchanged, the counts are the board's own",
+                  not _rows.valid(mix) and got_c is not None and len(ym) == 3 and ym[0] == ok_a and ym[2] == ok_b and got_c["counts"] == mix["counts"] and got_c["new"] == mix["new"], ym)
+            check("... the refused row reads as plain text (the link is gone, its words and item number stay) and passes the check", _rows.valid(got_c) and "other.example" not in ym[1] and "decide" in ym[1] and "this" in ym[1] and "#7" in ym[1], ym[1])
+            check("... and the refusal is logged once with the board, the list and the item id", len(_cap.lines) == 1 and "side" in _cap.lines[0] and "your-move" in _cap.lines[0] and "item 7" in _cap.lines[0], _cap.lines)
+            hostile = '<li><script>alert(1)</script><a href=" JavaScript:x()">q & "z" <b>w</b></a><a class="ir-link" href="/items/12">go</a></li>'
+            got_h = _rows.checked({**one, "lists": {**one["lists"], "waiting": [hostile]}}, "side")
+            hr = got_h["lists"]["waiting"][0] if got_h else ""
+            check("a row that cannot be kept as it is falls back to its escaped text, with no tag of the row and no script, in its section, counted", got_h is not None and got_h["counts"] == one["counts"] and _rows.valid(got_h) and "<script" not in hr and "<a" not in hr and "<b>" not in hr and "alert(1)" in hr and "&amp;" in hr, hr)
+            _cap.lines.clear()
+            odd = _rows.checked({**one, "lists": {**one["lists"], "waiting": [5]}}, "side")
+            check("a row that is not even text is a one-line row that says it could not be drawn, kept in its section, and logged with an unknown item", odd is not None and _rows.valid(odd) and "could not be drawn" in odd["lists"]["waiting"][0] and odd["counts"] == one["counts"] and "item unknown" in _cap.lines[0], (odd, _cap.lines))
+            big = '<li><a class="ir-link" href="/items/21">x</a>' + "y" * (_rows.ROW_BYTES_MAX + 1) + "</li>"
+            got_b = _rows.checked({**one, "lists": {**one["lists"], "waiting": [big]}}, "side")
+            br = got_b["lists"]["waiting"][0] if got_b else ""
+            check("an oversize row is a one-line row that links the item", got_b is not None and _rows.valid(got_b) and 'href="/items/21"' in br and "could not be drawn" in br and len(br) < 400, br[:300])
+            check("the placed fallback rows still name their board and keep their words", "decide" in _view.place(ym[1], "zz", "", True) and 'href="/zz/items/7"' in _view.place(br.replace("21", "7"), "zz", "", True), _view.place(ym[1], "zz", "", True))
+            check("an answer whose whole shape is wrong is still None (unread): a wrong version, a count smaller than its rows, a prefix off the board, a missing list, not a dict",
+                  _rows.checked({**mix, "v": 1}) is None and _rows.checked({**mix, "counts": {**mix["counts"], "your-move": 1}}) is None and _rows.checked({**mix, "prefix": "http://x"}) is None
+                  and _rows.checked({**mix, "lists": {k: v for k, v in mix["lists"].items() if k != "waiting"}}) is None and _rows.checked("x") is None and _rows.checked(None) is None)
+        finally:
+            _hl.removeHandler(_cap)
         # a board's markup is placed, never trusted whole
         placed = _view.place('<li><a class="ir-link" href="/items/7"><span class="ir-id">#7</span></a><form class="hanswer" method="post" action="/items/7/answer"><textarea id="atext-7"></textarea></form><a href="#task-7">x</a></li>', "zz", "", True)
         check("place: a foreign row's item link, form and anchors name its board, with unique ids", 'href="/zz/items/7"' in placed and 'action="/zz/items/7/answer"' in placed and 'id="zz--atext-7"' in placed and 'href="#zz--task-7"' in placed and "zz#7" in placed and 'data-base="/zz"' in placed, placed)
