@@ -303,6 +303,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     def post_lang(lang, who=MINA):
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
         return c.post("/prefs/lang", content=json.dumps({"lang": lang}), headers={"Origin": BOARD, "Content-Type": "application/json"}, follow_redirects=False)
+    post_lang("en", NOOR)      # the English person chose English: with no choice they would read the board's default (ko) once a locale is set
     R.reset(); BROKEN.clear(); CLOCK[0] = T0
     # the first request answers from nothing (the placeholder) and kicks the rebuild; the next one has the table
     first_ko = None
@@ -492,6 +493,7 @@ def locale_audits_part():
         def post_lang(lang, who=MINA):
             c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
             return c.post("/prefs/lang", content=json.dumps({"lang": lang}), headers={"Origin": BOARD, "Content-Type": "application/json"}, follow_redirects=False)
+        post_lang("en", NOOR)
         PAGES = ("/audits", "/projects", "/projects/alpha", "/closed")
         # ---- 5. English, no catalog loaded: every word is the catalog's, no marker
         set_dir(None); i18n._WARNED.clear(); i18n._LOADED.clear()
@@ -513,7 +515,7 @@ def locale_audits_part():
         ko = {p: get(p, MINA) for p in PAGES}
         check("the pages answer 200 in the test locale and <html lang> follows the person", all(r.status_code == 200 and '<html lang="ko">' in r.text for r in ko.values()), {p: r.status_code for p, r in ko.items()})
         en2 = {p: get(p, NOOR) for p in PAGES}
-        check("a person who never picked a language still reads English, no marker", all("[x:" not in r.text for r in en2.values()))
+        check("a person who chose English still reads English, no marker", all("[x:" not in r.text for r in en2.values()))
         for p in PAGES:
             h = ko[p].text
             left = words_left(h, DATA)

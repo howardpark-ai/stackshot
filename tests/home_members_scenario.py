@@ -293,6 +293,7 @@ with group("the server"):
             if person: c.cookies.set(_signin._UI_COOKIE, COOKIE[person])
             return c.get(path, follow_redirects=False)
 
+        uiprefs.set_lang(ADA, "en"); uiprefs.set_lang(BEA, "en")      # the board has a locale: with no choice a member reads it, these two chose English
         board_home._board_home_drop()
         first = get("/", ADA)
         second = get("/", BEA)
