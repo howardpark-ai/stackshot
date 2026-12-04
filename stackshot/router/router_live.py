@@ -709,7 +709,7 @@ def compose(n: dict[str, Any], root: str, target: str, reason: str, mark: bool, 
     if n.get("handback"):       # an item handed back to its mover alone (router.py hand-back): the one line the server wrote, nothing around it. (A close with the owner's own words is no pass any more: it is a For you row.)
         return (f"{_owner_mark(target)} " if mark else "") + _body(n)
     head = f"[stackshot] router: notice {n['id']} on {root} is passed to you" + (f": {reason}" if reason else ".")
-    return (f"{_owner_mark()} " if mark else "") + head + "\n" + _body(n) + "\n" + RULED_FOOTER
+    return (f"{_owner_mark(target)} " if mark else "") + head + "\n" + _body(n) + "\n" + RULED_FOOTER
 
 
 # ----------------------------------------------------------------------------- the live log
