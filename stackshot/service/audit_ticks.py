@@ -244,7 +244,7 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
                  subagents: "Callable[[str], list[dict[str, Any]]] | None" = None, anchored: "dict[str, Any] | None" = None) -> list[str]:
     """The hourly audit line (audit/hourly.py, `[audit] hourly_line`, on by default), run from the ten-minute audit tick: an open item on an agent with no activity for 45 minutes (`hourly.EVERY`, so the line lands inside the hour), and no audit line in the last
     45 minutes, gets ONE History line, `Audit hh:mm: verified …` or `Audit hh:mm: idle, nothing verified`, one every 45 minutes (`hourly.FAST_GAP`) for the first 24 hours of silence and then one every 6 hours (an entry of `metadata.hourly_audit.log`, kept apart from the stall ladder's
-    `metadata.stall.log`; kind `audit`, `audit_idle` or `audit_unknown`: a line for an item the audit could not tell about, because a running subagent of the mover is tied to no item or the mover's subagents could not be read). The "could not be read" line is the audit's own fault: twice in a row on an item, or on most of one mover's items in a pass, it is told to the project's lead (`_unread_alarm`), once per run, and written into no History.
+    `metadata.stall.log`; kind `audit`, `audit_idle` or `audit_unknown`: a line for an item the audit could not tell about, because a running subagent of the mover is tied to no item or the mover's subagents could not be read). The "could not be read" line is the audit's own fault: twice in a row on an item, or on most of one mover's items in a pass, it is told to the project's lead (`_unread_alarm`), once per run, and written into no History; and an item idle over an hour with such a line tells its mover (`_unread_mover_tell`), once per run.
     What is verified is recorded data: the mover's pane in a turn and the subagents it has running, as the fleet's session manager last pushed them (audit/agent_state.py, `POST /client/agent-state`; this server reads no pane registry and no transcript of its own: a mover the snapshot cannot give, because it is stale, missing or unread, is unknown), a running subagent of the mover whose description or brief names THIS item or a pull request anchored to it (`_mover_subagents`, audit/subagent_tie.py: a step status in progress is only the mover's claim and is not read), and a tied pull
     request's CI result, review, comment, merge or commit in `metadata.last_activity`; nothing is read from GitHub. A line that rests on live states alone (a busy pane, a subagent) says so. A line that verified something is stamped as the item's last-activity record (kind `audit`, `hourly.stamp_signal`: it is the hourly update, so the On agent row shows it;
     newest wins), one that verified nothing is not, and neither is one that rests on a recorded event alone (the event is in the record already). The save is
@@ -291,8 +291,9 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
                     continue
                 meta = item.setdefault("metadata", {})
                 before, told = _hourly.unread_run(meta, now)      # the run of "could not be read" lines this one continues
+                _n, mover_told = _hourly.unread_run(meta, now, "mover_told")      # …and whether its mover was told already
                 _hlog.note(meta, now, line["text"], line["kind"], pane_only=_hourly.pane_only(line), unread="unread" in line)
-                rows.append({"gid": gid, "mover": str(line.get("mover") or ""), "project": str(meta.get("project") or ""), "unread": "unread" in line, "why": str(line.get("unread") or ""), "run": before + 1 if "unread" in line else 0, "told": told})
+                rows.append({"gid": gid, "mover": str(line.get("mover") or ""), "project": str(meta.get("project") or ""), "unread": "unread" in line, "why": str(line.get("unread") or ""), "run": before + 1 if "unread" in line else 0, "told": told, "silent": float(line.get("silent") or 0.0), "mover_told": mover_told})
                 _hourly.stamp(item, line, now)      # a line that verified something is the hourly update: it is the item's last activity too, newest wins and never backwards (an idle line stamps nothing)
                 _writes.save(gid, item, note="audit: hourly line")
             written.append(gid)
@@ -303,12 +304,55 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
         _unread_alarm(rows, items, now)
     except Exception as e:  # noqa: BLE001  — the alarm is extra: it never undoes the lines written
         print(f"audit: the unread-state alarm not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        _unread_mover_tell(rows, items, now)
+    except Exception as e:  # noqa: BLE001  — the same: extra, never undoes the lines written
+        print(f"audit: the unread-state tell to the mover not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if written:
         _hooks().publish()
     return written
 
 
-UNREAD_RUN = 2           # the same "could not be read" line this many times in a row on an item is an audit fault
+def _unread_mover_tell(rows: "list[dict[str, Any]]", items: "dict[str, dict[str, Any]]", now: float) -> "list[str]":
+    """An item idle over an hour (`hourly.HOUR`) whose mover's subagents the audit could not read goes to its MOVER: the audit cannot say the item is moving, so the mover is asked to write one line on it (a status
+    write is the hourly update) or hand it back. One message per mover, sent as the lead's alarm is (`telling.tell_woken`), and the run of "could not be read" lines is marked `mover_told` (`hourly_log.mark_told`), so a run
+    is told once and not at every tick. The lead's alarm (`_unread_alarm`) is separate and unchanged. `rows`: what `_hourly_tick` wrote. A mover this board cannot tell is left (the run is not marked, so the next pass
+    tries again). -> the ids told."""
+    _hourly = _hooks().audit_mod("hourly")
+    todo: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        if r["unread"] and not r["mover_told"] and r["mover"] and r["silent"] > _hourly.HOUR:
+            todo.setdefault(r["mover"], []).append(r)
+    out: list[str] = []
+    for mover, rs in todo.items():
+        to = _hooks().session_id(mover) or mover
+        if not to or _members.is_member(to):
+            continue
+        lines: list[str] = []
+        gids: list[str] = []
+        for r in rs:
+            gid = r["gid"]
+            try:
+                with _writes.ITEM_LOCK:
+                    item = _svcstore._load(gid)
+                    _hooks().audit_mod("hourly_log").mark_told(item.setdefault("metadata", {}), "mover_told")
+                    _writes.save(gid, item, note="audit: unread state told to the mover")
+            except Exception as e:  # noqa: BLE001  — an item not marked is told again next pass, not skipped
+                print(f"audit: {gid} unread state not marked for the mover: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+                continue
+            gids.append(gid)
+            lines.append(f"{_gh.shown(gid)} \"{_anc.notice_title(items.get(gid) or {})}\" ({r['project']}): quiet for {int(r['silent'] // 60)} minutes")
+        if not gids:
+            continue
+        body = ("These items of yours have been quiet for over an hour, and the hourly audit could not read what your subagents are running, so it cannot tell that they are moving. "
+                "Write one line on each (`status`, what is happening now), or hand it back if you are not working on it:\n" + "\n".join("- " + x for x in lines))
+        _telling.tell_woken(",".join(gids), to, f"[stackshot] Idle over an hour: {body}\n{_notice.no_reply_owed()} → "
+                            + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
+        out.extend(gids)
+    return out
+
+
+UNREAD_RUN = 2          # the same "could not be read" line this many times in a row on an item is an audit fault
 UNREAD_MOVER_MIN = 3     # …and so is one on more than half (and at least this many) of the items of one mover that were given a line in the same pass
 
 

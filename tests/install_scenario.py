@@ -316,7 +316,7 @@ check("the timer, a list out of order with a repeat and a bad entry: sorted, onc
 rc, tout, _ = render_out(conf("aud-one-list.toml", audit="true", at=["06:30"], tz="Asia/Dubai"), "stackshot-audit.timer")
 check("the timer, a list of one: the single line a string gives", rc == 0 and [l for l in tout.splitlines() if l.startswith("OnCalendar=")] == ["OnCalendar=*-*-* 06:30:00 Asia/Dubai"], tout)
 rc, tout, _ = render_out(conf("aud-ex.toml", audit="true", tz="Asia/Dubai"), "stackshot-audit.timer")
-check("the timer from the shipped example: 05:00 and 20:00", rc == 0 and [l for l in tout.splitlines() if l.startswith("OnCalendar=")] == ["OnCalendar=*-*-* 05:00:00 Asia/Dubai", "OnCalendar=*-*-* 20:00:00 Asia/Dubai"], tout)
+check("the timer from the shipped example: every hour (`at = \"hourly\"`), one OnCalendar line", rc == 0 and [l for l in tout.splitlines() if l.startswith("OnCalendar=")] == ["OnCalendar=*-*-* *:00:00 Asia/Dubai"], tout)
 rc, tout, _ = render_out(conf("aud-badlist.toml", audit="true", at=["25:99", "x"]), "stackshot-audit.timer")
 check("the timer, a list with no time of day in it: 05:00", rc == 0 and [l for l in tout.splitlines() if l.startswith("OnCalendar=")] == ["OnCalendar=*-*-* 05:00:00 UTC"], tout)
 rc, sout, _ = render_out(conf("aud-svc.toml", audit="true"), "stackshot-audit.service")
@@ -330,8 +330,8 @@ check("[audit] at that is not a time of day: the timer keeps 05:00", rc == 0 and
 rc, sout, _ = render_out(acfg, "stackshot-audit.service")
 svc = pathlib.Path(STACK, "units/stackshot.service.in").read_text(encoding="utf-8")
 same = [l for l in svc.splitlines() if l.startswith(("WorkingDirectory=", "Environment="))]
-check("the service: a oneshot running `stackshot audit cue scheduled` with the server unit's working directory and environment lines",
-      rc == 0 and "\nType=oneshot\n" in sout and re.search(r"(?m)^ExecStart=\S+ run --project " + re.escape(STACK) + r" --locked stackshot audit cue scheduled$", sout)
+check("the service: a oneshot running `stackshot audit boards` (every board of the registry, no unit per board) with the server unit's working directory and environment lines",
+      rc == 0 and "\nType=oneshot\n" in sout and re.search(r"(?m)^ExecStart=\S+ run --project " + re.escape(STACK) + r" --locked stackshot audit boards$", sout)
       and all(re.sub("@[A-Z_]+@", "", l).split("=")[0] in sout for l in same) and "\nWorkingDirectory=" + STACK + "\n" in sout
       and "\nEnvironment=STACKSHOT_CONFIG=" + os.path.realpath(acfg) + "\n" in sout and "[Install]" not in sout, sout)
 check("the service carries X-Project=ops/example-service (the example's [audit] project) once, in [Unit] (sala job check reports no-project without it)",
@@ -342,7 +342,7 @@ rc, sout2, _ = render_out(conf("aud-proj.toml", audit="true", project="team/audi
 check("[audit] project is the unit's X-Project", rc == 0 and "\nX-Project=team/audits\n" in sout2 and "@AUDIT_PROJECT@" not in sout2, sout2)
 for n in AUD:
     rc, one, _ = render_out(conf("aud-ref.toml", audit="true"), n)
-    check(f"{n} is the plain substitution of its template", rc == 0 and one == reference(n, os.path.realpath(str(T / "aud-ref.toml")), ("05:00", "20:00")), one[:300])
+    check(f"{n} is the plain substitution of its template", rc == 0 and one == reference(n, os.path.realpath(str(T / "aud-ref.toml")), ("*:00",)), one[:300])
 AH = {**UENV, "HOME": str(T / "uhome9")}; adir = T / "uhome9/.config/systemd/user"
 rc, out, calls = units(conf("aud-u-on.toml", audit="true"), env=AH)
 check("units, audit on: both files installed, the timer enabled and started, the service never started",
