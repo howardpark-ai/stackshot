@@ -196,6 +196,16 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
 
     def link(rd: _ab.Read, key: str) -> str:
         return f'<p class="bnote"><a href="{_e(closed_of(rd.name), quote=True)}">{_e(_t(key))}</a></p>'
+    def pager(rd: _ab.Read, shut: int) -> str:
+        """Newer and Older under one board's Last 14 days rows, each a link to `/closed?board=<name>&page=N` (the board's page N of `_rows.CLOSED_ROWS` rows; the page the board drew is `closed_page` in its answer, absent from a
+        board of an older release, which draws its first rows only: no pager then). At an edge the missing one is plain, dimmed text."""
+        at, pages = rd.data.get("closed_page"), _rows.pages_of(shut)
+        if type(at) is not int or pages < 2:
+            return ""
+        href = lambda p: _e(closed_of(rd.name) + (f"&page={p}" if p > 1 else "") + "#completed", quote=True)
+        side = lambda word, p, rel: f'<a class="pg" rel="{rel}" href="{href(p)}">{_e(_t(word))}</a>' if p else f'<span class="pg off" aria-disabled="true">{_e(_t(word))}</span>'
+        return (f'<nav class="lpager" aria-label="{_e(_t("closed.pager"))}">{side("closed.newer", at - 1 if at > 1 else 0, "prev")}<span class="lpos">{_e(_t("closed.page_of", page=at, pages=pages))}</span>'
+                f'{side("closed.older", at + 1 if at < pages else 0, "next")}</nav>')
     for rd in (r for r in reads if r.ok):
         new, shut = rd.data["new"], rd.data["counts"][_rows.CLOSED]
         n_new, n_done = n_new + new, n_done + shut
@@ -207,7 +217,8 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
         if shut:
             rows = [place(m, rd.name, rd.data["prefix"], not own[rd.name]) for m in rd.data["lists"][_rows.CLOSED]]
             rows = [m for m in rows if m]
-            done_blocks.append(_grp.fold_block(f"closed.completed.{rd.name}", rd.name, shut, _kit.rows(rows) + (link(rd, "boards.closed.older") if len(rows) < shut else "")))
+            pg = pager(rd, shut) if len(reads) == 1 else ""      # one board: its Last 14 days list in pages (the pager); a combination keeps the link to the board's own page
+            done_blocks.append(_grp.fold_block(f"closed.completed.{rd.name}", rd.name, shut, _kit.rows(rows) + (pg or (link(rd, "boards.closed.older") if len(rows) < shut else ""))))
     new_sec = f'<section id="new" class="lnew">{_r.new_head(n_new)}' + ("".join(new_blocks) or f'<p class="lnote">{_e(_t("closed.new_none"))}</p>') + "</section>"
     done_sec = f'<section id="completed" class="lcompleted">{_r.completed_head(n_done)}' + ("".join(done_blocks) or f'<p class="empty">{_e(_t("page.none"))}</p>') + "</section>"
     off = "".join(off_section(rd, link(rd, "boards.closed.open")) for rd in reads if not rd.ok)

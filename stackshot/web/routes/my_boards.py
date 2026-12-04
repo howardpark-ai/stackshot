@@ -29,6 +29,7 @@ from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
 from stackshot.web import landing_live as _live
+from stackshot.web import legacy_redirect as _legacy
 from stackshot.web import ui as _ui
 from stackshot.web.ui import brief_assets as _brief, explain as _xp
 from stackshot.web.auth import signin as _signin
@@ -166,7 +167,23 @@ def closed_redirect(request: Request) -> Response:
     """The answer to `GET /<board>/closed` (the mark BoardAddress puts on the request) on a server that offers the shell: a 302 to `/closed?board=<board>`, or to `/closed` with the query it came with when that
     names boards (`/<board>/closed?board=a,b`). The target carries no mark, so it never comes back here."""
     q = request.url.query
-    return RedirectResponse("/closed?" + q if any(request.query_params.getlist("board")) else own_closed(), status_code=302, headers=_HEADERS)
+    return RedirectResponse("/closed?" + q if _legacy.names_boards(q) else own_closed(), status_code=302, headers=_HEADERS)
+
+
+def closed_back(request: Request) -> str:
+    """Where the 303 after a Clear goes: the Closed page the form was posted from (the browser's Referer, which the Closed page sends to its own origin only), kept with its boards and its page, `/closed?board=a,b` or
+    `/closed?board=a&page=2`; this server's board's own Closed page when the request carries no such page. Built here from the names and the page number alone, so it always starts with `/closed`."""
+    from urllib.parse import parse_qs, urlsplit
+    try:
+        ref = urlsplit(request.headers.get("referer") or "")
+        q = parse_qs(ref.query)
+    except ValueError:
+        return own_closed()
+    names = [n for v in q.get("board", []) for n in v.split(",") if n]
+    if ref.path != "/closed" or not names:
+        return own_closed()
+    page = (q.get("page") or [""])[0]
+    return closed_href(names) + (f"&page={page}" if page.isdecimal() and len(page) < 9 and page != "1" else "")
 
 
 def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), closed: bool = False) -> str:
@@ -288,8 +305,9 @@ async def closed_review(request: Request) -> Response:
     if not scope:
         return not_found()
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope))
-    return HTMLResponse(page(boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True), headers=_HEADERS)
+    at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?board=a&page=2`, home_rows.CLOSED_ROWS to a page); a combination shows each board's first
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope), int(at) if len(scope) == 1 and at.isdecimal() and len(at) < 9 else 1)
+    return HTMLResponse(page(boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True), headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
 
 
 async def my_boards(request: Request) -> Response:

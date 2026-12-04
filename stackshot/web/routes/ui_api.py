@@ -294,10 +294,11 @@ async def landed_page(request: Request):
         return g
     from starlette.concurrency import run_in_threadpool
 
+    from stackshot.web import legacy_redirect as _legacy
     from stackshot.web.routes import my_boards as _mb
     if request.scope.get("board_own_address") and _mb.enabled():      # `/<board>/closed`: the Closed page lives in the `/` shell, at `/closed?board=<board>` (that address has no such mark, so no loop)
         return _mb.closed_redirect(request)
-    if any(request.query_params.getlist("board")) and _mb.enabled():      # the Closed card of a page of several boards: /closed?board=a,b, the Closed page with each board nested in its sections
+    if _legacy.names_boards(request.url.query) and _mb.enabled():      # the Closed card of a page of several boards: /closed?board=a,b, the Closed page with each board nested in its sections
         return await _mb.closed_review(request)
     rmod = _ui_mods()[0]
 
@@ -341,7 +342,7 @@ async def _landed_change(request: Request, change):
     if "application/json" in str(request.headers.get("accept") or "").lower():
         return JSONResponse({"ok": True, "changed": n}, headers={"Cache-Control": "no-store"})
     from stackshot.web.routes import my_boards as _mb
-    back = _mb.own_closed() if _mb.enabled() else under("/closed")      # with the `/` shell the Closed page is `/closed?board=<board>`, never `/<board>/closed`
+    back = _mb.closed_back(request) if _mb.enabled() else under("/closed")      # with the `/` shell the Closed page is `/closed?board=<board>` (the page the form came from, its query kept), never `/<board>/closed`
     return RedirectResponse(back, status_code=303, headers={"Cache-Control": "no-store"})
 
 

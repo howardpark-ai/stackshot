@@ -39,12 +39,16 @@ def is_page(path: str) -> bool:
     return bool(first) and "/" in path[1:] and first.lower() in {d.split("/", 1)[0].lower() for d in _cfg.page_dirs()}      # /<page dir>/<slug>
 
 
+def names_boards(query: str) -> bool:
+    """Whether a `/closed` query names a board: some `board=` value that is not blank. The one rule of the shell's Closed address, asked by `shell_closed` (what stays at the root) and by `closed_redirect` /
+    `landed_page` (what the shell serves), so they cannot disagree: a blank `board=` names none."""
+    from urllib.parse import parse_qs
+    return any(parse_qs(query).get("board") or [])
+
+
 def shell_closed(path: str, query: str) -> bool:
     """True for `/closed?board=...` on a server that offers the `/` shell (routes/my_boards.py): the shell's own Closed address, which stays at the root (the board's `/<name>/closed` redirects to it, so it must never redirect back)."""
-    if path != "/closed" or "board=" not in query:
-        return False
-    from urllib.parse import parse_qs
-    if not any(parse_qs(query).get("board")):
+    if path != "/closed" or not names_boards(query):
         return False
     from stackshot.web.routes import my_boards as _mb
     return _mb.enabled()
