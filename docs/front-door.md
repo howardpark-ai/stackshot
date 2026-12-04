@@ -567,7 +567,7 @@ skills_editors = ["edgar@example.org", "eva@example.org"]    # who else may chan
 
 ## Personal brains
 
-A brain backend with `personal = true` is one person's own brain. It is off until a backend sets the key; a brain without it is served exactly as before (shared by whoever the members file lists).
+A brain backend with `personal = true` is one person's own brain. (A board's own `[gbrain]` or `[[brains]]` is a page store, not a read of a person's account, and is not touched by the board's `[board] kind`.) It is off until a backend sets the key; a brain without it is served exactly as before (shared by whoever the members file lists).
 
 ```toml
 [[frontdoor.backends]]
@@ -602,8 +602,10 @@ The exit status is 0 when every testable point passes, 1 when one fails and 2 wh
 ## Creating a board
 
 ```
-stackshot board-create NAME ADDRESS... --port PORT [--brain-port PORT] [--base-url URL] [--yes]
+stackshot board-create NAME ADDRESS... --port PORT [--brain-port PORT] [--base-url URL] [--kind personal|shared] [--yes]
 ```
+
+`--kind` is written as `[board] kind` in the new board's config: `shared` (the default) or `personal`. A personal board is one owner's, so it takes exactly one address; a shared board never reads a person's own accounts (see "Board kind" in `docs/configuration.md`).
 
 Without `--yes` the command prints a plan and writes nothing. The plan lists, each marked `new`, `present`, `unknown` or `stub`: the board's id, its config, its data repository, the unit text of its process, the password of its brain's login, the brain's login and database, the unit text of the board's own `gbrain serve --http`, the file with its database address, its token, the members, and the text for the front door's config (a `board` backend and a `brain` backend). With `--yes` it makes what is marked `new`; a second run finds everything `present` and changes nothing. It sends no mail (an invite is the admin's own step, [Inviting a person](#inviting-a-person)), starts and enables nothing, and writes nowhere but the places the plan names.
 

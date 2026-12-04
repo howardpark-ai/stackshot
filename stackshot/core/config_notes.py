@@ -33,6 +33,23 @@ def _c_has_aliases(cfg: dict[str, Any] | None) -> bool:
     return bool(_c.get("board", "aliases", default=None, cfg=cfg))
 
 
+def _kind_notes(cfg: dict[str, Any] | None) -> list[str]:
+    """The lines for `[board] kind`: a value that is neither word, a board with account-reading settings and no kind (it counts as shared, so the hub and the sent-mail watch skip its Gmail, Drive,
+    Slack direct-message and GitHub notification reads), and a personal board with more than one member."""
+    from stackshot.core import config as _c
+    from stackshot.core import members as _m
+    raw = _c.get("board", "kind", default=None, cfg=cfg)
+    if raw is not None and (not isinstance(raw, str) or raw.strip().lower() not in _c.BOARD_KINDS):
+        return [f'[board] kind = {raw!r} is neither "personal" nor "shared", so this board is read as shared (it never reads a person\'s own accounts): write kind = "personal" or kind = "shared"']
+    hub = _c.get("anchor_hub", cfg=cfg)
+    if raw is None and isinstance(hub, dict) and hub:
+        return ['[board] kind is not set, so this board counts as shared and never reads a person\'s own accounts: the anchor hub drops Gmail, Drive, Slack direct-message and GitHub notification routes to it, '
+                'the anchors tool refuses to add them and [anchor_hub] sent_mail_watch is off. If it is one person\'s board, set kind = "personal" under [board]; if several people share it, set kind = "shared" to silence this']
+    if _c.kind_of(raw) == "personal" and len(_m.build(cfg)) > 1:
+        return ["[board] kind = \"personal\" but the board has more than one member: a personal board is one person's. Drop the other members or set kind = \"shared\""]
+    return []
+
+
 def _registry_switch_notes(cfg: dict[str, Any] | None) -> list[str]:
     """The two registry switches go on and off together. Reading the database while the writers write only the files lets a removed member keep signing in; writing the database while the readers read
     only the files hides every new member from sign-in. Told at a start, a reload and in `doctor`, loudly: it is a mistake, never a mode."""
@@ -58,6 +75,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += _c.answer_frame_notes(cfg)
     out += _c.path_prefix_notes(cfg)
     out += _alias_notes(cfg)
+    out += _kind_notes(cfg)
     if _c.behind_door_settings(cfg).members:       # the front door's list is the board's members: the keys below name nobody (behind_door.notes says so)
         pass
     elif not _c._members().build(cfg)[0].declared:

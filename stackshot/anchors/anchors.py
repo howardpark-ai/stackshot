@@ -177,6 +177,13 @@ def same_url_key(u: str) -> str:
     return _GH_HOST.sub(lambda m: m.group(1) + _cfg.canon_name(m.group(2)), str(u or "").strip(), count=1)
 
 
+def reads_own_account(aid: str) -> bool:
+    """Does the anchor id (see anchor_id) make the hub read a person's own account: a Gmail thread or query, a Drive file, a Slack direct message (channel id `D...`) or a repo's notifications (read with a
+    person's token). Only a personal board may hold one (`[board] kind`; core/config.py kind_of)."""
+    a = str(aid or "")
+    return a.startswith(("gmail:", "drive:")) or a.startswith("slack:D") or (a.startswith("github:") and a.endswith("@notifications"))
+
+
 def anchor_id(url: str) -> str | None:
     """URL (or raw id) → slack:<channel> | drive:<id> | gmail:<threadIdHex> | gmail:q:<terms> | gmail:q@<mailboxes>:<terms> | notion:<pageId32>
     | github:<owner/repo>#<n> | github:<owner/repo>@releases | github:<owner/repo>@notifications (a repo root URL). Unknown shapes → None. A #mention=<text> fragment is

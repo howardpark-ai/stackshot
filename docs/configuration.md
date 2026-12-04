@@ -161,6 +161,33 @@ A running process reads the file again without a restart: the server on `systemc
 | `project_scopes.by_prefix.<prefix>` | none | A page key prefix mapped to a scope, e.g. `"infra/" = "infra"`. | |
 | `project_scopes.by_tag.<tag>` | none | A page's tag mapped to a scope (used when its `org` names none), e.g. `infra = "infra"`. | |
 
+## Board kind: personal or shared
+
+Every board says what it is in its own `stackshot.toml`:
+
+```toml
+[board]
+kind = "personal"   # or "shared"
+```
+
+- `personal`: one owner. Its owner's agents (the sessions that act for its one member) may read the owner's own accounts: the mailbox, Drive, Slack direct messages and GitHub notifications.
+- `shared`: several members. A shared board never reads a person's own accounts, for anyone.
+- No `kind`, or any other word: the board counts as `shared`. The config notes (`doctor`, the start and a reload) say so when a board has `[anchor_hub]` settings and no kind, or a kind that is neither word, or a personal board with more than one member.
+
+What the kind decides, all in the same release:
+
+| Where | On a shared board | On a personal board |
+|---|---|---|
+| `anchors` tool, adding `gmail:`, `drive:`, a Slack direct message (`slack:D...`) or `github:<repo>@notifications` | refused, naming the rule | allowed for the owner and the owner's agents; refused for any other caller, and when no caller is known |
+| `[anchor_hub] sent_mail_watch` | read as `"off"` | as set |
+| The anchor hub's delivery | routes of those sources to the board are dropped, and the drop is logged with the board's name | delivered |
+
+Left alone: a Slack channel anchor (a channel is not one person's account), a Notion anchor (its token is not tied to a person in the code), a GitHub issue, pull request or releases anchor, and a board's own `[gbrain]` or `[[brains]]` (a page store, not an account read; the front door already requires exactly one member for a `personal = true` brain). Nothing a personal board reads is copied to another board by this code. An existing anchor that a shared board holds is not deleted: it is no longer read, and can still be listed and removed.
+
+The kind is shown in the instructions text each tool connection gets and at the top of the `sessions` and `brief` answers. `stackshot board-create NAME ADDRESS... --kind personal` writes it for a new board (default `shared`; a personal board takes exactly one address).
+
+**Before you upgrade:** set `kind` in the `stackshot.toml` of every board that should keep its account reads. A board that does not say `personal` stops reading them.
+
 ## Members
 
 The members of a board (the people who use it) are read in one place (`stackshot/core/members.py`), from the first of these that is set:

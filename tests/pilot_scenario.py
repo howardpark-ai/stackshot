@@ -30,6 +30,7 @@ toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t
 toml, n = re.subn(r"(?m)^tell_owner = true", "tell_owner = false", toml); assert n == 1   # the owner's notice of another session's change has its own section at the end; the checks before it count pushes without it
 toml, n = re.subn(r'(?m)^guards = true', 'guards = false', toml); assert n == 1   # [model] guards off: this suite is about the notices, its ~280 writes carry plain next lines and bare holds (the write guards have their own suite: model_guards)
 toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the notices, its writes replace next wholesale (a step that leaves next unmarked reads as dropped); the checklist has its own suite: checklist
+toml, n = re.subn(r'(?m)^kind = "shared"', 'kind = "personal"', toml); assert n == 1      # the anchors here are Gmail and Drive: the hub delivers those only to a personal board
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")   # the session and machine state is a fixture under fleet/
 S, A, B, X = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"

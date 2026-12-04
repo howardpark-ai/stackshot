@@ -529,7 +529,7 @@ mirror_url = "https://github.com/example/brain/blob/main/{key}.md"
 #                                                   # (a Current-state edit, a timeline line, a new page, the copy of a project's lines) is refused with a line that names this mark, and a page of it owes no
 #                                                   # page update to a session. Reads are unchanged. false (the default) = as before
 
-[anchor_hub]
+[anchor_hub]                                        # the hub reads the owner's own accounts, so it delivers Gmail, Drive, Slack direct-message and GitHub notification events only to a board with [board] kind = "personal"
 enabled = false                                     # true: install.sh installs and enables anchor-hub's user unit (the receivers need their tokens
                                                     # in <secrets>/anchor-hub/env); false: the unit is not installed (an existing one is left alone)
 hook_url = "https://hooks.example.com"              # the public address of the webhook receiver (Drive, Gmail, Notion push)
@@ -557,7 +557,7 @@ quiet = { drive = 1800 }                            # per event kind: after the 
                                                     # editing session; other kinds: 60 s from the first
 quiet_max_hold = 10800                              # s: a burst that never goes quiet still reports this often
 gmail_poll_seconds = 300                            # a mailbox Google will not push for is read this often (poll external servers sparingly)
-sent_mail_watch = "off"                             # a step of the user's to send a mail ticks itself when a mail he sent fits it (docs/configuration-integrations.md, "Sent mail watch"):
+sent_mail_watch = "off"                             # (only a personal board, [board] kind, ever reads sent mail: on a shared board this is read as off) a step of the user's to send a mail ticks itself when a mail he sent fits it (docs/configuration-integrations.md, "Sent mail watch"):
                                                     # "off" (the anchors service reads no sent mail), "count" (the dry run: counted in <state>/sent-mail-counts.json, nothing ticked,
                                                     # asked or sent to a model) or "on". Anything else (true and false included) reads as off. Read each minute
 gmail_topics = {}                                   # per account: the Pub/Sub topic in its OAuth client's own Cloud project, "user@example.com" = "projects/<id>/topics/<name>"
@@ -664,6 +664,9 @@ ui_session_days = 30                                # days a board sign-in lasts
 portal_identity = ""                                # who the portal's machine token (STACKSHOT_PORTAL_TOKEN in secrets/oauth.env) acts as
 
 [board]                                             # what the server tells a session about its items
+kind = "shared"                                     # "personal" (one owner) or "shared" (several members). Only a personal board reads its owner's own accounts (mailbox, Drive, Slack direct messages,
+                                                    # GitHub notifications): on a shared board the anchors tool refuses those anchors, the anchor hub drops their routes and [anchor_hub] sent_mail_watch stays off.
+                                                    # No key, or any other word, counts as "shared". Write "personal" only for a board that has exactly one member. Shown in the tool text and the sessions and brief answers
 aliases = []                                        # other names of this board, read where its own name is: `m1#7` is item 7 as `main#7` is, `/m1/items/7` is a permanent redirect to `/main/items/7`,
                                                     # and a front door call's `board = "m1"` names the board. Needs the board to have a name (a name in its web address); each is 2 to 32 lower-case letters, digits
                                                     # and hyphens, starting with a letter, not a reserved word, not the name or id of another board or backend, not listed twice. An entry that fails is no alias,

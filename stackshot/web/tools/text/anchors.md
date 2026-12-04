@@ -30,7 +30,7 @@ comments, state and CI results), a repo's …/releases, or a repo root (what {{O
 there) (optionally #mention=<text>). Right calls: list: anchors(project="projects/widgets"); add one for the project:
 anchors(project="projects/widgets", add=["https://github.com/acme/widgets/pull/12"]); scope it to an open item:
 anchors(project="projects/widgets", add=["https://github.com/acme/widgets/pull/12"], items=["<board name>#N"]); remove:
-anchors(project="projects/widgets", remove=["https://github.com/acme/widgets/pull/12"]). Anchor anything you create on
+anchors(project="projects/widgets", remove=["https://github.com/acme/widgets/pull/12"]). A Gmail, Drive, Slack direct-message or repo-notifications anchor reads a person's own account: personal board: its one person's agents; shared board: never (a board with no kind counts as shared; the add is refused). Anchor anything you create on
 GitHub (an issue, a PR, a fork branch you keep re-fitting) in the same turn, project-wide when it is the project's
 thread (a repo's issues or releases). Anchors belong to the PROJECT, never to an item: a change notice for a pilot
 project goes to the router, which passes it on to the agent it is for (a notice from a project-wide anchor with a

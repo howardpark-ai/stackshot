@@ -314,6 +314,18 @@ def _refuse(board: str, anchor: str):
     if board not in _REFUSED: log.warning("notice for board %s (%s) not delivered: the board has no state", board, anchor); _REFUSED.add(board)
 
 
+_KIND_SAID: dict[str, tuple] = {}      # board name → the anchor ids last said dropped for it (said again only when they change, not at every rescan)
+def _personal_only(name: str, kind: str, routes: dict) -> dict:
+    """The routes a board of this kind may be sent. A route whose anchor reads a person's own account (anchors.reads_own_account: Gmail, Drive, a Slack direct message, a repo's notifications) is for a
+    personal board only: on a shared board, or one with no kind, it is dropped here, so the hub never delivers what it read from that account to it. A drop is logged with the board's name."""
+    if kind == "personal": _KIND_SAID.pop(name, None); return routes
+    drop = tuple(sorted(a for a in routes if _anc.reads_own_account(a)))
+    if drop != _KIND_SAID.get(name, ()):
+        if drop: log.warning("board %s is %s, not personal: %d route(s) to a person's own account dropped (%s); set kind = \"personal\" under [board] in its stackshot.toml to allow them", name, kind, len(drop), ", ".join(drop[:5]) + (", ..." if len(drop) > 5 else ""))
+        _KIND_SAID[name] = drop
+    return {a: v for a, v in routes.items() if a not in drop}
+
+
 def load_board_routes() -> dict[str, dict[str, list[dict]]]:
     """board name → anchor id → [route] for every board but this one that boards_dir lists (core/boards.py). A board that cannot be read is skipped with one log line and never stops the others. A board that is skipped
     (a toml that does not parse, a store gone) or whose folder is gone loses its routes; only a failed child read keeps the routes it had when it last could be read."""
@@ -334,14 +346,14 @@ def load_board_routes() -> dict[str, dict[str, list[dict]]]:
         except Exception as e:
             _skip(b.name, f"its routes cannot be read ({type(e).__name__}: {str(e)[:120]})")
             if cur: cur["at"] = now        # tried: asked again after BOARD_PULL, not at every rescan
-    return {k: v["routes"] for k, v in _PULLED.items() if k in names}
+    return {k: _personal_only(k, _BOARDS[k].kind, v["routes"]) for k, v in _PULLED.items() if k in names}
 
 
 def load_bindings() -> dict[str, set[str]]:
     """anchor id → sessions, of this board and of every other board on this machine's disk (the receivers watch the union). Anchors belong to projects (board-data/anchors.json); the sessions are
     derived: the project's keeper (its page's session) + the movers of the open items in the anchor's scope — or, for a
     project in the pilot, the keeper alone (anchors.routes). `_MAIN_BINDINGS` is this board's part and `_BOARD_BINDINGS` each other board's: a notice goes to the board the binding came from."""
-    rs = _anc.routes()
+    rs = _personal_only(_boards.MAIN, _cfg.board_kind(), _anc.routes())
     _ROUTES.clear(); _ROUTES.update(rs)
     b: dict[str, set[str]] = {}; _FILTERS.clear()
     for a, lst in rs.items():
@@ -352,7 +364,7 @@ def load_bindings() -> dict[str, set[str]]:
         try:
             for url, sessions in json.load(open(EXTRA)).items():
                 a = _anc.anchor_id(url)
-                if a: b.setdefault(a, set()).update(_anc.canonical(x) for x in sessions)   # one identity per pane
+                if a and (_cfg.board_kind() == "personal" or not _anc.reads_own_account(a)): b.setdefault(a, set()).update(_anc.canonical(x) for x in sessions)   # one identity per pane
         except Exception as e: log.warning("extra.json unreadable: %s", e)
     _MAIN_BINDINGS.clear(); _MAIN_BINDINGS.update({a: set(v) for a, v in b.items()})
     _BOARD_BINDINGS.clear(); _BOARD_FILTERS.clear()
