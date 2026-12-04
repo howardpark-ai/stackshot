@@ -81,7 +81,6 @@ CATALOG: dict[str, str] = {
     "boards.tip": "Other boards appear here once you are invited to them",
     "boards.signout": "Sign out",
     "boards.totals": "Totals over all your boards",
-    "boards.more": "Show {n} more",
     "boards.tip_total": "Each card adds up what the boards you are on count for it, and opens that list on every board. A board that could not be read adds nothing.",
     "boards.all": "all",
     "boards.closed.title": "Closed",
