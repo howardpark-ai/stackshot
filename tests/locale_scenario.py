@@ -212,7 +212,7 @@ g_old = run_gate(new="no-such-commit")
 check("deploy.sh's gate: a tree without the check (an older commit) is let through quietly", "gate-exit=0" in g_old and "WARNING" not in g_old, g_old[-300:])
 # the live checkout (the directory deploy.sh runs in) holds an OLDER catalog than the tree about to go live: the check must compare the new one, so it runs from the extracted tree
 live = gate_t / "live"; _sh.copytree(os.path.join(STACK, "stackshot"), live / "stackshot", ignore=_sh.ignore_patterns("__pycache__"))
-cat_p = live / "stackshot" / "web" / "i18n_catalog.py"; cat_old = cat_p.read_text(encoding="utf-8"); cat_new = cat_old.replace('    "home.send": "Send",\n', "", 1); assert cat_new != cat_old
+cat_p = live / "stackshot" / "web" / "i18n_catalog.json"; cat_old = cat_p.read_text(encoding="utf-8"); cat_new = cat_old.replace('  "home.send": "Send",\n', "", 1); assert cat_new != cat_old
 cat_p.write_text(cat_new, encoding="utf-8")
 whole = test_locale(); whole.pop("home.send"); write_ko(whole); g_live = run_gate(cwd=str(live))
 check("deploy.sh's gate: it compares the catalog of the tree about to go live, not the older one of the checkout it runs in (stops, names the key)", "gate-exit=1" in g_live and "home.send" in g_live, g_live[-300:])
