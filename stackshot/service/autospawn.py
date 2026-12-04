@@ -1,0 +1,273 @@
+"""autospawn.py: the server asks sala for a scoped engineer on an idle item, once a minute (the runner's `autospawn_tick`). Stage 1 of the plan for engineers on idle items.
+
+An open p1 or p2 item its project's lead moves, with no real progress for [autospawn] idle_minutes (60), while that lead holds more than [autospawn] busy_over (5) open p1/p2 items counted over EVERY board of this
+machine (core/boards.py), and with no scoped engineer on it, gets one `sala op spawn` request that carries the item id as its reason. The server counts the caps first ([autospawn] per_project 1, total 4): over a
+cap nothing is asked and the escalation project's agent ([autospawn] escalate_project) gets one message with the item and the cap; with no such project set the refusal is logged only. The rules (progress, the limits, sala's exit codes) are in waits/autospawn.py; the clock is the stalled-item alarm's
+(`last_progress`, and the first sight of the item in scope for its mover).
+
+OFF unless `[autospawn] enabled = true`: then the pass does nothing, writes nothing and asks sala nothing. sala's door is off by default as well, so the request FAILS CLOSED: exit 10 leaves a log line and is asked
+again in an hour. State: <state>/autospawn.json {"seen": {item: {mover, since}}, "items": {item: {code, at, tries, active, told, project, lead, name, lane}}}. Log: <state>/autospawn.log, one JSON object a line
+{at, when, event, item, lead, project, name, lane, code, why}; event "spawn" is a spawn, the weekly report counts those (a later stage adds "retire"). The pass writes nothing on the item itself.
+
+Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from stackshot.anchors import anchors as _anc
+from stackshot.core import agentbox as _ab
+from stackshot.core import boards as _boards
+from stackshot.core import config as _cfg
+from stackshot.core import passmemo as _passmemo
+from stackshot.core import readonly as _ro
+from stackshot.github import ghsync as _gh
+from stackshot.core.store import _item_files, file_is_test
+from stackshot.service import handoff as _handoff
+from stackshot.service import stall as _stallsvc
+from stackshot.service import stall_alarm as _alarm_svc
+from stackshot.service.stall_hooks import hooks as _hooks
+from stackshot.service.store import _load_open
+from stackshot.model import last_activity as _la
+from stackshot.waits import autospawn as _as
+from stackshot.waits import handoff as _ho
+from stackshot.waits import stall as _stall
+from stackshot.waits import watchers as _watch
+
+
+
+def state_path() -> Path:
+    return _cfg.state("autospawn.json")
+
+
+def log_path() -> Path:
+    return _cfg.state("autospawn.log")
+
+
+def enabled() -> bool:
+    """[autospawn] enabled (default false): only a true switches the feature on."""
+    return _cfg.get("autospawn", "enabled", default=False) is True
+
+
+def load() -> dict[str, dict[str, Any]]:
+    try:
+        d = json.loads(state_path().read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    return {k: (d.get(k) if isinstance(d.get(k), dict) else {}) for k in ("seen", "items")}
+
+
+def save(d: dict[str, dict[str, Any]]) -> None:
+    try:
+        p = state_path(); p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+    except Exception as e:  # noqa: BLE001
+        print(f"autospawn: state not saved: {e}", file=sys.stderr, flush=True)
+
+
+def log_line(now: float, event: str, gid: str, rec: dict[str, Any], why: str = "") -> None:
+    """One line of the log the weekly report reads."""
+    try:
+        when = dt.datetime.fromtimestamp(now, _hooks().zone()).isoformat(timespec="seconds")
+        line = {"at": now, "when": when, "event": event, "item": gid, "lead": rec.get("lead", ""), "project": rec.get("project", ""),
+                "name": rec.get("name", ""), "lane": rec.get("lane", ""), "code": rec.get("code"), "why": why}
+        p = log_path(); p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except Exception as e:  # noqa: BLE001
+        print(f"autospawn: log line not written: {e}", file=sys.stderr, flush=True)
+
+
+def lead_of(project: str) -> str:
+    """The project's lead: its builder (anchors.builder_of), "" when it has none."""
+    try:
+        b = _anc.builder_of(project)
+    except Exception:  # noqa: BLE001
+        b = []
+    return b[0] if b else ""
+
+
+def lead_load(lead: str) -> int:
+    """How many open p1/p2 items `lead` moves, counted over every board of this machine (this one's store and each board of boards_dir that can be read)."""
+    try:
+        stores = [b.store for b in _boards.listing()[0] if b.store is not None]
+    except Exception as e:  # noqa: BLE001
+        print(f"autospawn: boards not listed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        stores = [_boards.main_board().store]
+    n = 0
+    for store in stores:
+        try:
+            for d in sorted(store.iterdir()):
+                if not (d.is_dir() and len(d.name) == 1 and d.name.isalpha()):
+                    continue
+                for p in d.glob("*.json"):
+                    if p.name.startswith(".") or not p.stem.isdigit() or file_is_test(p):
+                        continue
+                    try:
+                        it = json.loads(p.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        continue
+                    meta = it.get("metadata") if isinstance(it, dict) else None
+                    if not isinstance(meta, dict) or it.get("status") != "open":
+                        continue
+                    if str(meta.get("priority") or "").strip().lower() in _as.PRIORITIES and _handoff.ho_same(meta.get("mover"), lead):
+                        n += 1
+        except OSError as e:
+            print(f"autospawn: store {store} not read: {e}", file=sys.stderr, flush=True)
+    return n
+
+
+def sala_exe() -> str:
+    return str(_cfg.get("autospawn", "sala", default="") or "").strip() or os.environ.get("STACKSHOT_SALA") or shutil.which("sala") or os.path.expanduser("~/.local/bin/sala")
+
+
+def ask_sala(gid: str, project: str, lead: str) -> tuple[int | None, dict[str, Any]]:
+    """The one request: `sala op spawn --from stackshot --kind server --reason <item id> --project <key> --role back --lead <lead>` → (exit code, the JSON object sala printed, {} when none).
+    The code is None for a call that did not end in [autospawn] sala_timeout seconds (a stuck spawn: read as 15) and 127 for a sala that cannot be started. The name and the mandate file are stage 2's."""
+    limit = _as.minutes(_cfg.get("autospawn", "sala_timeout", default=_as.SALA_TIMEOUT), _as.SALA_TIMEOUT)
+    cmd = [sala_exe(), "op", "spawn", "--from", "stackshot", "--kind", "server", "--reason", gid, "--project", project, "--role", "back", "--lead", lead]
+    try:
+        r = subprocess.run(_ab.argv(cmd, remote_timeout=limit), capture_output=True, text=True, timeout=limit, stdin=subprocess.DEVNULL, start_new_session=True)
+    except subprocess.TimeoutExpired:
+        return None, {}
+    except OSError:
+        return 127, {}
+    out: dict[str, Any] = {}
+    for ln in (r.stdout or "").splitlines():
+        try:
+            v = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(v, dict):
+            out = v
+            break
+    return r.returncode, out
+
+
+def escalate(gid: str, text: str) -> None:
+    """One message to the agent of the escalation project ([autospawn] escalate_project) about `gid`; it never raises. With no project set nothing is sent (the refusal is in the log)."""
+    try:
+        proj = str(_cfg.get("autospawn", "escalate_project", default="") or "").strip()
+        name = _hooks().main_agent(proj) if proj else ""
+        if not name:
+            print(f"autospawn: no escalation agent to tell about {gid}", file=sys.stderr, flush=True)
+            return
+        _alarm_svc._send(name, proj, gid, text)
+    except Exception as e:  # noqa: BLE001
+        print(f"autospawn: the message to the escalation agent about {gid} failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+
+
+def _said(gid: str, item: dict[str, Any], lead: str, project: str, why: str) -> str:
+    return (f"[stackshot] no scoped engineer for {_gh.shown(gid)} \"{_anc.notice_title(item)}\" ({project}, lead {lead}): {why}. "
+            f"The item has had no real progress while its lead holds more open p1/p2 items than it can take; the server asked for no engineer.")
+
+
+def autospawn_tick(now: float | None = None) -> list[str]:
+    """The pass (the runner calls it every 60 s): the items sala spawned an engineer for in this pass, by gid. Roles and session rows are worked out once per pass."""
+    with _passmemo.scope():
+        return _pass(time.time() if now is None else now)
+
+
+def _pass(now: float) -> list[str]:
+    if not enabled() or _watch.holding() or _ro.is_read_only() or not _stallsvc.stall_on(now):
+        return []
+    mins = _as.minutes(_cfg.get("autospawn", "idle_minutes", default=_as.MINUTES))
+    over = _busy_over()
+    per_project = _as.count(_cfg.get("autospawn", "per_project", default=_as.PER_PROJECT), _as.PER_PROJECT)
+    total = _as.count(_cfg.get("autospawn", "total", default=_as.TOTAL), _as.TOTAL)
+    st = load()
+    seen, recs = st["seen"], st["items"]
+    keep_seen: dict[str, dict[str, Any]] = {}
+    open_gids: set[str] = set()
+    cand: list[tuple[float, str, dict[str, Any], str, str, str]] = []       # (idle since, gid, item, project, lead, mover)
+    for gid, _p in _item_files():
+        try:
+            it = _load_open(gid)
+            if it is None:
+                continue
+            open_gids.add(gid)
+            meta = it.get("metadata") or {}
+            if str(meta.get("priority") or "").strip().lower() not in _as.PRIORITIES or (recs.get(gid) or {}).get("active"):
+                continue
+            if _stall.not_due(it, now, lambda i_: _hooks().after_open(i_.get("metadata") or {})) or _alarm_svc.owner_waits(meta):
+                continue
+            who = _stallsvc.stall_mover(gid, it)
+            project = str(meta.get("project") or "")
+            if not who or not _ho.is_session_name(who) or not project:
+                continue
+            lead = lead_of(project)
+            if not lead or not _handoff.ho_same(who, lead):
+                continue
+            rec = seen.get(gid) or {}
+            since = float(rec.get("since") or 0) if rec.get("since") and _handoff.ho_same(rec.get("mover"), who) else now
+            keep_seen[gid] = {"mover": who, "since": since}
+            prog = _la.progress(it, now)
+            if _as.idle(prog["at"] if prog else 0.0, since, now, mins) and _as.due(recs.get(gid), now):
+                cand.append((max(prog["at"] if prog else 0.0, since), gid, it, project, lead, who))
+        except Exception as e:  # noqa: BLE001  — one item's failure never stops the rest
+            print(f"autospawn: {gid} not looked at: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    for gid in [g for g, r in recs.items() if r.get("active") and g not in open_gids]:
+        recs.pop(gid)       # the item closed: its engineer no longer counts toward the caps (a later stage retires it)
+    st["seen"] = keep_seen
+    out: list[str] = []
+    loads: dict[str, int] = {}
+    for _since, gid, it, project, lead, _who in sorted(cand, key=lambda c: (c[0], c[1])):
+        try:
+            if lead not in loads:
+                loads[lead] = lead_load(lead)
+            if not _as.busy(loads[lead], over):
+                continue
+            rec = {**(recs.get(gid) or {}), "project": project, "lead": lead}
+            active = [r for r in recs.values() if r.get("active")]
+            hit = _as.cap_hit(sum(1 for r in active if r.get("project") == project), len(active), per_project, total)
+            if hit:
+                if not rec.get("told"):
+                    escalate(gid, _said(gid, it, lead, project, hit))
+                    rec["told"] = True
+                rec.update(code=11, at=now, active=False, tries=int(rec.get("tries") or 0))
+                if not (recs.get(gid) or {}).get("capped"):
+                    log_line(now, "cap_reached", gid, rec, hit)
+                rec["capped"] = True
+                recs[gid] = rec
+                continue
+            code, got = ask_sala(gid, project, lead)
+            eff = _as.STUCK if code is None else code
+            o = _as.outcome(eff)
+            rec.update(code=eff, at=now, tries=int(rec.get("tries") or 0) + 1, active=o.active, capped=False)
+            if got.get("name"):
+                rec["name"] = str(got["name"])[:80]
+            if got.get("lane"):
+                rec["lane"] = str(got["lane"])[:80]
+            final_stuck = o.kind == "pending" and rec["tries"] >= 2
+            if rec.get("last_kind") != o.kind or o.kind in ("spawned", "exists") or final_stuck:
+                log_line(now, "spawn" if o.kind == "spawned" else o.kind, gid, rec, "sala exit " + ("timeout" if code is None else str(code)))
+            rec["last_kind"] = o.kind
+            if (o.escalate or final_stuck) and not rec.get("told"):
+                escalate(gid, _said(gid, it, lead, project, "sala " + ("refused the request" if o.kind == "refused" else "reached its own cap" if o.kind == "cap_reached"
+                                                                       else "did not answer twice")))
+                rec["told"] = True
+            recs[gid] = rec
+            if o.kind == "spawned":
+                out.append(gid)
+        except Exception as e:  # noqa: BLE001
+            print(f"autospawn: {gid} not asked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    save(st)
+    return out
+
+
+def _busy_over() -> int:
+    raw = _cfg.get("autospawn", "busy_over", default=_as.BUSY_OVER)
+    if isinstance(raw, bool):
+        return _as.BUSY_OVER
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return _as.BUSY_OVER
