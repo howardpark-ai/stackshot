@@ -5,7 +5,7 @@ at the board they came from (`place`), makes their ids unique on a page that hol
 the decision cards, the note box with its Send, the Done chip, the item link. Top to bottom:
 
   1. the header (routes/my_boards.py): the five count cards, each the sum of what the boards that answered counted: four a link to their list on this page, Closed (with its "N new") a link to the review page, since this page holds no
-     closed rows (`closed_body` draws that page's sections for a combination); then the row of board links (`chips`);
+     closed rows (`closed_body` draws that page's two sections, New and Last 14 days, for a combination, a sub-section per board in each); then the row of board links (`chips`);
   2. one section per state in the home page's order (Your move, On agent, Queued for release, Waiting), each with the home page's own heading (ui/render.py `state_fold`: the h2, the chevron, the count, which is the sum over the
      boards shown) and, inside it, one foldable sub-section per board that has rows in that state (ui/groups.py `fold_block`, the h3 a scope group uses: the board's name and its count in that state, key `home.<state>.<board>`), the
      rows of the board's own list in the list's own order. A board with nothing in a state has no sub-section there. A page of one board draws the rows under the state heading with no board sub-section;
@@ -150,11 +150,11 @@ def totals(reads: list[_ab.Read]) -> dict[str, int]:
     return _ab.totals(reads)
 
 
-def off_section(rd: _ab.Read) -> str:
-    """A board that did not answer: the grey section with its name and the reason, no count and no row."""
+def off_section(rd: _ab.Read, extra: str = "") -> str:
+    """A board that did not answer: the grey section with its name and the reason, no count and no row (`extra`, markup after the reason: the review page's link to the board's own Closed page)."""
     tip = _xp.explain("off-" + rd.name, _t("boards.tip_off"), rd.name)
     return (f'<section id="{_e("board-" + rd.name, quote=True)}" class="bsec off"><div class="bhead"><h2 class="bname">{_e(rd.name)}</h2>{tip}</div>'
-            f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p></section>')
+            f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p>{extra}</section>')
 
 
 def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str], bool]) -> str:
@@ -172,22 +172,49 @@ def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str],
     return _r.state_fold(sid, _kit.title(_KIND[which]), sum(rd.data["counts"][which] for rd in shown), "".join(blocks), which)
 
 
-def closed_body(reads: list[_ab.Read], closed_of: Callable[[str], str], heading: str = "") -> str:
-    """The review page's main content for the boards of a combination (`/closed?board=a,b`): one section per board with the board's new closes and its closes of the last 14 days, and one link to that board's
-    own Closed page (`closed_of(name)`), where its New section is cleared (a Clear form per close, Clear all, Undo). The forms are the board's own, so another board's are never drawn or posted from here;
-    a board that did not answer is its grey section with the same link."""
-    out = []
-    for rd in reads:
-        name = _e(rd.name)
-        link = f'<p class="bnote"><a href="{_e(closed_of(rd.name), quote=True)}">{_e(_t("boards.closed.open"))}</a></p>'
-        sid = _e("board-" + rd.name, quote=True)
-        if not rd.ok:
-            out.append(f'<section id="{sid}" class="bsec off"><div class="bhead"><h2 class="bname">{name}</h2></div><p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p>{link}</section>')
-            continue
-        new, n = rd.data["new"], rd.data["counts"][_rows.CLOSED]
-        bits = f'<span class="call"><b>{new}</b> {_e(_t("home.new_word").strip())}</span><span><b>{n}</b> {_e(_kit.word(_kit.CLOSED))}</span>'
-        out.append(f'<section id="{sid}" class="bsec{"" if new or n else " empty"}"><div class="bhead"><h2 class="bname"><a href="{_e(closed_of(rd.name), quote=True)}">{name}</a></h2>{bits}</div>{link}</section>')
-    return f'<h1 class="sr">{_e(heading or _t("boards.closed.title"))}</h1><div id="boards">' + "".join(out) + "</div>"
+_KEY = re.compile(r'data-key="([^"]*)"')
+
+
+def _clear_at(rd: _ab.Read, own: bool) -> str:
+    """Where a board's Clear all posts: that board's own `/landed/clear`, this server's under the prefix its rows were drawn with, another board's through the edge at `/<name>/landed/clear`, as its rows' own forms are placed."""
+    return rd.data["prefix"] + "/landed/clear" if own else "/" + rd.name + "/landed/clear"
+
+
+def _clear_all(rd: _ab.Read, rows: list[str], own: bool) -> str:
+    """The board's Clear all: one form that carries the keys of the closes drawn under it, and so clears this board's closes only (a close that lands after the page was drawn is not in it)."""
+    keys = ",".join(html.unescape(k) for m in rows for k in _KEY.findall(m))
+    return (f'<form class="lmark" method="post" action="{_e(_clear_at(rd, own), quote=True)}"><input type="hidden" name="keys" value="{_e(keys, quote=True)}">'
+            f'<button type="submit" class="b">{_e(_t("closed.clear_all"))}</button></form>')
+
+
+def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of: Callable[[str], str], heading: str = "") -> str:
+    """The review page's main content for the boards of a combination (`/closed?board=a,b`): the sections of one board's own Closed page, New (its count, a Clear form per close, Clear all, Undo from the page's script) and
+    Last 14 days (the Completed list), the heading of each the board page's own (ui/render.py `new_head`, `completed_head`), and inside each one foldable sub-section per board that holds rows there (fold_block, key
+    `closed.new.<board>`, `closed.completed.<board>`), as the state sections of `body` nest boards. The rows are the board's own (home_rows.py `landed` and `closed` lists), placed as `place` places a home row; each
+    close's Clear form posts to that close's board (`own_of`: this server's `/landed/clear`, another board's `/<name>/landed/clear` at the edge), and a board's Clear all carries that board's keys only. A board that sends
+    no New rows (an older release) or more closes than it sent keeps a link to its own Closed page (`closed_of(name)`), where the rest is; a board that did not answer is its grey section with the same link."""
+    from stackshot.web.ui import groups as _grp, render as _r
+    own = {rd.name: own_of(rd.name) for rd in reads}
+    new_blocks, done_blocks, n_new, n_done = [], [], 0, 0
+
+    def link(rd: _ab.Read, key: str) -> str:
+        return f'<p class="bnote"><a href="{_e(closed_of(rd.name), quote=True)}">{_e(_t(key))}</a></p>'
+    for rd in (r for r in reads if r.ok):
+        new, shut = rd.data["new"], rd.data["counts"][_rows.CLOSED]
+        n_new, n_done = n_new + new, n_done + shut
+        if new:
+            sent = [place(m, rd.name, rd.data["prefix"], not own[rd.name]) for m in rd.data["lists"].get(_rows.LANDED, [])]
+            sent = [m for m in sent if m]
+            inner = (_clear_all(rd, sent, own[rd.name]) if sent else "") + _kit.rows(sent) + (link(rd, "boards.closed.open") if len(sent) < new else "")
+            new_blocks.append(_grp.fold_block(f"closed.new.{rd.name}", rd.name, new, inner))
+        if shut:
+            rows = [place(m, rd.name, rd.data["prefix"], not own[rd.name]) for m in rd.data["lists"][_rows.CLOSED]]
+            rows = [m for m in rows if m]
+            done_blocks.append(_grp.fold_block(f"closed.completed.{rd.name}", rd.name, shut, _more(rows, _rows.CLOSED) + (link(rd, "boards.closed.older") if len(rows) < shut else "")))
+    new_sec = f'<section id="new" class="lnew">{_r.new_head(n_new)}' + ("".join(new_blocks) or f'<p class="lnote">{_e(_t("closed.new_none"))}</p>') + "</section>"
+    done_sec = f'<section id="completed" class="lcompleted">{_r.completed_head(n_done)}' + ("".join(done_blocks) or f'<p class="empty">{_e(_t("page.none"))}</p>') + "</section>"
+    off = "".join(off_section(rd, link(rd, "boards.closed.open")) for rd in reads if not rd.ok)
+    return f'<h1 class="sr">{_e(heading or _t("boards.closed.title"))}</h1><div id="boards">' + new_sec + done_sec + off + "</div>"
 
 
 def body(reads: list[_ab.Read], own_of: Callable[[str], bool], heading: str = "") -> str:
