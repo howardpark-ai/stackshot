@@ -1626,9 +1626,9 @@ f.appendChild(i);f.appendChild(b);return f}
 function setState(li,cleared,ok){var act=li.querySelector('.ir-act');if(!act){act=document.createElement('div');act.className='ir-act';li.appendChild(act)}var old=act.querySelector('form, span.lgone'),k=li.getAttribute('data-key'),id=(li.querySelector('.ir-id')||{}).textContent||'';
 li.classList.toggle('lcleared',cleared||ok===false);var nf;
 if(ok===false){nf=document.createElement('span');nf.className='lgone';nf.textContent=SST('js.closed.not_restored')}
-else{var at=old?old.getAttribute('action')||'':'',b=/\/landed\/(un)?clear$/.test(at)?at.replace(/\/landed\/(un)?clear$/,''):'@ROOT@';
-if(cleared)nf=mk('lundo','b',b+'/landed/unclear',k,SST('js.closed.undo'),id);
-else nf=mk('lclear','b',b+'/landed/clear',k,SST('js.closed.clear'),id)}
+else{var R='@ROOT@',U='@ROOT@/landed/unclear',C='@ROOT@/landed/clear',m=/^(.*)\/landed\/(un)?clear$/.exec(old?old.getAttribute('action')||'':'');if(m&&m[1]!==R){U=m[1]+U.slice(R.length);C=m[1]+C.slice(R.length)}      /* a board's own form keeps its board's address (the page of several boards) */
+if(cleared)nf=mk('lundo','b',U,k,SST('js.closed.undo'),id);
+else nf=mk('lclear','b',C,k,SST('js.closed.clear'),id)}
 if(old)old.replaceWith(nf);else act.insertBefore(nf,act.firstChild)}
 document.addEventListener('submit',function(ev){var f=ev.target;if(!f||!f.matches||!f.matches('form.lclear,form.lundo,form.lmark'))return;
 ev.preventDefault();var all=f.classList.contains('lmark'),undo=f.classList.contains('lundo'),li=f.closest('li.lrow'),inp=f.querySelector('input[name=keys]');
