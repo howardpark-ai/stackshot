@@ -1373,7 +1373,7 @@ function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.d
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
 btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true')}if(E)E.hidden=true;
-function replied(ok){F.dispatchEvent(new CustomEvent('stackshot:replied',{bubbles:true,detail:{ok:!!ok}}))}      // the server answered this send: the brief's script drops its in-flight marker for the row (ui/brief_assets.py)
+function replied(ok){try{F.dispatchEvent(new CustomEvent('stackshot:replied',{bubbles:true,detail:{ok:!!ok}}))}catch(e){}}      // the server answered this send: the brief's script drops its in-flight marker for the row (ui/brief_assets.py)
 function fail(t,ans){if(ans)replied();if(window.ssDecided){var m=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||'');if(m)ssDecided(m[1],false)}btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
 fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
 return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}
