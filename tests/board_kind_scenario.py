@@ -292,5 +292,25 @@ for kind in ("shared", "personal"):
     res, got = wait_pass(kind, "https://github.com/acme/widgets/issues/5", n)
     check(f"wait end: on a {kind} board the pass still files an ordinary GitHub link as an anchor", res.get("fixed") is True and got == ["https://github.com/acme/widgets/issues/5"], (res, got))
 
+# ---- a child board's kind is judged like the main board's: a personal board with two members is shared
+child = make_board(T / "boards2" / "twin", "personal", [GM], '\n[[members]]\nname = "Oliver"\nemails = ["you@example.com"]\n\n[[members]]\nname = "Second"\nemails = ["second@example.com"]\n')
+one = make_board(T / "boards2" / "solo", "personal", [GM])
+check("boards: a child board that says personal with two members reads as shared", _boards._read(child).kind == "shared", _boards._read(child).kind)
+check("boards: a child board that says personal with one member stays personal", _boards._read(one).kind == "personal", _boards._read(one).kind)
+
+# ---- migrate: a legacy item's account anchor moves on a personal board and stays on the item (not deleted) off one
+def legacy(i: int, anchors: list[str], status: str = "open") -> pathlib.Path:
+    p = main_root / f"store/g/{i}.json"
+    p.write_text(json.dumps({"id": str(i), "status": status, "metadata": {"project": "projects/alpha", "anchors": anchors}})); return p
+for kind, want_stored, want_left in (("personal", [GM, GH], []), ("shared", [GH], [GM])):
+    set_kind(kind); (main_root / "store/anchors.json").write_text("{}")
+    p = legacy(9301, [GM, GH])
+    _ancmod.migrate()
+    left = json.loads(p.read_text())["metadata"].get("anchors", [])
+    check(f"migrate: on a {kind} board the account anchor is {'stored' if kind == 'personal' else 'kept on the item, not stored'} and the other moves", sorted(stored()) == sorted(want_stored) and left == want_left, (stored(), left))
+set_kind("shared"); (main_root / "store/anchors.json").write_text("{}")
+p = legacy(9302, [GM], "completed"); _ancmod.migrate()
+check("migrate: a completed item's anchors are stripped as before", "anchors" not in json.loads(p.read_text())["metadata"] and stored() == [])
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

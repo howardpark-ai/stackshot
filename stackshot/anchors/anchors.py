@@ -1164,10 +1164,18 @@ def migrate() -> str:
         gid = f"{os.path.basename(os.path.dirname(f))}{t['id']}"
         project = project_of(t)
         if t.get("status") != "completed" and project:
+            kept = []
             for u in md.get("anchors") or []:
-                add(store, project, [str(u)], [gid], by="migration")
+                if reads_own_account(anchor_id(split_fragment(str(u))[0]) or "") and _cfg.board_kind() != "personal":
+                    kept.append(u)       # an account read is not stored off a personal board: it stays on the item, not deleted
+                    continue
+                add(store, project, [str(u)], [gid], by="migration", account_ok=True)      # on a personal board the legacy anchor is the board's own person's
                 moved += 1
-        md.pop("anchors", None)
+            md["anchors"] = kept
+        else:
+            md["anchors"] = []
+        if not md["anchors"]:
+            md.pop("anchors", None)
         t["metadata"] = md
         st = os.stat(f)
         tmp = f + ".tmp"

@@ -77,7 +77,7 @@ def _read(folder: Path) -> Board:
         raise ValueError(f"its store {store} is no readable folder")
     pull = folder / "puller" / "stackshot.toml"
     return Board(folder.name, str(conf), store, state, str(pull if pull.is_file() else conf),
-                 _cfg.kind_of((doc.get("board") or {}).get("kind") if isinstance(doc.get("board"), dict) else None))
+                 _cfg.board_kind(doc))      # the same rule as the main board's: a personal board with more than one member is shared
 
 
 def _client_only(folder: Path) -> Board | None:
