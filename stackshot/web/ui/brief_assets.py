@@ -154,7 +154,7 @@ function all(s,r){return [].slice.call((r||document).querySelectorAll(s))}
 // An item is keyed by its number on this page's own board (a2) and by board and number on any other (other/a2), so two boards that both have a2 are two items. `page` is where the key's item is served: another board's under
 // its name (`/other/items/a2`, the address its row links), this board's at this page's own prefix.
 function idOf(k){return k.slice(k.lastIndexOf('/')+1)}
-function page(k){var i=k.indexOf('/');return i<0?'@ROOT@/items/'+k:'/'+k.slice(0,i)+'/items/'+k.slice(i+1)}
+function page(k){var i=k.indexOf('/');return i<0?'@ROOT@/items/'+k:['',k.slice(0,i),'items',k.slice(i+1)].join('/')}
 // the key of an item address `<prefix><number>` (a row's link, a canvas frame's items address plus a number), '' for any other shape: the address is matched whole, so `/x/y/items/5` is nothing and a board's name is never read off a longer path
 function keyAt(p,k){var m=ADDR.exec(p+k);if(!m||!ID.test(m[2]))return '';return m[1]&&m[1]!==OWN?m[1]+'/'+m[2]:m[2]}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
