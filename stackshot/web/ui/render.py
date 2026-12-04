@@ -4664,7 +4664,9 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                 t = _runners.card_total(c)
                 cards.append(f'<a class="pc rc" href="{under("/runners")}" target="_blank" rel="noopener"><b class="rn">{esc(c["box"])}</b>'
                              f'<span class="rv {t["cls"]}">{esc(t["text"])}</span><span class="go" aria-hidden="true">↗</span></a>')
-            return _top_fold("runners", head, f'{note}<div class="rlist">{"".join(cards)}</div>', is_open=True)
+            route = "".join(f'<p class="mnote">{esc(_t("panel.runners.route", repo=repo, where=_t("runners.route.local" if r["local"] else "runners.route.hosted")))}</p>'
+                            for repo, r in (snap.get("route") or {}).items() if r.get("ok"))      # where each repo's heavy jobs run now (runners.py _read_route; the /runners page has the rest)
+            return _top_fold("runners", head, f'{note}<div class="rlist">{"".join(cards)}</div>{route}', is_open=True)
         def projects_panel_html():
             """Projects (a sidebar section like Runners): one card per scope, the scopes the Projects page groups its projects under (the board's scopes, in their order, so a new
             scope appears here by itself), in the Runners cards' look: the scope's name and its count of projects, archived ones included (the card's hover text says how many of them are
