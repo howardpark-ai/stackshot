@@ -463,6 +463,11 @@ try:
         # a board's markup is placed, never trusted whole
         placed = _view.place('<li><a class="ir-link" href="/items/7"><span class="ir-id">#7</span></a><form class="hanswer" method="post" action="/items/7/answer"><textarea id="atext-7"></textarea></form><a href="#task-7">x</a></li>', "zz", "", True)
         check("place: a foreign row's item link, form and anchors name its board, with unique ids", 'href="/zz/items/7"' in placed and 'action="/zz/items/7/answer"' in placed and 'id="zz--atext-7"' in placed and 'href="#zz--task-7"' in placed and "zz#7" in placed and 'data-base="/zz"' in placed, placed)
+        _li = '<li class="irow hrow"><a class="ir-link" href="/items/7" target="_blank" rel="noopener"><span class="ir-id">#7</span></a><a href="https://example.com/x" target="_blank" rel="noopener">x</a></li>'
+        placed = _view.place(_li, "zz", "", True)
+        check("place: a foreign row names its board for the side panel (data-bd), its item title opens in place (no target, no rel) and a link off this host keeps its tab",
+              placed.startswith('<li class="irow hrow" data-bd="zz">')and '<a class="ir-link" href="/zz/items/7">' in placed and placed.count('target="_blank"') == 1 and 'href="https://example.com/x" target="_blank"' in placed
+              and _view.place(_li.replace("<li ", '<li data-bd="main" '), "zz", "", True) == "" and _view.place(_li, "zz", "", False) == _li.replace("#7", "zz#7"), placed)
         def _idrow(text): return f'<li><a class="ir-link" href="/items/7"><span class="ir-id">{text}</span> <span class="hgoal">t</span></a></li>'
         for _name in ("alpha", "zz"):      # a board with a name of its own draws alpha#7, a board with none #7 (the id as the board drew it); the page writes the name once either way
             for _foreign in (False, True):
@@ -558,7 +563,10 @@ try:
             out = []
             for tg, at in tags:
                 new = [("data-base", "/" + nm), ("data-board", nm)] if tg == "form" else []
+                if tg == "li" and any(k == "class" and (v or "").split()[:1] == ["irow"] for k, v in at): new.append(("data-bd", nm))      # a row names its board for the side panel
+                title = tg == "a" and ("class", "ir-link") in at      # an item's title opens in the panel, so it carries no target and no rel
                 for k, v in at:
+                    if title and k in ("target", "rel"): continue
                     if v is not None and k in ("href", "action") and v[:1] == "#": v = f"#{nm}--{v[1:]}"
                     elif v is not None and k in ("href", "action") and v[:1] == "/" and not _view._SHARED.match(v): v = f"/{nm}{v}"
                     elif v is not None and k in IDREF: v = f"{nm}--{v}"

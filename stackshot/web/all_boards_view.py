@@ -109,12 +109,18 @@ def _start(t: _rows.Start, name: str, prefix: str) -> str:
     """A start tag of a foreign row, written from its token: every form told its board first (the page's script posts a token only where this page wrote the board's name), then the row's own attributes
     in their order, an address under `/<name>` and an id under `<name>--`. home_rows.parse has refused a value with `"`, `<`, `>` or (outside free text) `&`, so each is written back as it came."""
     parts = [f' data-base="/{name}" data-board="{name}"'] if t.tag == "form" else []
+    row = t.tag == "li" and any(k == "class" and (v or "").split()[:1] == ["irow"] for k, v in t.attrs)      # a row: the panel's script reads its board after the row's attributes (ui/brief_assets.py keyOf) and opens the item on it
+    title = t.tag == "a" and ("class", "ir-link") in t.attrs      # the item's title opens the side panel on this page, so it does not leave for a tab of its own
     for k, v in t.attrs:
+        if title and k in ("target", "rel"):
+            continue
         if v is not None and k in ("href", "action"):
             v = f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix, k == "href") if v.startswith("/") else v
         elif v is not None and k in _IDREF:
             v = f"{name}--{v}"
         parts.append(f" {k}" if v is None else f' {k}="{v}"')
+    if row:
+        parts.append(f' data-bd="{name}"')
     return f"<{t.tag}{''.join(parts)}{'/' if t.void else ''}>"
 
 

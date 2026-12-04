@@ -160,14 +160,16 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
     head, board = _head(tab)
     top = ""
-    tail = live = conn = ""
+    tail = live = conn = panel = ""
     cards = chips = ""
     heading = ", ".join(scope) if named and scope else ""
     if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
         cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards]))
         chips = _view.chips([n for n, _t in boards], _scope_href, scope, _view.totals_tip(reads))
         body = board.sent_notes_html() + (_view.closed_body(reads, closed_of) if closed else _view.body(reads, _own, heading))
-        tail = R.row_scripts()
+        tail = R.row_scripts(f"<script>{R._brief.JS}</script>")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py)
+        panel = R._brief.panel_html()
+        head = head.replace("</head>", R._brief.HEAD + "</head>", 1)
         conn = _live.banner(board.when(board.now))
     else:
         body = f"<h1>{title}</h1>" + ("<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>")
@@ -176,8 +178,8 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     if conn:      # the page that shows boards keeps itself current (web/landing_live.py)
         live = _live.fingerprint(cards, chips, body) + _live.script()
     if not member:
-        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
-    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=label if named else "", board_named=named)}{body}</main>' + board.panel_tail()
+        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + panel + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
+    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=label if named else "", board_named=named)}{body}</main>' + board.panel_tail() + panel
             + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>')
 
 

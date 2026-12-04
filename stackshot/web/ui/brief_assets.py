@@ -142,19 +142,28 @@ body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
 # where the browser keeps nothing, leaving asks first. A draft's fields: c the picked value, l that card's words, r the question the pick was made on (the form's ref),
 # t the note, f the kind of box the note was written in (ask, step, comment), h a note that no longer fits the item's box (offered, never put in another kind of box by
 # itself), x the words of a pick that was dropped because the question changed, e why the last send failed, s a send under way.
-_TO_ITEM = "function ssToItem(k){if(!KEY.test(k))return false;if(P)open(k,cur?'step':'click');else location.href=page(k)}"      # a link to an item in a canvas frame: the panel opens it (the brief's own page goes to it)
+_TO_ITEM = "function ssToItem(k,p){k=keyAt(p||'@ROOT@/items/',k);if(!k)return false;if(P)open(k,cur?'step':'click');else location.href=page(k)}"      # a link to an item in a canvas frame (p: the address its items start at, the frame's data-items): the panel opens it, on the board the frame is of (the brief's own page goes to it)
 JS = r"""(function(){
 if(!window.fetch||!window.DOMParser||!window.URLSearchParams)return;
 var P=document.getElementById('brief'),FULL=document.getElementById('brief-page'),V=P?document.getElementById('brief-main'):FULL;
 if(!V)return;
-var KEY=/^([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)$/,STORE='ss-brief-drafts',LIMIT=30000,
+var ID=/^([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)$/,KEY=/^(?:[a-z][a-z0-9-]{1,31}\/)?([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)$/,ADDR=/^(?:\/([A-Za-z0-9._-]+))?\/items\/([^\/?#]+)$/,OWN='@ROOT@'.slice(1),STORE='ss-brief-drafts',LIMIT=30000,
 D={},SENDING={},ANSWERED={},stored=true,armed=false,cur=null,toast=document.getElementById('brief-toast'),tt=0;
 function $(s,r){return (r||document).querySelector(s)}
 function all(s,r){return [].slice.call((r||document).querySelectorAll(s))}
-function page(k){return '@ROOT@/items/'+k}
+// An item is keyed by its number on this page's own board (a2) and by board and number on any other (other/a2), so two boards that both have a2 are two items. `page` is where the key's item is served: another board's under
+// its name (`/other/items/a2`, the address its row links), this board's at this page's own prefix.
+function idOf(k){return k.slice(k.lastIndexOf('/')+1)}
+function page(k){var i=k.indexOf('/');return i<0?'@ROOT@/items/'+k:'/'+k.slice(0,i)+'/items/'+k.slice(i+1)}
+// the key of an item address `<prefix><number>` (a row's link, a canvas frame's items address plus a number), '' for any other shape: the address is matched whole, so `/x/y/items/5` is nothing and a board's name is never read off a longer path
+function keyAt(p,k){var m=ADDR.exec(p+k);if(!m||!ID.test(m[2]))return '';return m[1]&&m[1]!==OWN?m[1]+'/'+m[2]:m[2]}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
 function btn(cls,text,fn){var b=el('button',cls,text);b.type='button';if(fn)b.addEventListener('click',fn);return b}
 function link(k,cls,text){var a=el('a',cls,text);a.setAttribute('href',page(k));return a}
+// another board's article comes drawn for that board: a root-relative address in it that does not already start with the board's name is put under it, so a form posts and a link goes to the board it is of
+function under(n,k){var i=k.indexOf('/');if(i<0)return;var b='/'+k.slice(0,i);all('form',n).forEach(function(f){f.setAttribute('data-base',b);f.setAttribute('data-board',b.slice(1))});      // a form of another board asks that board for its token and returns to this page naming it
+all('[href],[action],[src]',n).forEach(function(e){['href','action','src'].forEach(function(x){var v=e.getAttribute(x);
+if(v&&v.charAt(0)==='/'&&v.charAt(1)!=='/'&&v!==b&&v.indexOf(b+'/')!==0&&v.indexOf(b+'?')!==0&&!/^\/(ui\/|fonts\/|favicon|manifest|apple-touch|icon-)/.test(v))e.setAttribute(x,b+v)})})}
 // a canvas frame is as tall as its page, so the panel is the one thing that scrolls: the page (served with ?fit=1) posts its height to this window, and only the frame it came from is sized, within 120 to 20000 px.
 // A frame drawn again (the panel redrawn) starts at the height its page last gave, and with the board's theme in its address before it is inserted, so it is asked for once.
 @FIT@
@@ -162,7 +171,8 @@ function load(url){var c=window.AbortController?new AbortController():null,t=c?s
 return fetch(url,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'},signal:c?c.signal:undefined})
 .then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(x){clearTimeout(t);var a=new DOMParser().parseFromString(x,'text/html').querySelector('article.bitem');if(!a)throw 0;return a},function(e){clearTimeout(t);throw e})}
 // ---- the rows of the home page
-function keyOf(li){var a=li&&$('a.ir-link',li),m=a&&/\/items\/([^\/?#]+)$/.exec(a.getAttribute('href')||'');return m&&KEY.test(m[1])?m[1]:''}
+function keyOf(li){var a=li&&$('a.ir-link',li),m=a&&ADDR.exec(a.getAttribute('href')||''),b=li&&li.getAttribute('data-bd')||'';      // data-bd: the board of a row this page placed from another board (all_boards_view.place), whose link must name that board
+if(!m||!ID.test(m[2]))return '';if(!b)return m[2];return m[1]===b&&KEY.test(b+'/'+m[2])?b+'/'+m[2]:''}
 function rows(){return all('li.irow.hrow').filter(function(li){return li.getClientRects().length&&keyOf(li)})}
 function rowFor(k){return all('li.irow.hrow').filter(function(li){return keyOf(li)===k})[0]||null}
 function rowForm(li){return li?$('form.hanswer',li):null}
@@ -239,7 +249,7 @@ if(r.ok&&j&&typeof j.sent==='string'&&j.sent)return end(done,j.sent);
 if(r.status>=500)return end(fail,SST('js.brief.unsure'));
 x=String(x||'').replace(/\s+/g,' ').trim();end(fail,SST('js.answer.nothing_sent',{why:!r.ok&&x&&x.length<400&&x.charAt(0)!=='<'?x:SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status})}))})})
 .catch(function(){end(fail,SST('js.brief.unsure'))})}
-function failure(k,why){if(window.ssDecided)ssDecided(k,false);var d=entry(k);d.e=why;delete d.s;save();notes();rowNote(k);if(P&&!(cur&&cur.k===k))tell(k,why)}
+function failure(k,why){if(window.ssDecided)ssDecided(idOf(k),false);var d=entry(k);d.e=why;delete d.s;save();notes();rowNote(k);if(P&&!(cur&&cur.k===k))tell(k,why)}
 function send(f,b){var k=cur.k,art=f.closest('article.bitem');if(SENDING[k])return;
 var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.value);
 var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
@@ -253,7 +263,7 @@ save();
 load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){delete SENDING[k];guard();
 var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?($('.isent',s)||s).textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
 if(ok&&here)yours(s,[snap.l||snap.c,snap.t.trim()].filter(Boolean).join(': '));      // the panel stays on the item: the notice names his answer, then what happens next (drawn by the server under it)
-if(window.ssDecided)ssDecided(k,ok);      // a canvas's decision block that asked for this send is told whether it was recorded
+if(window.ssDecided)ssDecided(idOf(k),ok);      // a canvas's decision block that asked for this send is told whether it was recorded
 if(ok){ANSWERED[k]=1;rowSent(k,said)}else if(rec)rowReset(k);
 lockAll();
 if(here&&snap.quiet.indexOf(code)>=0)failure(k,said);
@@ -271,7 +281,7 @@ if(!$('.bsentline',li)){var p=el('p','isent ok bsentline',said);li.appendChild(p
 // ---- the brief itself
 function show(){if(P)P.focus({preventScroll:true});else window.scrollTo(0,0)}
 function nextButton(s){if(P&&!$('.bnext',s))s.appendChild(btn('b bnext',SST('js.brief.next')))}
-function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);fitIn(n);
+function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);under(n,k);fitIn(n);
 V.innerHTML='';V.appendChild(n);cur.fp=n.getAttribute('data-fp')||'';
 var f=form(n);if(cur.sent&&cur.fp!==cur.sentFp&&drawn(f))cur.sent=null;      // the item asks again: the last answer's notice goes
 put(k,f,true);if(f)sync(f);
@@ -314,6 +324,7 @@ try{sessionStorage.setItem(STORE+'-probe','1');sessionStorage.removeItem(STORE+'
 D=(stored&&read())||{};
 // a row's own Send leaves the page and comes back as ?sent=<code>&item=<key>: a code that recorded something ends that draft
 if(P){var q0=new URLSearchParams(location.search),sk=q0.get('sent'),si=q0.get('item');
+if(si&&q0.get('board'))si=q0.get('board')+'/'+si;      // a row of another board comes back with that board's name beside the number
 if(sk&&si&&D[si]){var d0=D[si];delete d0.s;if(noticeOf(sk,0)==='ok'){d0.t='';d0.c='';d0.f='';delete d0.e;delete d0.x}}}
 // a send that never came back to a page: it may have been recorded
 function lost(){Object.keys(D).forEach(function(k){if(D[k].s&&!SENDING[k]){delete D[k].s;D[k].e=SST('js.brief.was_sending')}});save()}
@@ -348,7 +359,10 @@ inerted.forEach(function(e){e.inert=false});inerted=[];
 if(n)[].forEach.call(body.children,function(e){if(e!==P&&e!==scrim&&e!==toast&&!e.inert&&e.tagName!=='SCRIPT'){e.inert=true;inerted.push(e)}})}
 function param(){var q=new URLSearchParams(location.search),k=q.get('item')||'';return !q.has('sent')&&KEY.test(k)?k:''}
 // opening from the list adds one history entry; going on to another item replaces it, so one Back returns to the lists
-function address(k){var q=location.pathname+'?item='+encodeURIComponent(k);if(param()===k)return;if(param())history.replaceState(history.state,'',q);else{history.scrollRestoration='manual';history.pushState({brief:1},'',q)}}
+// the address keeps the page's own scope (`?board=a,b`; after a row's send that scope is in `scope`, `board` being the marker) and adds the open item: `?board=other&item=other/a2`
+function where(k){var q=new URLSearchParams(location.search);if(q.has('sent')){var s=q.get('scope');['sent','item','board','scope'].forEach(function(x){q.delete(x)});if(s)q.set('board',s)}q.delete('item');if(k)q.set('item',k);
+var t=q.toString().replace(/%2F/g,'/').replace(/%2C/g,',');return location.pathname+(t?'?'+t:'')}
+function address(k){var q=where(k);if(param()===k)return;if(param())history.replaceState(history.state,'',q);else{history.scrollRestoration='manual';history.pushState({brief:1},'',q)}}
 function say(t){toast.textContent=t;toast.removeAttribute('data-k');toast.hidden=false;clearTimeout(tt);tt=setTimeout(function(){toast.hidden=true},4000)}
 // a send that failed on an item that is not on screen: stays until he opens it or dismisses it
 function tell(k,why){clearTimeout(tt);var li=rowFor(k),id=li&&$('.ir-id',li);toast.textContent='';toast.setAttribute('data-k',k);
@@ -368,7 +382,7 @@ if(how==='click'&&!MQ.matches){var li=rowFor(k);if(li)li.scrollIntoView({block:'
 fill(me)}
 function closeUI(){if(!cur)return;var k=cur.k;cur=null;P.hidden=true;P.style.transform='';V.innerHTML='';document.dispatchEvent(new Event('stackshot:redrawn'));body.classList.remove('brief-open');lay();mark();
 if(MQ.matches)window.scrollTo(0,homeY);var li=rowFor(k),a=li&&$('a.ir-link',li),t=a&&a.getClientRects().length?a:last;if(t&&t.focus)t.focus({preventScroll:true})}
-function close(){if(!cur)return;var p=param();closeUI();if(!p)return;if(history.state&&history.state.brief)history.back();else history.replaceState(null,'',location.pathname)}
+function close(){if(!cur)return;var p=param();closeUI();if(!p)return;if(history.state&&history.state.brief)history.back();else history.replaceState(null,'',where(''))}
 function step(d){if(!cur)return;var l=rows().map(keyOf),n=l.length,i=l.indexOf(cur.k);if(!n)return;var k=i<0?l[d>0?0:n-1]:l[(i+d+n)%n];if(k!==cur.k)open(k,'step')}
 // the next of his turn not answered here, the ones in a folded part of the list included
 function nextOpen(){var l=all('#your-move li.irow.hrow').map(keyOf).filter(Boolean),i=l.indexOf(cur.k),k=l.slice(i+1).concat(l.slice(0,i+1)).filter(function(x){return x!==cur.k&&!ANSWERED[x]})[0];
@@ -415,4 +429,4 @@ takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest
 function tint(){fitIn(document)}
 if(window.MutationObserver){new MutationObserver(tint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});new MutationObserver(tint).observe(document.body,{childList:true,subtree:true})}
 tint();
-restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@ROOT@", PREFIX).replace("@FIT@", FIT_JS + LINKS_JS + _TO_ITEM)
+restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@FIT@", FIT_JS + LINKS_JS + _TO_ITEM).replace("@ROOT@", PREFIX)

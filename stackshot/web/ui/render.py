@@ -1783,10 +1783,10 @@ _LIVE_JS = _LIVE_JS.replace("@BUSY@", _BUSY_JS)
 _ANSWER_JS, _HOME_JS, _LANDED_JS, _LIVE_JS, _AUDIT_JS = (x.replace("@ROOTR@", PREFIX.replace("/", "\\/")).replace("@ROOT@", PREFIX) for x in (_ANSWER_JS, _HOME_JS, _LANDED_JS, _LIVE_JS, _AUDIT_JS))
 
 
-def row_scripts() -> str:
+def row_scripts(after_cards: str = "") -> str:
     """The scripts a page needs to draw and use the home's rows (their answer forms, cards, note box, Done chip, Copy boxes, ages), the set the home page ends with, for a page that draws rows without the home's chrome (the all-boards page at `/`):
     the form's token is fetched from the board the form's `data-base` names (this server's when it has none), and the answer is sent to the form's own action."""
-    return (_CARDS_JS + _attach.bundle() + f"<script>{_HOME_JS}</script>" + _ANSWER_JS + f"<script>{_ABOX_JS}</script>" + _SENDKEY_JS + _COPY_JS
+    return (_CARDS_JS + after_cards + _attach.bundle() + f"<script>{_HOME_JS}</script>" + _ANSWER_JS + f"<script>{_ABOX_JS}</script>" + _SENDKEY_JS + _COPY_JS
             + f"<script>(function(){{{_TICK_JS}\n{_LACT_JS}}})();</script>")
 
 
