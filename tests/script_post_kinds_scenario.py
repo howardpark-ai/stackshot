@@ -1281,10 +1281,12 @@ def part_job_alert_grace():
             check("the project's builder has no pane and a second lead has: the live lead moves the item and is named in needs and next", st == 200 and o["mover"] == "lead-new"
                   and [sr._session_label(x) for x in m.get("needs") or []] == ["lead-new"] and m.get("next", "").startswith("lead-new:"), (st, o, m.get("needs"), m.get("next")))
             check("…the mover is no member: the item sits with the agents, never in a member's move", not _member_named(m.get("mover")) and H_.list_of(M.derive(item(o["item"])), "", m) == H_.AGENTS, (m.get("mover"), m.get("owner")))
-            ok("oneshot.service", "2026-12-05T01:00:00Z")
-            live.add("lead-old")
+            live.add("lead-old")      # (the first item stays open: lead-new holds one)
+            st, o = failed("hourly.service", "2026-12-05T00:30:00Z", project="projects/leadpair")
+            check("both builders have a pane and the lead holds fewer open items: the item goes to the lead (the least-loaded builder)", st == 200 and o["mover"] == "lead-old", (st, o))
+            ok("hourly.service", "2026-12-05T01:00:00Z"); ok("oneshot.service", "2026-12-05T01:00:00Z")
             st, o = failed("oneshot.service", "2026-12-06T00:00:00Z", project="projects/leadpair")
-            check("the builder with a pane stays the lead", st == 200 and o["mover"] == "lead-old", (st, o))
+            check("both builders have a pane and hold the same open items: the tie goes to the builder that is not the lead", st == 200 and o["mover"] == "lead-new", (st, o))
             c = ok("oneshot.service", "2026-12-06T01:00:00Z")[1]["closed"]
             it = item(c[0])
             check("a closed item reads `model: dead` and holds no mover: that is the closed state's word, not a mover that is gone", it["status"] == "completed" and not it["metadata"].get("mover") and M.derive(it).state == M.DEAD, it["metadata"])
