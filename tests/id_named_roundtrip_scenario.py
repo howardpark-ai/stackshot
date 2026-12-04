@@ -346,7 +346,7 @@ CENSUS = {
         ("service/canvas_write.py", "_checked"), ("service/canvas_write.py", "_item_of"), ("service/update.py", "_wait_refs"), ("waits/wait_end.py", "_item_refs"),
         ("waits/wait_loop.py", "waits_on"), ("web/client_item.py", "payload"), ("web/routes/client_api.py", "_client_item_watch"), ("web/tools/get.py", "_next_names_lines"))},
     **{("stackshot/" + f, o): GRAMMAR for f, o in (
-        ("model/field_gates.py", "_NOT_WORDS"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"))},
+        ("model/field_gates.py", "_NOT_WORDS"), ("model/migration.py", "resolve"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"))},
     ("stackshot/projects/pages.py", "_ITEM_TOKEN_TMP"): TMP,
     ("stackshot/anchors/merge_log.py", "BOARD_REF"): "the fallback when model/ids.py cannot be imported (refs): the board word alone, the form refs stores every id in",
     ("stackshot/anchors/merge_log.py", "refs"): f"stores <this board's name>#N as {BW}#N, so a later rename does not strand the ref; read back through ghsync.norm",
