@@ -152,13 +152,13 @@ def part_reload():
 
     # ---- 3. a RESTART_ONLY key: reported, never applied
     RS = edit(LIVE, (r"(?m)^port = 8020", "port = 9999"),
-              (r'(?m)^store = "[^"]*"', f'store = "{tmp}/elsewhere"'), (r'(?m)^at = "hourly"', 'at = "06:30"'),
+              (r'(?m)^store = "[^"]*"', f'store = "{tmp}/elsewhere"'), (r'(?m)^at = \["05:00", "20:00"\]', 'at = "06:30"'),
               (r"(?m)^call_days = 1", "call_days = 2"), (r"(?m)^slack_seconds = 120", "slack_seconds = 90"))
     RS = edit(RS, (r'(?m)^name = "Oliver"', 'name = "Someone Else"'))
     out, log = reload_with(RS)
     check("restart-only: only the live key is applied", out == ["page_rule.slack_seconds"] and _pdebts._page_slack() == 90, out)
     check("restart-only: the running values stay in CFG", config.get("server", "port") == 8020 and config.get("members")[0]["name"] == "Oliver"
-          and str(config.path("paths", "store")) == f"{tmp}/store" and config.audit_times() == ["*:00"] and config.freshness_days()["call_days"] == 1.0,
+          and str(config.path("paths", "store")) == f"{tmp}/store" and config.audit_at() == ["05:00", "20:00"] and config.freshness_days()["call_days"] == 1.0,
           (config.get("server", "port"), config.get("members"), config.path("paths", "store")))
     check("restart-only: what was wired at import agrees with CFG", _own_members.first_name() == "Oliver" and _core_store.STORE == T / "store")
     for k in ("members", "paths.store", "freshness.call_days"):

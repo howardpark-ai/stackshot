@@ -173,7 +173,7 @@ mode = "off"                                        # connector write, a message
                                                     # off (the default) | block | note (the question is said at the next prompt instead of holding the turn).
                                                     # A machine needs a stackshot/projects/pages.py with this check; a provision brings it there
 
-[audit]                                             # the daily board audit (stackshot/audit/audit.py): reads the board, writes one run record per run under <paths.state>/audit/, and reports.
+[audit]                                             # the board audit (stackshot/audit/audit.py): reads the board, writes one run record per run under <paths.state>/audit/, and reports.
 enabled = false                                     # true: install.sh installs and starts stackshot-audit.timer, which runs the audit over every board of the registry at each time of `at`, and POST /audit/now (the board's
                                                     # "Audit now") runs it at once; false (the default): no timer (one installed earlier is disabled and removed), and a run is refused.
                                                     # The owner's instance sets true
@@ -181,7 +181,7 @@ mode = "script"                                     # "script" (the default) = s
                                                     # `claude -p` call per suspect item for the judgment checks (the [router] command, on the [audit] lane when one is set, else the router's lane); "agent" = the old way, one line pushed to the
                                                     # audit agent below. Switching to "agent" is the rollback
 agent = "my-audit"                                  # mode "agent": the session the cue is pushed to (stackshot/fleet/push.py, as the wake notice goes)
-at = "hourly"                                       # when the timer runs the audit: "hourly" (the top of every hour) or HH:MM in [instance] timezone, a list runs it at each time (one OnCalendar line each). ONE unit per machine audits every board of the registry (the main board and each folder of [board_create] boards_dir), so a board made later is audited from the next run with no unit of its own; a board that sets [audit] enabled = false is left out. `stackshot audit boards --dry-run` lists them
+at = ["05:00", "20:00"]                             # HH:MM in [instance] timezone: when the timer runs the audit; a list runs it at each time (one OnCalendar line each), a single "HH:MM" string runs it once a day, "hourly" runs it at the top of every hour (up to 40 model calls per board per run, see max_calls). ONE unit per machine audits every board of the registry (the main board and each folder of [board_create] boards_dir), so a board made later is audited from the next run with no unit of its own; a board that sets [audit] enabled = false is left out. `stackshot audit boards --dry-run` lists them
 project = "ops/example-service"                           # <scope>/<project>: the project sala's Agents tab files the audit timer under (the unit's X-Project line; sala job check wants one)
 max_calls = 40                                      # mode "script": the most model calls one run makes (one per suspect item, one at a time; the suspects past it wait for the next run); 0 = none
 max_minutes = 100                                   # mode "script": no new model call is begun once this many minutes have passed since the run started (the suspects left wait for the next

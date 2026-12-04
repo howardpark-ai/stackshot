@@ -67,6 +67,12 @@ KINDS = set(audit_checks.FIX) | set(audit_checks.CHECKS_CODE) | set(audit_checks
 check("every finding category the audits can write (the FIX table and the CHECKS_* tables, plus proof-wait) maps to a group, whichever pass wrote it",
       len(KINDS) >= 14 and all(ov.group_of(src, k) is not None for k in KINDS for src in ("run", "silence", "filing", "dates")), sorted(k for k in KINDS if ov.group_of("run", k) is None))
 check("a category with a sub-kind (`next rules:N3`, `board checks:why-not-now`) keeps its group", all(ov.group_of("run", f"{k}:x") == ov.group_of("run", k) for k in KINDS if k != "stale"))
+_at = config.CFG["audit"].get("at")
+config.CFG["audit"]["at"] = "hourly"; _hourly_times = ov.overview()["times"]
+config.CFG["audit"]["at"] = ["05:00", "20:00"]; _twice_times = ov.overview()["times"]
+if _at is None: config.CFG["audit"].pop("at", None)
+else: config.CFG["audit"]["at"] = _at
+check("the page's run times: `at = \"hourly\"` lists the 24 top-of-hour times, a list lists its own", _hourly_times == [f"{h:02d}:00" for h in range(24)] and _twice_times == ["05:00", "20:00"], (_hourly_times, _twice_times))
 def _modes():
     return {k: ov._mode(k) for k in ("hourly_line", "hand_idle", "busy_tell", "balance")}
 _saved = dict(config.CFG.get("audit", {}))

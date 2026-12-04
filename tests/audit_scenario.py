@@ -116,7 +116,7 @@ del config.CFG["audit"]["at"]
 check("audit_at, the key absent: the default 05:00", config.audit_at() == ["05:00"])
 config.CFG["audit"]["at"] = "05:00"
 ex = config.tomllib.loads(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-check("the shipped example: at = \"hourly\" (one registry-level unit, every board, every hour)", ex["audit"]["at"] == "hourly", ex["audit"].get("at"))
+check("the shipped example: at = [\"05:00\", \"20:00\"]", ex["audit"]["at"] == ["05:00", "20:00"], ex["audit"].get("at"))
 
 # ---- 3c. next_run with two times a day (05:00 and 20:00)
 config.CFG["audit"]["at"] = ["05:00", "20:00"]
@@ -320,7 +320,7 @@ check("9 the board report has no silence kind any more (idle-on-agent is gone; t
 # ---- 10. one hourly audit over every board of the registry (audit/all_boards.py), no unit per board
 from stackshot.audit import all_boards
 config.CFG["audit"]["at"] = "hourly"
-check("10 `at = hourly`: the timer's OnCalendar parts are one `*:00` line, and the example ships it", config.audit_hourly() and config.audit_times() == ["*:00"] and ex["audit"]["at"] == "hourly", (config.audit_times(), ex["audit"]["at"]))
+check("10 `at = hourly`: the timer's OnCalendar parts are one `*:00` line", config.audit_hourly() and config.audit_times() == ["*:00"], config.audit_times())
 check("10 `at = hourly`: next_run is the top of the next hour, also from exactly on the hour", audit.next_run(T0 + 1800) == at(2026, 10, 5, 7) and audit.next_run(T0) == at(2026, 10, 5, 7))
 config.CFG["audit"]["at"] = ["06:00", "hourly"]; check("10 a list that holds `hourly` is hourly too", config.audit_hourly())
 config.CFG["audit"]["at"] = ["05:00", "20:00"]
