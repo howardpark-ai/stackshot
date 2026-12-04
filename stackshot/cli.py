@@ -1302,6 +1302,7 @@ PROGRAMS = {
     "publish": ("stackshot.web.publish", "the stackshot publisher"),
     "standby-copy": ("stackshot.tools.standby_copy", "one consistent copy of the server's data for a standby, and `standby-copy --verify DIR` to check a received one (docs/standby-copy.md)"),
     "standby-push": ("stackshot.tools.standby_push", "push one consistent copy of the server's data to a standby over ssh, on the settings of [standby_copy] (docs/standby-copy.md)"),
+    "pages-mirror": ("stackshot.projects.pages_mirror", "keep a git mirror of the pages folder current: copy it into a checkout, commit and push, on the [pages] mirror_* settings (docs/pages-mirror.md)"),
     "memo-files-clean": ("stackshot.tools.memo_files_clean", "the daily pass over the memo-box files: remove them 30 days after the item closed and unsent uploads after 24 hours (docs/memo-files.md)"),
     "render": ("stackshot.web.render", "the board's text renderer"),
     "render-cookie": ("stackshot.web.auth.render_cookie", "issue, list and revoke the read-only session cookie a headless renderer uses (server box only; needs the server extra; docs/render-cookie.md)"),

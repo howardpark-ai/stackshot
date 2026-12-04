@@ -351,6 +351,16 @@ def gbrain_bin() -> str:
     return os.path.expanduser(v) if v else "gbrain"
 
 
+def pages_mirror() -> tuple[str, str, str]:
+    """[pages] mirror_source, mirror_checkout, mirror_branch (stackshot/projects/pages_mirror.py): the folder whose files are mirrored, the git checkout they are copied into (its push remote already set),
+    and the branch that is pushed. A path may start with ~. The source or the checkout empty (the default) = the mirror is off; the branch is "main" unless set."""
+    def one(key: str) -> str:
+        v = get("pages", key)
+        return os.path.expanduser(v.strip()) if isinstance(v, str) else ""
+    branch = get("pages", "mirror_branch")
+    return one("mirror_source"), one("mirror_checkout"), branch.strip() if isinstance(branch, str) and branch.strip() else "main"
+
+
 def copy_project_lines() -> bool:
     """[pages] copy_project_lines: whether stackshot copies a project's record (name, status, agents) onto its page's `display-name:`, `status:` and `agents:`
     lines after a project verb. True unless the key is the boolean false: the one switch that retires the copy on every brain (a shared brain's pages never get
