@@ -2,7 +2,7 @@
 # held to a fixed list of rules (no empty block, no repeated text, the title and the chips agree, nothing left in English, every link a page, the Done chip painted). A browser shows what the scenario suites cannot, and
 # tests.yml's suites install none. The rules themselves are proved on known-bad pages by tests/home_look_rules_scenario.py, which tests.yml runs.
 # DEVIATION from "every check runs in tests.yml", with its reason: as in all-boards.yml, this needs a browser download, so it runs on its own and only when what it covers can have changed.
-# The four by-hand checks (home_step_send_check, hcard_height_check, phone_width_check, dark_default_check) are not here yet: they failed on stale expectations and come in one at a time once repaired.
+# dark_default_check is the job dark-default. The other three by-hand checks (home_step_send_check, hcard_height_check, phone_width_check) are not here yet: they failed on stale expectations and join one at a time once repaired and passing; a workflow_dispatch run with the check's name tries one (job one-check).
 name: home-look
 on:
   pull_request:

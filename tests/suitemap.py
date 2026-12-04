@@ -130,7 +130,7 @@ The rules, per changed file F (git diff --name-status -M), the first that applie
      F is a link of the DATA table (tests/example_base.toml) → all
   3. F = tests/<suite>_scenario.py                                              → that suite
   4. F ends in .lock (a script's lock: the lock step checks every one)          → none;
-     F is tests/*_check.py (a manual check, not in CI)                         → none
+     F is tests/*_check.py (a browser check: CI runs it in its own workflow, not in the suite map) → none
   5. F is a new path (added, or a rename's new side) in a directory no measured suite lists, or the map has no strace →
      all: a new path is read by code that names it (its own change selects) or that lists the directory; one no suite
      lists may still be looked up by a name nobody tried before (the import machinery lists the sys.path directories, the
