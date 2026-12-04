@@ -81,6 +81,12 @@ def clean(v: Any) -> str:
     return " ".join(str(v or "").split())
 
 
+def is_moved_stub(item: dict[str, Any]) -> bool:
+    """A completed item that is only the pointer a move to another board left behind (`metadata.moved_to`, or the close outcome `moved`): the work lives on as the copy on the other board, so no count of closed work takes it in."""
+    m = item.get("metadata") or {}
+    return item.get("status") == "completed" and (isinstance(m.get("moved_to"), dict) or clean(m.get("outcome")) == "moved")
+
+
 def named_people(meta: dict[str, Any] | None = None, extra: Any = "") -> list[_members.Person]:
     """The members an item names, each once, in this order: the one its stored `mover` names, then the one the first line of `extra` (a step's text) opens with, then the ones the lines of its `next`
     open with (a `you:` line names none). [] when it names none."""

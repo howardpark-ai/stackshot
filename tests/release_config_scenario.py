@@ -33,11 +33,11 @@ def folder(name, toml):
 
 rc, out, err = load(STACK, home=TMP / "home")
 live = parse(out)
-check("loader: this checkout's release.toml loads (exit 0, no stderr), every key of the schema once", rc == 0 and err == "" and len(live) == len(out.splitlines()) == 27, (rc, err, out[:300]))
+check("loader: this checkout's release.toml loads (exit 0, no stderr), every key of the schema once", rc == 0 and err == "" and len(live) == len(out.splitlines()) == 28, (rc, err, out[:300]))
 
 # --- what release.sh does today: each assignment of a setting, its variable and its default, read from release.sh's own text, run by bash with and without the variable
 SETTINGS = {   # loader key -> (release.sh variable, the variables that override it); poll_s is one number in the toml and three settings in release.sh
-    "wait.checks_s": [("WAIT_CHECKS", "RELEASE_WAIT_CHECKS")], "wait.queue_s": [("QUEUE_WAIT", "RELEASE_QUEUE_WAIT")], "wait.orphan_queued_s": [("ORPHAN_QUEUED", "RELEASE_ORPHAN_QUEUED")],
+    "wait.checks_s": [("WAIT_CHECKS", "RELEASE_WAIT_CHECKS")], "wait.queue_s": [("QUEUE_WAIT", "RELEASE_QUEUE_WAIT")], "wait.orphan_queued_s": [("ORPHAN_QUEUED", "RELEASE_ORPHAN_QUEUED")], "wait.runner_wait_s": [("RUNNER_WAIT", "RELEASE_RUNNER_WAIT")],
     "wait.lock_s": [("LOCK_WAIT", "DEPLOY_LOCK_WAIT")], "repo.tests_check": [("TESTS_CHECK", "RELEASE_TESTS_CHECK")],
     "wait.poll_s": [("POLL_PR", "RELEASE_POLL_PR"), ("POLL_MAIN", "RELEASE_POLL_MAIN"), ("POLL_QUEUE", "RELEASE_POLL_QUEUE")],
 }

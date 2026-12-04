@@ -15,6 +15,9 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
   9  the notice to the mover it left: one message for several items, only for ids this pass moved, never to a front agent
   10 the tick: its place before the hand-off tick, a failure that stops nothing, a move at ten minutes ahead of the hand-off tick's reminder
   11 a torn record is not a signal
+  20 start evidence older than the item's latest hand-off to its mover holds nothing; an untaken latest record is untaken for the balancer even with no_clock
+  21 a renamed builder is a target and a mover under its current name, and its load joins its old and new name
+  22 the journal: one pass line per balance_minutes (at once when something moved), a throttled line per item that stays and why, a throttled line when fewer than two builders are read
 
     tests/run-suite balance       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging
@@ -36,7 +39,7 @@ toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = t
 (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: never the host's pane registry
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
-NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "team-rev", "gamma-main", "gamma-maint")
+NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "team-rev", "gamma-main", "gamma-maint", "team-new")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
 now0 = float(int(time.time()))
 if min((now0 + 4 * 3600) % 86400, 86400 - (now0 + 4 * 3600) % 86400) < 4000: now0 -= 7200      # not near a local midnight: the times in the lines stay on one day
@@ -155,7 +158,7 @@ def mt(i): return rd(i)["metadata"]
 def mover_of(i): return mt(i).get("mover")      # the stored mover (a waiting item has no derived one)
 def wipe():
     for p_ in (T / "store/a").glob("*.json"): p_.unlink()
-    sent.clear(); panes.clear(); dead.clear(); (T / "store/anchors.json").write_text("{}")
+    sent.clear(); panes.clear(); dead.clear(); (T / "store/anchors.json").write_text("{}"); (T / "state/roles.json").unlink(missing_ok=True)
     audit_ticks_svc._BALANCE_LOGGED.clear(); _cfg.CFG["audit"].pop("balance_minutes", None); off()      # the baseline of every section is the switch off until it says `on()`
 def on(): _cfg.CFG["audit"]["balance"] = True
 def off(): _cfg.CFG["audit"]["balance"] = False
@@ -874,6 +877,98 @@ def probe_log_throttle_load():
     with _Err() as e: tick(); tick(now0 + 60); tick(now0 + 5 * MIN)
     return e.text.count("no builder has few enough open items") == 1
 rule("19 'no builder has few enough open items' is logged once per item per hour too", probe_log_throttle_load, [(audit_ticks_svc, "BALANCE_LOG_EVERY", 0.0)])
+
+# ================================================================ 20. old start evidence holds nothing; an untaken latest record is untaken even with no_clock
+DAY = 86400.0
+OLD_TAKEN = [{"to": "home-peer", "from": "home-stew", "at": now0 - 7 * DAY, "delivered_at": now0 - 7 * DAY, "taken_at": now0 - 7 * DAY + 60, "ended_at": now0 - 6 * DAY, "ended": "x"}]
+def stays_or_moves(first=1, **meta):
+    """An untaken hand-off to home-peer 12 minutes old (the record's own fields are `meta`'s `rec`), with `meta`'s other fields on the item → what a pass did: the ids moved and who has the item."""
+    rec = meta.pop("rec", {}); mins = meta.pop("mins", 12)
+    wipe(); on(); put(first, act=15, **ho("home-peer", mins, **rec), **meta); panes["team-aux"] = "idle"
+    return tick(), mover_of(first)
+check("20 an untaken latest record the server made with no_clock is untaken: it moves after balance_minutes", stays_or_moves(rec=dict(no_clock=True)) == (["a1"], "team-aux"), stays_or_moves(rec=dict(no_clock=True)))
+check("20 …and one that waited under balance_minutes stays", stays_or_moves(rec=dict(no_clock=True), mins=5) == ([], "home-peer"))
+check("20 …and a no_clock record that was taken stays", stays_or_moves(rec=dict(no_clock=True, taken_at=now0 - 8 * MIN)) == ([], "home-peer"))
+check("20 an earlier hand-off to the same mover that was taken a week ago is no start of a later, untaken one", stays_or_moves(handoff_history=OLD_TAKEN) == (["a1"], "team-aux"), stays_or_moves(handoff_history=OLD_TAKEN))
+check("20 a status in progress that is older than the latest hand-off to the mover is no start", stays_or_moves(steps=STEP("in progress", now0 - 3 * DAY)) == (["a1"], "team-aux"), stays_or_moves(steps=STEP("in progress", now0 - 3 * DAY)))
+check("20 a status done that is older than the latest hand-off to the mover is no start", stays_or_moves(steps=STEP("done", now0 - 3 * DAY)) == (["a1"], "team-aux"))
+check("20 a step marked done before the latest hand-off to the mover is no start", stays_or_moves(steps=[{"text": "home-peer: first part", "status": "done", "by": "home-peer", "at": now0 - 3 * DAY}]) == (["a1"], "team-aux"))
+check("20 the same stale evidence on a queued item that has an untaken record to its mover moves it too", (queue_setup(queued_meta=dict(**ho("home-peer", 30, no_clock=True), handoff_history=OLD_TAKEN, steps=STEP("done", now0 - 3 * DAY))), tick())[-1] == ["a2"])
+check("20 control: a status in progress set after the hand-off (and older than 90 minutes: no subagent) is a start", stays_or_moves(mins=120, steps=STEP("in progress", now0 - 100 * MIN)) == ([], "home-peer"))
+check("20 control: a status in progress set after the hand-off holds a no_clock record too", stays_or_moves(mins=120, rec=dict(no_clock=True), steps=STEP("in progress", now0 - 100 * MIN)) == ([], "home-peer"))
+check("20 control: a status done after the hand-off is a start", stays_or_moves(mins=120, steps=STEP("done", now0 - 100 * MIN)) == ([], "home-peer"))
+check("20 control: a step marked done after the hand-off is a start", stays_or_moves(mins=120, steps=[{"text": "home-peer: first part", "status": "done", "by": "home-peer", "at": now0 - 100 * MIN}]) == ([], "home-peer"))
+SUB = dict(next="home-peer: do the thing\nteam-aux: review it", steps=[{"text": "home-peer: do the thing", "status": "open", "by": "", "at": 0}, *STEP("in progress", now0 - 5 * MIN, "team-aux: review it")])
+check("20 control: a subagent running (a status in progress under 90 minutes old) is a start", stays_or_moves(**SUB) == ([], "home-peer"))
+check("20 control: an anchor scoped to the item is a start", (wipe(), on(), put(1, act=15, **ho("home-peer", 12, no_clock=True)), anchor_on(1), panes.__setitem__("team-aux", "idle"), tick())[-1] == [])
+check("20 control: a pull request event as the last activity is a start", stays_or_moves(last_activity={"at": now0 - 20 * MIN, "kind": "review", "what": "review on a pull request"}) == ([], "home-peer"))
+check("20 control: with no hand-off record to the mover to measure from, an old done step still counts", (queue_setup(queued_meta=dict(steps=STEP("done", now0 - 3 * DAY))), tick())[-1] == [] and mover_of(2) == "home-peer")
+check("20 control: a latest record that was taken counts, whatever the history holds", stays_or_moves(handoff_history=OLD_TAKEN, rec=dict(taken_at=now0 - 8 * MIN)) == ([], "home-peer"))
+
+# ================================================================ 21. a renamed builder: the current name is the target and a builder, the load joins both names
+def renamed(old="team-aux", new="team-new"):
+    """roles.json as the server writes it after a rename: the old name carries `renamed_to`, the new name has the old one's entry; the page registry still lists the old name."""
+    (T / "state").mkdir(exist_ok=True)
+    (T / "state/roles.json").write_text(json.dumps({"generated": "2026-01-01T00:00:00Z", "sessions": {
+        old: {"role": "back", "project": "projects/alpha", "renamed_to": new}, new: {"role": "back", "project": "projects/alpha"}}}))
+wipe(); renamed()
+check("21 the candidates of a project list a renamed builder under its current name, in the old name's place", audit_ticks_svc._balance_builders("projects/alpha") == ["team-back", "team-new"], audit_ticks_svc._balance_builders("projects/alpha"))
+check("21 …and the builder test knows both names", {"team-aux", "team-new"} <= set(audit_ticks_svc._balance_builder_names()), audit_ticks_svc._balance_builder_names())
+def probe_rename_target():
+    wipe(); on(); renamed(); put(1, act=15, **ho("home-peer", 12)); panes["team-aux"] = "idle"; panes["team-new"] = "idle"
+    return tick() == ["a1"] and mover_of(1) == "team-new" and HO.record_of(rd(1))["to"] == "team-new" and len(to_builder("team-new")) == 1 and not to_builder("team-aux")
+check("21 an untaken hand-off goes to the live name of the renamed builder, never to the old one", probe_rename_target() is True, (mover_of(1), sent))
+def probe_rename_mover():
+    wipe(); on(); renamed(); put(1, mover="team-new", act=15, **ho("team-new", 12)); panes["team-back"] = "idle"
+    return tick() == ["a1"] and mover_of(1) == "team-back"
+check("21 an item whose mover is the renamed builder under its current name is a builder's item and is balanced", probe_rename_mover() is True, mover_of(1))
+def probe_rename_load():
+    wipe(); on(); renamed(); put(1, act=15, **ho("home-peer", 12)); busy_on("home-peer", 3, first=80)
+    busy_on("team-back", 2, first=60); busy_on("team-aux", 1, first=50); busy_on("team-new", 2, first=70)
+    panes["team-back"] = "idle"; panes["team-new"] = "idle"; panes["team-aux"] = "idle"
+    return tick() == ["a1"] and mover_of(1) == "team-back"
+check("21 the open items of the old and the new name are one builder's load (1 + 2 = 3, not 1): the item goes to the builder with 2", probe_rename_load() is True, mover_of(1))
+def probe_rename_missing_file():
+    wipe(); on(); put(1, act=15, **ho("home-peer", 12)); panes["team-aux"] = "idle"
+    return audit_ticks_svc._balance_builders("projects/alpha") == ["team-back", "team-aux"] and tick() == ["a1"] and mover_of(1) == "team-aux"
+check("21 control: with no roles.json (or no rename in it) the names are as the registry lists them", probe_rename_missing_file() is True)
+
+# ================================================================ 22. the journal: a pass line, the reason an item stays, too few builders
+PASS_RX = re.compile(r"balance: pass: open (\d+), queued (\d+), due (\d+), moved (\d+), builders \[([^\]]*)\]")
+def passes(text): return [tuple(m.groups()) for m in PASS_RX.finditer(text)]
+def stay_setup():
+    wipe(); on(); put(1, act=15, **ho("home-peer", 120), steps=STEP("in progress", now0 - 100 * MIN)); panes["team-aux"] = "idle"      # an untaken record, but its mover started it after: it stays
+with _Err() as e22: stay_setup(); got22 = tick()
+check("22 a pass that moves nothing still leaves one line: open, queued, due, moved and the builders read", got22 == [] and len(passes(e22.text)) == 1 and passes(e22.text)[0][:4] == ("1", "0", "0", "0") and "team-back" in passes(e22.text)[0][4], e22.text)
+check("22 …and one line for the queued item that stays, with the reason", "balance: a1 stays with home-peer: started: a step of the mover has a status in progress or done" in e22.text, e22.text)
+with _Err() as e22b: tick(now0 + MIN); tick(now0 + 5 * MIN)
+check("22 …neither is repeated within balance_minutes (the pass line) or the hour (the reason)", e22b.text.count("balance: pass:") == 0 and e22b.text.count("a1 stays with home-peer") == 0, e22b.text)
+with _Err() as e22c: tick(now0 + 11 * MIN)
+check("22 …the pass line comes again after balance_minutes, the reason not before the hour", len(passes(e22c.text)) == 1 and e22c.text.count("a1 stays with home-peer") == 0, e22c.text)
+with _Err() as e22d: tick(now0 + 62 * MIN)
+check("22 …and the reason after the hour", e22d.text.count("a1 stays with home-peer") == 1, e22d.text)
+stay_setup(); tick(); put(9, act=15, **ho("home-peer", 12))
+with _Err() as e22e: got22e = tick(now0 + MIN)
+check("22 a pass that moved something is logged at once, inside balance_minutes of the last line", got22e == ["a9"] and len(passes(e22e.text)) == 1 and passes(e22e.text)[0][2:4] == ("1", "1"), (got22e, e22e.text))
+check("22 …the existing line of the move is kept", "balance: a9 untaken, moved from home-peer to" in e22e.text, e22e.text)
+with _Err() as e22f: wipe(); on(); put(1, act=15, **ho("home-peer", 5)); panes["team-aux"] = "idle"; got22f = tick()
+check("22 an untaken hand-off that has not waited long enough says so", got22f == [] and "balance: a1 stays with home-peer: its hand-off was delivered under 10 min ago" in e22f.text, e22f.text)
+with _Err() as e22g: wipe(); on(); put(1, act=3, last=3); got22g = tick()
+check("22 an item that is neither untaken nor queued has no reason line, only the pass line", got22g == [] and len(passes(e22g.text)) == 1 and "stays with" not in e22g.text, e22g.text)
+def probe_few_builders():
+    wipe(); on(); put(1, act=15, **ho("home-peer", 12))
+    real = audit_ticks_svc._balance_builder_names; audit_ticks_svc._balance_builder_names = lambda: ["home-peer"]
+    try:
+        with _Err() as e1: tick(); tick(now0 + MIN); tick(now0 + 5 * MIN)
+        with _Err() as e2: tick(now0 + 62 * MIN)
+    finally: audit_ticks_svc._balance_builder_names = real
+    return e1.text.count("balance: only 1 builder read") == 1 and e2.text.count("balance: only 1 builder read") == 1 and "[home-peer]" in e1.text
+check("22 with fewer than two builders read, one throttled line says so (once an hour)", probe_few_builders() is True)
+def probe_guard_silent():
+    wipe(); off(); put(1, act=15, **ho("home-peer", 12))
+    with _Err() as e: got = tick()
+    return got == [] and e.text == ""
+check("22 a tick that does not pass the guards (balance off) writes no line", probe_guard_silent() is True)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

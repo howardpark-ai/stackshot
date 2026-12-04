@@ -2,8 +2,8 @@
 
 Not the `brief` tool (the board at a glance, web/tools/brief.py). This is the item field `metadata.brief`, read as `item.brief`.
 
-It is one string of plain text, many lines, stored and shown as written. Its seven parts are labeled lines (LABELS): the question, the recommendation, the situation now and the situation after as a
-real scenario each, the risk, how he can check it, and where he first said it. A mover writes it in one go and a person can read it raw; the panel (ui/brief.py) draws each labeled part under
+It is one string of plain text, many lines, stored and shown as written. Its eight parts are labeled lines (LABELS): the question, the recommendation, the situation now and the situation after as a
+real scenario each, the risk, how he can check it, where he first said it, and the answer to a note of his (the mover's reply to a question or request he sent on the item, the latest one only). A mover writes it in one go and a person can read it raw; the panel (ui/brief.py) draws each labeled part under
 its own label and any other text as it is. At most MAX characters; this module is the one place that reads, cuts and measures it.
 
 Required on a session's write that puts a decision or a step to the owner (owed, REFUSAL): a create or update through the tools that leaves an open item with a decision put to him (needs has
@@ -23,7 +23,7 @@ MAX = 2000                                    # the characters a brief may hold
 NONE = ("none", "clear", "-")                 # a whole value of these clears the field (brief="" is the default and means "not passed")
 KEY = "brief"                                 # the item's metadata key
 
-# The seven parts in the order the panel draws them: (key, the label a mover writes). Another word for a part is read as the part (ALIASES).
+# The eight parts in the order the panel draws them: (key, the label a mover writes). Another word for a part is read as the part (ALIASES).
 LABELS: tuple[tuple[str, str], ...] = (
     ("question", "Question"),
     ("recommendation", "Recommendation"),
@@ -32,11 +32,20 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("risk", "Risk"),
     ("check", "How to check"),
     ("said", "First said"),
+    ("answer", "Answer"),
 )
 ALIASES = {"recommend": "recommendation", "before": "now", "today": "now", "later": "after", "how he can check": "check",
            "where first said": "said", "where he first said it": "said", "first said by him": "said",
            "now and after": "now", "now / after": "now", "before and after": "now"}      # the last three are the old combined part: a stored brief that has it shows its text as the Now part
 _BY_WORD = {**{label.lower(): key for key, label in LABELS}, **ALIASES}
+ANSWER = "answer"                             # the part that holds the mover's answer to his latest note
+
+
+def answer_of(item: dict[str, Any]) -> str:
+    """The text of the item's Answer part ("" when the brief has none); a brief that names the part twice reads as the two joined."""
+    return "\n".join(v for k, v in parts(kept(item)) if k == ANSWER)
+
+
 _LINE = re.compile(r"^\s*([A-Za-z][A-Za-z /]{1,30}?)\s*:\s*(.*)$")      # a line that may open a part: a short label, a colon, the rest of the line
 
 HINT = ("\n(hint: this decision has no brief; pass brief=<question, recommendation, now and after, risk, how to check, where he first said it> "
@@ -61,7 +70,7 @@ def kept(item: dict[str, Any]) -> str:
 
 
 def parts(text: str) -> list[tuple[str, str]]:
-    """The brief cut into (key, text) pieces in the order written: a line that opens with one of the six labels starts that part, and the lines under it belong to it until the next
+    """The brief cut into (key, text) pieces in the order written: a line that opens with one of the labels starts that part, and the lines under it belong to it until the next
     label. Text before the first label (or a brief with no label at all) is one piece with the key "". A label's own line keeps what follows its colon."""
     out: list[list[str]] = []
     for line in text.splitlines():

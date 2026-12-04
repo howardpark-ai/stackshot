@@ -35,8 +35,10 @@ def check(name, cond, got=None):
 # gives for the job list when it is not a list), "new": true (created when the PR was reopened, "after" seconds later; "age" is not read)}. Once the PR was reopened (orphan_replaced holds the
 # second it was), RT_ORPHAN_AFTER is the list when it is set; when it is not, GitHub does what it does: the same runs (a replaced run stays listed, queued, as GitHub keeps it) and one new run of each workflow
 # (and branch) among them, created at that second, in progress with a job. orphan_list(done=True): those new runs completed (the poller's view once they finished). Every run's creation second is in "_t".
+GROUP_HEAD = "7e1a0c9d4b2f6a83c5d7e9f102b4a6c8e0f2a4b6"   # the head commit of the merge group's entry (the entry's headCommit, and the commit whose check runs the stubs list)
 ORPHAN_PY = r'''
 HEAD0 = "abc1234def5678abc1234def5678abc1234def56"
+GROUP_HEAD = "@GROUP_HEAD@"   # the head commit of the merge group's entry
 def tclock():   # the clock the release reads (the date stub's): the start plus every sleep and every look's cost
     import time
     base = int(open(f"{d}/clock-base").read()) if os.path.exists(f"{d}/clock-base") else int(time.time()); add = 0.0
@@ -62,7 +64,7 @@ def orphan_list(done=False):
         if done and r.get("new") and r.get("status", "queued") != "queued": r["status"] = "completed"
         out.append(r)
     return out
-'''
+'''.replace("@GROUP_HEAD@", GROUP_HEAD)
 
 GH_SH = r'''#!/bin/bash
 [ -z "${RT_ENVDUMP:-}" ] || env > "$RT_ENVDUMP"   # a check reads the environment this stub was started in
@@ -289,7 +291,7 @@ if a[:1] == ["api"] and a[1:2] == ["graphql"]:   # GitHub's merge queue. Which q
     oid = env("RT_MERGE_OID") or "0106c0de0106c0de0106c0de0106c0de0106c0de"
     # an entry's enqueuedAt: the second of the last enqueue call the queue accepted; before any, RT_GQ_SINCE seconds before the scenario's start (an entry an earlier release made); none when neither
     since = int(open(f"{d}/enqueued_at").read()) if os.path.exists(f"{d}/enqueued_at") else orphan_base() - int(env("RT_GQ_SINCE")) if env("RT_GQ_SINCE") else None
-    ea = {} if since is None else {"enqueuedAt": iso(since)}
+    ea = {} if since is None else {"enqueuedAt": iso(since), "headCommit": {"oid": GROUP_HEAD}}   # the entry's head is the merge group's commit (GitHub gives it with the entry)
     pr_ = {"queued": {"state": "OPEN", "mergeCommit": None, "mergeQueueEntry": {"state": "QUEUED", "position": 1, **ea}},
            "awaiting": {"state": "OPEN", "mergeCommit": None, "mergeQueueEntry": {"state": "AWAITING_CHECKS", "position": 1, **ea}},
            "unmergeable": {"state": "OPEN", "mergeCommit": None, "mergeQueueEntry": {"state": "UNMERGEABLE", "position": 1, **ea}},
@@ -298,6 +300,16 @@ if a[:1] == ["api"] and a[1:2] == ["graphql"]:   # GitHub's merge queue. Which q
            "mergednocommit": {"state": "MERGED", "mergeCommit": None, "mergeQueueEntry": None},
            "closed": {"state": "CLOSED", "mergeCommit": None, "mergeQueueEntry": None}}[gv]
     print(json.dumps({"data": {"repository": {"pullRequest": pr_}}})); sys.exit(0)
+# The jobs waiting for a runner (release.sh runner_wait_look): `gh api repos/<repo>/commits/<group head>/check-runs?status=queued`. RT_QJOBS = a JSON list of {"name", "age" (seconds queued when the scenario starts; it grows
+# with the fake clock)}; RT_QJOBS_ERR=read | once (the first call only): the call errors, garbage: it answers what is not JSON; every call is a line "queued-check-runs <path>" in orphan_calls. The answer is GitHub's: only the check runs of the group's head, as its `status=queued` filter says.
+if a[:1] == ["api"] and "/check-runs" in a[1] and "status=queued" in a[1]:
+    open(f"{d}/orphan_calls", "a").write("queued-check-runs " + a[1] + "\n")
+    kq = len([l for l in open(f"{d}/orphan_calls").read().splitlines() if l.startswith("queued-check-runs")])   # this call's number
+    if env("RT_QJOBS_ERR") == "read" or env("RT_QJOBS_ERR") == "once" and kq == 1: print("gh: HTTP 502", file=sys.stderr); sys.exit(1)
+    if env("RT_QJOBS_ERR") == "garbage": print("not json"); sys.exit(0)
+    if "/commits/" + GROUP_HEAD + "/" not in a[1]: print(json.dumps({"total_count": 0, "check_runs": []})); sys.exit(0)
+    jobs = json.loads(env("RT_QJOBS") or "[]")
+    print(json.dumps({"total_count": len(jobs), "check_runs": [{"name": j.get("name", "suites"), "status": "queued", "started_at": iso(orphan_base() - int(j.get("age", 0)))} for j in jobs]})); sys.exit(0)
 if a[:1] == ["api"] and "/commits/" in a[1] and "/check-runs" in a[1]:   # the check runs of one commit (the tests job on the updated head); RT_CHECKRUNS: one answer per read, the last repeated: pass | none (not run on this commit)
     kn = int(open(f"{d}/crreads").read()) + 1 if os.path.exists(f"{d}/crreads") else 1
     open(f"{d}/crreads", "w").write(str(kn)); kseq = env("RT_CHECKRUNS", "pass").split(","); kv = kseq[min(kn, len(kseq)) - 1]

@@ -315,8 +315,8 @@ def _refuse(board: str, anchor: str):
 
 
 def load_board_routes() -> dict[str, dict[str, list[dict]]]:
-    """board name → anchor id → [route] for every board but this one that boards_dir lists (core/boards.py). A board that cannot be read is skipped with one log line, never stops the others, and keeps the routes
-    it had when it last could be read (its bindings do not vanish for a failed read); a board folder that is gone drops them."""
+    """board name → anchor id → [route] for every board but this one that boards_dir lists (core/boards.py). A board that cannot be read is skipped with one log line and never stops the others. A board that is skipped
+    (a toml that does not parse, a store gone) or whose folder is gone loses its routes; only a failed child read keeps the routes it had when it last could be read."""
     try: others, skipped = _boards.listing()
     except Exception as e: log.warning("boards not listed: %s", str(e)[:160]); others, skipped = [], []
     others = [b for b in others if not b.main]

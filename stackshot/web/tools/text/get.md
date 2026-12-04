@@ -58,7 +58,7 @@ itself left out) and that item's live state, so nobody relays a stale status: `<
 step is done or dropped a `checklist:` block lists every step in order with its position, status, who marked it and
 when: the positions `update` takes in done=[…] and dropped=[…]. What a write recorded with `said` shows as one line
 each: `Acked-by:`, `Suggested-by:`, `Reported-by:` or `Done-by:` (a pasted result that proves a step, not his words)
-with the session, the time, checked or unchecked, and the quote. A `brief:` block is the item's brief (the text its mover wrote for deciding; the field, not the `brief` tool), printed as stored. The item model is on docs/design. item_id can also be
+with the session, the time, checked or unchecked, and the quote. A `brief:` block is the item's brief (the text its mover wrote for deciding; the field, not the `brief` tool), printed as stored (its Answer: part is the mover's reply to his latest note). The item model is on docs/design. item_id can also be
 a notice id, the six hex characters a message to a project returns ("notice a1b2c3"): get then shows the notice
 instead of an item, with its `sender:`, `sent:` and `project:`, a `text:` excerpt, the router's `ruling:`
 (passed to whom, merged, archived, held or dropped) with its `reason:`, its `rule:` (a code rule or the router's call) and

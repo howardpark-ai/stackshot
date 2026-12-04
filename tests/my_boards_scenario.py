@@ -200,13 +200,16 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
 
     # ================================================================ signing out
     out_link = f'<a href="/ui/logout">{_i18n.t("boards.signout")}</a>'
-    for label, who in (("a member of two boards", ADA), ("a member of one board", DEE), ("a person on no board", GUS)):
+    menu_form = f'<form class="bso" method="get" action="/ui/logout">'
+    for label, who in (("a member of two boards", ADA), ("a member of one board", DEE)):
         r = req("GET", "/", who)
-        check(f"the list page of {label} has the Sign out link once, under the list", r.text.count(out_link) == 1 and r.text.find(out_link) > r.text.find("<main"), r.text[-300:])
+        check(f"the list page of {label} has one Sign out control, the header menu's, and no bare link under the list", r.text.count(menu_form) == 1 and out_link not in r.text, r.text[-300:])
+    r = req("GET", "/", GUS)
+    check("the list page of a person on no board has no header menu, so it keeps the Sign out link, once, under the list", r.text.count(out_link) == 1 and r.text.find(out_link) > r.text.find("<main") and menu_form not in r.text, r.text[-300:])
     nm = _mb.page((("main", "x"),), member=False)
     check("the page without a header or menu (a person who is no member of this board) has the Sign out link and no menu", nm.count(out_link) == 1 and 'class="bsw"' not in nm and "<header" not in body_of(nm), body_of(nm)[:300])
     mem = _mb.page((("main", "x"),), member=True)
-    check("the member's page has the link too", mem.count(out_link) == 1)
+    check("the member's page has the menu's Sign out and no bare link", mem.count(menu_form) == 1 and out_link not in mem)
     for path in ("/index.html", "/items/a1"):
         for who, nrows in ((ADA, 3), (DEE, 2)):
             menu = re.search(r'<div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', req("GET", path, who).text, flags=re.S)
@@ -424,7 +427,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             r = preq("/main", ADA)
             check("... and so is the bare /main", r.status_code == 302 and r.headers["location"] == "/?board=main", (r.status_code, dict(r.headers)))
             r = preq("/?board=main", ADA)
-            check("... and /?board=main is the landing page of the board in place: this board's section alone, at /", r.status_code == 200 and re.findall(r'<section id="(board-[^"]*)"', r.text) == ["board-main"], r.status_code)
+            check("... and /?board=main is the landing page scoped to the board, in place at /: its header title and no tag, this board's states alone, rows flat", r.status_code == 200 and 'class="btag"' not in r.text and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?main</a></p>', r.text) and re.findall(r'<section id="(your-move|agents-at-work|queued-release|waiting-list)"', r.text)[:4] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and "sfold hscope" not in r.text.split('<div id="boards">')[-1] and 'class="bsec' not in r.text, r.status_code)
             r = preq("/", ADA)
             check("... and / is still the list, with this board's row at /?board=main", r.status_code == 200 and rows(r.text) == [("/?board=main", TITLE), ("/?board=side", "side")], rows(r.text))
             r = preq("/", DEE)

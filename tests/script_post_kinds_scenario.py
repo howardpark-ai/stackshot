@@ -1259,6 +1259,19 @@ def part_job_alert_grace():
         check("…another job's call, 11 minutes later, finds it past its window and opens its item", st == 200 and len(open_for("lone.service")) == 1 and len(items()) == n1 + 1
               and sr._session_label(item(open_for("lone.service")[0])["metadata"].get("mover")) == "home-sparrow-builder" and not pending_of("lone.service"), (st, o, items()[-1:]))
         ok("lone.service", "2026-12-04T01:00:00Z")
+        # ---- 4b. one unit's failure never stops the sweep
+        failed("sweep-a.service", "2026-12-04T02:00:00Z"); failed("sweep-b.service", "2026-12-04T02:00:00Z")
+        n2, real, calls = len(items()), ja._jobalert_open_pending, []
+        def _boom_once(mark, rec):
+            calls.append(mark)
+            if len(calls) == 1: raise RuntimeError("a pretend failure of one unit")
+            return real(mark, rec)
+        ja._jobalert_open_pending = _boom_once
+        try: swept = ok("other.service", "2026-12-04T02:11:00Z")
+        except Exception as e: swept = ("raised", repr(e))
+        finally: ja._jobalert_open_pending = real
+        check("a unit whose filing raises (not a ToolError) is logged and the sweep goes on: the next unit's item opens", len(calls) == 2 and len(items()) == n2 + 1 and swept[0] == 200, (swept, calls, len(items()) - n2))
+        ok("sweep-a.service", "2026-12-04T03:00:00Z"); ok("sweep-b.service", "2026-12-04T03:00:00Z")
         # ---- 5. the lead the item goes to
         live = {"lead-new", "leadpair-main", "home-sparrow-builder"}; _hp = _hf.handoff_pane
         _hf.handoff_pane = lambda who, idx=None: "" if who in live else "a retired session, its pane gone"

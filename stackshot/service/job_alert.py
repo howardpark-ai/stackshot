@@ -319,7 +319,7 @@ def _jobalert_sweep(skip: str) -> None:
         elif (_jobalert_now() - _jobalert_instant(rec["first"])).total_seconds() >= _jobalert_grace(rec["unit"]):
             try:
                 _jobalert_open_pending(mark, rec)
-            except ToolError as e:
+            except Exception as e:      # one unit's failure never stops the sweep: it stays pending and the next unit is tried
                 print(f"job alert: the pending failure of {mark} was not filed: {e}", file=sys.stderr, flush=True)
 
 

@@ -742,10 +742,12 @@ _BALANCE_LOGGED: dict[tuple[str, str], float] = {}   # (item, reason) -> when th
 BALANCE_LOG_EVERY = 3600.0
 
 
-def _balance_log_once(gid: str, key: str, now: float, line: str) -> None:
-    """One stderr line for an item the balancer leaves where it is, at most once per `BALANCE_LOG_EVERY` per item and reason (the pass looks at the item every minute for as long as it waits)."""
+def _balance_log_once(gid: str, key: str, now: float, line: str, every: float | None = None, force: bool = False) -> None:
+    """One stderr line for an item the balancer leaves where it is, at most once per `BALANCE_LOG_EVERY` (or `every`) per item and reason (the pass looks at the item every minute for as long as it waits); `force` writes the line
+    whatever the last one was and starts the interval afresh."""
+    every = BALANCE_LOG_EVERY if every is None else every
     last = _BALANCE_LOGGED.get((gid, key))
-    if last is not None and 0 <= now - last < BALANCE_LOG_EVERY:
+    if not force and last is not None and 0 <= now - last < every:
         return
     if len(_BALANCE_LOGGED) > 2000:
         _BALANCE_LOGGED.clear()
@@ -753,19 +755,37 @@ def _balance_log_once(gid: str, key: str, now: float, line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
+def _balance_renames() -> dict[str, str]:
+    """{an old name of a renamed builder, case-folded: the name it has now} from roles.json (`renamed_to`, which the roles build writes from sala's own list of renames); {} when the file has none or cannot be read."""
+    return {k.casefold(): v for k, v in _anc.roles_renamed().items()}
+
+
+def _balance_current(name: str, renames: dict[str, str]) -> str:
+    """The name a builder answers to now: `name` followed through `renames` (a rename chain ends at its last name), else `name` as it is."""
+    return _anc.renamed_final(name, renames) or name
+
+
 def _balance_builders(project: str) -> list[str]:
     """The sessions the balancer may move an item of `project` to, best first: the project's own BUILDERS only (the mandate says build, maintain, merge or engineer: `_handoff.handoff_ranked` classes them 0 and 1). Never another
     project's builder: a project's code is built, reviewed and released by its own builder, and a builder of an unrelated project has a different mandate. With no other builder here the item stays where it is. A reviewer or any
     other background agent is no candidate."""
-    return [n for c, _o, n in _handoff.handoff_ranked(project) if c < 2]
+    ren = _balance_renames()
+    out: list[str] = []
+    for c, _o, n in _handoff.handoff_ranked(project):      # a page may still list the old name of a renamed builder: the hand-off goes to the name its pane answers to now
+        cur = _balance_current(n, ren)
+        if c < 2 and not any(cur.casefold() == o.casefold() for o in out):
+            out.append(cur)
+    return out
 
 
 def _balance_builder_names() -> list[str]:
     """Every background agent, of any project, whose mandate says build, maintain, merge or engineer and that is not retired (raises when the registry cannot be read): who counts as a builder whose item may be balanced.
     Only the item's mover is judged by this; where an item may go is `_balance_builders` (its own project's builders)."""
     reg = _anc.registry()
-    return [n for n, r in _anc.session_roles(reg).items()
-            if r.get("role") == "back" and not r.get("retired") and _router._BUILDER.search(str(((reg.get(r.get("project", "")) or {}).get("agents") or {}).get(n) or ""))]
+    names = [n for n, r in _anc.session_roles(reg).items()
+             if r.get("role") == "back" and not r.get("retired") and _router._BUILDER.search(str(((reg.get(r.get("project", "")) or {}).get("agents") or {}).get(n) or ""))]
+    ren = _balance_renames()
+    return list(dict.fromkeys([*names, *(_balance_current(n, ren) for n in names)]))      # a renamed builder is one builder under both names: its items may be stored under either
 
 
 def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None, status: "Callable[[str], str] | None" = None,
@@ -801,17 +821,41 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
     except Exception as e:  # noqa: BLE001  — with no view of who builds, nothing is judged a builder: nothing moves on a guess
         print(f"balance: builders not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return []
-    is_builder = lambda who: any(_handoff.ho_same(who, n) for n in names)      # noqa: E731
+    ren = _balance_renames()
+    def same(a: Any, b: Any) -> bool:      # one session under its old and its new name (roles.json) is one
+        return _handoff.ho_same(a, b) or _balance_current(str(a), ren).casefold() == _balance_current(str(b), ren).casefold()
+    is_builder = lambda who: any(same(who, n) for n in names)      # noqa: E731
+    if len(names) < 2:
+        _balance_log_once("", "few", now, f"balance: only {len(names)} builder{'' if len(names) == 1 else 's'} read, so nothing can move")
     behind = _hi.balance_queue(items, now, minutes * 60.0, front)
-    rows = _hi.balance_all(items, now, minutes, front, behind, _handoff.ho_same, anchored, is_builder)
+    rows = _hi.balance_all(items, now, minutes, front, behind, same, anchored, is_builder)
+    due_ids = {g for g, _r in rows}
+    for gid in sorted(items, key=_hi._ac._num):      # why a candidate that is not due stays, once an hour per reason
+        if gid in due_ids:
+            continue
+        try:
+            row, why = _hi.balance_look(items, gid, now, minutes, front, behind, same, anchored, is_builder)
+            if row is None and why:
+                mover = _hi._ac._item_view(items, gid)[3]
+                _balance_log_once(gid, "why:" + why, now, f"balance: {gid} stays with {mover}: {why}")
+        except Exception:  # noqa: BLE001  — a line of the journal never stops the pass
+            continue
+    def pass_line(moved_n: int) -> None:      # one line per pass: at most one per balance_minutes, at once when something moved or the builders read changed
+        try:
+            scope = [g for g, it in items.items() if it.get("status") == "open" and (m := _hi._ac._item_view(items, g)[3]) and is_builder(m)]
+            line = f"balance: pass: open {len(scope)}, queued {len([g for g in behind if g in scope])}, due {len(rows)}, moved {moved_n}, builders [{', '.join(names)}]"
+            _balance_log_once("", "pass:" + ",".join(names), now, line, every=max(minutes, 0.0) * 60.0, force=moved_n > 0)
+        except Exception:  # noqa: BLE001
+            pass
     if not rows:
+        pass_line(0)
         return []
     if status is None or dead is None:
         idx = _sr._sessions_index()
         snap = _hooks().audit_mod("agent_state").snapshot() or {}      # the fleet's last agent-state push, read once for the pass: none is {}, which reads every agent unknown
         status = status or (lambda who: _state_word(who, now, snap))
         dead = dead or (lambda who: _handoff.handoff_pane(who, idx))
-    load = _hi.load_counts(_hi.busy_movers(items, now), _handoff.ho_same)
+    load = _hi.load_counts(_hi.busy_movers(items, now), same)
     moved: list[str] = []
     gone: list[tuple[str, str, str]] = []      # (the mover it left, the item, who has it now): the former mover's notice
     told: dict[str, list[tuple[str, str]]] = {}      # -main agent -> (item, line) of its message
@@ -832,8 +876,8 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             if row["capped"]:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
-                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, _handoff.ho_same, anchored, is_builder)
-                    if cur is None or not cur["capped"] or not _handoff.ho_same(cur["mover"], row["mover"]):
+                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, same, anchored, is_builder)
+                    if cur is None or not cur["capped"] or not same(cur["mover"], row["mover"]):
                         continue
                     meta = item.setdefault("metadata", {})
                     _hi.mark_balance_capped(meta, now)
@@ -843,13 +887,13 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                     told.setdefault(main, []).append((gid, f"{lead}: it was moved {_hi.BALANCE_LIFETIME} times to balance the builders and is still not started, so the balancer leaves it with {_sr._session_label(row['mover'])} to the ladders"))
                 print(f"balance: {gid} at its lifetime cap", file=sys.stderr, flush=True)
                 continue
-            to = _hi.pick_least(builders[project], load, status, dead, _handoff.ho_same, row["mover"], row["tried"], front, project)
-            if to and not _hi.balance_ok(row["kind"], _hi.load_of(load, to, _handoff.ho_same), _hi.load_of(load, row["mover"], _handoff.ho_same)):
+            to = _hi.pick_least(builders[project], load, status, dead, same, row["mover"], row["tried"], front, project)
+            if to and not _hi.balance_ok(row["kind"], _hi.load_of(load, to, same), _hi.load_of(load, row["mover"], same)):
                 _balance_log_once(gid, "load", now, f"balance: {gid} stays with {row['mover']}: no builder has few enough open items")      # silent otherwise: a spread that is as good as it can be is no news
             elif to:
                 def still(item: dict[str, Any], st: "_ho.Step") -> bool:      # under the item lock, on the fresh read: still due and still with the mover it was found with; the record goes on the metadata the move saves
-                    cur = _hi.balance_due({**items, st.gid: item}, st.gid, now, minutes, front, behind, _handoff.ho_same, anchored, is_builder)
-                    if cur is None or cur["capped"] or not _handoff.ho_same(cur["mover"], st.frm):
+                    cur = _hi.balance_due({**items, st.gid: item}, st.gid, now, minutes, front, behind, same, anchored, is_builder)
+                    if cur is None or cur["capped"] or not same(cur["mover"], st.frm):
                         return False
                     _hi.mark_balanced(item.setdefault("metadata", {}), now, st.frm, st.to)
                     return True
@@ -862,16 +906,16 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                 if not ok:
                     continue
                 moved.append(gid)
-                _hi.shift(load, row["mover"], to, _handoff.ho_same)
+                _hi.shift(load, row["mover"], to, same)
                 gone.append((row["mover"], gid, to))
                 print(f"balance: {gid} {row['kind']}, moved from {row['mover']} to {to}", file=sys.stderr, flush=True)
-            elif not _hi.balance_others(builders[project], row["mover"], row["tried"], _handoff.ho_same, front, project):
+            elif not _hi.balance_others(builders[project], row["mover"], row["tried"], same, front, project):
                 _balance_log_once(gid, "alone", now, f"balance: {gid} stays with {row['mover']}: no other builder to move it to")      # a mover that is the only builder has nobody to lose: no note, no message
             else:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
-                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, _handoff.ho_same, anchored, is_builder)
-                    if cur is None or cur["capped"] or cur["told_none"] or not _handoff.ho_same(cur["mover"], row["mover"]):
+                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, same, anchored, is_builder)
+                    if cur is None or cur["capped"] or cur["told_none"] or not same(cur["mover"], row["mover"]):
                         continue
                     meta = item.setdefault("metadata", {})
                     _hi.mark_balance_none(meta, now)
@@ -903,4 +947,5 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                         + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall_summary")
         except Exception as e:  # noqa: BLE001
             print(f"balance: {main} not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    pass_line(len(moved))
     return moved

@@ -13,6 +13,7 @@ credential and the caller's signed identity (`Backends.http_headers`), and bound
 from __future__ import annotations
 
 import asyncio
+import sys
 import urllib.parse
 from typing import Any, Awaitable, Callable
 
@@ -51,7 +52,7 @@ def quoted(names: list[str]) -> str:
 
 
 async def over_http(door: Any, board: str, user: str, item: str | None, to: str | None) -> dict[str, Any] | None:
-    """The answer of `GET /frontdoor/owns` of the board `board` for `user`; None when there is none (a board down, slow or refusing, or an answer that is no JSON object)."""
+    """The answer of `GET /frontdoor/owns` of the board `board` for `user`; None when there is none (a board down, slow or refusing, or an answer that is no JSON object holding a true or false for each key asked)."""
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
     try:
         hdr, auth = door.backends.http_headers(board, user)
@@ -61,8 +62,13 @@ async def over_http(door: Any, board: str, user: str, item: str | None, to: str 
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(limit), headers=hdr, auth=auth) as c:
             r = await asyncio.wait_for(c.get(f"{u.scheme}://{u.netloc}{PATH}", params=params), limit)
         got = r.json() if r.status_code == 200 and len(r.content) < 10_000 else None
-        return got if isinstance(got, dict) else None
-    except Exception:      # noqa: BLE001  (a question that fails is a board that claims nothing)
+        asked = [k for k, v in (("item", item), ("to", to)) if v is not None]
+        if isinstance(got, dict) and all(isinstance(got.get(k), bool) for k in asked):
+            return got
+        print(f"owns probe of board {board}: no usable answer (HTTP {r.status_code})", file=sys.stderr, flush=True)
+        return None
+    except Exception as e:      # noqa: BLE001  (a question that fails is a board that claims nothing; the log says how: a timeout, a refused connection, ...)
+        print(f"owns probe of board {board} failed: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return None
 
 
@@ -76,7 +82,7 @@ async def claims(door: Any, mine: list[str], user: str, item: str | None, to: st
 def silent_board(names: list[str], shown: list[str]) -> str:
     """The refusal of a call whose pick would rest on one board's yes while another of the caller's boards did not answer (that one may have said yes too)."""
     who = ", ".join(f'"{n}"' for n in names)
-    return f"board {who} did not answer, so this call cannot be told apart from its words alone; pass board={quoted(shown)} on this call."
+    return f"board {who} did not answer, so this call cannot be placed on one board from its item id or recipient; pass board={quoted(shown)} on this call."
 
 
 def conflict(item_board: str, to_board: str, shown: list[str]) -> str:

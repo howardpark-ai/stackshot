@@ -93,8 +93,8 @@ check("create by a session the map lists: no note", NOTE not in r and r.startswi
 r = mk(BUILD)
 check("create by a listed background agent: no note", NOTE not in r and r.startswith("created"), tail(r))
 r = mk(LATE)
-check("create by a session named for the project and off its map: created, and the reply ends with the note naming its -main agent",
-      r.startswith("created") and tail(r) == f"(note: projects/delta has no agents-map line for {LATE}. Its -main agent is {MAIN}: ask it to list you or to take this work.)", tail(r))
+check("create by a session named for the project and off its map: created, and the reply ends with the note naming its front agent",
+      r.startswith("created") and tail(r) == f"(note: projects/delta has no agents-map line for {LATE}. Its front agent is {MAIN}: ask it to list you or to take this work.)", tail(r))
 g_late = made(r)
 check("…the write itself was not changed by it: the item is stored under the sender", rd(g_late)["metadata"].get("project") == "projects/delta" and _fleet_sessions_registry._session_label(rd(g_late)["metadata"].get("owner")) == LATE, rd(g_late)["metadata"])
 r = mk(STRAY)
@@ -105,8 +105,8 @@ r = mk("nightly-script", mover=BUILD)
 check("create from a script label: no note", NOTE not in r, tail(r))
 r = mk(EX3_ENG, project="projects/example-three")
 g_ax1 = made(r)
-check("the moved page with no agents map: created, the note says so and names the -main agent the page falls to (the scope's general one)",
-      r.startswith("created") and tail(r) == f"(note: projects/example-three has no agents-map line for {EX3_ENG}. The page lists no front agent and no lead; the stand-in -main agent is {MAIN}: ask it to list you or to take this work.)", tail(r))
+check("the moved page with no agents map: created, the note says so and names the fallback agent the page falls to (the scope's general one)",
+      r.startswith("created") and tail(r) == f"(note: projects/example-three has no agents-map line for {EX3_ENG}. The page lists no front agent and no lead; the fallback agent is {MAIN}: ask it to list you or to take this work.)", tail(r))
 g_ax2 = made(mk(EX3_ENG, project="projects/example-three", subject="[home] a second example-three item"))
 g_ax3 = made(mk(EX3_DOCS, project="projects/example-three", mover=EX3_ENG, subject="[home] a third example-three item"))
 g_x3_done = made(mk(EX3_DOCS, project="projects/example-three", subject="[home] a finished example-three item"))
@@ -131,7 +131,7 @@ check("a bare slug names the page in the first pages dir: the rule gives the sam
 r = mk(MAIN, project="delta")
 check("create naming the project by a bare slug, sender listed on its map: created, no note", r.startswith("created") and NOTE not in r, tail(r))
 r = mk(LATE, project="delta")
-check("create naming the project by a bare slug, sender not listed: the note names the page by its key", r.startswith("created") and tail(r) == f"(note: projects/delta has no agents-map line for {LATE}. Its -main agent is {MAIN}: ask it to list you or to take this work.)", tail(r))
+check("create naming the project by a bare slug, sender not listed: the note names the page by its key", r.startswith("created") and tail(r) == f"(note: projects/delta has no agents-map line for {LATE}. Its front agent is {MAIN}: ask it to list you or to take this work.)", tail(r))
 g_slug = made(r)
 r = _wt_update.stackshot_update(item_id=g_slug, sender=MAIN, priority="p2", project="delta")
 check("update naming the project by a bare slug, sender listed: no note", NOTE not in r, tail(r))

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -155,12 +156,13 @@ def agent_boards(boards: list[Board], unreadable: list[tuple[str, str]] | None =
     return out
 
 
-ROLES_FILE = "roles.json"       # projects/project_registry.py ROLES: not imported, that module is above this one
+ROLES_FILE = "roles-own.json"   # projects/project_registry.py ROLES_OWN: not imported, that module is above this one. Each board's own entries, never the merged roles.json (a merged file read back would keep a dropped name alive across boards)
+ROLES_MAX_AGE = 3600            # seconds: a board's file not rewritten for longer is a retired board's, and adds nothing (its server rewrites it at least every ROLES_EVERY)
 
 
-def other_roles() -> tuple[dict[str, dict], dict[str, str]]:
-    """({session name: roles entry}, {session name: permanent id}) read from the `roles.json` of each other board of `listing()` (the files their servers keep in their own state folders), the earlier board
-    of the listing first where two hold a name. Only the `sessions` and `ids` maps are read, never an item or a record. A board with no state folder, no file, or one that is not JSON with an object
+def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, str]]:
+    """({session name: roles entry}, {session name: permanent id}) read from the `roles-own.json` of each other board of `listing()` (the files their servers keep in their own state folders), the earlier board
+    of the listing first where two hold a name. Only the `sessions` and `ids` maps are read, never an item or a record. A board with no state folder, no file, one last modified over `ROLES_MAX_AGE` before `now`, or one that is not JSON with an object
     `sessions` adds nothing, and an entry that is not an object with a string `role` is left out: this never raises, and one broken board never stops the others."""
     sessions: dict[str, dict] = {}
     ids: dict[str, str] = {}
@@ -168,11 +170,15 @@ def other_roles() -> tuple[dict[str, dict], dict[str, str]]:
         boards = listing()[0]
     except OSError:
         return sessions, ids
+    now = time.time() if now is None else now
     for b in boards:
         if b.main or b.state is None:
             continue
         try:
-            doc = json.loads((b.state / ROLES_FILE).read_text(encoding="utf-8"))
+            f = b.state / ROLES_FILE
+            if now - f.stat().st_mtime > ROLES_MAX_AGE:
+                continue
+            doc = json.loads(f.read_text(encoding="utf-8"))
             got, gid = doc["sessions"], doc.get("ids") or {}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue

@@ -41,14 +41,15 @@ def _decision_block(gid: str) -> tuple[str, bool]:
     return _ui_canvas.item_block(gid, fit=True)
 
 
-_PART_LABEL = {      # the label of each of the seven parts, in the page's language (a literal key each, so the catalog check finds it asked for)
+_PART_LABEL = {      # the label of each of the eight parts, in the page's language (a literal key each, so the catalog check finds it asked for)
     "question": lambda: _t("brief.part.question"), "recommendation": lambda: _t("brief.part.recommendation"), "now": lambda: _t("brief.part.now"), "after": lambda: _t("brief.part.after"),
     "risk": lambda: _t("brief.part.risk"), "check": lambda: _t("brief.part.check"), "said": lambda: _t("brief.part.said"),
+    "answer": lambda: _t("brief.part.answer"),
 }
 
 
 def _brief_block(board: Any, gid: str, text: str, facts: str) -> str:
-    """The item's own brief (the text its mover wrote for deciding, model/brief_text.py; not the `brief` tool) drawn part by part: each of its seven labeled parts under the label the
+    """The item's own brief (the text its mover wrote for deciding, model/brief_text.py; not the `brief` tool) drawn part by part: each of its eight labeled parts under the label the
     page's language gives it, any other text as it is. The ask's stakes and date (`facts`) end the block, since the question line they stood beside is not drawn. The panel's own "?" (what the panel is, the canvas above it) is
     drawn by article() at the panel's top right corner."""
     out = []

@@ -1031,6 +1031,11 @@ def _top_fold(sid: str, h2: str, body: str, is_open: bool = False, aside: str = 
     # content and merges its name into the summary's ("Runners Move Runners section"); beside it, the summary keeps the title as its name and the grip its own.
     grip = _pgrip(sid) if sid in _PANEL_LABELS else ""
     return f'<section id="{sid}"><details class="fold" data-fold="{sid}"{" open" if is_open else ""}><summary>{h2}</summary>{body}</details>{grip}{aside}</section>'
+def state_fold(sid: str, title: str, n: int, body: str, which: str) -> str:
+    # The one heading of a state list (Your move, On agent, Queued for release, Waiting): the h2 with its count, open by default for Your move and Queued for release, and Queued for release's "?" beside it.
+    # The home page's lists and the all-boards page's state sections both draw their heading here, so the two cannot drift apart.
+    aside = _xp.explain("queued-release", _t("home.queued_tip"), title) if which == RELEASE_LIST else ""
+    return _top_fold(sid, f'<h2>{esc(title)} <span class="count">{n}</span></h2>', body, is_open=(which in (_home.YOUR_MOVE, RELEASE_LIST)), aside=aside)
 # The header's height: the sticky header (a phone's is not sticky) is as tall as `--hdr` says, which the rows' and sections' scroll margin and a notice that sticks under it read. One copy for home (which swaps its blocks: the
 # swap event) and for every other page (panel_tail).
 _HDR_JS = ("(function(){var h=document.querySelector('header.top');if(!h)return;function hdr(){document.documentElement.style.setProperty('--hdr',(getComputedStyle(h).position==='sticky'?h.offsetHeight:0)+'px')}"
@@ -1960,7 +1965,7 @@ class Board:
         n_call  = [r for r in needs if needs_kind(r) == "call"]
         n_relay = [r for r in needs if needs_kind(r) == "relay"]
         agent   = sorted([r for r in live if not needs_kind(r)], key=sort_key)   # the next move is a session's (status is open|completed, no in-progress)
-        done    = sorted([r for r in rows if r.get("status") == "completed" and (now - r["_updated"]).days <= 14], key=lambda r: r["_updated"], reverse=True)
+        done    = sorted([r for r in rows if r.get("status") == "completed" and not _model.is_moved_stub(r) and (now - r["_updated"]).days <= 14], key=lambda r: r["_updated"], reverse=True)
         n_open  = len(needs) + len(agent)              # active open items only; the totals drawn (brief(), the stat tiles, board.md) add the held ones
         open_rows = needs + agent + held               # on hold is a kind of on agent: parked work on the agent side keeps its project row
         by_proj = {}                                   # project page → open items (the index is by project, sessions are a column)
@@ -4256,10 +4261,9 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         """One of the four lists as a top-level fold: Your move and Queued for release render open, On agent and Waiting closed, and each keeps the person's own choice per browser (_FOLD_JS). The heading is the list's name and its count; the rows are the one row,
         in a foldable subsection per scope (scope_sections: the scope's name and row count in the summary, the Closed page's h3.iscope, open even in a list that starts closed); a list with no rows keeps its one empty line.
         Queued for release says what it holds behind a "?" beside its fold: its count card carries the same words in a title, which a tap on that link never shows."""
-        aside = _xp.explain("queued-release", _t("home.queued_tip"), title) if which == RELEASE_LIST else ""
-        if not pairs: return _top_fold(sid, f'<h2>{esc(title)} <span class="count">0</span></h2>', f'<p class="empty">{esc(empty)}</p>', is_open=(which in (_home.YOUR_MOVE, RELEASE_LIST)), aside=aside)
+        if not pairs: return state_fold(sid, title, 0, f'<p class="empty">{esc(empty)}</p>', which)
         body = self.scope_sections(f"home.{sid}", pairs, lambda p: self.home_row(p[0], p[1], which, named=True), row=lambda p: p[0])
-        return _top_fold(sid, f'<h2>{esc(title)} <span class="count">{len(pairs)}</span></h2>', body, is_open=(which in (_home.YOUR_MOVE, RELEASE_LIST)), aside=aside)
+        return state_fold(sid, title, len(pairs), body, which)
     def home_counts(self, lists=None, off_home=False, totals=None, closed_href=""):
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):
         one card per count, the number over its label, each a link: Your move, On agent, Queued for release and Waiting to their lists, Closed to the Closed page (/closed, the Landed page renamed).
@@ -4288,7 +4292,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                     + card("#waiting-list", "", _ui.title(_ui.WAITING), totals[_home.WAITING])
                     + card(closed_href, "" if totals["closed"] else " zero", _ui.word(_ui.CLOSED), totals["closed"], _t("home.closed_tip") + (_t("home.closed_tip_new", n=totals["new"]) if totals["new"] else ""), new=totals["new"]) + '</nav>')
         nl = self.landed_count()        # the closes of agents that he has not cleared: exactly the lines of the New section of the Closed page
-        nd = len(self.done)             # the items closed in the last 14 days, done, dropped and superseded alike: exactly the rows of the Last 14 days section
+        nd = len(self.done)             # the items closed in the last 14 days, done, dropped and superseded alike, a stub a move left behind not among them: exactly the rows of the Last 14 days section
         return (f'<nav class="hcards" id="counts" aria-label="{esc(_t("home.counts"))}">'
                 + card(at + "#your-move", " call", _ui.title(_ui.YOUR_MOVE), len(lists[_home.YOUR_MOVE]))
                 + card(at + "#agents-at-work", "", _ui.title(_ui.AGENT), len(lists[_home.AGENTS]))
