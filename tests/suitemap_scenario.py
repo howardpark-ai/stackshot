@@ -1617,10 +1617,11 @@ for kind in EVENTS:
 check("…the two settings of `suites` expect different runs for a queue branch (so the check above fails when the file and the workflow disagree), and a queue branch with select runs no shard and no step of the full run's verdict, only the selection in the `suites` job",
       expected("a push to a queue branch", "select") != expected("a push to a queue branch", "all")
       and (mq["suites"] != "select" or (not got["a push to a queue branch"]["shards"] and got["a push to a queue branch"]["measured steps"] == [] and got["a push to a queue branch"]["selection"])), got["a push to a queue branch"])
-def pool(expr, event, ref, hosted_var, hosted_input):
+def pool(expr, event, ref, hosted_var, hosted_input, heavy_var=None):
     """the labels a `runs-on:` expression gives: GitHub's && and || return an operand like Python's and/or, so the file's `A && 'x' || B && C && 'y' || 'z'` shape is evaluated as it stands, then fromJSON"""
     e = " ".join(str(expr).replace("${{", " ").replace("}}", " ").split())
     e = re.sub(r"vars\.CI_HOSTED == 'true'", repr(hosted_var), e)
+    e = re.sub(r"vars\.HEAVY_RUNNER", repr(heavy_var), e)   # the repository variable: None (unset) or its JSON text
     e = re.sub(r"github\.event_name == '([^']*)'", lambda m: repr(event == m.group(1)), e)
     e = re.sub(r"github\.ref == '([^']*)'", lambda m: repr(ref == m.group(1)), e)
     e = e.replace("inputs.hosted", repr(hosted_input))
@@ -1630,18 +1631,23 @@ def pool(expr, event, ref, hosted_var, hosted_input):
     m = re.fullmatch(r"fromJSON\((.*)\)", e)
     if not m: raise ValueError(f"a `runs-on:` outside the shape this test reads: {expr!r}")
     inner = m.group(1).replace("&&", " and ").replace("||", " or ")
-    if re.sub(r"True|False|and|or|\(|\)|\s|L\d+", "", inner): raise ValueError(f"a `runs-on:` outside the subset this test reads: {expr!r} -> {inner!r}")
+    if re.sub(r"True|False|None|and|or|\(|\)|\s|L\d+", "", inner): raise ValueError(f"a `runs-on:` outside the subset this test reads: {expr!r} -> {inner!r}")
     return json.loads(eval(inner, {"__builtins__": {}}, {f"L{i}": l[1:-1] for i, l in enumerate(lits)}))
 UBU, LIGHT, HEAVY = "ubuntu-latest", ["self-hosted", "pool", "light"], ["self-hosted", "pool", "heavy"]
+HEAVY_SELF = ["self-hosted", "heavy"]
 bad = []
 for kind, (ev, ref, *_) in EVENTS.items():
     for hv, hi in ((False, False), (True, False), (False, True)):
         if hi and ev != "workflow_dispatch": continue   # the manual input exists on a manual run only
-        for jname, job, light in (("proof", prj, True), ("shards", pj, True), ("measure", mj, False), ("suites", uj, ev == "push" and ref == "refs/heads/main")):
+        for jname, job, light in (("proof", prj, True), ("shards", pj, True), ("suites", uj, ev == "push" and ref == "refs/heads/main")):
             want = UBU
             have_pool = pool(job["runs-on"], ev, ref, hv, hi)
             if have_pool != want: bad.append((jname, kind, hv, hi, have_pool, want))
-check("tests.yml: the proof job, the shard plan, the shards and the `suites` job run on ubuntu-latest for every kind of event (the whole `runs-on` expression evaluated)",
+        # the shards (`measure`) follow the repository variable HEAVY_RUNNER: hosted while it is unset or empty, the labels it holds otherwise, for every kind of event
+        for var, want in ((None, [UBU]), ("", [UBU]), ('["self-hosted","heavy"]', HEAVY_SELF), ('["ubuntu-latest"]', [UBU])):
+            have_pool = pool(mj["runs-on"], ev, ref, hv, hi, var)
+            if have_pool != want: bad.append(("measure", kind, var, have_pool, want))
+check("tests.yml: the proof job, the shard plan and the `suites` job run on ubuntu-latest for every kind of event, and the shards (`measure`) on ubuntu-latest while HEAVY_RUNNER is unset or empty and on the runner it names otherwise (the whole `runs-on` expression evaluated)",
       not bad and len(EVENTS) == 9, bad[:3])
 # GitHub's native merge queue (merge_group): THE GATE. Its run is the full run, PLAIN, in shards, and its `suites` job (the check main requires) is never skipped; no map is made, saved or published in it
 MG, MAINPUSH, PROVEN = "a merge-queue entry", "a push to main", "a proven push to main"
