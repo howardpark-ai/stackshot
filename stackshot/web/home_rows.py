@@ -149,7 +149,7 @@ def _start_ok(t: Start) -> bool:
     return t.tag != "form" or "action" in at
 
 _lock = threading.Lock()
-_kept: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}      # (language, viewer) -> (when, rows)
+_kept: dict[tuple[str, str, int], tuple[float, dict[str, Any]]] = {}      # (language, viewer, page) -> (when, rows)
 
 
 def viewer_of(address: str) -> str:
@@ -161,7 +161,12 @@ def viewer_of(address: str) -> str:
     return p.name if p is not None else ""
 
 
-def _draw(viewer: str) -> dict[str, Any]:
+def pages_of(n: int) -> int:
+    """The pages of CLOSED_ROWS that a list of `n` closed items makes (at least 1)."""
+    return max(1, -(-n // CLOSED_ROWS))
+
+
+def _draw(viewer: str, page: int = 1) -> dict[str, Any]:
     from stackshot.core import store as _store
     from stackshot.web import ui as _ui
     from stackshot.web.ui import render as R
@@ -172,22 +177,24 @@ def _draw(viewer: str) -> dict[str, Any]:
         out["counts"][name] = len(lists[name])
         out["lists"][name] = [board.home_row(r, mod, name) for r, mod in lists[name][:ROWS_MAX]]
     out["counts"][CLOSED] = len(board.done)
-    out["lists"][CLOSED] = [board.done_row(r, named=True) for r in board.done[:CLOSED_ROWS]]
+    page = min(max(page, 1), pages_of(len(board.done)))      # the page of the Last 14 days list asked for (`closed_page` in the answer says which one is drawn; a board of an older release sends none and draws the first)
+    out["closed_page"] = page
+    out["lists"][CLOSED] = [board.done_row(r, named=True) for r in board.done[(page - 1) * CLOSED_ROWS:page * CLOSED_ROWS]]
     out["new"] = board.landed_count()      # the closes of agents not cleared yet: the "N new" of the Closed card
     out["lists"][LANDED] = [board.landed_line(rec, r) for rec, r in board.landed_rows()[:ROWS_MAX]]      # the rows of the New section, newest first: the page that shows several boards' closed rows places them and posts each Clear to this board
     return out
 
 
-def read(viewer: str) -> dict[str, Any]:
-    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages."""
+def read(viewer: str, page: int = 1) -> dict[str, Any]:
+    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages."""
     from stackshot.web import i18n as _i18n
-    key = (_i18n.current(), viewer)
+    key = (_i18n.current(), viewer, page)
     now = time.monotonic()
     with _lock:
         have = _kept.get(key)
         if have and now - have[0] < CACHE_SECONDS:
             return have[1]
-    got = _draw(viewer)
+    got = _draw(viewer, page)
     with _lock:
         _kept[key] = (time.monotonic(), got)
         while len(_kept) > CACHE_MAX:

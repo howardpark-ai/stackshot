@@ -56,7 +56,8 @@ def make(mcp: Any):
             if refused is not None:
                 return refused
             viewer = who if len(_members.members()) > 1 else ""
-            return JSONResponse(await run_in_threadpool(_rows.read, viewer), headers=_NO_STORE)
+            page = request.query_params.get("page", "")      # the page of the Last 14 days rows (home_rows.CLOSED_ROWS to a page); anything but a whole number is the first
+            return JSONResponse(await run_in_threadpool(_rows.read, viewer, int(page) if page.isdecimal() and len(page) < 9 else 1), headers=_NO_STORE)
         except Exception as e:  # noqa: BLE001  (a read that failed says so and nothing more)
             print(f"home lists read failed: {e.__class__.__name__}", file=sys.stderr, flush=True)
             return JSONResponse({"error": "unavailable"}, status_code=503, headers=_NO_STORE)

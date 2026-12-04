@@ -13,13 +13,14 @@ and reports; this module only cues it. Switching `mode` back to "agent" is the r
     <paths.state>/audit/cue.lock                the exclusive lock a cue (and `audit.py run`) takes around the check "is a run in progress" and the writing of the running record
     <paths.state>/audit/run.log                 the output of the detached run the button starts
 
-A cue comes from the timer (stackshot-audit.timer → `audit.py cue scheduled`, every day at each time of [audit] at) or from the board's "Audit now" button (POST /audit/now → cue("button")). In script
+A cue comes from the timer (stackshot-audit.timer → `audit.py boards`, which cues every board of the registry, at each time of [audit] at: `at = "hourly"` is the top of every hour) or from the board's "Audit now" button (POST /audit/now → cue("button")). In script
 mode the timer's `audit.py cue scheduled` runs the audit in its own process, and the button's cue writes the running record and starts `audit.py run` as a detached process (the call
 returns at once); in agent mode a cue is one line pushed to the agent through push.py, the same delivery the wake pass uses. Either way: 202 started or delivered · 409 a run is in
 progress · 404 [audit] enabled is false · 503 the run could not start (agent mode: the agent is not live; push.py's own answer is in the text). A record whose `finished` is null and
 whose `started` is two hours old or more is a crashed run, not a running one: it does not hold a new cue back.
 
     audit.py cue <reason>     start the audit now (the mode decides how); prints the outcome, exit 0 on 202, 1 otherwise
+    audit.py boards [--dry-run]  the scheduled audit over every board of the registry (all_boards.py): one `cue scheduled --registry` per board, each with that board's own config; --dry-run lists the boards
     audit.py run [--dry-run]  one script-mode run now (audit_run.py), refused (exit 1) while a run is in progress, when [audit] enabled is false or when the mode is "agent"; --dry-run lists
                               the field findings and the suspects, makes no model call, sends nothing, writes no record, and is never refused
     audit.py status           print GET /audit/status's JSON
@@ -67,6 +68,8 @@ from pathlib import Path
 from typing import Any
 
 from stackshot import paths as _paths
+
+REGISTRY_ENV = "STACKSHOT_AUDIT_REGISTRY"      # "1" in the environment of a run the registry-level audit starts for one board (all_boards.py): a board with no [audit] enabled is audited too
 HERE = _paths.ROOT
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import interp as _interp  # noqa: E402  — a missing interpreter (its uv environment deleted) never stops a delivery
@@ -178,6 +181,8 @@ def next_run(now: float | None = None) -> float | None:
         return None
     z = _cfg.tz()
     t = dt.datetime.fromtimestamp(time.time() if now is None else now, z)
+    if _cfg.audit_hourly():      # `at = "hourly"`: the top of the next hour
+        return (t.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)).timestamp()
     best: float | None = None
     for day in (t.date(), t.date() + dt.timedelta(days=1)):
         for hhmm in _cfg.audit_at():
@@ -263,7 +268,7 @@ def claim(now: float) -> tuple[int, str]:
         run = running(now)
         if run is not None:
             return 409, f"an audit is running since {_when(_epoch(run.get('started')))}"
-        if not _cfg.audit_enabled():
+        if not _cfg.audit_enabled() and not (os.environ.get(REGISTRY_ENV) == "1" and _cfg.audit_registry_on()):
             return 404, "the audit is not enabled on this instance ([audit] enabled)"
         if _cfg.audit_mode() != "script":
             return 0, ""
@@ -317,6 +322,14 @@ def main(argv: list[str]) -> int:
         code, text = cue(argv[1], inline=True)
         print(text)
         return 0 if code == 202 else 1
+    if len(argv) == 3 and argv[0] == "cue" and argv[2] == "--registry":      # a run for one board of the registry (all_boards.py): a run in progress or a board that opted out is no failure
+        os.environ[REGISTRY_ENV] = "1"
+        code, text = cue(argv[1], inline=True)
+        print(text)
+        return 0 if code in (202, 404, 409) else 1
+    if argv[:1] == ["boards"]:
+        from stackshot.audit import all_boards  # noqa: PLC0415 — only the boards verb needs it
+        return all_boards.main(argv[1:])
     if argv == ["status"]:
         print(json.dumps(status(), ensure_ascii=False, indent=2))
         return 0
@@ -346,7 +359,7 @@ def main(argv: list[str]) -> int:
         return registry_report.main(argv[1:])
     if argv[:1] == ["orphans"] and set(argv[1:]) <= {"--apply"}:
         return orphans("--apply" in argv)
-    print("usage: audit.py cue <reason> | run [--dry-run] | status | scan [--weekly] [--dry-run] | refusals [--dry-run] [--force] [--week DATE] | catches [--dry-run] [--force] [--day DATE] | next-check [--line|--json] | board-check [--line|--json] | page-agents [--line|--json] | registry [--line|--json] | orphans [--apply]", file=sys.stderr)
+    print("usage: audit.py cue <reason> | boards [--dry-run] | run [--dry-run] | status | scan [--weekly] [--dry-run] | refusals [--dry-run] [--force] [--week DATE] | catches [--dry-run] [--force] [--day DATE] | next-check [--line|--json] | board-check [--line|--json] | page-agents [--line|--json] | registry [--line|--json] | orphans [--apply]", file=sys.stderr)
     return 2
 
 

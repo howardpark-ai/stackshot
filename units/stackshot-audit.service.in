@@ -1,4 +1,4 @@
-# stackshot-audit.service — one run of the board audit (`stackshot audit cue scheduled`), followed by the rulebook scan. With [audit] mode = "script" (the default)
+# stackshot-audit.service — one run of the board audit over every board of the registry (`stackshot audit boards`: `cue scheduled` once per board, each with its own config; there is no unit per board), followed by the rulebook scan. With [audit] mode = "script" (the default)
 # it runs the audit module's script in this unit: the field checks in code, then one `claude -p` call per suspect item, at most [audit] max_calls (40) a run,
 # one after the other; with mode = "agent" it pushes one line to the audit agent's session through the push program instead, as the board's "Audit now" button did before.
 # A run already in progress, or [audit] enabled = false, refuses it. Started by stackshot-audit.timer. Install: ./install.sh units (only with [audit] enabled = true)
@@ -16,19 +16,19 @@ X-Runs-With=servers
 
 [Service]
 Type=oneshot
-# the script run makes up to 40 sequential model calls, each limited by [router] timeout_seconds; two hours is the ceiling audit.py's running record also uses
-TimeoutStartSec=2h
+# one board's script run makes up to 40 sequential model calls, each limited by [router] timeout_seconds; two hours is the ceiling audit.py's running record also uses, and the boards run one after the other, so the unit gets six; a run still going at the next hour is not started twice (a oneshot unit that is active ignores its timer)
+TimeoutStartSec=6h
 WorkingDirectory=@CHECKOUT@
 Environment=STACKSHOT_CONFIG=@CONFIG@
 Environment=PATH=@HOME@/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=@UV@ run --project @CHECKOUT@ --locked stackshot audit cue scheduled
+ExecStart=@UV@ run --project @CHECKOUT@ --locked stackshot audit boards
 # the rulebook scan runs after the run, so after its page checks (no model; one note per instruction file with a stale tool, parameter, sala flag or retired term, to its keeper; the run
-# never reads its result; in mode = "agent" the unit only pushes a cue and exits, so the scan runs before the agent works, as it did before). ExecStartPost runs only when the run ended without error: a run that failed or was refused (one already in progress) skips the scan until the next run. The "-" keeps
+# never reads its result; in mode = "agent" the unit only pushes a cue and exits, so the scan runs before the agent works, as it did before). ExecStartPost runs only when ExecStart exits 0, and `stackshot audit boards` exits 0 once it has run every board (a board whose run failed or timed out is named in its output and never fails the unit, so one broken board never skips the scans); it exits nonzero only when it cannot run at all (the board list cannot be read, or holds no board), and then the scans wait for the next run. The "-" keeps
 # a failed scan from failing the unit, `timeout 300` keeps a slow one from holding the unit past five minutes, and [rulebook_scan] enabled = false (the default) makes it a no-op. `--weekly` makes the scan run once a week: the first run of a Monday-to-Sunday week scans and records the week, the unit's other runs that week skip it (a scan that could not deliver a note does not record the week, so the next run tries again). A note already sent
 # and still true is not sent again
 ExecStartPost=-/usr/bin/timeout 300 @UV@ run --project @CHECKOUT@ --locked python -m stackshot.tools.rulebook_scan run --weekly
-# the weekly count of refused board writes, then the daily analysis of refusals and retries of every tool's calls (no model; each a message that asks nothing, the count once per finished Monday-to-Sunday week and the analysis once per day, on a day with a refusal, so the unit's two runs a day send each once); [refusal_report] enabled = false (the default) makes it a no-op.
+# the weekly count of refused board writes, then the daily analysis of refusals and retries of every tool's calls (no model; each a message that asks nothing, the count once per finished Monday-to-Sunday week and the analysis once per day, on a day with a refusal, so the unit's runs in a day, whether two or one an hour, send each once); [refusal_report] enabled = false (the default) makes it a no-op.
 # Run through `stackshot audit` (the locked project environment), like the cue above
 ExecStartPost=-/usr/bin/timeout 120 @UV@ run --project @CHECKOUT@ --locked stackshot audit refusals
-# the daily count of a hook's catches (no model; a message that asks nothing, once per finished day, so the unit's two runs a day send it once); [catch_report] enabled = false (the default) makes it a no-op. Run through `stackshot audit`, like the line above
+# the daily count of a hook's catches (no model; a message that asks nothing, once per finished day, so the unit's runs in a day, whether two or one an hour, send it once); [catch_report] enabled = false (the default) makes it a no-op. Run through `stackshot audit`, like the line above
 ExecStartPost=-/usr/bin/timeout 120 @UV@ run --project @CHECKOUT@ --locked stackshot audit catches
