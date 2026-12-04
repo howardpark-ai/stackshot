@@ -134,7 +134,7 @@ check("g: a failed cancel is exit 1, the others are cancelled", r.returncode == 
 src = pathlib.Path(STACK, "release.sh").read_text()
 a = src.index("sweep_queue() {"); b = src.index("\n}\n", a) + 3
 fn = src[a:b]
-check("h: release.sh calls sweep_queue inside wait_merged", "sweep_queue" in src[src.index("wait_merged() {"):] and 'SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE:-$HERE/tools/sweep_queue_runs.py}"' in src)
+check("h: release.sh calls sweep_queue inside wait_merged", "sweep_queue" in src[src.index("wait_merged() {"):] and 'SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE-$HERE/tools/sweep_queue_runs.py}"' in src)
 LOG = T / "say.log"
 
 
