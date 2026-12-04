@@ -37,6 +37,7 @@ section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;al
 section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow-wrap:anywhere}section.bsec>.bhead .xp{margin-left:-6px}
 section.bsec.empty>.bhead h2.bname{color:var(--mut);font-weight:400}section.bsec.empty>.bhead h2.bname a{color:var(--mut)}
 section.bsec.off{opacity:.78}section.bsec.off h2.bname{color:var(--mut)}section.bsec.off p.why{margin:0 0 4px;color:var(--mut);font-size:13px}
+#boards details.sfold>summary>h3.iscope{border-bottom-color:var(--line)}
 #boards details.more{margin-top:8px}#boards details.more>summary{cursor:pointer;color:var(--mut);font-size:13px}
 """
 

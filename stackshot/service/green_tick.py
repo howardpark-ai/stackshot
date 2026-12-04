@@ -147,21 +147,36 @@ def release_queue() -> set[int]:
         return set()
 
 
-MERGE_QUEUE_QUERY = "query($org: String!, $repo: String!, $branch: String!) { repository(" + "own" + "er: $org, name: $repo) { mergeQueue(branch: $branch) { entries(first: 100) { nodes { pullRequest { number } } } } } }"
+MERGE_QUEUE_QUERY = ("query($org: String!, $repo: String!, $branch: String!, $after: String) { repository(" + "own" + "er: $org, name: $repo) { mergeQueue(branch: $branch) { entries(first: 100, after: $after) "
+                     "{ pageInfo { hasNextPage endCursor } nodes { pullRequest { number } } } } } }")
+QUEUE_PAGES = 5      # pages of 100 entries read per queue; a queue longer than that is read as far as this, and the rest counts as not queued (the notice is the same one any unqueued pull request gets)
 
 
-def _queue_entries(repo: str) -> set[int] | None:
-    """The numbers of the pull requests in `repo`'s GitHub merge queue (branch main); None when that is not known (no merge queue on the repository, an error, a rate limit): never raises."""
+def _queue_entries(repo: str, branch: str = "main") -> set[int] | None:
+    """The numbers of the pull requests in the GitHub merge queue of `repo`'s `branch`; None when that is not known (no merge queue on the branch, an error, a rate limit): never raises.
+    One page holds 100 entries, so the pages are followed by the cursor (up to QUEUE_PAGES): a pull request past position 100 is still seen as queued, not given a false notice."""
     try:
         c = _checks.check_gh(repo)
         org, _, name = repo.partition("/")
-        r = c.request("POST", "/graphql", {"query": MERGE_QUEUE_QUERY, "variables": {"org": org, "repo": name, "branch": "main"}}, read=True)
-        if not isinstance(r, dict) or r.get("errors"):
-            return None
-        mq = (((r.get("data") or {}).get("repository") or {}).get("mergeQueue"))
-        if not isinstance(mq, dict):
-            return None
-        return {int(x["pullRequest"]["number"]) for x in ((mq.get("entries") or {}).get("nodes") or []) if isinstance(x, dict) and isinstance(x.get("pullRequest"), dict)}
+        out: set[int] = set()
+        after: str | None = None
+        for _page in range(QUEUE_PAGES):
+            v: dict[str, Any] = {"org": org, "repo": name, "branch": branch}
+            if after:
+                v["after"] = after
+            r = c.request("POST", "/graphql", {"query": MERGE_QUEUE_QUERY, "variables": v}, read=True)
+            if not isinstance(r, dict) or r.get("errors"):
+                return None
+            mq = (((r.get("data") or {}).get("repository") or {}).get("mergeQueue"))
+            if not isinstance(mq, dict):
+                return None
+            es = mq.get("entries") or {}
+            out |= {int(x["pullRequest"]["number"]) for x in (es.get("nodes") or []) if isinstance(x, dict) and isinstance(x.get("pullRequest"), dict)}
+            pi = es.get("pageInfo") or {}
+            after = str(pi.get("endCursor") or "")
+            if not pi.get("hasNextPage") or not after:
+                break
+        return out
     except Exception as e:  # noqa: BLE001  — unknown, not queued: the pass goes on as it did before the merge queue was read
         print(f"green pr: {repo} merge queue not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
         return None
@@ -187,7 +202,7 @@ def _client_get(repo: str, rest: str, params: dict[str, Any] | None = None) -> A
 
 
 def _open_prs(repo: str) -> list[dict[str, Any]] | None:
-    """The open pull requests of `repo` as {repo, n, refs, sha, draft}; None when GitHub could not be read (the repository's records are left as they are)."""
+    """The open pull requests of `repo` as {repo, n, refs, sha, draft, base} (base: the branch the pull request merges into, which is the branch of the merge queue it waits in); None when GitHub could not be read (the repository's records are left as they are)."""
     try:
         r = _client_get(repo, "/pulls", {"state": "open", "per_page": LIST_MAX})
     except (_gh.GitHubDown, _gh.GitHubError) as e:
@@ -196,7 +211,8 @@ def _open_prs(repo: str) -> list[dict[str, Any]] | None:
     out: list[dict[str, Any]] = []
     for p in r if isinstance(r, list) else []:
         try:
-            out.append({"repo": repo, "n": int(p["number"]), "refs": _mlog.refs(p.get("body")), "sha": str((p.get("head") or {}).get("sha") or ""), "draft": bool(p.get("draft"))})
+            out.append({"repo": repo, "n": int(p["number"]), "refs": _mlog.refs(p.get("body")), "sha": str((p.get("head") or {}).get("sha") or ""), "draft": bool(p.get("draft")),
+                        "base": str((p.get("base") or {}).get("ref") or "main")})
         except (KeyError, TypeError, ValueError):
             continue
     return out
@@ -300,7 +316,7 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
         if _cfg.canon_repo(key.partition("#")[0]) in listed and key not in live:
             del prs[key]      # merged or closed, or no live item is tied to it now (a wait, a hold, a close): the clock is dropped
     acted: list[str] = []
-    mq: dict[str, set[int] | None] = {}      # per repository, one read a pass
+    mq: dict[tuple[str, str], set[int] | None] = {}      # per repository and base branch, one read a pass
     for key, gids in live.items():
         row = by_key[key]
         d = _detail(row["repo"], row["n"])
@@ -311,9 +327,10 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
         sha = str((d.get("head") or {}).get("sha") or row["sha"])
         is_q = green and queued(row["repo"], row["n"], d.get("auto_merge"), now)
         if green and not is_q:      # the merge queue is read only when nothing else says queued
-            if row["repo"] not in mq:
-                mq[row["repo"]] = _queue_entries(row["repo"])
-            is_q = queued(row["repo"], row["n"], d.get("auto_merge"), now, mq[row["repo"]])
+            qk = (row["repo"], row["base"])
+            if qk not in mq:
+                mq[qk] = _queue_entries(row["repo"], row["base"])
+            is_q = queued(row["repo"], row["n"], d.get("auto_merge"), now, mq[qk])
         if not green or is_q:
             prs[key] = {"sha": sha}      # not green, a draft, or queued: no clock
             continue

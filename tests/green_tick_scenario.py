@@ -84,9 +84,9 @@ def waits_after(i, dep):
 
 class Hub:
     """GitHub as the pass sees it: the open list, the detail of each pull request, a down switch."""
-    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_mode = "ok"; self.gql = []
-    def pr(self, n, ref, sha="s1", state="clean", draft=False, auto=None, merged=False):
-        self.prs[n] = {"number": n, "body": f"Why\n\nSee board#{ref}.", "head": {"sha": sha}, "draft": draft, "state": "closed" if merged else "open", "merged": merged, "mergeable_state": state, "auto_merge": auto}
+    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_by = {}; self.queue_mode = "ok"; self.gql = []
+    def pr(self, n, ref, sha="s1", state="clean", draft=False, auto=None, merged=False, base="main"):
+        self.prs[n] = {"number": n, "body": f"Why\n\nSee board#{ref}.", "head": {"sha": sha}, "draft": draft, "state": "closed" if merged else "open", "merged": merged, "mergeable_state": state, "auto_merge": auto, "base": {"ref": base}}
     repo_id = 0
     def repo_path(self, rest=""): return f"/repos/acme/widgets{rest}"
     def request(self, method, path, body=None, params=None, etag=False, **k):
@@ -102,7 +102,8 @@ class Hub:
             if self.queue_mode == "errors": return {"errors": [{"message": "rate limited"}], "data": None}
             if self.queue_mode == "none": return {"data": {"repository": {"mergeQueue": None}}}
             if self.queue_mode == "garbage": return {"data": "x"}
-            return {"data": {"repository": {"mergeQueue": {"entries": {"nodes": [{"pullRequest": {"number": n}} for n in self.queue]}}}}}
+            v_ = body["variables"]; q_ = self.queue_by.get(v_["branch"], self.queue if v_["branch"] == "main" else []); off_ = int(v_.get("after") or 0)      # the queue of the asked branch, 100 entries a page, the cursor is the offset
+            return {"data": {"repository": {"mergeQueue": {"entries": {"pageInfo": {"hasNextPage": off_ + 100 < len(q_), "endCursor": str(off_ + 100)}, "nodes": [{"pullRequest": {"number": n}} for n in q_[off_:off_ + 100]]}}}}}
         if path.endswith("/pulls"): return [p for p in self.prs.values() if p["state"] == "open"]
         return self.prs[int(path.rsplit("/", 1)[1])]
 HUB = Hub()
@@ -256,6 +257,37 @@ try:
     check("queued() reads the entries it is given and nothing when they are unknown", gt.queued("acme/widgets", 7, None, now0, {7, 8}) and not gt.queued("acme/widgets", 7, None, now0, {8}) and not gt.queued("acme/widgets", 7, None, now0, None), None)
     HUB.queue = [3, 4]; HUB.queue_mode = "ok"; ok_ = gt._queue_entries("acme/widgets"); HUB.queue_mode = "down"; bad_ = gt._queue_entries("acme/widgets"); HUB.queue_mode = "ok"; HUB.queue = []
     check("the entries of a repository's queue are read as numbers, and an answer that fails is None (unknown), never raised", ok_ == {3, 4} and bad_ is None, (ok_, bad_))
+
+    # a queue of more than 100 entries is read by its cursor: a pull request past position 100 is queued, not told
+    T2 = T0 + 800 * MIN
+    put(210); HUB.pr(60, 210); HUB.queue = list(range(1000, 1230)) + [60]; g0_ = len(HUB.gql)
+    tick(T2); tick(T2 + 31 * MIN); g1_ = len(HUB.gql) - g0_
+    check("a green pull request at position 231 of its merge queue is queued: no notice, no clock (the queue is read page by page)", not green_msgs(needle=f"{KEY}60") and not history(210) and prs_state()[KEY + "60"].get("since") is None, (green_msgs(needle=f"{KEY}60"), prs_state().get(KEY + "60")))
+    check("…the queue of 231 is three pages of 100 a read (two reads in the two passes), the cursor of each page sent with the next", g1_ == 6 and [q_["variables"].get("after") for q_ in HUB.gql[g0_:g0_ + 3]] == [None, "100", "200"], (g1_, [q_["variables"] for q_ in HUB.gql[g0_:g0_ + 3]]))
+    HUB.queue = [1, 2]; HUB.gql.clear(); short_ = gt._queue_entries("acme/widgets"); short_calls_ = len(HUB.gql)
+    check("a queue of 100 or fewer is one page", short_ == {1, 2} and short_calls_ == 1, (short_, short_calls_))
+    HUB.queue = list(range(1000, 1000 + 100 * gt.QUEUE_PAGES + 50)); HUB.gql.clear(); long_ = gt._queue_entries("acme/widgets")
+    check("a queue longer than QUEUE_PAGES pages is read as far as the bound and the read stops there", long_ is not None and len(long_) == 100 * gt.QUEUE_PAGES and len(HUB.gql) == gt.QUEUE_PAGES, (len(long_ or ()), len(HUB.gql)))
+    HUB.queue = []; HUB.gql.clear()
+    # the queue read is of the branch the pull request merges into
+    HUB.prs.clear(); put(211); HUB.pr(62, 211, base="release/1"); HUB.queue = []; HUB.queue_by = {"release/1": [62]}      # in the queue of release/1, not in main's
+    tick(T2 + 100 * MIN); tick(T2 + 131 * MIN)
+    check("a green pull request that merges into another branch is looked for in that branch's merge queue: queued there, no notice", not green_msgs(needle=f"{KEY}62") and not history(211) and any(q_["variables"]["branch"] == "release/1" for q_ in HUB.gql) and not any(q_["variables"]["branch"] == "main" for q_ in HUB.gql), (green_msgs(needle=f"{KEY}62"), [q_["variables"] for q_ in HUB.gql]))
+    put(212); HUB.pr(63, 212, base="release/1"); HUB.queue = [63]; HUB.queue_by = {}      # main's queue holds it, its own branch's does not: told
+    tick(T2 + 200 * MIN); tick(T2 + 232 * MIN)
+    check("…and one that sits in main's queue but merges into release/1 is not queued", len(green_msgs(needle=f"{KEY}63")) == 1, green_msgs(needle=f"{KEY}63"))
+    HUB.queue = []; HUB.queue_by = {}; HUB.gql.clear(); HUB.prs.clear()
+    # which item is owned by an anchor
+    K_ = KEY + "7"
+    check("_tellable: an item that an anchor ties to the pull request owns it (not told: the items that only mention it); no owner by body or anchor: every tied item",
+          gt._tellable({"refs": []}, K_, {"a210": "w", "a211": "w"}, {"a211": {K_}}) == ["a211"] and gt._tellable({"refs": []}, K_, {"a211": "w", "a210": "w"}, {"a211": {KEY + "8"}}) == ["a210", "a211"]
+          and gt._tellable({"refs": []}, K_, {"a210": "w", "a211": "w"}, {"a999": {K_}}) == ["a210", "a211"], None)
+    check("_tellable: the tied items come in numeric order of their ids, not the order of their characters (99 before 100)", gt._tellable({"refs": []}, K_, {"a100": "w", "a99": "w", "a7": "w", "a1000": "w"}, {}) == ["a7", "a99", "a100", "a1000"], None)
+    (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://github.com/acme/widgets/pull/64", "items": ["a213"]}]}))
+    put(213); put(214); say_ = rd(214); say_["description"] = "- Mentions PR 64 in passing\n- Done when done"; (T / "store/a/214.json").write_text(json.dumps(say_)); HUB.pr(64, 9999)
+    tick(T2 + 400 * MIN); tick(T2 + 431 * MIN)
+    check("a pull request tied to an item by an anchor of that item is told to that item only, not to the other item whose words mention it", len(history(213)) == 1 and not history(214), (history(213), history(214)))
+    (T / "store/anchors.json").write_text("{}"); HUB.prs.clear()
 
     # ================================================================ 4  which item is told
     (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://github.com/acme/widgets/pull/5", "items": []}]}))      # a project-wide anchor: the project speaks of acme/widgets, so a bare number in an item's words names a pull request of it

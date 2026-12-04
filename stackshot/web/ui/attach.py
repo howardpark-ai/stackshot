@@ -27,7 +27,7 @@ def _read(name: str) -> str:
 
 # the page's variables under the names the module's stylesheet reads, on the forms that hold it
 CSS = ("form.ianswer,form.hanswer{--panel:var(--card);--border:var(--line);--muted:var(--mut);--text:var(--fg);--accent:var(--acc);--hover:color-mix(in srgb,var(--fg) 8%,transparent);--faint:var(--mut);--error:var(--warn)}"
-       "form[data-attach] .attach-chips{margin-top:8px}form[data-attach] .attach-chips:not(:empty){margin-bottom:0}"
+       "form[data-attach] .attach-chips:empty{display:none}form[data-attach] .attach-chips:not(:empty){margin-top:8px;margin-bottom:0}"    # the slot a script fills draws nothing, and takes no margin, until a file is attached
        "form[data-attach] .chip{background:var(--card);border-color:var(--line)}"
        "body.dragging form[data-attach]{outline:2px dashed var(--acc);outline-offset:2px}"
        "form[data-attach] .attach-status{margin-top:6px}"
