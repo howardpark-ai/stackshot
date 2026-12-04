@@ -6,6 +6,52 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.3 - 2026-12-04
+
+### Features
+
+- feat(tools): get_file returns a comment file to a session (#830)
+- feat(items): a typed links field drawn beside the ask on decision cards (#838)
+- feat(board): stackshot board check for a second board's wiring (#843)
+- feat(board-check): report an agent that is on more than one board (#848)
+- feat(stall): alarm on a stalled p1 item (#849)
+- feat(home): chips filter in place at /, and the bare board address redirects to it (#851)
+- feat(client): GET /client/canvases/{n} returns a canvas's current page for a client caller (#854)
+- feat(i18n): fail a tooltip left in English on the Korean home, and stop a deploy whose language file lacks a catalog key (#856)
+- feat(call-log): tag calls whose answer carried the size notice (#857)
+- feat(service): tell the mover of a green pull request nobody moves (#858)
+
+### Fixes
+
+- fix(projects): move_pages stub keeps the source page's timeline rows (#827)
+- fix(projects): move_pages retries a verified stub past the shrink guard (#828)
+- fix(projects): set-page takes over a page whose id row has no project entry (#829)
+- fix(web): a board's bare address reaches the board, and an unknown board path says so (#831)
+- fix(web): the board home has one board control, the chips select and the title names it (#832)
+- fix(web): the board prefix on an item name shows once and the Done button is orange again (#833)
+- fix(web): board chips keep one line height, and the home draws no repeated stats line (#835)
+- fix(ui): pending buttons swap at once and never change width (#837)
+- fix(job-alert): open an item only once a unit stays failed past its grace (#839)
+- fix(home): the Closed tile opens the review page and the home drops its closed section (#840)
+- fix(client): the canvas url carries the board's name once (#841)
+- fix(home-rows): accept the last-activity pill's attributes on an On agent row (#842)
+- fix(frontdoor): infer the board of a call from its item id or recipient (#844)
+- fix(anchors): read every board's anchors and look for a release step on every board (#845)
+- fix(release): the release lookup reaches a puller-only board, and a second board reads main's last-good record (#846)
+- fix(board-check): a board the main anchor-hub serves needs no hub of its own (#847)
+- fix(roles): roles.json lists the agents of every board on the machine (#850)
+- fix(items): verifier notes of PRs 838 and 839 (#853)
+- fix(board): count a moved item once in the closed counts (#860)
+- fix(web): all-boards home puts the states on top and the boards inside them (#861)
+- fix(roles): roles.json merge skips a stale board file and cannot loop across boards (#862)
+- fix(board-check): follow-ups from the verifier notes of #843 to #847 (#866)
+
+### Other
+
+- test: verifier notes on get_file, the Done chip and the one-board menu (#836)
+- docs: tool text, router prompts and docs name the front and fallback agent, and keep lead for the keeper (#859)
+- release.sh: tell once when a queue entry waits for a runner (#871)
+
 ## v0.1.1 - 2026-12-02
 
 ### Features
