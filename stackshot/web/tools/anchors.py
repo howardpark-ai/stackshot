@@ -190,7 +190,7 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
     except Exception:
         hub = {}
     kp = _telling.page_keeper(key)                               # its keeper
-    who_gets = f"router: rules this project; keeper: {kp or 'none: no page, hub or scope general agent lists a -main agent'}{kept}"
+    who_gets = f"router: rules this project; keeper: {kp or 'none: no page, hub or scope general agent lists a front agent'}{kept}"
     out = f"{key} anchors ({who_gets}):\n" + (_anc.fmt(store.get(key, []), hub, boxes) if store.get(key) or not mstore.get(key) else "") + _machine_listing(mstore.get(key, []))
     for u in add or []:
         q = _anc.gmail_query(_anc.split_fragment(u)[0].strip())

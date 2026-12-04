@@ -7,6 +7,9 @@ memory, so a restart of the server loses nothing. While an item with the mark is
 that success's time in `metadata.closed_by_ok_at`: a retry or a call that came late is that item's); a
 `job-ok` with no open item, or older than the latest failed run it was sent for, does nothing. The caller re-sends a `job-ok` that was lost, so both calls are safe to repeat: a time already recorded counts once.
 
+A failure opens that item only once the unit has stayed failed past its grace period (see `_jobalert_grace`: max(10 min, 3 x interval) for a unit that runs every 30 minutes or oftener, at once for a one-shot or a slower unit); until then the failure is one small pending file per
+(unit, host) in the state folder, which a good run clears, so a unit that fails and heals itself never makes an item. The item is moved by the project's lead with a pane (`_jobalert_lead`), else the project's stand-in, never a member.
+
 The project text is a page key, a `scope/project` label or `-`: the instance's own map `[job_alert.projects]` is read first, then the key or slug, then the page whose `display-name:` is the label with `/` made `-`. A project of `-` (the unit has none) or one this server has no page for goes to the general project's builder (the page `[job_alert] fallback_project` names: the code names none, an instance sets its own) and the item says so; with none set the call is a 409. A project with no builder is
 moved by its -main agent, as job_gap.py does, and says so. Modelled on job_gap.py (the same create path, the lookup of an open item and the write under one lock, a script's row that owes no page and tells no
 front agent); the helpers it files its rows with are service/terminal_prompt.py's.
@@ -17,8 +20,13 @@ Imports point down only: this module imports the domain, core and the services b
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
+import os
 import re
+import sys
 import threading
+from pathlib import Path
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -33,9 +41,11 @@ from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import agents as _agents
 from stackshot.service import create as _create_svc
+from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import job_gap as _job_gap
 from stackshot.service import store as _svcstore
+from stackshot.service import telling as _telling
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
@@ -50,6 +60,18 @@ _JOBALERT_PROJECT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,59}(?:/[A-Za-z0-9][
 _JOBALERT_KEEP = 20                                                                    # failed runs' times kept on the item (the newest); the count goes on past it
 _JOBALERT_SHOWN = 3                                                                    # failed runs listed in the description (the newest)
 _JOBALERT_AHEAD = dt.timedelta(minutes=5)                                              # how far past the server's clock a run's time may be (the machines' clocks differ a little); a later one is refused
+
+# The grace period: a failed run opens its item only once the unit has stayed failed for `grace` seconds (counted from its FIRST failure), so a unit that fails once and heals itself is never an item.
+# grace = max(10 min, 3 x the unit's interval) for a unit that runs every 30 minutes or oftener; 0 (open at once) for a one-shot unit and for one whose interval is over 30 minutes (its next run is later than
+# any window, so a failure cannot heal inside one); the default for a unit whose interval is not known is [job_alert] grace_minutes (10). The interval comes from [job_alert.intervals] (unit -> "3m", "90s", "1h",
+# a number of seconds, or "once"), then from the table of stackshot's own timers below (units/*.timer.in).
+_JOBALERT_GRACE_MIN = 600.0
+_JOBALERT_GRACE_TIMES = 3
+_JOBALERT_GRACE_CEIL = 1800.0       # an interval over this opens at once
+_JOBALERT_OWN_INTERVALS = {"stackshot-standby-push.service": 300, "stackshot-unit-freshness.service": 600, "stackshot-audit.service": 0, "stackshot-memo-files-clean.service": 0}      # seconds; 0 = once a day or less
+_JOBALERT_INTERVAL = re.compile(r"(\d+(?:\.\d+)?)\s*(s|sec|m|min|h|hr|d)?", re.I)
+_JOBALERT_UNIT_SECONDS = {"s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "hr": 3600, "d": 86400}
+_JOBALERT_PENDING_KEEP = 20          # failed runs' times a pending record keeps (the newest); the count goes on past it
 
 
 def _jobalert_when(iso: str) -> str:
@@ -203,6 +225,104 @@ def _jobalert_text(unit: str, host: str, meta: dict[str, Any], machine: str) -> 
     return _terminal._terminal_bullets(*lines)
 
 
+def _jobalert_interval(unit: str) -> float | None:
+    """How often the unit runs, in seconds: 0.0 for a one-shot (or once a day or less often), None when it is not known. [job_alert.intervals] first (read at each call), then stackshot's own timers."""
+    table = _cfg.get("job_alert", "intervals")
+    v = table.get(unit) if isinstance(table, dict) and unit in table else _JOBALERT_OWN_INTERVALS.get(unit)
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return max(0.0, float(v))
+    t = str(v).strip().lower()
+    if t in ("once", "none", "oneshot", "one-shot"):
+        return 0.0
+    m = _JOBALERT_INTERVAL.fullmatch(t)
+    return float(m.group(1)) * _JOBALERT_UNIT_SECONDS[(m.group(2) or "s").lower()] if m else None
+
+
+def _jobalert_grace(unit: str) -> float:
+    """Seconds a unit must have stayed failed, from its first failure, before its item opens (0: at once): max(10 min, 3 x interval) up to a 30 minute interval; at once for a one-shot unit and for an interval
+    over 30 minutes; `[job_alert] grace_minutes` (default 10) when the interval is not known."""
+    every = _jobalert_interval(unit)
+    if every is None:
+        try:
+            return max(0.0, float(_cfg.get("job_alert", "grace_minutes", default=10)) * 60)
+        except (TypeError, ValueError):
+            return _JOBALERT_GRACE_MIN
+    if every <= 0 or every > _JOBALERT_GRACE_CEIL:
+        return 0.0
+    return max(_JOBALERT_GRACE_MIN, _JOBALERT_GRACE_TIMES * every)
+
+
+def _jobalert_pending_path(mark: str) -> Path:
+    return _cfg.state("job_alert") / (hashlib.sha256(mark.encode("utf-8")).hexdigest()[:32] + ".json")
+
+
+def _jobalert_pending_read(p: Path) -> dict[str, Any]:
+    """A pending record ({unit, host, project, machine, first, last, count, runs}) or {} when the file is gone or is no record."""
+    try:
+        rec = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    ok = isinstance(rec, dict) and all(isinstance(rec.get(k), str) and rec[k] for k in ("unit", "host", "project", "machine", "first", "last")) and isinstance(rec.get("runs"), list)
+    return rec if ok and _jobalert_instant(rec["first"]) and _jobalert_instant(rec["last"]) else {}
+
+
+def _jobalert_pending_clear(mark: str) -> None:
+    try:
+        _jobalert_pending_path(mark).unlink()
+    except OSError:
+        pass
+
+
+def _jobalert_pending_note(mark: str, unit: str, host: str, when: str, project: str, machine: str) -> dict[str, Any]:
+    """The failed run joins the unit's pending record (one small file per unit and host, in the state folder; written whole to a temp name and renamed, so a reader never sees half of it); a time already on it counts once.
+    The caller holds _JOBALERT_LOCK."""
+    p = _jobalert_pending_path(mark)
+    rec = _jobalert_pending_read(p) or {"unit": unit, "host": host, "project": project, "machine": machine, "first": when, "last": when, "count": 0, "runs": []}
+    runs = [str(t) for t in rec["runs"]]
+    at = _jobalert_instant(when)
+    if not any(_jobalert_instant(t) == at for t in runs):
+        runs = sorted([*runs, when], key=lambda t: _jobalert_instant(t))[-_JOBALERT_PENDING_KEEP:]
+        rec.update(count=int(rec.get("count") or 0) + 1, runs=runs, project=project, machine=machine)
+        rec["first"] = min(rec["first"], when, key=lambda t: _jobalert_instant(t))
+        rec["last"] = max(rec["last"], when, key=lambda t: _jobalert_instant(t))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_text(json.dumps(rec, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(tmp, p)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return rec
+
+
+def _jobalert_open_pending(mark: str, rec: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """The unit stayed failed past its grace period: its item opens with every failed run the record holds, and the record goes (kept when the item could not be filed, so the next call tries again)."""
+    got = _jobalert_open(rec["project"], rec["unit"], rec["host"], [str(t) for t in rec["runs"]], int(rec.get("count") or len(rec["runs"])), rec["machine"], f"{_JOBALERT_LABEL} (a script on {rec['machine']})", mark)
+    if got[0] == 200:
+        _jobalert_pending_clear(mark)
+    return got
+
+
+def _jobalert_sweep(skip: str) -> None:
+    """Every call of a failure or a success looks at the other units' pending records and opens the item of one that has stayed failed past its grace period (a unit that failed once and never ran again has no
+    later call of its own). The caller holds _JOBALERT_LOCK and has set the script flags. A record that cannot be filed now stays for the next call."""
+    d = _cfg.state("job_alert")
+    for p in sorted(d.glob("*.json")) if d.is_dir() else []:
+        rec = _jobalert_pending_read(p)
+        mark = _jobalert_mark(rec["unit"], rec["host"]) if rec else ""
+        if not mark or mark == skip:
+            continue
+        if _jobalert_open_items(mark):      # an item is open for it already (it holds the runs): the record is no longer needed
+            _jobalert_pending_clear(mark)
+        elif (_jobalert_now() - _jobalert_instant(rec["first"])).total_seconds() >= _jobalert_grace(rec["unit"]):
+            try:
+                _jobalert_open_pending(mark, rec)
+            except Exception as e:      # one unit's failure never stops the sweep: it stays pending and the next unit is tried
+                print(f"job alert: the pending failure of {mark} was not filed: {e}", file=sys.stderr, flush=True)
+
+
 def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`client.py job-failed <unit> <host> <ISO-Z time> <project>`: a scheduled job ended a run in failure on a machine.
     body: unit, host, time (ISO UTC, the failing run's), project (a page key, a `scope/project` label, or `-` for none): all text, nothing else is taken.
@@ -212,7 +332,11 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     says so; with none set or no such page, 409. The item says which job, which machine, the time of the failed run, how many failed runs since it opened and what to do. While an item with the mark is open the call adds the
     run's time and counts it (a time already on the item counts once, so a call sent twice is one failure) and files nothing; with none open, a time no later than the latest success that closed an item of the mark is that item's (`seen`), so a
     retry or a call that came late opens nothing. The time is kept as one spelling (UTC, the fraction only when not zero) and may not be later than now plus 5 minutes (400). The row owes no page. The creator reads `job alert (a script on <machine>)`.
-    -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen, failures, fallback}); 400 a check, 409 no front agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
+    The grace period (`_jobalert_grace`): with no item open, a failure of a unit whose grace is over zero is only noted (a small file per unit and host in the state folder, `_jobalert_pending_note`) and answers
+    `action: pending` with no item; the item opens at the first failure that comes once the unit has stayed failed for its grace, counted from the first failure, or at the next call of any other unit's failure or success once
+    that time has passed (`_jobalert_sweep`), with every failed run the record holds. A good run (`job-ok`) clears the record. A unit with a grace of zero (a one-shot, or one that runs less often than every 30 minutes) opens at once.
+    The mover is the project's lead with a pane (`_jobalert_lead`), else its stand-in (marked keeper, else -main agent), never a member.
+    -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen | pending, failures, fallback}); 400 a check, 409 no front agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
     got, bad = _jobalert_check(body, ("unit", "host", "time", "project"))
     if bad:
         return bad
@@ -223,13 +347,22 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
             _writes.QUESTION.on = True      # the job's own words are not judged for alarming ones: a script's item must not be lost on a wording refusal
             _writes.TERMINAL_ROW.on = True  # a script's notification: it owes no page, and the builder is told at the create, by the needs notice
             try:
+                _jobalert_sweep(mark)
                 found = _jobalert_open_items(mark)
                 if found:
+                    _jobalert_pending_clear(mark)
                     return _jobalert_add(found[0], unit, host, when, machine)
                 last_gid, last_ok = _jobalert_last_ok(mark)
                 if last_ok is not None and _jobalert_instant(when) <= last_ok:      # a failure no later than the success that closed the last item (a retry, a call that came late): that item had it
                     return 200, _jobalert_answer(last_gid, unit, host, "seen")
-                return _jobalert_open(project, unit, host, when, machine, by, mark)
+                if _jobalert_grace(unit) <= 0:      # a one-shot unit, or one that cannot heal inside any window: its item opens at once
+                    return _jobalert_open(project, unit, host, [when], 1, machine, by, mark)
+                if (refused := _jobalert_place(project)[3]):      # nowhere to file it: the call says so now, not at the later call that would open it
+                    return refused
+                rec = _jobalert_pending_note(mark, unit, host, when, project, machine)
+                if (_jobalert_instant(when) - _jobalert_instant(rec["first"])).total_seconds() >= _jobalert_grace(unit):      # it has stayed failed past its grace period, counted from the first failure
+                    return _jobalert_open_pending(mark, rec)
+                return 200, {"item": "", "unit": unit, "host": host, "project": project, "mover": "", "owner": "", "action": "pending", "failures": int(rec["count"]), "fallback": False}
             finally:
                 _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
@@ -260,22 +393,44 @@ def _jobalert_add(gid: str, unit: str, host: str, when: str, machine: str) -> tu
     return 200, _jobalert_answer(gid, unit, host, "added")
 
 
-def _jobalert_open(project: str, unit: str, host: str, when: str, machine: str, by: str, mark: str) -> tuple[int, dict[str, Any]]:
+def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, tuple[int, dict[str, Any]] | None]:
+    """Where the item would be filed -> (the project's record, why it is the general project's instead or "", the keeper of record (its front agent, the -main one first), None), or (None, "", "", the refusal).
+    Asked at the first failure too, so a refusal (no project to file under, no front agent) is the call's answer even while the failure is only pending."""
     rec, why, bad = _jobalert_project(project)
+    if bad:
+        return None, "", "", bad
+    assert rec is not None
+    front = _item_read._front_keepers(rec["key"])
+    if not front:
+        return None, "", "", (409, {"error": f"{rec['key']} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; a front agent lists itself first (client.py post project-agent)"})
+    return rec, why, front[0], None
+
+
+def _jobalert_lead(key: str, builder: str) -> str:
+    """The project's lead for the item: its builder when that session has a pane, else the first other background agent of the project that builds, maintains, merges or engineers and has one (a builder whose
+    pane is gone would hold the item until the audit moves it); with no pane among them, the builder (the audit takes it from there). "" when the project has no builder."""
+    if not builder:
+        return ""
+    for name in [builder, *(n for cls, _o, n in _handoff.handoff_ranked(key) if cls < 2 and n != builder)]:
+        if not _handoff.handoff_pane(name):
+            return name
+    return builder
+
+
+def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: int, machine: str, by: str, mark: str) -> tuple[int, dict[str, Any]]:
+    """File the item of a unit that stays failed: `runs` are its failed runs' times (the newest kept), `count` how many there were. Its mover is the project's lead (`_jobalert_lead`), never a member and never the
+    front agent while the project has a stand-in: with no builder, the project's stand-in (its marked keeper, else its -main agent, as the router's passes go); only the keeper of record is the front agent."""
+    rec, why, owner, bad = _jobalert_place(project)
     if bad:
         return bad
     assert rec is not None
     key = rec["key"]
-    front = _item_read._front_keepers(key)
-    if not front:
-        return 409, {"error": f"{key} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; a front agent lists itself first (client.py post project-agent)"}
-    owner = front[0]
-    builder = _agents._builder_agent(key)
-    mover = builder or owner
+    builder = _jobalert_lead(key, _agents._builder_agent(key))
+    mover = builder or _telling.stand_in_keeper(key) or owner
     notes = [why] if why else ([str(rec["via"])] if rec.get("via") else [])
     if not builder:
-        notes.append(f"{key} lists no builder, so this is with {owner}, its front agent")
-    meta: dict[str, Any] = {"job_alert_runs": [when], "job_alert_count": 1, "job_alert_note": "; ".join(notes)}
+        notes.append(f"{key} lists no builder, so this is with {mover}, its " + ("front agent" if mover == owner else "stand-in"))
+    meta: dict[str, Any] = {"job_alert_runs": runs[-_JOBALERT_KEEP:], "job_alert_count": max(count, len(runs)), "job_alert_note": "; ".join(notes)}
     desc = _jobalert_text(unit, host, meta, machine)
     head_, tail_ = "Fix ", f" on {host}"      # a task, as every title is: the failure is in the description
     unit_ = _svcstore._shown_ids(unit)
@@ -304,6 +459,10 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
         with _JOBALERT_LOCK:
             _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True
             try:
+                pend = _jobalert_pending_read(_jobalert_pending_path(mark))
+                if pend and _jobalert_instant(when) >= _jobalert_instant(pend["last"]):      # a good run after the last failure: the unit healed inside its grace period, nothing was ever filed
+                    _jobalert_pending_clear(mark)
+                _jobalert_sweep(mark)
                 for gid in _jobalert_open_items(mark):
                     runs = [str(t) for t in (_svcstore._load(gid).get("metadata") or {}).get("job_alert_runs") or []]
                     if runs and _jobalert_instant(when) < max(_jobalert_instant(t) for t in runs):      # sent for a success that is older than a failed run this item holds

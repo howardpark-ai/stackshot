@@ -48,6 +48,7 @@ from stackshot.service import event_waits as _evwaits
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import handoff as _handoff
 from stackshot.service import proofs as _proofs
+from stackshot.service import green_tick as _greentick
 from stackshot.service import stall_tick as _stalltick
 from stackshot.service import telling as _telling
 from stackshot.service import wakes as _wakes
@@ -148,6 +149,7 @@ def ticks() -> "list[_minute.Tick]":
         T("pilot_fallback_tick", lambda: _hooks().pilot_fallback_tick(), "fleet", board=True),
         T("stall_tick", lambda: _stalltick.stall_tick(), "fleet", board=True),
         T("autospawn_tick", lambda: _autospawn.autospawn_tick(), "fleet", board=True),
+        T("green_tick", lambda: _greentick.green_tick(), "fleet", board=True),
         T("handback_tick", lambda: _telling.handback_tick(), "fleet", board=True),
         T("loop_tick", lambda: _hooks().loop_tick(), "fleet", board=True),
         T("fleet_publish", lambda: fleet_publish(), "fleet"),

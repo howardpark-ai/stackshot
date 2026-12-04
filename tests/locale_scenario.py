@@ -168,6 +168,46 @@ write_ko(test_locale(**{"home.send": MARK("Send again, a longer text so the size
 check("a file changed on disk is read again", i18n.t("home.send", "ko") == MARK("Send again, a longer text so the size differs"))
 write_ko(test_locale()); reset_warned()
 check("the test locale loads whole: every key present, nothing refused", i18n.validate(json.loads((LOC / "ko.json").read_text()))[1] == {"unknown": 0, "refused": 0, "missing": 0} and i18n.available() == ["en", "ko"])
+# the deploy's check: a language file that lacks a key of the catalog stops the deploy (stackshot/tools/locale_gap.py, run by deploy.sh on the tree it brings)
+from stackshot.tools import locale_gap as LG
+def gap_run(argv):
+    out, err_ = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err_): rc = LG.main(argv)
+    return rc, out.getvalue() + err_.getvalue()
+write_ko(test_locale()); rc0, said0 = gap_run([str(LOC)])
+check("locale_gap: a file that gives every key passes (exit 0)", rc0 == 0 and LG.gaps(LOC) == {"ko": {"missing": [], "refused": []}}, (rc0, said0))
+whole = test_locale(); whole.pop("home.send"); whole.pop("panel.title"); write_ko(whole); rc1, said1 = gap_run([str(LOC)])
+check("locale_gap: a file that lacks keys stops (exit 1) and names them", rc1 == 1 and "2 missing" in said1 and "home.send" in said1 and "panel.title" in said1, (rc1, said1))
+write_ko(test_locale(**{"home.send": "{no_such_field}"})); rc2, said2 = gap_run([str(LOC)])
+check("locale_gap: a value that falls back to English counts as a gap (refused)", rc2 == 1 and "1 refused" in said2 and "home.send" in said2, (rc2, said2))
+write_ko(None, "not json"); rc3, _ = gap_run([str(LOC)])
+check("locale_gap: a file that cannot be read is exit 2, not a gap", rc3 == 2, rc3)
+(LOC / "ko.json").unlink(); rc4, said4 = gap_run([str(LOC)])
+check("locale_gap: a folder with no second language file passes (nothing to compare)", rc4 == 0, (rc4, said4))
+set_dir(None); rc5, said5 = gap_run([])
+check("locale_gap: no [ui] locale_dir is one language, exit 0", rc5 == 0 and "no [ui] locale_dir" in said5, (rc5, said5))
+set_dir(LOC); write_ko(test_locale()); reset_warned()
+# deploy.sh's gate itself (the function, run on a git copy of this tree standing in for the commit about to deploy), with the instance config naming the folder
+import shutil as _sh, tempfile as _tf
+gate_t = pathlib.Path(_tf.mkdtemp(prefix="localegate-", dir=tmp)); gate_repo = gate_t / "repo"
+_sh.copytree(os.path.join(STACK, "stackshot"), gate_repo / "stackshot", ignore=_sh.ignore_patterns("__pycache__"))
+gate_git = lambda *a: subprocess.run(["git", "-C", str(gate_repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], capture_output=True, text=True, timeout=120)
+gate_git("init", "-q"); gate_git("add", "-A"); gate_git("commit", "-q", "-m", "tree")
+(gate_t / "stackshot.toml").write_text(f'[ui]\nlocale_dir = "{LOC}"\n', encoding="utf-8")
+gate_src = subprocess.run(["sed", "-n", "/^locale_gate() {/,/^}/p", os.path.join(STACK, "deploy.sh")], capture_output=True, text=True).stdout
+def run_gate(new="HEAD", cfg=True):
+    env = {**os.environ, "STACKSHOT_CONFIG": str(gate_t / "stackshot.toml" if cfg else gate_t / "none.toml")}
+    r = subprocess.run(["bash", "-c", gate_src + f'\nG="git -C {gate_repo}"; NEW={new}; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=env)
+    return r.stdout + r.stderr
+write_ko(test_locale()); g_ok = run_gate()
+check("deploy.sh's gate: a file that gives every key lets the deploy go on", "gate-exit=0" in g_ok and "WARNING" not in g_ok, g_ok[-300:])
+whole = test_locale(); whole.pop("home.send"); write_ko(whole); g_gap = run_gate()
+check("deploy.sh's gate: a file that lacks a key stops it (exit 1) and names the key", "gate-exit=1" in g_gap and "home.send" in g_gap, g_gap[-300:])
+write_ko(None, "not json"); g_bad = run_gate()
+check("deploy.sh's gate: a file that cannot be read is a warning, the deploy goes on", "gate-exit=0" in g_bad and "WARNING" in g_bad, g_bad[-300:])
+g_old = run_gate(new="no-such-commit")
+check("deploy.sh's gate: a tree without the check (an older commit) is let through quietly", "gate-exit=0" in g_old and "WARNING" not in g_old, g_old[-300:])
+write_ko(test_locale()); reset_warned()
 with i18n.use("ko"):
     inside = [i18n.current(), i18n.t("home.send")]
 check("the language of a request: use() sets it for a block and puts it back; t() follows it", i18n.current() == "en" and i18n.t("home.send") == "Send" and inside == ["ko", MARK("Send")], inside)
@@ -306,6 +346,16 @@ search.sync(__import__("stackshot.web.render", fromlist=["_"]).Board(str(T / "st
 def visible(h):
     """The page without its scripts and styles."""
     return re.sub(r"<script\b.*?</script>|<style\b.*?</style>", "", h, flags=re.S)
+ATTR_TEXT = re.compile(r'\b(title|aria-label|placeholder|alt)="([^"]*)"')
+def attr_english(h):
+    """(attribute, value) for each tooltip, label, placeholder or alt of the page whose text still holds an English word once the test locale's markers `[x:...]` (a marker may hold another), the date and age forms, the names of keys and the entities are taken out: a person on the Korean board would read it in English."""
+    out = []
+    for name, val in ATTR_TEXT.findall(visible(h)):
+        import html as _html; v = _html.unescape(val)
+        while re.search(r"\[x:[^\[\]]*\]", v): v = re.sub(r"\[x:[^\[\]]*\]", " ", v)
+        v = re.sub(r"A<[^>]*>|D<[^>]*>|\b(?:Esc|Ctrl|Cmd|Enter|Shift|Alt)\b", " ", v)      # a key's name is the key's, not a word
+        if re.search(r"[A-Za-z]{3,}", v): out.append((name, val))
+    return out
 def lang_toggle(h):
     m = re.search(r'<div id="panel-lang".*?</div>', h, re.S); return m.group(0) if m else ""
 with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
@@ -375,6 +425,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("the home's headings, count cards and state words are in the test locale", all(MARK(s) in kv for s in ("Your move", "On agent", "Queued for release", "Waiting", "Closed", "Counts")), [s for s in ("Your move", "On agent", "Waiting", "Closed") if MARK(s) not in kv])
     check("the home's empty lists and its connection notice are in the test locale", MARK("nothing waits on you") in kv or MARK("no agent has an open item") in kv, kv[:200])
     check("the fixed buttons every page carries are in the test locale", f'aria-label="{MARK("Reload")}" title="{MARK("Reload page")}"' in ko_home and f'aria-label="{MARK("Back to top")}"' in ko_home and 'aria-label="Reload"' not in ko_home)
+    english_attrs = attr_english(ko_home)
+    check("the home in the test locale shows no English in a tooltip, label or placeholder (title, aria-label, placeholder, alt: all through the table, or fixture data)", not english_attrs, english_attrs[:8])
+    check("…and the check sees one: a title or a label left in English is found, a marked one is not", attr_english('<p title="Totals of the day" aria-label="[x:Totals]" placeholder="[x:[x:A] b]">x</p><script>var t="title=\'Plain words\'"</script>') == [("title", "Totals of the day")])
     check("the rendered line and the ages are in the test locale (the age template, the 'rendered' word)", re.search(r"A<(now|\d+min|\d+hr|\d+day)>", kv) is not None and re.search(r'<p class="rline"><span class="rw">\[x:rendered </span><span id="rendered"[^>]*>.*?</span></span><span class="rw">\]</span></p>', kv, re.S) and " ago<" not in kv, re.findall(r"A<[^>]*>|\d+[mhd] ago|just now", kv)[:6])
     check("the item's title and the rest of the item's text stay English", TITLE in kv and MARK(TITLE) not in ko_home and "the next step" in kv and "[x:the next step]" not in ko_home)
     check("the search box in the header is in the test locale (placeholder, label, button) and English for the English person", f'placeholder="{MARK("Search items, history, projects, sessions")}"' in ko_home and f'aria-label="{MARK("Search the board")}"' in ko_home

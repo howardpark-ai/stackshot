@@ -89,7 +89,7 @@ def model(prompt, use_items=True):
             if text & words(m.group(2)):
                 target = m.group(1)
                 break
-    target = target or re.search(r"The project's front agent \(its -main agent while the page lists it as front\): (\S+)", prompt).group(1)
+    target = target or re.search(r"The project's front agent \(the page's own while it lists one, else its fallback agent\): (\S+)", prompt).group(1)
     return {"status": "ok", "text": json.dumps([{"id": nid, "ruling": "passed", "target": target, "reason": "a stub", "for_owner": False}])}
 
 

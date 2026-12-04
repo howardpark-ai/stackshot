@@ -26,6 +26,7 @@ SCHEMA = (
     ("wait", "poll_s", INT, 60),
     ("wait", "queue_s", INT, 10800),
     ("wait", "orphan_queued_s", INT, 1800),
+    ("wait", "runner_wait_s", INT, 1200),
     ("wait", "lock_s", INT, 900),
     ("merge", "mode", STR, "auto"),
     ("merge", "start_max", INT, 4),

@@ -126,6 +126,7 @@ def mk(**kw):
     return _wt_create.stackshot_create(**{"subject": "[home] a golf item", "description": "- Goal: A thing\n- It lives here\n- Done when done", "project": "projects/golf",
                                           "sender": SOLOB, "mover": SOLOB, "next": f"{SOLOB}: build it", **kw})
 def failed(): return job_alert._jobalert_failed_post("a", {"unit": "golf-mow.service", "host": "testbox", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "project": "projects/golf"})
+cfg.CFG.setdefault("job_alert", {})["intervals"] = {"golf-mow.service": "once"}      # a one-shot unit's item opens at once (the grace period has its own suite: script_post_kinds)
 q0, o0, j0 = ask(0), opened("zero"), failed()
 check("with no configured front such a project refuses a question, item-open and a job alert, and names no stand-in", q0[0] == 409 and o0[0] == 409 and j0[0] == 409 and anchors.sole_front() == "" and anchors.fallback_main("projects/golf") == "", (q0, o0))
 cfg.CFG.setdefault("front", {})["agent"] = "home-golf-nobody"

@@ -178,6 +178,12 @@ check("heartbeat is 0 with no state file", chk.heartbeat_sessions(cfg) == 0)
 (STATE / "clients").mkdir(exist_ok=True)
 (STATE / "clients" / "state.json").write_text(json.dumps({"sessions": {"u1": {"machine": "a"}, "u2": {"machine": "a", "gone": True}}}))
 check("heartbeat counts the sessions that are not gone", chk.heartbeat_sessions(cfg) == 1)
+for bad_sessions in ([1, 2], "x", 7, {"u1": 5}):
+    (STATE / "clients" / "state.json").write_text(json.dumps({"sessions": bad_sessions}))
+    try: n = chk.heartbeat_sessions(cfg)
+    except Exception as e: n = repr(e)
+    check(f"heartbeat: a malformed sessions value ({bad_sessions!r}) counts 0 and never raises", n == 0, n)
+(STATE / "clients" / "state.json").write_text(json.dumps({"sessions": {"u1": {"machine": "a"}, "u2": {"machine": "a", "gone": True}}}))
 MAIN = T / "main.toml"; PAGES = DATA / "pages"
 MAIN.write_text(f'[[brains]]\nname = "demo-board"\npath = {cli.toml_str(str(PAGES))}\n')
 seen = []
@@ -351,9 +357,89 @@ check("a board the hub cannot read (its store is gone) is not served: both piece
 (DATA / "gone").rename(store)
 CONFIG.write_text(base_text)
 
+# ---- 4i. an agent belongs to exactly one board
+CONFIG.write_text(base_text); make_files(); write_units()
+MAIN_STORE = T / "main-store"; MAIN_STORE.mkdir()
+OTHER = BOARD.parent / "dev-board"; OTHER_STORE = OTHER / "data" / "store"; OTHER_STORE.mkdir(parents=True)
+(OTHER / "stackshot.toml").write_text(f'[paths]\nstore = {cli.toml_str(str(OTHER_STORE))}\nstate = {cli.toml_str(str(OTHER / "state"))}\n')
+AGENT_MAIN = T / "main-agents.toml"
+AGENT_MAIN.write_text(f'[paths]\nstore = {cli.toml_str(str(MAIN_STORE))}\n[board_create]\nboards_dir = {cli.toml_str(str(BOARD.parent))}\n')
+OWN_STORE = DATA / "board-data"
+
+
+def record(store, **projects):
+    (store / "project-record.json").write_text(json.dumps({"projects_schema": 1, "projects": {k: {"name": k, "agents": {a: {"front": True} for a in v}} for k, v in projects.items()}}))
+
+
+def agent_lines():
+    got, sk = chk.check(CONFIG, False, UNITS, main_config=AGENT_MAIN)
+    return [l for l in got if l.startswith("FAIL agent ")], got, sk
+
+
+record(MAIN_STORE, proj_1=["ops-main", "ops-build"]); record(OWN_STORE, proj_2=["demo-main"]); record(OTHER_STORE, proj_3=["dev-main"])
+lines, got, sk = agent_lines()
+check("agents on disjoint boards pass", got == [] and not any("agents on one board" in x for x in sk), (got, sk))
+record(OTHER_STORE, proj_3=["dev-main", "ops-build"])
+lines, got, sk = agent_lines()
+check("one agent on two boards is one FAIL line naming the agent, both boards and both project keys",
+      len(lines) == 1 and got == lines and all(x in lines[0] for x in ("agent ops-build", "board main, project proj_1", "board dev-board, project proj_3")), got)
+check("its Fix names both ways out and the runbook rule", "remove it from the other with the project agent verbs" in lines[0] and "its own session" in lines[0] and "an agent belongs to exactly one board" in lines[0], lines)
+rc, out = run_cli("demo-board", "--main-config", str(AGENT_MAIN))
+check("the CLI exits 1 for it", rc == 1 and "FAIL agent ops-build:" in out, out)
+record(OTHER_STORE, proj_3=["dev-main"], proj_4=["dev-main"])
+lines, got, sk = agent_lines()
+check("the same agent twice inside one board is not reported", got == [], got)
+record(OWN_STORE, proj_2=["demo-main"], proj_5=["dev-main"])
+lines, got, sk = agent_lines()
+check("the checked board's own record counts against the folder's", len(lines) == 1 and "agent dev-main" in lines[0] and "board demo-board" in lines[0], got)
+def raw(store, **projects):
+    (store / "project-record.json").write_text(json.dumps({"projects_schema": 1, "projects": projects}))
+
+
+ag = lambda *n: {a: {"front": True} for a in n}
+raw(MAIN_STORE, proj_a={"name": "Alpha", "page": "projects/alpha.md", "status": "active", "agents": ag("ops-build")})
+raw(OTHER_STORE, proj_b={"name": "Beta", "page": "projects/beta", "agents": ag("ops-build")})
+lines, got, sk = agent_lines()
+check("the line names each project's page (a trailing .md stripped), never the section key",
+      len(lines) == 1 and "board main, project projects/alpha;" in lines[0] and "board dev-board, project projects/beta)" in lines[0] and "proj_a" not in lines[0] and "proj_b" not in lines[0], got)
+raw(MAIN_STORE, proj_a={"name": "Alpha", "page": "https://example.com/a b", "agents": ag("ops-build")})
+raw(OTHER_STORE, proj_b={"page": "two words", "agents": ag("ops-build")})
+lines, got, sk = agent_lines()
+check("a link-shaped page falls back to the name; with no name either, to the id",
+      len(lines) == 1 and "board main, project Alpha;" in lines[0] and "board dev-board, project proj_b)" in lines[0], got)
+raw(MAIN_STORE, proj_a={"name": "Alpha", "page": "projects/alpha", "status": "Archived", "agents": ag("ops-build")})
+lines, got, sk = agent_lines()
+check("an archived project (any case) holds no agents", got == [], got)
+
+record(OWN_STORE, proj_2=["demo-main"])
+(OTHER_STORE / "project-record.json").write_text("{not json")
+lines, got, sk = agent_lines()
+check("a board whose record cannot be read is skipped with a note, never a FAIL", got == [] and any(x.startswith("SKIP") and "dev-board" in x for x in sk), (got, sk))
+(OTHER_STORE / "project-record.json").write_text(json.dumps({"projects_schema": 1, "projects": {"proj_3": {"name": "x"}}}))
+lines, got, sk = agent_lines()
+check("a project with no agents key is fine", got == [] and not any("agents on one board" in x for x in sk), (got, sk))
+shutil.rmtree(OTHER); (OWN_STORE / "project-record.json").unlink()
+lines, got, sk = agent_lines()
+check("the main board's record alone passes", got == [] and not any("agents on one board" in x for x in sk), (got, sk))
+got, sk = chk.check(CONFIG, False, UNITS, main_config=T / "no-main.toml")
+check("no main config and no other board: passes", got == [], got)
+shutil.rmtree(MAIN_STORE)
+CONFIG.write_text(base_text)
+
 # ---- 5. a board that is not there
 rc, out = run_cli("no-such-board")
 check("a board that is not there exits 2", rc == 2 and "no config at" in out, out)
+
+# a board by name with a main config that cannot be parsed: one line and exit 2, no traceback
+BADMAIN = T / "bad-main-by-name.toml"; BADMAIN.write_text("[board_create\nboards_dir = ")
+os.environ["STACKSHOT_CONFIG"] = str(BADMAIN)
+try:
+    rc, out = run_cli("demo-board")
+except Exception as e:
+    rc, out = None, repr(e)
+finally:
+    del os.environ["STACKSHOT_CONFIG"]
+check("a board by name with a main config that cannot be read exits 2 with one line naming that config", rc == 2 and out.count("\n") == 1 and str(BADMAIN) in out, (rc, out))
 
 print(f"{len(ran)} checks, {len(fails)} failed")
 sys.exit(1 if fails else 0)

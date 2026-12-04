@@ -883,7 +883,7 @@ class Board:
         n_call  = [r for r in needs if needs_kind(r) == "call"]
         n_relay = [r for r in needs if needs_kind(r) == "relay"]
         agent   = sorted([r for r in live if not needs_kind(r)], key=sort_key)   # the next move is a session's (status is open|completed, no in-progress)
-        done    = sorted([r for r in rows if r.get("status") == "completed" and (now - r["_updated"]).days <= 14], key=lambda r: r["_updated"], reverse=True)
+        done    = sorted([r for r in rows if r.get("status") == "completed" and not _model.is_moved_stub(r) and (now - r["_updated"]).days <= 14], key=lambda r: r["_updated"], reverse=True)
         n_open  = len(needs) + len(agent)              # active open items only; the totals drawn (brief(), the stat tiles, board.md) add the held ones
         open_rows = needs + agent + held               # on hold is a kind of on agent: parked work on the agent side keeps its project row
         by_proj = {}                                   # project page → open items (the index is by project, sessions are a column)
@@ -1428,6 +1428,8 @@ class Board:
                                else f"state cleared (was {e(pm.get('state'))})"))
                 if s_ != "completed" and (pm.get("draft") or "") != (m.get("draft") or ""):   # the draft's own line its text is on the item
                     ev.append(("edit", "draft cleared" if not m.get("draft") else "draft edited" if pm.get("draft") else "draft set"))
+                if s_ != "completed" and (pm.get("links") or None) != (m.get("links") or None):   # the reference links beside the ask
+                    ev.append(("edit", "links cleared" if not m.get("links") else "links edited" if pm.get("links") else "links set"))
                 if s_ != "completed" and pm.get("rank") != m.get("rank"):   # the builder's queue order
                     ev.append(("hold", f"rank set to <b>{e(m['rank'])}</b>" if m.get("rank") else f"rank cleared (was {e(pm.get('rank'))})"))
                 if s_ != "completed":                       # a step the stall pass took (its mover's pane had no turn running), one line each, said by stackshot

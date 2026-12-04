@@ -625,7 +625,11 @@ def cmd_board_check(a: argparse.Namespace) -> int:
         config = arg
     else:
         main = default_config()
-        boards_dir = bc.settings_of(load_config(main)).boards_dir if main.exists() else bc.DEFAULT_BOARDS_DIR
+        try:
+            boards_dir = bc.settings_of(load_config(main)).boards_dir if main.exists() else bc.DEFAULT_BOARDS_DIR
+        except Exception as e:  # noqa: BLE001  (a main config that cannot be read is one line, as a config that cannot be read is in the check)
+            say(f"board check: the main config {main} cannot be read ({type(e).__name__}); give the path of the board's stackshot.toml instead of its name")
+            return 2
         config = Path(os.path.expanduser(boards_dir)) / a.board / "stackshot.toml"
     if not config.is_file():
         say(f"board check: no config at {config} (give the board's name, or the path of its stackshot.toml)")
@@ -1429,7 +1433,7 @@ def setup_main(argv: list[str]) -> int:
     ck.add_argument("board", help="the board's name, or the path of its stackshot.toml")
     ck.add_argument("--live", action="store_true", help="also probe the running board (run it where the board and the front door run)")
     ck.add_argument("--unit-dir", default="~/.config/systemd/user", help="where the units are installed (default ~/.config/systemd/user)")
-    ck.add_argument("--main-config", default="", help="the main instance's config, read for its front door, [[brains]] and whether its anchor-hub serves this board (default ~/.config/stackshot/stackshot.toml, never STACKSHOT_CONFIG)")
+    ck.add_argument("--main-config", default="", help="the main instance's config, read for its front door, [[brains]] and whether its anchor-hub serves this board (default ~/.config/stackshot/stackshot.toml; the checks never read it from STACKSHOT_CONFIG, but a board given by NAME is looked up in the boards_dir of the config STACKSHOT_CONFIG names, else of that default)")
     ck.set_defaults(fn=cmd_board_check)
 
     rg = sub.add_parser("registry", help="the registry database: import the members and board addresses files into it",

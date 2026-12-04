@@ -2,8 +2,7 @@
 
 `GET /`, signed in, on a board that reads its members from the front door's file: the all-boards view (web/all_boards_view.py: the totals, the compact list of boards, one merged Your move, a section per board; what each board
 holds is read by web/all_boards.py, only for boards the file lists for the person), one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
-The one renderer draws the page for any scope: `/` is every board the person is on, `/?board=a,b` a combination of their boards, and `/<name>` (also `/<name>/`) this server's own board alone, titled `stackshot: <name>` with the board's tag; the chips
-are plain links to `/<name>`. A board the person is not on and a board there is none of get the same 404 as BoardAddress gives (`not_found`). Every other address under `/<name>/` is as before.
+The one renderer draws the page for any scope, always at `/`: every board of the person's, `/?board=a` one board, `/?board=a,b` a combination. A chip filters in place and never changes the path; this server's own bare address `/<name>` (also `/<name>/`, the mark BoardAddress puts on the request) is a redirect to `/?board=<name>`, after its sign-in and membership check, and the board's other addresses under `/<name>/` are as before. A board the person is not on and a board there is none of get the same 404 as BoardAddress gives (`not_found`).
 A page that shows boards keeps itself current (web/landing_live.py): it polls its own address and swaps what changed in place, or shows the home's "newer board" notice while the home's busy guard holds.
 The Closed card of these pages opens the review (`closed_href`): one board's own Closed page, or for several `GET /closed?board=a,b` (`closed_review`, one section per board linking to its own page). `GET /boards` is an alias that sends the browser to `/`.
 
@@ -98,16 +97,8 @@ def with_boards(page: str, who: str) -> str:
     return page[:m.start()] + rows + page[m.end():]
 
 
-def _href(name: str) -> str:
-    """Where a board's home is. This server's own board is at `under("/")`: `/<name>/` once `[web] path_prefix` names it (the per-board address of docs/front-door.md); before that the root address is the list, so
-    the board's home is `/index.html`. Any other board has no address on this server, and is a link to `/<name>/`, the address the edge gives it."""
-    if name not in (_door.settings().board, _door_members.own_address()):
-        return "/" + name + "/"
-    return _ui.under("/") if _ui.PREFIX else "/index.html"
-
-
 def _row(name: str, title: str) -> str:
-    return '<li><a href="' + html.escape(_href(name), quote=True) + '">' + html.escape(title) + "</a></li>"
+    return '<li><a href="' + html.escape(_scope_href(name), quote=True) + '">' + html.escape(title) + "</a></li>"
 
 
 def _own(name: str) -> bool:
@@ -116,9 +107,8 @@ def _own(name: str) -> bool:
 
 
 def _scope_href(name: str) -> str:
-    """Where a board's chip and header link go: the board's page, the landing page scoped to it, always with the trailing slash (`_href`). A bare `/<name>` is no board's page behind the splitter, which
-    routes `/<name>` and `/<name>/...` to the board; this server's own board before `[web] path_prefix` names it has no such address, and its home is `/index.html`."""
-    return _href(name)
+    """Where a board's chip and header link go: the landing page scoped to it, `/?board=<name>`. The one address of the home is `/`: a chip filters in place and never changes the path, for this server's own board and every other alike."""
+    return ROOT + "?board=" + quote(name, safe="")
 
 
 def closed_of(name: str) -> str:
@@ -131,34 +121,35 @@ def closed_href(names: list[str]) -> str:
     return closed_of(names[0]) if len(names) == 1 else "/closed?board=" + ",".join(quote(n, safe="") for n in names)
 
 
-def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), scoped: bool = False, closed: bool = False) -> str:
+def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), closed: bool = False) -> str:
     """The list in the shared page shell (head, fonts, colors), drawn as the search and runners pages draw theirs. The board's own header (title, search) and its side panel are drawn only
     for `member`, a person of THIS board (the home page's own check, `_signin._ui_email`); anyone else, a person of another board or of none, gets the shell with no text of this board. The header's count
     cards add up every board of the page's scope (`all_boards.totals`) and the row of board links sits under the search box; a person with no header gets both at the top of the page.
-    `scope` names the boards the page shows (none: every board of the person's); `scoped` is the page of one board at `/<name>` (a one-name scope): its title in the tab is `stackshot: <name>`; the header's title is the board's name alone for a person on several boards, else the instance's title with the board's tag."""
+    `scope` names the boards the page shows (none: every board of the person's)."""
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.closed.title" if closed else "boards.title"))      # `closed`: the review of a combination (closed_review), the same page with a body of its own
     named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
-    head, board = _head(None if scoped else title)
+    head, board = _head(title)
     top = ""
     tail = live = conn = ""
     cards = chips = ""
-    heading = ", ".join(scope) if named and scope else board.title if scoped else ""
+    heading = ", ".join(scope) if named and scope else ""
     if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
         cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards]))
         chips = _view.chips([n for n, _t in boards], _scope_href, scope, _view.totals_tip(reads))
-        body = board.sent_notes_html() + (_view.closed_body(reads, closed_of) if closed else _view.body(reads, _scope_href, _own, heading))
+        body = board.sent_notes_html() + (_view.closed_body(reads, closed_of) if closed else _view.body(reads, _own, heading))
         tail = R.row_scripts()
         conn = _live.banner(board.when(board.now))
     else:
         body = f"<h1>{title}</h1>" + ("<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>")
-    body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'      # under the list for a member and for a person with no board here alike: the latter's page has no header or menu
+    if not (member and enabled()):      # the header's ▾ menu has the Sign out item; a page with no header (a person of another board or none) or no menu (this server offers no sign-in) keeps the link here
+        body += f'<p><a href="{LOGOUT}">{html.escape(_i18n.t("boards.signout"))}</a></p>'
     if conn:      # the page that shows boards keeps itself current (web/landing_live.py)
         live = _live.fingerprint(cards, chips, body) + _live.script()
     if not member:
         return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
-    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=label if named else scope[0] if scoped and scope else "", board_named=named)}{body}</main>' + board.panel_tail()
+    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=label if named else "", board_named=named)}{body}</main>' + board.panel_tail()
             + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>')
 
 
@@ -172,7 +163,7 @@ def signed_out_page() -> str:
 
 
 def _head(title: str | None):
-    """The shared page shell's head (fonts, colors, both themes) with `title` already escaped (None: the Board's own, `stackshot: <name>`, which a scoped page and every page of the board's header show), and the Board that draws the rest."""
+    """The shared page shell's head (fonts, colors, both themes) with `title` already escaped (None: the Board's own, `stackshot: <name>`), and the Board that draws the rest."""
     from stackshot.core import config as _cfg, store as _store
     from stackshot.web.ui import render as R
     board = R.Board(str(_store.STORE))
@@ -204,7 +195,7 @@ def asked(request: Request, boards: tuple[tuple[str, str], ...]) -> tuple[str, .
 
 async def root(request: Request) -> Response:
     """`GET /` and `GET /<name>`. On a board with no list (or one whose sign-in is the edge's): the home page, as ever. Else the landing page, drawn by one renderer for any scope: at `/` every board of the
-    person's, or the combination `?board=a,b` names (one name is a redirect to that board's page), at this board's own address (`/<name>` or `/<name>/`, the mark BoardAddress puts on the request) this board
+    person's, the one board `?board=a` names, or the combination `?board=a,b` names, all drawn in place; at this board's own address (`/<name>` or `/<name>/`, the mark BoardAddress puts on the request) a redirect to `/?board=<name>`.
     alone. The sentence when the person is on no board."""
     from stackshot.web.routes import board_pages as _bp
     if not enabled():
@@ -223,13 +214,10 @@ async def root(request: Request) -> Response:
         bid = _door.settings().board
         if bid not in mine:
             return not_found()
-        reads = await _all_boards.read_all(who, frozenset((bid,)))
-        return HTMLResponse(page(boards, member=member, reads=reads, scope=(mine[bid],), scoped=True), headers=_HEADERS)
+        return RedirectResponse(_scope_href(mine[bid]), status_code=302, headers=_HEADERS)      # the board's bare address is the home filtered to it, not a second page
     scope = asked(request, boards)
     if scope is None:
         return not_found()
-    if len(scope) == 1:      # a single board is its page's address, not a second way to it
-        return RedirectResponse(_scope_href(scope[0]), status_code=302, headers=_HEADERS)
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
     return HTMLResponse(page(boards, member=member, reads=reads, scope=scope), headers=_HEADERS)

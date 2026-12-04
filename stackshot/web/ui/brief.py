@@ -41,14 +41,15 @@ def _decision_block(gid: str) -> tuple[str, bool]:
     return _ui_canvas.item_block(gid, fit=True)
 
 
-_PART_LABEL = {      # the label of each of the seven parts, in the page's language (a literal key each, so the catalog check finds it asked for)
+_PART_LABEL = {      # the label of each of the eight parts, in the page's language (a literal key each, so the catalog check finds it asked for)
     "question": lambda: _t("brief.part.question"), "recommendation": lambda: _t("brief.part.recommendation"), "now": lambda: _t("brief.part.now"), "after": lambda: _t("brief.part.after"),
     "risk": lambda: _t("brief.part.risk"), "check": lambda: _t("brief.part.check"), "said": lambda: _t("brief.part.said"),
+    "answer": lambda: _t("brief.part.answer"),
 }
 
 
 def _brief_block(board: Any, gid: str, text: str, facts: str) -> str:
-    """The item's own brief (the text its mover wrote for deciding, model/brief_text.py; not the `brief` tool) drawn part by part: each of its seven labeled parts under the label the
+    """The item's own brief (the text its mover wrote for deciding, model/brief_text.py; not the `brief` tool) drawn part by part: each of its eight labeled parts under the label the
     page's language gives it, any other text as it is. The ask's stakes and date (`facts`) end the block, since the question line they stood beside is not drawn. The panel's own "?" (what the panel is, the canvas above it) is
     drawn by article() at the panel's top right corner."""
     out = []
@@ -67,7 +68,7 @@ def _ask(board: Any, r: dict[str, Any], p: dict[str, Any], cards: bool, facts: s
     words = pa["decide"] if pa else re.sub(r"^Decide:\s*", "", raw)      # an ask in no set form is its whole line, without the label
     if not pa and p["ol"]:      # …cut as the home row cuts it where its options are drawn below, so they are not said twice
         words = _r.decide_words(raw)
-    question = board.linkify(words, gid) + (_r.mockup_link(r, raw) if mockup else "") if raw else ""      # the mockup chip is for an item that has no canvas to show
+    question = board.linkify(words, gid) + _r.ref_links(r) + (_r.mockup_link(r, raw) if mockup else "") if raw else ""      # the reference links always sit beside the ask; the mockup chip is for an item that has no canvas to show
     line = f'<p class="bq"><span>{question}</span></p>' if question else ""
     why = pa["recommend"].strip() if pa else ""
     reco = f'<p class="breco"><b>{esc(_t("item.ask.recommend"))}</b> {board.linkify(why, gid)}</p>' if why else ""
@@ -136,10 +137,11 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
     facts = _facts(board, r["gid"], p["pa"] if p["ask"] else None)
     shown, has = _decision_block(r["gid"])
     carried = bool(p["ask"]) and "ianswer cvcarried" in p["box"]      # the item's canvas carries the decision (ui/canvas.py carries): its block holds the question, the options, the memo and the send, so nothing of them is drawn again
+    reflinks = f'<p class="breflinks">{_r.ref_links(r).strip()}</p>' if p["ask"] and _r.ref_links(r) else ""      # where no ask line is drawn (the brief says it, or the canvas carries it) the reference links still lead the block; _ask draws them beside its own line
     if carried:
-        top = ""
+        top = reflinks
     elif p["ask"] and written:
-        top = f'<div class="iask">{"" if cards else p["ol"]}</div>'      # no question line: the brief says it; the options are listed where no cards are drawn
+        top = f'<div class="iask">{reflinks}{"" if cards else p["ol"]}</div>'      # no question line: the brief says it; the options are listed where no cards are drawn
         shown += _brief_block(board, r["gid"], written, facts)      # under the canvas
     elif p["ask"]:
         top = _ask(board, r, p, cards, facts, mockup=not has)

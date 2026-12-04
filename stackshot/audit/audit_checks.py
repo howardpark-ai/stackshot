@@ -82,7 +82,7 @@ FIX = {
     "event-missing": "add an event type for it to event_waits.py, or tell the mover to wait on a time or a relay",
     "ask-options": f"rewrite the ask with options ({_render.OPTIONS_MIN} to {_render.OPTIONS_MAX} answers {_cfg.owner()} could pick, one recommended and named in the Recommend part), or reword the Decide part as a yes/no whose Recommend answers yes or no",
     "title-cut": "reword the subject as the whole short title (never a clipped one, no \"...\" or ellipsis at its end); the rest of the thought goes in the description bullets",
-    "ask-edited": "the draft or the options changed after the ask was written, so what he sees is not what was asked: write the ask again with its options in one call (ask=, options=), or take the item off his move (needs back to its mover, with the mover's name)",
+    "ask-edited": "the draft, the options or the links changed after the ask was written, so what he sees is not what was asked: write the ask again with its options in one call (ask=, options=), or take the item off his move (needs back to its mover, with the mover's name)",
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
 }
 
@@ -439,7 +439,7 @@ def check_ask_edited(meta: dict[str, Any]) -> str:
         return ""
     at, changed = got
     zone = lambda t: dt.datetime.fromtimestamp(t, _cfg.tz()).strftime("%Y-%m-%d %H:%M")      # noqa: E731
-    return f"the ask was written {zone(at)} and its draft or options were changed {zone(changed)}, after it, with the item still on {_cfg.owner()}'s move"
+    return f"the ask was written {zone(at)} and its draft, options or links were changed {zone(changed)}, after it, with the item still on {_cfg.owner()}'s move"
 
 
 def check_ask_options(meta: dict[str, Any]) -> str:

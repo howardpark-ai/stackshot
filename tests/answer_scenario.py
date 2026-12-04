@@ -161,6 +161,9 @@ item("a", 82, needs=["decision", "home-agent"], ask=YESNO, mover="Oliver", then=
 item("a", 84, hold=True, wake="2020-01-01", hold_set={"by": "t", "at": now}, mover="home-agent", then="home-agent")   # D2: a then that already is the mover, hold due
 item("a", 85, needs=["decision"], ask=ASK, mover="Oliver", then="home-agent",
      options=[{"label": "Park", "line": "Park it until the date", "recommended": True, "wake": "2099-01-01"}, {"label": "Go", "line": "Go on now", "recommended": False}])   # D3: a park with a then
+item("a", 300, needs=["home-agent"], brief="Question: q300\nAnswer: the old reply")          # a note of his, answered in the brief's Answer part (section 7b)
+item("a", 301, needs=["home-agent"])                                                         # the same on an item with no brief at all
+item("a", 302, needs=["home-agent"], brief="Question: q302\nAnswer: the old reply")          # the reminder and the escalation
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
@@ -428,7 +431,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           and a5["state_updated"] == before5["state_updated"], (r.status_code, r.headers.get("location"), a5["metadata"]))
     check("the comment is stored with kind comment and its text", [(a["kind"], a["text"], a["via"]) for a in a5["metadata"]["answers"]] == [("comment", "What about the\nother box?", "board")],
           a5["metadata"].get("answers"))
-    check("the owner hears it, one line, the text's break flattened", [(t[1], t[2]) for t in told] == [(OWNER, f"[stackshot] Oliver commented on a5 on the board: What about the / other box? An answer or result asked for belongs on the item, not only in your own pane. → {BOARD}/items/a5")], told)
+    check("the owner hears it, one line, the text's break flattened", [(t[1], t[2]) for t in told] == [(OWNER, f"[stackshot] Oliver commented on a5 on the board: What about the / other box? {telling.ON_BRIEF} → {BOARD}/items/a5")], told)
     check("his comment queues no GitHub job either", jobs() == [], jobs())
     for p in G.pending(): p.unlink()
     told.clear()
@@ -774,6 +777,7 @@ check("get shows his answers to the session reading the item, with the chosen op
       "Oliver's answers on the board:\n- " in _wt_get.stackshot_get("a1") and "answer: Ship [chosen option: Ship: Ship it now as it is]" in _wt_get.stackshot_get("a1")
       and "options:" not in _wt_get.stackshot_get("a1") and "ask:" not in _wt_get.stackshot_get("a1"), _wt_get.stackshot_get("a1"))
 
+_st = _web_answers._answers_load(); _web_answers._answers_save({g: e for g, e in _st.items() if "answer_was" not in e})      # the notes recorded above wait for the brief's Answer part: section 7b below checks them, the escalation of a decision here counts the decisions
 # ---- 8. the escalation: 30 min without a write by a session it was sent to → the keeper, once
 st = _web_answers._answers_load()
 check("pending: a1, a2, a6 and a7 (decisions), not the comments", sorted(st) == ["a1", "a2", "a6", "a7"] and st["a1"]["told"] == [AGENT], st)
@@ -794,6 +798,40 @@ check("…in one line: what he answered, that its mover has not written, and the
       and "As the keeper of projects/alpha" in s7 and s7.endswith(f"→ {BOARD}/items/a7"), s7)
 told.clear()
 check("a second pass tells nobody again", answer_svc._answer_tick(time.time() + 7200) == [] and not told and _web_answers._answers_load() == {}, told)
+
+# ---- 7b. a note of his on the item is answered in the brief's Answer part: the line says so, the note stays pending until a told session changes that part, then it is reminded, then the keeper is told
+from stackshot.model import brief_text as _bt
+told.clear()
+check("7b the note on an item is recorded as a comment", answer_svc._answer("a300", "", "can you also check the log?", "comment") == "comment")
+line300 = [t[2] for t in told if t[1] == AGENT]
+check("7b the line to the session that acts names the Answer part of the brief, not the description, and no longer the general wording",
+      len(line300) == 1 and "Answer part of the item's brief" in line300[0] and telling.ON_BRIEF in line300[0] and telling.ON_ITEM not in line300[0], line300)
+p300 = _web_answers._answers_load().get("a300", {})
+check("7b the comment is pending, for the session told (its mover), with the Answer part as it stood", sorted(p300.get("told", [])) == [AGENT] and p300.get("answer_was") == "the old reply", p300)
+_update_svc._update("a300", next="home-agent: looking at the log", sender="home-agent")
+check("7b a write by a told session that leaves the Answer part alone does not settle it", "a300" in _web_answers._answers_load(), _web_answers._answers_load().get("a300"))
+_update_svc._update("a300", brief="Question: q300\nAnswer: the old reply", sender="home-agent")
+check("7b …nor does a write that passes the same Answer part again", "a300" in _web_answers._answers_load())
+_update_svc._update("a300", brief="Question: q300\nAnswer: the log is clean", sender="home-agent")
+check("7b a write that changes the Answer part settles it", "a300" not in _web_answers._answers_load() and _bt.answer_of(rd("a", 300)) == "the log is clean", (_web_answers._answers_load().get("a300"), rd("a", 300)["metadata"].get("brief")))
+told.clear(); answer_svc._answer("a301", "", "what did it cost?", "comment")
+check("7b an item with no brief: the note is pending with no Answer part to compare", _web_answers._answers_load().get("a301", {}).get("answer_was") == "", _web_answers._answers_load().get("a301"))
+_update_svc._update("a301", brief="Answer: it cost 4 minutes", sender="home-agent")
+check("7b a brief that holds only the Answer part is accepted on an item that has none, and settles the note",
+      rd("a", 301)["metadata"].get("brief") == "Answer: it cost 4 minutes" and _bt.parts(_bt.kept(rd("a", 301))) == [("answer", "it cost 4 minutes")] and "a301" not in _web_answers._answers_load(), (rd("a", 301)["metadata"].get("brief"), _web_answers._answers_load().get("a301")))
+told.clear(); answer_svc._answer("a302", "", "and the second box?", "comment")
+_update_svc._update("a302", next="home-agent: on the second box", sender="home-agent")
+told.clear()
+check("7b before 30 min nobody is reminded", answer_svc._answer_tick(time.time() + 600) == [] and not told, told)
+t0 = time.time() + 1801; out302 = answer_svc._answer_tick(t0)
+rem = [t for t in told if t[0] == "a302"]
+check("7b at 30 min with the Answer part as it was, its mover is reminded once to write it, and the keeper is not told yet",
+      out302 == [] and [t[1] for t in rem] == [AGENT] and "Answer part" in rem[0][2] and "has not changed in 30 min" in rem[0][2] and not [t for t in told if t[1] == STEW and t[0] == "a302"] and "a302" in _web_answers._answers_load(), (out302, told))
+told.clear()
+check("7b the reminder is sent once: the next pass within the interval tells nobody", answer_svc._answer_tick(t0 + 600) == [] and not told, told)
+out302 = answer_svc._answer_tick(t0 + 1801); stew302 = [t for t in told if t[1] == STEW and t[0] == "a302"]
+check("7b one interval after the reminder the project's keeper is told, once, and the record is dropped",
+      out302 == ["a302"] and len(stew302) == 1 and "Answer part of the item's brief" in stew302[0][2] and "a302" not in _web_answers._answers_load(), (out302, told))
 
 # ---- 9. no session writes as Oliver
 for nm in ("Oliver", "oliver", " OLIVER ", "Oliver · board"):

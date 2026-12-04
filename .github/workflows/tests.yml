@@ -5,7 +5,7 @@
 #     HEAD is refs/pull/N/merge, whose first parent is the tip of the base branch: the files counted are the pull request's alone, each diffed from the map's commit (not what main merged since the map). So a pull request's run can miss
 #     a suite whose reads changed on main after the map was made; the merge queue runs every suite before anything merges, and catches it there. The two jobs that select check out two commits deep (`fetch-depth: 2`) for that parent.
 #     The selection is made once, by the `shards` job. A small one (fewer than SHARD_MIN = 40 suites, tests/suitemap.py) runs in the `suites` job as it always did; a large one (a harness change, a missing map and a wide change all give about 200 suites, 22 minutes serially)
-#     runs in the same six shards a merge-queue entry uses, PLAINLY (`suitemap.py run`), and the `suites` job only judges it (step "run the selection, sharded");
+#     runs in the shards a merge-queue entry uses (as many of the six as it needs, ceil(selected / SHARD_BUDGET), see SHARD_BUDGET in tests/suitemap.py), PLAINLY (`suitemap.py run`), and the `suites` job only judges it (step "run the selection, sharded");
 #   * a GitHub merge-queue entry (`merge_group`) runs EVERY suite, plainly, on the entry's head: `shards` (the plan), six `measure` jobs (each runs its list with suitemap's `run --report`, nothing is traced, no map is made),
 #     then `suites` downloads the six reports, has `suitemap.py complete` check that every suite of the commit ran exactly once and none failed, and says so in its step "run every suite, measured". The map is not made here: the scheduled
 #     workflow suitemap-refresh.yml measures every suite every 3 hours and keeps the map pull requests pick by (see below). A traced run costs about twice a plain one (a queue stage of 18 minutes against 9 to 11);
@@ -143,7 +143,7 @@ jobs:
   # puts every suite in exactly one of the 6 lists (tests/suitemap.py plan: balanced by the map's measured times, or by a stable hash of the name when the map is missing, which is
   # also what a cache miss here gives), and hands the six lists on as job outputs. `measure` is a matrix of 6 jobs, each running the list
   # it is given and nothing else, so a cache miss in one of them cannot make it plan differently from the others (a suite run twice, or by none). The shard count is in two places,
-  # the matrix and --of below; tests/suitemap_scenario.py checks that they agree with tests/suitemap.py's SHARDS, that every suite is in exactly one list, and that every shard reads the plan.
+  # the matrix (the plan's `matrix` output: all six for a full run, fewer for a smaller pull request selection) and --of below; tests/suitemap_scenario.py checks that they agree with tests/suitemap.py's SHARDS, that every suite is in exactly one list, and that every shard reads the plan.
   shards:
     needs: proof
     if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || github.event_name == 'pull_request') }}   # an entry, a push to main the queue did not prove, or a pull request (it makes the selection and decides whether the shards run); `!cancelled()` because `proof` is skipped on an entry and a skipped need would skip this job
@@ -157,6 +157,7 @@ jobs:
       shard3: ${{ steps.plan.outputs.shard3 }}
       shard4: ${{ steps.plan.outputs.shard4 }}
       shard5: ${{ steps.plan.outputs.shard5 }}
+      matrix: ${{ steps.plan.outputs.matrix }}      # the shards the plan fills, as the `measure` matrix (fromJSON): all six for a full run, fewer for a smaller pull request selection
       large: ${{ steps.plan.outputs.large }}        # a pull request only: `true` when its selection is large (SHARD_MIN suites or more) and runs in the shards
       selected: ${{ steps.select.outputs.selected }}   # a pull request only: the suites its change reaches, which the `suites` job runs when the selection is not large
     steps:
@@ -206,8 +207,7 @@ jobs:
     name: main shard ${{ matrix.shard }}
     strategy:
       fail-fast: false   # one failing shard must not cancel the others: the run's verdict names every failure at once
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+      matrix: ${{ fromJSON(needs.shards.outputs.matrix) }}   # {"shard":[0,…]}: a selection of fewer suites runs fewer shards, and a shard not planned is not started (a matrix leg cannot be skipped by an `if`)
     runs-on: ubuntu-latest   # the full run's shards (job id kept from when they measured: nothing is traced here now)
     timeout-minutes: 60   # a shard runs about 50 suites plainly in 8 to 10 minutes; a suite that hangs is stopped by its own limit (SUITE_T)
     env:

@@ -15,7 +15,9 @@ pulls the board's notices, its [client] url and secrets), else its own `stacksho
 Stdlib and core/config.py only."""
 from __future__ import annotations
 
+import json
 import os
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -108,3 +110,117 @@ def listing(client_only: bool = False) -> tuple[list[Board], list[tuple[str, str
     main = main_board()
     found, skipped = readable_in(boards_dir(), client_only)
     return [main] + [b for b in found if b.store is None or os.path.realpath(b.store) != os.path.realpath(main.store)], skipped
+
+
+RECORD_FILE = "project-record.json"     # projects/project_registry.py record_path(): not imported, that module is above this one
+RECORD_SECTION = "projects"             # ...and its SECTION: {project key: entry}, an entry's "agents" a {agent name: record}
+
+
+def project_label(key: object, entry: dict) -> str:
+    """What a reader calls a project: its `page` (a path such as `projects/alpha`, a trailing `.md` stripped; none when it is a link or holds a space), else its `name`, else the section key (a permanent id)."""
+    page = entry.get("page")
+    if isinstance(page, str):
+        page = page.strip()
+        if page and "://" not in page and not any(c.isspace() for c in page):
+            return page.removesuffix(".md") or str(key)
+    name = entry.get("name")
+    return name.strip() if isinstance(name, str) and name.strip() else str(key)
+
+
+def agent_boards(boards: list[Board], unreadable: list[tuple[str, str]] | None = None) -> dict[str, list[tuple[str, str]]]:
+    """{agent name: [(board name, project label), ...]} (the label is `project_label`) for each agent on the `agents` map of a project of the record of any of `boards`, in the order of `boards`.
+    An agent belongs to exactly one board, so a name with more than one distinct board is the case a reader reports. A board with no store or no record file holds no agents; a record that cannot be
+    read (not JSON, not an object, a read error) is left out and added to `unreadable` as (board name, why) when that list is given. A project with no `agents` key is fine, and a project whose `status` is `archived` (any case) is skipped."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    for b in boards:
+        if b.store is None:
+            continue
+        try:
+            doc = json.loads((b.store / RECORD_FILE).read_text(encoding="utf-8"))
+            sec = doc.get(RECORD_SECTION, {})
+            if not isinstance(sec, dict):
+                raise ValueError(f"{RECORD_SECTION} is not an object")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, AttributeError) as e:
+            if unreadable is not None:
+                unreadable.append((b.name, (getattr(e, "strerror", None) or str(e) or type(e).__name__)[:120]))
+            continue
+        for key, entry in sec.items():
+            if isinstance(entry, dict) and str(entry.get("status", "")).strip().lower() == "archived":
+                continue
+            agents = entry.get("agents") if isinstance(entry, dict) else None
+            for name in agents if isinstance(agents, dict) else []:
+                if isinstance(name, str) and name:
+                    out.setdefault(name, []).append((b.name, project_label(key, entry)))
+    return out
+
+
+ROLES_FILE = "roles-own.json"   # projects/project_registry.py ROLES_OWN: not imported, that module is above this one. Each board's own entries, never the merged roles.json (a merged file read back would keep a dropped name alive across boards)
+ROLES_MAX_AGE = 3600            # seconds: a board's file not rewritten for longer is a retired board's, and adds nothing (its server rewrites it at least every ROLES_EVERY)
+
+
+def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, str]]:
+    """({session name: roles entry}, {session name: permanent id}) read from the `roles-own.json` of each other board of `listing()` (the files their servers keep in their own state folders), the earlier board
+    of the listing first where two hold a name. Only the `sessions` and `ids` maps are read, never an item or a record. A board with no state folder, no file, one last modified over `ROLES_MAX_AGE` before `now`, or one that is not JSON with an object
+    `sessions` adds nothing, and an entry that is not an object with a string `role` is left out: this never raises, and one broken board never stops the others."""
+    sessions: dict[str, dict] = {}
+    ids: dict[str, str] = {}
+    try:
+        boards = listing()[0]
+    except OSError:
+        return sessions, ids
+    now = time.time() if now is None else now
+    for b in boards:
+        if b.main or b.state is None:
+            continue
+        try:
+            f = b.state / ROLES_FILE
+            if now - f.stat().st_mtime > ROLES_MAX_AGE:
+                continue
+            doc = json.loads(f.read_text(encoding="utf-8"))
+            got, gid = doc["sessions"], doc.get("ids") or {}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if not isinstance(got, dict):
+            continue
+        for name, entry in got.items():
+            if name in sessions or not isinstance(name, str) or not isinstance(entry, dict) or not isinstance(entry.get("role"), str):
+                continue
+            sessions[name] = entry
+            if isinstance(gid, dict) and isinstance(gid.get(name), str):
+                ids[name] = gid[name]
+    return sessions, ids
+
+
+def other_board_of(name: str) -> tuple[str, str] | None:
+    """(board name, project label) of the project of another board that lists the agent `name` (matched without case), or None. One board per agent: a verb that lists an agent calls this and refuses on a hit.
+    The main board (this process's) is not looked at. An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles-own.json keeps only as the old name of
+    a renamed session (`renamed_to`) is none either. Never raises: a board that cannot be read lists nobody."""
+    try:
+        others = [b for b in listing()[0] if not b.main]
+    except OSError:
+        return None
+    want = name.casefold()
+    for b in others:
+        for agent, where in agent_boards([b]).items():
+            if agent.casefold() != want:
+                continue
+            try:
+                ent = json.loads((b.state / ROLES_FILE).read_text(encoding="utf-8"))["sessions"].get(agent) if b.state else None
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                ent = None
+            if isinstance(ent, dict) and ent.get("renamed_to"):
+                continue
+            return b.name, where[0][1]
+    return None
+
+
+def one_board_refusal(name: str) -> str:
+    """The refusal text for listing `name` when another board already has it, or "" when it is free."""
+    hit = other_board_of(name)
+    if hit is None:
+        return ""
+    board, label = hit
+    return (f"{name} is already listed on {label} of the board {board}, and an agent belongs to exactly one board: retire it there first "
+            f"(`agent-retire` on that board), or pick another name")

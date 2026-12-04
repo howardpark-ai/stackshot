@@ -279,6 +279,12 @@ symptom or cause goes in a later `Problem:` bullet, {{OWNER}}'s words go in a bu
 parallel bullets go under one parent bullet, indented two spaces. A longer bullet is split onto further lines, which
 count toward the {{DESC_MAX_LINES}}.
 
+## param LINKS
+The reference links of a decision (the Gmail draft, canvas, page or mockup to open before deciding): links=[{"label": "Gmail draft", "url": "https://mail.google.com/..."}],
+1 to {{LINKS_MAX}} pairs, a label of at most {{LINK_LABEL_MAX}} characters on one line, an https url of at most {{LINK_URL_MAX}} characters with no space in it; a second pair with the same url is dropped. Never put a link in the
+draft text: the card shows these as clickable chips beside the ask, and the paste box holds only text to paste. links=[] (or "none") removes them; a write that does not pass links keeps the stored ones. A write that changes them while
+the item stands on his move counts as changing its question, as a change to the draft or the options does.
+
 ## param OPTIONS
 The alternatives of a decision, one per line: options=[{"label": "Approve", "line": "Approve the schema",
 "recommended": true}, {"label": "Decline", "line": "Wait a week", "recommended": false}]
@@ -336,13 +342,15 @@ draft, with a step that names a text to post, send or paste ({{DRAFT_STEMS}}, an
 links the document that holds the text (an https:// link to a doc, Drive file, Notion page or Slack thread; a GitHub
 issue, pull request or commit link, or a link to the board, does not count). draft="none" (or update clear_draft=true)
 removes it; a create can store one before the step exists.
+Reference links for the decision (a Gmail draft, a canvas, a page): pass them as links=[{label, url}], never inside the draft text; the card shows them as clickable chips beside the ask. The paste box holds only text to paste.
+A close, or an answer that takes the ask off his move, drops them.
 
 ## text BRIEF_FORM lead trail
 brief (the item's brief, a field of the item; not the `brief` tool, which lists the board): the text the mover writes when it asks for {{OWNER}}'s call or hands him a step, so he
 can decide or act from the item's panel without reading the item. Write it as these labeled lines, each on its own line, one go: Question: (what he is asked to decide or do),
 Recommendation: (what you advise and why), Now: (what happens today), After: (what happens after, each as one real scenario with real names and numbers, never a
 description of the change), Risk: (what could go wrong and how likely), How to check: (what he can open or run to see it for himself), First said: (where he first said it:
-his own words, the session or item). At most {{BRIEF_MAX}} characters, kept as written; a longer one is refused with the limit. Give it on a create, or on an update
+his own words, the session or item). His note on the item is answered in one more part, Answer: (your reply to his latest question or request, in a line or a few; a new answer replaces it, and a write that leaves it alone does not settle his note); a brief that holds only this part is fine on an item that has none. At most {{BRIEF_MAX}} characters, kept as written; a longer one is refused with the limit. Give it on a create, or on an update
 that puts the decision or step to him (needs="decision", with or without an ask; or step=, which makes the item his step). A create that puts a decision to him, or an update that leaves a decision put to him or a step for him, with no brief is refused, and the refusal says to add brief= to the same call; one that clears the decision or step in the same write (needs="none", step="none"), a done or dropped step and an item that waits on no one of his are not. An update that leaves an
 already open decision's ask and options or step alone is not refused (an old decision or step gets its brief when it next changes; until then a write to a decision returns a hint line). Later writes that do not
 pass brief keep it; brief="none" (or update clear_brief=true) removes it. The panel on his home page shows the brief under the item's canvas (when it has one) and no longer repeats the
