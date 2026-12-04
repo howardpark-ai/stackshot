@@ -1080,6 +1080,10 @@ session_ttl_hours = 12                              # a session registered by it
 session_horizon_days = 30                           # a gone session's identity (name, link, machine) stays in the view this long, and for as long as an open board
                                                     # item names it as owner; then it is forgotten (identity apart from presence)
 
+[agent_state]                                       # OPTIONAL: where the hourly audit reads the fleet's agent-state snapshot when THIS board has none of its own (stackshot/audit/agent_state.py `snapshot`; docs/agents-box.md, "The audit's agent state")
+shared_path = ""                                    # a path, `~` expanded: another board's `<paths.state>/agent-state.json` on the SAME box. The fleet's session manager pushes to ONE board's server; a second board on that box (a dev board) reads the same file instead of reading unknown for every
+                                                    # item. Used only when this board's own snapshot is missing or does not read; an old (over 15 minutes) or unreadable one stays unknown, never idle. Empty (the default) = off. Read at use, so a reload turns it on
+
 [agents_box]                                        # OPTIONAL: the server runs on another box than the agents' sessions (stackshot/core/agentbox.py; docs/agents-box.md). Unset (the default) = one box: nothing here is read
                                                     # and every command and file is local, exactly as before. Set in the SERVER's config file; a box that finds its own name here (or a loopback address) ignores it. Live
 # ssh = "agents-box"                                # the agents' box as ssh takes it (a name, an alias of ~/.ssh/config, user@host, or a role word such as "host:agents", see [hosts]). Set: the commands the server runs on the agents' side (the fleet tool's session list,

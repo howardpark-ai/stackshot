@@ -19,7 +19,7 @@ not finite or is past `NUMBER_MAX` (a huge integer too) and a string holding a l
 The snapshot is ONE file, `<paths.state>/agent-state.json` (mode 0600: it holds the first part of each subagent's brief), written whole to a temporary file and renamed over the old one, so a reader sees the old snapshot or
 the new one, never half of one. A temporary file a crashed write left behind (`.agent-state.json.<pid>.<thread>.tmp`, older than an hour) is removed by the next write; nothing else in the folder is touched. It lives in the state
 folder beside the other server-written files, outside the store and the fleet folders whose file times the board's views and republish stand on, so a push every few minutes republishes nothing. The file carries what
-was pushed (clipped and normalised) and `received`, the server's own clock at the push. Reading it, and deciding what a missing, stale or unreadable snapshot means, is audit/agent_state.py.
+was pushed (clipped and normalised) and `received`, the server's own clock at the push. Reading it, and deciding what a missing, stale or unreadable snapshot means, is audit/agent_state.py. `load_shared` reads the file `[agent_state] shared_path` names (another board's on the same box; empty = off) for the audit's reader when this board has none of its own; `post` never reads or writes it.
 
 A service module: it imports core and the standard library only. The route that calls it (`_client_post`) is the surface's."""
 from __future__ import annotations
@@ -220,10 +220,20 @@ def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True, "agents": len(snap["agents"])}
 
 
-def load() -> dict[str, Any] | None:
-    """The stored snapshot, None when there is none or it cannot be read as one (absent, torn, not an object, another schema). The caller decides what that means; it is never an empty fleet."""
+def _read(p: Path) -> dict[str, Any] | None:
     try:
-        d = json.loads(path().read_text(encoding="utf-8"))
+        d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return None
     return d if isinstance(d, dict) and d.get("schema") == SCHEMA and isinstance(d.get("agents"), dict) else None
+
+
+def load() -> dict[str, Any] | None:
+    """The stored snapshot, None when there is none or it cannot be read as one (absent, torn, not an object, another schema). The caller decides what that means; it is never an empty fleet."""
+    return _read(path())
+
+
+def load_shared() -> dict[str, Any] | None:
+    """The snapshot of the file `[agent_state] shared_path` names (another board's `agent-state.json` on this box), None when none is set or it cannot be read as one. Read only: this board never writes it, and `post` never reads it (a push is judged against this board's own file)."""
+    p = _cfg.agent_state_shared_path()
+    return _read(Path(p).expanduser()) if p else None

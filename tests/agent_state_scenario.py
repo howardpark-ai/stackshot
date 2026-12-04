@@ -17,6 +17,9 @@ it alone. Fixture items in a temporary store, no live store, no network, no mode
      neither a turn nor a subagent is unknown
   5  nothing else is read on that path: a pass opens no file under the box's own pane registry or transcript folders (which are set up here, and say the opposite of the snapshot), starts no process and opens no
      connection; the audit modules hold no ssh, process or registry code
+  6  the dev board's read (`[agent_state] shared_path`, off by default): a board with no snapshot of its own reads the shared file (a mover with a running subagent is verified, never unknown); the board's own snapshot wins; a stale or torn shared file is unknown, never idle; no key,
+     an empty key or a key naming no file reads as before; a fresh snapshot with a live mover's running subagent never reads unknown
+  7  a repeated "could not tell" is the audit's fault: the same unread line twice in a row on an item, or on more than half (at least 3) of one mover's items in a pass, tells the project's lead once per run (no line in the item's History for it); one unread line tells nobody
 
     tests/run-suite agent_state       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging
@@ -454,6 +457,136 @@ check("5 the audit's modules call no transcript reader of the tie (`running`, `p
 check("5 the audit's two reads in the service are the snapshot's: `_mover_subagents` and `_agent_state` exist, and the old registry reader of a pane is not what the pass calls", callable(audit_ticks_svc._mover_subagents) and callable(audit_ticks_svc._agent_state))
 for p_ in REG.glob("*.json"): p_.unlink()
 clear(); FILE.unlink(missing_ok=True)
+
+
+# ================================================================ 6. the dev board's read: the shared snapshot
+from stackshot.core import config as _cfg
+SHARED_DIR = T / "shared"; SHARED_DIR.mkdir(); SHARED = SHARED_DIR / "agent-state.json"
+def mutated(patches, probe):
+    """Run `probe` with each (object, name, value) of `patches` replaced, restoring them after. → the probe's answer."""
+    old = [(o, n, getattr(o, n)) for o, n, _v in patches]
+    for o, n, v in patches: setattr(o, n, v)
+    try: return probe()
+    finally:
+        for o, n, v in old: setattr(o, n, v)
+def rule(name, probe, patches):
+    """The rule holds as the code is, and fails once `patches` revert it (a check that cannot fail proves nothing)."""
+    for o_, n_, _v in patches: getattr(o_, n_)
+    try: held = probe()
+    except Exception as e_: held = f"raised {e_!r}"
+    check(name, held is True, held)
+    try: broke = mutated(patches, probe)
+    except Exception as e_: broke = f"raised {e_!r}"
+    check(name + " [reverted: the check fails]", broke is not True, broke)
+def snap_file(path, agents, written=None):
+    path.write_text(json.dumps({"schema": 1, "written": time.time() if written is None else written, "agents": agents}))
+def share(on=True):
+    _cfg.CFG.setdefault("agent_state", {})
+    if on: _cfg.CFG["agent_state"]["shared_path"] = str(SHARED)
+    else: _cfg.CFG["agent_state"].pop("shared_path", None)
+def reset6():
+    FILE.unlink(missing_ok=True); SHARED.unlink(missing_ok=True); share(False); sent.clear()
+BUSY_SUB = {"home-peer": ag("busy", "turn", subs=[sub(f"Build {BID(1)}", "work in the worktree")])}
+OLD_SNAPSHOT = lambda: SVC.load()          # the reader before the shared path: this board's own file alone
+
+def p_shared_used():
+    reset6(); snap_file(SHARED, BUSY_SUB); share(True)
+    got = run(1)
+    return got == ["a1"] and kinds(1) == ["audit"] and lines(1)[0]["text"].endswith("a subagent is running on it" + HR.LIVE_ONLY) or (got, lines(1))
+rule("6 NO snapshot of the board's own, a fresh shared one (`[agent_state] shared_path`): the mover's item is verified by its running subagent, not unknown", p_shared_used, [(AS, "snapshot", OLD_SNAPSHOT)])
+
+def p_own_wins():
+    reset6(); push({"home-peer": ag("idle", "idle")}); snap_file(SHARED, BUSY_SUB); share(True)
+    got = run(1)
+    return got == ["a1"] and kinds(1) == ["audit_idle"] or (got, lines(1))
+rule("6 the board's own fresh snapshot is the one read when it has one (idle here, the shared one says busy)", p_own_wins, [(AS, "snapshot", lambda: SVC.load_shared() or SVC.load())])
+
+def p_stale_shared():
+    reset6(); snap_file(SHARED, BUSY_SUB, written=time.time() - 20 * 60); share(True)
+    got = run(1)
+    return got == ["a1"] and unknown_ok(1) or (got, lines(1))
+rule("6 a shared snapshot older than 15 minutes is unknown, never idle and never busy", p_stale_shared, [(AS, "MAX_AGE_S", 1e9)])
+
+def p_torn_shared():
+    reset6(); SHARED.write_text("{torn"); share(True)
+    got = run(1)
+    return got == ["a1"] and unknown_ok(1) or (got, lines(1))
+rule("6 a torn shared file is unknown (no snapshot), never an idle fleet", p_torn_shared, [(SVC, "_read", lambda p: {"schema": 1, "written": time.time(), "agents": {"home-peer": ag("idle", "idle")}})])
+
+def p_off_default():
+    reset6(); snap_file(SHARED, BUSY_SUB)
+    a = run(1); r1 = (a == ["a1"] and unknown_ok(1))              # the key absent
+    _cfg.CFG.setdefault("agent_state", {})["shared_path"] = ""
+    b = run(1); r2 = (b == ["a1"] and unknown_ok(1))              # the key empty
+    _cfg.CFG["agent_state"]["shared_path"] = str(SHARED_DIR / "no-such.json")
+    c = run(1); r3 = (c == ["a1"] and unknown_ok(1))              # a key naming no file
+    share(False)
+    return (r1 and r2 and r3) or (a, b, c)
+rule("6 off by default: no key, an empty key or a key naming no file reads no shared snapshot (the item is unknown)", p_off_default, [(SVC, "load_shared", lambda: SVC._read(SHARED))])
+check("6 the default of the key is empty (off) and the example config documents it", _cfg.agent_state_shared_path() == "" and re.search(r"(?m)^\[agent_state\]", pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")) is not None)
+
+def p_live_mover_not_unknown():
+    reset6(); push(BUSY_SUB)
+    got = run(1, 2)       # two items: the busy pane verifies neither alone, the running subagent that names item 1 verifies it, item 2 is idle
+    return got == ["a1", "a2"] and kinds(1, 2) == ["audit", "audit_idle"] and not unknown_ok(1) or (got, lines(1), lines(2))
+def _unreadable(*a, **k): raise TIE.Unreadable("the mover's subagents could not be read")
+rule("6 a live mover with a running subagent, a fresh snapshot present: the audit never answers unknown", p_live_mover_not_unknown, [(audit_ticks_svc, "_mover_subagents", _unreadable)])
+reset6()
+
+# ================================================================ 7. a repeated "could not tell" is the audit's fault
+def tells(): return [x for x in sent if x[0] == "tell_woken"]
+def pass_at(k, *ids, mover="home-peer"):
+    """The hourly pass k * 50 minutes after now0 on items `ids` that exist already (no snapshot of any kind: the mover's subagents cannot be read)."""
+    return audit_ticks_svc._hourly_tick(now=now0 + k * 50 * MIN)
+def setup7(*ids, mover="home-peer"):
+    reset6(); clear()
+    for i in ids: put(i, mover=mover)
+def hist_clean(i): return all("fault" not in l["text"].lower() for l in lines(i))
+
+def p_twice():
+    setup7(1)
+    pass_at(0); one = len(tells()) == 0 and len(lines(1)) == 1
+    pass_at(1); two = len(tells()) == 1 and len(lines(1)) == 2 and hist_clean(1)
+    pass_at(2); three = len(tells()) == 1                              # told once per run
+    return (one and two and three and "Audit fault" in tells()[0][1][2] and tells()[0][1][0] == "a1") or (one, two, three, tells())
+rule("7 the same unread line twice in a row on an item tells the project's lead once (one line, a notice naming the fault), none in the item's History; one line tells nobody", p_twice, [(audit_ticks_svc, "UNREAD_RUN", 99)])
+
+def p_single():
+    setup7(1)
+    pass_at(0)
+    return len(tells()) == 0 and len(lines(1)) == 1 and lines(1)[0]["kind"] == "audit_unknown" or (tells(), lines(1))
+rule("7 a single unknown line alarms nobody", p_single, [(audit_ticks_svc, "UNREAD_RUN", 1)])
+
+def _no_break(meta, now=None):
+    es = [e for e in HL.log_of(meta) if e.get("unread")]
+    return len(es), any(e.get("told") for e in es)
+def p_new_run():
+    setup7(1)
+    pass_at(0); pass_at(1)                                              # told: a run of two
+    snap_file(FILE, {"home-peer": ag("idle", "idle")}, written=now0 + 2 * 50 * MIN)
+    pass_at(2); r_idle = lines(1)[-1]["kind"] == "audit_idle"           # the feed is back: the run ends
+    FILE.unlink()
+    pass_at(3); pass_at(4); n_mid = len(tells())                        # one unread line (no alarm), then a second one: a new run, told again
+    return (r_idle and n_mid == 2) or (r_idle, n_mid)
+rule("7 a read line ends the run: the next two unread lines are a new run and tell again", p_new_run, [(HR, "unread_run", _no_break)])
+
+def p_mover_most():
+    setup7(1, 2, 3)
+    pass_at(0)
+    one = len(tells()) == 1 and tells()[0][1][0] == "a1,a2,a3"
+    return one and all(len(lines(i)) == 1 and hist_clean(i) for i in (1, 2, 3)) or tells()
+rule("7 unread lines on most (here 3 of 3, at least 3) of one mover's items in one pass tell the lead once, on the first pass, one message for all three", p_mover_most, [(audit_ticks_svc, "UNREAD_MOVER_MIN", 99)])
+
+def p_mover_bounds():
+    setup7(1, 2, 3)
+    R = lambda g, m, un: {"gid": f"a{g}", "mover": m, "project": "projects/alpha", "unread": un, "why": "w", "run": 1 if un else 0, "told": False}
+    items = {f"a{i}": rd(i) for i in (1, 2, 3)}
+    two = audit_ticks_svc._unread_alarm([R(1, "home-peer", True), R(2, "home-peer", True)], items, now0)                       # 2 of 2: under the least of three
+    half = audit_ticks_svc._unread_alarm([R(1, "home-peer", True), R(2, "home-peer", True), R(3, "home-peer", True), R(5, "home-peer", False), R(6, "home-peer", False), R(7, "home-peer", False)], items, now0)   # 3 of 6: half is not most
+    split = audit_ticks_svc._unread_alarm([R(1, "home-peer", True), R(2, "home-peer", True), R(3, "team-back", True)], items, now0)       # three items, two movers
+    return two == [] and half == [] and split == [] and tells() == [] or (two, half, split)
+rule("7 the bounds of the mover rule: 2 of 2, 3 of 6 (half) and 3 items on two movers tell nobody", p_mover_bounds, [(audit_ticks_svc, "UNREAD_MOVER_MIN", 2)])
+reset6(); clear()
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
