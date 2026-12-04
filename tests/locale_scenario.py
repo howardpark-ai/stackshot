@@ -195,9 +195,9 @@ gate_git = lambda *a: subprocess.run(["git", "-C", str(gate_repo), "-c", "user.n
 gate_git("init", "-q"); gate_git("add", "-A"); gate_git("commit", "-q", "-m", "tree")
 (gate_t / "stackshot.toml").write_text(f'[ui]\nlocale_dir = "{LOC}"\n', encoding="utf-8")
 gate_src = subprocess.run(["sed", "-n", "/^locale_gate() {/,/^}/p", os.path.join(STACK, "deploy.sh")], capture_output=True, text=True).stdout
-def run_gate(new="HEAD", cfg=True):
+def run_gate(new="HEAD", cfg=True, cwd=None):
     env = {**os.environ, "STACKSHOT_CONFIG": str(gate_t / "stackshot.toml" if cfg else gate_t / "none.toml")}
-    r = subprocess.run(["bash", "-c", gate_src + f'\nG="git -C {gate_repo}"; NEW={new}; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=env)
+    r = subprocess.run(["bash", "-c", gate_src + f'\nG="git -C {gate_repo}"; NEW={new}; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=env, cwd=cwd)
     return r.stdout + r.stderr
 write_ko(test_locale()); g_ok = run_gate()
 check("deploy.sh's gate: a file that gives every key lets the deploy go on", "gate-exit=0" in g_ok and "WARNING" not in g_ok, g_ok[-300:])
@@ -207,6 +207,12 @@ write_ko(None, "not json"); g_bad = run_gate()
 check("deploy.sh's gate: a file that cannot be read is a warning, the deploy goes on", "gate-exit=0" in g_bad and "WARNING" in g_bad, g_bad[-300:])
 g_old = run_gate(new="no-such-commit")
 check("deploy.sh's gate: a tree without the check (an older commit) is let through quietly", "gate-exit=0" in g_old and "WARNING" not in g_old, g_old[-300:])
+# the live checkout (the directory deploy.sh runs in) holds an OLDER catalog than the tree about to go live: the check must compare the new one, so it runs from the extracted tree
+live = gate_t / "live"; _sh.copytree(os.path.join(STACK, "stackshot"), live / "stackshot", ignore=_sh.ignore_patterns("__pycache__"))
+cat_p = live / "stackshot" / "web" / "i18n_catalog.py"; cat_old = cat_p.read_text(encoding="utf-8"); cat_new = cat_old.replace('    "home.send": "Send",\n', "", 1); assert cat_new != cat_old
+cat_p.write_text(cat_new, encoding="utf-8")
+whole = test_locale(); whole.pop("home.send"); write_ko(whole); g_live = run_gate(cwd=str(live))
+check("deploy.sh's gate: it compares the catalog of the tree about to go live, not the older one of the checkout it runs in (stops, names the key)", "gate-exit=1" in g_live and "home.send" in g_live, g_live[-300:])
 write_ko(test_locale()); reset_warned()
 with i18n.use("ko"):
     inside = [i18n.current(), i18n.t("home.send")]

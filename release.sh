@@ -1545,6 +1545,7 @@ deploy_fail_rollback() {   # $1 = the live commit before this deploy, $2 = the l
                            # a deploy.sh that moved the checkout (it fast-forwards first, and a failure later in it leaves the new code on disk) is gone back from, with the rollback path of a failed main run (deploy_run <sha> rollback);
                            # a refusal that left the checkout where it was (the language-file gate, a lock, a dirty tree) resets nothing. Sets $rb_note (the words the report adds). The target is the last-good commit when it is in the history
                            # of the live commit before the deploy, else that live commit itself (it ran, so it is the way back)
+                           # ($1 is read after take_lock: a release that waited behind another release's successful deploy rolls back to that deploy, the way back that ran, not to the older last-good record)
     local before="$1" want="$2" rc3="$3" now target out rc=0
     rb_note=""; now="$(git rev-parse HEAD)"
     if [ -n "$DEPLOY_SSH" ] && [ "$rc3" = "$FOLLOW_SKIPPED_RC" ]; then return 0; fi   # the server deployed and this checkout could not follow: nothing failed on the server, follow_why says the rest
