@@ -97,13 +97,19 @@ def _builder_by_page() -> dict[str, str]:
     return {k.strip().strip("/"): v.strip() for k, v in tab.items() if isinstance(k, str) and isinstance(v, str) and k.strip().strip("/") and v.strip()}
 
 
-def _builder_for(project: str) -> str:
-    """The builder a new item of `project` (the page it is filed on) goes to by default: the agent [handoff.builder_by_page] maps the page to, by prefix (the key itself or a page under it,
-    the longest key first), when that agent is a background agent of the item's project; else the project's first builder (_builder_agent). Never an error: an unmapped page, an empty map and a
-    mapped agent the project does not list all give the first builder. An explicit mover on a create never comes through here."""
+def _page_builder(project: str) -> str:
+    """The agent [handoff.builder_by_page] maps the page `project` to, by prefix (the key itself or a page under it, the longest key first), when that agent is a background agent of the item's project; "" when
+    the map names none for it. A hard override: an item of a mapped page goes to that builder like one with an explicit mover, and admission (service/admission.py) is not asked."""
     key = str(project or "").strip().strip("/")
     tab = _builder_by_page() if key else {}
     for page in sorted((p for p in tab if key == p or key.startswith(p + "/")), key=len, reverse=True):
         if _holders._is_background(tab[page], project):
             return tab[page]
-    return _builder_agent(project)
+    return ""
+
+
+def _builder_for(project: str) -> str:
+    """The builder a READ of `project` (the page an item is filed on) defaults to: the agent [handoff.builder_by_page] maps the page to (_page_builder), else the project's first builder (_builder_agent). Never an
+    error: an unmapped page, an empty map and a mapped agent the project does not list all give the first builder. It is the derived default the board shows for an item with no stored mover and picks by no load:
+    where an item is HANDED OVER the builder is chosen by admission (service/admission.py) and stored. An explicit mover on a create never comes through here."""
+    return _page_builder(project) or _builder_agent(project)

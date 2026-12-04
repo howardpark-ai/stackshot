@@ -579,19 +579,33 @@ def gate_result() -> tuple[str, str]:
     return getattr(FRONT_HINT, "result", ("", ""))
 
 
-def no_front(who: str, project: str) -> str:
-    """`who` unless it is a front agent, then the project's builder (service/handoff.py `handoff_builder`: a list of one, or none), "" when the project has none."""
+def no_front(who: str, project: str, admit: bool = False, stamp: bool = False) -> str:
+    """`who` unless it is a front agent, then the project's builder (service/handoff.py `handoff_builder`: a list of one, or none), "" when the project has none. With `admit` the builder is the one admission picks
+    (service/admission.py: the least-loaded of the project, the lead one among equals) rather than the first, and a `who` that is only the derived default builder (the project's first, nobody's choice) gives way to it too;
+    `stamp` records that the builder was handed the item (a caller that only asks whether a builder could take it leaves it off)."""
     h = _hooks()
-    if not who or not front_sender(who):
+    if not who:
         return who
+    if not front_sender(who):
+        if admit and who == h.builder_for(project):
+            return _admitted(project, stamp) or who
+        return who
+    if admit:
+        return _admitted(project, stamp)
     b = h.handoff_builder(project)
     return b[0] if b else ""
 
 
-def auto_mover(who: str, project: str) -> str:
-    """a mover stackshot picks by itself (a fallback, never one a session or the owner wrote): `who`, moved to the project's builder when `who` is a front agent. A project
-    with no builder keeps `who`: the item (his answer, an ended wait) has no other holder to stay with, and it is the item model's own default."""
-    return no_front(who, project) or who
+def _admitted(project: str, stamp: bool) -> str:
+    from stackshot.service import admission as _admission      # admission reads the telling module: imported where it is used
+    b = _admission.pick_for(project, write=stamp)
+    return b
+
+
+def auto_mover(who: str, project: str, admit: bool = False, stamp: bool = False) -> str:
+    """a mover stackshot picks by itself (a fallback, never one a session or the owner wrote): `who`, moved to the project's builder when `who` is a front agent (with `admit`, to the builder admission picks:
+    see no_front). A project with no builder keeps `who`: the item (his answer, an ended wait) has no other holder to stay with, and it is the item model's own default."""
+    return no_front(who, project, admit, stamp) or who
 
 
 def presence_minutes() -> float:

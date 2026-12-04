@@ -110,7 +110,7 @@ def _then_live(then: str, meta: dict[str, Any]) -> bool:
         return False
 
 
-def _builder_for_front(who: str, meta: dict[str, Any]) -> str:
+def _builder_for_front(who: str, meta: dict[str, Any], stamp: bool = False) -> str:
     """The project's builder when `who` (the default then: the first session in the item's needs) is a front agent and the project has a builder that can take the item now (_then_live, the test a stored `then` passes too);
     "" in every other case (`who` is no front agent, it holds the item's first open named step past the owner's own lines, the project has no builder or a dead one), and the caller keeps what it had: a builderless project (front-only) keeps its front agent, as it always did."""
     if not who:
@@ -118,7 +118,7 @@ def _builder_for_front(who: str, meta: dict[str, Any]) -> str:
     try:
         if _telling.own_step(meta, who, past_his=True):      # the front agent holds the item's open step (past his own lines): the answer is its to act on, the builder is no stand-in for it
             return ""
-        b = _telling.no_front(who, str(meta.get("project") or ""))
+        b = _telling.no_front(who, str(meta.get("project") or ""), admit=True, stamp=stamp)      # the builder admission picks (service/admission.py); `stamp` when the caller stores it
         return b if b and b != who and _then_live(b, meta) else ""
     except Exception as e:  # noqa: BLE001  — the swap is an extra: a failed read keeps the front agent, as before
         print(f"answer: builder of {meta.get('project')} not read ({e.__class__.__name__}: {e}); the default stands", file=sys.stderr, flush=True)

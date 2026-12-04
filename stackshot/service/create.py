@@ -47,6 +47,7 @@ from stackshot.model import next_rules as _nr
 from stackshot.model import steps as _steps
 from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_sessions
 from stackshot.projects import pages as _pages
+from stackshot.service import admission as _admission
 from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import checks as _checks
 from stackshot.service import ask_page_note as _ask_page_note
@@ -54,6 +55,7 @@ from stackshot.service import page_marks_note as _page_marks_note
 from stackshot.service import canvas_words_note as _canvas_words_note
 from stackshot.service import size_notice as _size_notice
 from stackshot.service import gates as _gates
+from stackshot.service import item_read as _item_read
 from stackshot.service import proofs as _proofs
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -379,6 +381,13 @@ def create_item(
         fc.call(_gates.gate_owner_step, {"status": "open", "subject": subject, "description": description, "metadata": meta}, create=True)     # The owner's step under an agent's state is refused, as on an update
     if _writes.session_next() and not by and h.model_guards_on():
         fc.call_depending(*_faults.MOVER_FRONT_STEP, fc.marked(_faults.MOVER), _gates.gate_front_step, "", {"status": "open", "subject": subject, "metadata": meta}, [], _steps.view(meta, keeper=owner), owner)     # a step that opens with a front agent on an item another session moves: nothing could wake it for the step
+    if not meta.get("mover") and not meta.get("then") and not _needs_sessions(meta) and meta.get("project"):      # admission: an item nothing names a mover for goes to the project's least-loaded builder, stored (service/admission.py)
+        try:
+            mod_ = _item_read._model_of({"status": "open", "metadata": meta})
+            if mod_.state == _model.ALIVE and mod_.mover and mod_.mover == _telling.fallback_mover(str(meta.get("project") or "")):      # the derived default would take it: not the owner's, not a wait's
+                _admission.place_new(meta)
+        except Exception as e:  # noqa: BLE001  — the derived default stands
+            print(f"create: admission not asked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if meta.get("mover") or meta.get("then") or _needs_sessions(meta):     # step 2: a hand-off at creation to a session with no pane is refused: an item created with no mover is nobody's hand-off, the project's builder or -main agent takes it (D1)
         fc.call_depending(*_faults.MOVER_HANDOFF, fc.marked(_faults.MOVER), _gates.gate_handoff, "", None, {"status": "open", "subject": subject, "metadata": meta}, by or owner)
     fc.raise_now()                         # every gate has run: what was found is refused together, nothing is stored
