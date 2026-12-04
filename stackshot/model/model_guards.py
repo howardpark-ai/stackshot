@@ -24,8 +24,8 @@ The guards, each a key of GUARDS:
                  "In PowerShell:") passes the same command check as the step (step_commands.command_problem): a command is in backticks or a fence, a command bash for the host is written
                  `ssh -t <host> '<command>'`, a shell command says where it runs (PowerShell); with [steps] owner_shell = "sala-shell" a command is bash as typed in sala's Shell or `ssh <host> '<command>'`, no place is
                  asked for, and a PowerShell or Windows-only command outside ssh is refused; a `! ` line (pane form) is refused whatever the line says. A line that only mentions a command, and lines for other sessions, are not judged; only the lines a write sets are
-  next_wait      on an alive item a next line that reads as a wait (the precise list: wait for/on/until, waiting, blocked on/by, until <date or item>, once X lands/merges/replies,
-                 on hold, and the instance's own [keywords.model_guards] wait_words) is refused; a negation passes; the broad list (when, once, after, until) is accepted and flagged (nothing is stored: audit_checks.wait_words reads the words from next)
+  next_wait      on an alive item a next line that reads as a wait (the precise list: wait for/on/until, waits for, waiting, blocked on/by, until <date or item>, until X merges/releases,
+                 after X merges/releases, once X lands/merges/replies, on hold, and the instance's own [keywords.model_guards] wait_words) is refused; a negation passes; the broad list (when, once, after, until) is accepted and flagged (nothing is stored: audit_checks.wait_words reads the words from next)
   next_defers    a next line that defers on another open item in words (once / after / when / until / before, then a board#N) while `after` does not name that item: nothing would wake the mover when it
                  closes. Only the lines the write sets are judged (`defers_text`); the report and the brief do not count it
   alarm          an alarming word (the words in `ALARM`) in subject, ask or next, with the everyday word to use
@@ -178,8 +178,11 @@ _WEEKDAY = r"(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?
 _DATE = (rf"(?:\d{{4}}-\d{{2}}-\d{{2}}|{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b|\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\b|\b{_WEEKDAY}\b|"
          rf"tomorrow|next\s+(?:week|month)|<B>#\d+|#\d+)")
 _PRECISE: tuple[tuple[str, Any], ...] = (
-    ("wait for / on / until", re.compile(r"\bwait\s+(?:for|on|until|till)\b|\bwait(?:s|ed)\s+(?:on|until|till)\b", re.I)),      # "waits for" is a verb of code and tests as often as of a person: not here
+    ("wait for / on / until", re.compile(r"\bwait\s+(?:for|on|until|till)\b|\bwait(?:s|ed)\s+(?:on|until|till)\b", re.I)),      # "waits for" is below: a verb of code and tests as often as of a person, so it has an entry of its own
     ("waiting on / for / until / to hear", re.compile(r"\bwaiting\s+(?:on|for|until|till|to\s+hear)\b", re.I)),
+    ("waits for", re.compile(r"(?:^|[.;:,]\s*|\b(?:it|this|that|he|she|(?:this|the|that)\s+(?:item|step|work|task|change|pr|pull request)|(?:pr|pull request)\s*#?\d+|[\w.-]+#\d+)\s+)waits\s+for\b", re.I)),      # the 3rd-person verb, only when an item, a step, a pull request, "it" or a person is its subject ("this item waits for PR 12", "PR 12 waits for the freeze") or it opens a clause ("worker: waits for the freeze"): "the test waits for a lock" is code, as often as a person. "waits on / until" are above. A code span is not read (_plain)
+    ("until X merges / releases", re.compile(r"\b(?:until|till)\b[^.\n]{0,60}?\b(?:merges|releases|(?:is|are|gets?|has\s+been)\s+(?:merged|released))\b", re.I)),
+    ("after X merges / releases", re.compile(r"\bafter\b[^.\n]{0,60}?\b(?:merges|releases|(?:is|are|gets?|has\s+been)\s+(?:merged|released))\b", re.I)),
     ("blocked on / by", re.compile(r"\bblocked\s+(?:on|by)\b", re.I)),
     ("until a date or item", _gh.NamedRx(rf"\b(?:until|till)\s+{_DATE}", re.I)),
     ("once X lands / merges / replies", re.compile(r"\bonce\b[^.\n]{0,80}?\b(?:lands?|landed|merges?|merged|replies|replied|reply)\b", re.I)),
@@ -195,7 +198,7 @@ _BROAD = (("when", re.compile(r"\bwhen\b", re.I)), ("once", re.compile(r"\bonce\
 _NEG_RX = re.compile(r"\b(?:no|not|never|without|nothing|none|nor|cannot)\b|n't\b|\b(?:can't|cant|don't|dont|doesn't|isn't|aren't|won't)\b", re.I)
 _NEG_WINDOW = 4          # words before the match that may carry the negation ("no need to wait for", "not blocked on")
 _CLAUSE_RX = re.compile(r"[,;:.]|\sbut\s", re.I)
-_ASIDE_ONLY = ("until a date or item", "once X lands / merges / replies")      # the patterns a parenthesised aside does not trigger ("(the free trial keeps running until Mar 20th)")
+_ASIDE_ONLY = ("until a date or item", "once X lands / merges / replies", "until X merges / releases", "after X merges / releases")      # the patterns a parenthesised aside does not trigger ("(the free trial keeps running until Mar 20th)")
 
 
 def _negated(plain: str, start: int) -> bool:
@@ -960,7 +963,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
                 line, why = hits[0]
                 shown_line = line if len(line) <= 90 else line[:87] + "..."
                 add("next_wait", f"next line {shown_line!r} reads as a wait ({why}) on an alive item, and next is only the action someone takes now. Either set the wait itself "
-                                 f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD) or write the action; what happened goes on the page. Put file names, commands and code in backticks.")
+                                 f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks.")
             else:
                 flags = broad
     if not state_run or mod is None:

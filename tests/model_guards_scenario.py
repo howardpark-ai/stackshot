@@ -129,7 +129,8 @@ check("alarm: each word and its everyday word, any case, word-bounded",
 check("alarm: a code span and a link are not prose", mg.alarm_in("run `kill -9 12`") == ("", "") and mg.alarm_in("see https://x.example/quota/exposed") == ("", ""), None)
 PRECISE = ["home-front: wait for the PR to merge", "home-front: waiting on Robin", "home-front: blocked on board#12", "home-front: blocked by the review", "home-front: do it until 2026-11-02",
            f"home-front: keep going until board#{BID_A}", "home-front: hold it until #12", "home-front: park until Monday", "home-front: once the PR lands, ship", "home-front: once it merges tell Robin",
-           "home-front: once Robin replies", "home-front: on hold", "home-front: 返信待機中", "home-front: 返信を待つ予定", "home-front: Wait until the build is done", "home-front: until Nov 12th"]
+           "home-front: once Robin replies", "home-front: on hold", "home-front: 返信待機中", "home-front: 返信を待つ予定", "home-front: Wait until the build is done", "home-front: until Nov 12th",
+           "home-front: the item waits for the PR 12 release", "home-front: hold the merge until PR 12 merges", "home-front: ship after the fix releases", "home-front: deploy after the PR is released", "home-front: stay put until it has been merged"]
 check("next wait: every line of the precise list is caught", all(mg.wait_lines(x)[0] for x in PRECISE), [x for x in PRECISE if not mg.wait_lines(x)[0]])
 NEG = ["home-front: no waiting for a slot", "home-front: not blocked on anything", "home-front: never wait for it", "home-front: there is no need to wait for the build", "home-front: we are not waiting on Robin"]
 check("next wait: a negation passes", not any(mg.wait_lines(x)[0] for x in NEG), [x for x in NEG if mg.wait_lines(x)[0]])
@@ -859,6 +860,11 @@ check("8 next: an old item whose next has no name takes an update that does not 
 item(87, needs=[BACK])
 refused_nw("9 next wait: a line on the precise list is refused with the line, the fix named", 87, lambda: upd(87, next="home-front: wait for the PR to merge"), "next line 'home-front: wait for the PR to merge' reads as a wait (wait for / on / until)",
            "alive item", "set the wait itself", "write the action")
+refused_nw("9 next wait: …\"waits for\", the fix named with the wait fields and a reword", 87, lambda: upd(87, next="home-front: this item waits for PR 12 to release"), "reads as a wait (waits for)", "until=YYYY-MM-DD", "wait_kind=event", "wait_event=", "reword the line")
+refused_nw("9 next wait: …until a pull request merges", 87, lambda: upd(87, next="home-front: keep it until PR 12 merges"), "(until X merges / releases)")
+refused_nw("9 next wait: …after a release", 87, lambda: upd(87, next="home-front: tell Robin after the fix releases"), "(after X merges / releases)")
+upd(87, next="home-front: run `waits for` in the test, then merge it and release it after review")
+check("9 next wait: a code span and plain actions that only share words pass", "then merge it" in mt(87)["next"], mt(87))
 refused_nw("9 next wait: …until a date", 87, lambda: upd(87, next="home-front: park the work until 2026-11-02"), "until a date or item")
 refused_nw("9 next wait: …an item id", 87, lambda: upd(87, next="home-front: blocked on board#12"), "blocked on / by")
 refused_nw("9 next wait: …Japanese", 87, lambda: upd(87, next="home-front: 返信待機"), "wait word")

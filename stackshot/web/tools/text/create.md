@@ -21,6 +21,9 @@ item whose date (one it still carries from before until) is more than {{DATED_WA
 (`[waiting] dated_wait_min_hours`) while every open step of its next is dated for that day or later is listed as
 waiting too (one undated step means it can act now): date a step only when it really cannot run before then; the daily
 audit asks the item's mover why such a step cannot run now.
+A next line that says the item waits ("waits for", "waiting on", "waiting for", "until … merges", "after … releases")
+while no wait is set is refused: set the wait (until, wait_kind and wait_event, or after) or reword the line as the action
+someone takes now. An item already stored with such a line is listed under Waiting, the line naming the wait, not On agent.
 
 ## param ASK_BY_PARAM_NEW
 Retired: a call that passes it is refused. The day a wait on another item, a relay or an event comes back to someone

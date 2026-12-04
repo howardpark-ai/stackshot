@@ -28,6 +28,7 @@ from stackshot.core import legacy_owner as _lo   # an old version of an item (fr
 from stackshot.fleet import fleet as _fleet   # the session and machine view, and the one rule for a session's presence (running / present)
 from stackshot.router import routing as _routing   # the routing log: what came in per project and how it was ruled (the pilot)
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
+from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting, named by that line (said_wait.py)
 from stackshot.model import queued as _queued   # a mover busy on another item: its other items on an agent read waiting, queued behind it (queued.py)
 from stackshot.model import work as _work   # a step's status line, what is in motion on an item (a row's "engineer: migrating", the item page's Next and History)
 from stackshot.model import said as _said   # the trailers: his words on an item, a tag on the History line of the write that recorded them, the quote behind it
@@ -2944,7 +2945,7 @@ class Board:
         held_on = lambda x: (f' · <span class="dim">{_t("item.anchor_on", page=e(self.proj_label(x["page"]) if x["page"] in self.proj else x["page"]))}</span>' if x["page"] != pk else "")
         alist = "".join(f'<li><b>{e(kind)}</b> ' + (f'<a href="{e(u)}" target="_blank" rel="noopener">{e(nm_)}</a>' if u else e(nm_)) + f' <em>· {w}</em>{held_on(x)}</li>'
                         for (kind, (nm_, u, w, _sc, _h)), x in arows)
-        mod = _queued.overlay(_model.view(r, _model.derive(r, now=tnow, after_open=after_open, anchored=lambda _i: bool(arows)), tnow, after_open), self.queue_map().get(r["gid"], ""))      # a doing item whose wake is far out with every step dated reads as waiting
+        mod = _queued.overlay(_saidwait.overlay(r, _model.view(r, _model.derive(r, now=tnow, after_open=after_open, anchored=lambda _i: bool(arows)), tnow, after_open)), self.queue_map().get(r["gid"], ""))      # a doing item whose wake is far out with every step dated reads as waiting
         alive, waiting = mod.state == _model.ALIVE, mod.state == _model.WAITING
         who_html = lambda w: e(w) if (not w or _members.is_member(w)) else self.sess_html(self.mover_name(w))     # the owner as he is named; a session linked while its pane lives
         who_text = lambda w: (w if (not w or _members.is_member(w)) else self.mover_name(w))
@@ -3688,7 +3689,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         """The item as the model reads it (model.derive: the stored model fields, else today's fields), once per row, before the queue rule."""
         m = r.get("_base")
         if m is None:
-            m = r["_base"] = _model.view(r, _model.derive(r, self.now.timestamp(), after_open=after_open, anchored=lambda it: str(it["gid"]) in self.scoped_urls()), self.now.timestamp(), after_open)      # a doing item whose wake is far out with every step dated reads as waiting
+            m = r["_base"] = _saidwait.overlay(r, _model.view(r, _model.derive(r, self.now.timestamp(), after_open=after_open, anchored=lambda it: str(it["gid"]) in self.scoped_urls()), self.now.timestamp(), after_open))      # a doing item whose wake is far out with every step dated reads as waiting
         return m
     def queue_map(self):
         """{item: the item it is queued behind} over the open rows (queued.board_queue: a mover busy on another item, `[model] queued_behind`), {} while the rule is off; read once per Board."""
@@ -3742,15 +3743,18 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         if rows is None and getattr(self, "_lists", None) is not None: return self._lists      # the whole board's lists are drawn once per Board: the home page and the count cards of every other page's header read them
         lists = self.home_pairs(rows)
         q = self.queued_release_ids()
-        lists[RELEASE_LIST] = [p for p in lists[_home.AGENTS] if p[0]["gid"] in q]
-        lists[_home.AGENTS] = [p for p in lists[_home.AGENTS] if p[0]["gid"] not in q]
+        released = lambda p: p[0]["gid"] in q and (p[1].state == _model.WAITING or p in lists[_home.AGENTS])      # an item whose release runs is in the queue, on an agent or waiting (another member's move that sits in Waiting is not an agent's item)
+        both = lists[_home.AGENTS] + lists[_home.WAITING]
+        lists[RELEASE_LIST] = [p for p in both if released(p)]
+        lists[_home.AGENTS] = [p for p in lists[_home.AGENTS] if not released(p)]
+        lists[_home.WAITING] = [p for p in lists[_home.WAITING] if not released(p)]
         if rows is None: self._lists = lists
         return lists
     def state_kind(self, r):
         """The state kind (ui/kit.py) of any item: an open one by the list it is in on home (Your move, On agent or Queued for release, Waiting), a closed one by how it ended (Done, Dropped, Superseded; Closed with no outcome recorded)."""
         if r.get("status") == "completed": return _ui.kind_of_outcome(outcome_of(r)[0])
         for which, pairs in _home.classify([r], self.mod_of).items():
-            if pairs: return _ui.RELEASE if which == _home.AGENTS and r["gid"] in self.queued_release_ids() else _ui.kind_of_list(which)
+            if pairs: return _ui.RELEASE if which in (_home.AGENTS, _home.WAITING) and r["gid"] in self.queued_release_ids() and (which == _home.AGENTS or self.mod_of(r).state == _model.WAITING) else _ui.kind_of_list(which)
         return _ui.AGENT
     def home_mover(self, who):
         """A mover as a row shows him: the owner by name; a session by name, linked to its view in the fleet tool while its pane lives (sess_html). On a member's Home a member is named as the one it
@@ -4188,12 +4192,13 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         if act: age = act[0]
         who = []
         if which in (_home.AGENTS, RELEASE_LIST):      # Queued for release rows are On agent rows: the mover, or the hand-off not yet taken
+            mv = mod.mover or (mod.wait.mover if mod.wait else "")      # a waiting item in the queue (its release runs) shows the mover that takes it after
             ho = _ho.record_of(r)
             front, _b = self.agent_roles(self.row_of(proj_key(r))) if proj_key(r) else ({}, {})
-            exempt = self.mover_name(mod.mover) in front        # a front agent is no hand-off waiting to be taken
-            if ho and same_ref(ho.get("to"), mod.mover) and _ho.awaiting_session(r) and not exempt: who.append(f'<span class="attn">{_t("home.handed", who=self.home_mover(mod.mover))}</span>')
-            else: who.append(self.home_mover(mod.mover))
-            person = self.acts_for(mod.mover) if self.viewer else ""
+            exempt = self.mover_name(mv) in front        # a front agent is no hand-off waiting to be taken
+            if ho and same_ref(ho.get("to"), mv) and _ho.awaiting_session(r) and not exempt: who.append(f'<span class="attn">{_t("home.handed", who=self.home_mover(mv))}</span>')
+            else: who.append(self.home_mover(mv))
+            person = self.acts_for(mv) if self.viewer else ""
             if person: who.append(f'<span class="dim">{_t("home.acts_for", name=e(person))}</span>')
         elif theirs:
             pick = _mgates.pick_of(m)
