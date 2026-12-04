@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read        # the checkout
-    if: }
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.check == '' }}
     steps:
       - name: scratch goes to the runner's temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"   # as in tests.yml
@@ -58,7 +58,7 @@ jobs:
           retention-days: 7
   one-check:
     # A browser check that is not yet a job of its own, run on demand (Actions, Run workflow, with the check's name): how a check is tried in CI before it joins this file.
-    if: }
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.check != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -76,7 +76,7 @@ jobs:
           uv run --locked --only-group tests playwright install --with-deps chromium
       - name: the check
         env:
-          CHECK: }
+          CHECK: ${{ inputs.check }}
         run: |
           case "$CHECK" in *[!a-z_]*|"") echo "not a check name: $CHECK"; exit 2;; esac
           tests/run-suite "$CHECK"
