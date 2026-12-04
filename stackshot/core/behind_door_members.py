@@ -159,7 +159,7 @@ def primary_email_of(address: str, cfg: dict[str, Any] | None = None) -> str:
     return next((rec.emails[0] for rec in _read_members(s.members_file).values() if address in rec.emails and rec.emails), "")
 
 
-def board_ids_of(address: str,cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
+def board_ids_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
     """`boards_of` with each board's id (the key machines use: the members file's, the backend's) beside its shown name: ((id, name), ...) in the file's order; the same () and None."""
     from stackshot.core import frontdoor_config as _fc
     s = _door.settings(cfg)
