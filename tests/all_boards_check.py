@@ -213,10 +213,9 @@ with sync_playwright() as p:
             pg.click("nav.hcards a[href='#agents-at-work']", force=True); pg.wait_for_timeout(150)
             op = pg.evaluate("() => { const sec = document.getElementById('agents-at-work'), d = sec.querySelector(':scope>details.fold'), r = sec.getBoundingClientRect(); return {open: d.open, top: r.top, subs: d.querySelectorAll(':scope>details.sfold').length} }")
             check(f"{tag}: a card opens its state (closed by default) with a sub-section per board that has rows in it, and brings it to the top of the window", op["open"] and op["subs"] == 2 and -2 <= op["top"] <= 400, op)
-            s = pg.evaluate(SIDE)
             pg.evaluate("() => document.querySelectorAll('details.fold[data-fold$=\".side\"]').forEach(d => d.open = true)")
             s = pg.evaluate(SIDE)
-            check(f"{tag}: side's long On agent list shows every row (14) and no 'Show N more' fold", s["more"] == 0 and s["agents"] == 14, s)
+            check(f"{tag}: side's long On agent list shows every row (14) and no 'Show N more' fold", s["more"] == 0 and not s["summaries"] and 14 in s["shown"], s)
             off = pg.evaluate(OFF)
             check(f"{tag}: a grey section shows its name and a reason, and no count or row", len(off) == 2 and all(o["count"] == 0 and o["rows"] == 0 and o["why"] for o in off), off)
             fold = "section#waiting-list > details.fold"
