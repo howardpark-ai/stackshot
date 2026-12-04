@@ -125,6 +125,17 @@ def _local(v: str) -> bool:
     return bool(_PATH.fullmatch(v)) and not _BAD_SEG.search(re.split(r"[?#]", v, 1)[0])
 
 
+def _own_host(v: str) -> bool:
+    """`v`, an https address, is on this server's own host ([instance] board_url): a link the board's renderer writes for its own pages is a same-tab link (web/render.py _a_html) and carries no target or rel."""
+    from urllib.parse import urlsplit
+    from stackshot.core import config as _cfg
+    try:
+        own = (urlsplit(str(_cfg.get("instance", "board_url") or "")).hostname or "").lower()
+        return bool(own) and (urlsplit(v).hostname or "").lower() == own
+    except ValueError:
+        return False
+
+
 def _start_ok(t: Start) -> bool:
     """One start tag's attributes: each listed, once, a flag bare and the rest with a value; an entity (`&`) only in free text; every address a path on this host, a `#fragment`, or on an <a> an http(s) link
     that opens a new tab with rel noopener, as the board writes it; the other values held to their pattern whole. A form names its action."""
@@ -139,7 +150,7 @@ def _start_ok(t: Start) -> bool:
         if "&" in v and k not in _TEXT_ATTRS:
             return False      # an entity in an address, an id, a class or any value the page reads: refused, never decoded and rewritten
         if k == "href":
-            if not (_local(v) or _FRAG.fullmatch(v) or (t.tag == "a" and _ABS.fullmatch(v) and at.get("target") == "_blank" and at.get("rel") in ("noopener", "noopener noreferrer"))):
+            if not (_local(v) or _FRAG.fullmatch(v) or (t.tag == "a" and _ABS.fullmatch(v) and (_own_host(v) or (at.get("target") == "_blank" and at.get("rel") in ("noopener", "noopener noreferrer"))))):
                 return False
         elif k in _BY_NAME and not _BY_NAME[k].fullmatch(v):
             return False

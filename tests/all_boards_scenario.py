@@ -512,6 +512,8 @@ try:
         check("the shape check holds a row to the one written form of a start tag: upper or mixed case, a tab, newline, return, form feed, two spaces, `<form/`, a single-quoted or bare value, in any tag or attribute name, are refused", not took, took[:3])
         ext = '<li><a href="https://example.com/x" target="_blank" rel="noopener">x</a></li>'
         check("... a link off this host is taken only with target _blank and rel noopener", _rows.valid(_row(ext)) and not _rows.valid(_row(ext.replace(' rel="noopener"', ""))) and not _rows.valid(_row(ext.replace(' target="_blank"', ""))) and not _rows.valid(_row(ext.replace('"noopener"', '"opener"'))), None)
+        own_a = f'<li><a href="{BOARD}/side/projects/p/page">mockup</a></li>'      # the renderer writes a link to this host as a same-tab link, with no target or rel
+        check("... a link to this server's own host is taken in the same-tab form the renderer writes, and a link to another host in that form is not", _rows.valid(_row(own_a)) and not _rows.valid(_row(own_a.replace(BOARD, "https://example.com"))) and not _rows.valid(_row(own_a.replace(BOARD, "https://board.example.invalid.evil.example"))), None)
         corpus = [x for x in refused + hostile + [form, ext] if _rows.valid(_row(x))]
         check("an entity in free text (a title) is still taken, and one in an address or a name is not", _rows.valid(_row('<li><span title="a &amp; b">x &amp; y</span></li>')) and not _rows.valid(_row('<li><a href="&#47;items/7">x</a></li>')), None)
         from html.parser import HTMLParser as _HP
