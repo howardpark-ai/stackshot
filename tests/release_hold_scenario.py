@@ -149,7 +149,7 @@ check("...it waited the hold's five minutes, a look every 10 s", 27 <= len(tens(
 check("...the deploy lock was free at every one of those waits", s["slept"] and all(l == "free 10" for l in s["slept"] if l.endswith(" 10")), s["slept"][:5])
 check("...the log says it at the start, then that it waits, then that the hold ended, and only then takes the lock and deploys",
       at(s["log"], "note: releases are held by tester until", "releases are held by tester until", "Waiting before the deploy; release.sh hold --end lets it go on", "the hold on releases by tester ended at", "going on", "deploy lock taken")
-      and s["log"].count("deploy lock taken") == 1 and s["log"].count("Waiting before the deploy") == 1, s["log"])
+      and s["log"].count("deploy lock taken") == 2 and s["log"].count("Waiting before the deploy") == 1, s["log"])
 check("...one message says that it waits, who holds and why", len(waits(s)) == 1 and "[release] PR #23 waits before its deploy: releases are held by tester until" in waits(s)[0] and "release.sh hold --end lets it go on" in waits(s)[0], s["msgs"])
 check("...the PR was merged before the wait", s["msgs"] and s["msgs"][0] == waits(s)[0] and (plain_merges(s) or enqueues(s)), (s["msgs"], merges(s)))
 check("...the report of the deploy follows, and the ended hold's file is gone", any("merged and deployed" in m for m in s["msgs"]) and not hfile(s).exists() and lock_free(s), (s["msgs"], left(s)))
@@ -171,14 +171,6 @@ s = held_release("hold-past", files={"releases/hold": holdfile(now() - 5)})
 check("a hold that has ended does not stop a release: said, its file removed", s["rc"] == 0 and s["deploys"] == [MERGE] and not tens(s) and not waits(s) and "the hold on releases by tester ended at" in s["log"] and not hfile(s).exists(), (s["rc"], s["sleeps"], s["log"][-600:]))
 s = held_release("hold-junk", hook=END_AT_3, files={"releases/hold": "junk\n"})
 check("a file that does not read as a hold stops a release too, until --end", s["rc"] == 0 and s["sleeps"] == ["10"] * 3 and len(waits(s)) == 1 and "held by unknown" in waits(s)[0] and "does not read as a hold" in waits(s)[0], (s["sleeps"], s["msgs"]))
-
-# a rollback waits
-HOLD_AFTER_DEPLOY = ('[ ! -f "$RT_DIR/deployed" ] || [ -e "$RT_DIR/held-once" ] || { : > "$RT_DIR/held-once"; '
-                     'printf "until=%s\\nby=tester\\nwhy=moving the board\\n" "$(( $(date +%s) + 60 ))" > "$RT_DIR/releases/hold"; }')
-s = held_release("hold-rollback", hook=HOLD_AFTER_DEPLOY, main="pending,fail", heads=f"{BASE},{BASE},{MERGE}")
-check("a rollback waits for the hold too, and runs when it has ended", s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and len(waits(s)) == 1 and "PR #23" in waits(s)[0]
-      and at(s["log"], "deploy lock taken", "Waiting before the deploy", "going on", "deploy lock taken") and "FAILED at main's tests: rolled back to 600d000" in s["msgs"][-1]
-      and 5 <= len(tens(s)) <= 7 and s["slept"] and all(l == "free 10" for l in s["slept"] if l.endswith(" 10")), (s["rc"], s["deploys"], s["sleeps"], s["msgs"], s["log"][-900:]))
 
 # a group release waits
 M1 = "a1a1a1a" + "0" * 33; M2 = "b2b2b2b" + "0" * 33

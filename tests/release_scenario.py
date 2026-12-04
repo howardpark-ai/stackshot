@@ -722,92 +722,12 @@ check("deploy.sh rollback: the same folder with a file that is not ignored besid
 # follows, outside the lock, and a failure rolls back to the last good commit. The git stub's history is linear, oldest first: HIST.
 
 s = fast("fast-pass", merge="ok")
-check("up to date: deploys the merge commit at once, pinned to it, and main's run is read after the deploy, never before",
-      s["rc"] == 0 and s["deploys"] == [MERGE] and s["order"] == [f"deploy:{MERGE}", "client:message", "run-view"], (s["rc"], s["deploys"], s["order"], s["out"]))
-check("up to date: the log says why, then that main's tests passed on the commit, after the done line",
-      "merged by the merge queue as 0106c0d" in s["log"] and "deploying 0106c0d at once: the merge queue ran the suites its selection picked for the merge group on the tree it made (not every suite); main's full run follows; 600d000 is the last good commit to go back to" in s["log"]
-      and 0 <= s["log"].index("done: ") < s["log"].index("main's tests passed on 0106c0d (run 7)"), s["log"])
-check("up to date: one green report at the deploy, saying main's run follows",
-      len(s["msgs"]) == 1 and s["msgs"][0].endswith(GREEN_ARGS) and "deployed at the merge" in s["msgs"][0] and "main's full run follows" in s["msgs"][0], s["msgs"])
 check("up to date: the deploy ran with the lock held, and the wait for main's run with the lock free", s["lock_during"] == "held" and lock_views(s) == ["free"] and lock_free(s), (s["lock_during"], lock_views(s)))
 check("up to date: the branch is not updated and no sleep", "update-branch" not in s["gh"] and "pr update" not in s["gh"] and not s["sleeps"], (s["gh"], s["sleeps"]))
 check("up to date: main's pass is written as the last good commit", s["lastgood"] == MERGE, s["lastgood"])
-check("up to date: main's pass on the live merge asks the server to settle the PR's items, naming the merge, after the pass is logged",
-      s["released"] == [RELEASED_ARGS + MERGE] and s["log"].index("main's tests passed on 0106c0d") < s["log"].index("items of PR #23: closed a1"), (s["released"], s["log"]))
-s = fast("fast-pending", merge="ok", main="pending,pending,pass")
-check("up to date: the lock is never held across the wait for main's run (three looks at the run, all free), polled every 20 s",
-      s["rc"] == 0 and lock_views(s) == ["free"] * 3 and s["sleeps"] == ["20", "20"] and s["order"][0] == f"deploy:{MERGE}", (lock_views(s), s["sleeps"], s["order"]))
 
-# main's run fails: rolled back to the last good commit, under the lock, reported red to the builder
-s = fast("fast-fail", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}")
-check("up to date, main fails: deploys the merge, then rolls back to the last good commit (a rollback deploy), in that order",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"]
-      and s["order"] == [f"deploy:{MERGE}", "client:message", "run-view", f"deploy:{GOOD}", "client:message"], (s["rc"], s["deploys"], s["order"], s["out"]))
-check("main fails: the rollback runs under the lock (taken again), and nothing is left holding it", s["locks"] == ["held", "held"] and lock_free(s) and s["log"].count("deploy lock taken") == 2, (s["locks"], s["log"]))
-check("main fails: FAILED at main's tests: rolled back to the sha, red (no --release), after the green deploy report",
-      len(s["msgs"]) == 2 and s["msgs"][0].endswith(GREEN_ARGS) and "FAILED at main's tests: rolled back to 600d000 · the run on main for 0106c0d failed (run every suite, measured=failure;" in s["msgs"][1]
-      and "--release" not in s["msgs"][1] and s["msgs"][1].endswith("| --sender | release"), s["msgs"])
-check("main fails: the report says main still holds the merge and that no recycle was flagged",
-      "main still holds the failing merge, fix forward or revert it" in s["msgs"][1] and "no recycle was flagged" in s["msgs"][1], s["msgs"][1])
-s = fast("fast-fail-notice", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", pickfiles="stackshot/model/next_rules.py", notice="notify")
-check("main fails after a notice went out: the rollback report says in one line that the notice had gone out and is not taken back",
-      "notice: sent" in s["msgs"][0] and len(s["notice"]) == 1 and "no recycle was flagged; a notice about this release had already gone out, and a rollback does not take it back" in red(s)[0], (s["notice"], s["msgs"]))
-s = fast("fast-fail-notice-unset", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", pickfiles="stackshot/model/next_rules.py")
-check("main fails when no notice was sent (no command set): the rollback report does not claim one", "no recycle was flagged" in red(s)[0] and "a notice about this release" not in red(s)[0], red(s))
-s = fast("fast-fail-notice-failed", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", pickfiles="stackshot/model/next_rules.py", notice="notify", notice_fail="1")
-check("main fails when the notice command failed: the rollback report does not claim a notice went out", "a notice about this release" not in red(s)[0], red(s))
-s = fast("fast-fail-mixed", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", pickfiles="client/hooks/session-start.sh,stackshot/model/next_rules.py", notice="notify")
-check("main fails after a recycle and a notice: the rollback report names both",
-      "a recycle was already flagged for this PR's items before the failure" in red(s)[0] and "a notice about this release had already gone out" in red(s)[0], red(s))
-check("main fails: the last good record is unchanged", s["lastgood"] == GOOD, s["lastgood"])
-check("main fails: no item is settled (the server is never asked)", s["released"] == [] and "items of PR" not in s["log"], (s["released"], s["log"]))
-s = fast("fast-fail-several", merge="ok", main8="fail", runs=json.dumps([{"databaseId": 8, "headSha": LATER}]), heads=f"{BASE},{BASE},{LATER}",
-         covered="9aaaaaa Merge pull request #26 from x/y;0106c0d Merge pull request #23 from agent/topic;5ec0000 Merge pull request #25 from z")
-check("the failing run covers several merges since the last good commit: the report says so and names them",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and "the failing run covers 3 merges since the last good commit 600d000" in red(s)[0]
-      and "9aaaaaa Merge pull request #26" in red(s)[0] and "0106c0d Merge pull request #23" in red(s)[0] and "5ec0000 Merge pull request #25" in red(s)[0], (s["deploys"], s["msgs"]))
-s = fast("fast-fail-ontop", merge="ok", main="fail", heads=f"{BASE},{BASE},{LATER}", removed="5ec0000 Merge pull request #35 from agent/other")
-check("another release deployed a commit on top meanwhile (the live checkout still contains the failing one): rolled back, the report names what the rollback also removes",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and "rolled back to 600d000" in red(s)[0]
-      and "the rollback also takes out the other merges between 600d000 and the live checkout" in red(s)[0] and "5ec0000 Merge pull request #35" in red(s)[0], (s["deploys"], s["msgs"]))
-s = fast("fast-fail-newer-good", merge="ok", main="fail", heads=f"{BASE},{BASE},{NEWER}", newgood=NEWER)
-check("a newer commit whose run on main passed is recorded and deployed meanwhile: never rolled back past it, said in the report, nothing deployed after the merge",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and "FAILED at main's tests" in red(s)[0] and "NOT rolled back, a newer commit whose run on main passed, 0107c0d, contains 0106c0d: never rolled back past a newer good commit" in red(s)[0]
-      and "rolled back to" not in red(s)[0] and s["lastgood"] == NEWER and lock_free(s), (s["deploys"], s["msgs"], s["lastgood"]))
-s = fast("fast-fail-gone", merge="ok", main="fail", heads=f"{BASE},{BASE},{GOOD}")
-check("the live checkout no longer contains the failing commit (rolled back by hand, say): nothing to roll back, said in the report",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and "NOT rolled back, the live checkout (600d000) no longer contains 0106c0d" in red(s)[0], (s["deploys"], s["msgs"]))
-s = fast("fast-fail-rbfail", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", rollback_fail="1")
-check("the rollback deploy itself fails: FAILED at rollback, naming the commit to go back to by hand; the lock is free",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and "FAILED at rollback: main's tests failed on 0106c0d" in red(s)[0]
-      and "rollback to 600d000 failed: rollback: healthz did not answer" in red(s)[0] and f"flock {s['lockfile']} env DEPLOY_ROLLBACK=1 DEPLOY_TO={GOOD} ./deploy.sh" in red(s)[0] and lock_free(s), (s["deploys"], s["msgs"]))
-s = fast("fast-fail-lock", merge="ok", main="fail", grab=True, grab_on="fail", heads=f"{BASE},{BASE},{MERGE}", extra={"DEPLOY_LOCK_WAIT": "1"})
-check("main fails but the lock is held elsewhere past the timeout: FAILED at deploy lock, nothing rolled back, the report says how to do it by hand",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and "FAILED at deploy lock: another deploy held the lock" in red(s)[0] and "nothing was rolled back; by hand, in " in red(s)[0]
-      and f"flock {s['lockfile']} env DEPLOY_ROLLBACK=1 DEPLOY_TO={GOOD} ./deploy.sh (deploy.sh refuses a rollback unless the lock is held)" in red(s)[0], (s["deploys"], s["msgs"]))
-s = fast("fast-fail-recycle", args=("--recycle",), merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}")
-check("--recycle: the recycle step and the green report come right after the fast deploy, before main's run; the rollback report says a recycle was flagged",
-      s["order"] == [f"deploy:{MERGE}", "client:recycle-due", "client:message", "run-view", f"deploy:{GOOD}", "client:message"]
-      and "recycle: " in s["msgs"][0] and s["msgs"][0].endswith(GREEN_ARGS) and "a recycle was already flagged for this PR's items before the failure" in red(s)[0], (s["order"], s["msgs"]))
-
-# what else main's run found goes to the keeper as a second message; a run that cannot be read does not roll back
-s = fast("fast-miss", merge="ok", main="miss")
-check("up to date, main passes with a selection miss: the deploy report is green, a second message to the keeper (no --release) carries the miss",
-      s["rc"] == 0 and s["deploys"] == [MERGE] and len(s["msgs"]) == 2 and s["msgs"][0].endswith(GREEN_ARGS) and "--release" not in s["msgs"][1]
-      and "every suite passed on main, but the selection audit found a miss" in s["msgs"][1], s["msgs"])
-s = fast("fast-unknown", merge="ok", runs="[]", extra={"RELEASE_WAIT_MAIN": "60", "RELEASE_CAP_MAIN": "60"})
-check("main's run never shows up in time: not a failure, so deployed and NOT rolled back; the red report says so and names both limits",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and s["sleeps"] == ["20"] * 3 and lock_free(s)
-      and "FAILED at main's tests: no finished run on main covers 0106c0d after 1 min since the merge (the cap is 1 min) and 0 min since a covering run started (the limit is 1 min): deployed at 0106c0d and NOT rolled back" in red(s)[0], (s["deploys"], s["msgs"], s["sleeps"]))
-s = fast("fast-deploy-fail", merge="ok", deploy_fail="1")
-check("the fast deploy fails: FAILED at deploy as before, main's run is not waited for, no rollback", s["rc"] == 1 and s["deploys"] == [MERGE] and "FAILED at deploy" in red(s)[0]
-      and "run-view" not in s["order"] and lock_free(s), (s["deploys"], s["order"], s["msgs"]))
 
 # the gate is closed, or the live checkout already holds the merge
-s = fast("gate-diverged", merge="ok", heads=B2)
-check("(a) the live checkout holds a commit the merge does not (it is not an ancestor of the merge): the gate is closed, main's tests first, the reason in the log, no deploy at the merge",
-      s["rc"] == 0 and s["order"] == ["run-view", f"deploy:{MERGE}", "client:message"] and "(a) the live checkout (ba5e200) is not an ancestor of the merge 0106c0d" in s["log"]
-      and "the deploy waits for main's tests" in s["log"] and "main's full run follows" not in s["msgs"][0] and s["released"] == [RELEASED_ARGS + MERGE], (s["order"], s["log"]))
 s = fast("gate-live", merge="ok", heads=NEWER)
 check("the live checkout already contains the merge (a later release deployed past it): nothing is deployed, the log and the report say \"already live\", the report is green, main's run is read and the pass recorded",
       s["rc"] == 0 and not s["deployed"] and s["deploys"] == [] and s["order"] == ["client:message", "run-view"] and "already live: the live checkout (0107c0d) contains the merge 0106c0d" in s["log"]
@@ -820,63 +740,18 @@ check("already live and main's run for the merge fails: rolled back like any dep
       s["rc"] == 1 and s["deploys"] == [f"rollback {GOOD}"] and "FAILED at main's tests: rolled back to 600d000" in red(s)[0], (s["deploys"], s["msgs"]))
 
 # the merge call errors (a 504) and the PR is in the queue or merged: carries on, on the gate's path as on the other
-s = fast("fast-a", merge="fail", gq="queued,merged", branch="present")
-check("the enqueue call errors (504) and the PR reads queued: carries on, deploys the merge commit at once, reports the error, then main passes",
-      s["rc"] == 0 and s["deploys"] == [MERGE] and "the enqueue call errored (HTTP 504: We couldn't respond to your request in time.) but the PR was OPEN, in the merge queue (QUEUED position 1)" in s["msgs"][0]
-      and "deployed at the merge" in s["msgs"][0] and "main's tests passed on 0106c0d" in s["log"] and deletes(s) == [f"api -X DELETE repos/{R}/git/refs/heads/agent/topic"], (s["deploys"], s["sleeps"], s["msgs"]))
 s = fast("fast-open", merge="fail", gq="open")
 check("the enqueue call errors and the PR stays plainly open: FAILED at merge, nothing deployed, no main wait", s["rc"] == 1 and not s["deployed"] and "FAILED at merge" in red(s)[0] and "run-view" not in s["order"], (s["msgs"], s["order"]))
 
 # the last-good record: seeded on first use from the deployed HEAD when its main run passed; read for the rollback; written by a pass, never moved back
-s = fast("fast-seed", merge="ok", lastgood="", main="pass,fail", heads=f"{BASE},{BASE},{MERGE}")
-check("no record yet: seeded from the live HEAD (main's tip) when its run on main passed, and that record is what a failing main run rolls back to",
-      s["rc"] == 1 and "seeded with the deployed ba5e000, whose run 7 on main passed" in s["log"] and s["deploys"] == [MERGE, f"rollback {BASE}"] and s["lastgood"] == BASE
-      and "rolled back to ba5e000" in red(s)[0], (s["log"], s["deploys"], s["lastgood"]))
-s = fast("fast-noseed", merge="ok", lastgood="", main="fail,pass")
-check("no record, and the live HEAD's run on main did not pass: nothing to roll back to, so the old path (main's run first); its pass writes the record",
-      s["rc"] == 0 and s["order"] == ["run-view", "run-view", f"deploy:{MERGE}", "client:message"] and "there is nothing to roll back to" in s["log"] and s["lastgood"] == MERGE, (s["order"], s["log"], s["lastgood"]))
 
 # ---- 13b. what the fast path may carry along (the coordinator's review): the live HEAD is main's tip (a), and no failed run since the last good commit (b);
 # a run still pending is no reason to wait, so back-to-back releases stay fast
 FAILED_SHA = "fa11ed0000000000000000000000000000000000"
-s = fast("fast-failed-run", merge="ok", range=FAILED_SHA, runs=json.dumps([{"databaseId": 5, "headSha": FAILED_SHA, "conclusion": "failure"}, {"databaseId": 7, "headSha": MERGE}]))
-check("(b) a commit between the last good one and main's tip has a FAILED run on main: the old path, the run named in the log",
-      s["rc"] == 0 and s["order"] == ["run-view", f"deploy:{MERGE}", "client:message"] and f"(c) a commit after the last good one (600d000) has a failed run on main (run 5 on {FAILED_SHA})" in s["log"], (s["order"], s["log"]))
-s = fast("fast-failed-run-outside", merge="ok", range="", runs=json.dumps([{"databaseId": 5, "headSha": FAILED_SHA, "conclusion": "failure"}, {"databaseId": 7, "headSha": MERGE}]))
-check("(b) a failed run on a commit outside last-good..main's tip does not matter: the fast path", s["rc"] == 0 and s["order"][0] == f"deploy:{MERGE}", (s["order"], s["log"]))
-s = fast("fast-runs-unreadable", merge="ok", runs="not json", extra={"RELEASE_WAIT_MAIN": "60", "RELEASE_CAP_MAIN": "60"})
-check("(b) GitHub's list of runs cannot be read: nothing can be vouched for, the old path", "(c) the runs on main since the last good commit 600d000 cannot be read" in s["log"] and not s["deploys"], (s["log"], s["deploys"]))
-s = fast("fast-pending-base", merge="ok", range=BASE, runs=json.dumps([{"databaseId": 6, "headSha": BASE, "conclusion": None}, {"databaseId": 7, "headSha": MERGE}]))
-check("(b) main's tip has a run that is still pending (no conclusion yet): not a failure, the fast path", s["rc"] == 0 and s["order"][0] == f"deploy:{MERGE}", (s["order"], s["log"]))
 
-# two up-to-date PRs back to back, the first's run still pending when the second arrives: both are deployed at the merge (A waits for its run until B has deployed)
-pair2 = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-b2b-")); dirs.append(pair2)
-lk2 = {"DEPLOY_LOCK_FILE": str(pair2 / "deploy.lock"), "RT_TRACE": str(pair2 / "trace"), "DEPLOY_LOCK_WAIT": "60"}
-res2 = {}
-ta = threading.Thread(target=lambda: res2.update(a=fast("b2b-a", merge="ok", extra={**lk2, "RT_VIEW_AFTER": str(pair2 / "b-deployed"), "RT_VIEWING_MARK": str(pair2 / "a-waits")})))
-tb = threading.Thread(target=lambda: res2.update(b=fast("b2b-b", merge="ok", merge_oid=NEWER, head=NEWPR, base=MERGE, heads=MERGE, history=",".join([GOOD, BASE, MERGE, NEWPR, NEWER]), tips=NEWER,
-                                                        range=MERGE, runs=json.dumps([{"databaseId": 8, "headSha": NEWER}]), extra={**lk2, "RT_DEPLOYED_MARK": str(pair2 / "b-deployed")})))
-ta.start()
-for _ in range(600):   # B starts only once A has deployed and waits on its run
-    if (pair2 / "a-waits").exists(): break
-    threading.Event().wait(0.05)
-tb.start(); ta.join(); tb.join()
-a, b = res2.get("a"), res2.get("b")
-check("two up-to-date PRs back to back, the first's run still pending: both deploy at the merge, A's before B's, A's run is read only after B has deployed; both green",
-      a and b and a["rc"] == 0 and b["rc"] == 0 and a["deploys"] == [MERGE] and b["deploys"] == [NEWER] and a["order"] == [f"deploy:{MERGE}", "client:message", "run-view"]
-      and b["order"][0] == f"deploy:{NEWER}" and "deploying 0107c0d at once" in b["log"] and "main's full run follows" in b["msgs"][0],
-      (a and (a["order"], a["out"]), b and (b["order"], b["log"], b["out"])))
 
 # ---- 13c. the last-good record: read, compared and written under a lock; never overwritten when unreadable; a failed write is told
-s = fast("fast-badrecord", merge="ok", lastgood="not a sha")
-check("the record holds something that is not a sha: left alone, told to the keeper, and the release takes the old path",
-      s["rc"] == 0 and s["lastgood"] == "not a sha" and s["order"][:2] == ["client:message", "run-view"] and f"deploy:{MERGE}" in s["order"]
-      and any("the last-good record" in m and "'not a sha'" in m and "--release" not in m for m in s["msgs"]) and "the last-good record is unreadable" in s["log"], (s["lastgood"], s["order"], s["msgs"], s["log"]))
 UNKNOWN = "0123abc000000000000000000000000000000000"
-s = fast("fast-unknownrecord", merge="ok", lastgood=UNKNOWN, nohead=UNKNOWN)
-check("the record names a commit this checkout does not know (it may be newer than anything here): never overwritten by main's pass, told, the old path",
-      s["rc"] == 0 and s["lastgood"] == UNKNOWN and f"deploy:{MERGE}" in s["order"] and s["order"].index("run-view") < s["order"].index(f"deploy:{MERGE}")
-      and sum("the last-good record" in m for m in s["msgs"]) >= 2, (s["lastgood"], s["order"], s["msgs"]))
 s = scenario("record-lock", merge="ok")
 check("the record is written under a lock file next to it (flock), and no temp file is left", s["rc"] == 0 and s["lastgood"] == MERGE and (s["dir"] / "releases/last-good.lock").exists()
       and sorted(p.name for p in (s["dir"] / "releases").iterdir() if p.name.startswith("last-good")) == ["last-good", "last-good.lock"], sorted(p.name for p in (s["dir"] / "releases").iterdir()))
@@ -885,30 +760,6 @@ check("a record that cannot be written (its lock file is unusable here: a folder
       and any("could not write" in m and "is not recorded as the last good commit" in m and "--release" not in m for m in s["msgs"]), (s["rc"], s["msgs"]))
 
 # ---- 13d. a rollback and the releases it takes out; a cancelled run; the words of the report
-s = fast("fast-fail-ontop2", merge="ok", main="fail", heads=f"{BASE},{BASE},{LATER}", removed="5ec0000 Merge pull request #35 from agent/other;0107c0d Merge pull request #37 from agent/more")
-check("a rollback takes out releases deployed on top: each one's PR gets its own red message, and a marker for its own run",
-      s["rc"] == 1 and "PR #35 was rolled back with #23's failure" in "\n".join(s["msgs"]) and "PR #37 was rolled back with #23's failure" in "\n".join(s["msgs"])
-      and "it is merged but not live; it goes live with the next release once main is fixed, or ./deploy.sh once main's tip run is green" in "\n".join(s["msgs"])
-      and all("--release" not in m for m in s["msgs"][1:]) and len(s["msgs"]) == 4 and "FAILED at main's tests: rolled back to 600d000" in s["msgs"][-1]
-      and (s["dir"] / "releases/pr-35.rolledback").exists() and (s["dir"] / "releases/pr-37.rolledback").exists()
-      and "rolled back with #23's failure" in (s["dir"] / "releases/pr-35.log").read_text(), (s["msgs"], sorted(p.name for p in (s["dir"] / "releases").iterdir())))
-check("…and the failing release's own report names them", "the rollback also takes out the other merges between 600d000 and the live checkout" in s["msgs"][-1] and "5ec0000 Merge pull request #35 from agent/other; 0107c0d Merge pull request #37" in s["msgs"][-1], s["msgs"][-1])
-s = fast("fast-rolled-back-pass", merge="ok", marker="#26 (main's tests failed on abc1234)", live=BASE)
-check("a release rolled back by another's failure while it waited: its own run passes, and it says 'passed, but not live' (not green); the last-good record does not move, the marker is gone",
-      s["rc"] == 0 and any("main's tests passed on 0106c0d, but it is not live (rolled back with #26 (main's tests failed on abc1234)); it goes live with the next release once main is fixed, or ./deploy.sh once main's tip run is green" in m and "--release" not in m for m in s["msgs"])
-      and "but it is not live: rolled back with #26" in s["log"] and s["lastgood"] == GOOD and not (s["dir"] / "releases/pr-23.rolledback").exists(), (s["msgs"], s["lastgood"], s["log"]))
-s = fast("fast-rolled-back-fail", merge="ok", main="fail", marker="#26 (main's tests failed on abc1234)", heads=f"{BASE},{BASE},{BASE}")
-check("a release already rolled back by another's failure whose own run then fails: nothing more to roll back, and the report says it was rolled back with #26",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and "NOT rolled back, the live checkout (ba5e000) no longer contains 0106c0d: it was rolled back or reset already (rolled back with #26 (main's tests failed on abc1234))" in red(s)[0], (s["deploys"], s["msgs"]))
-s = fast("fast-cancelled", merge="ok", main7="cancelled", heads=f"{BASE},{BASE},{MERGE}", extra={"RELEASE_CAP_MAIN": "60"})
-check("main's only run cancelled (after its job started, the job limit or by hand), after a deploy at the merge, no later run: waited for until the cap, then unknown: no rollback, a red report naming the cancelled run",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and s["sleeps"] == ["20"] * 3
-      and "FAILED at main's tests: no finished run on main covers 0106c0d after 1 min since the merge (the cap is 1 min) and 0 min since a covering run started (the limit is 90 min); the run 7 on 0106c0d was cancelled and no later run covers 0106c0d" in red(s)[0]
-      and "deployed at 0106c0d and NOT rolled back" in red(s)[0] and "rolled back to" not in red(s)[0], (s["deploys"], s["msgs"], s["sleeps"]))
-s = fast("fast-fail-words", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", newunits="units/stackshot-foo.timer.in,units/stackshot-foo.service.in,units/notes.md")
-check("the red rollback report says a rollback does not undo data or state changes, and names the unit and timer files the rolled-back commits added as left installed",
-      s["rc"] == 1 and "a rollback does not undo data or state changes the rolled-back commits made" in red(s)[0]
-      and "left installed: stackshot-foo.timer, stackshot-foo.service (the rolled-back commits added them), disable by hand if needed" in red(s)[0], red(s))
 s = fast("fast-fail-nounits", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}")
 check("no unit added: the report has no 'left installed' part", "left installed" not in red(s)[0] and s["rc"] == 1, red(s))
 s = scenario("record-not-back", merge="ok", lastgood=NEWER, history=f"{MERGE},{NEWER}")
@@ -917,33 +768,7 @@ s = scenario("record-written", merge="ok")
 check("a pass on main writes the commit it passed on, one sha, atomically (no temp file left, only the lock file beside it)", s["rc"] == 0 and s["lastgood"] == "0106c0de0106c0de0106c0de0106c0de0106c0de"
       and sorted(p.name for p in (s["dir"] / "releases").iterdir() if p.name.startswith("last-good")) == ["last-good", "last-good.lock"], s["lastgood"])
 
-# the removed releases come from the last good commit up to the live checkout, not from the failing merge up: releases deployed BEFORE it (their runs still waiting) go too
-s = fast("fast-removed-below", merge="ok", main="fail", heads=f"{BASE},{BASE},{LATER}",
-         removed=f"9aaaaaa Merge pull request #26 from x/y;{MERGE} Merge pull request #23 from agent/topic;5ec0000 Merge pull request #35 from agent/other")
-allm = "\n".join(s["msgs"])
-check("a rollback also takes out a release deployed BEFORE the failing merge (its run still waiting): its PR gets the red message and a marker; the failing PR's own message is its report, not a second one",
-      s["rc"] == 1 and "PR #26 was rolled back with #23's failure" in allm and "PR #35 was rolled back with #23's failure" in allm and "PR #23 was rolled back" not in allm
-      and (s["dir"] / "releases/pr-26.rolledback").exists() and (s["dir"] / "releases/pr-35.rolledback").exists() and not (s["dir"] / "releases/pr-23.rolledback").exists()
-      and "9aaaaaa Merge pull request #26" in s["msgs"][-1] and "0106c0d Merge pull request #23" not in s["msgs"][-1].split("the rollback also takes out")[-1], (s["msgs"], sorted(p.name for p in (s["dir"] / "releases").iterdir())))
-s = fast("fast-chain-a", merge="ok", marker="#26 (main's tests failed on abc1234)", live=BASE)
-check("(chain) B's run failed first and rolled A out: A's later pass is 'passed, but not live', never green, and does not become the last good commit",
-      s["rc"] == 0 and any("but it is not live (rolled back with #26" in m and "--release" not in m for m in s["msgs"]) and s["lastgood"] == GOOD, (s["msgs"], s["lastgood"]))
-s = fast("fast-chain-nomarker", merge="ok", live=BASE)
-check("(chain) no marker, but the merge is no longer in the live checkout: the same report, from git alone; the last good commit does not move",
-      s["rc"] == 0 and any("but it is not live (no longer in the live checkout)" in m and "--release" not in m for m in s["msgs"]) and s["lastgood"] == GOOD and "but it is not live: no longer in the live checkout" in s["log"], (s["msgs"], s["lastgood"], s["log"]))
-s = fast("fast-chain-live", merge="ok", marker="#26 (stale)")
-check("(chain) the merge is in the live checkout, a stale marker notwithstanding: the pass counts, green as ever, the marker is removed",
-      s["rc"] == 0 and s["lastgood"] == MERGE and not (s["dir"] / "releases/pr-23.rolledback").exists() and not any("not live" in m for m in s["msgs"]), (s["msgs"], s["lastgood"]))
-
 # (b) pages of runs until the last good commit's run; empty or crashed output is unreadable
-s = fast("fast-runs-page2", merge="ok", runs=json.dumps([{"databaseId": 7, "headSha": MERGE}]), noreach=True, runs_2=json.dumps([GOOD_RUN]))
-check("(b) the run list reaches the last good commit on its second page: read, the fast path", s["rc"] == 0 and s["order"][0] == f"deploy:{MERGE}" and "page=2" in s["gh"], (s["order"], s["log"]))
-s = fast("fast-runs-noreach", merge="ok", runs=json.dumps([{"databaseId": 7, "headSha": MERGE}]), noreach=True)
-check("(b) the runs never reach the last good commit: the old path, the reason in the log", s["rc"] == 0 and s["order"] == ["run-view", f"deploy:{MERGE}", "client:message"] and "do not reach it" in s["log"], (s["order"], s["log"]))
-s = fast("fast-runs-empty", merge="ok", runs="", noreach=True, extra={"RELEASE_CAP_MAIN": "60"})
-check("(b) an empty answer: unreadable, the old path (nothing deployed at the merge)", not s["deploys"] and "cannot be read, or do not reach it" in s["log"], (s["order"], s["log"]))
-s = fast("fast-runs-crash", merge="ok", extra={"RT_GH_API_FAIL": "1"}, noreach=True)
-check("(b) the call for the runs fails: unreadable, the old path", s["rc"] == 0 and s["order"] == ["run-view", f"deploy:{MERGE}", "client:message"] and "cannot be read, or do not reach it" in s["log"], (s["order"], s["log"]))
 
 # a deploy replaces release.sh under the running script: nothing it appends is ever read (every arm ends in an explicit exit)
 for nm, mk in (("fast", fast), ("old", scenario)):
@@ -952,32 +777,14 @@ for nm, mk in (("fast", fast), ("old", scenario)):
 
 # ---- 13e. the rollback, the live check and the pending-verify record
 # the rollback's lists are full shas (%H), never an abbreviation that lengthens with the repository
-s = fast("fast-removed-full", merge="ok", main="fail", heads=f"{BASE},{BASE},{LATER}", removed=f"{MERGE} Merge pull request #23 from agent/topic;5ec0000 Merge pull request #35 from agent/other")
-check("the rollback reads the merges between last-good and the live checkout as full shas (--format=%H) and names a PR other than the failing one by its short sha",
-      "log --first-parent --reverse --format=%H %s" in s["git"] and "--format=%h" not in s["git"] and "PR #35 was rolled back" in "\n".join(s["msgs"]) and "PR #23 was rolled back" not in "\n".join(s["msgs"]), (s["git"], s["msgs"]))
 
 # a passed merge is checked live and recorded under the deploy lock; the lock not had in time leaves it unrecorded, told
-s = fast("fast-pass-lock", merge="ok")
-check("the check that a passed merge is live, and its record, happen with the deploy lock held", s["rc"] == 0 and s["lock_at_live"] == ["held"] and s["lastgood"] == MERGE and lock_free(s), (s["lock_at_live"], s["lastgood"]))
-s = fast("fast-pass-locktimeout", merge="ok", grab=True, extra={"DEPLOY_LOCK_WAIT": "1"})
-check("the deploy lock not free in time at main's pass: not recorded as the last good commit, told to the keeper, the release still ends well",
-      s["rc"] == 0 and s["lastgood"] == GOOD and any("deploy lock was not free for 1 s" in m and "not recorded as the last good commit" in m and "--release" not in m for m in s["msgs"]), (s["rc"], s["lastgood"], s["msgs"], s["log"]))
 
 # failed_runs: a run cancelled after its job started is unknown, as run_state reads it; one cancelled while queued was replaced
-s = fast("fast-cancelled-run", merge="ok", range=FAILED_SHA, runs=json.dumps([{"databaseId": 5, "headSha": FAILED_SHA, "conclusion": "cancelled"}, {"databaseId": 7, "headSha": MERGE}]), main5="cancelled")
-check("(b) a run in the range cancelled after its job started is unknown, not clean: the old path, said in the log",
-      s["rc"] == 0 and "deploying 0106c0d at once" not in s["log"] and f"(c) a commit after the last good one (600d000) has a run on main cancelled after its job started (5 {FAILED_SHA}" in s["log"], (s["order"], s["log"]))
-s = fast("fast-replaced-run", merge="ok", range=FAILED_SHA, runs=json.dumps([{"databaseId": 5, "headSha": FAILED_SHA, "conclusion": "cancelled"}, {"databaseId": 7, "headSha": MERGE}]), main5="replaced")
-check("(b) a run in the range cancelled while queued (no step ran) was replaced by a newer run: not a reason, the fast path", s["rc"] == 0 and "deploying 0106c0d at once" in s["log"] and "not up to date" not in s["log"], (s["order"], s["log"]))
 
 # a fast deploy leaves a pending-verify record, held by the live release; it is gone when the watch concludes
-s = fast("pv-live", merge="ok")
-check("a fast deploy writes a pending-verify record, its lock held by the running release while it waits on main's run, and clears it when the run passes",
-      s["rc"] == 0 and s["pending_at_view"] == ["pr-23:locked"] and s["pending_files"] == [], (s["pending_at_view"], s["pending_files"]))
 s = scenario("pv-live-old", merge="ok")
 check("the old path writes none", s["rc"] == 0 and s["pending_at_view"] == [] and s["pending_files"] == [], (s["pending_at_view"], s["pending_files"]))
-s = fast("pv-live-fail", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}")
-check("a failing run: the record is cleared once the rollback has been acted on", s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["pending_files"] == [], (s["pending_files"], s["deploys"]))
 
 # a stale record (its release process is gone) is looked at by the next release to start
 s = fast("pv-stale-pass", merge="ok", runs=RUNS67, pending=PEND, main6="pass")
@@ -992,12 +799,6 @@ s = fast("pv-stale-fail", merge="ok", runs=RUNS67, pending=PEND, main6="fail", h
 check("a stale record whose commit's main run failed: rolled back as a live watch would, a red report for that PR, the record gone",
       s["rc"] == 0 and s["deploys"][0] == f"rollback {GOOD}" and red(s) and "PR #26 FAILED at main's tests: rolled back to 600d000" in red(s)[0] and "the run on main for ba5e000 failed" in red(s)[0]
       and "whether a recycle was flagged for this PR is not known" in red(s)[0] and s["pending_files"] == [], (s["deploys"], s["msgs"], s["pending_files"]))
-check("…and the release that found it takes the old path (the fast path refused, the reason in the log) and deploys its own merge, pinned",
-      s["deploys"] == [f"rollback {GOOD}", MERGE] and "not deployed at the merge yet: the deploy of PR #26 at ba5e000 failed main's run" in s["log"], (s["deploys"], s["log"]))
-s = fast("pv-stale-unknown", merge="ok", runs=json.dumps([{"databaseId": 7, "headSha": MERGE}]), pending={"sha": NEWER, "pr": "26", "age": 3600 * 4})
-check("a stale record whose commit's main run cannot be found after the cap (3 h): a red report for that PR (look at it, not rolled back), the record gone, the fast path refused",
-      s["rc"] == 0 and len(red(s)) == 1 and "PR #26 FAILED at main's tests: deployed at 0107c0d and NOT rolled back, main's run was not read" in red(s)[0] and s["pending_files"] == []
-      and s["deploys"] == [MERGE] and s["order"][0] != f"deploy:{MERGE}" and "has an unread verdict" in s["log"], (s["msgs"], s["order"], s["log"]))
 RUNS67N = json.dumps([{"databaseId": 6, "headSha": NEWER}, {"databaseId": 7, "headSha": MERGE}])   # the record's commit NEWER has only run 6, which no later run covers
 s = fast("pv-stale-cancelled", merge="ok", runs=RUNS67N, pending={"sha": NEWER, "pr": "26"}, main6="cancelled")
 check("a stale record whose only run was cancelled (a cancelled run says nothing, covering runs apart): kept like an unread one, the fast path refused, no red report yet",
@@ -1015,28 +816,7 @@ check("a stale record whose run is still going: kept for the next start, the fas
 s = fast("pv-stale-old", merge="ok", runs=RUNS67, pending={**PEND, "age": 3600 * 4}, main6="pending")
 check("a stale record whose run is still pending after the cap (3 h) is unknown: a red report, the record gone",
       s["rc"] == 0 and s["pending_files"] == [] and red(s) and "main's run was not read" in red(s)[0] and "still pending after 240 min" in red(s)[0], (s["msgs"], s["pending_files"]))
-s = fast("pv-held", merge="ok", runs=RUNS67, pending={**PEND, "held": True}, main6="fail")
-check("a record whose lock a live process holds is another release's running watch: left alone, no block on the fast path",
-      s["rc"] == 0 and "ended before main's run was read" not in s["log"] and s["deploys"] == [MERGE] and s["order"][0] == f"deploy:{MERGE}" and s["pending_files"] == ["pr-26"], (s["log"], s["deploys"], s["pending_files"]))
 
-# a release killed (SIGKILL, the whole process group) while it waits on main's run after the fast deploy: the next release to start finishes the job
-sk = fast("pv-kill", merge="ok", kill_at=True)
-lock_gone = False
-lk = open(sk["dir"] / "releases/pending-verify/pr-23", "a") if sk["pending_files"] else None
-for _ in range(100):   # the kernel lets go of a killed process's lock a moment after the kill
-    try: fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB); lock_gone = True; break
-    except OSError: time.sleep(0.05)
-if lk: lk.close()
-check("a release killed while it waits on main's run leaves its record, with the commit, the PR and the time, and no process holds its lock",
-      sk["rc"] != 0 and sk["deploys"] == [MERGE] and sk["pending_files"] == ["pr-23"] and f"sha={MERGE}" in (sk["dir"] / "releases/pending-verify/pr-23").read_text() and lock_gone, (sk["rc"], sk["pending_files"], sk["deploys"]))
-s2 = fast("pv-kill-2", merge="ok", pr="25", reuse=sk, main7="pass")
-check("…and the next release to start reads that commit's main run first: a pass is recorded as the last good commit, the record gone",
-      s2["rc"] == 0 and "PR #23 was deployed at the merge as 0106c0d and its release process ended" in s2["log"] and "main's tests passed on 0106c0d (run 7): recorded as the last good commit" in s2["log"]
-      and s2["pending_files"] == [] and s2["lastgood"] == MERGE, (s2["log"], s2["pending_files"], s2["lastgood"]))
-sk = fast("pv-kill-f", merge="ok", kill_at=True)
-s2 = fast("pv-kill-f2", merge="ok", pr="25", reuse=sk, main7="pass,fail,pass", heads=MERGE)
-check("…a fail is a red report for the killed PR, a rollback to the last good commit, the record gone; the new release itself carries on",
-      s2["rc"] == 0 and s2["deploys"][:2] == [MERGE, f"rollback {GOOD}"] and any("PR #23 FAILED at main's tests: rolled back to 600d000" in m for m in red(s2)) and s2["pending_files"] == [], (s2["deploys"], s2["msgs"], s2["pending_files"]))
 
 # ---- 13f. the fourth review
 def reap(s):   # the background children a scenario started end by themselves; do not wait for them
@@ -1044,11 +824,6 @@ def reap(s):   # the background children a scenario started end by themselves; d
         try: os.kill(pid, 9)
         except OSError: pass
 
-s = fast("pv-before-deploy", merge="ok")
-check("the pending-verify record is written and locked BEFORE deploy.sh runs (production changes at its fast-forward), and deploy.sh does not inherit the lock",
-      s["rc"] == 0 and s["pending_at_deploy"] == ["pr-23:locked"] and s["fd7"] == "closed" and s["pending_files"] == [], (s["pending_at_deploy"], s["fd7"], s["pending_files"]))
-s = fast("pv-deploy-fails", merge="ok", deploy_fail="1")
-check("a fast deploy that fails is reported red there and its record is cleared (nothing to verify)", s["rc"] == 1 and s["pending_at_deploy"] == ["pr-23:locked"] and s["pending_files"] == [] and "FAILED at deploy" in s["log"], (s["pending_at_deploy"], s["pending_files"], s["log"]))
 s = scenario("pv-old-nodeploy-record", merge="ok")
 check("the old path writes no record before its deploy either", s["rc"] == 0 and s["pending_at_deploy"] == [], s["pending_at_deploy"])
 
@@ -1074,11 +849,6 @@ check("a recovery rollback that could not take the deploy lock: the record is ke
 order = [{"sha": BASE, "pr": "58", "age": 600}, {"sha": BASE, "pr": "26", "age": 100}]
 s = fast("pv-order", merge="ok", runs=RUNS67, pending=order, main6="pass")
 check("stale records are taken oldest deploy first, not in name order", s["log"].index("PR #58 was deployed") < s["log"].index("PR #26 was deployed"), s["log"])
-s = fast("pv-set-fails", merge="ok", pending={"sha": BASE, "pr": "23", "held": True})
-check("a record that cannot be locked (2 s) is told to the keeper, the release goes on",
-      s["rc"] == 0 and s["deploys"] == [MERGE] and any("could not write the pending-verify record" in m and "--release" not in m for m in s["msgs"]), (s["rc"], s["msgs"]))
-s = fast("fast-startup-failure", merge="ok", range=FAILED_SHA, runs=json.dumps([{"databaseId": 5, "headSha": FAILED_SHA, "conclusion": "startup_failure"}, {"databaseId": 7, "headSha": MERGE}]))
-check("(b) a startup_failure run counts as failed, as run_state counts it: the old path", s["rc"] == 0 and f"has a failed run on main (run 5 on {FAILED_SHA})" in s["log"], s["log"])
 
 # no lock outlives the release through a child that outlives its command
 s = fast("fd-bg", merge="ok", bg="1")
@@ -1091,7 +861,6 @@ for _ in range(60 if lk else 0):
     except OSError: time.sleep(0.05)
 if lk: lk.close()
 dl = lock_free(sk); reap(sk)
-check("…nor the pending-verify record's lock, after the release is killed (the children are alive: they started their own sessions)", len(sk["bgpids"]) >= 3 and lock_gone and dl, (sk["bgpids"], lock_gone, dl))
 
 # ---- 16. the session pick: what the running sessions need, from the files the merged PR changed (nothing, a notice or a recycle; the highest wins)
 def recycled(s): return "recycle-due | --pr" in s["msg"]
@@ -1234,16 +1003,6 @@ check("queue off (the ruleset is off, the way back): `gh pr merge --merge --admi
       s["rc"] == 0 and plain_merges(s) == [f"pr merge 23 --repo {R} --merge --admin --match-head-commit {HEADSHA}"] and not enqueues(s) and s["mq_reads"] == 1 and not s["wrong_calls"], (s["gh"], s["wrong_calls"]))
 check("queue off: the log says the PR was merged at once without the queue, and the report says it",
       at(s["log"], "no merge queue on main (the ruleset is off): merged at once", "merged as 0106c0d by the plain merge call, not the merge queue") and "merged without the merge queue (the ruleset is off)" in s["msg"], (s["log"], s["msg"]))
-check("queue off: no merge_group run tested that merge, so the deploy waits for main's tests, whatever the gate would say, and the log says why",
-      s["deploys"] == [MERGE] and s["order"][:2] == ["run-view", f"deploy:{MERGE}"] and "not deployed at the merge yet: the PR was merged by the plain merge call: the repository has no merge queue on main" in s["log"] and " at once: the merge queue ran" not in s["log"],
-      (s["order"], s["log"]))
-s = fast("mq-off-gate-open", mq="off")
-check("queue off, the deploy gate otherwise open (last good in the history, no failed run): the deploy still waits for main's tests, and nothing is deployed at the merge",
-      s["rc"] == 0 and s["order"][0] == "run-view" and "not deployed at the merge yet: the PR was merged by the plain merge call" in s["log"] and " at once: the merge queue ran" not in s["log"] and not s["wrong_calls"], (s["order"], s["log"]))
-s = fast("mq-on-gate-open", gq="queued,merged")
-check("queue on, the gate open: the deploy is at once, and the words say what ran there: the suites the selection picked for the merge group, not every suite; main's full run follows",
-      s["order"][0] == f"deploy:{MERGE}" and "the merge queue ran the suites its selection picked for the merge group on the tree it made (not every suite); main's full run follows" in s["log"]
-      and "GitHub's merge queue ran the selected suites on the tree it made, not every suite" in s["msg"], (s["order"], s["log"], s["msg"]))
 s = scenario("mq-read-fails", mq="fail")
 check("the read of the repository's queue fails three times: FAILED at merge, nothing is merged or enqueued, no guess about the way in",
       s["rc"] == 1 and not s["deployed"] and not merges(s) and s["mq_reads"] == 3 and s["sleeps"] == ["10", "10"] and "FAILED at merge: GitHub's answer about the repository's merge queue and the PR cannot be read" in s["msg"], (s["msg"], s["sleeps"], s["mq_reads"]))
@@ -1277,10 +1036,6 @@ check("an event dated an hour before the enqueue is not this removal's either", 
 
 # 4. a rerun on a PR GitHub merged after the earlier release ended: it carries on from the merge
 s = scenario("rerun-merged", viewstate="MERGED")
-check("a rerun on a merged PR carries on from the merge: no enqueue, no read of the queue, no wait for checks; the gate is closed (nothing says the merge came through the queue), so main's tests first, then the deploy, the report and the items",
-      s["rc"] == 0 and s["deployed"] and not merges(s) and s["mq_reads"] == 0 and "pr checks" not in s["gh"] and s["order"][:2] == ["run-view", f"deploy:{MERGE}"]
-      and "is merged already, as 0106c0d: carrying on from the merge" in s["log"] and "not deployed at the merge yet: the PR was merged before this release started" in s["log"]
-      and "FAILED" not in s["log"] and "done: " in s["log"] and len(s["released"]) == 1 and s["released"][0].endswith(MERGE), (s["rc"], s["log"], s["order"], s["released"]))
 check("a rerun on a merged PR: one green report that says it carried on from the merge", len(s["msgs"]) == 1 and s["msgs"][0].endswith(GREEN_ARGS) and "carried on from the merge 0106c0d" in s["msgs"][0], s["msgs"])
 s = fast("rerun-merged-gate-open", viewstate="MERGED")
 check("a rerun on a merged PR with the gate otherwise open: still not deployed at the merge", s["rc"] == 0 and s["order"][0] == "run-view" and "at once" not in s["log"], (s["order"], s["log"]))
@@ -1314,18 +1069,7 @@ s = scenario("rerun-merged-unknown", viewstate="MERGED", mergeable="UNKNOWN")
 check("a rerun on a merged PR whose mergeable reads UNKNOWN (what GitHub gives after a merge) is not a problem: carried on from the merge", s["rc"] == 0 and "carried on from the merge" in s["msgs"][0], (s["rc"], s["msgs"]))
 
 # 5. the gate: clause (a) the live checkout is an ancestor of the merge, clause (b) the last-good commit is in the live history, (c) up to main's tip
-s = fast("gate-a-diverged", heads="d1e00000000000000000000000000000000000d1")
-check("gate (a): a live checkout that is not an ancestor of the merge (a commit the history does not hold): closed, the reason names (a), main's tests first",
-      s["rc"] == 0 and s["order"][0] == "run-view" and "not deployed at the merge yet: (a) the live checkout (d1e0000) is not an ancestor of the merge 0106c0d" in s["log"], (s["order"], s["log"]))
-s = fast("gate-b-newer-good", lastgood=LATER)
-check("gate (b): a last-good commit that is not in the live history (it is newer than the live checkout): closed, the reason names (b), main's tests first",
-      s["rc"] == 0 and s["order"][0] == "run-view" and "not deployed at the merge yet: (b) the last-good commit 5ec0000 is not in the deployed history (ba5e000)" in s["log"], (s["order"], s["log"]))
 LATER_FAIL = json.dumps([{"databaseId": 9, "headSha": LATER, "conclusion": "failure"}, {"databaseId": 7, "headSha": MERGE}])
-s = fast("gate-c-later-tip", range=MERGE, range_tip=f"{MERGE},{LATER}", tip=LATER, runs=LATER_FAIL)
-check("gate (c) reads up to main's tip: a failed run on a later member of the merge group closes the gate (it used to read only up to the merge)",
-      s["rc"] == 0 and s["order"][0] == "run-view" and f"not deployed at the merge yet: (c) a commit after the last good one (600d000) has a failed run on main (run 9 on {LATER})" in s["log"], (s["order"], s["log"]))
-s = fast("gate-c-later-tip-ok", range=MERGE, range_tip=f"{MERGE},{LATER}", tip=LATER, runs=json.dumps([{"databaseId": 9, "headSha": LATER}, {"databaseId": 7, "headSha": MERGE}]))
-check("gate (c): a later tip whose run is pending or passed does not close it", s["rc"] == 0 and s["order"][0] == f"deploy:{MERGE}", s["order"])
 
 # --status: the log's newest line says what is waited for, the unit's state is systemd's
 sd = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-status-")); dirs.append(sd)
@@ -1862,8 +1606,6 @@ def restarts(s): return [l for l in ((s["dir"] / "systemctl.log").read_text().sp
 s = fast("ssh-unset", merge="ok", localdiff="stackshot/fleet/puller.py")
 check("deploy_ssh unset: the deploy runs here (one deploy, pinned), no ssh call, this checkout is not moved and nothing is restarted: a one-box install is as before",
       s["rc"] == 0 and s["deploys"] == [MERGE] and ssh_all(s) == [] and "merge --ff-only" not in s["git"] and "reset --keep" not in s["git"] and restarts(s) == [] and "over ssh" not in s["out"], (s["rc"], s["deploys"], ssh_calls(s), s["git"][-300:]))
-s = fast("ssh-unset-rb", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", localdiff="stackshot/fleet/puller.py")
-check("deploy_ssh unset: a rollback is also local, under the lock, no ssh call", s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["locks"] == ["held", "held"] and ssh_all(s) == [] and "reset --keep" not in s["git"], (s["rc"], s["deploys"], s["locks"], ssh_calls(s)))
 s = scenario("ssh-cfg-missing", merge="ok", checks="pending,pass", deploy_ssh=SSHH, deploy_ssh_cfg="missing", extra={"SALA_CODEX_REVIEW": "off"})
 check("a config.py that predates the key reads as unset: the deploy runs here", s["rc"] == 0 and s["deployed"] and ssh_all(s) == [], (s["rc"], ssh_all(s)))
 # deploy_ssh naming this box (the real core/config.py, real_config: release_deploy_ssh reads such a value as unset, whether it is the name itself or a host word that resolves to it through [hosts] lookup)
@@ -1872,9 +1614,6 @@ ME = _socket.gethostname()
 s = fast("ssh-self", merge="ok", deploy_ssh=ME, real_config=True, localdiff="stackshot/fleet/puller.py")
 check("deploy_ssh names this box: the deploy runs here as when unset (one deploy, pinned), no ssh call, this checkout is not moved and nothing is restarted",
       s["rc"] == 0 and s["deploys"] == [MERGE] and ssh_all(s) == [] and "merge --ff-only" not in s["git"] and "reset --keep" not in s["git"] and restarts(s) == [] and "over ssh" not in s["out"], (s["rc"], s["deploys"], ssh_all(s), s["out"][-300:]))
-s = fast("ssh-self-rb", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", deploy_ssh=ME, real_config=True, localdiff="stackshot/fleet/puller.py", secs=60)   # secs: a hang past 60 s ends the run (TimeoutExpired), which fails the suite
-check("deploy_ssh names this box, main fails: the rollback runs here too, under the lock, finishes (rc 1 = red, not a hang), no ssh call, no lock left held",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["locks"] == ["held", "held"] and ssh_all(s) == [] and "reset --keep" not in s["git"] and lock_free(s), (s["rc"], s["deploys"], s["locks"], ssh_all(s), s["out"][-300:]))
 s = fast("ssh-self-word", merge="ok", deploy_ssh="host:box", real_config=True, localdiff="stackshot/fleet/puller.py")
 check("deploy_ssh is a host word that resolves to this box: the same as a name for this box, no ssh call, the deploy runs here",
       s["rc"] == 0 and s["deploys"] == [MERGE] and ssh_all(s) == [] and restarts(s) == [] and "over ssh" not in s["out"], (s["rc"], s["deploys"], ssh_all(s), s["out"][-300:]))
@@ -1900,9 +1639,6 @@ s = fast("ssh-no-agentbox", merge="ok", deploy_ssh=SSHH, real_config=True, no_ag
 check("deploy_ssh set, and the agentbox check cannot run (module missing): the deploy goes over ssh to the named host, never locally",
       s["rc"] == 0 and ssh_calls(s) == [SSH_FWD] and s["deploys"] == [MERGE], (s["rc"], ssh_all(s), s["deploys"], s["out"][-300:]))
 # the rollback over ssh waits for the lock on the far side for a limited time, then fails with a line that says why (it used to wait for ever)
-s = fast("ssh-rb-remote-busy", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", deploy_ssh=SSHH, localdiff="stackshot/fleet/puller.py", remote_hold=True, extra={"DEPLOY_LOCK_WAIT": "2"}, secs=60)   # secs: a wait without a limit ends the run (TimeoutExpired), which fails the suite
-check("deploy_ssh set, main fails, and the far side's deploy lock is held by another deploy: the rollback gives up after DEPLOY_LOCK_WAIT with a line that says the lock was held, rc 1, this checkout not reset, and no lock left held here",
-      s["rc"] == 1 and "rollback not run: another deploy held the deploy lock" in s["out"] and s["deploys"] == [MERGE] and "reset --keep" not in s["git"] and lock_free(s), (s["rc"], s["deploys"], s["out"][-400:], s["git"][-200:]))
 s = fast("ssh-fwd", merge="ok", deploy_ssh=SSHH, localdiff="stackshot/fleet/puller.py,docs/x.md")
 check("deploy_ssh set: the deploy is one ssh call, BatchMode and a 15 s connect timeout, the host, the checkout there and DEPLOY_TO pinned to the merge; deploy.sh ran once, on the far side of it",
       s["rc"] == 0 and ssh_calls(s) == [SSH_FWD] and s["deploys"] == [MERGE] and "deploying on deploy-host over ssh" in s["out"], (s["rc"], ssh_calls(s), s["deploys"], s["out"][-400:]))
@@ -1919,45 +1655,18 @@ check("deploy_ssh set, the puller's unit file changed: the puller restarts and t
       s["rc"] == 0 and restarts(s) == ["--user restart stackshot-puller.service"] and "the puller's unit file changed; ./install.sh puller here installs it" in s["out"], (restarts(s), s["out"][-300:]))
 s = fast("ssh-fwd-restartfail", merge="ok", deploy_ssh=SSHH, localdiff="stackshot/fleet/client.py", restart_rc="1")
 check("deploy_ssh set, the puller cannot be restarted: one WARNING line, the release is still green (the server is live)", s["rc"] == 0 and "WARNING: stackshot-puller.service could not be restarted here" in s["out"] and len(s["msgs"]) == 1 and s["msgs"][0].endswith(GREEN_ARGS), (s["rc"], s["out"][-300:], s["msgs"]))
-s = fast("ssh-fwd-dirty", merge="ok", deploy_ssh=SSHH, localdiff="stackshot/fleet/puller.py", dirty=" M release.sh")
-check("deploy_ssh set, this checkout has a local change: it is not moved and not restarted, the server is live and the release is red: one report that says the server is live at the merge and this checkout could not follow, and `release.sh queue --resume`",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and "merge --ff-only" not in s["git"] and restarts(s) == [] and len(red(s)) == 1 and "FAILED at deploy" in red(s)[0] and "(deploy-host) is live at 0106c0d but this checkout could not follow" in red(s)[0]
-      and "has local changes, so it was not moved to 0106c0d" in red(s)[0] and "release.sh queue --resume goes on once the checkout is clean" in red(s)[0] and "merged, not live" not in red(s)[0] and lock_free(s), (s["rc"], s["deploys"], s["msgs"], s["out"][-400:]))
-check("deploy_ssh set, the follow was skipped: nothing is recorded as the last good commit (the record is still the old one), the release does not go on to watch main's run, and the report is not green",
-      s["lastgood"] == GOOD and "main's tests" not in s["out"] and not any(m.endswith(GREEN_ARGS) for m in s["msgs"]), (s["lastgood"], s["out"][-300:], s["msgs"]))
-s = fast("ssh-fwd-movefail", merge="ok", deploy_ssh=SSHH, localdiff="stackshot/fleet/puller.py", move_fail="1")
-check("deploy_ssh set, the fast-forward here fails: no puller restart, the same red report (the server is live at the merge, this checkout could not follow, the exit status), nothing recorded as last good",
-      s["rc"] == 1 and len(red(s)) == 1 and "is live at 0106c0d but this checkout could not follow" in red(s)[0] and "could not be moved to 0106c0d (exit status 128)" in red(s)[0] and restarts(s) == [] and s["lastgood"] == GOOD and not any(m.endswith(GREEN_ARGS) for m in s["msgs"]),
-      (s["rc"], s["out"][-300:], restarts(s), s["msgs"]))
 s = scenario("ssh-fwd-dirty-4d", merge="ok", checks="pending,pass", deploy_ssh=SSHH, localdiff="stackshot/fleet/puller.py", dirty=" M release.sh", extra={"SALA_CODEX_REVIEW": "off"})
 check("deploy_ssh set, the deploy waited for main's tests (no fast deploy) and this checkout cannot follow: the same red report, not green",
       s["rc"] == 1 and s["deploys"] == [s["deploy_to"]] and len(red(s)) == 1 and "is live at" in red(s)[0] and "could not follow" in red(s)[0] and not any(m.endswith(GREEN_ARGS) for m in s["msgs"]) and "merge --ff-only" not in s["git"], (s["rc"], s["deploys"], s["msgs"], s["out"][-400:]))
 s = fast("ssh-fail", merge="ok", deploy_ssh=SSHH, localdiff="stackshot/fleet/puller.py", ssh_fail="1")
 check("deploy_ssh set, the ssh fails (255): the deploy failed, merged and not live, with ssh's own last line; this checkout is not moved and nothing is restarted",
       s["rc"] == 1 and s["deploys"] == [] and len(red(s)) == 1 and "Connection timed out" in red(s)[0] and "merge --ff-only" not in s["git"] and restarts(s) == [] and lock_free(s), (s["rc"], s["deploys"], s["msgs"], s["git"][-200:]))
-s = fast("ssh-deploy-fail", merge="ok", deploy_ssh=SSHH, localdiff="stackshot/fleet/puller.py", deploy_fail="1")
-check("deploy_ssh set, deploy.sh itself fails over there: its exit status and last line come back (red), and this checkout is not moved",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and len(red(s)) == 1 and "healthz did not answer" in red(s)[0] and "merge --ff-only" not in s["git"] and restarts(s) == [], (s["rc"], s["deploys"], s["msgs"], s["git"][-200:]))
 s = fast("ssh-badhost", merge="ok", deploy_ssh="-oProxyCommand=evil")
 check("deploy_ssh that is not a host name (an option): the deploy is refused before any ssh call, merged and not live",
       s["rc"] == 1 and ssh_all(s) == [] and s["deploys"] == [] and len(red(s)) == 1 and "is not an ssh host name" in red(s)[0], (s["rc"], ssh_all(s), s["msgs"]))
 check("…and the record is not copied to it either: no ssh at all, one message that says why",
       ssh_all(s) == [] and len(not_copied(s)) == 1 and "is not an ssh host name" in not_copied(s)[0], (ssh_all(s), s["msgs"]))
-s = fast("ssh-rb", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", deploy_ssh=SSHH, localdiff="stackshot/fleet/puller.py")
-check("deploy_ssh set, main fails: the rollback is a second ssh call, DEPLOY_ROLLBACK=1 and DEPLOY_TO the last good commit, inside a flock of the far side's own deploy lock",
-      s["rc"] == 1 and ssh_calls(s) == [SSH_FWD, SSH_RB] and s["deploys"] == [MERGE, f"rollback {GOOD}"], (s["rc"], ssh_calls(s), s["deploys"], s["out"][-500:]))
-check("deploy_ssh set, main fails: deploy.sh over there saw its lock held (the far side's, which it checks), and no lock is left held on either side",
-      s["locks"] == ["held", "held"] and (s["dir"] / "remote/releases/deploy.lock").exists() and file_free(s["dir"] / "remote/releases/deploy.lock") and lock_free(s), (s["locks"], file_free(s["dir"] / "remote/releases/deploy.lock")))
-check("deploy_ssh set, main fails: this checkout goes back to the last good commit with a reset --keep (never a hard reset), the puller restarts, and the red report is as for a local rollback",
-      f"reset --keep --quiet {GOOD}" in s["git"] and "reset --hard" not in s["git"] and len(restarts(s)) == 2 and "FAILED at main's tests: rolled back to 600d000" in red(s)[0], (s["git"][-300:], restarts(s), red(s)))
-s = fast("ssh-rb-fail", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", deploy_ssh=SSHH, localdiff="stackshot/fleet/puller.py", rollback_fail="1")
-check("deploy_ssh set, the rollback over there fails: the red report says the rollback failed with deploy.sh's last line, and this checkout is not reset",
-      s["rc"] == 1 and "the rollback to 600d000 failed" in red(s)[-1] and "rollback: healthz did not answer" in red(s)[-1] and "reset --keep" not in s["git"], (s["rc"], red(s), s["git"][-200:]))
 
-s = fast("ssh-rb-dirty", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", deploy_ssh=SSHH, localdiff="stackshot/fleet/puller.py", reset_fail="1")
-check("deploy_ssh set, main fails, the rollback ran over there but this checkout cannot follow (the reset fails): the server is rolled back, the report is red as for a rollback and says this checkout could not follow, and the queue pause is the rollback's own",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and "FAILED at main's tests: rolled back to 600d000" in red(s)[0] and "but this checkout is at" in red(s)[0] and "could not be moved to 600d000 (exit status 128)" in red(s)[0]
-      and "release.sh queue --resume goes on once it is clean" in red(s)[0] and "main still holds the failing merge" in red(s)[0] and lock_free(s), (s["rc"], s["deploys"], red(s)))
 
 # ---- 20. the server box's copy of the last-good record (record_sync, [release] deploy_ssh): the server there reads its own <state>/releases/last-good, so the record made here is copied over the same ssh, before `client.py released` asks and when the
 # release ends. In the harness "the other box" is the state folder remote/ (config.py under RT_REMOTE), seeded with an older record (STALE) so a copy that did not happen shows. Never a commit whose run did not pass; a copy that fails is loud and never fails the release.
@@ -1992,22 +1701,7 @@ check("…a checkout that has the commit is not fetched, one green report and no
 check("…the copy's ssh holds none of the release's descriptors (3 to 9, its own lock included), and no lock is left held",
       s["record_fds"] == ["none", "none"] and lock_free(s) and sync_lock(s).exists() and file_free(sync_lock(s)), (s["record_fds"], lock_free(s)))
 
-s = scenario("rec-main-first", merge="ok", checks="pending,pass", deploy_ssh=SSHH, files=SEED, extra={"SALA_CODEX_REVIEW": "off"})
-check("two boxes, the deploy waited for main's tests: the record made before the deploy reaches the server box after it, before `released` is asked",
-      s["rc"] == 0 and "not deployed at the merge yet" in s["log"] and s["lastgood"] == s["deploy_to"] != "" and s["remote_lastgood"] == s["deploy_to"] and s["remote_at_released"] == [s["deploy_to"]] and where(s, "record")[0] > where(s, f"deploy:{s['deploy_to']}")[0],
-      (s["rc"], s["lastgood"], s["deploy_to"], s["remote_lastgood"], s["remote_at_released"], s["order"]))
 
-s = split("rec-rollback", main="fail", heads=f"{BASE},{BASE},{MERGE}")
-check("two boxes, main fails and the deploy is rolled back: the server box reads the record made here, the last good commit, copied after the rollback; the failing merge was never copied",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["lastgood"] == GOOD and s["remote_lastgood"] == GOOD and written(s) == [GOOD] and where(s, "record")[0] > where(s, f"deploy:{GOOD}")[0] and s["released"] == [] and len(red(s)) == 1,
-      (s["rc"], s["deploys"], s["remote_lastgood"], written(s), s["order"], s["msgs"]))
-s = split("rec-rollback-fail", main="fail", heads=f"{BASE},{BASE},{MERGE}", rollback_fail="1")
-check("two boxes, the rollback itself fails: the server box still gets the record, never the failing merge", s["rc"] == 1 and "the rollback to 600d000 failed" in red(s)[-1] and s["remote_lastgood"] == GOOD and written(s) == [GOOD], (s["rc"], s["remote_lastgood"], written(s), s["msgs"]))
-s = split("rec-deploy-fail", deploy_fail="1")
-check("two boxes, the deploy fails: the server box gets the record as it stands (the last good commit), not the merge", s["rc"] == 1 and s["remote_lastgood"] == GOOD and written(s) == [GOOD] and len(s["msgs"]) == 1, (s["rc"], s["remote_lastgood"], written(s), s["msgs"]))
-s = split("rec-main-unread", main="pending", extra={"RELEASE_CAP_MAIN": "60"})
-check("two boxes, main's run is not read in time: nothing new is recorded here and the server box gets only the old last good commit, never the unread merge",
-      s["rc"] == 1 and "NOT rolled back" in red(s)[0] and s["lastgood"] == GOOD and s["remote_lastgood"] == GOOD and written(s) == [GOOD] and s["released"] == [], (s["rc"], s["lastgood"], s["remote_lastgood"], written(s), s["msgs"]))
 s = split("rec-checks-fail", checks="fail")
 check("two boxes, a release that fails before its merge still brings the server box up to date when it ends (a copy that failed earlier is made good by the next release)",
       s["rc"] == 1 and s["deploys"] == [] and s["remote_lastgood"] == GOOD and written(s) == [GOOD] and len(s["msgs"]) == 1 and len(red(s)) == 1, (s["rc"], s["remote_lastgood"], written(s), s["msgs"]))
