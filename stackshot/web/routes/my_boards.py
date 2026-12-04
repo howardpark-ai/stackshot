@@ -158,9 +158,34 @@ def closed_href(names: list[str]) -> str:
     return "/closed?board=" + ",".join(quote(n, safe="") for n in names)
 
 
+def own_name() -> str:
+    """This server's board's name as the `/` shell writes it (`?board=<name>`)."""
+    return _door_members.own_address() or _door.settings().board
+
+
 def own_closed() -> str:
     """This server's board's Closed page in the shell, for a page that has no chip to ask (a board page's Closed card, the 303 after a Clear)."""
-    return closed_of(_door_members.own_address() or _door.settings().board)
+    return closed_of(own_name())
+
+
+def own_view(path: str) -> str:
+    """Where this server's board's view `path` (`/audits`, `/runners`, `/projects`) is in the shell: `<path>?board=<name>`, the board a query and never a path. The page itself is drawn by the board's own renderer
+    (`view_redirect` sends the old `/<board><path>` here)."""
+    return path + "?board=" + quote(own_name(), safe="")
+
+
+def view_redirect(request: Request, path: str) -> Response | None:
+    """The answer of a board view (`/audits`, `/runners`, `/projects`) that is not the page itself, on a server that offers the shell; None where the page is drawn. `GET /<board><path>` (the mark BoardAddress puts on the
+    request) is a 302 to `<path>?board=<board>`, which carries no mark, so it never comes back; `<path>?board=<name>` is this server's board's own view alone, so a name that is not this board's is the one 404 `root`
+    gives. With no `board=` the page is drawn as ever."""
+    if not enabled():
+        return None
+    if request.scope.get("board_own_address"):
+        return RedirectResponse(own_view(path), status_code=302, headers=_HEADERS)
+    q = request.url.query
+    if _legacy.names_boards(q) and {n for v in request.query_params.getlist("board") for n in v.split(",") if n} != {own_name()}:
+        return not_found()
+    return None
 
 
 def closed_redirect(request: Request) -> Response:

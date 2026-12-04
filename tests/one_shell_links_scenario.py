@@ -1,0 +1,235 @@
+"""Scenario test for the links of the `/` shell (stackshot/web/routes/my_boards.py, web/legacy_redirect.py, web/ui/render.py `_view`, `_home_at`, `_closed_at`) — one made-up board whose server names it in
+its address (`[web] path_prefix`, the prefix is `/main`), its one member, a temp folder, the routes through Starlette's test client, no live store, no network.
+
+The plan is one shell for every view (the board is the chip, `?board=`, never the path). This suite is the gate on it: it draws the pages of `/` (the list, one board, the Closed page, with and without
+the board named) as the admin, and fails when any `href`, form `action` or `data-` address a page carries is a board's own path, `/<board>/...`, that is not in `LATER`.
+
+`LATER` is the one list of what still points at `/<board>/...`, each kind with the stage that moves it. A stage that moves a kind deletes its line here; a link of a kind that is not listed fails the
+suite. The sidebar's views (Audits, Runners, Projects), the count cards and the Closed pager are not in it: they are `/audits?board=<board>`, `/runners?board=<board>`, `/projects?board=<board>`,
+`/?board=<board>` and `/closed?board=<board>&page=N`.
+
+Covers:
+  * no page of the shell carries a board path outside `LATER` (and the sidebar's links are the shell's addresses);
+  * the shell's addresses answer: `/audits?board=<board>`, `/runners?board=<board>`, `/projects?board=<board>` are 200 pages with no redirect, a name that is not this board's is the one 404;
+  * the old addresses move in: `/<board>/audits`, `/runners`, `/projects` are one 302 to the shell's address, which does not move again (no loop), and the root `/audits` with no board named still
+    answers as ever;
+  * a server that offers no shell (no members file) keeps its own addresses, `/<board>/audits` and so on.
+
+    tests/run-suite one_shell_links        → exit 0 / 1"""
+import asyncio, json, logging, os, pathlib, re, subprocess, sys, time
+from urllib.parse import urlsplit
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+sys.path.insert(0, STACK)
+tmp = _scratch.mkdtemp(prefix="one-shell-links-"); T = pathlib.Path(tmp)
+BOARD = "https://board.example.invalid"
+ADA = "ada@example.invalid"
+MEMBERS = T / "members.json"
+SECRET = "[masked secret]" + "s" * 32
+MEMBERS.write_text(json.dumps({"ada": {"boards": ["main"], "emails": [ADA]}}), encoding="utf-8")
+(T / "secrets").mkdir()
+(T / "secrets/identity").write_text(SECRET)
+(T / "secrets/main-token").write_text("token-main-" + "t" * 40)
+for f in (T / "secrets").iterdir():
+    f.chmod(0o600)
+
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml = _instance.set_person(toml, "ada")
+for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
+                 (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = true')):
+    toml, n = re.subn(pat, rep, toml); assert n == 1, pat
+SHELL_TOML = f'''
+[behind_frontdoor]
+members_file = "{MEMBERS}"
+board_name = "main"
+identity_secret_file = "{tmp}/secrets/identity"
+
+[frontdoor]
+identity_header = "x-forwarded-user"
+identity_secret_file = "{tmp}/secrets/identity"
+members_file = "{MEMBERS}"
+
+[[frontdoor.backends]]
+name = "main"
+url = "http://127.0.0.1:8010/mcp"
+token_file = "{tmp}/secrets/main-token"
+'''
+(T / "stackshot.toml").write_text(toml + SHELL_TOML, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "touch"): (T / d).mkdir(parents=True)
+BUILD_S = "00000000-0000-4000-8000-000000000001"
+now = time.time(); H = 3600; D = 86400
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({BUILD_S: {"name": "alpha-build", "machine": "a", "seen": now}}))
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "work", "tags": [], "type": "project", "session": "alpha-build",
+    "agents": {"alpha-build": "builds it"}, "back_agents": {"alpha-build": "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
+(T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
+
+
+def item(i, subject, age, **meta):
+    meta = {"owner": BUILD_S, "project": "projects/alpha", **meta}
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "- A fixture item.", "status": "open", "updated": now - age, "state_updated": now - age,
+                                                    "confirmed": now - age, "metadata": meta}))
+
+
+item(1, "[work] main agent job", 3 * H, mover="alpha-build", next="alpha-build: build it")
+item(2, "[work] main decision", 6 * D, needs=["decision"], ask="Decide: decide the main thing? · Recommend: yes · Stakes: low · By: Mon", next="ada: decide the main thing")
+item(4, "[work] main blocked", 2 * D, after=["a1"], next="alpha-build: continue once a1 is done")
+(T / "store/a/7.json").write_text(json.dumps({"id": "7", "subject": "[work] main shipped", "description": "- A fixture item.", "status": "completed", "updated": now - 2 * D, "state_updated": now - 2 * D,
+                                              "confirmed": now - 2 * D, "metadata": {"owner": BUILD_S, "project": "projects/alpha", "outcome": "done", "reason": "the thing shipped", "needs": []}}))
+(T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
+git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
+git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
+logging.disable(logging.INFO)
+fails, ran = [], []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond:
+        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:1500]}" if got is not None else ""), flush=True)
+
+
+from starlette.testclient import TestClient
+
+from stackshot.web import server, all_boards as _ab, home_rows as _rows, publish as _web_publish, app as _webapp, ui as _ui
+from stackshot.core import board_names as _bn
+from stackshot.service import store as _svcstore, writes as _writes, landed as _ldsvc
+from stackshot.web.auth import signin as _signin
+from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
+from stackshot.audit import audit as _audit, audit_overview as _ov
+from stackshot.web import runners as _runners
+
+_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_signin._ui_client_id = lambda: "test-client"
+_signin._auth_mode = lambda: "google"
+with _writes.ITEM_LOCK:
+    for k in ("1", "2", "4", "7"):
+        _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
+_ldsvc.record("a7", now - 2 * D, "done", by="alpha-build", project="projects/alpha")
+
+# The admin's sidebar draws its Audit and Runners cards only where the audit and the runners are on, which here they are by the fake that stands for their last reading.
+_audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
+_ov.card = lambda *a, **k: {"groups": [], "note": ""}
+_runners.enabled = lambda: True
+_runners.peek = lambda: {"ts": time.time(), "runners": [{"name": "r1"}], "failed": [], "errors": {}}
+_runners.counts = lambda snap: [{"box": "box-a", "online": 1, "active": 0, "state": "idle"}]
+_runners.card_total = lambda c: {"cls": "", "text": "0/1"}
+
+LATER = {
+    "item": (re.compile(r"^/main/items/"), "an item's page and its answer, watch and brief addresses (stage: item pages)"),
+    "project page": (re.compile(r"^/main/projects/"), "a project's own page, the link on a row and in a list (stage: projects and project pages)"),
+    "search": (re.compile(r"^/main/search(?:[?#]|$)"), "the search box and its results (stage: search)"),
+    "canvas": (re.compile(r"^/main/canvas/"), "a canvas page (stage: canvas)"),
+    "clear": (re.compile(r"^/main/landed/"), "the Closed page's Clear, Clear all and Undo forms, which post to the board that owns the close (stage: Closed forms)"),
+    "for you": (re.compile(r"^/main/for-you/"), "the For you 'seen' forms (stage: item pages)"),
+    "project key": (re.compile(r"^/main/(?:alpha|work)(?:[?#]|$)"), "a project's page by its key (stage: projects and project pages)"),
+}
+ATTR = re.compile(r'''\b(?:href|action|data-base|data-items|src)\s*=\s*(?:"([^"]*)"|'([^']*)')''')
+
+
+def board_path(addr):
+    """True when `addr`, as a page writes it, is the path of a board: `/<name>/...` or `/<name>` (a first segment that is a board name and no route, page directory or file of the server, as BoardAddress tells them)."""
+    a = urlsplit(addr.replace("&amp;", "&"))
+    if a.scheme or a.netloc or not a.path.startswith("/"):
+        return False
+    first = a.path[1:].split("/", 1)[0]
+    return bool(re.fullmatch(_bn.NAME, first)) and not _webapp.BoardAddress._root_segment(first) and first not in _MACHINE
+
+
+_MACHINE = _webapp._MACHINE_PATHS
+
+
+def addresses(page):
+    return [a or b for a, b in ATTR.findall(page)]
+
+
+def strays(page):
+    """The board paths a page carries that no `LATER` kind covers, and the ones it does cover by kind."""
+    out, allowed = [], {}
+    for addr in addresses(page):
+        if not board_path(addr):
+            continue
+        kind = next((k for k, (rx, _why) in LATER.items() if rx.match(urlsplit(addr).path + ("?" + urlsplit(addr).query if urlsplit(addr).query else ""))), None)
+        if kind is None:
+            out.append(addr)
+        else:
+            allowed.setdefault(kind, []).append(addr)
+    return out, allowed
+
+
+app = server.mcp.http_app()
+COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
+try:
+    _ui.PREFIX = "/main"
+    with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as c:
+        def req(path, **kw):
+            c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
+            return c.get(path, follow_redirects=False, **kw)
+
+        _ab.clear(); _rows.clear()
+        PAGES = ("/", "/?board=main", "/closed?board=main")
+        seen = {}
+        for path in PAGES:
+            r = req(path)
+            check(f"{path} is a page of the shell: 200 html", r.status_code == 200 and r.headers["content-type"].startswith("text/html"), (r.status_code, r.headers.get("location")))
+            seen[path] = r.text
+            bad, allowed = strays(r.text)
+            check(f"{path}: no href, action or address of a board's own path outside LATER", not bad, sorted(set(bad))[:12])
+        for path, page in seen.items():
+            check(f"{path} draws the sidebar: Audits, Runners and Projects links are there", all(f'href="{a}' in page for a in ("/audits?board=main", "/runners?board=main", "/projects?board=main#")), re.findall(r'href="[^"]*(?:audits|runners|projects)[^"]*"', page)[:8])
+        check("the checker itself sees a board path (so a pass is not blindness)", strays('<a href="/main/audits">x</a><form action="/main/runners/switch"></form><a href="/main/anchors#x">y</a>')[0] == ["/main/audits", "/main/runners/switch", "/main/anchors#x"]
+              and strays('<a href="/audits?board=main">x</a><a href="/items/a1">y</a><a href="/static/x.css">z</a><a href="https://e.example/main/x">w</a>')[0] == [], strays('<a href="/main/audits">x</a>'))
+
+        # the shell's own addresses answer
+        for v in ("/audits", "/runners", "/projects"):
+            r = req(f"{v}?board=main")
+            check(f"{v}?board=main is the page itself: 200 html, no redirect", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and "location" not in r.headers, (r.status_code, r.headers.get("location")))
+            r2 = req(f"{v}?board=nonesuch")
+            check(f"{v}?board=<a name that is not this board's> is the one 404", (r2.status_code, r2.text) == (404, "not found"), (r2.status_code, r2.text[:80]))
+            r3 = req(f"{v}?board=main,nonesuch")
+            check(f"{v}?board=main,nonesuch is the one 404 as well", r3.status_code == 404, r3.status_code)
+            # the old address: one hop in, never a second
+            old = req(f"/main{v}")
+            check(f"/main{v} is a 302 to {v}?board=main", old.status_code == 302 and old.headers["location"] == f"{v}?board=main", (old.status_code, old.headers.get("location")))
+            hop = req(old.headers["location"]) if old.status_code == 302 else None
+            check(f"... which answers 200 and moves no further (no loop)", hop is not None and hop.status_code == 200 and "location" not in hop.headers, hop and (hop.status_code, hop.headers.get("location")))
+            old_q = req(f"/main{v}?board=main")
+            check(f"/main{v}?board=main is the same hop", old_q.status_code == 302 and old_q.headers["location"] == f"{v}?board=main", (old_q.status_code, old_q.headers.get("location")))
+            bare = req(v)
+            check(f"{v} with no board named is the old root address: a 302 to /main{v}, which ends at the shell's address", bare.status_code == 302 and bare.headers["location"] == f"/main{v}", (bare.status_code, bare.headers.get("location")))
+            r4 = req(f"{v}?board=")
+            check(f"{v}?board= (a blank name) names no board: it is {v} with none", r4.status_code == 302 and r4.headers["location"].startswith(f"/main{v}"), (r4.status_code, r4.headers.get("location")))
+
+        # the pages the sidebar opens draw their own links to each other in the shell too: the count cards, the sidebar, the back link
+        for v in ("/audits", "/runners", "/projects"):
+            pg = req(f"{v}?board=main").text
+            own = [a for a in addresses(pg) if re.match(r"/main/(?:audits|runners|projects)(?:[?#]|$)", a)]
+            check(f"{v}?board=main links no /main/audits, /main/runners or /main/projects", not own, own[:6])
+            cards = re.findall(r'<a class="hcard[^"]*" href="([^"]*)"', pg)
+            check(f"{v}?board=main: its count cards go to the shell's home and Closed page, never /main/", cards and all(a.startswith(("/?board=main", "/closed?board=main")) for a in cards), cards)
+
+    # a server that offers no shell keeps its own addresses
+    from stackshot.web.routes import my_boards as _mb
+    real = _mb.enabled
+    _mb.enabled = lambda: False
+    try:
+        with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as c2:
+            c2.cookies.set(_signin._UI_COOKIE, COOKIE)
+            r = c2.get("/main/audits", follow_redirects=False)
+            check("with no shell, /main/audits is the page itself and the sidebar's link is /main/audits", r.status_code == 200 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
+            home = c2.get("/main/", follow_redirects=False)
+            check("... and the board's own home links /main/audits", home.status_code == 200 and 'href="/main/audits"' in home.text and "/audits?board=" not in home.text, (home.status_code, re.findall(r'href="[^"]*audits[^"]*"', home.text)[:4]))
+    finally:
+        _mb.enabled = real
+finally:
+    _ui.PREFIX = ""
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
