@@ -1,0 +1,14 @@
+## The home brain probe
+
+`tests/home_brain_probe.py` is a probe run by hand, not a suite (CI never runs it). One command prints PASS or FAIL for each point with the numbers:
+
+```
+python3 tests/home_brain_probe.py --verify <verify-gbrain's verify.py> --gbrain-source <a gbrain checkout> --gbrain-ref <branch, tag or commit> --runner '<remote test runner and its flags> --'
+```
+
+- **Point 1, the tool list of a read-and-write token.** It runs the `verify-gbrain` skill's harness (`--verify` names its `verify.py`), which builds a throwaway brain from the gbrain tree on a remote test host and takes it down after. In it `tests/home_brain_probe_journey.py` makes a second throwaway brain (the harness's own is embedded PGLite, which a second process cannot open while it is served), mints a token with `--scopes read,write` and the default token, serves it with `gbrain serve --http`, and lists its tools with each. It reads the rule from the tree's own tool catalog (each tool's `scope`, `requiredScopes`, `localOnly`, `cliOnly`) and fails when the read-and-write list holds an admin or host-only tool, a name the catalog lacks, or is not inside the default token's list. The numbers: the two tool counts and the tools of read or write scope that were not listed. **Not covered:** the front door in front of that brain. The probe lists gbrain's own `tools/list`, so a front door that changed or filtered the list is not tested here; `tests/frontdoor_scenario.py` checks the door's side with a stand-in brain.
+- **Point 2, a brain tool called with a board.** Runs `tests/frontdoor_brains_scenario.py` (the real front door over two stand-in brains: a page written through one board is found through that board and not through the other, a non-member's call is refused and writes nothing) and prints its check count. It is the door's routing only: the brains are stand-ins, not gbrain. `tests/frontdoor_brains_probe.py --brains 1|2` is the perf probe of the same set-up (the list and the call with one and with two brains, each brain a process of its own); run by hand.
+- **Point 3, the publisher's commit.** The probe runs `publish.publish_pages()` directly, with `[publish] pages` on in a config of its own, against a local bare repository, through `--runner`, the remote test runner of the machine (with none, in the probe's own process). Two people each put a page file under `pages/`; it checks that each commit has the person as author, the board's bot as committer, holds that file only, is on the bare repository, that an unchanged page makes no commit and that a path outside `pages/` is refused. Nothing in the server calls `publish_pages()` yet, so this is the publisher alone.
+
+The exit status is 0 when every testable point passes, 1 when one fails and 2 when a point could not be run (a harness that did not start gives no verdict).
+

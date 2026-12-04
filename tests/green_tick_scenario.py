@@ -84,9 +84,9 @@ def waits_after(i, dep):
 
 class Hub:
     """GitHub as the pass sees it: the open list, the detail of each pull request, a down switch."""
-    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_mode = "ok"; self.gql = []
-    def pr(self, n, ref, sha="s1", state="clean", draft=False, auto=None, merged=False):
-        self.prs[n] = {"number": n, "body": f"Why\n\nSee board#{ref}.", "head": {"sha": sha}, "draft": draft, "state": "closed" if merged else "open", "merged": merged, "mergeable_state": state, "auto_merge": auto}
+    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_by = {}; self.queue_mode = "ok"; self.gql = []; self.runs = {}
+    def pr(self, n, ref, sha="s1", state="clean", draft=False, auto=None, merged=False, tail="", mergeable=None, base="main"):
+        self.prs[n] = {"number": n, "body": f"Why\n\nSee board#{ref}.{tail}", "head": {"sha": sha}, "draft": draft, "state": "closed" if merged else "open", "merged": merged, "mergeable_state": state, "auto_merge": auto, "mergeable": mergeable, "base": {"ref": base}}
     repo_id = 0
     def repo_path(self, rest=""): return f"/repos/acme/widgets{rest}"
     def request(self, method, path, body=None, params=None, etag=False, **k):
@@ -102,7 +102,9 @@ class Hub:
             if self.queue_mode == "errors": return {"errors": [{"message": "rate limited"}], "data": None}
             if self.queue_mode == "none": return {"data": {"repository": {"mergeQueue": None}}}
             if self.queue_mode == "garbage": return {"data": "x"}
-            return {"data": {"repository": {"mergeQueue": {"entries": {"nodes": [{"pullRequest": {"number": n}} for n in self.queue]}}}}}
+            v_ = body["variables"]; q_ = self.queue_by.get(v_["branch"], self.queue if v_["branch"] == "main" else []); off_ = int(v_.get("after") or 0)      # the queue of the asked branch, 100 entries a page, the cursor is the offset
+            return {"data": {"repository": {"mergeQueue": {"entries": {"pageInfo": {"hasNextPage": off_ + 100 < len(q_), "endCursor": str(off_ + 100)}, "nodes": [{"pullRequest": {"number": n}} for n in q_[off_:off_ + 100]]}}}}}
+        if path.endswith("/check-runs"): return {"check_runs": [{"name": "suite", "conclusion": c} for c in self.runs.get(path.split("/")[-2], [])]}
         if path.endswith("/pulls"): return [p for p in self.prs.values() if p["state"] == "open"]
         return self.prs[int(path.rsplit("/", 1)[1])]
 HUB = Hub()
@@ -178,7 +180,7 @@ try:
     # draft, not green, a new head
     put(5); HUB.pr(15, 5, draft=True); put(6); HUB.pr(16, 6, state="blocked")
     tick(now0 + 500 * MIN); tick(now0 + 560 * MIN)
-    check("a draft pull request and one that is not clean (blocked) are never told", not green_msgs(needle=f"{KEY}15") and not green_msgs(needle=f"{KEY}16"), green_msgs(needle=f"{KEY}1"))
+    check("a draft pull request and one that is not clean (blocked) get no green notice (the draft is told by the feeder-skipped alarm, section 5)", not green_msgs(needle=f"PR {KEY}15 has been green") and not green_msgs(needle=f"PR {KEY}16 has been green"), green_msgs(needle=f"{KEY}1"))
     put(7); HUB.pr(17, 7, sha="aaa")
     tick(now0 + 600 * MIN); HUB.pr(17, 7, sha="bbb"); tick(now0 + 620 * MIN)
     check("a new head commit restarts the clock", prs_state()[KEY + "17"] == {"sha": "bbb", "since": now0 + 620 * MIN}, prs_state()[KEY + "17"])
@@ -257,6 +259,37 @@ try:
     HUB.queue = [3, 4]; HUB.queue_mode = "ok"; ok_ = gt._queue_entries("acme/widgets"); HUB.queue_mode = "down"; bad_ = gt._queue_entries("acme/widgets"); HUB.queue_mode = "ok"; HUB.queue = []
     check("the entries of a repository's queue are read as numbers, and an answer that fails is None (unknown), never raised", ok_ == {3, 4} and bad_ is None, (ok_, bad_))
 
+    # a queue of more than 100 entries is read by its cursor: a pull request past position 100 is queued, not told
+    T2 = T0 + 800 * MIN
+    put(210); HUB.pr(60, 210); HUB.queue = list(range(1000, 1230)) + [60]; g0_ = len(HUB.gql)
+    tick(T2); tick(T2 + 31 * MIN); g1_ = len(HUB.gql) - g0_
+    check("a green pull request at position 231 of its merge queue is queued: no notice, no clock (the queue is read page by page)", not green_msgs(needle=f"{KEY}60") and not history(210) and prs_state()[KEY + "60"].get("since") is None, (green_msgs(needle=f"{KEY}60"), prs_state().get(KEY + "60")))
+    check("…the queue of 231 is three pages of 100 a read (two reads in the two passes), the cursor of each page sent with the next", g1_ == 6 and [q_["variables"].get("after") for q_ in HUB.gql[g0_:g0_ + 3]] == [None, "100", "200"], (g1_, [q_["variables"] for q_ in HUB.gql[g0_:g0_ + 3]]))
+    HUB.queue = [1, 2]; HUB.gql.clear(); short_ = gt._queue_entries("acme/widgets"); short_calls_ = len(HUB.gql)
+    check("a queue of 100 or fewer is one page", short_ == {1, 2} and short_calls_ == 1, (short_, short_calls_))
+    HUB.queue = list(range(1000, 1000 + 100 * gt.QUEUE_PAGES + 50)); HUB.gql.clear(); long_ = gt._queue_entries("acme/widgets")
+    check("a queue longer than QUEUE_PAGES pages is read as far as the bound and the read stops there", long_ is not None and len(long_) == 100 * gt.QUEUE_PAGES and len(HUB.gql) == gt.QUEUE_PAGES, (len(long_ or ()), len(HUB.gql)))
+    HUB.queue = []; HUB.gql.clear()
+    # the queue read is of the branch the pull request merges into
+    HUB.prs.clear(); put(211); HUB.pr(62, 211, base="release/1"); HUB.queue = []; HUB.queue_by = {"release/1": [62]}      # in the queue of release/1, not in main's
+    tick(T2 + 100 * MIN); tick(T2 + 131 * MIN)
+    check("a green pull request that merges into another branch is looked for in that branch's merge queue: queued there, no notice", not green_msgs(needle=f"{KEY}62") and not history(211) and any(q_["variables"]["branch"] == "release/1" for q_ in HUB.gql) and not any(q_["variables"]["branch"] == "main" for q_ in HUB.gql), (green_msgs(needle=f"{KEY}62"), [q_["variables"] for q_ in HUB.gql]))
+    put(212); HUB.pr(63, 212, base="release/1"); HUB.queue = [63]; HUB.queue_by = {}      # main's queue holds it, its own branch's does not: told
+    tick(T2 + 200 * MIN); tick(T2 + 232 * MIN)
+    check("…and one that sits in main's queue but merges into release/1 is not queued", len(green_msgs(needle=f"{KEY}63")) == 1, green_msgs(needle=f"{KEY}63"))
+    HUB.queue = []; HUB.queue_by = {}; HUB.gql.clear(); HUB.prs.clear()
+    # which item is owned by an anchor
+    K_ = KEY + "7"
+    check("_tellable: an item that an anchor ties to the pull request owns it (not told: the items that only mention it); no owner by body or anchor: every tied item",
+          gt._tellable({"refs": []}, K_, {"a210": "w", "a211": "w"}, {"a211": {K_}}) == ["a211"] and gt._tellable({"refs": []}, K_, {"a211": "w", "a210": "w"}, {"a211": {KEY + "8"}}) == ["a210", "a211"]
+          and gt._tellable({"refs": []}, K_, {"a210": "w", "a211": "w"}, {"a999": {K_}}) == ["a210", "a211"], None)
+    check("_tellable: the tied items come in numeric order of their ids, not the order of their characters (99 before 100)", gt._tellable({"refs": []}, K_, {"a100": "w", "a99": "w", "a7": "w", "a1000": "w"}, {}) == ["a7", "a99", "a100", "a1000"], None)
+    (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://github.com/acme/widgets/pull/64", "items": ["a213"]}]}))
+    put(213); put(214); say_ = rd(214); say_["description"] = "- Mentions PR 64 in passing\n- Done when done"; (T / "store/a/214.json").write_text(json.dumps(say_)); HUB.pr(64, 9999)
+    tick(T2 + 400 * MIN); tick(T2 + 431 * MIN)
+    check("a pull request tied to an item by an anchor of that item is told to that item only, not to the other item whose words mention it", len(history(213)) == 1 and not history(214), (history(213), history(214)))
+    (T / "store/anchors.json").write_text("{}"); HUB.prs.clear()
+
     # ================================================================ 4  which item is told
     (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://github.com/acme/widgets/pull/5", "items": []}]}))      # a project-wide anchor: the project speaks of acme/widgets, so a bare number in an item's words names a pull request of it
     T1 = now0 + 2000 * MIN
@@ -271,6 +304,59 @@ try:
     tick(T1 + 200 * MIN); tick(T1 + 231 * MIN)
     check("a pull request whose body names no item of the board is still tied by an item's words (as before)", len(history(194)) == 1, history(194))
     (T / "store/anchors.json").write_text("{}")
+
+    # ================================================================ 5  a pull request the release feeder skips (conflict, failed check, draft)
+    T2 = now0 + 3000 * MIN
+    def skip_msgs(n, who="home-peer"): return green_msgs(who, needle=f"PR {KEY}{n} has been skipped by the release feeder")
+    def skips(): return json.loads((T / "state/green-pr.json").read_text()).get("skipped", {})
+    put(300); HUB.pr(60, 300, state="dirty", mergeable=False)
+    tick(T2)
+    check("a conflicting pull request an item names: first seen, the record has the first-seen time and the reason, no notice yet", skips().get(KEY + "60", {}).get("since") == T2 and skips()[KEY + "60"].get("reason") == "conflict" and not skip_msgs(60), skips())
+    tick(T2 + 29 * MIN)
+    check("…29 minutes on: still no notice", not skip_msgs(60) and not history(300), (skip_msgs(60), history(300)))
+    got = tick(T2 + 31 * MIN)
+    check("…31 minutes on: the mover is told, in plain words, with the reason and what to do", len(skip_msgs(60)) == 1 and "it conflicts with main" in skip_msgs(60)[0][1] and "Rebase it on main" in skip_msgs(60)[0][1] and "31 min" in skip_msgs(60)[0][1] and got == ["a300"], (skip_msgs(60), got))
+    check("…and the item carries a History line", any("skipped by the release feeder for 31 min: it conflicts with main" in h for h in history(300)), history(300))
+    tick(T2 + 100 * MIN); tick(T2 + 300 * MIN)
+    check("…told once only, however long it stays skipped", len(skip_msgs(60)) == 1 and len(history(300)) == 1, (skip_msgs(60), history(300)))
+    check("a conflicting pull request is not a green one: no green notice", not green_msgs(needle=f"{KEY}60 has been green"), None)
+    HUB.pr(60, 300, state="clean", mergeable=True)
+    tick(T2 + 310 * MIN)
+    check("the pull request turns clean: its record clears", KEY + "60" not in skips(), skips())
+    HUB.pr(60, 300, state="dirty", mergeable=False)
+    tick(T2 + 320 * MIN); tick(T2 + 340 * MIN)
+    check("…and when it conflicts again the clock starts afresh (from first read as skipped again), no instant notice", skips()[KEY + "60"]["since"] == T2 + 320 * MIN and len(skip_msgs(60)) == 1, (skips(), skip_msgs(60)))
+    tick(T2 + 351 * MIN)
+    check("…and tells again after its 30 minutes", len(skip_msgs(60)) == 2, skip_msgs(60))
+
+    put(301); HUB.pr(61, 301, state="unstable")
+    tick(T2 + 400 * MIN); tick(T2 + 420 * MIN); b4_ = len(skip_msgs(61)); tick(T2 + 431 * MIN)
+    check("a pull request with a failed check (GitHub: unstable) is told after 30 minutes and not before, once", b4_ == 0 and len(skip_msgs(61)) == 1 and "a required check failed" in skip_msgs(61)[0][1], (b4_, skip_msgs(61)))
+    put(302); HUB.pr(62, 302, state="blocked", sha="s62"); HUB.runs["s62"] = ["success", "failure"]
+    tick(T2 + 500 * MIN); r0_ = len(HUB.reads); tick(T2 + 520 * MIN); b4_ = len(skip_msgs(62)); early_ = [r for r in HUB.reads[r0_:] if r.endswith("/check-runs")]; tick(T2 + 531 * MIN)
+    check("a blocked pull request whose check run failed is told after 30 minutes, once; the check runs are read only when it is due", b4_ == 0 and len(skip_msgs(62)) == 1 and not early_ and any(r.endswith("/check-runs") for r in HUB.reads[r0_:]), (b4_, skip_msgs(62), early_))
+    put(303); HUB.pr(63, 303, state="blocked", sha="s63"); HUB.runs["s63"] = ["success", None]
+    tick(T2 + 600 * MIN); tick(T2 + 640 * MIN); tick(T2 + 700 * MIN)
+    check("a blocked pull request with no failed check (pending, or waiting for a review) is not told: out of scope", not skip_msgs(63) and not history(303), (skip_msgs(63), history(303)))
+    put(304); HUB.pr(64, 304, draft=True, state="draft")
+    tick(T2 + 800 * MIN); tick(T2 + 820 * MIN); b4_ = len(skip_msgs(64)); tick(T2 + 831 * MIN); tick(T2 + 900 * MIN)
+    check("a draft pull request is told after 30 minutes and not before, once", b4_ == 0 and len(skip_msgs(64)) == 1 and "it is a draft" in skip_msgs(64)[0][1], (b4_, skip_msgs(64)))
+    put(305); HUB.pr(65, 305, state="dirty", mergeable=False)
+    tick(T2 + 1000 * MIN); HUB.pr(65, 305, state="unstable"); tick(T2 + 1010 * MIN)
+    check("the reason changing (conflict, then a failed check) keeps the first-seen time and takes the new reason", skips()[KEY + "65"]["since"] == T2 + 1000 * MIN and skips()[KEY + "65"]["reason"] == "check", skips()[KEY + "65"])
+    tick(T2 + 1031 * MIN)
+    check("…and the notice names the reason it has then", len(skip_msgs(65)) == 1 and "a required check failed" in skip_msgs(65)[0][1], skip_msgs(65))
+    put(306); HUB.pr(66, 306, state="dirty", mergeable=False, tail="\n\nRelease: hold (design: the owner has not chosen)")
+    tick(T2 + 1100 * MIN); tick(T2 + 1140 * MIN); tick(T2 + 1200 * MIN)
+    check("a pull request held with `Release: hold` never alarms, and keeps no record", not skip_msgs(66) and not history(306) and KEY + "66" not in skips(), (skip_msgs(66), skips()))
+    HUB.pr(67, 999, state="dirty", mergeable=False)
+    tick(T2 + 1300 * MIN); tick(T2 + 1340 * MIN); tick(T2 + 1400 * MIN)
+    check("a skipped pull request no item names is never told, and keeps no record", not any("skipped by the release feeder" in p[1] for p in pushes() if f"{KEY}67" in p[1]) and KEY + "67" not in skips(), skips())
+    put(307); HUB.pr(68, 307, state="dirty", mergeable=False)
+    tick(T2 + 1500 * MIN); HUB.prs[68]["state"] = "closed"; tick(T2 + 1540 * MIN)
+    check("a pull request that closed is dropped: no notice, no record", not skip_msgs(68) and KEY + "68" not in skips(), (skip_msgs(68), skips()))
+    put(308); HUB.pr(69, 308, state="dirty", mergeable=False, sha="old"); tick(T2 + 1600 * MIN); HUB.pr(69, 308, state="dirty", mergeable=False, sha="new"); tick(T2 + 1625 * MIN); tick(T2 + 1640 * MIN)
+    check("a new head commit restarts the clock", not skip_msgs(69) and skips()[KEY + "69"]["since"] == T2 + 1625 * MIN, (skip_msgs(69), skips()[KEY + "69"]))
 finally:
     checks_svc.check_gh = _orig_gh; gt.time = time
 

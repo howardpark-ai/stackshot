@@ -3,7 +3,7 @@
 
 Until every pull request ran all the tests/*_scenario.py suites, about 8 min of the one CI turn on box-a, for
 a docs fix as for a change to server.py. Now a scheduled workflow (suitemap-refresh.yml, every 3 hours) runs every suite MEASURED
-and keeps what each one touched (a "map", in GitHub's Actions cache, and as an artifact); a pull request runs only the suites whose
+and keeps what each one touched (a "map", in GitHub's Actions cache, and as an artifact); a draft pull request (a ready one runs every suite on its merge with main) runs only the suites whose
 touched code or files its own change reaches (see *The change a pick counts*), and each refresh checks the previous map's choice against the merged code's own
 measurement (`audit`). The merge queue and main's push run every suite PLAINLY (`run`), which is what decides a merge. The map is measured, never written:
 nobody keeps it by hand.
@@ -57,7 +57,14 @@ Usage (run from the checkout; `measure` in the test environment, which has cover
                                                           suite is named (a launch error, a variable that expanded to nothing, an empty `select`:
                                                           never a green run of nothing; a caller whose selection may be empty tests it first).
                                                           With --report, the run also writes FILE: which commit and which suites ran, and
-                                                          whether each passed (what `complete` reads; not a map: `select` refuses it)
+                                                          whether each passed (what `complete` reads; not a map: `select` refuses it).
+                                                          A suite that fails (not a timeout, exit 124) is run once more: a pass on the rerun is green and
+                                                          reported flaky (`== NAME: FLAKY …`, `::warning::flaky suite NAME`, a "Flaky suites" table in
+                                                          $GITHUB_STEP_SUMMARY, `flaky: true` and `first_failure` in the report); a second failure fails the run.
+                                                          A suite named in tests/quarantine.toml (owner, expires, reason; at most 30 days ahead) whose entry has
+                                                          not expired is run the same way, but its failure leaves the exit code 0 and is named with owner and
+                                                          expiry (report: `ok: false, quarantined: true, failed: true`); an expired entry is no quarantine. A
+                                                          quarantine file that does not validate stops the run (exit 2) before any suite runs
   tests/suitemap.py plan --of N [--map MAP] [--only [suite…]]
                                                           the whole plan of a full run, made once: `shard0=a b c`, `shard1=…`
                                                           lines (the format of $GITHUB_OUTPUT) for the N shards (see *Shards*). With
@@ -70,7 +77,11 @@ Usage (run from the checkout; `measure` in the test environment, which has cover
                                                           still written: a suite it lacks has no clean measurement, so it runs)
   tests/suitemap.py complete REPORT…                      the check that a full plain run ran every suite: the reports the shards wrote (`run --report`)
                                                           are of this checkout's commit, every suite of the checkout is in exactly one of them and
-                                                          none failed; else exit 1 with each fault on stdout as an error line
+                                                          none failed; else exit 1 with each fault on stdout as an error line. A flaky suite (ok, `flaky: true`)
+                                                          passes and is listed in its summary; a quarantined failure (`quarantined: true, failed: true`) is
+                                                          named in a warning and is not counted as a failure; a suite in no report still fails it
+  tests/suitemap.py quarantine-check                      read-only, for the nightly workflow quarantine-expiry.yml: exit 1 when tests/quarantine.toml does not
+                                                          validate or an entry is past its `expires` date (`::error::quarantine entry SUITE expired DATE (owner OWNER)`)
   tests/suitemap.py select [--map MAP] [--to REV] [--base REV]
                                                           print `all`, or the suites to run separated by spaces (empty: none);
                                                           the reason for each changed file goes to stderr, and to
@@ -352,7 +363,12 @@ A large pull request selection (Fri Nov 13th 2026). A pull request's selection o
 `shards` job of tests.yml makes the selection itself on a pull request (`select`), hands it to `plan --of SHARDS --only <the suites>` and reads the line `large=` it prints: true when the selection holds SHARD_MIN suites or more. Then the
 `measure` matrix runs the lists plainly (`run`: nothing is measured, no map is made or kept) and the `suites` job passes only when the plan and every shard passed; a smaller selection (and one that is empty) runs in the `suites` job as before, from
 the same selection, which the plan job hands on, so the two jobs cannot disagree about it. When the plan job fails, the `suites` job selects for itself and runs serially, as before this change. A selection that fails is every suite, as ever, and
-then a large selection. A merge-queue entry and main's push run the same shards plainly, whole.
+then a large selection.
+A merge-queue entry and main's push run the same shards plainly, whole.
+
+Fewer shards for a smaller selection. A queued pull request's six shards each waited for a runner under the repository's 20-job cap (50 to 90 minutes, for tests of 10 to 14). `plan --only` now plans a selection
+into `shard_count(n)` = ceil(n / SHARD_BUDGET) lists (1 to SHARDS), prints the other lists empty and the line `matrix={"shard":[…]}` of the shards that have one; tests.yml's `measure` job takes its matrix from it (fromJSON), so a shard that
+is not planned is never started. The required check is the `suites` job, which judges the legs that ran.
 
 The index cache. `select` and `audit` index the code of two revisions (Names: every .py file of each, parsed and walked for the names it binds and reads), which
 took about a minute of CPU and 0.7 GB per call and was the same work for a revision the call before had indexed. Now the index is built from two layers
@@ -397,7 +413,7 @@ A commit this checkout lacks (the map's, in a copy of the tree sent without hist
 (SUITEMAP_FETCH_TIMEOUT: a number above 0, any other value is an error, checked when a command starts). Without that an ssh remote with no key or known host asks on the terminal and `select` never returned;
 now the commit stays missing, and `select` says so at once: without the map's commit it picks every suite, without --base's it counts everything since the map.
 """
-import argparse, ast, atexit, collections, contextlib, datetime, difflib, fcntl, hashlib, io, json, os, pickle, re, shutil, signal, stat, subprocess, sys, tempfile, time, tomllib, zlib
+import argparse, ast, atexit, collections, contextlib, datetime, difflib, fcntl, hashlib, io, json, os, pickle, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time, tomllib, zlib
 
 FORMAT = 1
 CI_MAP_DIR = ".suitemap-ci"   # where `fetch` keeps main's map and `select` looks when no --map is named: NOT .suitemap/ (CI's, gitignored): a test runner's copy of the tree carries only the files git does not ignore
@@ -2305,7 +2321,10 @@ disable_warnings = no-data-collected, module-not-imported, module-not-measured, 
     return rc
 
 
-def run_suite(name, timeout, env=None, wrap=()):
+TAIL_KEEP = 200   # lines of a suite's output `run` keeps (to name the first failure of a suite it runs again)
+
+
+def run_suite(name, timeout, env=None, wrap=(), tail=None):
     """run one suite through the checkout's tests/run-suite. A hung suite gets SIGINT at its limit, so it fails on its own
     with the traceback of where it sat, and the suites after it still run (github's pacer waiting out the hour).
     A CI cancel signals the step's top process alone, never its process group (actions/runner ProcessInvoker.cs: SIGINT,
@@ -2316,9 +2335,10 @@ def run_suite(name, timeout, env=None, wrap=()):
     clean up now, not at the job's orphan sweep; then no further suite runs. strace (`wrap`) sits inside timeout and blocks
     fatal signals itself (-o FILE: its -I3), which leaves the traced suite to get them from the group.
     timeout ends once its child has, and run-suite once its suite has (its traps wait), so the wait here outlasts the suite;
-    a last TERM to the group, and up to 2 s for it to be gone, cover a timeout that ended first all the same."""
+    a last TERM to the group, and up to 2 s for it to be gone, cover a timeout that ended first all the same.
+    With `tail` (a list), the suite's output (its stderr too) is passed on to stdout line by line as it comes and the last TAIL_KEEP lines are kept in the list."""
     t0 = time.monotonic()
-    p, stopped, sent = None, [], 0
+    p, stopped, sent, pump = None, [], 0, None
 
     def pass_on(sig=None, _frame=None):
         nonlocal sent
@@ -2334,9 +2354,21 @@ def run_suite(name, timeout, env=None, wrap=()):
     old = {s: signal.signal(s, pass_on) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
         p = subprocess.Popen(["timeout", "-s", "INT", str(timeout), *wrap, os.path.join(ROOT, "tests", "run-suite"), name],
-                             cwd=ROOT, env=env, process_group=0)
+                             cwd=ROOT, env=env, process_group=0, **({} if tail is None else {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}))
+        if tail is not None:
+            def copy():
+                for raw in iter(p.stdout.readline, b""):
+                    line = raw.decode("utf-8", "replace")
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                    tail.append(line.rstrip("\n"))
+                    del tail[:-TAIL_KEEP]
+            pump = threading.Thread(target=copy, daemon=True)
+            pump.start()
         pass_on()
         rc = p.wait()
+        if pump is not None:
+            pump.join(5)   # a process the suite left behind may hold the pipe open: the lines that came are enough
     finally:
         for s, h in old.items():
             signal.signal(s, h)
@@ -2615,19 +2647,135 @@ def no_suites(args):
 
 RUN_REPORT = "run-report"   # the `kind` of a report `run --report` writes: not a map (no `format` key), so `select` and the shard plan never read one by mistake
 
+# ---------------------------------------------------------------- quarantine
+# tests/quarantine.toml is written by hand (a suite is quarantined by a person who owns the fix), so it is not a generated file and not in .github/single-writer-files:
+# a PR that quarantines a suite edits it, and two such PRs are rare and conflict in the open.
+QUARANTINE_FILE = "tests/quarantine.toml"
+QUARANTINE_MAX_DAYS = 30   # an entry may expire at most this long after today, so no quarantine becomes permanent
+FIRST_FAILURE_LINES = 5    # the lines of a suite's first failed run that the report and the log keep
+
+
+def today():
+    """the date the quarantine is judged by: the runner's own date in UTC (a CI runner's clock), so a run and the nightly check agree on what has expired"""
+    return datetime.datetime.now(datetime.timezone.utc).date()
+
+
+def read_quarantine(path=None):
+    """({suite: {owner, expires (a date), reason}}, [problem lines]) of tests/quarantine.toml. The file is optional. A problem names the entry, and a file with any problem
+    quarantines nothing: the callers stop on it, so a typo never turns a quarantine on or off by halves. An entry needs a suite of this checkout, an owner (free text), an
+    `expires` date (a TOML date, at most QUARANTINE_MAX_DAYS after today) and a reason; a suite is quarantined once. A date in the past is valid here: it is an expired entry."""
+    path = path or os.path.join(ROOT, QUARANTINE_FILE)
+    try:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    except FileNotFoundError:
+        return {}, []
+    except (OSError, ValueError) as e:   # tomllib.TOMLDecodeError is a ValueError: a date like 2026-13-45 is one
+        return {}, [f"{QUARANTINE_FILE} cannot be read ({type(e).__name__}: {e})"]
+    rows = data.get("quarantine", [])
+    if not isinstance(rows, list) or set(data) - {"quarantine"}:
+        return {}, [f"{QUARANTINE_FILE}: only [[quarantine]] entries are allowed"]
+    known, now = set(suites()), today()
+    out, problems = {}, []
+    for i, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            problems.append(f"{QUARANTINE_FILE}: entry {i} is not a table")
+            continue
+        name, owner, exp, why = (row.get(k) for k in ("suite", "owner", "expires", "reason"))
+        who = f"entry {i}" + (f" ({name})" if isinstance(name, str) and name else "")
+        bad = [f"{who}: unknown key {k!r}" for k in sorted(set(row) - {"suite", "owner", "expires", "reason"})]
+        if not isinstance(name, str) or name not in known:
+            bad.append(f"{who}: `suite` must name a suite of this checkout, got {name!r}")
+        elif name in out:
+            bad.append(f"{who}: {name} is quarantined twice")
+        if not isinstance(owner, str) or not owner.strip():
+            bad.append(f"{who}: `owner` is missing or empty (a GitHub login or an agent name)")
+        if exp is None:
+            bad.append(f"{who}: `expires` is missing")
+        elif not isinstance(exp, datetime.date) or isinstance(exp, datetime.datetime):
+            bad.append(f"{who}: `expires` must be a date like 2026-12-31, got {exp!r}")
+        elif exp > now + datetime.timedelta(days=QUARANTINE_MAX_DAYS):
+            bad.append(f"{who}: `expires` {exp} is more than {QUARANTINE_MAX_DAYS} days after today ({now}): a quarantine is renewed, never open-ended")
+        if not isinstance(why, str) or not why.strip() or "\n" in why.strip():
+            bad.append(f"{who}: `reason` is missing or not one line (an issue or PR link)")
+        problems += bad
+        if not bad:
+            out[name] = {"owner": owner.strip(), "expires": exp, "reason": why.strip()}
+    return out, problems
+
+
+def quarantined(entry, now=None):
+    """True while an entry holds: its last day (`expires`) counts, the day after it does not (an expired entry is no quarantine: its suite's failure fails the run)"""
+    return entry is not None and entry["expires"] >= (now or today())
+
+
+def first_failure(lines):
+    """the last FAIL lines of a suite's output (what the scenario suites print for a failed check), else its last non-empty lines"""
+    fails = [l for l in lines if l.startswith("FAIL")]
+    return "\n".join((fails or [l for l in lines if l.strip()])[-FIRST_FAILURE_LINES:])[:1500]
+
+
+def md_cell(text):
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
 
 def run(args):
     if no_suites(args):
         return 2
+    quarantine, problems = read_quarantine()
+    if problems:   # nothing runs on a quarantine file nobody can read whole: which suites may fail would be a guess
+        for why in problems:
+            print(f"::error::suitemap run: {why}", flush=True)
+        return 2
+    now = today()
     fail = 0
     done = {}
+    flaky, listed = [], []
     for name in args.suites:
         print(f"== {name}", flush=True)
-        rc, secs = run_suite(name, args.timeout)
-        done[name] = {"ok": rc == 0, "seconds": round(secs, 1)}
+        q = quarantine.get(name)
+        held = quarantined(q, now)
+        if q and held:
+            print(f"== {name}: QUARANTINED (owner {q['owner']}, expires {q['expires']})", flush=True)
+        elif q:
+            print(f"== {name}: its quarantine expired {q['expires']} (owner {q['owner']}): a failure fails the run", flush=True)
+        tail = []
+        rc, secs = run_suite(name, args.timeout, tail=tail)
+        entry = {"ok": rc == 0}
+        first = None
+        if rc not in (0, 124):   # a timeout is not run again: a second one would only double the wait
+            first = first_failure(tail)
+            print(f"== {name}: failed, last lines of the first run (it is run once more):\n{first}", flush=True)
+            tail = []
+            rc, secs2 = run_suite(name, args.timeout, tail=tail)
+            secs += secs2
+            entry["ok"] = rc == 0
+            if rc == 0:
+                entry.update(flaky=True, first_failure=first)
+                flaky.append((name, first))
+                print(f"== {name}: FLAKY (failed once, passed on rerun)", flush=True)
+                print(f"::warning::flaky suite {name}: failed once, passed on rerun", flush=True)
+            else:
+                entry["retried"] = True
+        entry["seconds"] = round(secs, 1)
+        if q:
+            entry.update(quarantined=held, owner=q["owner"], expires=str(q["expires"]))
+            listed.append((name, q, held, rc != 0))
         if rc != 0:
-            print(f"== {name}: FAILED", flush=True)
-            fail = 1
+            if held:
+                entry["failed"] = True
+                print(f"== {name}: FAILED, quarantined (owner {q['owner']}, expires {q['expires']}): it does not fail the run", flush=True)
+            else:
+                print(f"== {name}: FAILED" + (" (again on the rerun)" if entry.get("retried") else ""), flush=True)
+                fail = 1
+        done[name] = entry
+    if flaky:
+        summary(["### Flaky suites", "These failed once and passed on the rerun; the run is green. Each needs an owner: fix it, or quarantine it in tests/quarantine.toml.", "",
+                 "| suite | first failure |", "|---|---|", *(f"| {n} | {md_cell(f)} |" for n, f in flaky)])
+    if listed:
+        summary(["### Quarantined suites", "", "| suite | owner | expires | reason | this run |", "|---|---|---|---|---|",
+                 *(f"| {n} | {md_cell(q['owner'])} | {q['expires']} | {md_cell(q['reason'])} | "
+                   f"{('FAILED' if bad else 'passed') + ('' if held else ' (expired: counts as a normal suite)')} |" for n, q, held, bad in listed)])
     if args.report:   # written after the last suite, so a run that was cut short leaves no report: the check that reads it then fails
         out = {"kind": RUN_REPORT, "commit": git("rev-parse", "HEAD").strip(), "suites": done}
         os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
@@ -2636,12 +2784,37 @@ def run(args):
     return fail
 
 
+def quarantine_check(args):
+    """the nightly check: exit 1 when tests/quarantine.toml cannot be read whole, or an entry has expired (an `::error::` line each); read-only, so it can run on any checkout"""
+    entries, problems = read_quarantine()
+    now = today()
+    for why in problems:
+        print(f"::error::quarantine: {why}", flush=True)
+    late = {n: e for n, e in entries.items() if not quarantined(e, now)}
+    for n, e in sorted(late.items()):
+        print(f"::error::quarantine entry {n} expired {e['expires']} (owner {e['owner']})", flush=True)
+    for n, e in sorted(entries.items()):
+        if n not in late:
+            print(f"quarantine entry {n}: owner {e['owner']}, expires {e['expires']}", flush=True)
+    if not entries and not problems:
+        print("quarantine: no suite is quarantined", flush=True)
+    return 1 if problems or late else 0
+
+
 # ---------------------------------------------------------------- shards
 SHARDS = 6   # main's measured run: the matrix in tests.yml lists 0 .. SHARDS-1 and passes --of SHARDS (suitemap_scenario.py checks both)
 # A pull request whose selection holds SHARD_MIN suites or more runs it in the same six shards (plainly, nothing measured); a smaller one stays in the one `suites` job. One serial job spends about 0.1 to 0.3 minutes a suite
 # (a 27-suite selection took 7.2 minutes, a 200-suite one 22.6), and the sharded way costs about 4 minutes before the suites (the plan job, a shard's checkout and environment, the verdict job) plus a sixth of the serial time, so the two meet
 # near 5 minutes of serial work: 18 to 44 suites by those rates. 40 is the upper end: below it the serial run is within a minute or two of the sharded one, and it takes one runner, not six.
 SHARD_MIN = 40
+# A selection that is sharded gets only the shards it needs: ceil(selected / SHARD_BUDGET), from 1 to SHARDS. A runner a pull request does not need is a runner another one can have (the Free plan runs 20 jobs at a time; a queued pull
+# request's six shards waited 50 to 90 minutes for runners while its tests took 10 to 14). 20 suites a shard keeps a shard at about 2 to 6 minutes of tests, as the serial rate above says. SHARD_MIN suites get 2 shards, 120 or more all SHARDS.
+SHARD_BUDGET = 20
+
+
+def shard_count(n):
+    """how many of the SHARDS shards a selection of n suites runs in"""
+    return min(SHARDS, max(1, -(-n // SHARD_BUDGET)))
 
 
 def shard_plan(names, n, m=None):
@@ -2683,7 +2856,7 @@ def shard(args):
 
 
 def plan(args):
-    """the whole plan, one `shardI=names` line a shard (names separated by spaces: a suite's name has none), as a job's outputs"""
+    """the whole plan, one `shardI=names` line a shard (names separated by spaces: a suite's name has none), as a job's outputs, and the line `matrix={"shard":[0,…]}` of the shards that hold a list"""
     if args.of < 1:
         print("suitemap: --of must be at least 1", file=sys.stderr)
         return 2
@@ -2694,8 +2867,12 @@ def plan(args):
         if unknown:   # a name that is no suite is never planned away: the plan would drop it and the run would pass without it
             print(f"suitemap: not a suite of this checkout: {', '.join(unknown)}", file=sys.stderr)
             return 2
-    for i, names in enumerate(shard_plan(every if only is None else only, args.of, load_map(args.map) if args.map else None)):
-        print(f"shard{i}={' '.join(names)}")
+    names = every if only is None else only
+    k = args.of if only is None else min(args.of, shard_count(len(names)))   # a selection takes the shards it needs; the others are planned empty and never started
+    lists = shard_plan(names, k, load_map(args.map) if args.map else None) + [[] for _ in range(args.of - k)]
+    for i, one in enumerate(lists):
+        print(f"shard{i}={' '.join(one)}")
+    print("matrix=" + json.dumps({"shard": list(range(k))}, separators=(",", ":")))   # the `measure` job's matrix (fromJSON): the shards that have a list
     if only is not None:
         print(f"large={'true' if len(only) >= SHARD_MIN else 'false'}")
     return 0
@@ -2753,7 +2930,7 @@ def complete(args):
         reports.append(r)
     head = git("rev-parse", "HEAD").strip()
     want = set(suites())
-    seen, twice, failed, other = set(), set(), set(), set()
+    seen, twice, failed, other, flaky, held = set(), set(), set(), set(), set(), set()
     for r in reports:
         if r["commit"] != head:
             other.add(r["commit"][:12])
@@ -2762,7 +2939,12 @@ def complete(args):
                 twice.add(k)
             seen.add(k)
             if not isinstance(e, dict) or e.get("ok") is not True:
-                failed.add(k)
+                if isinstance(e, dict) and e.get("quarantined") is True and e.get("failed") is True:
+                    held.add(k)   # a failure of a suite whose quarantine held when it ran (`run` decided that): named, never silent, not a failed run
+                else:
+                    failed.add(k)
+            elif e.get("flaky") is True:
+                flaky.add(k)
     if not args.reports:
         faults.append("no report was handed on")
     if other:
@@ -2780,8 +2962,12 @@ def complete(args):
     if faults:
         summary(["### Every suite ran", *(f"**{why}**" for why in faults)])
         return 1
-    print(f"suitemap complete: all {len(want)} suites of {head[:12]} ran once, in {len(reports)} report(s), and none failed", file=sys.stderr)
-    summary(["### Every suite ran", f"All {len(want)} suites ran once, in {len(reports)} shard(s); none failed."])
+    note = (f"; flaky (failed once, passed on the rerun): {', '.join(sorted(flaky))}" if flaky else "") + (f"; quarantined and failed, not counted: {', '.join(sorted(held))}" if held else "")
+    print(f"suitemap complete: all {len(want)} suites of {head[:12]} ran, in {len(reports)} report(s), and none failed{note}", file=sys.stderr)
+    for k in sorted(held):
+        print(f"::warning::suitemap complete: quarantined suite {k} failed (not counted)", flush=True)
+    summary(["### Every suite ran", f"All {len(want)} suites ran, in {len(reports)} shard(s); none failed" + (f" ({len(flaky)} flaky, {len(held)} quarantined and failed)." if note else ".")]
+            + ([f"Flaky (passed on the rerun): {', '.join(sorted(flaky))}"] if flaky else []) + ([f"Quarantined and failed (not counted): {', '.join(sorted(held))}"] if held else []))
     return 0
 
 
@@ -3700,12 +3886,13 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
     p = sub.add_parser("measure"); p.add_argument("--map", required=True); p.add_argument("--prev"); p.add_argument("-T", "--timeout", type=int, default=900); p.add_argument("suites", nargs="*")
-    p = sub.add_parser("run", description="run the named suites plainly; exit 1 when one fails. With no suite named it runs nothing and exits 2 with one line on stderr (pass names, or use `select` to list them): an empty list is never a green run. --report FILE writes which suites ran and whether each passed (`complete` reads it).")
+    p = sub.add_parser("run", description="run the named suites plainly; a failed suite is run once more (not a timeout), and a suite that passes the second run is reported flaky and passes; exit 1 when one still fails and is not quarantined (tests/quarantine.toml). With no suite named it runs nothing and exits 2 with one line on stderr (pass names, or use `select` to list them): an empty list is never a green run. --report FILE writes which suites ran and whether each passed (`complete` reads it).")
     p.add_argument("-T", "--timeout", type=int, default=600); p.add_argument("--report"); p.add_argument("suites", nargs="*")
     p = sub.add_parser("plan"); p.add_argument("--of", type=int, required=True); p.add_argument("--map"); p.add_argument("--only", nargs="*")
     p = sub.add_parser("shard"); p.add_argument("--of", type=int, required=True); p.add_argument("--index", type=int, required=True); p.add_argument("--map")
     p = sub.add_parser("merge"); p.add_argument("--map", required=True); p.add_argument("shards", nargs="+")
     p = sub.add_parser("complete"); p.add_argument("reports", nargs="*")
+    sub.add_parser("quarantine-check", description="exit 1 when tests/quarantine.toml is malformed or an entry has expired; read-only (the nightly workflow runs it)")
     p = sub.add_parser("select", description="print `all`, or the suites the change reaches. With --base (or a merge base of origin/main and --to that is not --to) only the files the change itself changes are counted, each from the map's commit; with none, everything since the map's commit.")
     p.add_argument("--map", help="the map (default: .suitemap-ci/map.json, the one `fetch` wrote)"); p.add_argument("--to", default="HEAD", help="the head of the change (default HEAD)")
     p.add_argument("--base", metavar="REV", help="the commit the change starts from, fetched from origin when this checkout lacks it (default: the merge base of origin/main and --to)")
@@ -3729,7 +3916,7 @@ def main():
     if args.cmd == "list":
         print("\n".join(suites()))
         return 0
-    return {"measure": measure, "run": run, "plan": plan, "shard": shard, "merge": merge, "complete": complete, "select": select, "fetch": fetch, "audit": audit, "lock": lock, "warm": warm}[args.cmd](args)
+    return {"measure": measure, "run": run, "plan": plan, "shard": shard, "merge": merge, "complete": complete, "quarantine-check": quarantine_check, "select": select, "fetch": fetch, "audit": audit, "lock": lock, "warm": warm}[args.cmd](args)
 
 
 if __name__ == "__main__":

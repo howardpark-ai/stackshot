@@ -764,6 +764,7 @@ class H(BaseHTTPRequestHandler):
                     page = int(q.get("page", ["1"])[0]); per = int(q.get("per_page", ["30"])[0])
                     rows = [c for c in i["_comments"] if c["updated_at"] >= since]
                     return self._send(200, rows[(page - 1) * per: page * per])
+            if path in ("/graphql", "/api/graphql") and method == "POST": return self._send(200, {"data": {"at": path}})      # a GraphQL read (read=True), which the ledger counts as a read
             return self._send(404, {"message": f"no route {method} {path}"})
     def do_DELETE(self): self._handle("DELETE")
     def do_GET(self): self._handle("GET")
@@ -2164,12 +2165,33 @@ check("a conditional read answered 304 is not counted (the first of two counts, 
       _gb.count("r") == r0 + 3 and GR.cached == 1 and F.not_modified == nm0 + 1, (_gb.count("r") - r0, GR.cached, F.not_modified - nm0))
 GR.edit_issue(n_led, body="a write on the ledger")
 check("a write is a write in the ledger", _gb.count("w") == w0 + 1 and _gb.count("r") == r0 + 3, (_gb.count("w") - w0, _gb.count("r") - r0))
+# a POST that only reads (a GraphQL query, read=True) is a read: counted as one, and not stopped by the read-only guard; a POST without read=True is a write, which the guard refuses
+from stackshot.core import readonly as _ro_gql
+rq0, wq0, nq0 = _gb.count("r"), _gb.count("w"), len(F.log)
+try:
+    _ro_gql._reload_for_test(True)
+    try: rr_ = GR.request("POST", "/graphql", {"query": "{ viewer { login } }"}, read=True); ro_err = None
+    except _ro_gql.ReadOnlyError as e: rr_, ro_err = None, e
+    rq1, wq1 = _gb.count("r"), _gb.count("w")
+    try: GR.request("POST", "/graphql", {"query": "mutation { x }"}); wr_err = None
+    except _ro_gql.ReadOnlyError as e: wr_err = e
+finally:
+    _ro_gql._reload_for_test(False)
+check("request(read=True) on a POST under the read-only guard is sent and counted as a read, not a write", ro_err is None and rr_ == {"data": {"at": "/graphql"}} and rq1 == rq0 + 1 and wq1 == wq0, (ro_err, rr_, rq1 - rq0, wq1 - wq0))
+check("…and a POST without read=True is a write: the guard refuses it, nothing is sent and nothing is counted", wr_err is not None and len(F.log) == nq0 + 1 and _gb.count("r") == rq1 and _gb.count("w") == wq1, (wr_err, len(F.log) - nq0))
+# the GraphQL url of a REST base: public GitHub's /graphql as ever; an Enterprise base (.../api/v3) has its GraphQL at .../api/graphql
+GE_ = G.GitHub("o/r", API + "/api/v3", "test-token", pace=0.0, shared=True); ge_r = GE_.request("POST", "/graphql", {"query": "{ x }"}, read=True); gp_r = GR.request("POST", "/graphql", {"query": "{ x }"}, read=True)
+check("graphql_url: api.github.com gives /graphql as before; a base ending /api/v3 (Enterprise), with or without a slash, gives /api/graphql; any other base gets /graphql",
+      G.graphql_url("https://api.github.com") == "https://api.github.com/graphql" and G.graphql_url("https://api.github.com/") == "https://api.github.com/graphql"
+      and G.graphql_url("https://ghe.example.com/api/v3") == "https://ghe.example.com/api/graphql" and G.graphql_url("https://ghe.example.com/api/v3/") == "https://ghe.example.com/api/graphql"
+      and G.graphql_url("http://127.0.0.1:1") == "http://127.0.0.1:1/graphql", None)
+check("request('POST', '/graphql') goes to /graphql on a public base and to /api/graphql on an Enterprise base", gp_r == {"data": {"at": "/graphql"}} and ge_r == {"data": {"at": "/api/graphql"}}, (gp_r, ge_r))
 sub = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {STACK!r}); from stackshot.core import ghbudget as g; [g.note('r') for _ in range(3)]; g.note('w'); print(g.count('r'), g.count('w'))"],
                      capture_output=True, text=True)
-check("another process (anchor-hub's way in) adds to the same ledger: its three reads and one write are counted here", sub.returncode == 0 and _gb.count("r") == r0 + 6 and _gb.count("w") == w0 + 2
-      and sub.stdout.split() == [str(r0 + 6), str(w0 + 2)], (sub.stdout, sub.stderr[-300:], _gb.count("r") - r0, _gb.count("w") - w0))
+check("another process (anchor-hub's way in) adds to the same ledger: its three reads and one write are counted here", sub.returncode == 0 and _gb.count("r") == r0 + 9 and _gb.count("w") == w0 + 2
+      and sub.stdout.split() == [str(r0 + 9), str(w0 + 2)], (sub.stdout, sub.stderr[-300:], _gb.count("r") - r0, _gb.count("w") - w0))
 st = _gb.status()
-check("the status: the counts and the caps", st["reads"] == r0 + 6 and st["writes"] == w0 + 2 and st["read_cap"] == 100000 and st["write_cap"] == 100000, st)
+check("the status: the counts and the caps", st["reads"] == r0 + 9 and st["writes"] == w0 + 2 and st["read_cap"] == 100000 and st["write_cap"] == 100000, st)
 
 # ---- the caller tag: each counted call is kept under who made it (ghbudget.CALLERS); no tag, an unknown one, or an older process's is "other"; the totals are untouched
 def _cal(): return _gb.by_caller()

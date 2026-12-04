@@ -37,6 +37,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [The request log](request-log.md): The server's one-line-per-request log, its fields and 90-day retention, what is never written, and `stackshot requests summary`.
 - [The access log](access-log.md): The record of sign-ins, refusals and members-file changes: the monthly file, the journal lines, the fields, and how to read which account signed in to which board and when.
 - [The audit lines, the stall pass and the ladder](stall-and-ladder.md): The readings the audit passes share, the hourly audit line and the idle hand-over, the stall pass, the one ladder of nudges, and how the hand-off record follows the mover.
+- [Scoped engineer auto-spawn](scoped-engineer-autospawn.md): The server's request to sala for a scoped engineer on an idle item of a busy lead: the trigger, the caps, sala's exit codes, the log and the off switch (stage 1, off by default).
 
 ## Hooks and the audit
 
@@ -69,3 +70,12 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Installing stackshot (board alone), for an AI agent](board-alone-guide-for-ai.md): The same procedure, written for a Claude Code agent on the user's box.
 
 The full install walk-through is [INSTALL.md](../INSTALL.md). How a change is made and released is in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Pages written in parts
+
+Four pages that many changes edit are written in parts, one file per bullet or section, and the page at its own path is generated from them (`python3 tools/docs_parts.py`, listed in `.github/single-writer-files`). A part is `docs/<name>/NN-<slug>.md`, `00-header.md` holds the title and the intro, and the page is the parts in file-name order. Change a part, run the command, commit both ([CONTRIBUTING.md](../CONTRIBUTING.md#files-one-step-writes)).
+
+- [The front door](front-door.md): the parts are in [`front-door/`](front-door/).
+- [The board pages](board-ui.md): the parts are in [`board-ui/`](board-ui/).
+- [The item model and the stored state](item-model.md): the parts are in [`item-model/`](item-model/).
+- [The audit lines, the stall pass and the ladder](stall-and-ladder.md): the parts are in [`stall-and-ladder/`](stall-and-ladder/).

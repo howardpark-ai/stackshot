@@ -386,7 +386,8 @@ if [ -n "${RT_BG:-}" ]; then case "$1" in fetch|merge-base) setsid sh -c 'exec /
 case "$*" in
   "remote get-url origin") echo "git@github.com:example-owner/stackshot.git" ;;
   "rev-parse --short HEAD") echo "0106c0d" ;;
-  "rev-parse HEAD")   # the deployed checkout's HEAD, one per call, the last repeated: RT_HEADS (comma-separated)
+  "rev-parse HEAD")   # the deployed checkout's HEAD, one per call, the last repeated: RT_HEADS (comma-separated); once a deploy.sh that fails after moving the checkout (RT_MOVE_ON_FAIL) has run, RT_MOVED_HEAD until a rollback ran
+    if [ -f "$RT_DIR/moved" ]; then echo "$RT_MOVED_HEAD"; exit 0; fi
     n=$(( $(cat "$RT_DIR/heads" 2>/dev/null || echo 0) + 1 )); echo $n > "$RT_DIR/heads"
     echo "${RT_HEADS:-}" | tr , '\n' | sed -n "$n{p;q};\${p}" | tail -1 ;;
   "log --first-parent --reverse --format=%H %s "*)   # a rollback asks twice, in this order: the merges the failing run covers (RT_COVERED), then everything between the last good commit and the live HEAD (RT_REMOVED); ;-separated
@@ -562,7 +563,8 @@ DEPLOY = ('#!/bin/sh\ntouch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR
           'if [ -L /proc/$$/fd/9 ]; then echo open > "$RT_DIR/fd9"; else echo closed > "$RT_DIR/fd9"; fi\n'
           '[ -z "${RT_TRACE:-}" ] || { echo "start $RT_DIR" >> "$RT_TRACE"; python3 -c "import time; time.sleep(1)"; echo "end $RT_DIR" >> "$RT_TRACE"; }\n'
           'echo "deploy: fast-forward"\necho "  restarted stackshot.service"\n'
-          '[ -z "${RT_DEPLOY_FAIL:-}" ] || { echo "healthz did not answer"; exit 1; }\n'
+          '[ -z "${DEPLOY_ROLLBACK:-}" ] || rm -f "$RT_DIR/moved"\n'   # a rollback puts the checkout back
+          '[ -z "${RT_DEPLOY_FAIL:-}" ] || [ -n "${DEPLOY_ROLLBACK:-}" ] || { [ -z "${RT_MOVE_ON_FAIL:-}" ] || touch "$RT_DIR/moved"; echo "healthz did not answer"; exit 1; }\n'   # RT_MOVE_ON_FAIL: deploy.sh fast-forwarded first and failed later, so the checkout is at RT_MOVED_HEAD
           '[ -z "${RT_ROLLBACK_FAIL:-}" ] || [ -z "${DEPLOY_ROLLBACK:-}" ] || { echo "rollback: healthz did not answer"; exit 1; }\n')
 
 # `ssh -o BatchMode=yes -o ConnectTimeout=15 <host> '<command>'` (release.sh deploy_run, [release] deploy_ssh): one line per call in ssh.log; RT_SSH_FAIL = the connection fails (255). Otherwise the command runs here, as the host would run it, but in the
@@ -713,7 +715,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
         if no_agentbox: (box / "stackshot/core/agentbox.py").unlink()
         (d / "stackshot.toml").write_text(f'[paths]\nstate = "{d}"\n[release]\ndeploy_ssh = "{env.get("deploy_ssh", "")}"\n[hosts]\nlookup = "{d}/bin/where-is {{role}}"\n')
         (d / "bin/where-is").write_text(f'#!/bin/sh\ncase "$1" in box) echo {socket.gethostname()} ;; far) echo deploy-host ;; *) exit 1 ;; esac\n'); (d / "bin/where-is").chmod(0o755)
-    e = {**ENV0, **({"STACKSHOT_CONFIG": str(d / "stackshot.toml")} if real else {}), "PATH": f"{d}/bin:" + (CLEAN_PATH if nosal else os.environ.get("PATH", "")), "RT_DIR": str(d), "XDG_CONFIG_HOME": str(d / "xdg"), "RELEASE_POLL_MAIN": "20", "RELEASE_POLL_PR": "20", "RELEASE_GH_TTL": "0", "RELEASE_TRACE": str(d / "trace.log"), **{f"RT_{k.upper()}": v for k, v in env.items()}, **(extra or {})}   # the suite's waits are the 20 s ones it was written for, and no read is reused unless a scenario asks
+    e = {**ENV0, **({"STACKSHOT_CONFIG": str(d / "stackshot.toml")} if real else {}), "PATH": f"{d}/bin:" + (CLEAN_PATH if nosal else os.environ.get("PATH", "")), "RT_DIR": str(d), "XDG_CONFIG_HOME": str(d / "xdg"), "RELEASE_POLL_MAIN": "20", "RELEASE_POLL_PR": "20", "RELEASE_GH_TTL": "0", "RELEASE_TRACE": str(d / "trace.log"), "RELEASE_SWEEP_QUEUE": "", **{f"RT_{k.upper()}": v for k, v in env.items()}, **(extra or {})}   # the suite's waits are the 20 s ones it was written for, and no read is reused unless a scenario asks
     held = None; timer = None; rheld = None
     if remote_hold:
         (d / "remote/releases").mkdir(parents=True, exist_ok=True); rheld = open(d / "remote/releases/deploy.lock", "w"); fcntl.flock(rheld, fcntl.LOCK_EX)
@@ -801,7 +803,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
             "bgpids": [int(x) for x in rd("bgpids").split()], "notice": [a for a in rd("notice.log").split("\0")][:-1], "notice_pid": rd("notice.pid").strip(), "sala": rd("sala.log"), "lock_at_live": rd("lock_at_live").split(),"git": rd("git.log"),
             "lockfile": pathlib.Path(e.get("DEPLOY_LOCK_FILE", d / "releases/deploy.lock")),
             "side_rc": side_res["r"].returncode if side_res.get("r") else None, "side_log": rd(f"releases/pr-{side}.log") if side else "", "paused_at_rollback": rd("paused_at_rollback").strip(),
-            "secs": took if not kill_at else 0.0, "codex": rd("codex.log").splitlines(), "sysrun": rd("sysrun.log").splitlines(), "codex_env": rd("codex.env").splitlines(), "codex_fds": rd("codex.fds").split(), "codex_in": rd("codex.in").strip(), "codex_sid": rd("codex.sid").split(), "codex_hung": (d / "codex.hung").exists(), "codex_done": (d / "codex.done").exists(), "codex_out": rd(f"releases/codex-review-{pr}.log"), "mq": rd("mq.log").splitlines(), "started": rd("started").split(), "queue": rd("releases/queue").split(), "started_marks": rd("releases/queue.started").split(), "paused": rd("releases/queue.paused"), "qlog": rd("releases/queue.log"),
+            "secs": took if not kill_at else 0.0, "codex": rd("codex.log").splitlines(), "sysrun": rd("sysrun.log").splitlines(), "codex_env": rd("codex.env").splitlines(), "codex_fds": rd("codex.fds").split(), "codex_in": rd("codex.in").strip(), "codex_sid": rd("codex.sid").split(), "codex_hung": (d / "codex.hung").exists(), "codex_done": (d / "codex.done").exists(), "codex_out": rd(f"releases/codex-review-{pr}.log"), "mq": rd("mq.log").splitlines(), "started": rd("started").split(), "queue": rd("releases/queue").split(), "started_marks": rd("releases/queue.started").split(), "paused": rd("releases/queue.paused"), "dpaused": rd("releases/deploy.paused"), "qlog": rd("releases/queue.log"),
             "warm_sysrun": rd("sysrun-warm.log").splitlines(), "warm": rd("warm.log").splitlines(), "warm_fds": rd("warm.fds").split(), "warm_tree": rd("warm.tree").split(),
             "warm_log": "".join(l.read_text() for l in sorted((d / "releases").glob("suitemap-warm-*.log"))) if (d / "releases").is_dir() else "",
             "warm_unit_logs": [l.name for l in sorted((d / "releases").glob("suitemap-warm-*.log"))] if (d / "releases").is_dir() else [],

@@ -117,7 +117,7 @@ suitemap_warm_cmd = ""                              # the command, as words, tha
                                                     # Stopped after 30 minutes; one at a time; a failure or a missing command is a line in <state>/releases/suitemap-warm-<sha>.log and nothing else.
                                                     # "" = none: the release log says so and goes on. Contract: none (a command that is run).
 deploy_ssh = ""                                     # the ssh host release.sh runs deploy.sh on (and the rollback), when the server runs on another box than release.sh: `ssh -o BatchMode=yes -o ConnectTimeout=15 <host> 'cd ~/stackshot && ...'`;
-                                                    # this box's checkout then follows to the same commit and only its puller restarts; a checkout that cannot follow (local changes) pauses the release queue and reports red, `release.sh queue --resume` goes on once it is clean. While it runs, a release also tells that box so (the busy hold and the Queued for release label read it). "" = deploy here (a one-box install). A value naming this box (its name, short name or a loopback name) reads as "" too, unless its user@ part is another user than the one running release.sh (then it is ssh). Set to another box, it also makes `./install.sh units` refuse there (`--force-host` overrides) and `stackshot publish publish`, `bump` and `flush` refuse there (no override; a running server publishes all the same, whatever this value calls its box). Contract: none (a command that is run).
+                                                    # this box's checkout then follows to the same commit and only its puller restarts; a checkout that cannot follow (local changes) pauses deploys (`deploy.paused`) and reports red, `release.sh deploy --resume` goes on once it is clean (a group release still pauses the queue: `release.sh queue --resume`). While it runs, a release also tells that box so (the busy hold and the Queued for release label read it). "" = deploy here (a one-box install). A value naming this box (its name, short name or a loopback name) reads as "" too, unless its user@ part is another user than the one running release.sh (then it is ssh). Set to another box, it also makes `./install.sh units` refuse there (`--force-host` overrides) and `stackshot publish publish`, `bump` and `flush` refuse there (no override; a running server publishes all the same, whatever this value calls its box). Contract: none (a command that is run).
 
 [subject]
 prefixes = ["[work] ", "[home] "]                   # tags an older title may still open with: hidden wherever a title is shown; none is asked for or added (an item's group is its project's)
@@ -689,7 +689,7 @@ write = false                                       # true: the `canvas` tool sa
 [ui]                                                # the board's pages (stackshot/web/i18n.py; docs/board-ui.md)
 # locale_dir = "~/.config/stackshot/locales"        # a folder that holds a second language for the pages: `<code>.json` (e.g. ko.json), an object of string table key -> text, the keys of
                                                     # stackshot/web/i18n_catalog.py. Off by default: with no folder, or no file that loads, the pages are English and the side panel draws no language switch.
-                                                    # The folder is outside this repository (it holds no text in another language). A missing folder, file or key is English for what is missing, with one warning in the log. Live (a changed file is read again)
+                                                    # A signed-in person with no saved language reads this folder's language (ko) by default; a saved choice, English too, wins. The folder is outside this repository (it holds no text in another language). A missing folder, file or key is English for what is missing, with one warning in the log. Live (a changed file is read again)
 answer_frame_origins = []                           # the other sites of yours whose pages may show an item's answer block in a frame (GET /items/<key>/answer-frame?lang=…&theme=…;
                                                     # docs/answer-frame.md), e.g. ["https://chat.example.com"]. Each entry is exactly https://<host> or https://<host>:<port>: no path, query,
                                                     # wildcard or space; a bad entry is a config note and is ignored. Empty (the default): that page does not exist and no other site may frame
@@ -741,10 +741,24 @@ max_per_tick = 5                                    # how many first steps (the 
 enabled = false                                     # false (the default): the two ladders run as they did, each on its own record. true: the one ladder runs instead. Only a TOML true turns it on; turning it off again hands an item back to the old ladders
 look_minutes = 30                                   # how long after the ask the mover's pane is looked at (a value that is not a positive number is 30)
 
+[autospawn]                                        # the server asks sala for ONE scoped engineer on an idle item (stackshot/service/autospawn.py, docs/scoped-engineer-autospawn.md). OFF by default. An open p1 or p2 item its project's lead moves, with no real
+                                                    # progress for `idle_minutes` (a step done, a pull request opened or merged, a commit, a passed verification; not a confirm, a next or work-line edit), while that lead holds more than `busy_over`
+                                                    # open p1/p2 items on every board of this machine, gets `sala op spawn` with the item id as its reason. sala's door is off by default too: the request fails closed (exit 10) and is asked again in an hour.
+                                                    # Over a cap nothing is asked and the agent of `escalate_project` gets one message. Every outcome is a line of <state>/autospawn.log. Live (read at use)
+enabled = false                                     # true: the pass runs; false (the default): it does nothing, writes nothing and asks sala nothing
+idle_minutes = 60                                   # minutes without real progress before an item is asked for
+busy_over = 5                                       # the lead must hold MORE than this many open p1/p2 items (all boards)
+per_project = 1                                     # scoped engineers at once on one project
+total = 4                                           # scoped engineers at once, all projects (an engineer asked for and still pending counts too)
+per_pass = 2                                        # requests one pass (a minute) may raise; items beyond it wait for the next pass
+sala = ""                                           # the sala command (empty: the STACKSHOT_SALA environment variable, then `sala` on PATH)
+escalate_project = ""                                # the project key whose front agent hears of a refusal (a cap, exit 11 or 13, a second stuck answer); empty: nobody is told, the log has it
+sala_timeout = 30                                   # seconds one request may take; a longer one is a stuck spawn (exit 15 reading)
+
 [green_pr]                                          # the green pull request pass (stackshot/service/green_tick.py): a pull request tied to a live board item that is open, not a draft and mergeable (GitHub's
                                                     # mergeable_state is clean) for `minutes` and is neither queued nor waited on is told to the item's mover once an hour; with [ladder] enabled the item goes up the one ladder after
                                                     # another `minutes`. Queued = auto-merge on, or a marker file <state>/queued/<owner>__<repo>/<number> that a queue writes while it holds the pull request. A pull request in release.sh's queue (<state>/releases/queue) counts too. The pass also flags an item whose
-                                                    # `next` line says it waits for a pull request while no wait is stored. Paced by [check] github_minutes. Live
+                                                    # `next` line says it waits for a pull request while no wait is stored. A pull request such an item names that the release feeder skips (it conflicts with main, a check failed, or it is a draft; not one held with `Release: hold`) for `minutes` tells the mover once. Paced by [check] github_minutes. Live
 # repos = ["owner/repo"]                            # repositories whose open pull requests are read besides those of the pull requests anchored to open items (unset = those alone)
 minutes = 30                                        # how long a pull request may be green with no one moving it (a value that is not a positive number is 30)
 
@@ -954,10 +968,13 @@ owner_param_until = "2099-12-31"
 # by their own fixture, so no suite starts failing on this date.)
 wait_alias_until = "2026-11-25"
 
-# [handoff.builder_by_page]                         # the builder of an area: a new item with no mover is handed to the project's FIRST builder (the first background agent whose mandate builds); this table
-                                                    # sends the items filed on a page to another builder of the same project. Key = a project page key, matched as a prefix on the page the item is filed on (the page itself and
-                                                    # the pages under it; the longest key wins); value = the background agent. The agent must be listed on the item's project as a background agent, else the first builder takes
-                                                    # the item as before (never an error). An explicit mover on a create always wins. ABSENT or empty = every item goes to the first builder (the code names no entry).
+# builder_capacity = 3                              # [handoff] a builder holds this many open items before the project counts as full. It never limits spreading: a new item always goes to the builder with the
+                                                    # fewest open items. Only when EVERY builder holds this many or more is one more builder asked for (not available yet: the least-loaded builder takes the item and its History says
+                                                    # so). Whole number above 0; anything else reads as 3. Read at each call
+# [handoff.builder_by_page]                         # the builder of an area: a new item with no mover is handed to the project's builder with the FEWEST open items (the lead counts as one builder among equals); this table
+                                                    # sends the items filed on a page to one builder of the same project whatever its load (a hard override). Key = a project page key, matched as a prefix on the page the item is filed on (the page itself and
+                                                    # the pages under it; the longest key wins); value = the background agent. The agent must be listed on the item's project as a background agent, else the least-loaded builder takes
+                                                    # the item (never an error). An explicit mover on a create always wins. A mover stored at a create stays: a later change of this table does not move the item. ABSENT or empty = every item goes by load
                                                     # Read at each call: a reload applies it. Uncomment the header and the lines you need
 # "projects/app/web" = "my-ui-engineer"
 
@@ -1063,6 +1080,10 @@ recycle_env_prefix = ""                             # `stackshot/fleet/client.py
 session_ttl_hours = 12                              # a session registered by its hook on a machine with no puller is marked gone after this long without a sign of life
 session_horizon_days = 30                           # a gone session's identity (name, link, machine) stays in the view this long, and for as long as an open board
                                                     # item names it as owner; then it is forgotten (identity apart from presence)
+
+[agent_state]                                       # OPTIONAL: where the hourly audit reads the fleet's agent-state snapshot when THIS board has none of its own (stackshot/audit/agent_state.py `snapshot`; docs/agents-box.md, "The audit's agent state")
+shared_path = ""                                    # a path, `~` expanded: another board's `<paths.state>/agent-state.json` on the SAME box. The fleet's session manager pushes to ONE board's server; a second board on that box (a dev board) reads the same file instead of reading unknown for every
+                                                    # item. Used only when this board's own snapshot is missing or does not read; an old (over 15 minutes) or unreadable one stays unknown, never idle. Empty (the default) = off. Read at use, so a reload turns it on
 
 [agents_box]                                        # OPTIONAL: the server runs on another box than the agents' sessions (stackshot/core/agentbox.py; docs/agents-box.md). Unset (the default) = one box: nothing here is read
                                                     # and every command and file is local, exactly as before. Set in the SERVER's config file; a box that finds its own name here (or a loopback address) ignores it. Live
