@@ -651,6 +651,17 @@ try:
         check("... a link off this host is taken only with target _blank and rel noopener", _rows.valid(_row(ext)) and not _rows.valid(_row(ext.replace(' rel="noopener"', ""))) and not _rows.valid(_row(ext.replace(' target="_blank"', ""))) and not _rows.valid(_row(ext.replace('"noopener"', '"opener"'))), None)
         own_a = f'<li><a href="{BOARD}/side/projects/p/page">mockup</a></li>'      # the renderer writes a link to this host as a same-tab link, with no target or rel
         check("... a link to this server's own host is taken in the same-tab form the renderer writes, and a link to another host in that form is not", _rows.valid(_row(own_a)) and not _rows.valid(_row(own_a.replace(BOARD, "https://example.com"))) and not _rows.valid(_row(own_a.replace(BOARD, "https://board.example.invalid.evil.example"))), None)
+        look = [own_a.replace(BOARD, "https://evil" + BOARD[len("https://"):]), own_a.replace(BOARD, BOARD + "@evil.example"), own_a.replace(BOARD, "https://" + BOARD[len("https://"):] + ".evil.example"), own_a.replace(BOARD, "https://evil.example/" + BOARD)]
+        check("... a look-alike of the own host (evil and the host as one name, the host with userinfo before an evil host, the host as a prefix of another name, the host in another host's path) is refused",
+              _rows.valid(_row(own_a)) and not any(_rows.valid(_row(x)) for x in look), [x for x in look if _rows.valid(_row(x))])
+        check("... an own-host http:// link is taken as a same-tab link, as the page renderer writes it", _rows.valid(_row(own_a.replace("https://", "http://", 1))), None)
+        from stackshot.core import config as _cfgm
+        _was = _cfgm.CFG["instance"].get("board_url")
+        try:
+            _cfgm.CFG["instance"]["board_url"] = ""
+            check("... with no [instance] board_url set the own-host form takes nothing", not _rows.valid(_row(own_a)) and not _rows.valid(_row(own_a.replace("https://", "http://", 1))), None)
+        finally:
+            _cfgm.CFG["instance"]["board_url"] = _was
         corpus = [x for x in refused + hostile + [form, ext] if _rows.valid(_row(x))]
         check("an entity in free text (a title) is still taken, and one in an address or a name is not", _rows.valid(_row('<li><span title="a &amp; b">x &amp; y</span></li>')) and not _rows.valid(_row('<li><a href="&#47;items/7">x</a></li>')), None)
         from html.parser import HTMLParser as _HP
