@@ -621,20 +621,22 @@ OTHER = "alpha-builder: release https://github.com/other/repo/pull/36 and other/
 item(46, owner=X, subject="[work] names another repository's pull requests", next=OTHER, step_proof={KEY(OTHER): "pr_released other/repo#36"})
 item(47, owner=X, subject="[work] no link to any pull request", next="alpha-builder: think about the design")
 item(48, owner=X, subject="[work] linked by a pull request's merge proof", next="alpha-builder: land it", step_proof={KEY("alpha-builder: land it"): "pr_merged acme/widget#35"})
+item(50, owner=X, subject="[work] linked by a step that says PR N, no #", next="alpha-builder: when PR 31 is live, check the page and complete", steps=[{"text": "alpha-builder: when PR 32 is live, start the next stage", "status": "dropped", "by": "alpha-builder", "at": now0 - 800}])
+item(51, owner=X, subject="[work] linked by the status line of its open step", next="alpha-builder: watch it ship", steps=[{"text": "alpha-builder: watch it ship", "status": "open", "tag": {"text": "PR #33 in the merge queue", "state": "in progress", "ts": now0 - 60}}])
 item(49, subject="[work] on Your move, its step names a queued PR", needs=["decision"], ask=ASK, options=OPTS, next="Oliver: decide about PR #23")
 (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": pr(37), "items": ["a44"], "added": now0 - 100}]}))
-units.update({23, 27, 28, 37, 29, 36, 35})
+units.update({23, 27, 28, 37, 29, 36, 35, 31, 32, 33})
 rel._run = lambda argv: "".join(f"stackshot-release-{n}.service loaded active running [systemd-run] release.sh --run {n}\n" for n in sorted(units))
 h = home_of(); q = section(h, "queued-release"); ag = section(h, "agents-at-work")
-check("queued by step: a step's URL, its words, its proof (released or merged) and an anchor each put the item in the section", set(row_ids(q)) == {"a41", "a42", "a43", "a44", "a48"}, row_ids(q))
+check("queued by step: a step's URL, its words, its proof (released or merged) and an anchor each put the item in the section", set(row_ids(q)) == {"a41", "a42", "a43", "a44", "a48", "a50", "a51"}, row_ids(q))
 check("queued by step: a done or dropped step and the description naming the PR do not, nor another repository's PR (URL, words or proof)", {"a45", "a46"} <= set(row_ids(ag)) and not {"a45", "a46"} & set(row_ids(q)), (row_ids(ag), row_ids(q)))
 check("queued by step: an item with no link stays On agent", "a47" in row_ids(ag) and "a47" not in row_ids(q))
 check("queued by step: an item on Your move stays there whatever its step names", "a49" in row_ids(section(h, "your-move")) and "a49" not in row_ids(q))
-check("queued by step: the section's count and the count card follow", 'Queued for release <span class="count">5</span>' in q and count_card(h, "#queued-release")[0] == "5")
+check("queued by step: the section's count and the count card follow", 'Queued for release <span class="count">7</span>' in q and count_card(h, "#queued-release")[0] == "7")
 check("queued by step: the item page of a step-linked item carries the label", all('class="tag t-release">Queued for release</span>' in r2.Board(str(T / "store"), now=None).item_html(g, answer=None, watch=None) for g in ("a41", "a43")))
 units.difference_update({23, 27})
 q = section(home_of(), "queued-release")
-check("queued by step: once a PR's release has ended its item is back On agent", set(row_ids(q)) == {"a43", "a44", "a48"}, row_ids(q))
+check("queued by step: once a PR's release has ended its item is back On agent", set(row_ids(q)) == {"a43", "a44", "a48", "a50", "a51"}, row_ids(q))
 rel._OWN[:] = [""]
 check("queued by step: a checkout with no known repository links nothing by words or proof", not {"a41", "a42", "a43", "a48"} & set(row_ids(section(home_of(), "queued-release"))))
 rel._OWN[:] = ["acme/widget"]
@@ -643,6 +645,10 @@ check("step_prs: URL, 'PR #N' and 'pull request #N' match; a bare #N, a longer n
       steps_of("a: release https://github.com/acme/widget/pull/7/files") == {7} and steps_of("a: review pull request #8 now") == {8} and steps_of("a: pr #9") == {9}
       and steps_of("a: see #38 and item a11") == set() and steps_of("a: release PR #123 and PR #1234") == {123, 1234} and steps_of("a: other/repo PR #39 and the one at https://github.com/other/repo/pull/51") == set()
       and steps_of("a: acme/widget#14") == set(), None)
+loose_of = lambda nxt, **m: rel.step_prs({"owner": X, "next": nxt, **m}, loose=True)
+check("step_prs(loose): 'PR N' without the # counts (the words two stuck items had), a longer word or another repository's PR does not; the strict reading (the busy hold's) still ignores it",
+      loose_of("a: when PR 895 is live, check it; PR 867 (replaces closed PR 834)") == {895, 867, 834} and steps_of("a: when PR 895 is live") == set()
+      and loose_of("a: other/repo PR 40, then the PR12 page and PRs 5") == set() and loose_of("a: release PR #123 and PR #1234") == {123, 1234}, None)
 
 # ---- a machine's failed setup or update is a line inside its own card, under its version rows
 def machines_of(): return r2.Board(str(T / "store"), now=None).panel_blocks()["machines"]
