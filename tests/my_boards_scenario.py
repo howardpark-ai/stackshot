@@ -174,9 +174,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the member of three listed names sees main and side only: a brain and a reserved word are no board of the list", rows(r.text) == [("/?board=main", TITLE), ("/?board=side", "side")], rows(r.text))
     check("a `title` key does not make a second label: no text of it is in the page", "desk" not in visible(r.text) and "shared brain" not in visible(r.text) and "extra room" not in visible(r.text), r.text[:300])
     check("the page is in the shared shell: the header with the site title and the board switcher, the theme head, the side panel and the font and color rules",
-          all(m in r.text for m in ('<header class="top">', 'class="site"', 'class="bsw"', '<main id="top">', "color-scheme", "--bg")) and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
+          all(m in r.text for m in ('<header class="top">', 'class="site"', 'class="bsw acct"', '<main id="top">', "color-scheme", "--bg")) and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
     check("the shared shell's page rules (the board's own, the other pages' CSS) are the page's: it has no style of its own", "header.top{" in r.text)
-    check("the page's header names the board as the other pages do", re.search(r'<p class="site"><a href="/">', r.text) is not None, r.text[:300])
+    check("the page's header has the logo link to / and the title `stackshot:<address>`", re.search(r'<p class="site"><a href="/" aria-label="stackshot">', r.text) is not None and 'acct-n">stackshot:' in r.text, r.text[:300])
     home = req("GET", "/index.html", ADA).text
     check("the shell markers are the home page's", all(m in home for m in ('<header class="top">', 'id="layout"', 'class="bsw"')))
     # the item brief's panel (ui/brief_assets.py) is on the page a member lands on, as the page's rows are: its markup, its width script, and its script that takes a row's title link
@@ -321,25 +321,25 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         menu = re.search(r'<div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
         mrows = re.findall(r'<a class="(bmi(?: cur)?)" role="menuitem"[^>]*href="([^"]*)"><span class="bmn">(.*?)</span>', menu.group(1) if menu else "")
         check(f"{path}: the menu lists main (current, with its title) and side, in the file's order", [(c, h) for c, h, _n in mrows] == [("bmi cur", "/?board=main"), ("bmi", "/?board=side")], mrows)      # each board at the scoped page's canonical address, never `/<name>/`; this board, with no prefix, is still its /index.html
-    # one control: the page that draws the chips (the landing page, at any scope) has the chips as its only board selector; its ▾ menu holds the account's actions alone, so the page never shows two selections
-    for path in ("/", "/?board=main,side", "/?board=side,main"):
-        r = req("GET", path, ADA)
-        menu = re.search(r'<details class="bsw"><summary class="bsw-b" aria-label="([^"]*)">&#9662;</summary><div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
-        body = menu.group(2) if menu else ""
+    # one control: the page that draws the chips (the landing page, at any scope) has the chips as its only board selector; its title is `stackshot:<primary email>`, the Log out menu's trigger, so the page never shows a board name there
+    ACC_MENU = re.compile(r'<details class="bsw acct"><summary class="bsw-b acct-n">stackshot:<span class="acct-e">([^<]*)</span></summary><div class="bmenu" role="menu" aria-label="([^"]*)">(.*?)</div></details>', re.S)
+    LOGOUT_FORM = f'<form class="bso" method="get" action="/ui/logout"><button type="submit" class="bmi out" role="menuitem"><span class="bmn">{_i18n.t("boards.signout")}</span></button></form>'
+    for who, addr, path in ((ADA, "ada@example.invalid", "/"), (ADA, "ada@example.invalid", "/?board=main,side"), (ADA, "ada@example.invalid", "/?board=side,main"), (DEE, "dee@example.invalid", "/")):
+        r = req("GET", path, who)
+        menu = ACC_MENU.search(r.text)
+        body = menu.group(3) if menu else ""
         head = re.search(r"<header class=\"top\">.*?</header>", r.text, flags=re.S).group(0)
-        check(f"{path}: the ▾ menu holds Sign out alone, a button in a form to /ui/logout: no board row, no link, no check mark, nothing marked current",
-              menu is not None and body == f'<form class="bso" method="get" action="/ui/logout"><button type="submit" class="bmi out" role="menuitem"><span class="bmn">{_i18n.t("boards.signout")}</span></button></form>'
-              and "<a " not in body and "&#10003;" not in head and "aria-current=\"true\"" not in re.sub(r'<nav class="bchips".*?</nav>', "", head, flags=re.S) and 'class="bmi cur"' not in r.text, body[:400])
-        check(f"{path}: the ▾ is named for the account, not for switching boards, and the board-list tooltip is gone", menu is not None and menu.group(1) == _i18n.t("boards.account") and _i18n.t("boards.tip") not in r.text and _i18n.t("boards.switch") not in r.text, menu.group(1) if menu else None)
-        check(f"{path}: the chips are the page's one board selector, and the title names what they select", 'class="bchips"' in r.text and r.text.count("<nav class=\"bchips\"") == 1 and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?(all|main, side)</a></p>', r.text) is not None, re.findall(r'<p class="site">.*?</p>', r.text))
-    # a person on exactly one board (dee) has chips at `/` too, so the menu is Sign out alone there as well; the title is the instance's, and the board's tag is only on `/?board=<name>`
-    r = req("GET", "/", DEE)
-    menu = re.search(r'<details class="bsw"><summary class="bsw-b" aria-label="([^"]*)">&#9662;</summary><div class="bmenu" role="menu"[^>]*>(.*?)</div></details>', r.text, flags=re.S)
-    body = menu.group(2) if menu else ""
-    check("/ for a person on one board: the ▾ menu holds Sign out alone, labelled by boards.account: no board row, no link, no check mark",
-          menu is not None and menu.group(1) == _i18n.t("boards.account") and body == f'<form class="bso" method="get" action="/ui/logout"><button type="submit" class="bmi out" role="menuitem"><span class="bmn">{_i18n.t("boards.signout")}</span></button></form>'
-          and "<a " not in body and "&#10003;" not in r.text and 'class="bmi cur"' not in r.text, body[:400])
-    check("... the title is the instance title and no board tag is drawn at /", re.search(r"<title>(.*?)</title>", r.text).group(1) == _i18n.t("boards.title") and 'class="btag"' not in r.text, re.findall(r"<title>.*?</title>|<p class=\"site\">.*?</p>|<[^>]*btag[^>]*>", r.text))
+        check(f"{path} ({addr}): the title is `stackshot:<the address>`, the trigger of a menu that holds Log out alone: a button in a form to /ui/logout, no board row, no link, no check mark",
+              menu is not None and menu.group(1) == addr and body == LOGOUT_FORM and "<a " not in body and "&#10003;" not in head and 'class="bmi cur"' not in r.text, (menu.groups() if menu else None, head[:500]))
+        check(f"{path} ({addr}): the tab title is the same, no board name or tag is drawn, no other address is in the page's header, and the placeholder is gone",
+              re.search(r"<title>(.*?)</title>", r.text).group(1) == "stackshot:" + addr and 'class="btag"' not in r.text and "\x00" not in r.text and re.findall(r"[\w.]+@[\w.]+", head) == [addr], re.findall(r"<title>.*?</title>|<p class=\"site\">.*?</p>", r.text))
+        check(f"{path} ({addr}): the menu is named for the account, and the board-list tooltip is gone", menu is not None and menu.group(2) == _i18n.t("boards.account") and _i18n.t("boards.tip") not in r.text and _i18n.t("boards.switch") not in r.text, menu.group(2) if menu else None)
+        check(f"{path} ({addr}): the chips are the page's one board selector", 'class="bchips"' in r.text and r.text.count("<nav class=\"bchips\"") == 1, path)
+    # the primary address is the first of the member record's `emails`, whichever of them signed in
+    write_members({**BASE_MEMBERS, "bea": {"boards": ["main", "side"], "emails": ["bea.first@example.invalid", BEA]}})
+    r = req("GET", "/", BEA)
+    check("a member with two addresses, signed in with the second, sees the first (the record's primary) in the title and the tab, and not the second", r.status_code == 200 and "<title>stackshot:bea.first@example.invalid</title>" in r.text and BEA not in re.search(r"<header class=\"top\">.*?</header>", r.text, flags=re.S).group(0), (r.status_code, re.findall(r"<title>.*?</title>", r.text), r.text[:200]))
+    write_members(BASE_MEMBERS)
     import html as _h
     for path in ("/index.html", "/items/a1"):
         r = req("GET", path, ADA)
@@ -441,7 +441,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             r = preq("/main", ADA)
             check("... and so is the bare /main", r.status_code == 302 and r.headers["location"] == "/?board=main", (r.status_code, dict(r.headers)))
             r = preq("/?board=main", ADA)
-            check("... and /?board=main is the landing page scoped to the board, in place at /: its header title and no tag, this board's states alone, rows flat", r.status_code == 200 and 'class="btag"' not in r.text and re.search(r'<p class="site"><a href="/">(?:<img[^>]*>)?main</a></p>', r.text) and re.findall(r'<section id="(your-move|agents-at-work|queued-release|waiting-list)"', r.text)[:4] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and "sfold hscope" not in r.text.split('<div id="boards">')[-1] and 'class="bsec' not in r.text, r.status_code)
+            check("... and /?board=main is the landing page scoped to the board, in place at /: its header title (the account's) and no tag, this board's states alone, rows flat", r.status_code == 200 and 'class="btag"' not in r.text and 'acct-n">stackshot:<span class="acct-e">' in r.text and re.findall(r'<section id="(your-move|agents-at-work|queued-release|waiting-list)"', r.text)[:4] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and "sfold hscope" not in r.text.split('<div id="boards">')[-1] and 'class="bsec' not in r.text, r.status_code)
             r = preq("/", ADA)
             check("... and / is still the list, with this board's row at /?board=main", r.status_code == 200 and rows(r.text) == [("/?board=main", TITLE), ("/?board=side", "side")], rows(r.text))
             r = preq("/", DEE)

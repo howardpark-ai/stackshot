@@ -79,7 +79,7 @@ CATALOG: dict[str, str] = {
     "boards.switch": "Switch board",
     "boards.account": "Account",
     "boards.tip": "Other boards appear here once you are invited to them",
-    "boards.signout": "Sign out",
+    "boards.signout": "Log out",
     "boards.totals": "Totals over all your boards",
     "boards.tip_total": "Each card adds up what the boards you are on count for it, and opens that list on every board. A board that could not be read adds nothing.",
     "boards.all": "all",

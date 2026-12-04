@@ -82,8 +82,8 @@ with sync_playwright() as p:
                 top = pg.evaluate("() => ['panel-open', 'theme'].map(i => { const b = document.getElementById(i), r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b.contains(e); })")
                 check(f"{tag}: the summary-panel and theme buttons are on top of the header bar (a tap reaches them)", all(top), top)
                 pg.click("summary.bsw-b", force=True); pg.wait_for_timeout(60); s = pg.evaluate(MENU); rows = s["rows"]
-                check(f"{tag}: the menu opens, with its role and two rows, the current board and Sign out", s["open"] and s["role"] == "menu" and len(rows) == 2 and all(x["role"] == "menuitem" for x in rows), s)
-                check(f"{tag}: the menu's last row is Sign out, a real button in a form to /ui/logout, not marked as current", rows[-1]["text"] == "Sign out" and rows[-1]["tag"] == "BUTTON" and rows[-1]["href"].endswith("/ui/logout") and not rows[-1]["cur"] and rows[-1]["mark"] is None, rows[-1])
+                check(f"{tag}: the menu opens, with its role and two rows, the current board and Log out", s["open"] and s["role"] == "menu" and len(rows) == 2 and all(x["role"] == "menuitem" for x in rows), s)
+                check(f"{tag}: the menu's last row is Log out, a real button in a form to /ui/logout, not marked as current", rows[-1]["text"] == "Log out" and rows[-1]["tag"] == "BUTTON" and rows[-1]["href"].endswith("/ui/logout") and not rows[-1]["cur"] and rows[-1]["mark"] is None, rows[-1])
                 check(f"{tag}: the menu has no heading row", len(rows) == 2 and s["headings"] == 0, (len(rows), s["headings"]))
                 check(f"{tag}: every row is one line, the check on the name's line", all(x["oneLine"] for x in rows) and rows[0]["markOnLine"] is True, rows)
                 check(f"{tag}: every row is at least 44 px tall", all(x["h"] >= 43.5 for x in rows), [x["h"] for x in rows])

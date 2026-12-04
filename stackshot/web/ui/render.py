@@ -1056,6 +1056,10 @@ def _board_switcher(title: str, rows: bool = True) -> str:
     the landing page) leaves the boards out: the chips are that page's one board selector, and the menu holds the account's actions alone."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return _mb.switcher(title, rows)
+def _account_title(src: str) -> str:
+    """The landing page's title and Log out menu in one (my_boards.account_title); '' on a server with no sign-in, which keeps the board's own title."""
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    return _mb.account_title(src)
 def _viewer_is_admin() -> bool:
     """Whether the page being drawn is the admin's (core/members.py is_admin_viewer): Machines, Runners, Anchor hub and Audit are drawn for the admin only."""
     from stackshot.web.board_home import viewer as _viewer
@@ -1786,10 +1790,10 @@ _LIVE_JS = _LIVE_JS.replace("@BUSY@", _BUSY_JS)
 _ANSWER_JS, _HOME_JS, _LANDED_JS, _LIVE_JS, _AUDIT_JS = (x.replace("@ROOTR@", PREFIX.replace("/", "\\/")).replace("@ROOT@", PREFIX) for x in (_ANSWER_JS, _HOME_JS, _LANDED_JS, _LIVE_JS, _AUDIT_JS))
 
 
-def row_scripts() -> str:
+def row_scripts(after_cards: str = "") -> str:
     """The scripts a page needs to draw and use the home's rows (their answer forms, cards, note box, Done chip, Copy boxes, ages), the set the home page ends with, for a page that draws rows without the home's chrome (the all-boards page at `/`):
     the form's token is fetched from the board the form's `data-base` names (this server's when it has none), and the answer is sent to the form's own action."""
-    return (_CARDS_JS + _attach.bundle() + f"<script>{_HOME_JS}</script>" + _ANSWER_JS + f"<script>{_ABOX_JS}</script>" + _SENDKEY_JS + _COPY_JS
+    return (_CARDS_JS + after_cards + _attach.bundle() + f"<script>{_HOME_JS}</script>" + _ANSWER_JS + f"<script>{_ABOX_JS}</script>" + _SENDKEY_JS + _COPY_JS
             + f"<script>(function(){{{_TICK_JS}\n{_LACT_JS}}})();</script>")
 
 
@@ -4509,7 +4513,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         counts = self.home_counts(off_home=True) if counts is None else counts
         rl = (_rendered_line(self.stamp(self.now), _t("home.drawn_tip", when=self.when(self.now))) if rstamp is None
               else _rendered_line(rstamp))         # a page drawn per request says when it was drawn; home's line is about the published board
-        return (f'<header class="top">\n{_theme_btn()}{_panel_btn()}\n{conn}<div class="hbar">{_site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{_board_switcher(self.title, not chips)}{rl}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n{chips}</header>')
+        return (f'<header class="top">\n{_theme_btn()}{_panel_btn()}\n{conn}<div class="hbar">{(chips and _account_title(icon_href("favicon.svg"))) or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named) + _board_switcher(self.title, not chips)}{rl}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n{chips}</header>')
 
     def panel_tail(self) -> str:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same
