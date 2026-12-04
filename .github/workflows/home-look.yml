@@ -18,6 +18,11 @@ on:
       - "uv.lock"
       - ".github/workflows/home-look.yml"
   workflow_dispatch:
+    inputs:
+      check:
+        description: "A browser check to run once in this runner (tests/<name>.py), e.g. phone_width_check; empty runs home-look only"
+        required: false
+        default: ""
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -27,6 +32,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read        # the checkout
+    if: }
     steps:
       - name: scratch goes to the runner's temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"   # as in tests.yml
@@ -50,3 +56,27 @@ jobs:
           path: ${{ runner.temp }}/home-look-shots
           if-no-files-found: ignore
           retention-days: 7
+  one-check:
+    # A browser check that is not yet a job of its own, run on demand (Actions, Run workflow, with the check's name): how a check is tried in CI before it joins this file.
+    if: }
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read        # the checkout
+    steps:
+      - name: scratch goes to the runner's temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+      - name: the browser (Chromium, at the locked playwright version)
+        run: |
+          export UV_PROJECT_ENVIRONMENT="$HOME/.cache/stackshot/test-venv"
+          uv run --locked --only-group tests playwright install --with-deps chromium
+      - name: the check
+        env:
+          CHECK: }
+        run: |
+          case "$CHECK" in *[!a-z_]*|"") echo "not a check name: $CHECK"; exit 2;; esac
+          tests/run-suite "$CHECK"
