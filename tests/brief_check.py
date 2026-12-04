@@ -661,8 +661,8 @@ def sc_inplace_again(pg, say):
     say(f"{tag}: the row is drawn again with the new question's options and a live form, and one Sent line", live and pg.evaluate("(s) => document.querySelectorAll(s + ' .bsentline').length", row(n)) == 1,
         pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 400)", row(n)))
     tokened(pg, n)
-    pg.evaluate("(s) => { window.__line = document.querySelector(s + ' .bsentline'); const f = document.querySelector(s + ' form.hanswer'); f.querySelector('input[name=choice][value=Go]').click(); f.requestSubmit(f.querySelector('button[name=act]')) }", row(n))
-    done = soon(pg, "(s) => { const l = document.querySelector(s + ' .bsentline'), r = document.querySelector(s); return !!l && l !== window.__line && r.classList.contains('sent') }", row(n)); pg.wait_for_timeout(300)
+    pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.querySelector('input[name=choice][value=Go]').click(); f.requestSubmit(f.querySelector('button[name=act]')) }", row(n))
+    done = soon(pg, "(s) => { const r = document.querySelector(s), f = r && r.querySelector('form.hanswer'), l = r ? r.querySelectorAll('.bsentline') : []; return !!r && r.classList.contains('sent') && (!f || f.hidden) && l.length === 1 && l[0].textContent.trim() !== '' }", row(n)); pg.wait_for_timeout(300)      # the outcome: the row dimmed with its one Sent line (the page script keeps that node and rewrites its text, so a new node is not the signal; the row was live and undimmed before this send)
     after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]"); got = answers(n)
     say(f"{tag}: a second send from the drawn-again row is recorded as the decision, the row is dimmed with one Sent line, and the page stays where it was",
         done and len(bodies) == 2 and len(got) == 1 and got[0].get("choice") == "Go" and pg.evaluate("(s) => document.querySelectorAll(s + ' .bsentline').length", row(n)) == 1 and after == before + [True] and "sent=" not in after[0],
