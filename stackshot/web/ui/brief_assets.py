@@ -427,6 +427,7 @@ all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)ret
 // (a draft of an item that has left the lists is kept in the browser and holds nothing up). takes: a title's link opens the panel, in the installed app too.
 window.ssBrief={draft:function(){if(Object.keys(SENDING).length)return true;return Object.keys(D).some(function(k){var d=D[k];if(!(d.c||d.t||(!stored&&d.h)))return false;if(!stored)return true;
 var li=rowFor(k);return !!(cur&&cur.k===k&&boxForm())||!!(li&&rowForm(li)&&!li.classList.contains('sent'))})},
+row:function(f,code){var k=keyOf(f.closest('li.irow.hrow'));if(!k)return false;var p=chosen(f);SENDING[k]={v:''};answered(k,code,{c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:noticeOf(code,0)==='ok'?[code]:[],quiet:[]});return true},      // a row's send answered with `code`: the row says Sent in place, as the panel's own send does
 takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest('li.irow.hrow'))}};
 // the canvas frame is told the board's theme (dark or light, when the person chose one; none: the device's), on load, when a panel is drawn and when the theme switch is used
 function tint(){fitIn(document)}

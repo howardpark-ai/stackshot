@@ -766,6 +766,7 @@ try:
                 check("... its item links and posts stay under /main/: an item at /main/items/<id>, a form posting to /main/items/<id>/answer, no data-base, nothing under another board",
                       'href="/main/items/a2"' in one and [a for a in actions(one) if "/items/" in a] and all(re.fullmatch(r"/main/items/a\d+/answer", a) for a in actions(one) if "/items/" in a) and 'data-base="/' not in one and not re.search(r'(?:href|action)="/(?:side|lag|bad|nope|gone|ghost)/items', one), actions(one)[:4])
                 check("... an answer from it comes back to this page (the row script returns to location.pathname, and the combination it was showing)", "bb&&m2?location.pathname" in one and "pageScope(" in one and "answer-tokens" in one)
+                check("... a row's answer is marked sent where the row stands when the page has the brief's script (no reload to a rebuilt address), the reload staying only for a page without it", "ssBrief.row" in one and "row:function(f,code)" in one, None)
                 # the page of `/`, the same renderer
                 r = preq("/", ADA); allp = r.text
                 tips = re.search(r'<nav class="bchips".*?</nav>', preq("/", ADA).text, re.S).group(0)

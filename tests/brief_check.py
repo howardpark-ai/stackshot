@@ -596,10 +596,12 @@ def sc_double(pg, say):
     rowheld[0].abort()
     # a row's own send, to its end: the page it comes back as ends that draft
     home(pg); tokened(pg, c)
-    with pg.expect_navigation():
-        pg.evaluate(ROW_SEND, row(c))
-    pg.wait_for_selector("p.isent"); kept = pg.evaluate(STORED)
+    where = pg.evaluate("() => [location.href, Math.round(window.scrollY)]"); pg.evaluate("() => { window.__same = 1 }")
+    pg.evaluate(ROW_SEND, row(c))
+    pg.wait_for_selector(row(c) + ".sent"); kept = pg.evaluate(STORED)
     say("a row's own send records once and leaves no draft of it", len(answers(c)) == 1 and f'"a{c}"' not in kept, (answers(c), kept))
+    say("…and the page stays where it was: same address and scroll, the document not reloaded, the row marked sent in place",
+        pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]") == where + [True], (where, pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same]")))
 
 
 def sc_replied(pg, say):
