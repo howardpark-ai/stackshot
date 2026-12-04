@@ -213,7 +213,7 @@ def overview(now: float | None = None, runner: dict[str, Any] | None = None, row
     run = _audit.running(now) if there else None
     kept = log_kept()
     found = len(rows) if kept else None
-    return {"enabled": enabled, "times": list(_cfg.audit_at()), "next": _audit.next_run(now), "running_since": _audit._epoch(run.get("started")) if run else None,
+    return {"enabled": enabled, "times": [f"{h:02d}:00" for h in range(24)] if _cfg.audit_hourly() else list(_cfg.audit_at()), "next": _audit.next_run(now), "running_since": _audit._epoch(run.get("started")) if run else None,
             "groups": cat, "total": sum(len(g["audits"]) for g in cat), "found": found, "log": kept,
             "recent": [{"at": r["at"], "id": r["id"], "kind": r["kind"], "source": str(r.get("source") or ""), "agent": str(r.get("agent") or "-"), "detail": str(r.get("detail") or "")}
                        for r in rows[:RECENT_FINDINGS]],
