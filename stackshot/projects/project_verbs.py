@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from stackshot import paths as _paths
+from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.projects import keeper as _kp
 from stackshot.projects import pages as _pg
@@ -1018,7 +1019,7 @@ def surface_refusal(name: str, front: bool, surface: str) -> str:
 def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None) -> dict:
     """List an agent on the project's agents map with its mandate line (`front` False = a background agent), at the end of the map. `surface` is where a front agent talks with him: "" or "sala" (the default, never stored) or "slack"
     (an agent that answers his Slack app messages, stored as `surface` on its entry); another value, a slack agent that is a background agent, the project's first agent (its keeper), or one named -main is refused (400). The record first, then the page's `agents:` block (mirror): there
-    is no state in which the page owes a line. A name already listed with the same front flag and mandate changes nothing; with another, it is a 409. A pending entry of the same name is dropped.
+    is no state in which the page owes a line. A name already listed with the same front flag and mandate changes nothing; with another, it is a 409; so is a name another board's project lists (409, naming the board: retire it there first or pick another name). A pending entry of the same name is dropped.
     → {project, key, changed, entry, mirror, name, front, mandate}."""
     mandate = " ".join(str(mandate or "").split())
     surface = str(surface or "").strip() or pr.DEFAULT_SURFACE
@@ -1041,6 +1042,9 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
                 return {"pid": pid, "name": have, "marked": ""}
             raise VerbError(409, f"{have} is already listed on the project as {'front' if cur.get('front') else 'background'}{' on ' + pr.surface_of(cur) if pr.off_sala(cur) else ''}: {str(cur.get('mandate_line', ''))[:120]!r}; "
                                  "to change its mandate line use agent_mandate; to change its side or its surface, retire it or rename it, then list it again")
+        clash = _boards.one_board_refusal(name)                                 # an agent belongs to exactly one board: another board's record that lists it refuses here, at write time
+        if clash:
+            raise VerbError(409, clash)
         first = not ag and not _kp.effective_mark(ag, _page_row(ctx, e))        # the project's first agent, and nobody marked: it is the keeper (a later agent never is, and a project with a mark never gets a second)
         if off and first:
             raise VerbError(400, f"{name} would be the first agent of the project, and the first agent is its keeper: the keeper is a sala session, never a {surface} agent; list the project's own agent first")
