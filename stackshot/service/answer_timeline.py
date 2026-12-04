@@ -41,6 +41,7 @@ from stackshot.projects import brains as _brains
 CUT = 300               # characters of his words on the line
 RETRY_S = 300.0         # seconds between two tries of a line that did not go
 GIVE_UP_S = 86400.0     # after this long without a write the keeper is told, once
+TICK_MAX = 3            # lines one minute pass tries
 KEEP_DONE_S = 90 * 86400.0
 IO: list[Any] = [None]  # a suite's page store (add_timeline(slug, date, summary, detail, source, request_id) -> "" or why not); None = the instance's own (page_debt.page_io())
 SPAWN: list[Callable[[Callable[[], None]], None]] = [lambda fn: threading.Thread(target=fn, name="answer-timeline", daemon=True).start()]
@@ -75,11 +76,23 @@ def _locked() -> Iterator[None]:
 
 
 def _load() -> dict[str, dict[str, Any]]:
+    """The state; a missing file is an empty state. A file that does not parse is moved aside (`answer_timeline.json.corrupt-<unix time>`, the one newest kept) and the state starts empty, so the next save never
+    overwrites it; a file that cannot be read (permission, IO) raises OSError: the caller skips its pass and the file stays as it is."""
+    p = state_path()
     try:
-        d = json.loads(state_path().read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        d = {}
-    d = d if isinstance(d, dict) else {}
+        text = p.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {k: {} for k in ("queue", "done", "failed")}
+    try:
+        d = json.loads(text)
+        if not isinstance(d, dict):
+            raise ValueError("not an object")
+    except ValueError:
+        for old in p.parent.glob(p.name + ".corrupt-*"):
+            old.unlink(missing_ok=True)
+        os.replace(p, p.parent / f"{p.name}.corrupt-{int(time.time())}")
+        print(f"answer-timeline: {p} did not parse; kept as {p.name}.corrupt-*, starting empty", file=sys.stderr, flush=True)
+        return {k: {} for k in ("queue", "done", "failed")}
     return {k: (d.get(k) if isinstance(d.get(k), dict) else {}) for k in ("queue", "done", "failed")}
 
 
@@ -89,8 +102,8 @@ def _save(st: dict[str, dict[str, Any]]) -> None:
 
 
 def counts(rec: dict[str, Any]) -> bool:
-    """Is this stored answer one that gets a line: a decision from the board that is no question and no tick of a step (a step's answer is `step` on the record)."""
-    return (rec.get("kind") == "decision" and rec.get("via", "board") == "board" and not rec.get("question") and not rec.get("step")
+    """Is this stored answer one that gets a line: the owner's own decision from the board (a record with a `by` is another member's: no line, it would be written as the owner's) that is no question and no tick of a step (a step's answer is `step` on the record)."""
+    return (rec.get("kind") == "decision" and rec.get("via", "board") == "board" and not rec.get("by") and not rec.get("question") and not rec.get("step")
             and bool(rec.get("choice") or rec.get("text")))
 
 
@@ -156,12 +169,16 @@ def _store() -> Any:
     return _pd.page_io()
 
 
-def run_due(now: float | None = None) -> list[str]:
+def run_due(now: float | None = None, limit: int | None = None) -> list[str]:
     """Try every queued line that is due (the first write, and each retry) → the keys written now. A line is claimed first (its next try set RETRY_S on), so a thread and the tick never write one twice at once."""
     now = time.time() if now is None else now
     with _locked():
-        st = _load()
-        due = [k for k, e in st["queue"].items() if float(e.get("next_at") or 0) <= now]
+        try:
+            st = _load()
+        except OSError as e:
+            print(f"answer-timeline: state not read, pass skipped: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+            return []
+        due = [k for k, e in st["queue"].items() if float(e.get("next_at") or 0) <= now][:limit]
         for k in due:
             st["queue"][k]["next_at"] = now + RETRY_S
         if due:
@@ -225,5 +242,5 @@ def _raise(e: dict[str, Any]) -> bool:
 
 
 def answer_timeline_tick(now: float | None = None) -> list[str]:
-    """The runner's minute pass: the retries. Does nothing while the setting is off (a line queued before it went off waits)."""
-    return run_due(now) if enabled() else []
+    """The runner's minute pass: the retries, at most TICK_MAX lines per pass (a slow brain holds the pass for TICK_MAX writes, not for the whole queue). Does nothing while the setting is off (a line queued before it went off waits)."""
+    return run_due(now, TICK_MAX) if enabled() else []

@@ -176,11 +176,39 @@ answer_svc._answer("a8", "", "just a comment", "comment")                       
 answer_svc._answer("a9", "", "what is the cost?", "answer")                                    # words that are only a question
 answer_svc._answer("a10", "", "", "done", via="mail", mail={"step": STEP, "since": 0, "note": "n"})   # a mail tick (dropped)
 check("6 a Done, a comment, a question and a mail tick write no line", len(fake.lines) == n1, fake.lines[n1:])
+item(15, test=True, state="your-step", step=STEP, needs=["home-agent"])      # a Done with words
+item(16, test=True, needs=["home-agent"])                                      # a stale tab's pick: no decision stands
+answer_svc._answer("a15", "", "ran it, all done", "done")                      # a Done pressed with words: a note on the step
+answer_svc._answer("a16", "Ship", "late pick", "answer")                       # a stale tab's pick: stored as a comment
+check("6 a Done with words and a stale tab's pick (stored as a comment) write no line", len(fake.lines) == n1 and not any(k.startswith(("a15:", "a16:")) for k in {**state()["queue"], **state()["done"]}), (fake.lines[n1:], state()))
+mem = {"ts": time.time(), "kind": "decision", "choice": "Ship", "via": "board", "by": "Pat"}
+check("6 an answer another member gave (its record carries `by`) is not counted, the owner's own is", TL.counts(mem) is False and TL.counts({k: v for k, v in mem.items() if k != "by"}) is True)
+item_m = rd(1); item_m["gid"] = "a1"
+check("6 …and queues nothing", TL.note("a1", item_m, mem, "Ship") is False and len(fake.lines) == n1)
 IO_was = TL.IO[0]; TL.IO[0] = None
 item(12, test=True, needs=["decision"], ask=ASK, options=OPTS)
 answer_svc._answer("a12", "Ship", "go", "answer")
 check("6 a test item with no store handed in queues nothing", not any("a12" in k for k in state().get("queue", {}) | state().get("done", {})), state())
 TL.IO[0] = IO_was
+
+# ---- 6b. a corrupt state file is kept aside, never overwritten
+item(17, test=True, needs=["decision"], ask=ASK, options=OPTS)
+TL.state_path().write_text("{ not json", encoding="utf-8")
+check("6 a corrupt state file: a new answer is still written once", answer_svc._answer("a17", "Ship", "ok", "answer") == "decision" and sum(1 for x in fake.lines if "item a17" in x[2]) == 1)
+aside = list(TL.state_path().parent.glob("answer_timeline.json.corrupt-*"))
+check("6 …the corrupt file is kept aside, and the new state is valid", len(aside) == 1 and aside[0].read_text() == "{ not json" and any(k.startswith("a17:") for k in state()["done"]), (aside, state()))
+real_read = pathlib.Path.read_text
+def deny(self, *a, **k):
+    if self.name == "answer_timeline.json": raise PermissionError("denied")
+    return real_read(self, *a, **k)
+before = TL.state_path().read_bytes()
+item(18, test=True, needs=["decision"], ask=ASK, options=OPTS)
+pathlib.Path.read_text = deny
+try:
+    answer_svc._answer("a18", "Ship", "x", "answer"); TL.run_due(time.time() + 99999)
+finally:
+    pathlib.Path.read_text = real_read
+check("6 a state file that cannot be read is never written over", TL.state_path().read_bytes() == before)
 
 # ---- 7. a shared brain
 shared_io = pd.BrainIO(Fake())

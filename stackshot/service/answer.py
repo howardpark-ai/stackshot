@@ -549,11 +549,17 @@ def _answer_tick(now: float | None = None) -> list[str]:
     the item within _ANSWER_ESCALATE_S goes to the project's keeper (page_keeper: the project's keeper), once; then it is dropped. A closed
     or missing item drops it silently, and so does a keeper that is the mover itself. A note of his (a record with `answer_was`) first sends its mover one reminder to write the Answer part of the
     item's brief, at the same age, and goes to the keeper one interval after that reminder when the Answer part is still as it was. → the gids escalated."""
-    now = time.time() if now is None else now
     try:
-        _timeline.answer_timeline_tick(now)      # the retries of the timeline lines of his answers (service/answer_timeline.py): its own state, never holds the escalation back
-    except Exception as e:  # noqa: BLE001
-        print(f"answer: timeline retry failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return _answer_escalate(now)
+    finally:
+        try:
+            _timeline.answer_timeline_tick(now)      # after the escalation, so a slow brain never holds it up: the retries of the timeline lines of his answers (service/answer_timeline.py), at most a few lines per pass
+        except Exception as e:  # noqa: BLE001
+            print(f"answer: timeline retry failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+
+
+def _answer_escalate(now: float | None = None) -> list[str]:
+    now = time.time() if now is None else now
     out: list[str] = []
     tells: list[tuple[str, str, str, dict[str, Any]]] = []      # (gid, the keeper's session id, the notice, its pending record): sent after the lock is let go (a send that fails records itself on the item, and the item lock is taken before the pending answers, never after); the record is put back when its send raised
     nudges: list[tuple[str, str, str]] = []      # (gid, the mover's session id, the reminder): the same, for the reminder of a note; the record stays pending with `reminded` set
