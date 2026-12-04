@@ -127,7 +127,9 @@ def _board_menu(request, resp):
                 or not str(resp.media_type or "").startswith("text/html")):
             return resp
         page = bytes(resp.body).decode("utf-8")
-        out = _routes_my_boards.with_boards(page, _signin._ui_email(request)) if 'class="bsw"' in page else page
+        who = _signin._ui_email(request)
+        out = _routes_my_boards.with_boards(page, who) if 'class="bsw"' in page else page
+        out = _routes_my_boards.with_account(out, who)
         if out != page:
             resp.body = out.encode("utf-8")
             resp.headers["content-length"] = str(len(resp.body))

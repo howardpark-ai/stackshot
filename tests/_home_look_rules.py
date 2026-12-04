@@ -220,28 +220,26 @@ def _selected_chips(root: Node) -> list[Node]:
     return [a for a in nav.find("a") if "aria-current" in a.attrs] if nav else []
 
 
-def settings_agree(root: Node, named: bool) -> list[str]:
-    """[setting-agrees]: `named` is a page whose title names what the chips select (a person on several boards): the title's text is the selected chips' labels, joined with ", " in the chips' order, and `all` selected is
-    the title alone. A tag (`.btag`) beside the title must not say what the title already says. Nothing in the header (a menu row, a check mark, an aria-current or aria-selected) marks a board when the chips are there."""
+def settings_agree(root: Node, named: bool = True) -> list[str]:
+    """[setting-agrees]: the header's title is `stackshot:<primary email>`, the Log out menu's trigger (`.acct-n`), with one address in the whole header and no board name or tag: the chips are the page's one board
+    selector (`named` is kept for callers and read by nothing). Nothing in the header (a menu row, a check mark, an aria-current or aria-selected) marks a board when the chips are there."""
     out = []
     chips = root.first("nav.bchips")
     header = root.first("header.top")
     if chips is None or header is None:
         return ["[setting-agrees] the page has no header.top or no nav.bchips: nothing to compare"]
     labels = [vtext(a) for a in _selected_chips(root)]
-    site = header.first(".site")
-    link = site.first("a") if site is not None else None      # the title is the link's text; the tag beside it is not part of it
-    title = vtext(link) if link is not None else ""
+    acct = header.first(".acct-n")
+    title = vtext(acct) if acct is not None else ""
     if not labels:
         out.append(f"[setting-agrees] nav.bchips: no chip is marked (aria-current), so the page shows no selection ({[vtext(a) for a in chips.find('a')]})")
-    if named and labels and title != ", ".join(labels):
-        out.append(f"[setting-agrees] header .site: the title says {title!r} while the selected chips are {labels!r}")
+    if not re.fullmatch(r"stackshot:[^\s@]+@[^\s@]+", title):
+        out.append(f"[setting-agrees] header .acct-n: the title says {title!r}, not `stackshot:<one email>`")
+    addresses = re.findall(r"[^\s@:]+@[^\s@]+", vtext(header))
+    if len(addresses) != 1:
+        out.append(f"[setting-agrees] header: {len(addresses)} email addresses are shown, the title's alone belongs there ({addresses!r})")
     for tag in header.find(".btag"):
-        t = vtext(tag)
-        if t and t in title:
-            out.append(f"[setting-agrees] {tag.desc()} ({tag.path()}): the tag {t!r} repeats the title {title!r}")
-        if t and labels and t not in labels:
-            out.append(f"[setting-agrees] {tag.desc()} ({tag.path()}): the tag {t!r} is not the selected chip ({labels!r})")
+        out.append(f"[setting-agrees] {tag.desc()} ({tag.path()}): a board tag {vtext(tag)!r} in the header, whose title names no board")
     own = set(map(id, chips.walk()))      # the chips are the one board selector: their marks are the selection
     for n in header.walk():
         if n is header or id(n) in own:
@@ -265,7 +263,7 @@ def untranslated(root: Node, english: set[str], skip=lambda n: False) -> list[st
             p = p.parent
         if p is not None:
             continue
-        if n.tag in CONTROLS or n.attrs.get("role") in ("menuitem", "button", "tab"):
+        if n.tag in CONTROLS or n.attrs.get("role") in ("menuitem", "button", "tab", "menu"):
             for what, val in (("text", vtext(n)), ("aria-label", norm(n.attrs.get("aria-label", ""))), ("title", norm(n.attrs.get("title", "")))):
                 if val and val in english:
                     out.append(f"[untranslated] {n.desc()} ({n.path()}): {what} {val!r} is the English text of a key the language has")

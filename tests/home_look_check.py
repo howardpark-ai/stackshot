@@ -4,7 +4,7 @@ own) and holds what a browser really draws to a fixed list of rules (tests/_home
 
   empty-region     no empty visible block (an element with no text, no media and nothing painted that takes room, as an empty `div.bnote` did), and no block with children and words that renders with no size
   repeated-text    no two adjacent blocks with the same words (a stats line twice under `all`), no `harbor#harbor#231`
-  setting-agrees   the title names what the chips mark, a tag does not repeat the title, nothing else in the header marks a board (a menu check)
+  setting-agrees   the title is `stackshot:<one email>` with no board name or tag, nothing else in the header marks a board (a menu check)
   untranslated     with Korean on, no control, menu row or label is still the English text of a key the Korean file has
   link-resolves    every link of the header, the chips and the cards, and the bare form of a board's address (`/harbor`), leads to a page
   accent-fill      the Done chips are painted with the orange accent, not clear, not the page's ground, their label reads at 4.5 : 1, in the light and the dark palette
