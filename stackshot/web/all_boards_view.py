@@ -29,6 +29,7 @@ CSS = """
 nav.bchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-flex;align-items:center;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
 nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
 header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
+header.top .bsw.acct{flex:0 1 auto;min-width:0}header.top .acct-n{border:0;padding:4px 6px;margin-left:-6px;font-size:18px;font-weight:700;line-height:1.3;color:var(--acc);overflow-wrap:anywhere}header.top .acct-n:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}
 section.bsec{margin:0 0 8px}
 section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:12px 0 6px;padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line)}
@@ -108,12 +109,18 @@ def _start(t: _rows.Start, name: str, prefix: str) -> str:
     """A start tag of a foreign row, written from its token: every form told its board first (the page's script posts a token only where this page wrote the board's name), then the row's own attributes
     in their order, an address under `/<name>` and an id under `<name>--`. home_rows.parse has refused a value with `"`, `<`, `>` or (outside free text) `&`, so each is written back as it came."""
     parts = [f' data-base="/{name}" data-board="{name}"'] if t.tag == "form" else []
+    row = t.tag == "li" and any(k == "class" and (v or "").split()[:1] == ["irow"] for k, v in t.attrs)      # a row: the panel's script reads its board after the row's attributes (ui/brief_assets.py keyOf) and opens the item on it
+    title = t.tag == "a" and ("class", "ir-link") in t.attrs      # the item's title opens the side panel on this page, so it does not leave for a tab of its own
     for k, v in t.attrs:
+        if title and k in ("target", "rel"):
+            continue
         if v is not None and k in ("href", "action"):
             v = f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix, k == "href") if v.startswith("/") else v
         elif v is not None and k in _IDREF:
             v = f"{name}--{v}"
         parts.append(f" {k}" if v is None else f' {k}="{v}"')
+    if row:
+        parts.append(f' data-bd="{name}"')
     return f"<{t.tag}{''.join(parts)}{'/' if t.void else ''}>"
 
 

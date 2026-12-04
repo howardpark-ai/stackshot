@@ -82,9 +82,9 @@ READS = [_ab.Read("main", "main", "ok", board_rows("main")),
          _ab.Read("slow", "slow", _ab.SLOW), _ab.Read("away", "away", _ab.AWAY)]
 OWN = {"main"}
 _mb._own = lambda name: name in OWN      # this check's server is the board "main": the rest are placed as boards it does not serve
-_mb.enabled = lambda: True      # and it offers the sign-in, as a signed-in member's server does: the page has the header's ▾ menu with Sign out, not the bare link at the bottom
-page = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS)
-page_one = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",))      # `/?board=main`: the same renderer, one board
+_mb.enabled = lambda: True      # and it offers the sign-in, as a signed-in member's server does: the page has the title's Log out menu, not the bare link at the bottom
+page = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS), "ada@example.invalid")      # the app puts the signed-in person's address in on the way out (app.py _board_menu)
+page_one = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",)), "ada@example.invalid")      # `/?board=main`: the same renderer, one board
 check("the page is drawn for the made-up boards (the grey ones their own section, the others in the states)", all(f'id="board-{r.name}"' in page for r in READS[3:]) and all(f'id="{i}"' in page for i in ("your-move", "agents-at-work", "queued-release", "waiting-list")))
 check("the rows are the board's own: decision cards, a step with its Done, in this board and in the other", page.count('class="hanswer" data-cards') >= 4 and page.count("hanswer hstep") >= 2, page.count("hanswer"))
 SHOTS_DIR = pathlib.Path(SHOTS) if SHOTS else None
@@ -111,6 +111,11 @@ class H1(http.server.BaseHTTPRequestHandler):
             ASKED.append(("GET", self.path))
             ids = [x for x in (re.search(r"ids=([^&]*)", self.path) or [0, ""])[1].replace("%2C", ",").split(",") if x]
             return self._send(200, json.dumps({g: "tok-" + g for g in ids}))
+        m = re.fullmatch(r"(?:/(side))?/items/(a\d+)/brief", path)
+        if m:      # the panel's fetch of an item's brief: the article of the board the address names, drawn with that board's own root-relative addresses
+            ASKED.append(("GET", self.path)); b = m.group(1) or "main"
+            return self._send(200, f'<article class="bitem" data-fp="{b}-{m.group(2)}"><div class="bbody"><h1 id="brief-title">{b} item {m.group(2)}</h1>'
+                                   f'<a class="inlink" href="/items/{m.group(2)}/files">files</a><form class="plain" method="post" action="/items/{m.group(2)}/answer"></form></div></article>', "text/html; charset=utf-8")
         if self.path == "/?board=main":
             return self._send(200, page_one, "text/html; charset=utf-8")
         if path == "/":
@@ -151,6 +156,14 @@ HEADS = r"""() => {
   }
   out.parents = [document.getElementById('boards').parentElement.id, [...document.querySelectorAll('#boards>section')].map(e => e.id), document.querySelectorAll('#boards details.sfold').length, [...document.querySelectorAll('#boards details.sfold')].filter(x => !x.parentElement.matches('section[id]>details.fold')).length];
   holder.remove(); return out; }"""
+PAIR = r"""() => { const o = {}, s = {}; let side_n = 0, tabbed = 0, marked = 0;
+  document.querySelectorAll('li.irow.hrow a.ir-link').forEach(a => { const h = a.getAttribute('href'), li = a.closest('li'); let m;
+    if ((m = /^\/items\/(a\d+)$/.exec(h))) o[m[1]] = h;
+    else if ((m = /^\/side\/items\/(a\d+)$/.exec(h))) { s[m[1]] = h; side_n++; if (a.hasAttribute('target')) tabbed++; if (li.getAttribute('data-bd') === 'side') marked++; } });
+  return {both: Object.keys(o).filter(k => k in s), side_n, tabbed, marked}; }"""
+# the panel's key matcher on made-up rows: the other board's good row, a link that names another board, a longer path, an own row
+KEYS = r"""() => { const t = (bd, href) => { const li = document.createElement('li'); li.className = 'irow hrow'; if (bd) li.setAttribute('data-bd', bd); li.innerHTML = '<a class="ir-link" href="' + href + '">x</a>'; document.body.appendChild(li); const r = window.ssBrief.takes(li.firstChild); li.remove(); return r; };
+  return [t('side', '/side/items/a1'), t('side', '/other/items/a1'), t('', '/x/y/items/a1'), t('', '/items/a1')]; }"""
 OFF = r"""() => [...document.querySelectorAll('section.bsec.off')].map(s => ({id: s.id, count: s.querySelectorAll('.count').length, rows: s.querySelectorAll('li').length, why: (s.querySelector('p.why') || {}).textContent || ''}))"""
 grounds = {}
 
@@ -184,8 +197,18 @@ with sync_playwright() as p:
             grounds.setdefault(scheme, set()).add(g["bg"])
             chip = pg.evaluate("() => [...document.querySelectorAll('nav.bchips a')].map(a => [a.getAttribute('href'), a.textContent, a.hasAttribute('aria-current')])")
             check(f"{tag}: the chips are links, all first and marked", chip[0] == ["/", "all", True] and [c[0] for c in chip[1:3]] == ["/?board=main", "/?board=side"] and sum(1 for c in chip if c[2]) == 1, chip)
-            sel = pg.evaluate("() => ({site: document.querySelector('header.top .site a').textContent.trim(), rows: [...document.querySelectorAll('details.bsw .bmenu [role=menuitem]')].map(x => x.tagName + ':' + x.textContent.trim()), checks: document.querySelectorAll('details.bsw .bmc').length})")
-            check(f"{tag}: one control: the title names the chips' selection (all), and the ▾ menu, when the page has one, holds Sign out alone, with no board row and no check", sel["site"] == "all" and sel["rows"] in ([], ["BUTTON:Sign out"]) and sel["checks"] == 0, sel)
+            ACC = """() => { const lum = c => { const m = c.match(/[\\d.]+/g).map(Number).slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * m[0] + .7152 * m[1] + .0722 * m[2]; };
+              const h = document.querySelector('header.top'), n = h.querySelector('summary.acct-n'), d = n && n.parentElement, r = n && n.getBoundingClientRect(), c = n && getComputedStyle(n), g = lum(getComputedStyle(h).backgroundColor), f = n && lum(c.color);
+              return {title: document.title, name: n ? n.textContent.trim() : '', open: d ? d.open : null, color: c ? c.color : '', contrast: n ? (Math.max(f, g) + .05) / (Math.min(f, g) + .05) : 0, left: r ? r.left : -1, right: r ? r.right : -1, h: r ? r.height : 0, vw: document.documentElement.clientWidth,
+                emails: (h.innerText.match(/[^\\s@:]+@[^\\s@]+/g) || []), tags: h.querySelectorAll('.btag').length, siteText: [...h.querySelectorAll('.site')].map(x => x.textContent.trim()), board: [...document.querySelectorAll('nav.bchips a')].some(a => h.querySelector('.site').textContent.includes(a.textContent) && a.textContent !== 'all' ),
+                rows: [...h.querySelectorAll('details.bsw .bmenu [role=menuitem]')].map(x => x.tagName + ':' + x.textContent.trim()), checks: h.querySelectorAll('details.bsw .bmc').length, arrow: h.textContent.includes('\\u25be')}; }"""
+            sel = pg.evaluate(ACC)
+            check(f"{tag}: the title is `stackshot:<one email>` and nothing else (the tab says the same), in the accent color at 4.5:1 or more, whole inside the window, no board name, no tag, no second address, no triangle", re.fullmatch(r"stackshot:[^\s@]+@[^\s@]+", sel["name"]) is not None and sel["title"] == sel["name"] and sel["contrast"] >= 4.5 and sel["left"] >= -0.5 and sel["right"] <= sel["vw"] + 0.5 and len(sel["emails"]) == 1 and not sel["tags"] and not sel["board"] and not sel["arrow"] and not sel["checks"], sel)
+            pg.click("header.top summary.acct-n"); pg.wait_for_timeout(80)
+            op = pg.evaluate("() => { const d = document.querySelector('header.top details.bsw.acct'), m = d.querySelector('.bmenu'), r = m.getBoundingClientRect(), b = m.querySelector('button.out'); return {open: d.open, rows: [...m.querySelectorAll('[role=menuitem]')].map(x => x.tagName + ':' + x.textContent.trim()), inside: r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5, h: b ? b.getBoundingClientRect().height : 0, action: b && b.form ? b.form.getAttribute('action') : null}; }")
+            check(f"{tag}: the name opens the menu, which holds Log out alone (a button in a form to /ui/logout, 44 px tall) and lies inside the window", op["open"] and op["rows"] == ["BUTTON:Log out"] and op["action"] == "/ui/logout" and op["h"] >= 43.5 and op["inside"], op)
+            pg.keyboard.press("Escape"); pg.wait_for_timeout(60)
+            check(f"{tag}: Escape closes the menu", not pg.evaluate("() => document.querySelector('header.top details.bsw.acct').open"))
             # the tokens: this board's forms ask this server, another board's ask its own address
             asked = [a[1] for a in ASKED if a[0] == "GET"]
             check(f"{tag}: the forms of this board ask /answer-tokens and the forms of side ask /side/answer-tokens", any(a.startswith("/answer-tokens") for a in asked) and any(a.startswith("/side/answer-tokens") for a in asked) and not any(a.startswith("/main/") for a in asked), asked)
@@ -252,12 +275,37 @@ with sync_playwright() as p:
             pg.click(dsel, force=True); pg.wait_for_timeout(700)
             posts = [a for a in ASKED if a[0] == "POST"]
             check(f"{tag}: the Done chip of this board's step posts act=done to /items/<id>/answer", len(posts) == 1 and re.fullmatch(r"/items/a\d+/answer", posts[0][1]) and "act=done" in posts[0][2], posts)
+            # the side panel: an item's title on any row, another board's too, opens it on this page (the Done chip's post left the page for /items/<id>?sent=done, which this server does not draw: back to the page)
+            pg.goto(URL); pg.wait_for_timeout(500)
+            pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
+            pr = pg.evaluate(PAIR)
+            check(f"{tag}: the other board's rows carry their board (data-bd), and no title of theirs opens a tab of its own", bool(pr["both"]) and pr["side_n"] >= 3 and pr["tabbed"] == 0 and pr["marked"] == pr["side_n"], pr)
+            check(f"{tag}: the panel's key reads an item address whole and by the row's board: the other board's row names its board, a longer path or another board's name is no item", pg.evaluate(KEYS) == [True, False, False, True], pg.evaluate(KEYS))
+            if pr["both"]:
+                n = pr["both"][0]; ASKED.clear()
+                asked_brief = lambda: [a[1] for a in ASKED if a[0] == "GET" and a[1].endswith("/brief")]
+                shot = lambda: pg.evaluate("() => ({shown: !document.getElementById('brief').hidden, path: location.pathname, search: location.search, title: (document.getElementById('brief-title') || {}).textContent || ''})")
+                for sel, want, board_path in ((f'a.ir-link[href="/items/{n}"]', f"main item {n}", f"/items/{n}/brief"), (f'a.ir-link[href="/side/items/{n}"]', f"side item {n}", f"/side/items/{n}/brief")):
+                    pg.locator(sel).first.scroll_into_view_if_needed(); pg.locator(sel).first.click(force=True); pg.wait_for_timeout(500)
+                    st = shot()
+                    check(f"{tag}: a click on the title {sel} opens the panel with {want!r}, the path stays /, and no tab opens", st["shown"] and st["path"] == "/" and st["title"] == want and len(ctx.pages) == 1, st)
+                    check(f"{tag}: that title's brief is fetched from {board_path} and from no other address", asked_brief() == [board_path], asked_brief())
+                    inner = pg.evaluate("() => { const b = document.getElementById('brief-main'); return {href: b.querySelector('a.inlink').getAttribute('href'), action: b.querySelector('form.plain').getAttribute('action'), base: b.querySelector('form.plain').getAttribute('data-base')} }")
+                    own = want.startswith("main")
+                    check(f"{tag}: the brief's own addresses are the board's own ({want})", inner["href"] == (f"/items/{n}/files" if own else f"/side/items/{n}/files") and inner["action"] == (f"/items/{n}/answer" if own else f"/side/items/{n}/answer") and inner["base"] == (None if own else "/side"), inner)
+                    pg.go_back(); pg.wait_for_timeout(400)
+                    st = shot()
+                    check(f"{tag}: Back closes the panel on {want!r} and leaves the page at /", not st["shown"] and st["path"] == "/" and "item=" not in st["search"], st)
+                    ASKED.clear()
+                pg.locator(f'a.ir-link[href="/side/items/{n}"]').first.click(force=True); pg.wait_for_timeout(400)
+                check(f"{tag}: the address of the open item names its board (?item=side/{n}), so a reload or a sent link opens that board's item", pg.evaluate("() => new URLSearchParams(location.search).get('item')") == f"side/{n}", pg.url)
+                pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
             # the page filtered to one board, `/?board=main`: the same renderer, drawn at this width
             pg.goto(URL + "?board=main"); pg.wait_for_timeout(500)
             g1 = pg.evaluate(GEOM)
             check(f"{tag}: /?board=main does not scroll sideways and everything lies inside the window", g1["sw"] <= g1["vw"] + 0.5 and not g1["outside"], (g1["sw"], g1["vw"], g1["outside"][:5]))
-            one = pg.evaluate("() => { const h = document.querySelector('header.top'), s0 = document.querySelector('#boards>section'), site = document.querySelector('header.top .site a'); return {title: document.title, site: site ? site.textContent.trim() : '', tags: document.querySelectorAll('header.top .btag').length, heads: document.querySelectorAll('.bhead').length, tips: document.querySelectorAll('[data-xp=totals]').length, gap: h && s0 ? s0.getBoundingClientRect().top - h.getBoundingClientRect().bottom : -1, sections: [...document.querySelectorAll('#boards>section')].map(s => s.id), subs: document.querySelectorAll('#boards details.sfold').length, cur: [...document.querySelectorAll('nav.bchips a[aria-current]')].map(a => a.textContent), cards: document.querySelectorAll('nav.hcards a.hcard').length} }")
-            check(f"{tag}: /?board=main is one board's page: the header's title is the board's name once with no tag, no repeated count line, no `?` of its own, no empty gap under the header, the four states with the rows flat under each heading (no board sub-section), its chip marked, five cards", one["site"] == "main" and one["tags"] == 0 and one["heads"] == 0 and one["tips"] == 0 and 0 <= one["gap"] <= 80 and one["sections"] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and one["subs"] == 0 and one["cur"] == ["main"] and one["cards"] == 5, one)
+            one = pg.evaluate("() => { const h = document.querySelector('header.top'), s0 = document.querySelector('#boards>section'), site = document.querySelector('header.top summary.acct-n'); return {title: document.title, site: site ? site.textContent.trim() : '', tags: document.querySelectorAll('header.top .btag').length, heads: document.querySelectorAll('.bhead').length, tips: document.querySelectorAll('[data-xp=totals]').length, gap: h && s0 ? s0.getBoundingClientRect().top - h.getBoundingClientRect().bottom : -1, sections: [...document.querySelectorAll('#boards>section')].map(s => s.id), subs: document.querySelectorAll('#boards details.sfold').length, cur: [...document.querySelectorAll('nav.bchips a[aria-current]')].map(a => a.textContent), cards: document.querySelectorAll('nav.hcards a.hcard').length} }")
+            check(f"{tag}: /?board=main is one board's page: the header's title is `stackshot:<email>` with no tag, no repeated count line, no `?` of its own, no empty gap under the header, the four states with the rows flat under each heading (no board sub-section), its chip marked, five cards", re.fullmatch(r"stackshot:[^\s@]+@[^\s@]+", one["site"]) is not None and one["title"] == one["site"] and one["tags"] == 0 and one["heads"] == 0 and one["tips"] == 0 and 0 <= one["gap"] <= 80 and one["sections"] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and one["subs"] == 0 and one["cur"] == ["main"] and one["cards"] == 5, one)
             home1 = pg.evaluate("() => { const c = getComputedStyle(document.querySelector('#boards>section>details.fold>summary>h2')); return {fw: c.fontWeight, tt: c.textTransform, ls: c.letterSpacing, color: c.color, rule: c.borderBottomColor, fs: parseFloat(c.fontSize)} }")
             st, sub = sty["st"], sty["sub"]
             check(f"{tag}: a state heading of the all-boards page draws like the single-board home's section heading (weight, case, spacing, colour, rule)", st == home1, (st, home1))
