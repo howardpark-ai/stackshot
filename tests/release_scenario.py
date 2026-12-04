@@ -1113,11 +1113,16 @@ def stub_tree(b, template):
     """The files of a throwaway checkout that deploy.sh reads: its own deploy.sh, a config.py stub, the runner's file module (the real one: the heartbeat check reads what the runner writes through it) and a scope.sh and install.sh stub.
     `template`: the minute unit's template is in the tree (a commit from after the unit was added) or not (from before)."""
     shutil.copy(os.path.join(STACK, "deploy.sh"), b / "deploy.sh"); (b / "units").mkdir(exist_ok=True); (b / "stackshot/core").mkdir(parents=True, exist_ok=True); (b / "stackshot/core/config.py").write_text(STUB_CONFIG)
+    for pk in ("stackshot", "stackshot/core"): (b / pk / "__init__.py").write_text("")      # a regular package, so a real stackshot installed in the python on PATH (an editable install) never wins over the stub: deploy.sh runs from this folder, which comes first on sys.path
     for m in ("runner_files", "filecache", "readonly", "readonly_backstop", "readonly_standby"): shutil.copy(os.path.join(STACK, f"stackshot/core/{m}.py"), b / f"stackshot/core/{m}.py")
     (b / "units/scope.sh").write_text(STUB_SCOPE)
     (b / "install.sh").write_text('#!/bin/sh\necho "install.sh $*" >> "${RT_LOG:-/dev/null}"\nif [ "$1" = minute-off ]; then [ -n "${RT_OFF_FAILS:-}" ] && exit 1; rm -f "$HOME/.config/systemd/user/stackshot-minute.service"; fi\nexit 0\n'); (b / "install.sh").chmod(0o755)
     if template: (b / "units/stackshot-minute.service.in").write_text("[Unit]\n")
 stub_tree(pbx, template=False)
+fk = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-fakeinstall-")); dirs.append(fk)      # a regular stackshot package elsewhere on PYTHONPATH, as an editable install in the python on PATH is
+(fk / "stackshot/core").mkdir(parents=True); (fk / "stackshot/__init__.py").write_text(""); (fk / "stackshot/core/__init__.py").write_text(""); (fk / "stackshot/core/config.py").write_text("def runner_process(): return 'installed'\n")
+pr = subprocess.run(["python3", "-c", "from stackshot.core import config as c; print(c.runner_process())"], cwd=pbx, env={**genv, "PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(fk), "RT_RUNNER": ""}, capture_output=True, text=True, timeout=60)
+check("the stub tree is a regular package: deploy.sh's own probe of runner_process() reads the stub's answer, not that of a regular stackshot installed elsewhere on the path", pr.stdout.strip() == "unit", (pr.stdout, pr.stderr))
 g("add", "-A", cwd=pbx); g("commit", "-qm", "older base: before the minute unit", cwd=pbx); pold = g("rev-parse", "HEAD", cwd=pbx)
 (pbx / "units/stackshot-minute.service.in").write_text("[Unit]\n")
 g("add", "-A", cwd=pbx); g("commit", "-qm", "base", cwd=pbx); pbase = g("rev-parse", "HEAD", cwd=pbx)
