@@ -32,7 +32,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:500]}" if got is not None else ""))
 
 from stackshot.core import config; from stackshot.audit import audit; from stackshot.audit import audit_overview as ov
-config.CFG["audit"]["at"] = "05:00"; config.CFG["audit"]["pattern_review"] = "shadow"      # the findings log is kept while the review is on (it is off by default)
+config.CFG["audit"]["at"] = "05:00"; config.CFG["audit"]["pattern_review"] = "shadow"      # the findings log is kept whatever the review says; section 6 runs the page with the review off
 D = T / "state/audit"; LOG = D / "findings-log.jsonl"
 NOW = time.time()
 def row(ago, source, id_, kind, detail="detail", agent="the-agent"): return {"at": NOW - ago, "source": source, "id": id_, "kind": kind, "agent": agent, "project": "projects/x", "detail": detail}
@@ -237,13 +237,23 @@ with TestClient(server.mcp.http_app()) as c:
     check("a time no date can hold (1e300 in the runner's record and in a run record): the page answers 200 and draws a dash", far.status_code == 200 and re.search(said + "last – ", text_of(far.text)) is not None, (far.status_code, far.text[:200]))
     (D / "run-2026-02-25.json").unlink()
 
-    # ---- 6. the findings log off
+    # ---- 6. the pattern review off: the log is written all the same, so the page counts and says nothing of an off log
     config.CFG["audit"]["pattern_review"] = "off"
+    write_log([row(3600, "silence", f"board#{1}", "stale"), row(3600, "filing", f"board#{2}", "ask-missing")])
     r = c.get("/audits"); h = r.text; w = text_of(h)
-    check("the findings log off: every group says so, the feed says findings are not listed, the card's note says the log is off, no count anywhere",
-          r.status_code == 200 and re.findall(r'<span class="anum">((?:\d+ found)|not logged|log off)</span>', h) == ["log off"] * 6 + ["not logged"] * 2
-          and "The findings log is off." in w and '<span class="a-cn">– the findings log is off</span>' in h and 'class="val a-n a-none"' not in h and "found</span>" not in h.replace("found, 24 h", ""), w[:600])
-    config.CFG["audit"]["pattern_review"] = "shadow"
+    nums6 = re.findall(r'<span class="anum(?: hit)?">((?:\d+ found)|not logged|log off)</span>', h)
+    check("the review off: the log is read all the same, so the groups show their counts and none says 'log off'", r.status_code == 200 and ov.log_kept() and nums6 == ["1 found", "0 found", "1 found", "0 found", "0 found", "0 found", "not logged", "not logged"], nums6)      # silence, then the group of ask-missing, then four with none
+    check("the review off: the page has no note about an off log, in the groups' help, the feed or the card", "The findings log is off" not in w and '<p class="anote">' not in h and '<span class="a-cn">' not in h and "log off" not in w, [x for x in ("The findings log is off", '<p class="anote">', '<span class="a-cn">', "log off") if x in h or x in w])
+    config.CFG["audit"]["pattern_review"] = "shadow"; LOG.unlink()
+    # the display for a board whose log truly cannot be written stays, behind log_kept()
+    _kept = ov.log_kept; ov.log_kept = lambda: False
+    try:
+        r = c.get("/audits"); h = r.text; w = text_of(h)
+        check("a log that cannot be written (log_kept False): every group says so, the feed says findings are not listed, no count anywhere",
+              r.status_code == 200 and re.findall(r'<span class="anum">((?:\d+ found)|not logged|log off)</span>', h) == ["log off"] * 6 + ["not logged"] * 2
+              and "The findings log is off." in w and "found</span>" not in h.replace("found, 24 h", ""), w[:600])
+    finally:
+        ov.log_kept = _kept
 
     # ---- 7. the audit off
     config.CFG["audit"]["enabled"] = False
