@@ -1,7 +1,7 @@
 # The scenario suites, on every pull request and on main. They run on fixture data in a temp dir: no store, no
 # network beyond what uv needs to fetch fastmcp. A PR is merged by the builder (example-engineer) only when this is green, and, unless it is a small change, after a fresh reviewer subagent has read it.
 # THE GATE. The merge queue's run is the full run, PLAIN; main's push only checks that it happened. Per event:
-#   * a pull request runs only the suites its own change reaches by the newest map (tests/suitemap.py select --base HEAD^1; the reasons are in the job summary), and all of them when the map is missing or the pull request changes the harness itself.
+#   * a pull request that is READY (not a draft) runs every suite on its merge with main, as an entry does (A READY PULL REQUEST, below); a DRAFT pull request runs only the suites its own change reaches by the newest map (tests/suitemap.py select --base HEAD^1; the reasons are in the job summary), and all of them when the map is missing or the pull request changes the harness itself.
 #     HEAD is refs/pull/N/merge, whose first parent is the tip of the base branch: the files counted are the pull request's alone, each diffed from the map's commit (not what main merged since the map). So a pull request's run can miss
 #     a suite whose reads changed on main after the map was made; the merge queue runs every suite before anything merges, and catches it there. The two jobs that select check out two commits deep (`fetch-depth: 2`) for that parent.
 #     The selection is made once, by the `shards` job. A small one (fewer than SHARD_MIN = 40 suites, tests/suitemap.py) runs in the `suites` job as it always did; a large one (a harness change, a missing map and a wide change all give about 200 suites, 22 minutes serially)
@@ -19,9 +19,15 @@
 #     is the nightly check for expired entries. This file needs no change for it: the retry is inside `suitemap.py run`.
 # The map and the audit of the selection ("audit the selection") are made by suitemap-refresh.yml, not here: a run of this file makes no map, saves no cache and publishes no artifact.
 #
+# A READY PULL REQUEST RUNS EVERY SUITE, ON ITS MERGE WITH MAIN. A pull request that is not a draft (opened ready, marked ready for review, or pushed to while ready: `github.event.pull_request.draft == false`) gets the merge queue's run: the same jobs, the same
+#   plan of every suite in six shards, the same reports, the same check that every suite ran once and none failed, the same step names ("run every suite, measured") in the same `suites` job, which is the required check. Its checkout is refs/pull/N/merge, GitHub's merge of the head into the tip of
+#   the base branch made when the event fired; the step "the merge is on the tip of main" fetches main and warns when it has moved since. A DRAFT keeps the cheap run (the selection above, for iteration pushes). So a ready pull request that is green here is green on a full run against main as it was a few minutes ago,
+#   and the queue's run (on the tree that lands) is no longer where a failure of the whole run is first seen. Nothing reruns a ready pull request when main moves later: that is the queue's run, and a named follow-up (dispatching a run takes `actions: write`). Not done with a reusable workflow: the jobs are the
+#   same jobs with one more clause in their `if`, so the two kinds of run cannot drift. The `shards` job treats this run as a large selection whose selection is every suite (step "the suites the change reaches": READY=true gives `all`).
+#
 # DEVIATIONS from the usual way of doing this, each with its reason (CONTRIBUTING.md, "Suite selection", has the same list):
-#   D1  A pull request selects its suites by a measured map instead of running them all (usual: the same full CI on the pull request and in the queue). A full run is eight jobs and about 10 minutes a push, and a pull request is
-#       pushed many times; the queue's full run is the backstop and tests the exact tree that lands.
+#   D1  A DRAFT pull request selects its suites by a measured map instead of running them all (usual: the same full CI on the pull request and in the queue). A full run is eight jobs and about 10 minutes a push, and a draft is
+#       pushed many times; a pull request that is ready (not a draft) runs every suite on its merge with main, as the queue does, and the queue's run still tests the exact tree that lands.
 #   D2  A push to main does not run the suites again when the merge queue proved the same commit (usual: CI also runs on every push to main). It would test an identical tree twice. Any commit the queue did not test (a plain merge
 #       with the ruleset off, an admin merge, a `queue/**` landing, an expired run) still gets the whole run.
 #   D3  The suite map is made by a scheduled workflow, off the gate, and travels as an artifact and a cache entry (usual: the same CI run that gates a change also measures it). Tracing every suite is what made the queue stage 18 minutes instead of 10,
@@ -71,6 +77,7 @@
 name: tests
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]   # ready_for_review: a draft marked ready runs the full run at once (a pull request that is not a draft runs it on every push), see A READY PULL REQUEST below
   push:
     branches: [main, 'queue/**']   # main: the proof job, and the full run when the commit is not proven; queue/** : the release queue's stacked group branches (main plus the waiting PRs): a pull request's run (the selection), see THE RELEASE QUEUE'S BRANCHES above
   merge_group:             # GitHub's native merge queue: the entry's run is the full gate (every suite, plainly), see THE GATE and GITHUB'S MERGE QUEUE above; not in `push` (that would run it twice)
@@ -184,12 +191,26 @@ jobs:
           key: suitemap-newest
           restore-keys: suitemap-
       # A pull request only: the selection, made here once (the same command and fallback the `suites` job used to run itself). A failed selection is every suite. The output is one line: the names, separated by spaces
+      # A ready pull request (not a draft) runs every suite, as an entry does: its selection is `all`. It is checked out on refs/pull/N/merge, made when the event fired; this step says when main has moved since
+      - name: the merge is on the tip of main
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        continue-on-error: true   # a notice, never a failure: main moving during a run is the queue's to catch
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          tip=$(git rev-parse FETCH_HEAD)
+          parent=$(git rev-parse HEAD^1)
+          if [ "$tip" = "$parent" ]; then echo "this run's merge is on the tip of main ($tip)"
+          else echo "::warning::main has moved since this merge was made (merged on $parent, main is now $tip): this full run is of the older merge; a push or the merge queue's run covers the newer one"; fi
       - name: the suites the change reaches
         id: select
         if: github.event_name == 'pull_request'
+        env:
+          READY: ${{ github.event.pull_request.draft == false }}   # not a draft: every suite
         run: |
-          sel=$(uv run --locked --only-group tests python tests/suitemap.py select --map .suitemap/map.json --to HEAD --base HEAD^1) \
+          if [ "$READY" = true ]; then sel=all
+          else sel=$(uv run --locked --only-group tests python tests/suitemap.py select --map .suitemap/map.json --to HEAD --base HEAD^1) \
             || { echo "::warning::the suite selection failed: running every suite"; sel=all; }
+          fi
           if [ "$sel" = all ]; then sel=$(uv run --locked --only-group tests python tests/suitemap.py list); fi
           sel=$(echo $sel)   # one line, single spaces: a job output is one line
           [ -n "$sel" ] || echo "no suite is reached by this change"
@@ -238,7 +259,7 @@ jobs:
           exec uv run --locked --only-group tests python tests/suitemap.py run -T "$SUITE_T" --report ".suitemap/run-$SHARD.json" $SELECTED   # exec: a cancel's signal reaches suitemap.py
       # A shard with no suite (none today) writes no report and the check does not need one: it counts suites, not shards. A pull request's judge reads the job results alone, so it takes no report
       - name: hand the shard's report on
-        if: always() && github.event_name != 'pull_request' && hashFiles('.suitemap/run-*.json') != ''
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && hashFiles('.suitemap/run-*.json') != ''
         uses: actions/upload-artifact@v4
         with:
           name: suiterun-shard-${{ matrix.shard }}
@@ -337,7 +358,7 @@ jobs:
       # A merge-queue entry, and a push to main (the steps down to the verdict skip on a pull request and on a queue branch). On an entry, and on a push to main the proof job did not prove, the shards ran every suite plainly (the measure job);
       # their reports come here and `suitemap.py complete` checks them: this commit's suites each in exactly one report, none failed. On a push to main the proof job proved there are no shards and no reports.
       - name: the shards' reports
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
         uses: actions/download-artifact@v4
         with:
           pattern: suiterun-shard-*
@@ -345,7 +366,7 @@ jobs:
           merge-multiple: true
       - name: check that every suite ran
         id: check
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
         continue-on-error: true   # judged by the next step, which names what is wrong
         run: |
           set -- .suitemap/ran/run-*.json
@@ -353,7 +374,7 @@ jobs:
           uv run --locked --only-group tests python tests/suitemap.py complete "$@"
       # release.sh (main_green) reads this step's name: its deploy waits for it on main. It passes only when the plan and every shard passed and the check found every suite of this commit once, none failed; on a proven commit (the same name, nothing run here) at once, saying which run proved it.
       - name: run every suite, measured
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'merge_group'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
         env:
           PROVEN: ${{ needs.proof.outputs.proven }}
           RUN_ID: ${{ needs.proof.outputs.run_id }}

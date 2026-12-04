@@ -3,7 +3,7 @@
 
 Until every pull request ran all the tests/*_scenario.py suites, about 8 min of the one CI turn on box-a, for
 a docs fix as for a change to server.py. Now a scheduled workflow (suitemap-refresh.yml, every 3 hours) runs every suite MEASURED
-and keeps what each one touched (a "map", in GitHub's Actions cache, and as an artifact); a pull request runs only the suites whose
+and keeps what each one touched (a "map", in GitHub's Actions cache, and as an artifact); a draft pull request (a ready one runs every suite on its merge with main) runs only the suites whose
 touched code or files its own change reaches (see *The change a pick counts*), and each refresh checks the previous map's choice against the merged code's own
 measurement (`audit`). The merge queue and main's push run every suite PLAINLY (`run`), which is what decides a merge. The map is measured, never written:
 nobody keeps it by hand.
