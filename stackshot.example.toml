@@ -351,6 +351,8 @@ issues_repo_id = ""                                 # GitHub's numeric id of tha
 issue_ids = false                                   # true: a new item's id is its issue number, kept as <letter><n> in the store and written <board name>#<n>; the
                                                     # create then waits for GitHub (the one write that does). false (the default): the [ids] letter sequence
 issues_letter = "g"                                 # the store letter of issue-numbered items (g/<n>.json). Restart-only, like [ids] letter
+                                                    # A board with no GitHub mirror that wants its items written <board name>#N instead of s<n> sets this to its [ids] letter ("s"): the files stay s/<n>.json,
+                                                    # s<n>, #<n>, <n> and <board name>#s<n> still read as the item, and /items/s<n> redirects to /items/<n>.
 local_letter = "l"                                  # the store letter of an item created while GitHub was down (l/<n>.json, id l<n>): temporary, the
                                                     # worker re-keys it to its issue number when GitHub answers and l<n> stays as an alias. Restart-only
 min_interval_seconds = 1.5                          # the pace of the queue: at least this long between two writes (GitHub allows about 80 a minute)
