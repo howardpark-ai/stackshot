@@ -471,6 +471,23 @@ check("browser: the service itself refuses a wait naming Chrome (a route that sk
 check("browser: …a hold with a basis naming Chrome", "headless try:" in _direct(70, hold=True, wake=D(3), wait_basis=f"Chrome pick {D(3)}") and not wk_(mt(70)), mt(70))
 check("browser: …and with a headless try it is not refused for Chrome", "a stated try lifts this refusal" not in _direct(70, wake=D(3), wait_reason=CHROME + "; " + TRY))
 check("browser: …no wait set, a Chrome step passes the service", "a stated try lifts this refusal" not in _direct(80, step="check the Chrome rendering again"))
+LIFT = "a stated try lifts this refusal"
+def _tool_msg(i, **kw):
+    try: return upd(i, **kw)
+    except ToolError as e: return "ERR " + str(e)
+for i in (83, 84): item(i)
+item(83, hold=True, wake=D(3) + "T04:00", wait_basis=f"waiting for a Chrome pick of the layout {D(3)}")
+item(84, step="check the Chrome rendering of the page")
+STORED = f"waiting for a Chrome pick of the layout {D(3)}"
+reset()
+check("browser: a tool re-send of the stored Chrome wait_basis with a new wake is no new reason", LIFT not in _tool_msg(83, wake=D(4) + "T04:00", wait_basis=STORED, wait_reason=REASON), None)
+check("browser: …a changed Chrome wait_basis is refused at the tool", LIFT in _tool_msg(83, wake=D(4) + "T04:00", wait_basis=f"waiting for a Chrome look at the footer {D(4)}", wait_reason=REASON))
+check("browser: …the service route re-sending the stored reason passes", LIFT not in _direct(83, wake=D(4) + "T04:00", wait_basis=STORED, wait_reason=REASON))
+check("browser: …the service route with a changed Chrome basis is refused", LIFT in _direct(83, wake=D(4) + "T04:00", wait_basis=f"waiting for a Chrome look at the footer {D(4)}", wait_reason=REASON))
+check("browser: …a stored Chrome step sent again with a wait set passes the service", LIFT not in _direct(84, wake=D(4) + "T04:00", step="check the Chrome rendering of the page", wait_reason=REASON))
+check("browser: …a changed Chrome step with a wait set is refused at the service", LIFT in _direct(84, wake=D(4) + "T04:00", step="the Chrome is not connected, so the check waits", wait_reason=REASON))
+check("browser: unit: more forms", all(BW.names_browser(t) for t in ("the browser isn't connected", "there is no browser connection", "Browser Is Not Connected")) and not BW.names_browser("the build is connected to the queue"))
+check("browser: unit: stored_texts reads the basis and the step", BW.stored_texts({"wait_basis": "a", "step": "b"}) == ["a", "b"] and BW.stored_texts(None) == ["", ""])
 check("browser: unit: no wait set, nothing refused", BW.refusal([CHROME], sets_wait=False) == "" and BW.refusal([CHROME], sets_wait=True) == BW.REFUSAL)
 check("browser: unit: a re-sent stored reason is no new reason", BW.refusal([CHROME], sets_wait=True, skip=[CHROME]) == "")
 check("browser: unit: the words that are no browser wait", all(BW.refusal([t], sets_wait=True) == "" for t in ("the vendor build finishes at 03:00", "chromium fixtures are rebuilt overnight", "the build is connected to the queue")))

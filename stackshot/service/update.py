@@ -867,7 +867,7 @@ def update_unlocked(
     old_ask = bool(str(meta.get("ask_by") or "").strip()) and not _watch.stored_kind(meta)      # an ask_by with no wait_kind, as stored before this write
     gives_wait = bool(wake or hold or after or waits or any(str(v or "").strip() for v in (ask_by, wait_kind, wait_anchor, wait_event)))
     why_browser = _browser_wait.refusal([wait_reason, wait_basis, wait_event, step], sets_wait=bool(gives_wait or hold or until_wait or wait_basis.strip()) and item.get("status") == "open" and str(status or "").strip().lower() not in ("completed", "closed", "done"),
-                                         skip=[str(was_m.get("wait_basis") or ""), str(was_m.get("step") or "")])      # a park, a wait or a hold that waits on a browser being connected (waits/browser_wait.py); a reason the item stores is no new one
+                                         skip=_browser_wait.stored_texts(was_m))      # a park, a wait or a hold that waits on a browser being connected (waits/browser_wait.py); a reason the item stores is no new one
     if why_browser:
         fc.add(why_browser)
     if gives_wait and item.get("status") == "open" and _watch.dead_ask_by(meta, time.time()):
