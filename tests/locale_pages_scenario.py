@@ -14,9 +14,9 @@ Covers:
     audit.pace.<word>, audit.mode.<word>, audit.source.<source>, the sent notices', the session flags') exists for each word the audit module and the render tables can give; every new key of stage 3b is
     used somewhere (a key nothing asks for is dead text);
   * the audit module's English words (its groups' names and descriptions, the paces, the modes, the card's notes, the sources) equal the catalog's English text, so a word cannot drift from its key;
-  * English is unchanged: the search page (results, no hit, a short query, a date window, the unticked kinds) and the runners page and /runners.json for a person who never picked a language carry no marker and no
+  * English is unchanged: the search page (results, no hit, a short query, a date window, the unticked kinds) and the runners page and /runners.json for a person who chose English carry no marker and no
     script table override; the colour tool's settings are the English ones and its localizing snippet changes nothing while the page carries no table (run in node); the Audits, routing, Projects and Closed pages
-    read the English the catalog holds, with no marker, for a person who never picked a language;
+    read the English the catalog holds, with no marker, for a person who chose English;
   * the second language: the search page and the runners page (cards, the machines' table, every state word, the Disable / Enable buttons, the as-of line, the placeholder, a GitHub error, the stale line) have
     every interface word in the test locale and none in English (every word left outside a marker is a fixture word: a runner, a branch, a repo, a title, a name), while item titles, project names, session
     names, runner names, branches and the reasons the data module gives stay as they are; the runners page's script reads its words with SST and holds no English message; the colour tool's snippet, run in node

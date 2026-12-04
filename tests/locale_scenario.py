@@ -10,7 +10,7 @@ Covers:
     one warning line per file and reason, never one per call; a file changed on disk is read again;
   * fmt_date and fmt_age: English output equals the helpers they replaced (compared on a range of days, hours and spans), and in the test locale come out of the catalog's templates;
   * the catalog: every key a page, a script or a helper asks for exists in English, every English value is a plain template, and no source file of the repository holds a Hangul letter;
-  * uiprefs: the language of a person who never picked one is English, a round trip, English stored as no key, other settings kept beside it, an unknown stored value reads as English, a bad value is refused;
+  * uiprefs: the language of a person who never picked one is the board's default (ko with a locale folder, else English), a round trip, English stored as a choice that wins over that default, other settings kept beside it, an unknown stored value reads as English, a bad value is refused;
   * the route (POST /prefs/lang): refused without sign-in, from a foreign origin, without a JSON content type, with a bad value, with no value; a good body is stored; GET is 405;
   * the switch: drawn at the side panel's foot only when a second language has loaded (none with no folder), as real buttons with the pressed one marked, for English and the other language alike;
   * the pages: <html lang> follows the person's language; the home page and the side panel (title, buttons, headings, state words, count cards, ages, the fixed buttons, the script words) are in the test
