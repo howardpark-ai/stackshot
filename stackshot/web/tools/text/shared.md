@@ -244,7 +244,7 @@ scheduled run is none). The check passes the write when the model is unavailable
 on another item (after), on a decision or an outside party (needs decision or external), a park (wait_kind="time" with
 wait_basis), a stored wait (wait_kind), a hand-off to another session, or a step you leave as it was. Right:
 update(item_id="<board name>#N", sender="my-x", until="<tomorrow or later, within {{CAP_DAYS}} days, YYYY-MM-DD>T04:00",
-wait_reason="the nightly run finishes at 03:00").
+wait_reason="the nightly run finishes at 03:00"). A wait, park or hold whose reason or step names Chrome or a connected browser is refused, because a visual check runs headless on a server box: do the render now (`render-page <url|file>`), or state the try with `headless try: render-page <what you ran> failed at <its failing step text>` in the reason, which lifts the refusal.
 
 ## param AFTER
 Items this one waits on: after=["<board name>#N"], with until=<YYYY-MM-DD> as the day it comes back if they are still open

@@ -435,4 +435,61 @@ check("unit: parse_answer refuses a missing boolean", SW.parse_answer('{"can_do_
 q = SW.question("S", "do it", ["a wake 2026-11-20"], "because", dt.datetime(2026, 11, 4, 9, 0))
 check("unit: the call's message carries the clock, the step, the wait and the reason", all(t in q for t in ("Wednesday 2026-11-04", "<step>do it</step>", "<wait>a wake 2026-11-20</wait>", "<reason>because</reason>")), q)
 
+# ---- no wait on a browser being connected (waits/browser_wait.py): a wait, park or hold whose reason or step names Chrome is refused unless the same write says `headless try: <what was run and its error>`
+from stackshot.waits import browser_wait as BW
+reset()
+for i in range(70, 82): item(i)
+item(82, hold=True, wake=D(3) + "T04:00", wait_basis=f"waiting for a Chrome pick of the layout {D(3)}")
+CHROME = "the layout waits until a Chrome is connected to look at it"
+TRY = "headless try: render-page the board at 390 px failed at the click on Save, timed out"
+refused("browser: a wait whose reason names Chrome is refused, with the form and the pointer", lambda: upd(70, wake=D(3), wait_reason=CHROME), "headless try: render-page <what you ran> failed at <its failing step text>", BW.RECIPE_POINTER, "390 and 1280 px", i=70, calls=0)
+refused("browser: …a bare until, as the connector sends it", lambda: upd(71, until=D(3) + "T04:00", wait_reason=CHROME), "headless try:", i=71, calls=0)
+refused("browser: …in capitals", lambda: upd(72, wake=D(3), wait_reason="WAITS FOR A CHROME CHECK OF THE PAGE"), "headless try:", i=72, calls=0)
+refused("browser: Korean Chrome is refused", lambda: upd(73, wake=D(3), wait_reason=BW.KO_CHROME + " is to be connected before the page check"), "headless try:", i=73, calls=0)
+refused("browser: 'browser is not connected' is refused", lambda: upd(74, wake=D(3), wait_reason="the browser is not connected, so the page cannot be seen"), "headless try:", i=74, calls=0)
+refused("browser: 'browser check' is refused", lambda: upd(74, wake=D(3), wait_reason="a browser check of the page is still to do"), "headless try:", i=74, calls=0)
+refused("browser: a park (a hold with its wait_basis) naming Chrome is refused", lambda: upd(75, hold=True, wake=D(3), wait_basis=f"Chrome pick of the layout {D(3)}"), "headless try:", i=75)
+refused("browser: a hold with a reason naming Chrome is refused", lambda: upd(76, hold=True, wake=D(3), wait_reason=CHROME), "headless try:", i=76)
+refused("browser: a step text naming Chrome on a write that sets a wait is refused", lambda: upd(77, wake=D(3), wait_reason=REASON, step="Chrome not connected, so the check waits"), "headless try:", i=77)
+refused("browser: the marker with fewer than 12 characters after it is no try", lambda: upd(78, wake=D(3), wait_reason=CHROME + "; headless try: nope"), "headless try:", i=78, calls=0)
+refused("browser: a create with a wait whose reason names Chrome is refused", lambda: mk(until=D(3) + "T04:00", wait_reason=CHROME), "headless try:", calls=0)
+reset()
+out = passes("browser: the same reason with a `headless try:` of 12+ characters is accepted and written", lambda: upd(79, wake=D(3), wait_reason=CHROME + "; " + TRY), 1)
+check("browser: …and the wait is stored", bool(wk_(mt(79))) or bool(hd_(mt(79))) or bool(ab_(mt(79))), mt(79))
+reset()
+passes("browser: a write that sets no wait and names Chrome in next passes", lambda: upd(80, next="home-agent: confirm the Chrome layout after the build"), 0)
+check("browser: …and the line is stored", "Chrome" in str(mt(80).get("next")), mt(80).get("next"))
+passes("browser: a write that sets no wait and names Chrome in step passes", lambda: upd(81, step="check the Chrome rendering of the page"), 0)
+passes("browser: an item already parked on a reason naming Chrome takes an unrelated update", lambda: upd(82, next="home-agent: build it again"), 0)
+check("browser: …the stored basis is unchanged", "Chrome" in str(mt(82).get("wait_basis")), mt(82))
+from stackshot.service import update as _US
+def _direct(i, **kw):
+    try: return _US._update(f"a{i}", sender="home-agent", **kw)
+    except ToolError as e: return "ERR " + str(e)
+reset()
+check("browser: the service itself refuses a wait naming Chrome (a route that skips the tool)", "headless try:" in _direct(70, wake=D(3), wait_reason=CHROME) and rd(70) == rd(70) and not wk_(mt(70)), mt(70))
+check("browser: …a hold with a basis naming Chrome", "headless try:" in _direct(70, hold=True, wake=D(3), wait_basis=f"Chrome pick {D(3)}") and not wk_(mt(70)), mt(70))
+check("browser: …and with a headless try it is not refused for Chrome", "a stated try lifts this refusal" not in _direct(70, wake=D(3), wait_reason=CHROME + "; " + TRY))
+check("browser: …no wait set, a Chrome step passes the service", "a stated try lifts this refusal" not in _direct(80, step="check the Chrome rendering again"))
+LIFT = "a stated try lifts this refusal"
+def _tool_msg(i, **kw):
+    try: return upd(i, **kw)
+    except ToolError as e: return "ERR " + str(e)
+for i in (83, 84): item(i)
+item(83, hold=True, wake=D(3) + "T04:00", wait_basis=f"waiting for a Chrome pick of the layout {D(3)}")
+item(84, step="check the Chrome rendering of the page")
+STORED = f"waiting for a Chrome pick of the layout {D(3)}"
+reset()
+check("browser: a tool re-send of the stored Chrome wait_basis with a new wake is no new reason", LIFT not in _tool_msg(83, wake=D(4) + "T04:00", wait_basis=STORED, wait_reason=REASON), None)
+check("browser: …a changed Chrome wait_basis is refused at the tool", LIFT in _tool_msg(83, wake=D(4) + "T04:00", wait_basis=f"waiting for a Chrome look at the footer {D(4)}", wait_reason=REASON))
+check("browser: …the service route re-sending the stored reason passes", LIFT not in _direct(83, wake=D(4) + "T04:00", wait_basis=STORED, wait_reason=REASON))
+check("browser: …the service route with a changed Chrome basis is refused", LIFT in _direct(83, wake=D(4) + "T04:00", wait_basis=f"waiting for a Chrome look at the footer {D(4)}", wait_reason=REASON))
+check("browser: …a stored Chrome step sent again with a wait set passes the service", LIFT not in _direct(84, wake=D(4) + "T04:00", step="check the Chrome rendering of the page", wait_reason=REASON))
+check("browser: …a changed Chrome step with a wait set is refused at the service", LIFT in _direct(84, wake=D(4) + "T04:00", step="the Chrome is not connected, so the check waits", wait_reason=REASON))
+check("browser: unit: more forms", all(BW.names_browser(t) for t in ("the browser isn't connected", "there is no browser connection", "Browser Is Not Connected")) and not BW.names_browser("the build is connected to the queue"))
+check("browser: unit: stored_texts reads the basis and the step", BW.stored_texts({"wait_basis": "a", "step": "b"}) == ["a", "b"] and BW.stored_texts(None) == ["", ""])
+check("browser: unit: no wait set, nothing refused", BW.refusal([CHROME], sets_wait=False) == "" and BW.refusal([CHROME], sets_wait=True) == BW.REFUSAL)
+check("browser: unit: a re-sent stored reason is no new reason", BW.refusal([CHROME], sets_wait=True, skip=[CHROME]) == "")
+check("browser: unit: the words that are no browser wait", all(BW.refusal([t], sets_wait=True) == "" for t in ("the vendor build finishes at 03:00", "chromium fixtures are rebuilt overnight", "the build is connected to the queue")))
+
 print(("ok" if not fails else "FAILED") + f": self_wait scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
