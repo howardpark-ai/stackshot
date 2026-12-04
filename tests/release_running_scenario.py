@@ -76,6 +76,23 @@ check("1 an entry counts for 300 s, more than three of release.sh's sends each g
 wipe()
 check("2 no folder (one box): nothing is listed, and reading makes nothing", rr.running() == {} and not (STATE / "releases").exists(), (rr.running(), STATE.exists()))
 check("2 the folder is <state>/releases/running", rr.folder() == RUNDIR, rr.folder())
+# [release] running_from: running() reads the folder it names; the writer keeps <state>/releases/running
+SIDE = TMP / "side-running"; SIDE.mkdir()
+(SIDE / "pr-77").write_text(ent(stamp=1, tail="side\n"), encoding="utf-8")
+check("2 running_from unset: running() reads <state>/releases/running, not another folder", 77 not in rr.running() and rr.read_folder() == RUNDIR, (rr.running(), rr.read_folder()))
+_rel = rr._cfg.CFG.setdefault("release", {}); _was = _rel.get("running_from", KeyError)
+try:
+    _rel["running_from"] = str(SIDE)
+    check("2 running_from set: running() lists the entries of that folder", set(rr.running()) == {77} and rr.running()[77][1] == "side\n" and rr.read_folder() == SIDE, (rr.running(), rr.read_folder()))
+    rr.put(78, ent(stamp=1))
+    check("2 …and a put still writes <state>/releases/running", (RUNDIR / "pr-78").exists() and not (SIDE / "pr-78").exists() and rr.folder() == RUNDIR, sorted(p.name for p in SIDE.iterdir()))
+    _rel["running_from"] = "  "
+    check("2 running_from empty reads as unset", 77 not in rr.running() and rr.read_folder() == RUNDIR, rr.read_folder())
+finally:
+    if _was is KeyError: _rel.pop("running_from", None)
+    else: _rel["running_from"] = _was
+    shutil.rmtree(SIDE, ignore_errors=True)
+wipe()
 r = rr.put(12, ent(stamp=100, age=60.0, tail="twelve\n")); written_ago(12, 30); got = rr.running()
 check("2 an entry is stored and listed under its number: the log was written `age` before the entry was, by this box's clock",
       r == "" and set(got) == {12} and abs(got[12][0] - ((RUNDIR / "pr-12").stat().st_mtime - 60.0)) < 0.01 and abs(time.time() - got[12][0] - 90) < 15 and got[12][1] == "twelve\n", (r, got))
