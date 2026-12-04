@@ -28,6 +28,7 @@ from stackshot.model.needs import _after_of, _needs_sessions
 from stackshot.projects import pages as _pages
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
+from stackshot.service import admission as _admission
 from stackshot.service import agents as _agents
 from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
@@ -151,19 +152,25 @@ def _owner_then(project: str, mover_before: str, sender: str, next_text: str, ne
     none (the model's own default then stands: the first session in needs, else nobody, and his answer hands the item to the project's builder, else its -main agent; a project with no builder keeps the front agent)."""
     if _holders._is_background(mover_before, project):
         return mover_before
-    b = _agents._builder_for(project)
-    if b:
+    first_b = _agents._builder_for(project)      # "" when the project has no live builder: none of the below applies
+    cands = ([_agents._page_builder(project)] if _agents._page_builder(project) else _admission.builders(project)) if first_b else []      # a mapped page has its one builder; else every builder of the project
+    holds = bool(meta and (first := _telling.step_holder(meta)) and _telling.front_name(first))      # a front agent holds the item's first open named step (past his own lines)
+    for b in cands or [first_b]:
+        if not b:
+            continue
         bid = _session_id(b)
         named = any(_session_id(x) == bid for x in needs)
-        holds = bool(meta and (first := _telling.step_holder(meta)) and _telling.front_name(first))      # a front agent holds the item's first open named step (past his own lines)
-        if not named and next_text and not holds:
+        if not named and next_text and not holds and b == first_b:      # a line of the item's next naming a builder counts for the project's own builder only, as before: another builder is named by needs
             named = bool(re.search(r"(?mi)^\s*(?:[-*]\s+|\d+[.)]\s+)?" + re.escape(b) + r"\s*:", next_text))
-        if named:
+        if named:      # a builder the writer named is the builder he chose
+            _admission.stamp(b, time.time())
             return b
     if _holders._is_background(sender, project):
         return sender
-    if b and needs and _telling.front_sender(needs[0]) and not (meta and _telling.own_step(meta, needs[0], past_his=True)):      # the default would be the front agent that filed or relayed the item (the first session in needs): the builder takes it after his answer, the front agent stays in needs
-        return b
+    if first_b and needs and _telling.front_sender(needs[0]) and not (meta and _telling.own_step(meta, needs[0], past_his=True)):      # the default would be the front agent that filed or relayed the item (the first session in needs): the builder takes it after his answer, the front agent stays in needs
+        b = _admission.pick_for(project)      # the least-loaded builder of the project, no longer the first (service/admission.py)
+        if b:
+            return b
     return ""
 
 

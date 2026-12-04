@@ -435,8 +435,8 @@ rule("5 a project with two builders: the one that moves an open item is not free
 def probe_two_builders_first():
     wipe(); on(); put(1, act=90, project="projects/delta")
     for n in ("delta-one", "delta-two", "team-back"): panes[n] = "idle"
-    return tick() == ["a1"] and mover_of(1) == "delta-one"
-check("5 …with both free, the first of the page's order takes it", probe_two_builders_first() is True)
+    return tick() == ["a1"] and mover_of(1) == "delta-two"
+check("5 …with both free and holding the same open items, the tie goes to the builder that is not the lead (admission order)", probe_two_builders_first() is True)
 def probe_dead():
     got, mv = first_pick(panes={"team-back": "idle", "team-aux": "idle"}, dead={"team-back": "a retired session, its pane gone"})
     return got == ["a1"] and mv == "team-aux"

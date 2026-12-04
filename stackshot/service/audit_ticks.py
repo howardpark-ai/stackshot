@@ -33,6 +33,7 @@ from stackshot.projects import project_archive as _archive
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.router import router as _router
+from stackshot.service import admission as _admission
 from stackshot.service import agents as _agents
 from stackshot.service import audit_notice as _notice
 from stackshot.service import fleet_events as _fleetev
@@ -507,7 +508,7 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
     """An idle front agent's item with an open step of its own goes to a free background agent of its project (audit/front_handon.py; `[audit] hand_idle` must be on, and it rides `[audit] hourly_line` like the pick-up), run from the ten-minute
     audit tick right after the idle hand-over and before the pick-up (`_front_pickup_tick`, its fallback). The item must pass the pick-up's own test (`front_pickup.eligible`: the board shows it on an agent, a front agent of its project moves it, its leading
     open step is that agent's own, the snapshot says the agent is idle, nobody is in that conversation, 45 minutes of quiet) and not have been handed on by the idle pass in the last 24 hours (`metadata.hand_idle`, the hand-over's own guard, written
-    by this move too). The new mover is the first free background agent of the item's own project (`hand_idle.pick_free` over `_handoff.handoff_background`, the builder first): not the mover of any open item on an agent, and the snapshot says it is
+    by this move too). The new mover is the first free background agent of the item's own project (`hand_idle.pick_free` over `_handoff.handoff_background`: the builders in admission order, then the rest): not the mover of any open item on an agent, and the snapshot says it is
     idle (fresh, read, state `idle`, as the idle hand-over reads it; busy, unknown, stale, missing are not free), and its pane may exist (`handoff_pane`). The move is the idle hand-over's own write (`_handoff.handoff_exec` -> `handoff_write_move`, `via` orphan): the background
     agent heads `needs`, the hand-off record is made from the server and it is told by the hand-off notice; the front agent stays named in `needs` (`Step.keep_frm`) and the item's contact is not touched. One History line says why and names the mover it left.
     Nobody else is told, and never the owner. With none free (or no background agent in the project) nothing is written and the pick-up has the item. `acted` (an out-set the tick gives) receives every item this pass looked at as handed on or tried to
@@ -572,6 +573,7 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
                 continue
             handed.append(gid)
             busy.append(to)
+            _admission.stamp(to, now)      # the builder was handed an item now: the tie-break between equal loads (service/admission.py)
             print(f"audit: {gid} idle front agent {row['mover']}'s own step, handed to {to}", file=sys.stderr, flush=True)
         except Exception as e:  # noqa: BLE001  — one item never stops the others
             acted.add(gid)
@@ -638,6 +640,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                     continue
                 handed.append(gid)
                 busy.append(to)
+                _admission.stamp(to, now)
                 if main:
                     told.setdefault(main, []).append((gid, f"{lead}: no activity for an hour and nothing the audit could verify, so it went from {_sr._session_label(row['mover'])} to {_sr._session_label(to)}"))
                 print(f"audit: {gid} idle, handed from {row['mover']} to {to}", file=sys.stderr, flush=True)

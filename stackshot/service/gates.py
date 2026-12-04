@@ -66,6 +66,7 @@ from stackshot.projects import pages as _pages
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry, _roles_sync_safe
 from stackshot.router import router_live as _router_live
+from stackshot.service import admission as _admission
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import said_vouch as _said_vouch
@@ -349,6 +350,8 @@ def fix_front_mover(field: str, value: str, sender: str, project: str, current: 
     if case is None:
         return value, "", []
     key, proj, builder, _hub = case
+    if builder:      # the builder that replaces a front agent is the one admission picks (service/admission.py), not the project's first
+        builder = [_admission.pick_for(project, write=False) or builder[0]]
     told_now = field == "mover" and not (meta and _model.waits_stored(meta))      # a mover write on an item that waits names who picks it up when the wait ends: the owner's answer or the wake tells it, no write does
     if handed_back(value, sender, builder, meta, item, project, marked, ends):      # the front agent holds the item's open step and the sender is its builder or its mover (no front agent): the item goes back to it as sent, and it is told (handoff_notify, for this write's hand-back only; a then, by the answer or the wake)
         if field == "mover":
@@ -373,6 +376,7 @@ def fix_front_mover(field: str, value: str, sender: str, project: str, current: 
                            f"\n(note: {project} has no builder, so {field}={key} is not replaced by one; {key} is a front agent of the project, and if the item keeps it, the owner's answer or the wake hands it the item and tells it)"), []
         raise _front_mover_refusal(field, case, project, sender)
     via = _for_peer(key, proj)
+    _admission.stamp(builder[0], time.time())
     return builder[0], (f"\n(fixed: {field}={key} is a user-facing agent of {proj} and gets no hand-off notice from another session, so {field}={builder[0]}, the project's builder, was used instead. "
                         f"If {key} really is who should take it, send {field}={key} again: the server then keeps it as sent"
                         + (f"; {_sibling_pointer(key, verb, meta)}, and {key} is told" if sib else "")      # a sibling's second send passes as before, but only the owner's words get it told
