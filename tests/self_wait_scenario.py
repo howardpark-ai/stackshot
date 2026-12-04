@@ -445,7 +445,7 @@ TRY = "headless try: render-page the board at 390 px failed at the click on Save
 refused("browser: a wait whose reason names Chrome is refused, with the form and the pointer", lambda: upd(70, wake=D(3), wait_reason=CHROME), "headless try: render-page <what you ran> failed at <its failing step text>", BW.RECIPE_POINTER, "390 and 1280 px", i=70, calls=0)
 refused("browser: …a bare until, as the connector sends it", lambda: upd(71, until=D(3) + "T04:00", wait_reason=CHROME), "headless try:", i=71, calls=0)
 refused("browser: …in capitals", lambda: upd(72, wake=D(3), wait_reason="WAITS FOR A CHROME CHECK OF THE PAGE"), "headless try:", i=72, calls=0)
-refused("browser: Korean 크롬 is refused", lambda: upd(73, wake=D(3), wait_reason="크롬이 연결되면 화면을 확인한다 (the page check)"), "headless try:", i=73, calls=0)
+refused("browser: Korean Chrome is refused", lambda: upd(73, wake=D(3), wait_reason=BW.KO_CHROME + " is to be connected before the page check"), "headless try:", i=73, calls=0)
 refused("browser: 'browser is not connected' is refused", lambda: upd(74, wake=D(3), wait_reason="the browser is not connected, so the page cannot be seen"), "headless try:", i=74, calls=0)
 refused("browser: 'browser check' is refused", lambda: upd(74, wake=D(3), wait_reason="a browser check of the page is still to do"), "headless try:", i=74, calls=0)
 refused("browser: a park (a hold with its wait_basis) naming Chrome is refused", lambda: upd(75, hold=True, wake=D(3), wait_basis=f"Chrome pick of the layout {D(3)}"), "headless try:", i=75)

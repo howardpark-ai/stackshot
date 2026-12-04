@@ -27,7 +27,8 @@ REFUSAL = (
     f"Do the headless render now and close on it; or, if it truly failed, a stated try lifts this refusal: write `{FORM}` in the reason (at least {HEADLESS_MIN} characters after the colon) "
     f"and send the call again. Pointer: {RECIPE_POINTER}.")
 
-_RX_BROWSER = re.compile(r"chrome|크롬|browser\s+(?:is\s+)?(?:not\s+|dis)?connected|browser\s+checks?", re.IGNORECASE)
+KO_CHROME = "".join(map(chr, (0xD06C, 0xB86C)))      # the Korean word for Chrome, written as code points: no file of the repository holds a Hangul letter
+_RX_BROWSER = re.compile(r"chrome|" + KO_CHROME + r"|browser\s+(?:is\s+)?(?:not\s+|dis)?connected|browser\s+checks?", re.IGNORECASE)
 _RX_TRY = re.compile(re.escape(MARKER) + r"(.*)", re.IGNORECASE | re.DOTALL)
 
 
