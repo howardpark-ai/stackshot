@@ -1,0 +1,14 @@
+# Suites that are quarantined: a suite listed here still runs (and is run once more when it fails, like any suite), but its failure does not fail the run, and
+# the log, the step summary and the report name its owner and its expiry. Nothing is skipped, and nothing stays here for good:
+#   suite    a suite of this checkout (tests/<suite>_scenario.py)
+#   owner    who fixes it: a GitHub login or an agent name (free text, not empty)
+#   expires  the last day the entry holds, a date at most 30 days after the day the entry is written; the day after it the suite counts as any other and a failure fails the run,
+#            and the nightly check (.github/workflows/quarantine-expiry.yml) goes red. To go on, fix the suite and remove the entry, or renew the date.
+#   reason   one line, a link to the issue or the PR about it
+# Written by hand, so it is not in .github/single-writer-files (no generator writes it). tests/suitemap.py `quarantine-check` and `run` refuse a malformed file.
+#
+# [[quarantine]]
+# suite = "some_suite"
+# owner = "a-github-login"
+# expires = 2026-12-31
+# reason = "https://example.invalid/issues/1"
