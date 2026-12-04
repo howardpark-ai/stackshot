@@ -47,7 +47,7 @@ def item(i, nxt, **meta):
 item(1, "worker-a: build the thing")                                                         # plain work: stays on an agent
 item(2, "worker-a: waiting for the release of PR 12")                                        # waits
 item(3, "worker-a: this item waits for the freeze to end")                                   # waits (waits for)
-item(4, "worker-a: merge it after the fix releases")                                         # waits (after … releases)
+item(4, "worker-a: merge it after PR 12 releases")                                         # waits (after … releases)
 item(5, "worker-a: hold it until the PR merges")                                             # waits (until … merges)
 item(6, "worker-a: no need to wait for CI, merge now")                                       # a negation: work
 item(7, "worker-a: run `waits for` in the test")                                             # a code span: work
@@ -56,6 +56,7 @@ item(9, "worker-a: waiting for the release of PR 12", wait_kind="event", wait_ev
 item(10, "worker-a: build the thing")                                                        # plain work, its release runs
 item(11, "worker-a: waiting for the release of PR 13")                                       # waits, and its release runs
 item(12, "worker-a: waiting for the release of PR 14, " + "a very long line " * 12)          # a long line: shortened
+item(14, "worker-a: waiting for the release of PR 16", owner="", needs=[], wait_kind="event", wait_event="pr_released #16", until="2026-11-20", hold=True)      # a stored wait with no mover, its release runs
 item(13, "worker-a: build the thing\nworker-a: waiting for the release of PR 15")      # the second line is not the immediate step
 BEFORE = {p.name: p.read_bytes() for p in (T / "store/a").glob("*.json")}
 
@@ -81,14 +82,15 @@ def lists_of(b): return {w: sorted(int(r["gid"][1:]) for r, _m in ps) for w, ps 
 # ================================================================ 1. the reading
 def said(i): return SW.said({**rd(i), "gid": f"a{i}"})
 check("1 a next line that waits is read and named by the line without its `<name>: ` opener", said(2) == "waiting for the release of PR 12" and said(3) == "this item waits for the freeze to end", (said(2), said(3)))
-check("1 …until … merges and after … releases", said(4) == "merge it after the fix releases" and said(5) == "hold it until the PR merges", (said(4), said(5)))
+check("1 …until … merges and after … releases", said(4) == "merge it after PR 12 releases" and said(5) == "hold it until the PR merges", (said(4), said(5)))
 check("1 a negation, a code span and a plain action pass", said(1) == said(6) == said(7) == "", (said(1), said(6), said(7)))
 check("1 a long line is shortened", 0 < len(said(12)) <= SW.NAME_MAX and said(12).endswith("…") and said(12).startswith("waiting for the release of PR 14"), said(12))
 check("1 the first next line decides: a later line that waits does not", said(13) == "", said(13))
 check("1 an item with no next and no step is not read", SW.said({"gid": "a99", "metadata": {}}) == "" and SW.said({"gid": "a99"}) == "", None)
-LINES = ("waits for PR 12", "this item waits for the freeze", "PR 12 waits for the freeze", "waiting on Robin", "waiting for CI", "until the PR merges", "after PR 12 releases", "after the fix is released", "until it has been merged")
+LINES = ("waits for PR 12", "this item waits for the freeze", "PR 12 waits for the freeze", "waiting on Robin", "waiting for CI", "until the PR merges", "after PR 12 releases", "after the PR is released", "until the release releases", "after PR 12 merges", "until PR 12 merges", "blocked on the release", "waits for the PR", "waiting on PR 12 to merge", "once it lands", "until acme/widget#12 is merged")
 check("1 the phrases the board and the save check share", all(SW.said({"gid": "a99", "metadata": {"next": f"worker-a: {x}"}}) for x in LINES), [x for x in LINES if not SW.said({"gid": "a99", "metadata": {"next": f"worker-a: {x}"}})])
-NOT = ("ship the fix", "check whether the test waits for the lock", "the job waits for a lock", "merge it and release it", "run the release script", "no waiting for a slot", "after review, merge", "until true is a shell loop")
+NOT = ("ship the fix", "check whether the test waits for the lock", "the job waits for a lock", "merge it and release it", "run the release script", "no waiting for a slot", "after review, merge", "until true is a shell loop",
+       "fix the loop that waits for input", "add a test that waits for the timer", "make sure it waits for the lock", "after the refactor make sure the mutex releases on error", "run the job until the lock releases")
 check("1 plain steps and look-alikes pass", not any(SW.said({"gid": "a99", "metadata": {"next": f"worker-a: {x}"}}) for x in NOT), [x for x in NOT if SW.said({"gid": "a99", "metadata": {"next": f"worker-a: {x}"}})])
 
 # ================================================================ 2. the home page
@@ -102,7 +104,7 @@ pair = {int(r["gid"][1:]): (r, m) for ps in b.home_lists().values() for r, m in 
 r2, m2 = pair[2]
 check("2 the wait is named on the row", "waiting for the release of PR 12" in b.home_wait(r2, m2) and "waiting for the release of PR 12" in b.home_row(r2, m2, "waiting", named=True), b.home_wait(r2, m2))
 check("2 the mover is kept for when the wait ends", m2.state == MODEL.WAITING and m2.wait.said and m2.wait.mover == "worker-a" and m2.wait.event == "waiting for the release of PR 12", m2)
-check("2 the count cards follow", len(b.home_lists()["agents"]) == len(PLAIN) and len(b.home_lists()["waiting"]) == len(WAITS) + 2, {k: len(v) for k, v in b.home_lists().items()})
+check("2 the count cards follow", len(b.home_lists()["agents"]) == len(PLAIN) and len(b.home_lists()["waiting"]) == len(WAITS) + 3, {k: len(v) for k, v in b.home_lists().items()})
 check("2 nothing is written to an item", {p.name: p.read_bytes() for p in (T / "store/a").glob("*.json")} == BEFORE, None)
 
 # ================================================================ 3. the other readers
@@ -115,7 +117,7 @@ check("3 the items sheet's list word is waiting for it and agents for a plain it
       and client_reads_svc._item_list({**rd(8), "gid": "a8"}) == home.YOUR_MOVE, (client_reads_svc._item_list({**rd(2), "gid": "a2"}),))
 
 # ================================================================ 4. Queued for release
-bq = board(rel=(10, 11, 8))
+bq = board(rel=(10, 11, 8, 14))
 Lq = lists_of(bq)
 check("4 an item on an agent whose release runs is Queued for release only", 10 in Lq["release"] and 10 not in Lq["agents"] and 10 not in Lq["waiting"], Lq)
 check("4 an item that read waiting and whose release runs is Queued for release only, never Waiting nor On agent", 11 in Lq["release"] and 11 not in Lq["waiting"] and 11 not in Lq["agents"], Lq)
@@ -125,6 +127,9 @@ pq = {int(r["gid"][1:]): (r, m) for ps in bq.home_lists().values() for r, m in p
 r11, m11 = pq[11]
 html = bq.home_row(r11, m11, "release", named=True)
 check("4 the row of a waiting item in the queue names its mover", "worker-a" in html and "no mover" not in html.lower(), html[:600])
+r14, m14 = pq[14]
+h14 = bq.home_row(r14, m14, "release", named=True)
+check("4 an item with no mover in the queue is under Queued for release and its row is not blank (its project's front agent, or the dim no-mover word)", 14 in Lq["release"] and 14 not in Lq["waiting"] and re.search(r'class="ir-who"><span class="hwho[^"]*">[^<]+<', h14), h14[:600])
 check("4 the state kind of such an item is the release's, of a plain waiting one the wait's", bq.state_kind(rd(11) | {"gid": "a11"}) == bq.state_kind(rd(10) | {"gid": "a10"}) and bq.state_kind(rd(2) | {"gid": "a2"}) != bq.state_kind(rd(11) | {"gid": "a11"}), (bq.state_kind(rd(11) | {"gid": "a11"}), bq.state_kind(rd(2) | {"gid": "a2"})))
 check("4 with no release running the lists are the same as without the rule", lists_of(board())["release"] == [], lists_of(board())["release"])
 

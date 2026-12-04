@@ -3738,16 +3738,16 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         if getattr(self, "_rel_ids", None) is None: self._rel_ids = _rel.queued_items(self.scoped_urls(), self.rows)
         return self._rel_ids
     def home_lists(self, rows=None):
-        """The home page's four lists (of the given open rows, default every open item): home_pairs, with the agents' items whose pull request is in the release queue taken out of On agent into Queued for release (RELEASE_LIST), same order. Only an item an agent moves
-        goes there: one on Your move or Waiting stays in its list (it needs him, or waits on something else), and an item whose release has not been queued yet stays On agent."""
+        """The home page's four lists (of the given open rows, default every open item): home_pairs, with the items whose pull request is in the release queue taken out of On agent and out of Waiting into Queued for release (RELEASE_LIST), same order. A running release
+        is the one thing that item is doing, so it reads there and nowhere else, whether the item sat On agent or read as waiting (a next line that says it waits, a wait on a release). An item on Your move stays there (it needs him), and an item whose release has not been queued yet stays where it was."""
         if rows is None and getattr(self, "_lists", None) is not None: return self._lists      # the whole board's lists are drawn once per Board: the home page and the count cards of every other page's header read them
         lists = self.home_pairs(rows)
         q = self.queued_release_ids()
-        released = lambda p: p[0]["gid"] in q and (p[1].state == _model.WAITING or p in lists[_home.AGENTS])      # an item whose release runs is in the queue, on an agent or waiting (another member's move that sits in Waiting is not an agent's item)
         both = lists[_home.AGENTS] + lists[_home.WAITING]
-        lists[RELEASE_LIST] = [p for p in both if released(p)]
-        lists[_home.AGENTS] = [p for p in lists[_home.AGENTS] if not released(p)]
-        lists[_home.WAITING] = [p for p in lists[_home.WAITING] if not released(p)]
+        out = {p[0]["gid"] for p in both if p[0]["gid"] in q}      # the items of those two lists whose release runs; On agent and Waiting hold each item once, so a gid names one pair
+        lists[RELEASE_LIST] = [p for p in both if p[0]["gid"] in out]
+        lists[_home.AGENTS] = [p for p in lists[_home.AGENTS] if p[0]["gid"] not in out]
+        lists[_home.WAITING] = [p for p in lists[_home.WAITING] if p[0]["gid"] not in out]
         if rows is None: self._lists = lists
         return lists
     def state_kind(self, r):
@@ -4192,7 +4192,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         if act: age = act[0]
         who = []
         if which in (_home.AGENTS, RELEASE_LIST):      # Queued for release rows are On agent rows: the mover, or the hand-off not yet taken
-            mv = mod.mover or (mod.wait.mover if mod.wait else "")      # a waiting item in the queue (its release runs) shows the mover that takes it after
+            mv = mod.mover or (mod.wait.mover if mod.wait else "")      # a waiting item in the queue (its release runs) shows its own mover, else the wait's; with neither, home_mover draws the dim "no mover" word, never a blank who line
             ho = _ho.record_of(r)
             front, _b = self.agent_roles(self.row_of(proj_key(r))) if proj_key(r) else ({}, {})
             exempt = self.mover_name(mv) in front        # a front agent is no hand-off waiting to be taken

@@ -130,7 +130,7 @@ check("alarm: a code span and a link are not prose", mg.alarm_in("run `kill -9 1
 PRECISE = ["home-front: wait for the PR to merge", "home-front: waiting on Robin", "home-front: blocked on board#12", "home-front: blocked by the review", "home-front: do it until 2026-11-02",
            f"home-front: keep going until board#{BID_A}", "home-front: hold it until #12", "home-front: park until Monday", "home-front: once the PR lands, ship", "home-front: once it merges tell Robin",
            "home-front: once Robin replies", "home-front: on hold", "home-front: 返信待機中", "home-front: 返信を待つ予定", "home-front: Wait until the build is done", "home-front: until Nov 12th",
-           "home-front: the item waits for the PR 12 release", "home-front: hold the merge until PR 12 merges", "home-front: ship after the fix releases", "home-front: deploy after the PR is released", "home-front: stay put until it has been merged"]
+           "home-front: the item waits for the PR 12 release", "home-front: hold the merge until PR 12 merges", "home-front: ship after PR 12 releases", "home-front: deploy after the PR is released", "home-front: stay put until PR 12 has been merged", "home-front: waiting on PR 12 to merge", "home-front: after PR 12 merges", "home-front: blocked on the release", "home-front: waits for the PR", "home-front: once it lands"]
 check("next wait: every line of the precise list is caught", all(mg.wait_lines(x)[0] for x in PRECISE), [x for x in PRECISE if not mg.wait_lines(x)[0]])
 NEG = ["home-front: no waiting for a slot", "home-front: not blocked on anything", "home-front: never wait for it", "home-front: there is no need to wait for the build", "home-front: we are not waiting on Robin"]
 check("next wait: a negation passes", not any(mg.wait_lines(x)[0] for x in NEG), [x for x in NEG if mg.wait_lines(x)[0]])
@@ -862,7 +862,7 @@ refused_nw("9 next wait: a line on the precise list is refused with the line, th
            "alive item", "set the wait itself", "write the action")
 refused_nw("9 next wait: …\"waits for\", the fix named with the wait fields and a reword", 87, lambda: upd(87, next="home-front: this item waits for PR 12 to release"), "reads as a wait (waits for)", "until=YYYY-MM-DD", "wait_kind=event", "wait_event=", "reword the line")
 refused_nw("9 next wait: …until a pull request merges", 87, lambda: upd(87, next="home-front: keep it until PR 12 merges"), "(until X merges / releases)")
-refused_nw("9 next wait: …after a release", 87, lambda: upd(87, next="home-front: tell Robin after the fix releases"), "(after X merges / releases)")
+refused_nw("9 next wait: …after a release", 87, lambda: upd(87, next="home-front: tell Robin after PR 12 releases"), "(after X merges / releases)")
 upd(87, next="home-front: run `waits for` in the test, then merge it and release it after review")
 check("9 next wait: a code span and plain actions that only share words pass", "then merge it" in mt(87)["next"], mt(87))
 refused_nw("9 next wait: …until a date", 87, lambda: upd(87, next="home-front: park the work until 2026-11-02"), "until a date or item")
@@ -926,7 +926,7 @@ check("words: monitor, thumbs, satisfied, money, thus are no weekday: no date wo
 check("words: a weekday name or its abbreviation is a date word (Mon, Tues, Thur, Thursday, Sun)", all(mg.has_wait_words(f"until {d}") for d in ("Mon", "Tues", "Thur", "Thursday", "sun", "Wed")) and W_("home-front: ship it until Thursday")[0] and W_("home-front: ship it until Tues")[0], None)
 check("words: a bare ordinal or a fraction is no date word (the 2nd, 2/3)", not mg.has_wait_words("the 2nd of three") and not mg.has_wait_words("2/3 done") and not W_("home-front: finish until 2/3 of the tests pass")[0] and mg.has_wait_words("Oct 3rd"), None)
 check("words: a time wait whose quote only has such a word is still without a reason (the snooze guard)", not mg.has_wait_words("I like the monitor, thanks") and mg.has_wait_words("park it until Monday"), None)
-for line in ("home-front: build the Waiting lane", "home-front: implement the waiting state", "home-front: fix the waiting.py bug", "home-front: check whether the test waits for the lock"):
+for line in ("home-front: build the Waiting lane", "home-front: implement the waiting state", "home-front: fix the waiting.py bug", "home-front: check whether the test waits for the lock", "home-front: fix the loop that waits for input", "home-front: add a test that waits for the timer", "home-front: make sure it waits for the lock", "home-front: after the refactor make sure the mutex releases on error", "home-front: run the job until the lock releases"):
     check(f"words: {line!r} is no wait", not W_(line)[0], W_(line))
 check("words: wait for, waiting on, waiting for, waiting to hear stay precise", all(W_(l)[0] for l in ("home-front: wait for CI", "home-front: waiting on Robin", "home-front: waiting for the build", "home-front: waiting to hear back", "home-front: waits on Robin")), None)
 check("words: an aside in parentheses is not read by the until-date and once patterns (the cancel line passes)",
