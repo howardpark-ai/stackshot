@@ -107,8 +107,8 @@ item(6, "[work] main step", 5 * H, state="your-step", step="ada: run the deploy 
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 logging.disable(logging.INFO)
-TITLE_RE = re.compile(r'<title>stackshot:[^<@\s]+@[^<\s]+</title>')
-ACCT_RE = re.compile(r'acct-n">stackshot:<span class="acct-e">[^<@\s]+@[^<\s]+</span></summary>')
+TITLE_RE = re.compile(r'<title>stackshot:[^<@]+</title>')
+ACCT_RE = re.compile(r'<p class="site acct-n"><a href="/"><img class="logo"[^>]*>stackshot:<span class="acct-e">[^<@]+</span></a></p>')
 fails, ran = [], []
 
 
@@ -307,7 +307,7 @@ try:
               links == [("/", "all")] + [(f"/?board={n}", n) for n in ("main", "side", "lag", "bad", "nope", "gone", "ghost")] and 'href="/" aria-current="page">all' in chips and chips.count("aria-current") == 1, chips[:500])
         links_only = re.sub(r'<span class="xp".*?</span></span>', "", chips, flags=re.S)
         check("the chips row is not a form, and its one button is the `?` of the totals", "<button" not in links_only and "<form" not in chips and "data-" not in links_only and chips.count("<button") == 1 and 'data-xp="totals"' in chips)
-        check("the stackshot logo links to /", re.search(r'<a href="/" aria-label="stackshot"><img class="logo"', page) is not None, re.findall(r'<a href="[^"]*"[^>]*><img class="logo"', page))
+        check("the stackshot logo links to /", re.search(r'<a href="/"><img class="logo"', page) is not None, re.findall(r'<a href="[^"]*"[^>]*><img class="logo"', page))
         order = boards_in(page)
         check("the boards the page names are the file's, in its order (a board with rows in some state, and each grey one)", order == ["main", "side", "lag", "bad", "nope", "gone", "ghost"], order)
         main_s, side_s = part(page, "main"), part(page, "side")
@@ -754,7 +754,7 @@ try:
                 r = preq("/?board=main", ADA)
                 one = r.text
                 check("/?board=main is the landing page filtered to this board, in place: 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
-                check("... the header's title is `stackshot:<email>`, no board name: no tag, no repeated heading line, no empty row under the chips", ACCT_RE.search(one) is not None and TITLE_RE.search(one) is not None
+                check("... the header title is `stackshot:<name>`, no board name: no tag, no repeated heading line, no empty row under the chips", ACCT_RE.search(one) is not None and TITLE_RE.search(one) is not None
                       and 'class="btag"' not in one and 'class="bhead"' not in one and '<div class="bnote">' not in one and 'data-xp="totals"' not in one and '<h1 class="sr">main</h1>' in one, re.findall(r"<title>.*?</title>|<p class=\"site\">.*?</p>", one))
                 check("... one section, this board's, drawn by the same renderer: its rows, decision cards, note box, Done chip", [x[0] for x in states_of(one)] == STATE_IDS and not re.search(SUB, one) and "main#" in boards_html(one) and 'class="hanswer" data-cards' in one and 'name="act" value="done"' in one and 'class="abox"' in one, re.findall(r'<section id="([^"]*)"', one))
                 check("... the cards count this board alone", cards(one) == [MAIN[k] for k in KEYS], cards(one))
@@ -780,8 +780,8 @@ try:
                 check("?board=a,b is a combination: those boards only, in the file's order, `stackshot:<email>`, no tag", r.status_code == 200 and boards_in(two) == ["main", "side"] and TITLE_RE.search(two) is not None and 'class="btag"' not in two, re.findall(r'<section id="([^"]*)"', two))
                 check("... the header's title is the same for a combination, with no board name in it", ACCT_RE.search(two) is not None and '<h1 class="sr">main, side</h1>' in two, re.findall(r'<p class="site">.*?</p>', two))
                 for label, pg_ in (("/", allp), ("/?board=side,main", two), ("/?board=main", one)):
-                    check(f"{label}: one control, the chips: the ▾ menu draws no board row and no check mark, so the page shows one selection (the chips'), which the title names",
-                          re.search(r'<nav class="bchips"', pg_) is not None and 'class="bmi cur"' not in pg_ and 'class="bmi" role="menuitem" href' not in pg_ and "&#10003;" not in pg_ and pg_.count('class="bmi out"') == 1, label)
+                    check(f"{label}: one control, the chips: no ▾ menu at all (the Log out icon is the way out), no board row and no check mark, so the page shows one selection (the chips'), which the title names",
+                          re.search(r'<nav class="bchips"', pg_) is not None and 'class="bmi cur"' not in pg_ and 'class="bmi" role="menuitem" href' not in pg_ and "&#10003;" not in pg_ and 'class="bmi' not in pg_ and pg_.count('id="logout-open"') == 1, label)
                 check("... the Closed card opens the review of those two boards, and a page of one board (/?board=main) the board's own", tiles(two)[4] == "/closed?board=main,side" and tiles(one)[4] == "/main/closed" and tiles(allp)[4].startswith("/closed?board=main,side,lag"), (tiles(two), tiles(one)))
                 check("... the review page of the combination is served under the board's prefix too: each board's close cleared at that board's own address", preq("/main/closed?board=main,side", ADA).status_code == 200 and re.findall(r'class="lclear" method="post"[^>]*action="([^"]*)"', preq("/main/closed?board=main,side", ADA).text) == ["/main/landed/clear", "/side/landed/clear"])
                 check("... the cards add up those two boards, and no other board is asked, drawn or sent a request", cards(two) == SUM and hits("lag", "bad", "nope", "quiet", "hidden") == 0 and "board-lag" not in two, (cards(two), {n: len(HITS[n]) for n in STAND}))
