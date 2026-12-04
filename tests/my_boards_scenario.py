@@ -179,6 +179,20 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the page's header names the board as the other pages do", re.search(r'<p class="site"><a href="/">', r.text) is not None, r.text[:300])
     home = req("GET", "/index.html", ADA).text
     check("the shell markers are the home page's", all(m in home for m in ('<header class="top">', 'id="layout"', 'class="bsw"')))
+    # the item brief's panel (ui/brief_assets.py) is on the page a member lands on, as the page's rows are: its markup, its width script, and its script that takes a row's title link
+    from stackshot.web.ui import brief_assets as _ba
+    for label, path in (("all boards", "/"), ("one board", "/?board=main")):
+        pg = req("GET", path, ADA).text
+        check(f"{label}: the brief panel's markup is in the page, once", pg.count('<aside id="brief"') == 1 and pg.count('id="brief-main"') == 1 and pg.count('id="brief-scrim"') == 1, pg.count('<aside id="brief"'))
+        check(f"{label}: the panel's width script is in the head and its script (the title-link interceptor) ends the page, once", pg.count("window.ssBW=") == 1 and pg.count("window.ssBrief=") == 1
+              and pg.index("window.ssBW=") < pg.index("</head>") and pg.index("window.ssBrief=") > pg.index("</main>"))
+        links = re.findall(r'<li class="irow hrow[^"]*"[^>]*>.*?<a class="ir-link" href="([^"]*)"([^>]*)>', pg, re.S)
+        check(f"{label}: a row's title link is the one the panel takes: a class ir-link in an li.irow.hrow, its href this board's item address", links and all(re.fullmatch(r"/items/[a-z0-9]+", h) for h, _a in links), links)
+    from starlette.requests import Request as _Rq
+    iq = lambda qs: _mb._item_query(_Rq({"type": "http", "method": "GET", "path": "/main", "query_string": qs.encode(), "headers": []}))
+    check("the bare board address keeps a key the panel takes on its way to `/?board=`, and nothing else", (iq("item=a1"), iq("item=2467"), iq("item=a1&sent=1"), iq("item=../x"), iq("item="), iq("x=1")) == ("&item=a1", "&item=2467", "", "", "", ""),
+          (iq("item=a1"), iq("item=2467"), iq("item=a1&sent=1"), iq("item=../x"), iq("item="), iq("x=1")))
+    check("the panel's script reads the key from a link of this board's own address only: a foreign board's `/<name>/items/<key>` stays a link", "h===page(m[1])" in _ba.JS)
     # a link is a path the route table serves: this server's own board is its home page, answered to the member
     for href, _t in rows(r.text):
         if href == "/?board=main":

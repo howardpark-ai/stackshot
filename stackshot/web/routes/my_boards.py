@@ -24,12 +24,13 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
+from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
 from stackshot.web import landing_live as _live
 from stackshot.web import ui as _ui
-from stackshot.web.ui import explain as _xp
+from stackshot.web.ui import brief_assets as _brief, explain as _xp
 from stackshot.web.auth import signin as _signin
 
 PATH = "/boards"      # the old address of the list: an alias of `/`, never under a board's prefix (core/board_names.py reserves the name)
@@ -106,6 +107,14 @@ def _own(name: str) -> bool:
     return name in (_door.settings().board, _door_members.own_address())
 
 
+def _item_query(request: Request) -> str:
+    """`&item=<key>` for a bare board address that asks for an item (`/<name>?item=<key>`), so the redirect to `/?board=<name>` keeps the item the page opens in its brief panel on load; "" for none, a
+    key the panel would not take, or an answer's `sent` marker (the panel opens no item then)."""
+    q = request.query_params
+    k = q.get("item") or ""
+    return "&item=" + quote(k, safe="") if k and "sent" not in q and re.fullmatch(_ITEM_KEY, k) else ""
+
+
 def _scope_href(name: str) -> str:
     """Where a board's chip and header link go: the landing page scoped to it, `/?board=<name>`. The one address of the home is `/`: a chip filters in place and never changes the path, for this server's own board and every other alike."""
     return ROOT + "?board=" + quote(name, safe="")
@@ -130,7 +139,7 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     title = html.escape(_i18n.t("boards.closed.title" if closed else "boards.title"))      # `closed`: the review of a combination (closed_review), the same page with a body of its own
     named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
-    head, board = _head(title)
+    head, board = _head(title, brief=bool(member and reads and boards))      # the brief's panel goes with the rows it opens from: a member's all-boards view
     top = ""
     tail = live = conn = ""
     cards = chips = ""
@@ -149,8 +158,9 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
         live = _live.fingerprint(cards, chips, body) + _live.script()
     if not member:
         return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
+    brief = _brief.panel_html() + f"<script>{_brief.JS}</script>" if reads and boards else ""      # the home's panel (render.py Board._page draws the same): a row's title opens the item's brief in it, `?item=<key>` on load
     return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=label if named else "", board_named=named)}{body}</main>' + board.panel_tail()
-            + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>')
+            + brief + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>')
 
 
 def signed_out_page() -> str:
@@ -162,8 +172,9 @@ def signed_out_page() -> str:
             f'<p><a href="{LOGIN}">{html.escape(_i18n.t("signout.again"))}</a></p></main></div>' + R._THEME_JS + '</body></html>')
 
 
-def _head(title: str | None):
-    """The shared page shell's head (fonts, colors, both themes) with `title` already escaped (None: the Board's own, `stackshot: <name>`), and the Board that draws the rest."""
+def _head(title: str | None, brief: bool = False):
+    """The shared page shell's head (fonts, colors, both themes) with `title` already escaped (None: the Board's own, `stackshot: <name>`), and the Board that draws the rest. `brief`: the item brief's
+    width script too (ui/brief_assets.py HEAD), for a page that draws the brief's panel."""
     from stackshot.core import config as _cfg, store as _store
     from stackshot.web.ui import render as R
     board = R.Board(str(_store.STORE))
@@ -173,7 +184,7 @@ def _head(title: str | None):
     head = (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
             f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{html.escape(font_css)}">' if font_css else "")
-            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_view.CSS}</style></head>')
+            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + (_brief.HEAD if brief else "") + f'<style>{board._css()}{_view.CSS}</style></head>')
     return head, board
 
 
@@ -214,7 +225,7 @@ async def root(request: Request) -> Response:
         bid = _door.settings().board
         if bid not in mine:
             return not_found()
-        return RedirectResponse(_scope_href(mine[bid]), status_code=302, headers=_HEADERS)      # the board's bare address is the home filtered to it, not a second page
+        return RedirectResponse(_scope_href(mine[bid]) + _item_query(request), status_code=302, headers=_HEADERS)      # the board's bare address is the home filtered to it, not a second page
     scope = asked(request, boards)
     if scope is None:
         return not_found()
