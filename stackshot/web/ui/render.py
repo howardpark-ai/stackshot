@@ -2848,21 +2848,6 @@ class Board:
             else:
                 out.append(f'<a class="mfile" href="{esc(href)}" download rel="noopener">{esc(_t("page.file_download", name=name, size=_memo_files.size_words(int(f.get("size") or 0))))}</a>')
         return f'<div class="mfiles"><span class="dim">{_t("page.files")}</span> {" ".join(out)}</div>' if out else ""
-    def watch_html(self, watch) -> str:
-        """The For you control in an item page's sidebar, for a signed-in viewer (`watch` from the server; None draws
-        nothing): whether the item is watched now and why, and the three buttons Watch, Mute and Default (his stored flag, if any, is the
-        one pressed). A plain form POST to /items/<n>/watch."""
-        if not watch: return ""
-        e = esc; flag = str(watch.get("flag") or "")
-        state = _t("watch.muted") if flag == "mute" else (_t("watch.watched") if watch.get("watched") else _t("watch.not_watched"))
-        def btn(mode, label):
-            on = flag == mode or (mode == "default" and not flag)
-            return (f'<button type="submit" class="b{" on" if on else ""}" name="mode" value="{mode}"'
-                    + (' aria-pressed="true" disabled' if on else ' aria-pressed="false"') + f'>{label}</button>')
-        why = f' <span class="dim">· {e(watch.get("why") or "")}</span>' if watch.get("why") else ""
-        return ('<dl class="sgrp"><dt>' + _t("watch.for_you") + '</dt><dd><form class="iwatch" method="post" action="' + e(watch["action"]) + '">'
-                '<input type="hidden" name="token" value="' + e(watch["token"]) + f'"><span class="wstate">{state}</span>{why}'
-                '<div class="abtns">' + btn("watch", _t("watch.watch")) + btn("mute", _t("watch.mute")) + btn("default", _t("watch.default")) + '</div></form></dd></dl>')
     def for_you_html(self) -> str:
         """The board's For you section: what he should see, newest first, one row each: the item (linked), what
         happened, when (the board's zone) and a "seen" button that clears it (POST /for-you/seen; the page script sends it as a fetch
@@ -2916,20 +2901,19 @@ class Board:
         name = self.creator_name(r)
         val = self.sess_html(name, arrow=True) if name else f'<span class="dim">{_t("item.unknown")}</span>'
         return (f'<span title="{esc(_t("item.creator_tip"))}">{_t("item.creator")}</span>', val)
-    def item_html(self, gid, answer=None, watch=None, contact=None, parts=None) -> str:
+    def item_html(self, gid, answer=None, contact=None, parts=None) -> str:
         """The item page, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language); the routes read this signature (board_pages), so it is spelled out."""
         with _ww.in_language(self.words_language(gid)):
-            return self._item_html(gid, answer=answer, watch=watch, contact=contact, parts=parts)
-    def _item_html(self, gid, answer=None, watch=None, contact=None, parts=None) -> str:
+            return self._item_html(gid, answer=answer, contact=contact, parts=parts)
+    def _item_html(self, gid, answer=None, contact=None, parts=None) -> str:
         """An item's own page at /items/<gid>, on the item model (the layout is GitHub's: a main column beside a right-hand sidebar, one
         column under 768px). The goal as the title (the subject when it has none; the id first, muted, beside the item's GitHub issue link), then in the main column: one state line in
         words (alive · since; waiting on · watched by · until · then; done · date · outcome; the mover and the `then` are the sidebar's Mover and Then rows) on its own (the History keeps every change),
         the ask with its buttons and box (or the Your step block) while it is alive with the owner as mover, Next (every line, numbered, each
         `<mover>: <action>`), the wait and its chases while it waits, the Outcome of a closed item (the stored `outcome_text`, first among the sections, under the state line; none for an open item or a close with no outcome text), the Background (the stored `description`, which a close leaves as it was), and History and Comments, closed folds. The sidebar opens with Mover, Owner and Creator (one group, in that order) and holds
-        project, then, priority, wake, anchors, the GitHub issue and the For you control; today's other fields (agent at work, due, confirmed, work, after,
+        project, then, priority, wake, anchors, and the GitHub issue; today's other fields (agent at work, due, confirmed, work, after,
         observers) sit in a closed "More details" fold below them. The History is one line per revision with its author. Rendered on request; KeyError for an unknown id.
         answer: the server's {"action", "token", "sent"} for a signed-in viewer: the answer box under the Ask (an item the owner does not move has the comment box in the same place, open).
-        watch (the For you list): the server's {"action", "token", "flag", "watched", "why"} for a signed-in viewer: the Watch / Mute control in the sidebar.
         contact: the item's contact as the server derives it (contacts._contact_label), the sidebar's second row, "Owner" (after Mover); None reads the stored one; no contact, no row.
         parts: a dict the item brief passes (ui/brief.py): it is filled with this page's own state line, ask, step, answer box, draft, wait and notice, and "" comes back, so what the brief shows to whom is what this page shows."""
         r = self.item(gid); m = r["metadata"]; e = esc
@@ -3051,7 +3035,7 @@ class Board:
         cform = "" if his else self.answer_html(r, answer, comment_only=True)     # an item he does not move: the comment box takes the answer box's slot, open
         # ---- the wait and its chases
         wait_html = self.wait_html(r, mod, wtext, ((wlab.capitalize(), self.wait_day(wend)) if wend else None if not (_ip.wait_shows_end(w_) or _model.server_end(m)) else (_t("wait.label.end"), _t("item.no_end_date"))), post, who_html) if waiting and w_ else ""
-        # ---- the sidebar: mover, owner and creator first, then project, then, priority, wake, anchors, the GitHub issue (and the For you control)
+        # ---- the sidebar: mover, owner and creator first, then project, then, priority, wake, anchors, the GitHub issue
         tk = proj_top(r) or pk                        # the project it shows is the top-level one; the link stays the page the item is filed on (pk), as the gbrain page link below does
         has_proj_page = (pk in self.proj or tk in self.proj) and bool(self.label_scope(tk))      # the Project field already names it through proj_label, scope and all, but only on a multi-scope instance (label_scope's own rule): the sidebar's own Group field below is left out then, so the group is read once, not twice; a single-scope instance has no scope on the Project row (label_scope hides it there too), so Group still carries it
         if pk in self.proj: prj = f'<a href="{e(under("/" + pk))}">{e(self.proj_label(tk))}</a>'
@@ -3079,7 +3063,6 @@ class Board:
                 + grp((wlabel if waiting else _t("item.wake"), wakev))
                 + (f'<dl class="sgrp"><dt>{_t("item.anchors", count=acnt)}</dt><dd><ul class="alist">{alist}</ul></dd></dl>' if alist else "")
                 + grp(("GitHub", ghl))
-                + self.watch_html(watch)
                 + self.more_html(r, done))
         # ---- the header line: [state tag] · since (the words and colors of the lists; the mover, the then and the project are the sidebar's Mover, Then and Project rows, never this line), then why it ended when it has
         kind_ = self.state_kind(r)
@@ -3541,7 +3524,6 @@ ul.inext{list-style:none;margin:0 0 4px;padding:0;font-size:14px;line-height:1.5
 li.fy-row{display:flex;align-items:center;gap:10px;padding:6px 12px;border-top:1px solid var(--ibd);font-size:14px;line-height:1.35;min-width:0}li.fy-row:first-child{border-top:0}li.fy-row.urgent{border-left:3px solid var(--call)}
 .fy-main{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;overflow-wrap:anywhere}.fy-id{font:600 13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}.fy-what .badge{margin:0 0 0 4px}
 .fy-when{flex:none;color:var(--mut);font-size:12px;white-space:nowrap}form.fy-seen{margin:0;flex:none}form.fy-all{margin:8px 0 0}
-.iwatch .wstate{font-weight:600}.iwatch .abtns{margin-top:6px}
 @media(max-width:520px){li.fy-row{flex-wrap:wrap}.fy-main{flex-basis:100%}}
 .b.pbtn{font-size:20px;line-height:1;flex:none}body.panel-open #panel-open{color:var(--acc);border-color:var(--acc)}.pbtn svg{display:block}
 #panel{position:fixed;z-index:30;top:0;right:0;height:100dvh;width:min(300px,88vw);overflow-y:auto;overscroll-behavior:contain;padding:calc(12px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) 16px;background:var(--bg);border-left:1px solid var(--line);box-shadow:-4px 0 24px rgba(0,0,0,.16);font-size:13px;line-height:1.45;transform:translateX(100%);visibility:hidden;transition:transform .18s ease,visibility 0s .18s;overflow-wrap:anywhere}

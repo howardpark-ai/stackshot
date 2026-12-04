@@ -157,8 +157,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         if not keys or len(keys) > 20:
             return 400, "text/plain", "key = the session's name, or its name and transcript id separated by a comma"
         return 200, "application/json", json.dumps(_inbox_holds.waiting(keys), ensure_ascii=False)
-    if what == "for-you":               # the For you list: {"generated", "rows": newest first, "flags": {item: watch | mute}} (the fleet tool's items sheet reads it)
-        return 200, "application/json", json.dumps(_fy.payload(_gh.shown), ensure_ascii=False)
+    if what == "for-you":               # the For you list: {"generated", "rows": newest first}
+        return 200, "application/json", json.dumps(_fy.payload(), ensure_ascii=False)
     return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | project?key=<id | page key | slug> | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session> | involved?key=<session> | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | open-records?key=<session> | anchors-record | projects-record | answer?key=<item id> | notice?key=<notice id> | holds | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you | your-move | test-items | whoami | config | roles | state-files"
 
 
