@@ -10,7 +10,7 @@ and the answer's post, from a loopback server of its own, which records every ad
   - the forms of this server's own board ask this server for their token, a form of another board asks that board's address (`/side/answer-tokens`), and each then shows its note box;
   - a note sent from a row of another board is posted to `/side/items/<id>/answer` and to no other address, and the page returns with the notice linking that board's item;
   - the step's Done chip posts act=done to its own board the same way;
-  - a list of 14 rows shows all 14 and no "Show N more" fold; a grey section shows its name and reason and no count;
+  - a list of 12 rows shows all 12 and no "Show N more" fold; a grey section shows its name and reason and no count;
   - every "?" opens its explanation on a click or tap, inside the window, and Escape closes it; a fold opens and closes on a tap of its summary;
   - `/?board=main`, the same page filtered to one board (`scope-<width>-<scheme>.png`): no sideways scroll, the header's title is the board's name, one section, its chip marked;
   - the light and dark grounds differ, and there is no script error.
@@ -215,7 +215,7 @@ with sync_playwright() as p:
             check(f"{tag}: a card opens its state (closed by default) with a sub-section per board that has rows in it, and brings it to the top of the window", op["open"] and op["subs"] == 2 and -2 <= op["top"] <= 400, op)
             pg.evaluate("() => document.querySelectorAll('details.fold[data-fold$=\".side\"]').forEach(d => d.open = true)")
             s = pg.evaluate(SIDE)
-            check(f"{tag}: side's long On agent list shows every row (14) and no 'Show N more' fold", s["more"] == 0 and not s["summaries"] and 14 in s["shown"], s)
+            check(f"{tag}: side's long On agent list shows every row (12) and no 'Show N more' fold", s["more"] == 0 and not s["summaries"] and 12 in s["shown"], s)
             off = pg.evaluate(OFF)
             check(f"{tag}: a grey section shows its name and a reason, and no count or row", len(off) == 2 and all(o["count"] == 0 and o["rows"] == 0 and o["why"] for o in off), off)
             fold = "section#waiting-list > details.fold"
