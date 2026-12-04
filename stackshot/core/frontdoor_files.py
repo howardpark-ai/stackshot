@@ -88,6 +88,7 @@ class Member:
     boards: tuple[str, ...] = ()
     aliases: tuple[str, ...] = ()
     emails: tuple[str, ...] = ()
+    display_name: str = ""      # the name the pages show for this member (an object entry's `display_name`, white space collapsed); "" = none written
 
 
 def _names(v: object) -> tuple[str, ...]:
@@ -155,7 +156,12 @@ def member_records(pairs: list[tuple[str, object]], notes: list[str] | None = No
             if not emails and "@" in key:
                 emails = [key]
             aliases = _listed(v.get("aliases"), f"an alias of {key!r}", said)
-            parsed.append((key, Member(_names(v.get("boards")), aliases, tuple(dict.fromkeys(emails)))))
+            shown = v.get("display_name")
+            shown = " ".join(shown.split()) if isinstance(shown, str) else ""
+            if shown and "@" in shown:
+                said.append(f"members_file: the display_name of {key!r} has an @, so it is not read (a name is never an address)")
+                shown = ""
+            parsed.append((key, Member(_names(v.get("boards")), aliases, tuple(dict.fromkeys(emails)), shown)))
         else:
             parsed.append((key, Member(_names(v), (), (key,))))
     owner: dict[str, str] = {}                          # folded name or address -> the key of the member that has it
@@ -176,7 +182,7 @@ def member_records(pairs: list[tuple[str, object]], notes: list[str] | None = No
         for key, _m in group:
             owner.setdefault(_fold(key), key)           # the keys of a group before any alias or address of it
         for key, m in group:
-            done[key] = Member(m.boards, own(key, m.aliases, "an alias"), own(key, m.emails, "an address"))
+            done[key] = Member(m.boards, own(key, m.aliases, "an alias"), own(key, m.emails, "an address"), m.display_name)
     return {key: done[key] for key, _m in parsed}       # in the file's order
 
 
