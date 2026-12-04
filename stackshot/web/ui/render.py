@@ -4279,6 +4279,12 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         if not pairs: return state_fold(sid, title, 0, f'<p class="empty">{esc(empty)}</p>', which)
         body = self.scope_sections(f"home.{sid}", pairs, lambda p: self.home_row(p[0], p[1], which, named=True), row=lambda p: p[0])
         return state_fold(sid, title, len(pairs), body, which)
+    @staticmethod
+    def _closed_at() -> str:
+        """The Closed card's address on a board page: the `/` shell's `/closed?board=<this board>` where the shell is offered (routes/my_boards.py), else this board's own `/closed`."""
+        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+        return _mb.own_closed() if _mb.enabled() else under("/closed")
+
     def home_counts(self, lists=None, off_home=False, totals=None, closed_href=""):
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):
         one card per count, the number over its label, each a link: Your move, On agent, Queued for release and Waiting to their lists, Closed to the Closed page (/closed, the Landed page renamed).
@@ -4313,7 +4319,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                 + card(at + "#agents-at-work", "", _ui.title(_ui.AGENT), len(lists[_home.AGENTS]))
                 + card(at + "#queued-release", "", _ui.title(_ui.RELEASE), len(lists[RELEASE_LIST]), _t("home.queued_tip"), short=_t("home.queued_short"))
                 + card(at + "#waiting-list", "", _ui.title(_ui.WAITING), len(lists[_home.WAITING]))
-                + card(under("/closed"), "" if nd else " zero", _ui.word(_ui.CLOSED), nd, _t("home.closed_tip") + (_t("home.closed_tip_new", n=nl) if nl else ""), new=nl)
+                + card(self._closed_at(), "" if nd else " zero", _ui.word(_ui.CLOSED), nd, _t("home.closed_tip") + (_t("home.closed_tip_new", n=nl) if nl else ""), new=nl)
                 + '</nav>')
     def done_row(self, r, sub="", who_html=None, named=False):
         """One closed item as the one row: its outcome as the state tag (Done, Dropped, Superseded; Closed for one closed with no outcome recorded), `#id title` and how long ago it closed at the right, the close reason

@@ -317,6 +317,67 @@ check("9 the filing categories (the minute wait-loop walk's included) all have a
 check("9 the board report has no silence kind any more (idle-on-agent is gone; the quiet-time audits are the hourly line and the idle hand-over) and the filing kinds are its kinds", "idle-on-agent" not in audit_checks.FILING_KINDS and "idle-on-agent" not in __import__("stackshot.tools.board_report", fromlist=["_"]).KINDS and set(audit_checks.FILING_KINDS) <= set(__import__("stackshot.tools.board_report", fromlist=["_"]).KINDS))
 (D / "filing.json").unlink()
 
+# ---- 10. one hourly audit over every board of the registry (audit/all_boards.py), no unit per board
+from stackshot.audit import all_boards
+config.CFG["audit"]["at"] = "hourly"
+check("10 `at = hourly`: the timer's OnCalendar parts are one `*:00` line", config.audit_hourly() and config.audit_times() == ["*:00"], config.audit_times())
+check("10 `at = hourly`: next_run is the top of the next hour, also from exactly on the hour", audit.next_run(T0 + 1800) == at(2026, 10, 5, 7) and audit.next_run(T0) == at(2026, 10, 5, 7))
+config.CFG["audit"]["at"] = ["06:00", "hourly"]; check("10 a list that holds `hourly` is hourly too", config.audit_hourly())
+config.CFG["audit"]["at"] = ["05:00", "20:00"]
+check("10 a list of times is not hourly and keeps its OnCalendar times", not config.audit_hourly() and config.audit_times() == ["05:00", "20:00"])
+config.CFG["audit"]["at"] = "05:00"
+# a run the registry unit starts covers a board with no [audit] enabled; a board that says false stays out
+was_enabled = config.CFG["audit"].get("enabled")
+config.CFG["audit"].pop("enabled", None)
+_was_running = audit.running; audit.running = lambda now=None: None      # an earlier section left a run in progress
+check("10 a board with no [audit] enabled: a plain cue is refused (404)", audit.claim(T0)[0] == 404)
+os.environ[audit.REGISTRY_ENV] = "1"
+try:
+    check("10 …and a registry run goes on (agent mode here: 0, the caller cues the agent)", audit.claim(T0) == (0, ""), audit.claim(T0))
+    config.CFG["audit"]["enabled"] = False
+    check("10 …but a board that says `[audit] enabled = false` is left out even for the registry run (404)", audit.claim(T0)[0] == 404)
+finally:
+    os.environ.pop(audit.REGISTRY_ENV, None); config.CFG["audit"]["enabled"] = was_enabled; audit.running = _was_running
+# the loop: main, then each folder of boards_dir that holds a stackshot.toml; one board that fails does not stop the next
+bd = T / "boards"
+for n in ("beta", "alpha"):
+    (bd / n / "store").mkdir(parents=True); (bd / n / "state").mkdir()
+    (bd / n / "stackshot.toml").write_text(f'[paths]\nstore = "{bd / n / "store"}"\nstate = "{bd / n / "state"}"\n')
+config.CFG.setdefault("board_create", {})["boards_dir"] = str(bd)
+seen = []
+def fake_run(b): seen.append(b.name); return (1, "boom") if b.name == "alpha" else (0, f"ok {b.name}")
+got10 = all_boards.run(fake_run)
+check("10 the run covers the main board then every board of the folder by name, one after the other, and a failing board does not stop the next",
+      [n for n, _c, _t in got10] == ["main", "alpha", "beta"] and seen == ["main", "alpha", "beta"] and [c for _n, c, _t in got10] == [0, 1, 0], got10)
+(bd / "gamma" / "store").mkdir(parents=True); (bd / "gamma" / "state").mkdir()
+(bd / "gamma" / "stackshot.toml").write_text(f'[paths]\nstore = "{bd / "gamma" / "store"}"\nstate = "{bd / "gamma" / "state"}"\n')
+check("10 a board made after the unit was installed is in the next run with no step", [n for n, _c, _t in all_boards.run(lambda b: (0, ""))] == ["main", "alpha", "beta", "gamma"])
+cmd_main, env_main = all_boards._child(all_boards._boards.listing()[0][0])
+cmd_b, env_b = all_boards._child([b for b in all_boards._boards.listing()[0] if b.name == "alpha"][0])
+check("10 the child of a board runs `cue scheduled --registry` with that board's own config; the main board's keeps the environment's",
+      cmd_b[-3:] == ["cue", "scheduled", "--registry"] and cmd_b[1:3] == ["-m", "stackshot.audit.audit"] and env_b["STACKSHOT_CONFIG"] == str(bd / "alpha" / "stackshot.toml")
+      and env_main.get("STACKSHOT_CONFIG") == os.environ.get("STACKSHOT_CONFIG"), (cmd_b, env_b.get("STACKSHOT_CONFIG")))
+check("10 --dry-run lists every board and runs nothing", [n for n, _c, _t in all_boards.run(lambda b: 1 / 0, dry=True)] == ["main", "alpha", "beta", "gamma"])
+check("10 `audit.py boards` is a verb and a bad argument is a usage error (exit 2)", all_boards.main(["--wat"]) == 2 and audit.main(["boards", "--dry-run"]) == 0)
+# the exit code: a board that failed or timed out never fails the run (the unit's ExecStartPost scans follow only an exit 0); an unreadable board list does
+_real_one, _real_listing = all_boards._run_one, all_boards._boards.listing
+all_boards._run_one = lambda b: {"alpha": (1, "boom"), "beta": (None, "no answer in 7200 seconds")}.get(b.name, (0, f"ok {b.name}"))
+_o, _e = io.StringIO(), io.StringIO()
+with _ctx.redirect_stdout(_o), _ctx.redirect_stderr(_e):
+    rc10 = all_boards.main([])
+check("10 one failing board and one timed-out board still give exit 0, each named once as failed, and the last line counts them", rc10 == 0 and _e.getvalue().count("board alpha FAILED") == 1 and _e.getvalue().count("board beta FAILED") == 1
+      and "board gamma FAILED" not in _e.getvalue() and "4 boards run, 2 ok, 2 failed (alpha, beta)" in _o.getvalue(), (rc10, _o.getvalue(), _e.getvalue()))
+def _unreadable(*a, **k): raise OSError("registry unreadable")
+all_boards._boards.listing = _unreadable
+_o, _e = io.StringIO(), io.StringIO()
+with _ctx.redirect_stdout(_o), _ctx.redirect_stderr(_e):
+    rc10b = all_boards.main([])
+all_boards._boards.listing = lambda *a, **k: ([], [("x", "bad toml")])
+with _ctx.redirect_stdout(io.StringIO()), _ctx.redirect_stderr(io.StringIO()):
+    rc10c = all_boards.main([])
+all_boards._run_one, all_boards._boards.listing = _real_one, _real_listing
+check("10 a board list that cannot be read, or holds no board, gives a nonzero exit", rc10b == 1 and "cannot be read" in _e.getvalue() and rc10c == 1, (rc10b, rc10c, _e.getvalue()))
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": audit scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
 sys.exit(1 if fails else 0)

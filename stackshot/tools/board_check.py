@@ -7,8 +7,9 @@ afterwards; this reads the board's own config (never a live board's, never writi
 
 Two kinds of probe. The files and the config are read always: a unit check is "installed and pointing at this config" (a unit file, or a drop-in, that names this config), never "running".
 The probes that need the running board (its route through the front door, the heartbeat of its machines, the all-boards read, the main instance's brain read, `systemctl --user
-is-enabled` of its minute unit and audit timer) run with `--live` and are printed `SKIP (needs a live board)` without it, so CI (no board) is told what it did not prove.
+is-enabled` of its minute unit) run with `--live` and are printed `SKIP (needs a live board)` without it, so CI (no board) is told what it did not prove.
 The exit status is 1 when any piece fails, else 0; a skipped probe never fails. Nothing here raises: a file that cannot be read is a FAIL line (or a SKIP line for a probe).
+The audit is not checked here: one registry-level unit audits every board (audit/all_boards.py), so a board has none of its own to lack.
 """
 from __future__ import annotations
 
@@ -35,13 +36,11 @@ SKIP_HERE = "SKIP (cannot run here)"
 PROBES = ("route /client/* through the front door", "heartbeat sessions", "all-boards view read", "main instance's brain read", "units enabled (systemctl --user is-enabled)")
 # what the board's config must NOT still say: the template's own value of each (read from the shipped template, so a change to the template follows), nor leave empty
 TEMPLATE_VALUES = (("audit", "agent"), ("audit", "builder"), ("audit", "project"), ("anchor_hub", "hook_url"), ("router", "command"))
-MUST_BE_ON = (("audit", "enabled"), ("anchor_hub", "enabled"))       # false in the template: the board's units and its queue only run when true
+MUST_BE_ON = (("anchor_hub", "enabled"),)       # false in the template: the board's units and its queue only run when true
 LANE_FIX = 'a command that runs on a logged-in lane, e.g. ["salamander", "lane", "exec", "<lane>", "--", "claude"]'
 # the units a board needs, each found by what its ExecStart runs (the forms units/*.service.in have): (name, ExecStart pattern, the template that makes it)
 UNITS = (("minute", r"\bstackshot minute\b", "units/stackshot-minute.service.in"),
-         ("audit", r"\bstackshot audit cue scheduled\b", "units/stackshot-audit.service.in"),
          ("anchor-hub", r"\bstackshot anchor-hub\b", "units/anchor-hub.service.in"))
-AUDIT_TIMER = "units/stackshot-audit.timer.in"
 POINTING = "installed and pointing at this config"
 HUB_PIECES = (("anchor_hub", "hook_url"), ("anchor_hub", "enabled"))     # a board the main instance's anchor-hub serves needs neither (it has no hub of its own to address or start)
 
@@ -136,25 +135,6 @@ def installed_units(unit_dir: Path, config: Path) -> dict[str, list[str]]:
     return found
 
 
-def audit_timers(unit_dir: Path, services: list[str]) -> list[str]:
-    """The `.timer` files that start one of the audit `services`: `<service>.timer`, or a timer whose `Unit=` names it."""
-    out: list[str] = []
-    try:
-        timers = sorted(unit_dir.glob("*.timer")) if _isdir(unit_dir) else []
-    except OSError:
-        timers = []
-    for t in timers:
-        try:
-            text = _read(t)
-        except OSError:
-            continue
-        for s in services:
-            if t.name == s.removesuffix(".service") + ".timer" or s in _effective([text], "Unit"):
-                out.append(t.name)
-                break
-    return out
-
-
 def _empty(v: Any) -> bool:
     return v is None or (isinstance(v, (str, list, tuple, dict)) and not v) or (isinstance(v, str) and not v.strip())
 
@@ -225,9 +205,7 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
     for kind, _, tpl in UNITS:
         if not found[kind]:
             bad(f"unit: {kind}", f"no unit in {unit_dir} is {POINTING} (STACKSHOT_CONFIG={config}, ExecStart of the {kind} runner); a file check, not a check that it runs",
-                f"install one from {tpl} with this config" + (f" and its timer from {AUDIT_TIMER}" if kind == "audit" else ""))
-    if found["audit"] and not audit_timers(unit_dir, found["audit"]):
-        bad("unit: audit timer", f"no .timer in {unit_dir} starts {', '.join(found['audit'])}, so the audit never runs on its own ({POINTING}: a file check)", f"install the timer from {AUDIT_TIMER} beside it")
+                f"install one from {tpl} with this config")
     try:
         clients = json.loads(_read(secrets / "clients.json")) if secrets else {}
     except (OSError, ValueError):
@@ -474,7 +452,7 @@ def check(config: Path, live: bool, unit_dir: Path, name: str = "", main_config:
         problems += more_agents
         skips += agent_skips
         found = installed_units(unit_dir, config)
-        units = found["minute"] + audit_timers(unit_dir, found["audit"])
+        units = found["minute"]
     except OSError as e:
         return [f"FAIL config {config}: a file it names cannot be read ({_why(e)}). Fix: make the files and folders the config names readable by the user that runs this check"], skips
     if live:

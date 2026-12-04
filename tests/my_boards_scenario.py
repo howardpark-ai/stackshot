@@ -440,6 +440,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     r = req("GET", "/", ADA)
     check("... and its `/` is the home page, as before", r.status_code == 200 and 'class="hcard' in r.text and "<li>" not in r.text and r.headers["cache-control"] == "no-store", r.status_code)
     check("... and sign-in with no page asked for returns to `/`", _signin._landing() == "/")
+    rc = req("GET", "/closed?board=main", ADA)
+    check("... and its Closed card and Closed page keep the old address: the card is /closed, and /closed?board=main is the board's own page, no redirect", 'href="/closed"' in r.text and rc.status_code == 200 and "location" not in rc.headers and "closed?board=" not in r.text, (rc.status_code, dict(rc.headers)))
     _cfg.CFG["behind_frontdoor"].update(saved)
     _cfg.CFG["auth"]["ui_open"] = True
     r, h = req("GET", "/boards", ADA), req("GET", "/")

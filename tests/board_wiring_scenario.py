@@ -100,14 +100,15 @@ BOARD.mkdir(parents=True); CONFIG.write_text(template_board(), encoding="utf-8")
 DATA.mkdir(parents=True)
 bad, skips = run_check()
 text = "\n".join(bad)
-for piece in ("[ui] locale_dir", "[paths] fleet_names", "[audit] agent", "[audit] builder", "[audit] project", "[audit] enabled", "[router] command", "[agents_box] ssh", "[anchor_hub] enabled",
-              "[anchor_hub] hook_url", "unit: minute", "unit: audit", "unit: anchor-hub", "token", "inbox", "[paths] brain"):
+for piece in ("[ui] locale_dir", "[paths] fleet_names", "[audit] agent", "[audit] builder", "[audit] project", "[router] command", "[agents_box] ssh", "[anchor_hub] enabled",
+              "[anchor_hub] hook_url", "unit: minute", "unit: anchor-hub", "token", "inbox", "[paths] brain"):
     check(f"template board names {piece}", any(l.startswith(f"FAIL {piece}:") and ". Fix: " in l for l in bad), text)
 check("no canvas line while there are no canvases", not any("[canvas]" in l for l in bad), text)
-check("one line per piece, none doubled", len(bad) == len(set(bad)) and len(bad) == 16, len(bad))
+check("one line per piece, none doubled", len(bad) == len(set(bad)) and len(bad) == 14, len(bad))
+check("no audit unit, timer or [audit] enabled is asked of a board: one registry-level unit audits every board (audit/all_boards.py)", not any("unit: audit" in l or "[audit] enabled" in l for l in bad), text)
 check("the five live probes are skipped by name", len(skips) == 5 and all(s.startswith("SKIP (needs a live board): ") for s in skips), skips)
 rc, out = run_cli("demo-board")
-check("template board exits 1 by name", rc == 1 and "16 piece(s) missing" in out, out[-300:])
+check("template board exits 1 by name", rc == 1 and "14 piece(s) missing" in out, out[-300:])
 check("the plain output never holds a token", "tok-demo" not in out)
 
 # ---- 2. hand-completed
@@ -133,7 +134,7 @@ only("no .git in the pages", lambda: shutil.rmtree(DATA / "pages" / ".git"), "[p
 only("fleet names missing", lambda: (DATA / "session-names.tsv").unlink(), "[paths] fleet_names")
 write_units(BOARD / "other.toml")
 got, _ = run_check()
-check("units of another config count for none of the three", sorted(l.split(":")[1].strip() for l in got) == ["anchor-hub", "audit", "minute"], got)
+check("units of another config count for none of the three", sorted(l.split(":")[1].strip() for l in got) == ["anchor-hub", "minute"], got)
 write_units()
 (UNITS / "stackshot-board-demo-board-minute.service").unlink()
 (UNITS / "stackshot-board-demo-board-minute.service.d").mkdir()
@@ -257,9 +258,7 @@ check("name: not known is SKIP lines for the two probes that need it, and no pro
 # ---- 4d. units enabled, under --live
 asked = []
 chk.check(CONFIG, True, UNITS, name="demo-board", main_config=MAIN, enabled=lambda u: (asked.append(u), "")[1])
-check("enabled: asks for the minute unit and the audit timer, no others", sorted(asked) == ["stackshot-board-demo-board-audit.timer", "stackshot-board-demo-board-minute.service"], asked)
-got, _ = chk.check(CONFIG, True, UNITS, name="demo-board", main_config=MAIN, enabled=lambda u: "disabled" if u.endswith(".timer") else "")
-check("enabled: a timer that is not enabled is a FAIL unit line with the enable command", [l for l in got if "unit: " in l and "timer:" in l and "enable" in l] != [], got)
+check("enabled: asks for the minute unit only (the audit has no unit of the board's own)", sorted(asked) == ["stackshot-board-demo-board-minute.service"], asked)
 _, sk = chk.check(CONFIG, True, UNITS, name="demo-board", main_config=MAIN, enabled=lambda u: None)
 check("enabled: no systemctl (or no user bus) is one SKIP line", sum("is-enabled" in x and x.startswith("SKIP") for x in sk) == 1, sk)
 
@@ -274,11 +273,7 @@ for label, sec, key, val in (("empty [audit] agent", "audit", "agent", '""'), ("
                              ("empty [anchor_hub] hook_url", "anchor_hub", "hook_url", '""'), ("empty [router] command", "router", "command", "[]")):
     only(label, lambda: CONFIG.write_text(cli.patch(CONFIG.read_text(), sec, key, val)), f"[{sec}] {key}")
 
-# ---- 4f. units: the audit's timer, and a drop-in that clears ExecStart=
-(UNITS / "stackshot-board-demo-board-audit.timer").unlink()
-got, _ = run_check()
-check("a missing timer is FAIL unit: audit timer, names the timer template and says the check is of the files",
-      len(got) == 1 and got[0].startswith("FAIL unit: audit timer:") and "units/stackshot-audit.timer.in" in got[0] and "installed and pointing at this config" in got[0], got)
+# ---- 4f. units: a drop-in that clears ExecStart=
 write_units()
 d = UNITS / "stackshot-board-demo-board-minute.service.d"; d.mkdir(); (d / "z.conf").write_text("[Service]\nExecStart=\n")
 got, _ = run_check()

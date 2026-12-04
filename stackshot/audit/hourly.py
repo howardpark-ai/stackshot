@@ -95,8 +95,8 @@ def last_line(meta: dict[str, Any] | None, now: float | None = None) -> dict[str
     return best
 
 
-def unread_run(meta: dict[str, Any] | None, now: float | None = None) -> tuple[int, bool]:
-    """(how many of the item's newest audit lines in a row are `unread` ones, whether one of them was already told to the project's lead). The newest line counts first and the run ends at the first line that is not one (a line dated far ahead of `now` is not read, as in `last_line`).
+def unread_run(meta: dict[str, Any] | None, now: float | None = None, key: str = "told") -> tuple[int, bool]:
+    """(how many of the item's newest audit lines in a row are `unread` ones, whether one of them was already told: `key` "told" = to the project's lead, "mover_told" = to the item's mover). The newest line counts first and the run ends at the first line that is not one (a line dated far ahead of `now` is not read, as in `last_line`).
     What audit_ticks._unread_alarm reads: two in a row is an audit fault, told once per run."""
     n, told = 0, False
     for e in sorted(_log.log_of(meta), key=lambda x: x["at"], reverse=True):
@@ -105,7 +105,7 @@ def unread_run(meta: dict[str, Any] | None, now: float | None = None) -> tuple[i
         if e.get("kind") != KIND_UNKNOWN or not e.get("unread"):
             break
         n += 1
-        told = told or bool(e.get("told"))
+        told = told or bool(e.get(key))
     return n, told
 
 
@@ -286,7 +286,9 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
     if why:      # unknown, not idle: nothing is verified and nothing is stamped, but the item is not marked idle either (audit/hand_idle.py reads `audit_idle` alone), so it is not handed on over a subagent that may be building it
         out = {"text": f"{PREFIX}{dt.datetime.fromtimestamp(now, _cfg.tz()).strftime('%H:%M')}: {why}, nothing verified", "verified": [], "recorded": [], "kind": KIND_UNKNOWN, "mover": mover}
         if not readable:
-            out["unread"] = unread      # the audit's own fault, not the item's: what `unread_run` counts (a subagent that is tied to no item is a real subagent, not a fault)
+            out["unread"] = unread
+            out["silent"] = now - last      # seconds since the item's last activity: over `HOUR` is what tells the mover (audit_ticks._unread_alarm)
+            # the audit's own fault, not the item's: what `unread_run` counts (a subagent that is tied to no item is a real subagent, not a fault)
         return out
     state = ""
     try:

@@ -25,7 +25,7 @@
 #                                   and stackshot-puller.service, plus stackshot-portal-sync.service and its drop-in only when
 #                                   [portal] account_id is set, anchor-hub.service only when [anchor_hub] enabled = true, and
 #                                   stackshot-audit.{service,timer} only when [audit] enabled = true (the timer enabled and
-#                                   started: it only arms the schedule, the audit, or its cue in mode "agent", runs at [audit] at),
+#                                   started: it only arms the schedule, the audit, or its cue in mode "agent", runs at [audit] at: one unit for the machine, which audits every board of the registry; `at = "hourly"` is every hour),
 #                                   stackshot-memo-files-clean.{service,timer} on every box unless the run has STACKSHOT_READ_ONLY=1 (the daily pass over the memo-box files; the timer enabled and started, the service never started here),
 #                                   stackshot-unit-freshness.{service,timer} on every box unless the run has STACKSHOT_READ_ONLY=1 (every 10 minutes: which commit each server unit runs, against the last-good record; the timer enabled and started, the service never started here),
 #                                   stackshot-standby-push.{service,timer} only when [standby_copy] push_to is set (the timer enabled and
@@ -92,7 +92,7 @@ PORT="$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" 
 TZNAME="$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get instance.timezone)"; TZNAME="${TZNAME:-UTC}"
 PORTAL=0; [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get portal.account_id)" ] && PORTAL=1       # the portal-sync unit and its drop-in
 HUB=0; case "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get anchor_hub.enabled | tr '[:upper:]' '[:lower:]')" in true|1|yes) HUB=1 ;; esac   # anchor-hub's user unit
-read -r AUDIT AUDIT_AT RUNNER_PROCESS AUDIT_PROJECT < <(STACKSHOT_CONFIG="$CONFIG" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c; print(int(c.audit_enabled()), ",".join(c.audit_at()), c.runner_process(), c.audit_project())' "$CHECKOUT")   # the audit's timer pair, its HH:MM times (comma-joined: one OnCalendar line each), and [runner] process ("inline" for any value but "unit")
+read -r AUDIT AUDIT_AT RUNNER_PROCESS AUDIT_PROJECT < <(STACKSHOT_CONFIG="$CONFIG" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c; print(int(c.audit_enabled()), ",".join(c.audit_times()), c.runner_process(), c.audit_project())' "$CHECKOUT")   # the audit's timer pair, its HH:MM times (comma-joined: one OnCalendar line each), and [runner] process ("inline" for any value but "unit")
 UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
 server_python() {   # python as the services run it (uv run --project --locked --extra server): the one that has the registry database's driver, so a step that reads the registry (the front door check below, the splitter's board routes) reads the database and not its last-good copy
     "$UV" run --project "$CHECKOUT" --locked --extra server python "$@"

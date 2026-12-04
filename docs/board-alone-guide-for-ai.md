@@ -92,7 +92,7 @@ Do not pass `--yes` unless every answer is given as a flag. `--yes` fills gaps w
 | `[stall] enabled` | `true` | Moves an open item on when its mover session is idle past `minutes`. Needs `[model] handoff`. It leaves alone a pane the CLI's registry does not show, and its last rung (one message to the fleet's builder) needs `[fleet] operator_session`, which a board-alone install leaves empty (stackshot/waits/stall.py header) |
 | `[ladder] enabled` | `false` | The one-ladder rework of the hand-off and stall ladders. Leave off |
 | `[board_check] mode` | `"off"` | Optional later: `"note"` or `"block"` |
-| `[audit] enabled` | `false` | No daily audit timer |
+| `[audit] enabled` | `false` | No audit timer |
 | `[github] sync` | `false` | No GitHub item mirror |
 | `[anchor_hub] enabled` | `false` | No anchor-hub unit |
 | `[portal] account_id` | `""` | No portal-sync unit |
