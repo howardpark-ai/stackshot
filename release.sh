@@ -98,6 +98,7 @@
 #                                 Nothing says such a merge came through the queue, so the gate is closed for it (4b) and the deploy waits for main's tests (4d).
 #                                 Then the head branch: the open PRs based on it (`gh pr list --base`) are retargeted to main (`gh pr edit --base main`, one log line each), and the branch is
 #                                 deleted best-effort; a PR that cannot be listed or retargeted keeps the branch and the log says why (GitHub closes a PR whose base is deleted), the release goes on;
+#                                 While it waits (3a) it also runs tools/sweep_queue_runs.py: once at the enqueue, then at most every 3 min, it cancels the unfinished merge_group runs of entries the queue has replaced (their branch under gh-readonly-queue/ is gone; they hold the free plan's 20-job cap). Soft: a failure is one log line and the release goes on. RELEASE_SWEEP_QUEUE names another program, empty turns it off.
 #                                 4. the deploy lock: the deploy runs under an exclusive flock on <paths.state>/releases/deploy.lock, waited for up to 15 min (DEPLOY_LOCK_WAIT, seconds); past that the release fails "deploy lock":
 #                                 merged, not deployed (./deploy.sh by hand once it is free). Two releases never deploy at once, and the waits for GitHub happen before and outside the lock, so no release waits for another one's CI. The lock is released when
 #                                 deploy.sh returns; fd 9 is closed for every child (a service a deploy leaves behind never inherits it). Only release.sh takes it: a deploy.sh run by hand does not;
@@ -279,6 +280,7 @@ LOCK_FILE="${DEPLOY_LOCK_FILE:-$LOGDIR/deploy.lock}"      # next to the other re
 LOCK_WAIT="${DEPLOY_LOCK_WAIT:-900}"                      # seconds: a deploy takes seconds to a few minutes (healthz waits up to 180 s), so 15 min is a stuck one
 REGEN_MAX="${RELEASE_REGEN_MAX:-1}"                      # snapshot regenerations (2a) at most in one release: a second conflict after the first push may be a real one, and a loop is never the answer
 SNAPSHOT_REGEN="${RELEASE_SNAPSHOT_REGEN:-$HERE/tools/snapshot_regen.py}"   # the helper that mends a conflict on tests/tool_text.snapshot.json alone; RELEASE_SNAPSHOT_REGEN lets the tests point at a stub
+SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE:-$HERE/tools/sweep_queue_runs.py}"   # cancels the runs of merge-queue entries the queue has replaced (step 3 below); RELEASE_SWEEP_QUEUE names another program (tests), empty turns the sweep off
 TESTS_CHECK="${RELEASE_TESTS_CHECK:-suites}"             # the PR check (the job of tests.yml, the required one) that must be reported before a verdict of the checks counts: a quick check alone must not read as a pass
 QUEUE_WAIT="${RELEASE_QUEUE_WAIT:-10800}"   # seconds a PR may stay in GitHub's merge queue before the release gives up waiting (3 h: an entry's checks time out after 60 min, and a PR behind a failure is rebuilt and tested again)
 RUNNER_WAIT="${RELEASE_RUNNER_WAIT:-1200}"   # seconds a merge-queue entry's jobs may wait `queued` for a runner before the wait for the merge says so, once, in the log (20 min): on the GitHub Free plan only 20 jobs run at once, so an entry can wait an hour for a runner and look like a slow test run; the line changes nothing else, and the entry still waits up to QUEUE_WAIT
@@ -1678,15 +1680,26 @@ except Exception: pass' 2>/dev/null)" || return 0
     runner_told=1; say "$out"
     return 0
 }
+sweep_queue() {   # while the release waits on GitHub's merge queue: cancels the unfinished merge_group runs of entries the queue has replaced (tools/sweep_queue_runs.py), so they stop holding the runner cap. Fails soft: any failure is one log line, never a failed or paused release
+    trace "fn sweep_queue"
+    local out rc=0
+    [ -n "$SWEEP_QUEUE" ] || return 0
+    out="$(timeout 300 python3 "$SWEEP_QUEUE" --repo "$REPO" 2>&1 9>&-)" || rc=$?
+    if [ $rc -ne 0 ]; then say "queue sweep: exit $rc, the release goes on: $(printf '%s' "$out" | tail -n 1 | cut -c1-200)"
+    elif [ "$(printf '%s\n' "$out" | grep -c '^cancel ')" -gt 0 ]; then say "queue sweep: $(printf '%s\n' "$out" | tail -n 1)"; fi
+    return 0
+}
 wait_merged() {   # after the enqueue call, in run(): reads the PR until it is MERGED (0, the merge commit in $mergeoid) or has left the merge queue without merging (1, GitHub's reason in $removed_why). A PR closed meanwhile, or still
     trace "fn wait_merged"
                   # waiting after QUEUE_WAIT, fails the release. The reads are every POLL_QUEUE s once the entry shows (every 10 s before, for QUEUE_GRACE: GitHub shows a new entry a moment late); one that cannot be read is waited out like
                   # a pending one. Leaving the queue is believed on the second read, 10 s after the first (the entry can vanish a moment before the PR shows merged), and only after the PR was read for MERGED up to three more times,
                   # 10 s apart, and the timeline for the removal (a merged PR is never reported as removed). $via_queue is the enqueue call's (1: the queue took the PR). Runs inside run()
-    local t0 now waited said=0 seen=0 absent=0 unread=0 poll=10 tries orph_at=-1 inq oid on_txt on_has on_be runner_told=0
+    local t0 now waited said=0 seen=0 absent=0 unread=0 poll=10 tries orph_at=-1 inq oid on_txt on_has on_be runner_told=0 sweep_at=-1
     t0="$(date +%s)"; mergeoid=""; removed_why=""; gq_state=""; gq_oid=""; gq_entry=""
     while :; do
         now="$(date +%s)"; waited=$((now - t0)); inq=0
+        # the queue sweep: on the first pass (the enqueue) and then at most every 3 min; soft, see sweep_queue
+        if [ $sweep_at -lt 0 ] || [ $((waited - sweep_at)) -ge 180 ]; then sweep_at=$waited; sweep_queue; fi
         if ghq_read "$pr"; then
             unread=0
             case "$gq_state" in
