@@ -171,7 +171,7 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
         with _anc.LOCK:            # read again under the lock the sweep and the anchor wait take (anchors.LOCK, across processes): another writer's entry or removal since the read above is kept
             store = _anc.load()
             if add:
-                _anc.add(store, key, add, scope, by=who)
+                _anc.add(store, key, add, scope, by=who, account_ok=_cfg.personal_owner_ok(who))
             if remove:
                 _anc.remove(store, key, remove)
             _anc.save(store)

@@ -181,7 +181,7 @@ def reads_own_account(aid: str) -> bool:
     """Does the anchor id (see anchor_id) make the hub read a person's own account: a Gmail thread or query, a Drive file, a Slack direct message (channel id `D...`) or a repo's notifications (read with a
     person's token). Only a personal board may hold one (`[board] kind`; core/config.py kind_of)."""
     a = str(aid or "")
-    return a.startswith(("gmail:", "drive:")) or a.startswith("slack:D") or (a.startswith("github:") and a.endswith("@notifications"))
+    return a.startswith(("gmail:", "drive:")) or re.match(r"slack:[DG]", a, re.I) is not None or (a.startswith("github:") and a.endswith("@notifications"))
 
 
 def anchor_id(url: str) -> str | None:
@@ -1073,14 +1073,19 @@ def bindings(store: dict | None = None, all_items: list | None = None, reg: dict
 
 
 # ---------- edits (the server's tool) ----------
-def add(store: dict, project: str, urls: list[str], scope: list[str] | None, by: str) -> list[dict[str, Any]]:
+def add(store: dict, project: str, urls: list[str], scope: list[str] | None, by: str, account_ok: bool = False) -> list[dict[str, Any]]:
     """Add URLs (or widen an existing anchor's scope: adding a URL already present with new items unions the items;
     adding it project-wide makes it project-wide). A URL that is already there is put on again, so its `added` time is now: the anchor sweep's quiet rule counts its 14 days from the later of the
-    issue's last activity and `added`, and an anchor someone has just added again must not go on the next tick. Returns the project's list."""
+    issue's last activity and `added`, and an anchor someone has just added again must not go on the next tick. Returns the project's list.
+    The one place an anchor is stored, so the one place the board's kind is kept: an anchor that reads a person's own account (reads_own_account) is stored only with `account_ok` (the caller has
+    checked the signed caller is the personal board's owner: config.personal_owner_ok) and only on a personal board; any other is skipped with one line, never raised."""
     lst = store.setdefault(project, [])
     now = time.time()
     for u in urls:
         u = u.strip()
+        if reads_own_account(anchor_id(split_fragment(u)[0]) or "") and not (account_ok and _cfg.board_kind() == "personal"):
+            print(f"anchors: not stored on {project}: {u[:60]!r} reads a person's own account and this board is not personal, or the caller is not its owner", file=_sys.stderr, flush=True)
+            continue
         cur = next((e for e in lst if e.get("url") == u), None) or next((e for e in lst if same_url_key(e.get("url", "")) == same_url_key(u)), None)   # [github.moved]: the old-name entry of the same PR is the one
         if cur is None:
             lst.append({"url": u, "items": sorted(set(scope)) if scope else None, "added": now, "by": by})

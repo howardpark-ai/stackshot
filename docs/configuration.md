@@ -172,13 +172,14 @@ kind = "personal"   # or "shared"
 
 - `personal`: one owner. Its owner's agents (the sessions that act for its one member) may read the owner's own accounts: the mailbox, Drive, Slack direct messages and GitHub notifications.
 - `shared`: several members. A shared board never reads a person's own accounts, for anyone.
-- No `kind`, or any other word: the board counts as `shared`. The config notes (`doctor`, the start and a reload) say so when a board has `[anchor_hub]` settings and no kind, or a kind that is neither word, or a personal board with more than one member.
+- No `kind`, or any other word: the board counts as `shared`. The config notes (`doctor`, the start and a reload) say so when a board has `[anchor_hub]` settings and no kind, or a kind that is neither word, or a personal board with more than one member (that board is treated as shared, at every read, until it has one member again).
 
 What the kind decides, all in the same release:
 
 | Where | On a shared board | On a personal board |
 |---|---|---|
-| `anchors` tool, adding `gmail:`, `drive:`, a Slack direct message (`slack:D...`) or `github:<repo>@notifications` | refused, naming the rule | allowed for the owner and the owner's agents; refused for any other caller, and when no caller is known |
+| `anchors` tool, adding `gmail:`, `drive:`, a Slack direct message or group direct message (`slack:D...`, `slack:G...`) or `github:<repo>@notifications` | refused, naming the rule | allowed for the owner and the owner's agents; refused for any other caller, and when no caller is known |
+| The server's own filing of an anchor wait (a `next` line that waits on a link) | a Gmail, Drive or Slack direct message link is never filed as an anchor | the same: only the `anchors` tool adds one, for the owner |
 | `[anchor_hub] sent_mail_watch` | read as `"off"` | as set |
 | The anchor hub's delivery | routes of those sources to the board are dropped, and the drop is logged with the board's name | delivered |
 

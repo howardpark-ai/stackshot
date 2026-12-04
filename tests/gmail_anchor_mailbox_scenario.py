@@ -416,10 +416,10 @@ for _lbl, _a, _b in (("#inbox and #all", URL_I, URL_A), ("/u/0/ and /u/1/", URL_
     out = anc.remove(st, PAGE, [_b])
     check(f"stored pair ({_lbl}): removing one form removes both entries, the page's list and the store included", out == [] and PAGE not in st, [out, st])
     st = pair(_a, _b)
-    anc.add(st, PAGE, [_b], ["a3"], by="x")
+    anc.add(st, PAGE, [_b], ["a3"], by="x", account_ok=True)
     check(f"stored pair ({_lbl}): adding the URL of one entry with another item widens that entry and adds no third", [(e["url"], e["items"]) for e in st[PAGE]] == [(_a, ["a1"]), (_b, ["a2", "a3"])], st[PAGE])
     st = pair(_a, _b)
-    anc.add(st, PAGE, [f"https://mail.google.com/mail/u/2/#sent/{TID}"], ["a3"], by="x")
+    anc.add(st, PAGE, [f"https://mail.google.com/mail/u/2/#sent/{TID}"], ["a3"], by="x", account_ok=True)
     check(f"stored pair ({_lbl}): adding a third form with another item widens the first entry and adds no third", [(e["url"], e["items"]) for e in st[PAGE]] == [(_a, ["a1", "a3"]), (_b, ["a2"])], st[PAGE])
 st = pair(URL_I, URL_A, i1=("a1",), i2=("a1", "a2"))
 check("stored pair (one item in both): the item's list has the thread once, the first URL added, and its anchors merge the items",

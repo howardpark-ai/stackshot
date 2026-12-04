@@ -723,8 +723,12 @@ def kind_of(value: Any) -> str:
 
 
 def board_kind(cfg: dict[str, Any] | None = None) -> str:
-    """The kind of the board this config runs: `[board] kind` through `kind_of`."""
-    return kind_of(get("board", "kind", default=None, cfg=cfg))
+    """The kind of the board this config runs, the one every consumer reads: `[board] kind` through `kind_of`, except that a personal board with more than one member is shared (it is one
+    person's board no longer, and a mailbox read for its first member must not reach the others). The members are read as they are now, so a members change at run time counts."""
+    k = kind_of(get("board", "kind", default=None, cfg=cfg))
+    if k == "personal" and len(_members().build(cfg) if cfg is not None else _members().members()) > 1:
+        return "shared"
+    return k
 
 
 def kind_line(cfg: dict[str, Any] | None = None) -> str:

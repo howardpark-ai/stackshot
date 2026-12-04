@@ -210,5 +210,87 @@ check("notes: a board that says personal or shared is quiet", notes_of("", "pers
 two = notes_of('\n[[members]]\nname = "Second"\nemails = ["second@example.com"]\n', "personal")
 check("notes: a personal board with two members is told", len(two) == 1 and "more than one member" in two[0], two)
 
+# ---- a Slack group direct message, either case of the id letter
+from stackshot.anchors import anchors as _ancmod
+check("anchors: a Slack direct message or group direct message (D or G, any case of the letter) reads an account; a channel (C) does not",
+      all(_ancmod.reads_own_account(a) for a in ("slack:D01", "slack:G01", "slack:g01", "slack:d01")) and not any(_ancmod.reads_own_account(a) for a in ("slack:C01", "slack:c01")))
+set_kind("personal")
+out = add(OWNER, "slack:G0123ABCD")
+check("tool: the owner of a personal board adds a Slack group direct message", out.startswith("OK") and "slack:G0123ABCD" in stored(), out)
+set_kind("shared")
+(main_root / "store/anchors.json").write_text("{}")
+out = add(OWNER, "slack:G0123ABCD")
+check("tool: a shared board refuses a Slack group direct message", out.startswith("REFUSED") and stored() == [], out)
+
+# ---- a personal board with more than one member is shared, whatever else reads the kind
+members0 = cfg.CFG.get("members")
+two_members = [{"name": "Oliver", "emails": [OWNER]}, {"name": "Second", "emails": ["second@example.com"]}]
+set_kind("personal")
+check("kind: a personal board with one member is personal", cfg.board_kind() == "personal" and cfg.personal_owner_ok(OWNER))
+cfg.CFG["members"] = two_members
+check("kind: the same board is shared once a second member is there (a members change at run time counts)", cfg.board_kind() == "shared" and not cfg.personal_owner_ok(OWNER), cfg.board_kind())
+check("kind: board_kind of a config dict reads its own members", cfg.board_kind({"board": {"kind": "personal"}, "members": two_members}) == "shared" and cfg.board_kind({"board": {"kind": "personal"}, "members": two_members[:1]}) == "personal")
+cfg.CFG["anchor_hub"]["sent_mail_watch"] = "on"
+check("sent mail: a personal board with two members reads the watch as off", sent_match.mode() == "off", sent_match.mode())
+out = add(OWNER, GM)
+check("tool: a personal board with two members refuses the owner's Gmail anchor", out.startswith("REFUSED") and GM not in stored(), out)
+check("hub: a personal board with two members has its Gmail route dropped", core._personal_only("x", cfg.board_kind({"board": {"kind": "personal"}, "members": two_members}), {GM: [], GH: []}) == {GH: []})
+t2 = tomllib.loads(toml_of(main_root, "personal", '\n[[members]]\nname = "Second"\nemails = ["second@example.com"]\n'))
+check("notes: the two-member note says the board is treated as shared", any("treated as shared" in n for n in config_notes.notes(t2) if "more than one member" in n), config_notes.notes(t2))
+if members0 is None: cfg.CFG.pop("members", None)
+else: cfg.CFG["members"] = members0
+check("kind: with the members back to one the board is personal again", cfg.board_kind() == "personal")
+
+# ---- no account-read anchor is stored off a personal board in any path: the one add function, and the wait-end filing pass
+import time
+(T / "fleet/a/sessions.json").write_text(json.dumps({"00000000-0000-4000-8000-000000000001": {"name": "team-back", "machine": "a"}}))
+(main_root / "store/g").mkdir(parents=True, exist_ok=True)
+from stackshot.service import wait_fixes as _wf
+from stackshot.waits import wait_end as _we
+from stackshot.service import wait_gates as _wg
+from stackshot.service import event_waits as _evw
+_wg._evwait_preread = lambda kind, phrase: None
+_evw.evw_boxes = lambda: {}
+set_kind("shared")
+store_add: dict = {}
+_ancmod.add(store_add, "projects/alpha", [GM, "drive:1AbCdEfGh", "slack:G0123ABCD", "slack:D0123ABCD", "github:acme/widgets@notifications", GH], None, by="x")
+check("add: on a shared board the add itself stores no account-read anchor and keeps the GitHub one", [e["url"] for e in store_add["projects/alpha"]] == [GH], store_add)
+store_add = {}
+set_kind("personal")
+_ancmod.add(store_add, "projects/alpha", [GM], None, by="x")
+check("add: with no owner check done (no account_ok) a personal board stores none either", store_add.get("projects/alpha") == [], store_add)
+_ancmod.add(store_add, "projects/alpha", [GM], None, by="x", account_ok=True)
+check("add: with the owner check done a personal board stores it", [e["url"] for e in store_add["projects/alpha"]] == [GM], store_add)
+set_kind("shared")
+_ancmod.add(store_add, "projects/alpha", ["drive:1AbCdEfGh"], None, by="x", account_ok=True)
+check("add: account_ok never lets a shared board store one", [e["url"] for e in store_add["projects/alpha"]] == [GM], store_add)
+
+NOW = time.time(); OLD = NOW - 3 * 3600
+def wait_item(i: int, nxt: str) -> str:
+    d = {"id": str(i), "subject": f"[home] item {i}", "description": "- A thing, finished when it works", "status": "open", "updated": OLD, "written_at": OLD, "written_by": "team-back",
+         "state_updated": OLD, "confirmed": OLD, "metadata": {"owner": "00000000-0000-4000-8000-000000000001", "project": "projects/alpha", "state": "doing", "needs": ["team-back"], "next": nxt}}
+    (main_root / f"store/g/{i}.json").write_text(json.dumps(d)); return f"g{i}"
+def wait_pass(kind: str | None, url: str, i: int) -> tuple[dict, list[str]]:
+    set_kind(kind); (main_root / "store/anchors.json").write_text("{}")
+    gid = wait_item(i, f"team-back: wait for the reply in {url}")
+    item = json.loads((main_root / f"store/g/{i}.json").read_text())
+    gaps = _we.item_gaps(gid, item["metadata"], "team-back", "alive", _wf._wait_end_facts(), lambda ref: "", lambda a, b: a == b, NOW)
+    plans = [g for g in gaps if g.plan.get("op") == "anchor"]
+    if not plans: return {"nogap": True}, []
+    g = plans[0]
+    try: res = _wf._wait_end_fix(gid, {**g.plan, "token": g.token, "line": g.line, "pos": g.pos, "kind": g.kind}, NOW)
+    except Exception as e: res = {"raised": f"{type(e).__name__}: {e}"}
+    return res, stored()
+ACCOUNT = ("https://mail.google.com/mail/u/0/#all/18c3a1b2c3d4e5f6", "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUv/edit", "https://acme.slack.com/archives/D0123ABCD/p1700000000", "https://acme.slack.com/archives/G0123ABCD")
+n = 9100
+for kind in ("shared", "personal"):
+    for u in ACCOUNT:
+        n += 1
+        res, got = wait_pass(kind, u, n)
+        check(f"wait end: on a {kind} board the pass stores no anchor for {u.split('/')[2]} and does not raise", "raised" not in res and "nogap" not in res and not res.get("fixed") and got == [], (res, got))
+    n += 1
+    res, got = wait_pass(kind, "https://github.com/acme/widgets/issues/5", n)
+    check(f"wait end: on a {kind} board the pass still files an ordinary GitHub link as an anchor", res.get("fixed") is True and got == ["https://github.com/acme/widgets/issues/5"], (res, got))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
