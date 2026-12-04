@@ -62,8 +62,8 @@ _BOARD_OF = "the members'" if _SEVERAL else f"{_members.first_name()}'s"      # 
 
 
 def _request_lang(request) -> str:
-    """The language a request's page is drawn in: the signed-in person's stored choice (uiprefs.lang_of) when that language has a catalog loaded (i18n.available), else English. Worked out once per
-    request (kept on request.state); a visitor not signed in, a person who never picked one and a board with no locale folder read English without a second look at the catalog."""
+    """The language a request's page is drawn in: the signed-in person's stored choice (uiprefs.lang_of) when that language has a catalog loaded (i18n.available), else the board's default. Worked out once per
+    request (kept on request.state); a visitor not signed in and a board with no locale folder read English without a second look at the catalog; a signed-in person who never picked reads the board's default (i18n.board_default: Korean when the locale folder holds a loaded ko.json, else English), and a saved choice, English included, wins."""
     try:
         got = getattr(request.state, "ui_lang", None)
         if got is not None:
