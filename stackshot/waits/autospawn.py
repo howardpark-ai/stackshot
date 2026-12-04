@@ -3,7 +3,7 @@
 The rule (stage 1 of the scoped engineer auto-spawn; the plan is kept on the owner's dev board): an open p1 or p2 item its project's lead moves, with no real progress for
 [autospawn] idle_minutes (60) (`last_activity.PROGRESS_KINDS`: a step done, a pull request opened or merged, a commit, a passed verification; not a confirm, a next or work-line edit), while that lead holds more than
 [autospawn] busy_over (5) open p1/p2 items across every board, and with no scoped engineer on it, gets ONE request to sala for a scoped engineer. The server counts the caps before it asks: [autospawn] per_project (1)
-and total (4) engineers at once. The feature is off unless [autospawn] enabled = true.
+and total (4) engineers at once, an engineer asked for and still pending counting like a running one; one pass raises at most [autospawn] per_pass (2) requests. The feature is off unless [autospawn] enabled = true.
 
 sala's answer is its exit code (OUTCOMES): 0 spawned, 10 the door is off (fails closed), 11 a cap reached, 12 logged no-op, 13 refused, 14 an engineer is already on the item, 15 stuck (asked, no engineer)."""
 from __future__ import annotations
@@ -15,6 +15,7 @@ MINUTES = 60.0          # [autospawn] idle_minutes: no real progress for this lo
 BUSY_OVER = 5           # [autospawn] busy_over: the lead holds more than this many open p1/p2 items
 PER_PROJECT = 1         # [autospawn] per_project: scoped engineers at once on one project's items
 TOTAL = 4               # [autospawn] total: scoped engineers at once
+PER_PASS = 2            # [autospawn] per_pass: requests to sala one pass (one minute) may raise; the rest wait for the next pass
 GAP = 3600.0            # a refused or closed-door item is asked again at most once in this long
 PENDING_RETRY = 300.0   # a stuck spawn (15) is asked once more after this long
 PRIORITIES = ("p1", "p2")
@@ -64,6 +65,16 @@ def count(raw: Any, default: int) -> int:
         return v if v >= 1 else default
     except (TypeError, ValueError):
         return default
+
+
+def live(rec: dict[str, Any] | None) -> bool:
+    """Does this record's engineer count toward the caps: one running (active) or one asked for and still pending (a stuck 15; it may yet appear)."""
+    return bool(rec) and bool(rec.get("active") or rec.get("code") == STUCK)
+
+
+def refusable(*words: str) -> bool:
+    """A project key, lead or item id that starts with `-` would read as an option on the spawn command line: it is refused before any request."""
+    return any(w.lstrip().startswith("-") for w in words)
 
 
 def idle(prog_at: float, since: float, now: float, mins: float) -> bool:

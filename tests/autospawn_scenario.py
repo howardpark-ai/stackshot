@@ -9,6 +9,7 @@ the caps (1 per project, 4 in all); [autospawn] enabled (default false) switches
   4  busy is MORE than 5 open p1/p2 items, counted over every board
   5  the caps: a refusal sends ONE message to the escalation agent, the cap frees when the item closes
   6  sala's exit codes 10, 11, 12, 13, 14, 15, a stuck call, a missing sala and the `sala` setting
+  6b the verifier's notes: a pending spawn counts toward the caps, per_pass, a save per request, an option-like key refused
   7  the alarm is unchanged
 
     tests/run-suite autospawn        → exit 0 / 1"""
@@ -239,6 +240,31 @@ os.environ["STACKSHOT_SALA"] = str(FAKE)
 board(); on(sala=str(FAKE)); os.environ["STACKSHOT_SALA"] = str(T / "no-such-sala"); code(0); tick(0)
 check("6 [autospawn] sala names the command, before the environment", tick(61) == ["a1"], calls())
 os.environ["STACKSHOT_SALA"] = str(FAKE)
+
+# ================================================================ 6b. the verifier's notes: pending counts, a per-pass limit, a save per request, an option-like key
+board(idle=(1, 2)); on(per_project=1); code(15); tick(0); tick(61)
+check("6b a spawn still pending (exit 15) counts toward the cap: the second item is over the per-project cap, ONE request", len(calls()) == 1 and "cap 1 per project" in (desk_told() or [[0, 0, ""]])[0][2], (calls(), TOLD))
+tick(67)
+check("6b …and the pending item's own retry is not blocked by its own count", len(calls()) == 2 and "--reason a1" in calls()[1], calls())
+d = rd(1); d["status"] = "closed"; put(1, d); tick(70)
+check("6b …a pending engineer whose item closed stops counting", not json.loads((T / "state/autospawn.json").read_text())["items"].get("a1"))
+
+board(idle=(1, 2, 3)); on(per_project=9, total=9, per_pass=2); code(0); tick(0)
+check("6b a pass raises at most per_pass requests", tick(61) == ["a1", "a2"] and len(calls()) == 2, calls())
+check("6b …the item left over is asked for in the next pass", tick(62) == ["a3"] and len(calls()) == 3, calls())
+
+board(idle=(1, 2)); on(per_project=9, total=9, per_pass=9); code(0); tick(0)
+SAVES = []; _save = auto_svc.save
+auto_svc.save = lambda d: (SAVES.append(sorted(d["items"])), _save(d))[1]
+try: tick(61)
+finally: auto_svc.save = _save
+check("6b the state is saved after each request, not once at the end of the pass", SAVES[0] == ["a1"] and SAVES[1] == ["a1", "a2"], SAVES)
+
+board(); on(); code(0)
+before = len(calls())
+check("6b a project key, lead or item id that starts with `-` is refused before the command line: no request",
+      all(auto_svc.ask_sala(g, p_, l) == (13, {}) for g, p_, l in (("a1", "--evil", LEAD), ("a1", "projects/alpha", "-x"), ("-a1", "projects/alpha", LEAD))) and len(calls()) == before, calls())
+check("6b …an ordinary key still goes through", auto_svc.ask_sala("a1", "projects/alpha", LEAD)[0] == 0 and len(calls()) == before + 1, calls())
 
 # ================================================================ 7. a release with the switch off changes nothing for a board that never set it
 board(); _cfg.CFG["autospawn"] = {}
