@@ -111,6 +111,11 @@ class H1(http.server.BaseHTTPRequestHandler):
             ASKED.append(("GET", self.path))
             ids = [x for x in (re.search(r"ids=([^&]*)", self.path) or [0, ""])[1].replace("%2C", ",").split(",") if x]
             return self._send(200, json.dumps({g: "tok-" + g for g in ids}))
+        m = re.fullmatch(r"(?:/(side))?/items/(a\d+)/brief", path)
+        if m:      # the panel's fetch of an item's brief: the article of the board the address names, drawn with that board's own root-relative addresses
+            ASKED.append(("GET", self.path)); b = m.group(1) or "main"
+            return self._send(200, f'<article class="bitem" data-fp="{b}-{m.group(2)}"><div class="bbody"><h1 id="brief-title">{b} item {m.group(2)}</h1>'
+                                   f'<a class="inlink" href="/items/{m.group(2)}/files">files</a><form class="plain" method="post" action="/items/{m.group(2)}/answer"></form></div></article>', "text/html; charset=utf-8")
         if self.path == "/?board=main":
             return self._send(200, page_one, "text/html; charset=utf-8")
         if path == "/":
@@ -151,6 +156,14 @@ HEADS = r"""() => {
   }
   out.parents = [document.getElementById('boards').parentElement.id, [...document.querySelectorAll('#boards>section')].map(e => e.id), document.querySelectorAll('#boards details.sfold').length, [...document.querySelectorAll('#boards details.sfold')].filter(x => !x.parentElement.matches('section[id]>details.fold')).length];
   holder.remove(); return out; }"""
+PAIR = r"""() => { const o = {}, s = {}; let side_n = 0, tabbed = 0, marked = 0;
+  document.querySelectorAll('li.irow.hrow a.ir-link').forEach(a => { const h = a.getAttribute('href'), li = a.closest('li'); let m;
+    if ((m = /^\/items\/(a\d+)$/.exec(h))) o[m[1]] = h;
+    else if ((m = /^\/side\/items\/(a\d+)$/.exec(h))) { s[m[1]] = h; side_n++; if (a.hasAttribute('target')) tabbed++; if (li.getAttribute('data-bd') === 'side') marked++; } });
+  return {both: Object.keys(o).filter(k => k in s), side_n, tabbed, marked}; }"""
+# the panel's key matcher on made-up rows: the other board's good row, a link that names another board, a longer path, an own row
+KEYS = r"""() => { const t = (bd, href) => { const li = document.createElement('li'); li.className = 'irow hrow'; if (bd) li.setAttribute('data-bd', bd); li.innerHTML = '<a class="ir-link" href="' + href + '">x</a>'; document.body.appendChild(li); const r = window.ssBrief.takes(li.firstChild); li.remove(); return r; };
+  return [t('side', '/side/items/a1'), t('side', '/other/items/a1'), t('', '/x/y/items/a1'), t('', '/items/a1')]; }"""
 OFF = r"""() => [...document.querySelectorAll('section.bsec.off')].map(s => ({id: s.id, count: s.querySelectorAll('.count').length, rows: s.querySelectorAll('li').length, why: (s.querySelector('p.why') || {}).textContent || ''}))"""
 grounds = {}
 
@@ -252,6 +265,31 @@ with sync_playwright() as p:
             pg.click(dsel, force=True); pg.wait_for_timeout(700)
             posts = [a for a in ASKED if a[0] == "POST"]
             check(f"{tag}: the Done chip of this board's step posts act=done to /items/<id>/answer", len(posts) == 1 and re.fullmatch(r"/items/a\d+/answer", posts[0][1]) and "act=done" in posts[0][2], posts)
+            # the side panel: an item's title on any row, another board's too, opens it on this page (the Done chip's post left the page for /items/<id>?sent=done, which this server does not draw: back to the page)
+            pg.goto(URL); pg.wait_for_timeout(500)
+            pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
+            pr = pg.evaluate(PAIR)
+            check(f"{tag}: the other board's rows carry their board (data-bd), and no title of theirs opens a tab of its own", bool(pr["both"]) and pr["side_n"] >= 3 and pr["tabbed"] == 0 and pr["marked"] == pr["side_n"], pr)
+            check(f"{tag}: the panel's key reads an item address whole and by the row's board: the other board's row names its board, a longer path or another board's name is no item", pg.evaluate(KEYS) == [True, False, False, True], pg.evaluate(KEYS))
+            if pr["both"]:
+                n = pr["both"][0]; ASKED.clear()
+                asked_brief = lambda: [a[1] for a in ASKED if a[0] == "GET" and a[1].endswith("/brief")]
+                shot = lambda: pg.evaluate("() => ({shown: !document.getElementById('brief').hidden, path: location.pathname, search: location.search, title: (document.getElementById('brief-title') || {}).textContent || ''})")
+                for sel, want, board_path in ((f'a.ir-link[href="/items/{n}"]', f"main item {n}", f"/items/{n}/brief"), (f'a.ir-link[href="/side/items/{n}"]', f"side item {n}", f"/side/items/{n}/brief")):
+                    pg.locator(sel).first.scroll_into_view_if_needed(); pg.locator(sel).first.click(force=True); pg.wait_for_timeout(500)
+                    st = shot()
+                    check(f"{tag}: a click on the title {sel} opens the panel with {want!r}, the path stays /, and no tab opens", st["shown"] and st["path"] == "/" and st["title"] == want and len(ctx.pages) == 1, st)
+                    check(f"{tag}: that title's brief is fetched from {board_path} and from no other address", asked_brief() == [board_path], asked_brief())
+                    inner = pg.evaluate("() => { const b = document.getElementById('brief-main'); return {href: b.querySelector('a.inlink').getAttribute('href'), action: b.querySelector('form.plain').getAttribute('action'), base: b.querySelector('form.plain').getAttribute('data-base')} }")
+                    own = want.startswith("main")
+                    check(f"{tag}: the brief's own addresses are the board's own ({want})", inner["href"] == (f"/items/{n}/files" if own else f"/side/items/{n}/files") and inner["action"] == (f"/items/{n}/answer" if own else f"/side/items/{n}/answer") and inner["base"] == (None if own else "/side"), inner)
+                    pg.go_back(); pg.wait_for_timeout(400)
+                    st = shot()
+                    check(f"{tag}: Back closes the panel on {want!r} and leaves the page at /", not st["shown"] and st["path"] == "/" and "item=" not in st["search"], st)
+                    ASKED.clear()
+                pg.locator(f'a.ir-link[href="/side/items/{n}"]').first.click(force=True); pg.wait_for_timeout(400)
+                check(f"{tag}: the address of the open item names its board (?item=side/{n}), so a reload or a sent link opens that board's item", pg.evaluate("() => new URLSearchParams(location.search).get('item')") == f"side/{n}", pg.url)
+                pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
             # the page filtered to one board, `/?board=main`: the same renderer, drawn at this width
             pg.goto(URL + "?board=main"); pg.wait_for_timeout(500)
             g1 = pg.evaluate(GEOM)

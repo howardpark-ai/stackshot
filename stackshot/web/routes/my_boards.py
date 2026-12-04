@@ -139,16 +139,17 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     title = html.escape(_i18n.t("boards.closed.title" if closed else "boards.title"))      # `closed`: the review of a combination (closed_review), the same page with a body of its own
     named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
-    head, board = _head(title, brief=bool(member and reads and boards))      # the brief's panel goes with the rows it opens from: a member's all-boards view
+    head, board = _head(title, brief=bool(reads and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)
     top = ""
-    tail = live = conn = ""
+    tail = live = conn = panel = ""
     cards = chips = ""
     heading = ", ".join(scope) if named and scope else ""
     if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
         cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards]))
         chips = _view.chips([n for n, _t in boards], _scope_href, scope, _view.totals_tip(reads))
         body = board.sent_notes_html() + (_view.closed_body(reads, closed_of) if closed else _view.body(reads, _own, heading))
-        tail = R.row_scripts()
+        tail = R.row_scripts(f"<script>{R._brief.JS}</script>")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py)
+        panel = R._brief.panel_html()
         conn = _live.banner(board.when(board.now))
     else:
         body = f"<h1>{title}</h1>" + ("<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>")
@@ -157,10 +158,9 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     if conn:      # the page that shows boards keeps itself current (web/landing_live.py)
         live = _live.fingerprint(cards, chips, body) + _live.script()
     if not member:
-        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
-    brief = _brief.panel_html() + f"<script>{_brief.JS}</script>" if reads and boards else ""      # the home's panel (render.py Board._page draws the same): a row's title opens the item's brief in it, `?item=<key>` on load
-    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=label if named else "", board_named=named)}{body}</main>' + board.panel_tail()
-            + brief + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>')
+        return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + panel + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
+    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=label if named else "", board_named=named)}{body}</main>' + board.panel_tail() + panel
+            + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>')
 
 
 def signed_out_page() -> str:
