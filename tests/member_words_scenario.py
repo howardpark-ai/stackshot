@@ -260,8 +260,8 @@ def run(c, shared):
 
     # ---- For you, the back-fill call, the migration, the tools
     closed = lambda rec: {"status": "completed", "metadata": {"answers": [rec]}}
-    two("For you is the owner's list", _fy.watched("", closed(b(60, "x")))[0] is False, _fy.watched("", closed(b(60, "x"))) == (True, "he answered on it"), _fy.watched("", closed(b(60, "x"))))
-    check(f"{n}: …where their answer counts", _fy.watched("", closed(a(60, "x"))) == (True, "he answered on it"))
+    two("For you is the owner's list", _fy.watched(closed(b(60, "x")))[0] is False, _fy.watched(closed(b(60, "x"))) == (True, "he answered on it"), _fy.watched(closed(b(60, "x"))))
+    check(f"{n}: …where their answer counts", _fy.watched(closed(a(60, "x"))) == (True, "he answered on it"))
     both = {"status": "completed", "subject": "s", "metadata": {"answers": [a(300, "ADADONE"), b(200, "BEADONE shipped")]}}
     sent = json.loads(re.search(r"<item>\n(.*)\n</item>", _cold.build_backfill_message("a1", both, {}, []), re.S).group(1))["owner_answers"]
     two("the back-fill call gets the owner's answers", sent == ["ADADONE"], sent == ["ADADONE", "BEADONE shipped"], sent)

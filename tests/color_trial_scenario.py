@@ -329,7 +329,7 @@ if res:
     check("the shipped disabled looks that fade by opacity are .b:disabled, .b.main:disabled (the idle Send), the panel-order menu items and the option cards; the dark rule replaces the first two there and leaves the others alone",
           {s for s in dis_shipped if s.startswith(".b")} >= {".b:disabled", ".b.main:disabled"} and {".pmi:disabled", ".acards .acard:has(input:disabled)"} <= dis_shipped and all(f"{r} {DIS_SEL}{DIS_DECL}" in css for r in (DKR, MQR)) and ".pmi" not in DIS_SEL and ".acard" not in DIS_SEL, dis_shipped)
     check("the dark disabled rule: .b:disabled, not busy, not pressed (.on), not inside a busy form, opacity 1 and one flat look from --dis-bg and --dis-fg; the hover and pressed rules (:not(:disabled)) never meet it; the tool's own style has no label or disabled rule",
-          ".b.main.busy,.b.main[aria-busy=true],form[aria-busy] .b.main{" in body_css and ".b.busy,.b[aria-busy=true],form[aria-busy] .b{" in body_css and ".b.on{" in body_css and 'aria-pressed="true" disabled' in SRCT["stackshot/web/ui/render.py"]
+          ".b.main.busy,.b.main[aria-busy=true],form[aria-busy] .b.main{" in body_css and ".b.busy,.b[aria-busy=true],form[aria-busy] .b{" in body_css and ".b.on{" in body_css
           and "ct-dis" not in ct.CSS and "ct-lab" not in ct.CSS, None)
 
     # ---- the fields, in node

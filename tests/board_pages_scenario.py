@@ -108,7 +108,6 @@ _rel2._run = lambda argv: ""             # the release queue is the host's syste
 COOKIE =_signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 SAME = {"Origin": BOARD}
 tok = lambda g: _web_answers._answer_token(EMAIL, g)
-wtok = lambda g: _rt_answers._watch_token(EMAIL, g)
 PAGES = [("home", "/"), ("item", "/items/a1"), ("project", "/projects/alpha"), ("landed", "/closed"), ("search", "/search?q=needle"), ("runners", "/runners")]
 search.sync(render.Board(str(T / "store")))                        # the search index is built from the fixture before the first query
 STATIC = re.compile(r"/(favicon\.svg|fonts/[^?\s]*|manifest\.webmanifest|apple-touch-icon[^?\s]*\.png|icon-[^?\s]*\.png)(\?v=[0-9a-f]+)?")
@@ -172,7 +171,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("search page: the box submits to /search and a project hit links at the root", 'action="/search"' in got["search"].text, re.findall(r'<form[^>]*>', got["search"].text)[:3])
     pg = get("/search?q=item").text
     check("search: the project and item hits stay in (a longer result list too)", all(inside(a) for a in addresses(pg)) and "/items/" in pg, [a for a in addresses(pg) if not inside(a)])
-    check("item page: the answer form posts to /items/a1/answer, the watch form to /items/a1/watch", 'action="/items/a1/answer"' in got["item"].text and 'action="/items/a1/watch"' in got["item"].text,
+    check("item page: the answer form posts to /items/a1/answer, and no watch form is drawn", 'action="/items/a1/answer"' in got["item"].text and "/watch" not in got["item"].text,
           re.findall(r'action="[^"]*"', got["item"].text))
     check("landed page: the Clear forms and the script post to /landed/clear and /landed/unclear", 'action="/landed/clear"' in got["landed"].text and "'/landed/clear'" in got["landed"].text
           and "'/landed/unclear'" in got["landed"].text, re.findall(r"""[ '"]/[a-z0-9/]*landed/[a-z]+""", got["landed"].text)[:8])
@@ -288,8 +287,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         and _rt_answers._answer_back("/") == ("/", "") and _rt_answers._answer_back("/#a1") == ("/", "#a1") and _rt_answers._answer_back("/projects/alpha#x") == ("/projects/alpha", "#x")
         and _rt_answers._answer_back("/items/a1") == ("/items/a1", ""))
 
-    r = post("/items/a2/watch", {"token": wtok("a2"), "mode": "watch"})
-    check("watch from the root: 303 to the item's page", r.status_code == 303 and r.headers["location"] == "/items/a2", (r.status_code, r.headers.get("location"), r.text[:100]))
+    r = post("/items/a2/watch", {"mode": "watch"})
+    check("the retired watch route is gone", r.status_code in (404, 405), r.status_code)
     r = post("/for-you/seen", {"id": "all"})
     check("Mark seen from the root: 303 to the home", r.status_code == 303 and r.headers["location"] == "/#for-you", (r.status_code, r.headers.get("location")))
     keys = [ld_rules.key(x["gid"], x["ts"]) for x in ld.records()]
@@ -565,13 +564,6 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     item(11, subject="[work] fresh item eleven")
     _wapp._board_home_drop()
     check("a drop (what a publish does) makes the next read draw again", "fresh item eleven" in get("/").text)
-
-    # a watch change drops the home too (the publish is stubbed here, so only the handler's own drop can show it)
-    get("/"); item(12, subject="[work] fresh item twelve")
-    check("watch drop: the kept home does not have the new item yet", "fresh item twelve" not in get("/").text)
-    r = post("/items/a2/watch", {"token": wtok("a2"), "mode": "watch"})
-    check("a watch change drops the home: the next read draws again", r.status_code == 303 and "fresh item twelve" in get("/").text, r.status_code)
-    post("/items/a2/watch", {"token": wtok("a2"), "mode": "default"})
 
     # a failed draw is not tried again on every request: the last good copy is served, then the back-off ends
     class _Boom:

@@ -876,10 +876,10 @@ def tell_close_owner(gid: str, item: dict[str, Any], owner: str, project: str, w
     """A close with his own words on the item (_owner_words) was the one close a front agent mover was told,
     in one line. It is a row on his For you list now, instead of a message to a front
     agent, which cost that agent a turn and him a place in a chat. The row is made when the close is saved (_foryou_on_save, which
-    also holds the muted and unwatched rules), so nothing is delivered here; this only says whether the row exists, for the writer's
+    also holds the unwatched rule), so nothing is delivered here; this only says whether the row exists, for the writer's
     reply line. The front agent mover is told of any close by another session all the same, in its own
     message (tell_owner_close), so it need not set a far wake and wait; the row for his words is unchanged. The router's `close-words` rule stays for a notice recorded before this change (it rules it merged). → what shows his
-    words ("" = no row: no words on the item, or the item is muted)."""
+    words ("" = no row: no words on the item)."""
     h = _hooks()
     signal = _owner_words(item)
     if not signal:
@@ -1429,8 +1429,7 @@ def _closed_by(item: dict[str, Any], who: str) -> str:
 def tell_owner_check_closed(gid: str, item: dict[str, Any], told: list[str]) -> bool:
     """The server's own close on a done check (a merged pull request) tells
     a front agent mover at once too, in the line tell_owner_close sends for a close by a session, with "stackshot's done check" as the
-    closer. The same rules: not when [board] tell_owner is off, the mover is not a session or not a front agent, the item is muted on his
-    For you list, the mover is already among `told` (it keeps the page, so the keeper's line reached it), or its For you row failed and
+    closer. The same rules: not when [board] tell_owner is off, the mover is not a session or not a front agent, the mover is already among `told` (it keeps the page, so the keeper's line reached it), or its For you row failed and
     the old notice went to it (_FORYOU_FELL). → True when sent."""
     h = _hooks()
     meta = item.get("metadata") or {}
@@ -1438,7 +1437,7 @@ def tell_owner_check_closed(gid: str, item: dict[str, Any], told: list[str]) -> 
     if not tell_owner_on() or not _owner_is_session(owner):
         return False
     oid = h.session_id(owner)
-    if not oid or oid in {h.session_id(t) for t in told} or _fy.flag(gid) == "mute" or not front_keeper(owner, project)[0] \
+    if not oid or oid in {h.session_id(t) for t in told} or not front_keeper(owner, project)[0] \
             or _fyev._foryou_key(gid, "closed", item) in _FORYOU_FELL:
         return False
     by = "stackshot's done check"
@@ -1453,7 +1452,7 @@ def tell_owner_close(gid: str, item: dict[str, Any], writer: str, closing: bool,
     list, which stays as it is, _foryou_on_save): the owner has nothing to do on a close, so it is not marked. It is delivered at once, router live or not, and
     by its kind (a close: a turn under presence plus touched), not by its first line: the server's own delivery to the mover is what reaches a front agent, and the gate reads
     the tag and kind, never the mark. There is no pilot gate, as for tell_handback. Not when the
-    mover wrote it or is the owner or not a session, not when [board] tell_owner is off, not when the item is muted on his For you list, not
+    mover wrote it or is the owner or not a session, not when [board] tell_owner is off, not
     when the mover is not a front agent (it already hears a close through tell_owner), not when this write already told the mover
     (`heard`), not when the close's For you row failed and was told the old way (_FORYOU_FELL). This function once also told the mover of a builder's step, when a session the
     item's needs named took itself out of needs or finished its last step by a status done. That line is gone: a front agent mover hears of an
@@ -1470,7 +1469,7 @@ def tell_owner_close(gid: str, item: dict[str, Any], writer: str, closing: bool,
     if not tell_owner_on() or not _owner_is_session(owner):
         return ""
     oid, wid = hk.session_id(owner), hk.session_id(writer)
-    if not oid or not wid or wid == oid or oid in {hk.session_id(h) for h in heard} or _fy.flag(gid) == "mute":
+    if not oid or not wid or wid == oid or oid in {hk.session_id(h) for h in heard}:
         return ""
     if not front_keeper(owner, project)[0] or _fyev._foryou_key(gid, "closed", item) in _FORYOU_FELL:
         return ""

@@ -10,7 +10,7 @@ One flat dict, `CATALOG`, of dotted key -> `str.format` template. The areas:
     wait.*     the item page's wait block (what it waits on, who watches, the chases) and the words that describe a wait
     answer.*   the item page's answer and comment boxes
     brief.*    the item brief: the home page's panel and the item's brief page; js.brief.* are the words its script says
-    watch.*    the item page's For you control
+    watch.*    the board's For you section heading (the item page has no For you block)
     more.*     the item page's More details fold
     link.*     the short labels of a bare address
     js.*       words only a page script says (copy, theme, receiver states, sent notes)
@@ -890,18 +890,12 @@ CATALOG: dict[str, str] = {
     "wait.list.sub.relay": "news only {who} relays",
     "wait.list.sub.watched": "{what} · watched by {who}",
 
-    # ------------------------------------------------------------------ item page: the answer and comment boxes, the For you control, More details
+    # ------------------------------------------------------------------ item page: the answer and comment boxes, More details
     "answer.add_comment": "Add a comment",
     "answer.write_comment": "Write a comment; the agent on it is told",
     "answer.your_answer": "Your answer",
     "answer.write_answer": "Write your answer; the agent on it is told",
     "watch.for_you": "For you",
-    "watch.muted": "Muted",
-    "watch.watched": "Watched",
-    "watch.not_watched": "Not watched",
-    "watch.watch": "Watch",
-    "watch.mute": "Mute",
-    "watch.default": "Default",
     "more.after": "After",
     "more.observers": "Observers",
     "more.due": "Due",

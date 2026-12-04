@@ -278,9 +278,9 @@ check("the three folds: Background open, History and Comments closed by default,
       and 'no comments' in h8 and ui_render._FOLD_JS in h8 and ui_render._FOLD_HEAD in h8)
 check("closed items keep Background, History and Comments", all(f'id="{k}"' in p7 for k in ("description", "history", "comments")))
 
-# ---- 8. what stayed: the For you control, the answer route's form, the old badges that mean something
-wq = {"action": "/items/a1/watch", "token": "W", "flag": "", "watched": True, "why": "it asks for you"}
-check("the For you control stays in the sidebar", "<dt>For you</dt>" in side(page("a1", watch=wq)) and 'action="/items/a1/watch"' in page("a1", watch=wq))
+# ---- 8. what stayed: the answer route's form, the old badges that mean something; what went: the For you block (the Watched / Muted line and Watch / Mute / Default)
+check("the For you block is gone from the item page: no heading, no state line, no buttons, no watch form",
+      not any(w in page("a1") for w in ("<dt>For you</dt>", "iwatch", "wstate", 'value="mute"', 'value="watch"', "/watch\"", "Not watched")) and "Muted" not in side(page("a1")), side(page("a1"))[-300:])
 check("the answer form posts as before, with the token and the buttons", 'method="post" action="/items/a1/answer"' in p1 and '<input type="hidden" name="token" value="TOKEN">' in p1
       and p1.count('name="act"') == 1 and '<button type="submit" class="b main sendbtn" name="act" value="answer" aria-label="Send">' in p1 and "Send as" not in p1)
 pc2 = page("a2", answer=BOX)
