@@ -7,7 +7,8 @@ findings sent from its own server) as when the board had a unit, and one board's
 `[audit] enabled = false` is left out, and a run already in progress on a board is skipped (exit 0), as the cue's own guard says.
 
   run(runner=None, boards=None, dry=False)   -> [(board name, exit code | None, text)]
-  main(argv)                                 `audit.py boards [--dry-run]` -> 0, or 1 when a board's run failed (a board that could not be read is listed on stderr and does not fail the run)
+  main(argv)                                 `audit.py boards [--dry-run]` -> 0 once every board it was asked to run has run (a board whose run failed or timed out is named on stderr and counted in the last line, and does not
+                                             fail the run, so the unit's scans after it still happen); 1 only when the runner cannot run (the board list cannot be read, or it holds no board); 2 for a usage error
 """
 from __future__ import annotations
 
@@ -63,11 +64,22 @@ def main(argv: list[str]) -> int:
     if argv and not dry:
         print("usage: audit.py boards [--dry-run]", file=sys.stderr)
         return 2
-    found, skipped = _boards.listing()
+    try:
+        found, skipped = _boards.listing()
+    except Exception as e:  # noqa: BLE001  — the registry cannot be read: nothing ran
+        print(f"audit: the board list cannot be read, no board was run: {e.__class__.__name__}: {e}", file=sys.stderr)
+        return 1
     for name, why in skipped:
         print(f"audit: board {name} not audited, it cannot be read: {why}", file=sys.stderr)
-    failed = 0
-    for name, code, text in run(boards=found, dry=dry):
+    if not found:
+        print("audit: no board to run", file=sys.stderr)
+        return 1
+    failed: list[str] = []
+    results = run(boards=found, dry=dry)
+    for name, code, text in results:
         print(f"audit: board {name}: {text or ('exit ' + str(code))}")
-        failed += code != 0
-    return 1 if failed else 0
+        if code != 0:
+            failed.append(name)
+            print(f"audit: board {name} FAILED ({'did not finish' if code is None else 'exit ' + str(code)})", file=sys.stderr)
+    print(f"audit: {len(results)} boards run, {len(results) - len(failed)} ok, {len(failed)} failed" + (f" ({', '.join(failed)})" if failed else ""))
+    return 0      # every board was run: a failed one is named above and never fails the unit, so the scans after the run still happen

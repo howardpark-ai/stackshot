@@ -316,7 +316,7 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
 def _unread_mover_tell(rows: "list[dict[str, Any]]", items: "dict[str, dict[str, Any]]", now: float) -> "list[str]":
     """An item idle over an hour (`hourly.HOUR`) whose mover's subagents the audit could not read goes to its MOVER: the audit cannot say the item is moving, so the mover is asked to write one line on it (a status
     write is the hourly update) or hand it back. One message per mover, sent as the lead's alarm is (`telling.tell_woken`), and the run of "could not be read" lines is marked `mover_told` (`hourly_log.mark_told`), so a run
-    is told once and not at every tick. The lead's alarm (`_unread_alarm`) is separate and unchanged. `rows`: what `_hourly_tick` wrote. A mover this board cannot tell is left (the run is not marked, so the next pass
+    is told once and not at every tick. The lead's alarm (`_unread_alarm`) is separate and unchanged. `rows`: what `_hourly_tick` wrote. A mover this board cannot tell, or a send that raises, is left (the run is marked only after the send returned, so the next pass
     tries again). -> the ids told."""
     _hourly = _hooks().audit_mod("hourly")
     todo: dict[str, list[dict[str, Any]]] = {}
@@ -328,26 +328,28 @@ def _unread_mover_tell(rows: "list[dict[str, Any]]", items: "dict[str, dict[str,
         to = _hooks().session_id(mover) or mover
         if not to or _members.is_member(to):
             continue
-        lines: list[str] = []
-        gids: list[str] = []
-        for r in rs:
-            gid = r["gid"]
+        gids = [r["gid"] for r in rs]
+        lines = [f"{_gh.shown(r['gid'])} \"{_anc.notice_title(items.get(r['gid']) or {})}\" ({r['project']}): quiet for {int(r['silent'] // 60)} minutes" for r in rs]
+        body = ("These items of yours have been quiet for over an hour, and the hourly audit could not read what your subagents are running, so it cannot tell that they are moving. "
+                "Write one line on each (`status`, what is happening now), or hand it back if you are not working on it:\n" + "\n".join("- " + x for x in lines))
+        try:
+            _telling.tell_woken(",".join(gids), to, f"[stackshot] Idle over an hour: {body}\n{_notice.no_reply_owed()} → "
+                                + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
+        except Exception as e:  # noqa: BLE001  — a send that raised marks nothing, so the next pass tells the mover again
+            print(f"audit: the mover {mover} was not told of {','.join(gids)}: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+            continue
+        told: list[str] = []
+        for gid in gids:      # marked only now, after the send returned
             try:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
                     _hooks().audit_mod("hourly_log").mark_told(item.setdefault("metadata", {}), "mover_told")
                     _writes.save(gid, item, note="audit: unread state told to the mover")
-            except Exception as e:  # noqa: BLE001  — an item not marked is told again next pass, not skipped
+            except Exception as e:  # noqa: BLE001  — an item not marked is told again next pass
                 print(f"audit: {gid} unread state not marked for the mover: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
                 continue
-            gids.append(gid)
-            lines.append(f"{_gh.shown(gid)} \"{_anc.notice_title(items.get(gid) or {})}\" ({r['project']}): quiet for {int(r['silent'] // 60)} minutes")
-        if not gids:
-            continue
-        body = ("These items of yours have been quiet for over an hour, and the hourly audit could not read what your subagents are running, so it cannot tell that they are moving. "
-                "Write one line on each (`status`, what is happening now), or hand it back if you are not working on it:\n" + "\n".join("- " + x for x in lines))
-        _telling.tell_woken(",".join(gids), to, f"[stackshot] Idle over an hour: {body}\n{_notice.no_reply_owed()} → "
-                            + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
+            told.append(gid)
+        gids = told
         out.extend(gids)
     return out
 

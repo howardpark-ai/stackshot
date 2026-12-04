@@ -1157,6 +1157,20 @@ sent.clear()
 for i in (1, 2): put(i, mover="home-peer2", act=50)
 with _Err(): tick(subagents=boom_subs)
 check("28 an item idle only 50 minutes is not told (the line is owed, the hour is not past)", mover_tells() == [] and all(lines(i) and lines(i)[-1]["kind"] == "audit_unknown" for i in (1, 2)), (mover_tells(), [lines(i) for i in (1, 2)]))
+# a send that raises leaves the items unmarked, so the next tick tells the mover again
+_tell_ok = telling.tell_woken
+def _tell_boom(*a, **k): raise RuntimeError("push down")
+telling.tell_woken = _tell_boom
+sent.clear()
+try:
+    with _Err(): tick(subagents=boom_subs)
+finally:
+    telling.tell_woken = _tell_ok
+check("28 a send that raises marks no item as told to the mover", all(HR.unread_run(mt(i), now0, "mover_told")[1] is False for i in (1, 2)), [lines(i) for i in (1, 2)])
+sent.clear()
+with _Err(): tick(at=now0 + 46 * MIN, subagents=boom_subs)
+told28b = mover_tells()
+check("28 …and the next tick tells the mover of both items", len(told28b) == 1 and told28b[0][1][0] == "a1,a2" and all(HR.unread_run(mt(i), now0 + 46 * MIN, "mover_told")[1] is True for i in (1, 2)), (told28b, [lines(i) for i in (1, 2)]))
 for i in (1, 2): put(i, mover="home-peer2", act=90)
 sent.clear()
 tick(subagents=lambda who: [])
