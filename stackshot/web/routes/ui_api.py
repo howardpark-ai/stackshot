@@ -367,7 +367,7 @@ async def landed_seen(request: Request):
 
 
 def _runners_switch_token(email: str, box: str) -> str:
-    """The Disable / Enable form's token on the CI runners page: an HMAC over the signed-in address and the machine, as _watch_token, under its own label."""
+    """The Disable / Enable form's token on the CI runners page: an HMAC over the signed-in address and the machine, as _answer_token, under its own label."""
     import hashlib, hmac
     return hmac.new(_ui_key(), f"runners-switch\x00{email}\x00{box}".encode(), hashlib.sha256).hexdigest()
 

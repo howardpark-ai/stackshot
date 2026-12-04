@@ -288,11 +288,9 @@ def part_button_set():
     _ATT_JS = _attach._read("attach.js").replace("</", "<\\/")      # the attachment module's source (shared/attach.js), as the pages inline it: its button is drawn from script, so it is no markup of the page; the page script adds .b to it (GLUE), which the browser check asserts
     P = lambda t: _C.without_colortool(t).replace(_ATT_JS, "") if _ATT_JS else _C.without_colortool(t)      # the shared color tool (shared/colortool.js) draws its own button and a preview strip with two inert Sends from script, which are not the board's buttons: the pages are read without its script blocks
     home = P(bd.html()); landed = P(bd.landed_html()); foryou = P(bd.for_you_html())
-    WQ = {"action": "/items/a1/watch", "token": "W", "flag": "watch", "watched": True, "why": "you asked"}
     pg = {g: P(bd.item_html(g, answer=BOX)) for g in ("a1", "a2", "a3", "a4")}
-    pw = P(bd.item_html("a1", answer=BOX, watch=WQ)); pw0 = P(bd.item_html("a1", answer=BOX, watch={**WQ, "flag": "", "watched": False}))
     srch = search.box("x")
-    ALL = {"home": home, "landed": landed, "foryou": foryou, "a1": pg["a1"], "a2": pg["a2"], "a3": pg["a3"], "a4": pg["a4"], "a1+watch": pw}
+    ALL = {"home": home, "landed": landed, "foryou": foryou, "a1": pg["a1"], "a2": pg["a2"], "a3": pg["a3"], "a4": pg["a4"]}
 
     # every button is the one look
     bad = [(name, c, lab) for name, h in ALL.items() for c, nv, lab, a in buttons(h) if not (c & {"fab", "pgrip", "pmi", "xp-b"}) and "b" not in c and 'id="audit-now"' not in a]
@@ -331,10 +329,7 @@ def part_button_set():
           hc.get("Ship") == ("Ship", True) and hc.get("Wait") == ("Wait", False) and not [b for b in buttons(home) if b[1].startswith("choice=")]
           and c(home, "act=answer") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=answer")) and c(home, "act=done") and all(x == {"b", "done"} for x in c(home, "act=done")) and c(home, "act=note") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=note")) and not c(home, "act=send"),
           (hc, c(home, "act=answer"), c(home, "act=done"), c(home, "act=note")))
-    check("Watch, Mute and Default are plain .b; the pressed one is .on with aria-pressed=true, the others aria-pressed=false",
-          c(pw, "mode=watch") == [{"b", "on"}] and c(pw, "mode=mute") == [{"b"}] and c(pw, "mode=default") == [{"b"}]
-          and 'class="b on" name="mode" value="watch" aria-pressed="true" disabled' in pw and 'class="b" name="mode" value="mute" aria-pressed="false"' in pw, [b[3] for b in buttons(pw) if b[1].startswith("mode=")])
-    check("…with no flag stored the Default button is the pressed one", c(pw0, "mode=default") == [{"b", "on"}] and c(pw0, "mode=watch") == [{"b"}])
+    check("the item page draws no Watch, Mute or Default button (the For you block is gone)", not [b for h in pg.values() for b in buttons(h) if b[1].startswith("mode=")] and not any("iwatch" in h for h in pg.values()))
     check("Closed: Clear, Clear all and Undo (the script's, which draws it) are plain .b",
           c(landed, "=") and one(landed, "Clear all") == {"b"} and one(landed, "Clear") == {"b"}
           and "mk('lundo','b'," in render._LANDED_JS and "mk('lclear','b'," in render._LANDED_JS and "b.className=look" in render._LANDED_JS, (one(landed, "Clear all"), one(landed, "Clear")))

@@ -285,23 +285,23 @@ def side_of(h): return h.split('<aside class="iside"', 1)[1].split("</aside>", 1
 def board(): return r2.Board(str(T / "store"))
 def dts_of(h): return [re.sub(r"<[^>]+>", "", d) for d in re.findall(r"<dt>(.*?)</dt>", side_of(h))]
 TIP = "the front agent to talk to about this item"
-s30 = side_of(board().item_html("a30", answer=None, watch=None))
+s30 = side_of(board().item_html("a30", answer=None))
 dts = re.findall(r"<dt>(.*?)</dt>", s30)
 check("item page: the Owner row is the side column's second row, right after Mover and above Creator and Project", len(dts) > 3 and dts[0] == "Mover" and dts[1].startswith("<span") and re.sub(r"<[^>]+>", "", dts[1]) == "Owner" and [re.sub(r"<[^>]+>", "", d) for d in dts][2:4] == ["Creator", "Project"], dts)
 check("item page: the label carries the hover text as a title", f'<dt><span title="{TIP}">Owner</span></dt>' in s30, s30[:400])
 check("item page: the value is the contact's session name linked to sala", f'<a href="https://sala.example.org/#s={SIDE}"' in s30 and f">{SIDE} ↗</a>" in s30, s30[:600])
 grp0 = re.search(r"<dt><span title=\"[^\"]*\">Owner</span></dt><dd>.*?</dd>", s30, re.S).group(0)      # the Owner row alone (the Mover row above it carries the machine in a dim span)
 check("item page: no explanatory line under the row (the text is only the title)", grp0.count(TIP) == 1 and "<p" not in grp0 and 'class="dim"' not in grp0 and s30.count(TIP) == 1, grp0)
-s31 = side_of(board().item_html("a31", answer=None, watch=None))
+s31 = side_of(board().item_html("a31", answer=None))
 check("item page: an item with no contact shows no Owner row (the Creator row follows Mover)", "Owner" not in s31 and TIP not in s31 and [re.sub(r"<[^>]+>", "", x) for x in re.findall(r"<dt>(.*?)</dt>", s31)[:3]] == ["Mover", "Creator", "Project"], re.findall(r"<dt>(.*?)</dt>", s31)[:3])
-s32 = side_of(board().item_html("a32", answer=None, watch=None, contact=MAIN))
+s32 = side_of(board().item_html("a32", answer=None, contact=MAIN))
 check("item page: the contact the server passes (the derived one) is the row's value", f"#s={MAIN}" in s32 and "home-delta-gone" not in s32, s32[:500])
-check("item page: an empty contact from the server (nobody to name) draws no row", "Owner" not in side_of(board().item_html("a32", answer=None, watch=None, contact="")))
-check("item page: a closed item shows the contact it had", f"#s={SIDE}" in side_of(board().item_html("a33", answer=None, watch=None)))
+check("item page: an empty contact from the server (nobody to name) draws no row", "Owner" not in side_of(board().item_html("a32", answer=None, contact="")))
+check("item page: a closed item shows the contact it had", f"#s={SIDE}" in side_of(board().item_html("a33", answer=None)))
 _cfg.CFG["client"]["session_view"] = ""
-check("item page: with no fleet tool set the name is plain text", f">{SIDE}</dd>" in side_of(board().item_html("a30", answer=None, watch=None)) and "#s=" not in side_of(board().item_html("a30", answer=None, watch=None)))
+check("item page: with no fleet tool set the name is plain text", f">{SIDE}</dd>" in side_of(board().item_html("a30", answer=None)) and "#s=" not in side_of(board().item_html("a30", answer=None)))
 _cfg.CFG["client"]["session_view"] = "https://sala.example.org/#s={name}"
-g_ = board().item_html("a30", answer=None, watch=None, contact="home-delta-nopane")
+g_ = board().item_html("a30", answer=None, contact="home-delta-nopane")
 check("item page: a contact whose session has no live pane is plain text, as every session on the page (no link)", "<dd>home-delta-nopane</dd>" in side_of(g_) and "#s=home-delta-nopane" not in g_, side_of(g_)[:400])
 # the routes: the item page through the server, whichever renderer draws it
 from starlette.testclient import TestClient

@@ -28,6 +28,7 @@ from stackshot.core import legacy_owner as _lo   # an old version of an item (fr
 from stackshot.fleet import fleet as _fleet   # the session and machine view, and the one rule for a session's presence (running / present)
 from stackshot.router import routing as _routing   # the routing log: what came in per project and how it was ruled (the pilot)
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
+from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting, named by that line (said_wait.py)
 from stackshot.model import queued as _queued   # a mover busy on another item: its other items on an agent read waiting, queued behind it (queued.py)
 from stackshot.model import work as _work   # a step's status line, what is in motion on an item (a row's "engineer: migrating", the item page's Next and History)
 from stackshot.model import said as _said   # the trailers: his words on an item, a tag on the History line of the write that recorded them, the quote behind it
@@ -1057,7 +1058,7 @@ def _board_switcher(title: str, rows: bool = True) -> str:
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return _mb.switcher(title, rows)
 def _account_title(src: str) -> str:
-    """The landing page's title and Log out menu in one (my_boards.account_title); '' on a server with no sign-in, which keeps the board's own title."""
+    """The landing page's title, `stackshot: <display name>`, a link to `/` (my_boards.account_title); '' on a server with no sign-in, which keeps the board's own title."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return _mb.account_title(src)
 def _viewer_is_admin() -> bool:
@@ -1068,6 +1069,9 @@ def _landing() -> str:
     """Where the logo goes: `/`, the page of every board the person is on, on a server that offers one (routes/my_boards.py enabled); else this board's own home."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return "/" if _mb.enabled() else under("/")
+def _logout_ui() -> str:
+    from stackshot.web.routes import my_boards as _mb      # at the call, as `_landing` does
+    return _mb.logout_ui()
 def _site_title(title: str, src: str, h1: bool = False, board: str = "", named: bool = False) -> str:
     """The site title, a link to the landing page. `board` (the landing page scoped to one board, web/routes/my_boards.py) adds that board's small tag after the link; `named` makes the board's name the
     title itself and draws no tag (a person on several boards: the chips row marks the board too, so the name is shown once)."""
@@ -2848,21 +2852,6 @@ class Board:
             else:
                 out.append(f'<a class="mfile" href="{esc(href)}" download rel="noopener">{esc(_t("page.file_download", name=name, size=_memo_files.size_words(int(f.get("size") or 0))))}</a>')
         return f'<div class="mfiles"><span class="dim">{_t("page.files")}</span> {" ".join(out)}</div>' if out else ""
-    def watch_html(self, watch) -> str:
-        """The For you control in an item page's sidebar, for a signed-in viewer (`watch` from the server; None draws
-        nothing): whether the item is watched now and why, and the three buttons Watch, Mute and Default (his stored flag, if any, is the
-        one pressed). A plain form POST to /items/<n>/watch."""
-        if not watch: return ""
-        e = esc; flag = str(watch.get("flag") or "")
-        state = _t("watch.muted") if flag == "mute" else (_t("watch.watched") if watch.get("watched") else _t("watch.not_watched"))
-        def btn(mode, label):
-            on = flag == mode or (mode == "default" and not flag)
-            return (f'<button type="submit" class="b{" on" if on else ""}" name="mode" value="{mode}"'
-                    + (' aria-pressed="true" disabled' if on else ' aria-pressed="false"') + f'>{label}</button>')
-        why = f' <span class="dim">· {e(watch.get("why") or "")}</span>' if watch.get("why") else ""
-        return ('<dl class="sgrp"><dt>' + _t("watch.for_you") + '</dt><dd><form class="iwatch" method="post" action="' + e(watch["action"]) + '">'
-                '<input type="hidden" name="token" value="' + e(watch["token"]) + f'"><span class="wstate">{state}</span>{why}'
-                '<div class="abtns">' + btn("watch", _t("watch.watch")) + btn("mute", _t("watch.mute")) + btn("default", _t("watch.default")) + '</div></form></dd></dl>')
     def for_you_html(self) -> str:
         """The board's For you section: what he should see, newest first, one row each: the item (linked), what
         happened, when (the board's zone) and a "seen" button that clears it (POST /for-you/seen; the page script sends it as a fetch
@@ -2916,20 +2905,19 @@ class Board:
         name = self.creator_name(r)
         val = self.sess_html(name, arrow=True) if name else f'<span class="dim">{_t("item.unknown")}</span>'
         return (f'<span title="{esc(_t("item.creator_tip"))}">{_t("item.creator")}</span>', val)
-    def item_html(self, gid, answer=None, watch=None, contact=None, parts=None) -> str:
+    def item_html(self, gid, answer=None, contact=None, parts=None) -> str:
         """The item page, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language); the routes read this signature (board_pages), so it is spelled out."""
         with _ww.in_language(self.words_language(gid)):
-            return self._item_html(gid, answer=answer, watch=watch, contact=contact, parts=parts)
-    def _item_html(self, gid, answer=None, watch=None, contact=None, parts=None) -> str:
+            return self._item_html(gid, answer=answer, contact=contact, parts=parts)
+    def _item_html(self, gid, answer=None, contact=None, parts=None) -> str:
         """An item's own page at /items/<gid>, on the item model (the layout is GitHub's: a main column beside a right-hand sidebar, one
         column under 768px). The goal as the title (the subject when it has none; the id first, muted, beside the item's GitHub issue link), then in the main column: one state line in
         words (alive · since; waiting on · watched by · until · then; done · date · outcome; the mover and the `then` are the sidebar's Mover and Then rows) on its own (the History keeps every change),
         the ask with its buttons and box (or the Your step block) while it is alive with the owner as mover, Next (every line, numbered, each
         `<mover>: <action>`), the wait and its chases while it waits, the Outcome of a closed item (the stored `outcome_text`, first among the sections, under the state line; none for an open item or a close with no outcome text), the Background (the stored `description`, which a close leaves as it was), and History and Comments, closed folds. The sidebar opens with Mover, Owner and Creator (one group, in that order) and holds
-        project, then, priority, wake, anchors, the GitHub issue and the For you control; today's other fields (agent at work, due, confirmed, work, after,
+        project, then, priority, wake, anchors, and the GitHub issue; today's other fields (agent at work, due, confirmed, work, after,
         observers) sit in a closed "More details" fold below them. The History is one line per revision with its author. Rendered on request; KeyError for an unknown id.
         answer: the server's {"action", "token", "sent"} for a signed-in viewer: the answer box under the Ask (an item the owner does not move has the comment box in the same place, open).
-        watch (the For you list): the server's {"action", "token", "flag", "watched", "why"} for a signed-in viewer: the Watch / Mute control in the sidebar.
         contact: the item's contact as the server derives it (contacts._contact_label), the sidebar's second row, "Owner" (after Mover); None reads the stored one; no contact, no row.
         parts: a dict the item brief passes (ui/brief.py): it is filled with this page's own state line, ask, step, answer box, draft, wait and notice, and "" comes back, so what the brief shows to whom is what this page shows."""
         r = self.item(gid); m = r["metadata"]; e = esc
@@ -2944,7 +2932,7 @@ class Board:
         held_on = lambda x: (f' · <span class="dim">{_t("item.anchor_on", page=e(self.proj_label(x["page"]) if x["page"] in self.proj else x["page"]))}</span>' if x["page"] != pk else "")
         alist = "".join(f'<li><b>{e(kind)}</b> ' + (f'<a href="{e(u)}" target="_blank" rel="noopener">{e(nm_)}</a>' if u else e(nm_)) + f' <em>· {w}</em>{held_on(x)}</li>'
                         for (kind, (nm_, u, w, _sc, _h)), x in arows)
-        mod = _queued.overlay(_model.view(r, _model.derive(r, now=tnow, after_open=after_open, anchored=lambda _i: bool(arows)), tnow, after_open), self.queue_map().get(r["gid"], ""))      # a doing item whose wake is far out with every step dated reads as waiting
+        mod = _queued.overlay(_saidwait.overlay(r, _model.view(r, _model.derive(r, now=tnow, after_open=after_open, anchored=lambda _i: bool(arows)), tnow, after_open)), self.queue_map().get(r["gid"], ""))      # a doing item whose wake is far out with every step dated reads as waiting
         alive, waiting = mod.state == _model.ALIVE, mod.state == _model.WAITING
         who_html = lambda w: e(w) if (not w or _members.is_member(w)) else self.sess_html(self.mover_name(w))     # the owner as he is named; a session linked while its pane lives
         who_text = lambda w: (w if (not w or _members.is_member(w)) else self.mover_name(w))
@@ -3051,7 +3039,7 @@ class Board:
         cform = "" if his else self.answer_html(r, answer, comment_only=True)     # an item he does not move: the comment box takes the answer box's slot, open
         # ---- the wait and its chases
         wait_html = self.wait_html(r, mod, wtext, ((wlab.capitalize(), self.wait_day(wend)) if wend else None if not (_ip.wait_shows_end(w_) or _model.server_end(m)) else (_t("wait.label.end"), _t("item.no_end_date"))), post, who_html) if waiting and w_ else ""
-        # ---- the sidebar: mover, owner and creator first, then project, then, priority, wake, anchors, the GitHub issue (and the For you control)
+        # ---- the sidebar: mover, owner and creator first, then project, then, priority, wake, anchors, the GitHub issue
         tk = proj_top(r) or pk                        # the project it shows is the top-level one; the link stays the page the item is filed on (pk), as the gbrain page link below does
         has_proj_page = (pk in self.proj or tk in self.proj) and bool(self.label_scope(tk))      # the Project field already names it through proj_label, scope and all, but only on a multi-scope instance (label_scope's own rule): the sidebar's own Group field below is left out then, so the group is read once, not twice; a single-scope instance has no scope on the Project row (label_scope hides it there too), so Group still carries it
         if pk in self.proj: prj = f'<a href="{e(under("/" + pk))}">{e(self.proj_label(tk))}</a>'
@@ -3079,7 +3067,6 @@ class Board:
                 + grp((wlabel if waiting else _t("item.wake"), wakev))
                 + (f'<dl class="sgrp"><dt>{_t("item.anchors", count=acnt)}</dt><dd><ul class="alist">{alist}</ul></dd></dl>' if alist else "")
                 + grp(("GitHub", ghl))
-                + self.watch_html(watch)
                 + self.more_html(r, done))
         # ---- the header line: [state tag] · since (the words and colors of the lists; the mover, the then and the project are the sidebar's Mover, Then and Project rows, never this line), then why it ended when it has
         kind_ = self.state_kind(r)
@@ -3487,7 +3474,7 @@ __D2FACE__
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--lab-bg:#3a2619;--lab-fg:var(--orange);--lab-bd:#3a2619;--dis-bg:#2a2a2c;--dis-fg:#a3a29d}}:root[data-theme=dark]{--lab-bg:#3a2619;--lab-fg:var(--orange);--lab-bd:#3a2619;--dis-bg:#2a2a2c;--dis-fg:#a3a29d}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .badge.call,:root:not([data-theme=light]) .badge.rec{background:var(--lab-bg);color:var(--lab-fg);border-color:var(--lab-bd)}:root:not([data-theme=light]) .tag.t-you{background:var(--lab-bg);color:var(--lab-fg);box-shadow:inset 0 0 0 1px var(--lab-bd)}:root:not([data-theme=light]) .b:disabled:not(.busy,.on,[aria-busy=true],form[aria-busy] .b){opacity:1;background:var(--dis-bg);border-color:var(--dis-bg);color:var(--dis-fg)}}
 :root[data-theme=dark] .badge.call,:root[data-theme=dark] .badge.rec{background:var(--lab-bg);color:var(--lab-fg);border-color:var(--lab-bd)}:root[data-theme=dark] .tag.t-you{background:var(--lab-bg);color:var(--lab-fg);box-shadow:inset 0 0 0 1px var(--lab-bd)}:root[data-theme=dark] .b:disabled:not(.busy,.on,[aria-busy=true],form[aria-busy] .b){opacity:1;background:var(--dis-bg);border-color:var(--dis-bg);color:var(--dis-fg)}
-:root{color-scheme:light}.theme{flex:none}.theme svg{display:none}html:not([data-pref]) .theme .i-system,html[data-pref=system] .theme .i-system,html[data-pref=light] .theme .i-light,html[data-pref=dark] .theme .i-dark{display:block}header.top{--ico:32px}@media(pointer:coarse){header.top{--ico:44px}}header.top .theme{position:absolute;top:12px;right:16px}header.top .pbtn{position:absolute;top:12px;right:calc(24px + var(--ico))}header.top h1,header.top p.site{display:flex;align-items:center;min-height:var(--ico);padding-right:calc(24px + 2 * var(--ico))}header.top .site{min-width:0;overflow-wrap:anywhere}
+:root{color-scheme:light}.theme{flex:none}.theme svg{display:none}html:not([data-pref]) .theme .i-system,html[data-pref=system] .theme .i-system,html[data-pref=light] .theme .i-light,html[data-pref=dark] .theme .i-dark{display:block}header.top{--ico:32px}@media(pointer:coarse){header.top{--ico:44px}}header.top .theme{position:absolute;top:12px;right:16px}header.top .pbtn{position:absolute;top:12px;right:calc(24px + var(--ico))}header.top .lbtn{position:absolute;z-index:1;top:12px;right:calc(32px + 2 * var(--ico))}header.top h1,header.top p.site{display:flex;align-items:center;min-height:var(--ico);padding-right:calc(24px + 2 * var(--ico))}header.top .site{min-width:0;overflow-wrap:anywhere}
 .site{font-size:18px;font-weight:700;margin:0}.site a{color:inherit;text-decoration:none}.site a:hover,.site a:focus-visible{text-decoration:underline}
 *{box-sizing:border-box}html{background:var(--bg);scrollbar-gutter:stable}body{margin:0;padding:0 max(16px,env(safe-area-inset-right)) calc(64px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);color:var(--fg);font:15px/1.5 __FONT__}
 main{max-width:920px;margin:0 auto}h1{font-size:22px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 20px}h2{font-size:18px;letter-spacing:.06em;text-transform:uppercase;font-weight:700;color:var(--fg);margin:32px 0 12px;border-bottom:1px solid var(--line);padding-bottom:6px}
@@ -3503,7 +3490,7 @@ code{font:13px "D2Coding",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;b
 
 .dim{color:var(--mut)}
 h2.hdr{margin:10px 0 12px}#machines,#anchorhub,#by-project{margin:0 0 4px}#machines h2.hdr,#anchorhub h2.hdr,#by-project h2.hdr{margin:32px 0 12px}td.sess{font-size:13px;white-space:nowrap}ul.pagents{list-style:none;margin:0;padding:0}ul.pagents li{padding:1px 0}table.pidx{table-layout:fixed;width:100%;border-collapse:separate;border-spacing:0}.pwrap{max-width:100%}table.pidx col.c-proj{width:30%}@media(max-width:600px){table.pidx td,table.pidx th{padding-left:4px;padding-right:4px}table.pidx th{font-size:11px;overflow-wrap:anywhere}table.pidx col.c-proj{width:36%}table.pidx td.sess{white-space:normal}table.pidx td.sess a,table.pidx td.sess code{display:inline;max-width:none;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}}td.sess{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}td.sess:has(ul.pagents){overflow:visible;white-space:normal}td.proj{white-space:normal;overflow-wrap:break-word}td.sess a,td.sess code{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;white-space:nowrap}tr.scope th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg);padding-top:14px;border-bottom:1px solid var(--mut)}.matrix{display:grid;gap:8px;margin:0 0 6px}#machines .matrix{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}.mcol{display:grid;gap:8px;align-content:start;min-width:0}.mcol .pc.none{padding:6px 10px;border:1px solid transparent}.matrix.rcvs{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:600px){.matrix.rcvs{grid-template-columns:repeat(2,minmax(0,1fr))}}.matrix .mh{display:flex;flex-direction:column;padding:4px 6px 2px;min-width:0}.matrix .mh .name{font-size:12px;color:var(--fg);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.matrix .mh .hi{font-style:normal;font-size:12px;font-weight:600;color:var(--mut)}.pc{display:grid;grid-template-columns:max-content max-content;column-gap:8px;row-gap:2px;align-items:baseline;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}.pc .lbl{font-size:12px;color:var(--mut)}.pc b.lbl{font-weight:600;color:var(--fg)}.pc .val{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}.pc.update{border-color:var(--call)}.pc.update .lbl:not(b){color:var(--call);font-weight:600}.pc.update .val:nth-of-type(n+3){color:var(--call)}.pc.offline{opacity:.6}.pc.none{visibility:hidden;border:0;background:none;padding:0;min-height:0}.pc.bad{border-color:var(--p1)}.tip{position:relative;cursor:default}.tip:hover::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 3px);z-index:40;white-space:nowrap;padding:2px 7px;border-radius:6px;background:var(--fg);color:var(--bg);font-size:11px;font-weight:400;font-style:normal;line-height:1.5;pointer-events:none}.pc .val.ok,.pc .lbl.ok{color:var(--ok);font-weight:600}.pc .val.bad,.pc .lbl.bad{color:var(--p1);font-weight:600}a.pc{text-decoration:none;color:inherit}a.pc:hover{border-color:var(--fg);text-decoration:none}a.pc:hover *{text-decoration:none}
-header.top{position:sticky;top:0;z-index:9;background:var(--bg);margin:0 -16px 32px;padding:14px 16px 8px;border-bottom:2px solid var(--mut);box-shadow:0 6px 14px -8px rgba(0,0,0,.45)}header.top h1,header.top p.site{font-size:18px;margin:0 0 6px}h1 .logo,.site .logo{width:1.2em;height:1.2em;vertical-align:-.2em;margin-right:.4em;border-radius:.25em}header.top .hbar{display:flex;align-items:center;gap:12px;margin:0 0 6px;padding-right:calc(24px + 2 * var(--ico))}header.top .bsw{position:relative;flex:none}header.top .bsw-b{list-style:none;cursor:pointer;border:1px solid var(--mut);border-radius:8px;padding:0 8px;line-height:24px;font-size:14px}header.top .bsw-b::-webkit-details-marker{display:none}header.top .bmenu{position:absolute;left:0;top:calc(100% + 6px);z-index:20;width:max-content;min-width:0;max-width:min(320px,calc(100vw - 32px));background:var(--bg);color:var(--fg);border:1px solid var(--mut);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.35);padding:4px}header.top .bmenu a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 12px;border-radius:6px;font-size:15px;font-weight:400;line-height:1.5;color:var(--fg);background:transparent;text-decoration:none;white-space:nowrap}header.top .bmenu form.bso{margin:4px 0 0;padding:0}header.top .bmenu button.out{display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;width:100%;min-height:44px;margin:0;padding:8px 12px;border:0;border-top:1px solid var(--line);border-radius:0 0 6px 6px;font:inherit;font-size:15px;font-weight:400;line-height:1.5;color:var(--fg);background:transparent;text-align:left;white-space:nowrap;cursor:pointer}header.top .bmenu button.out:hover,header.top .bmenu button.out:focus-visible,header.top .bmenu button.out:active{background:var(--line);color:var(--fg);outline:none}header.top .bmenu button.out:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}header.top .bmenu a:hover,header.top .bmenu a:focus-visible,header.top .bmenu a:active{background:var(--line);color:var(--fg);text-decoration:none;outline:none}header.top .bmenu a:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}header.top .bmenu .bmn{min-width:0;overflow:hidden;text-overflow:ellipsis}header.top .bmenu .bmc{flex:none;color:var(--mut)}@media(max-width:600px){header.top .hbar{position:relative}header.top .theme,header.top .pbtn{z-index:1}header.top .bsw{position:static}header.top .bmenu{left:0;top:calc(100% + 2px)}}header.top .hbar>h1,header.top .hbar>p.site{margin:0;padding-right:0;min-width:0;flex:0 1 auto}header.top .rline{margin:0;flex:none;white-space:nowrap;color:var(--mut);font-size:12px}header.top .rline:has(#rendered.old){color:var(--warn)}section,article.task,li.iline,details.said,details.fold{scroll-margin-top:calc(var(--hdr,0px) + 12px)}@media(max-width:600px){header.top .rline .rw{display:none}header.top{position:relative;margin:0 0 32px;padding:16px 0 0;border:0;box-shadow:none}header.top .theme{top:16px;right:0}header.top .pbtn{top:16px;right:calc(8px + var(--ico))}section,article.task,li.iline,details.said,details.fold{scroll-margin-top:0}}
+header.top{position:sticky;top:0;z-index:9;background:var(--bg);margin:0 -16px 32px;padding:14px 16px 8px;border-bottom:2px solid var(--mut);box-shadow:0 6px 14px -8px rgba(0,0,0,.45)}header.top h1,header.top p.site{font-size:18px;margin:0 0 6px}h1 .logo,.site .logo{width:1.2em;height:1.2em;vertical-align:-.2em;margin-right:.4em;border-radius:.25em}header.top .hbar{display:flex;align-items:center;gap:12px;margin:0 0 6px;padding-right:calc(24px + 2 * var(--ico))}header.top .bsw{position:relative;flex:none}header.top .bsw-b{list-style:none;cursor:pointer;border:1px solid var(--mut);border-radius:8px;padding:0 8px;line-height:24px;font-size:14px}header.top .bsw-b::-webkit-details-marker{display:none}header.top .bmenu{position:absolute;left:0;top:calc(100% + 6px);z-index:20;width:max-content;min-width:0;max-width:min(320px,calc(100vw - 32px));background:var(--bg);color:var(--fg);border:1px solid var(--mut);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.35);padding:4px}header.top .bmenu a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 12px;border-radius:6px;font-size:15px;font-weight:400;line-height:1.5;color:var(--fg);background:transparent;text-decoration:none;white-space:nowrap}header.top .bmenu form.bso{margin:4px 0 0;padding:0}header.top .bmenu button.out{display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;width:100%;min-height:44px;margin:0;padding:8px 12px;border:0;border-top:1px solid var(--line);border-radius:0 0 6px 6px;font:inherit;font-size:15px;font-weight:400;line-height:1.5;color:var(--fg);background:transparent;text-align:left;white-space:nowrap;cursor:pointer}header.top .bmenu button.out:hover,header.top .bmenu button.out:focus-visible,header.top .bmenu button.out:active{background:var(--line);color:var(--fg);outline:none}header.top .bmenu button.out:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}header.top .bmenu a:hover,header.top .bmenu a:focus-visible,header.top .bmenu a:active{background:var(--line);color:var(--fg);text-decoration:none;outline:none}header.top .bmenu a:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}header.top .bmenu .bmn{min-width:0;overflow:hidden;text-overflow:ellipsis}header.top .bmenu .bmc{flex:none;color:var(--mut)}@media(max-width:600px){header.top .hbar{position:relative}header.top .theme,header.top .pbtn{z-index:1}header.top .bsw{position:static}header.top .bmenu{left:0;top:calc(100% + 2px)}}header.top .hbar>h1,header.top .hbar>p.site{margin:0;padding-right:0;min-width:0;flex:0 1 auto}header.top .rline{margin:0;flex:none;white-space:nowrap;color:var(--mut);font-size:12px}header.top .rline:has(#rendered.old){color:var(--warn)}section,article.task,li.iline,details.said,details.fold{scroll-margin-top:calc(var(--hdr,0px) + 12px)}@media(max-width:600px){header.top .rline .rw{display:none}header.top{position:relative;margin:0 0 32px;padding:16px 0 0;border:0;box-shadow:none}header.top .theme{top:16px;right:0}header.top .pbtn{top:16px;right:calc(8px + var(--ico))}header.top .lbtn{top:16px;right:calc(16px + 2 * var(--ico))}section,article.task,li.iline,details.said,details.fold{scroll-margin-top:0}}
 #totop,.fab{position:fixed;right:calc(20px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));width:44px;height:44px;border-radius:50%;background:var(--card);border:1.5px solid var(--mut);color:var(--fg);display:flex;align-items:center;justify-content:center;text-decoration:none;box-shadow:0 2px 12px rgba(0,0,0,.35);z-index:10;transition:background-color .12s,border-color .12s}#totop:hover,.fab:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--card));text-decoration:none}.fab{bottom:calc(74px + env(safe-area-inset-bottom));padding:0;cursor:pointer;font:inherit}.fab:focus-visible,#totop:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 a.rt{color:var(--fg);font-size:13px;white-space:normal;overflow-wrap:anywhere}a.rt:hover{color:var(--acc)}.aflag{color:var(--call);font-size:11px;font-weight:600;white-space:nowrap;cursor:help}table.rlog{table-layout:auto;font-size:13px}table.rlog td{vertical-align:top}table.rlog td.t{white-space:nowrap;color:var(--mut)}table.rlog td.r,table.rlog td.f{white-space:nowrap}table.rlog td.why{min-width:24ch}table.rlog th{white-space:nowrap}.r-pending{color:var(--call);font-weight:600}.r-dropped,.r-merged{color:var(--mut)}.r-passed{color:var(--ok)}ul.alist{padding-left:18px;font-size:14px;overflow-wrap:anywhere}ol.plan{padding-left:24px;font-size:14px;overflow-wrap:anywhere}ol.plan li{margin:4px 0;line-height:1.5}ol.plan .pstate{white-space:nowrap;margin-left:4px}ul.alist em{font-style:normal;color:var(--mut)}.rwrap{overflow-x:auto;max-width:100%}details.archived{margin-top:12px}details.archived>summary{cursor:pointer;color:var(--mut);font-size:13px}
 .dimline,.dimline code{color:var(--mut)}.dimline code{opacity:.75}.dimline a.sref code{color:var(--mut);border-color:var(--line)}.rtag{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.02em;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:0 6px;line-height:1.5;vertical-align:1px;cursor:help}
@@ -3541,7 +3528,6 @@ ul.inext{list-style:none;margin:0 0 4px;padding:0;font-size:14px;line-height:1.5
 li.fy-row{display:flex;align-items:center;gap:10px;padding:6px 12px;border-top:1px solid var(--ibd);font-size:14px;line-height:1.35;min-width:0}li.fy-row:first-child{border-top:0}li.fy-row.urgent{border-left:3px solid var(--call)}
 .fy-main{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;overflow-wrap:anywhere}.fy-id{font:600 13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}.fy-what .badge{margin:0 0 0 4px}
 .fy-when{flex:none;color:var(--mut);font-size:12px;white-space:nowrap}form.fy-seen{margin:0;flex:none}form.fy-all{margin:8px 0 0}
-.iwatch .wstate{font-weight:600}.iwatch .abtns{margin-top:6px}
 @media(max-width:520px){li.fy-row{flex-wrap:wrap}.fy-main{flex-basis:100%}}
 .b.pbtn{font-size:20px;line-height:1;flex:none}body.panel-open #panel-open{color:var(--acc);border-color:var(--acc)}.pbtn svg{display:block}
 #panel{position:fixed;z-index:30;top:0;right:0;height:100dvh;width:min(300px,88vw);overflow-y:auto;overscroll-behavior:contain;padding:calc(12px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) 16px;background:var(--bg);border-left:1px solid var(--line);box-shadow:-4px 0 24px rgba(0,0,0,.16);font-size:13px;line-height:1.45;transform:translateX(100%);visibility:hidden;transition:transform .18s ease,visibility 0s .18s;overflow-wrap:anywhere}
@@ -3558,7 +3544,7 @@ p.lpgnote{margin:8px 0 0;font-size:13px;color:var(--mut)}section.lcompleted{marg
 @media(prefers-reduced-motion:reduce){#panel{transition:none}}
 @media(min-width:__DOCK__px){
 body::before{content:"";position:fixed;top:0;right:0;width:104px;height:__PTOP__px;background:var(--bg);z-index:8;pointer-events:none}
-header.top .theme,header.top .pbtn{position:fixed;z-index:10}
+header.top .theme,header.top .pbtn{position:fixed;z-index:10}header.top .lbtn{position:fixed;z-index:10}body:has(.lbtn)::before{width:152px}
 #panel-edge{display:block;position:fixed;z-index:29;top:__PTOP__px;right:0;bottom:0;width:8px}
 #panel{top:__PTOP__px;height:calc(100dvh - __PTOP__px);width:__PW__px;padding-top:14px}
 body.panel-peek #panel{transform:none;visibility:visible;transition:transform .18s ease,visibility 0s}
@@ -3688,7 +3674,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         """The item as the model reads it (model.derive: the stored model fields, else today's fields), once per row, before the queue rule."""
         m = r.get("_base")
         if m is None:
-            m = r["_base"] = _model.view(r, _model.derive(r, self.now.timestamp(), after_open=after_open, anchored=lambda it: str(it["gid"]) in self.scoped_urls()), self.now.timestamp(), after_open)      # a doing item whose wake is far out with every step dated reads as waiting
+            m = r["_base"] = _saidwait.overlay(r, _model.view(r, _model.derive(r, self.now.timestamp(), after_open=after_open, anchored=lambda it: str(it["gid"]) in self.scoped_urls()), self.now.timestamp(), after_open))      # a doing item whose wake is far out with every step dated reads as waiting
         return m
     def queue_map(self):
         """{item: the item it is queued behind} over the open rows (queued.board_queue: a mover busy on another item, `[model] queued_behind`), {} while the rule is off; read once per Board."""
@@ -3737,20 +3723,23 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         if getattr(self, "_rel_ids", None) is None: self._rel_ids = _rel.queued_items(self.scoped_urls(), self.rows)
         return self._rel_ids
     def home_lists(self, rows=None):
-        """The home page's four lists (of the given open rows, default every open item): home_pairs, with the agents' items whose pull request is in the release queue taken out of On agent into Queued for release (RELEASE_LIST), same order. Only an item an agent moves
-        goes there: one on Your move or Waiting stays in its list (it needs him, or waits on something else), and an item whose release has not been queued yet stays On agent."""
+        """The home page's four lists (of the given open rows, default every open item): home_pairs, with the items whose pull request is in the release queue taken out of On agent and out of Waiting into Queued for release (RELEASE_LIST), same order. A running release
+        is the one thing that item is doing, so it reads there and nowhere else, whether the item sat On agent or read as waiting (a next line that says it waits, a wait on a release). An item on Your move stays there (it needs him), and an item whose release has not been queued yet stays where it was."""
         if rows is None and getattr(self, "_lists", None) is not None: return self._lists      # the whole board's lists are drawn once per Board: the home page and the count cards of every other page's header read them
         lists = self.home_pairs(rows)
         q = self.queued_release_ids()
-        lists[RELEASE_LIST] = [p for p in lists[_home.AGENTS] if p[0]["gid"] in q]
-        lists[_home.AGENTS] = [p for p in lists[_home.AGENTS] if p[0]["gid"] not in q]
+        both = lists[_home.AGENTS] + lists[_home.WAITING]
+        out = {p[0]["gid"] for p in both if p[0]["gid"] in q}      # the items of those two lists whose release runs; On agent and Waiting hold each item once, so a gid names one pair
+        lists[RELEASE_LIST] = [p for p in both if p[0]["gid"] in out]
+        lists[_home.AGENTS] = [p for p in lists[_home.AGENTS] if p[0]["gid"] not in out]
+        lists[_home.WAITING] = [p for p in lists[_home.WAITING] if p[0]["gid"] not in out]
         if rows is None: self._lists = lists
         return lists
     def state_kind(self, r):
         """The state kind (ui/kit.py) of any item: an open one by the list it is in on home (Your move, On agent or Queued for release, Waiting), a closed one by how it ended (Done, Dropped, Superseded; Closed with no outcome recorded)."""
         if r.get("status") == "completed": return _ui.kind_of_outcome(outcome_of(r)[0])
         for which, pairs in _home.classify([r], self.mod_of).items():
-            if pairs: return _ui.RELEASE if which == _home.AGENTS and r["gid"] in self.queued_release_ids() else _ui.kind_of_list(which)
+            if pairs: return _ui.RELEASE if which in (_home.AGENTS, _home.WAITING) and r["gid"] in self.queued_release_ids() and (which == _home.AGENTS or self.mod_of(r).state == _model.WAITING) else _ui.kind_of_list(which)
         return _ui.AGENT
     def home_mover(self, who):
         """A mover as a row shows him: the owner by name; a session by name, linked to its view in the fleet tool while its pane lives (sess_html). On a member's Home a member is named as the one it
@@ -4188,12 +4177,13 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         if act: age = act[0]
         who = []
         if which in (_home.AGENTS, RELEASE_LIST):      # Queued for release rows are On agent rows: the mover, or the hand-off not yet taken
+            mv = mod.mover or (mod.wait.mover if mod.wait else "")      # a waiting item in the queue (its release runs) shows its own mover, else the wait's; with neither, home_mover draws the dim "no mover" word, never a blank who line
             ho = _ho.record_of(r)
             front, _b = self.agent_roles(self.row_of(proj_key(r))) if proj_key(r) else ({}, {})
-            exempt = self.mover_name(mod.mover) in front        # a front agent is no hand-off waiting to be taken
-            if ho and same_ref(ho.get("to"), mod.mover) and _ho.awaiting_session(r) and not exempt: who.append(f'<span class="attn">{_t("home.handed", who=self.home_mover(mod.mover))}</span>')
-            else: who.append(self.home_mover(mod.mover))
-            person = self.acts_for(mod.mover) if self.viewer else ""
+            exempt = self.mover_name(mv) in front        # a front agent is no hand-off waiting to be taken
+            if ho and same_ref(ho.get("to"), mv) and _ho.awaiting_session(r) and not exempt: who.append(f'<span class="attn">{_t("home.handed", who=self.home_mover(mv))}</span>')
+            else: who.append(self.home_mover(mv))
+            person = self.acts_for(mv) if self.viewer else ""
             if person: who.append(f'<span class="dim">{_t("home.acts_for", name=e(person))}</span>')
         elif theirs:
             pick = _mgates.pick_of(m)
@@ -4520,7 +4510,8 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         counts = self.home_counts(off_home=True) if counts is None else counts
         rl = (_rendered_line(self.stamp(self.now), _t("home.drawn_tip", when=self.when(self.now))) if rstamp is None
               else _rendered_line(rstamp))         # a page drawn per request says when it was drawn; home's line is about the published board
-        return (f'<header class="top">\n{_theme_btn()}{_panel_btn()}\n{conn}<div class="hbar">{(chips and _account_title(icon_href("favicon.svg"))) or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named) + _board_switcher(self.title, not chips)}{rl}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n{chips}</header>')
+        acct = chips and _account_title(icon_href("favicon.svg"))      # the landing page's title; its icon group holds the Log out button, with its confirm dialog (my_boards.logout_ui)
+        return (f'<header class="top">\n{_theme_btn()}{_panel_btn()}{_logout_ui() if acct else ""}\n{conn}<div class="hbar">{acct or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named) + _board_switcher(self.title, not chips)}{rl}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n{chips}</header>')
 
     def panel_tail(self) -> str:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same

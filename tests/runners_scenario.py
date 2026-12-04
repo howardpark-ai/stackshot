@@ -1391,7 +1391,7 @@ try:
             r = post(good())
             check("no switch_script: the token maker is None (no button on the page); a press from an old page is refused with the sentence, nothing runs", _rt_ui._runners_token_maker(None) is None and r.status_code == 502 and "not set up" in r.text and ncalls() == n0, (r.status_code, r.text))
             CFGR["switch_script"] = str(FAKE)
-        # the board open (auth off, as in the other suites): the switch still needs a real signed-in address, as /answer and /watch do, so an anonymous viewer is refused and no button is drawn
+        # the board open (auth off, as in the other suites): the switch still needs a real signed-in address, as /answer does, so an anonymous viewer is refused and no button is drawn
         _cfg.CFG["auth"]["ui_open"] = True; _signin._auth_mode = lambda: "off"
         with TestClient(server.mcp.http_app(), base_url=BOARD12) as c:
             n0 = ncalls()
