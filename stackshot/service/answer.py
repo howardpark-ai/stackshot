@@ -40,6 +40,7 @@ from stackshot.model.ids import _item_url
 from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_of, _needs_sessions, _needs_store
 from stackshot.projects import pages as _pages
 from stackshot.service import answer_handover as _handover
+from stackshot.service import answer_timeline as _timeline
 from stackshot.service import contacts as _contacts
 from stackshot.service import item_read as _item_read
 from stackshot.service import memo_files as _memo
@@ -320,6 +321,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
     if len(text) > _answers()._ANSWER_TEXT_MAX:
         return "toolong"
     drop: list[bool] = []       # set once the drop is saved: the release below then runs on every way out of the locks, a delivery or a bookkeeping step that raised included
+    stored: dict[str, Any] | None = None      # the answer's record once it is saved: the page's timeline line is queued from it after the locks (service/answer_timeline.py)
     with _release_dropped(gid, drop), _writes.ITEM_LOCK, _answers()._ANSWER_LOCK:      # the order every writer takes (an update holds the item lock and then acks here): the item first, the pending answers second; the release is the outermost, so it runs with both let go
         item = _svcstore._load(gid)
         recs = _memo.records(gid, [str(i) for i in files]) if files else []      # the files of this note, checked under the item lock, where the files of the send before it have moved already: one send takes a pending id, a second naming it is refused (memo_files.Refused: nothing written, the other files stay waiting)
@@ -505,6 +507,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         item["metadata"] = meta
         item["updated"] = now
         _writes.save(gid, item, note=_answers()._answer_note(rec) + (f"\n\n(effect: {effect})" if kind == "decision" and eff["do"] and effect else ""), author=(NAME, "mail") if via == "mail" else (who, "board"))
+        stored = rec
         if recs:
             _memo.commit(gid, recs)      # the note is saved: its files move from pending to the item
         if parked or until or (kind == "decision" and eff["do"] == "wait"):
@@ -529,6 +532,8 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                 st[gid] = {"ts": now, "owner": _session_id(_telling.holder(item)), "project": str(meta.get("project") or ""),
                            "told": told, "words": _answers()._answer_words(rec, 300), **({"question": True} if asks else {}), **({"by": sender} if sender else {}), **({"answer_was": _bt.answer_of(item)} if notes else {})}
                 _answers()._answers_save(st)
+    if stored is not None and not asks:
+        _timeline.note(gid, item, stored, _answers()._choice_words(stored))      # never raises, never waits on a brain: the answer is stored and returned as ever
     if asks:
         kind = "comment"      # the page's notice and the log line: nothing was decided
     kind =("stepreply" if kind == "step-reply" else "done") if stepped else kind      # a Done with words in the box is a step-reply by now (`donenote` is no code the server returns any more; the page keeps its notice for a link from an earlier version)
@@ -545,6 +550,10 @@ def _answer_tick(now: float | None = None) -> list[str]:
     or missing item drops it silently, and so does a keeper that is the mover itself. A note of his (a record with `answer_was`) first sends its mover one reminder to write the Answer part of the
     item's brief, at the same age, and goes to the keeper one interval after that reminder when the Answer part is still as it was. → the gids escalated."""
     now = time.time() if now is None else now
+    try:
+        _timeline.answer_timeline_tick(now)      # the retries of the timeline lines of his answers (service/answer_timeline.py): its own state, never holds the escalation back
+    except Exception as e:  # noqa: BLE001
+        print(f"answer: timeline retry failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     out: list[str] = []
     tells: list[tuple[str, str, str, dict[str, Any]]] = []      # (gid, the keeper's session id, the notice, its pending record): sent after the lock is let go (a send that fails records itself on the item, and the item lock is taken before the pending answers, never after); the record is put back when its send raised
     nudges: list[tuple[str, str, str]] = []      # (gid, the mover's session id, the reminder): the same, for the reminder of a note; the record stays pending with `reminded` set
