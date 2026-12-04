@@ -361,7 +361,7 @@ if float(d["heartbeat"]) < since:
 }
 minute_cfg() {   # the config of a per-board minute unit: the one its unit names (STACKSHOT_CONFIG), else its board's (stackshot-minute-<board> -> stackshot-board-<board>)
     local cfg; cfg="$(systemctl --user show -p Environment --value "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^STACKSHOT_CONFIG=//p;T;q')"
-    echo "${cfg:-$(board_cfg "stackshot-board-")}"
+    echo "${cfg:-$(board_cfg "stackshot-board-${1#stackshot-minute-}")}"
 }
 minute_check() {   # minute_check <since> [unit [config]]: waits for the runner of the unit (see above; the main one by default); always 0: a runner that does not show is a WARNING line on stdout, never a failed deploy
     local mdeadline=$((SECONDS + MINUTE_WAIT)) st main seen="" unit="${2:-stackshot-minute.service}" cfg="${3:-}"

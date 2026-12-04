@@ -1105,7 +1105,7 @@ pbx = pl / "box"
 STUB_CONFIG = ('import os, sys\n'      # what deploy.sh asks config.py: the port (a script), runner_process() (an import, read from RT_RUNNER: "unit" when unset, an error for "boom" = a config that cannot be read) and state() (the runner's files, RT_STATE)
                'from pathlib import Path\n'
                'def runner_process():\n    v = os.environ.get("RT_RUNNER") or "unit"\n    if v == "boom": raise RuntimeError("the config cannot be read")\n    return v\n'
-               'def state(*parts): return Path(os.environ["RT_STATE"], *parts)\n'
+               'def state(*parts):\n    c = os.environ.get("STACKSHOT_CONFIG")\n    if c and not Path(c).is_file(): raise RuntimeError("the config cannot be read")      # a config that is named but missing: no state, as the real one\n    return Path(os.environ["RT_STATE"], *parts)\n'
                'if sys.argv[1:] == ["get", "server.port"]:\n'      # a board's own config (STACKSHOT_CONFIG names a file with a `port = N` line) answers its port, the main one "1"
                '    f = os.environ.get("STACKSHOT_CONFIG", "")\n    print(Path(f).read_text().split("port =")[1].split()[0] if f and Path(f).is_file() else "1")\n')
 STUB_SCOPE = 'server_ctl() { echo "server_ctl $*" >> "${RT_LOG:-/dev/null}"; }\nxdg_repair() { :; }\nstandby() { [ "${RT_STANDBY:-}" = 1 ]; }\n'      # units/scope.sh without systemd: the server's control logs, and a standby is RT_STANDBY=1
@@ -1287,6 +1287,14 @@ check("deploy.sh, a per-board minute unit whose restart fails: one WARNING line 
       rc == 0 and out.count(f"WARNING: {MD} could not be restarted: systemctl --user status {MD}") == 1 and f"restarted {MD}" not in out and "healthz ok at" in out, (rc, log, out[-500:]))
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, minutes=("second",), beat="none", wait=0)
 check("deploy.sh, a per-board minute unit that shows no heartbeat: one WARNING line naming it, the deploy exits 0", rc == 0 and out.count(f"WARNING: {MD} is active and shows no runner heartbeat") == 1 and f"restarted {MD}" in out, (rc, log, out[-500:]))
+# the fallback: a hand-made minute unit that names no STACKSHOT_CONFIG reads its board's config (the board unit's own, else the board folder's default place); the stub's state() fails for a config that is named but missing
+MT = "stackshot-minute-trial.service"
+rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(BT_,), minutes=("trial",))
+check("deploy.sh, a per-board minute unit with no STACKSHOT_CONFIG whose board's config is at the default place, heartbeat written: the heartbeat is read through that config, no WARNING",
+      rc == 0 and f"{MT}: running (heartbeat seen)" in out and f"WARNING: {MT}" not in out, (rc, log, out[-500:]))
+rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(BT_,), minutes=("trial",), beat="none", wait=0)
+check("deploy.sh, the same unit and config but no heartbeat: the one WARNING line naming the unit and that no heartbeat record was seen",
+      rc == 0 and out.count(f"WARNING: {MT} is active and shows no runner heartbeat") == 1 and "no heartbeat record" in out, (rc, log, out[-500:]))
 rc, out, log, gone = real_deploy(("docs/readme.md",), HOME_MIN, minutes=("second",))
 check("deploy.sh, a docs-only change with a per-board minute unit: not restarted, not asked about", rc == 0 and not any("stackshot-minute-" in l or "list-units" in l for l in log) and "restarted" not in out, (rc, log, out[-300:]))
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(B2,))
