@@ -137,7 +137,7 @@ with TestClient(app) as c:
     check("a read-only cookie this server did not sign is refused 403", r.status_code == 403, r.status_code)
     other = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": T0 + DAY, "ro": 1, "rid": "feedfeedfeedfeed"}))
     r = c.get("/", headers={"Cookie": f"stackshot_ui={other}", **NAV}, follow_redirects=False)
-    check("a signed read-only cookie whose id the state file does not know is refused 403", r.status_code == 403, r.status_code)
+    check("a signed read-only cookie whose id the state file does not know is refused 403 and says this board does not know it (not that it is revoked or expired)", r.status_code == 403 and "not known to this board" in r.text and "issue one for this board on the server box" in r.text and "revoked or has expired" not in r.text, (r.status_code, r.text[:160]))
     full = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": T0 + 30 * DAY}))
     r = c.get("/", headers={"Cookie": f"stackshot_ui={full}", **NAV}, follow_redirects=False)
     check("a full session (no read-only marker) is not touched by the check: it is served as before", r.status_code == 200, r.status_code)
@@ -188,6 +188,18 @@ def cli(*args, cfg=None):
 p = cli("render-cookie", "issue")
 v3 = COOKIE_FILE.read_text().strip().split("=", 1)[1]
 check("`stackshot render-cookie issue` runs through the package's command line and prints no value", p.returncode == 0 and "id " in p.stdout and v3 not in p.stdout + p.stderr, (p.returncode, p.stderr[-300:]))
+# one cookie file per board: another board's issue writes render-cookie.<board> and leaves the owner board's file alone
+(T / "dev.toml").write_text(toml + '\n[behind_frontdoor]\nboard_name = "stackshot-dev"\n', encoding="utf-8")
+(T / "main.toml").write_text(toml + '\n[behind_frontdoor]\nboard_name = "main"\n', encoding="utf-8")
+DEV_FILE = COOKIE_FILE.with_name("render-cookie.stackshot-dev")
+before = COOKIE_FILE.read_text()
+p = cli("render-cookie", "issue", cfg=f"{tmp}/dev.toml")
+dev_line = DEV_FILE.read_text() if DEV_FILE.exists() else ""
+check("issue for another board writes render-cookie.<board>: one `stackshot_ui=` line, mode 0600, the path printed, no value printed",
+      p.returncode == 0 and re.fullmatch(r"stackshot_ui=\S+\n", dev_line) is not None and stat.S_IMODE(DEV_FILE.stat().st_mode) == 0o600 and f"file {DEV_FILE}" in p.stdout and dev_line.strip().split("=", 1)[1] not in p.stdout + p.stderr, (p.returncode, p.stdout[-200:], p.stderr[-200:]))
+check("…and leaves the owner board's render-cookie file as it was", COOKIE_FILE.read_text() == before)
+p = cli("render-cookie", "issue", cfg=f"{tmp}/main.toml")
+check("the owner board (board_name main) still writes the plain render-cookie file, and not a render-cookie.main", p.returncode == 0 and COOKIE_FILE.read_text() != before and not COOKIE_FILE.with_name("render-cookie.main").exists(), (p.returncode, p.stderr[-200:]))
 p = cli("render-cookie")
 check("a call with no subcommand prints the usage and exits 2", p.returncode == 2 and "usage: stackshot render-cookie" in p.stderr and "issue,list,revoke" in p.stderr, p.stderr[-300:])
 p = cli("render-cookie", "revoke")
