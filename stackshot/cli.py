@@ -1400,7 +1400,7 @@ def setup_main(argv: list[str]) -> int:
     b.add_argument("members", nargs="+", metavar="ADDRESS", help="the members' Google addresses; the first is the board's admin (its member name is written to [invites] admins). An address of an existing member adds the board to that member")
     b.add_argument("--port", type=int, required=True, help="the board's local port, [server] port")
     b.add_argument("--brain-port", type=int, help="the local port of the board's own gbrain (default: --port plus one)")
-    b.add_argument("--kind", choices=("shared", "personal"), default="shared", help="[board] kind of the new board: shared (the default: several members; it never reads a person's own accounts) or personal (one owner, one address; its owner's agents may read the owner's own mailbox, Drive and the like)")
+    b.add_argument("--kind", choices=("shared", "personal"), default="shared", help="[board] kind of the new board: shared (the default: several members; it never reads a person's own accounts) or personal (one person, one address; the agents that act for them may read their own mailbox, Drive and the like)")
     b.add_argument("--base-url", help="the board's public base URL (default http://127.0.0.1:<port>)")
     b.add_argument("--yes", action="store_true", help="make what the plan marks new (without it the command only prints the plan)")
     b.set_defaults(fn=cmd_board_create)

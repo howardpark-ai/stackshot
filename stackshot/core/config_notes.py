@@ -46,7 +46,7 @@ def _kind_notes(cfg: dict[str, Any] | None) -> list[str]:
         return ['[board] kind is not set, so this board counts as shared and never reads a person\'s own accounts: the anchor hub drops Gmail, Drive, Slack direct-message and GitHub notification routes to it, '
                 'the anchors tool refuses to add them and [anchor_hub] sent_mail_watch is off. If it is one person\'s board, set kind = "personal" under [board]; if several people share it, set kind = "shared" to silence this']
     if _c.kind_of(raw) == "personal" and len(_m.build(cfg)) > 1:
-        return ["[board] kind = \"personal\" but the board has more than one member: a personal board is one owner's. Drop the other members or set kind = \"shared\""]
+        return ["[board] kind = \"personal\" but the board has more than one member: a personal board is one person's. Drop the other members or set kind = \"shared\""]
     return []
 
 

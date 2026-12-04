@@ -126,9 +126,9 @@ check("tool: nothing was stored by the refusals", stored() == [], stored())
 out = add(OWNER, "https://github.com/acme/widgets/pull/12")
 check("tool: a GitHub pull request anchor is not an account read and is added on a shared board", out.startswith("OK") and "https://github.com/acme/widgets/pull/12" in stored(), out)
 set_kind("personal")
-for who, why in (("other@example.com", "not this board's owner"), ("", "No signed-in caller")):
+for who, why in (("other@example.com", "not this board's person"), ("", "No signed-in caller")):
     out = add(who, GM)
-    check(f"tool: on a personal board the caller {who!r} is refused ({why})", out.startswith("REFUSED") and why in out and "personal board: its owner" in out.lower() and GM not in stored(), out)
+    check(f"tool: on a personal board the caller {who!r} is refused ({why})", out.startswith("REFUSED") and why in out and "personal board: that person" in out.lower() and GM not in stored(), out)
 out = add(OWNER, GM, "drive:1AbCdEfGhIjKlMn", "slack:D0123ABCD")
 check("tool: the owner of a personal board adds Gmail, Drive and a Slack direct message", out.startswith("OK") and all(u in stored() for u in (GM, "drive:1AbCdEfGhIjKlMn", "slack:D0123ABCD")), (out[:300], stored()))
 set_kind("shared")
@@ -186,8 +186,8 @@ for bad, members in (("family", ("a@example.com",)), ("personal", ("a@example.co
 
 # ---- the tool text
 from stackshot.web.tools import sessions as _wt_sessions
-check("text: the instructions say the board's kind (read when the server starts)", "Board kind: personal (one owner)" in server.mcp.instructions, server.mcp.instructions[:300])      # the server was imported while this run held kind personal
-check("text: the kind line of a personal board names its owner's agents", "personal (one owner)" in cfg.kind_line({"board": {"kind": "personal"}}) and "shared" in cfg.kind_line({}))
+check("text: the instructions say the board's kind (read when the server starts)", "Board kind: personal (one person)" in server.mcp.instructions, server.mcp.instructions[:300])      # the server was imported while this run held kind personal
+check("text: the kind line of a personal board names its owner's agents", "personal (one person)" in cfg.kind_line({"board": {"kind": "personal"}}) and "shared" in cfg.kind_line({}))
 for kind, want in (("shared", "Board kind: shared"), ("personal", "Board kind: personal")):
     set_kind(kind)
     check(f"text: the sessions answer starts its list with the kind ({kind})", want in _wt_sessions._sessions_listing(""), _wt_sessions._sessions_listing("")[:300])

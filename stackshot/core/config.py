@@ -730,7 +730,7 @@ def board_kind(cfg: dict[str, Any] | None = None) -> str:
 def kind_line(cfg: dict[str, Any] | None = None) -> str:
     """One plain sentence naming the board's kind and what it means for a person's own accounts, for the instructions text and the headers of the answers."""
     if board_kind(cfg) == "personal":
-        return "Board kind: personal (one owner). Its owner's agents may read the owner's own accounts (mailbox, Drive, Slack direct messages)."
+        return "Board kind: personal (one person). The agents that act for that person may read the person's own accounts (mailbox, Drive, Slack direct messages)."
     return "Board kind: shared. It never reads a person's own accounts (mailbox, Drive, Slack direct messages); a board with no kind counts as shared."
 
 

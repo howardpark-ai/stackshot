@@ -376,7 +376,7 @@ def check_kind(kind: str, members: tuple[str, ...]) -> str:
     if kind not in ("personal", "shared"):
         raise CreateError(f"--kind is {kind!r}: write personal or shared")
     if kind == "personal" and len(members) != 1:
-        raise CreateError(f"a personal board is one owner's: give exactly one address, not {len(members)} (or make it --kind shared)")
+        raise CreateError(f"a personal board is one person's: give exactly one address, not {len(members)} (or make it --kind shared)")
     return kind
 
 
