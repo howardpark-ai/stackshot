@@ -15,15 +15,23 @@ Safety. The runs are listed FIRST and the refs AFTER: an entry created in betwee
 (the other order would call a brand-new entry dead). A ref list that cannot be read, or is not a list, cancels nothing and exits 1: an API
 hiccup must never read as "no live entries". Only event merge_group, only unfinished runs, only a head branch under gh-readonly-queue/.
 
+Two guards against a wrong read. A run younger than 10 minutes by its createdAt (a missing or unreadable createdAt counts as young) is never cancelled. An empty live ref
+list, with unfinished queue runs about, cancels nothing and says so in one line: a transient empty read must not take live entries, and a queue that really emptied loses at
+most one sweep because those runs end by themselves. The cancel is GitHub's force-cancel, which also ends a run whose plain cancel leaves it queued. The run list holds the
+newest 100 runs, finished ones included, so an older dead run can be missed.
+
 Exit codes: 0 swept (including nothing to cancel), 1 GitHub could not be read or a cancel failed, 2 usage. Stdlib only, `gh` through subprocess.
 """
 import argparse
+import datetime
 import json
 import re
 import subprocess
 import sys
 
 PREFIX = "gh-readonly-queue/"
+GRACE = datetime.timedelta(minutes=10)   # a run younger than this is never cancelled
+RUN_LIMIT = 100                          # the run list is capped here, finished runs included (docs/development.md says so)
 UNFINISHED = ("queued", "in_progress", "waiting", "pending", "requested")
 
 
@@ -53,7 +61,7 @@ def origin_slug() -> str | None:
 
 
 def list_runs(repo: str) -> list:
-    out = gh("run", "list", "--repo", repo, "--event", "merge_group", "--limit", "100", "--json", "databaseId,headBranch,status,event")
+    out = gh("run", "list", "--repo", repo, "--event", "merge_group", "--limit", str(RUN_LIMIT), "--json", "databaseId,headBranch,status,event,createdAt")
     try:
         runs = json.loads(out)
     except ValueError:
@@ -86,8 +94,22 @@ def live_branches(repo: str) -> set:
     return live
 
 
-def dead_runs(runs: list, live: set) -> list:
-    dead = []
+def young(created, now: datetime.datetime) -> bool:
+    """True when the run was created less than GRACE ago; a createdAt that is missing, not a string, not a date or has no zone counts as young."""
+    if not isinstance(created, str):
+        return True
+    try:
+        at = datetime.datetime.fromisoformat(created.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if at.tzinfo is None:
+        return True
+    return now - at < GRACE
+
+
+def queue_runs(runs: list) -> list:
+    """The unfinished merge_group runs of a gh-readonly-queue/ branch, as (id, branch, createdAt)."""
+    found = []
     for r in runs:
         if not isinstance(r, dict):
             continue
@@ -96,10 +118,8 @@ def dead_runs(runs: list, live: set) -> list:
             continue
         if not isinstance(branch, str) or not branch.startswith(PREFIX) or not isinstance(rid, int):
             continue
-        if branch in live:
-            continue
-        dead.append((rid, branch))
-    return dead
+        found.append((rid, branch, r.get("createdAt")))
+    return found
 
 
 def main(argv: list | None = None) -> int:
@@ -117,14 +137,19 @@ def main(argv: list | None = None) -> int:
     except Fail as e:
         print(f"sweep_queue_runs: {e}; nothing cancelled", file=sys.stderr)
         return 1
-    dead = dead_runs(runs, live)
+    queued = queue_runs(runs)
+    if queued and not live:
+        print(f"sweep_queue_runs: no live queue branch but {len(queued)} unfinished queue runs; an empty read is not believed, nothing cancelled")
+        return 0
+    now = datetime.datetime.now(datetime.timezone.utc)
+    dead = [(rid, branch) for rid, branch, created in queued if branch not in live and not young(created, now)]
     failed = 0
     for rid, branch in dead:
         if args.dry_run:
             print(f"would cancel {rid} {branch}")
             continue
         try:
-            gh("api", "-X", "POST", f"repos/{repo}/actions/runs/{rid}/cancel")
+            gh("api", "-X", "POST", f"repos/{repo}/actions/runs/{rid}/force-cancel")
             print(f"cancel {rid} {branch}")
         except Fail as e:
             failed += 1

@@ -9,11 +9,14 @@ Checked with a fake `gh` first on PATH in a scratch folder (no network, no real 
   e  the runs are listed BEFORE the refs (an entry made in between has its branch in the ref list)
   f  --dry-run cancels nothing and says what it would
   g  a dead run is cancelled, one `cancel <id> <branch>` line each and a summary; a failed cancel is exit 1 and the others still go
+  i  a run younger than 10 minutes by its createdAt (or with no readable createdAt) is never cancelled
+  j  an empty live ref list that gh answered cancels nothing when unfinished queue runs exist, and says so in one line
+  k  the cancel is the force-cancel endpoint, never the plain one; the run list is capped at the 100 the docs name
   h  release.sh's sweep_queue is soft: a sweep that fails, hangs up or prints nothing returns 0 and logs one line; one that cancels logs the summary;
      an empty RELEASE_SWEEP_QUEUE runs nothing
 
     tests/run-suite sweep_queue_runs      -> exit 0 / 1"""
-import json, os, pathlib, subprocess, sys
+import datetime, json, os, pathlib, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch
@@ -44,7 +47,7 @@ if a[0] == "api" and "matching-refs" in " ".join(a):
     if os.path.exists(os.path.join(S, "refs.fail")):
         print("HTTP 502", file=sys.stderr); sys.exit(1)
     sys.stdout.write(rd("refs.json")); sys.exit(0)
-if a[0] == "api" and a[1:3] == ["-X", "POST"] and a[3].endswith("/cancel"):
+if a[0] == "api" and a[1:3] == ["-X", "POST"] and (a[3].endswith("/cancel") or a[3].endswith("/force-cancel")):
     rid = a[3].split("/")[-2]
     if rid in os.environ.get("FAKE_CANCEL_FAIL", "").split(","):
         print("HTTP 409", file=sys.stderr); sys.exit(1)
@@ -57,8 +60,12 @@ Q = "gh-readonly-queue/main/pr-"
 LIVE = Q + "10-aaa"; OLD1 = Q + "10-bbb"; OLD2 = Q + "11-ccc"
 
 
-def run(i, branch, status="in_progress", event="merge_group"):
-    return {"databaseId": i, "headBranch": branch, "status": status, "event": event}
+def ago(minutes):
+    return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def run(i, branch, status="in_progress", event="merge_group", created=None):
+    return {"databaseId": i, "headBranch": branch, "status": status, "event": event, "createdAt": created or ago(60)}
 
 
 RUNS = [
@@ -114,12 +121,47 @@ for label, kw in (("gh fails", dict(refs_fail=True)), ("not JSON", dict(refs_tex
                   ("an entry with no ref", dict(refs_text='[[{"sha":"1"}]]')), ("a ref that is no queue branch", dict(refs_text='[[{"ref":"refs/heads/main"}]]'))):
     r, cancelled, calls = go(**kw)
     check(f"a: refs unreadable ({label}): nothing cancelled, exit 1", cancelled == [] and r.returncode == 1 and not any("POST" in c for c in calls), (cancelled, r.returncode, r.stderr))
-# an empty list read properly is "no live entry": every dead-looking run goes (the contrast with the failures above)
+# j: an empty list read properly may still be a transient empty read: with unfinished queue runs about, nothing is cancelled and one line says so
 r, cancelled, calls = go(refs=[[]])
-check("a: an empty ref list that gh answered is no live entry", cancelled == ["1", "10", "2", "3"] and r.returncode == 0, (cancelled, r.stderr))
+check("j: an empty live ref list with unfinished queue runs cancels nothing, exit 0", cancelled == [] and r.returncode == 0 and not any("POST" in c for c in calls), (cancelled, r.returncode, r.stderr))
+check("j: ... and says so in one line", len(r.stdout.splitlines()) == 1 and "no live queue branch" in r.stdout and "nothing cancelled" in r.stdout, r.stdout)
+r, cancelled, calls = go(refs=[[]], args=("--dry-run",))
+check("j: the same under --dry-run: no `would cancel`, one line", "would cancel" not in r.stdout and len(r.stdout.splitlines()) == 1 and r.returncode == 0, r.stdout)
+# an empty live list and no unfinished queue run: nothing to hold back, nothing to cancel, the usual summary
+r, cancelled, calls = go(runs=[run(4, OLD1, "completed"), run(7, "feature/x")], refs=[[]])
+check("j: an empty live list with no unfinished queue run is the usual summary, exit 0", cancelled == [] and r.returncode == 0 and "cancelled 0" in r.stdout, (cancelled, r.stdout))
 # the run list unreadable: nothing cancelled either
 r, cancelled, calls = go(runs={})
 check("a: a run list that is not a list cancels nothing, exit 1", cancelled == [] and r.returncode == 1, (cancelled, r.returncode))
+
+# i: the 10 minute grace, by createdAt as the run list gives it
+def with_created(created):
+    runs = [run(1, LIVE), run(2, OLD1, created=created), run(3, OLD2, "queued", created=created)]
+    return go(runs=runs)
+
+
+r, cancelled, calls = with_created(ago(2))
+check("i: a dead run 2 minutes old is kept", cancelled == [], (cancelled, r.stdout))
+r, cancelled, calls = with_created(ago(9))
+check("i: a dead run 9 minutes old is kept", cancelled == [], (cancelled, r.stdout))
+r, cancelled, calls = with_created(ago(11))
+check("i: a dead run 11 minutes old is cancelled", cancelled == ["2", "3"], (cancelled, r.stdout))
+r, cancelled, calls = go(runs=[run(1, LIVE), run(2, OLD1, created=ago(2)), run(3, OLD2, "queued", created=ago(30))])
+check("i: young and old side by side: only the old one goes", cancelled == ["3"], (cancelled, r.stdout))
+for label, created in (("missing", None), ("empty", ""), ("not a date", "yesterday"), ("a number", 12345), ("no zone", "2020-01-01T00:00:00")):
+    rs = [run(1, LIVE), run(2, OLD1)]
+    if created is None:
+        del rs[1]["createdAt"]
+    else:
+        rs[1]["createdAt"] = created
+    r, cancelled, calls = go(runs=rs)
+    check(f"i: a createdAt that is {label} counts as young: kept, exit 0", cancelled == [] and r.returncode == 0, (cancelled, r.returncode, r.stderr))
+
+# k: the force-cancel endpoint, and the run list cap the docs name
+r, cancelled, calls = go()
+posts = [c for c in calls if "POST" in c]
+check("k: every cancel is the force-cancel endpoint", len(posts) == 3 and all(c.endswith("/actions/runs/%s/force-cancel" % c.split("/")[-2]) for c in posts), posts)
+check("k: the run list is capped at 100 and the docs say newest 100", any("--limit 100" in c for c in calls) and "newest 100" in pathlib.Path(STACK, "docs", "development.md").read_text(), calls)
 
 # f: dry run
 r, cancelled, calls = go(args=("--dry-run",))
