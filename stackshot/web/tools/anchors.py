@@ -160,6 +160,10 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
         base, _ = _anc.split_fragment(u)
         if not _anc.anchor_id(base):
             raise ToolError(f"Refused: {u!r} is not an anchor shape ({_ANCHOR_SHAPES})")
+    if any(_anc.reads_own_account(_anc.anchor_id(_anc.split_fragment(u)[0]) or "") for u in add or []) and not _cfg.personal_owner_ok(who):
+        raise ToolError("Refused: a Gmail, Drive, Slack direct-message or GitHub notifications anchor reads a person's own account. Personal board: its owner and the owner's agents; shared board: never. "
+                        + ("This board is shared (or has no kind, which counts as shared)" if _cfg.board_kind() != "personal" else "You are not this board's owner or one of its agents" if who else "No signed-in caller is known here")
+                        + ". To allow it on a one-person board, set kind = \"personal\" under [board] in that board's stackshot.toml")
     boxes = _gmail_boxes()
     held = [e.get("url", "") for e in store.get(key, [])]
     add, remove = _gmail_scope_args(add, boxes, True, held), _gmail_scope_args(remove, boxes, False, held)

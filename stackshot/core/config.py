@@ -712,6 +712,39 @@ def owner() -> str:
     return _members().first().name
 
 
+BOARD_KINDS = ("personal", "shared")
+
+
+def kind_of(value: Any) -> str:
+    """A board's kind from a `[board] kind` value: "personal" (one owner) or "shared" (several members). Anything else, a missing key and a bad value included, is "shared": a board
+    that does not say it is one person's is never trusted with a person's own accounts."""
+    v = str(value).strip().lower() if isinstance(value, str) else ""
+    return v if v in BOARD_KINDS else "shared"
+
+
+def board_kind(cfg: dict[str, Any] | None = None) -> str:
+    """The kind of the board this config runs: `[board] kind` through `kind_of`."""
+    return kind_of(get("board", "kind", default=None, cfg=cfg))
+
+
+def kind_line(cfg: dict[str, Any] | None = None) -> str:
+    """One plain sentence naming the board's kind and what it means for a person's own accounts, for the instructions text and the headers of the answers."""
+    if board_kind(cfg) == "personal":
+        return "Board kind: personal (one owner). Its owner's agents may read the owner's own accounts (mailbox, Drive, Slack direct messages)."
+    return "Board kind: shared. It never reads a person's own accounts (mailbox, Drive, Slack direct messages); a board with no kind counts as shared."
+
+
+def personal_owner_ok(who: str) -> bool:
+    """May a capability that reads a person's own accounts (mailbox, calendar, drive) act for `who`, the signed caller: personal board: its owner and its owner's agents; shared board: never.
+    The board's agents act for its one member (they connect with the machine token, which stands for `[auth] portal_identity`, the owner by default), so the caller is the owner's identity; any
+    other caller, and an empty one (sign-in off, a job with no caller), is refused."""
+    if board_kind() != "personal" or not who:
+        return False
+    m = _members()
+    p = m.person_of_email(who) or next((x for x in m.members() if x.declared and x.name == who), None)      # a front door signs the member's name when the member has no address
+    return p is not None and p.declared and p.name == m.first().name
+
+
 OWNER_KIND = "owner"          # the generic word for the owner's mover kind (the kind the code uses inside, and what [items_api] owner_mover_kind = "owner" emits)
 
 

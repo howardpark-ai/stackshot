@@ -550,6 +550,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("client", "url", toml_str(base)),
         ("gbrain", "mirror_url", toml_str("")),
         ("server", "port", str(req.port)),
+        ("board", "kind", toml_str(req.kind)),
     ):
         t = patch(t, sec, key, val)
     t = write_members(t, None, [])                           # the board's people are the members the front door's file lists for it: the example's member names nobody
@@ -590,7 +591,7 @@ def cmd_board_create(a: argparse.Namespace) -> int:
         if addr not in members:
             members.append(addr)
     try:
-        req = bc.Request(bc.check_name(a.name), tuple(members), a.port, a.base_url or "", a.brain_port or 0)
+        req = bc.Request(bc.check_name(a.name), tuple(members), a.port, a.base_url or "", a.brain_port or 0, bc.check_kind(a.kind, tuple(members)))
         server = bc.PsqlServer(s.server) if s.server.usable() else None
         minter = bc.GbrainMinter(s.gbrain_program) if shutil.which(s.gbrain_program) else None
         plan = bc.make_plan(s, req, server, minter=minter)
@@ -1399,6 +1400,7 @@ def setup_main(argv: list[str]) -> int:
     b.add_argument("members", nargs="+", metavar="ADDRESS", help="the members' Google addresses; the first is the board's admin (its member name is written to [invites] admins). An address of an existing member adds the board to that member")
     b.add_argument("--port", type=int, required=True, help="the board's local port, [server] port")
     b.add_argument("--brain-port", type=int, help="the local port of the board's own gbrain (default: --port plus one)")
+    b.add_argument("--kind", choices=("shared", "personal"), default="shared", help="[board] kind of the new board: shared (the default: several members; it never reads a person's own accounts) or personal (one owner, one address; its owner's agents may read the owner's own mailbox, Drive and the like)")
     b.add_argument("--base-url", help="the board's public base URL (default http://127.0.0.1:<port>)")
     b.add_argument("--yes", action="store_true", help="make what the plan marks new (without it the command only prints the plan)")
     b.set_defaults(fn=cmd_board_create)

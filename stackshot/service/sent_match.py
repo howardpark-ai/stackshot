@@ -85,8 +85,10 @@ RUBRIC = (
 
 
 def mode() -> str:
-    """The setting: off, count or on (a value that is none of them, `true` included, reads as off)."""
-    return _sm.mode_of(_cfg.get("anchor_hub", "sent_mail_watch"))
+    """The setting: off, count or on (a value that is none of them, `true` included, reads as off). Always off unless the board is personal (`[board] kind = "personal"`):
+    the watch reads the owner's own mailbox, which a shared board never reads. The tick runs for the owner's steps (a personal board has one), with no signed caller to check."""
+    m = _sm.mode_of(_cfg.get("anchor_hub", "sent_mail_watch"))
+    return m if _cfg.board_kind() == "personal" else "off"
 
 
 def _run(message: str, system: str | None = None, model_name: str | None = None, lane: str | None = None, timeout: float | None = None) -> dict[str, Any]:

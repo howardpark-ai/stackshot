@@ -441,7 +441,7 @@ def build(
         version=_version.read() or "unknown",      # serverInfo.version of the MCP initialize answer
         icons=[_Icon(src=_ICON, mime_type="image/svg+xml")],
         instructions=(
-            f"{NAME} — {_BOARD_OF} task board (web UI: {_inst.BOARD_URL}). Items are HUMAN-LEVEL: a deliverable a session owns, a decision or "
+            f"{NAME} — {_BOARD_OF} task board (web UI: {_inst.BOARD_URL}). {_cfg.kind_line()} Items are HUMAN-LEVEL: a deliverable a session owns, a decision or "
             f"input {_WHO} must give, a blocker on someone outside, a handoff — never a working step. Subject = the finished outcome, with no tag (the group comes from the item's project). "
             f"Description = the item's background: what the item is + where it lives + what done means, as short `- ` bullets (one fact each, at most "
             f"{_DESC_MAX_LINES} lines of {_DESC_LINE_MAX} characters; parallel bullets under one parent, indented two spaces; the server refuses prose), live state only, never steps or commands for {_WHO} (those go in step). metadata.project = the item's gbrain page, projects/<slug> or infra/<slug> for a machine/service item (required; a bare slug is accepted and stored as the full key). sender = your "
