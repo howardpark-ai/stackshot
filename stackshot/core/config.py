@@ -510,6 +510,13 @@ def release_suitemap_warm() -> list[str]:
         return []
 
 
+def release_running_from() -> str:
+    """[release] running_from: an absolute folder path where this instance reads the running releases (the pr-<n> entries release_running.py writes), instead of <state>/releases/running. For a board that runs
+    beside the main one with no deploy_ssh of its own: release.sh tells only the main instance, so this board points at the folder that one writes. "" (the default) = <state>/releases/running. Only the reader follows it."""
+    v = get("release", "running_from")
+    return v.strip() if isinstance(v, str) else ""
+
+
 def release_deploy_ssh() -> str:
     """[release] deploy_ssh: the ssh host (an alias of ~/.ssh/config, or [user@]host) release.sh runs deploy.sh on, over `ssh -o BatchMode=yes <host>`, in the checkout `~/stackshot` there, for the box that runs release.sh
     while the server runs on another box. After a deploy there release.sh moves its own checkout to the same commit (a fast-forward, or a reset for a rollback) and restarts only the puller; a checkout that cannot follow (local changes) pauses the release queue and reports the release red. "" (the default) = the deploy runs
