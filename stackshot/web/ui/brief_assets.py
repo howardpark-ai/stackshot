@@ -203,7 +203,7 @@ function capture(k,f,t){var fam=family(f),d=entry(k);if(d.f&&d.f!==fam)stash(d);
 if(t.tagName==='TEXTAREA')d.t=t.value;else{var p=chosen(f);d.c=p?p.value:'';d.l=p?label(p):'';d.r=refOf(f);delete d.x}
 d.f=d.c||d.t?fam:'';save()}
 // the draft into a form. `fresh`: the form has just arrived from the server, so what no longer fits it is set aside; a form already on the page only shows what fits
-function put(k,f,fresh){var d=D[k];if(!f){if(fresh&&d){stash(d);save()}return}
+function put(k,f,fresh){var d=D[k];if(!f){if(fresh&&d){stash(d);delete d.x;save()}return}      // no form at all: the item asks nothing now, so a pick has no question to be picked again for
 if(!d){if(fresh)return;d={}}
 var ref=refOf(f),radios=all('input[name=choice]',f);
 if(fresh){if(d.f&&d.f!==family(f))stash(d);else if(d.c&&((ref&&d.r&&ref!==d.r)||!radios.some(function(i){return i.value===d.c}))){d.x=d.l||d.c;d.c=''}save()}
@@ -223,7 +223,8 @@ if(d.h){var dr=el('div','draft'),head=el('div','dhead'),pre=el('pre');head.appen
 if(f){var u=btn('b buse',SST('js.brief.use_held'));u.setAttribute('data-use',k);head.appendChild(u)}
 var x=btn('b bdrop',SST('js.brief.discard'));x.setAttribute('data-discard',k);head.appendChild(x);pre.appendChild(el('code','',d.h));dr.appendChild(head);dr.appendChild(pre);box.appendChild(dr)}
 var body=$('.bbody',art),s=$('.bsent',body);body.insertBefore(box,s?s.nextSibling:body.firstChild)}
-function rowNote(k){var li=rowFor(k);if(!li)return;var d=D[k],lines=words(d,rowForm(li));if(d&&d.h)lines.push(SST('js.brief.held_row'));var p=$('.bnote',li),sig=lines.join(' ');
+function rowNote(k){var li=rowFor(k);if(!li)return;var d=D[k];if(d&&d.x&&!rowForm(li)){delete d.x;save()}      // a pick set aside for a row that asks nothing now: the item moved on, there is nothing to pick again
+var lines=words(d,rowForm(li));if(d&&d.h)lines.push(SST('js.brief.held_row'));var p=$('.bnote',li),sig=lines.join(' ');
 if(!sig){if(p)p.remove();return}
 if(!p){p=el('p','isent warn bnote');p.setAttribute('role','status');li.appendChild(p)}
 if(p._said!==sig){p._said=sig;tellIn(p,k,lines)}}

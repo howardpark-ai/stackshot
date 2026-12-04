@@ -630,6 +630,8 @@ def sc_left(pg, say):
     home(pg)
     say("…and the page opened again does not say it was left mid-send", "under way" not in pg.inner_text(row(a)), pg.inner_text(row(a)))
     seed = "([k, t]) => sessionStorage.setItem('ss-brief-drafts', JSON.stringify({[k]: {s: t, c: 'Drop'}}))"
+    pg.evaluate("() => sessionStorage.setItem('ss-brief-drafts', JSON.stringify({a12: {x: 'Drop'}}))"); home(pg)
+    say("a pick set aside for an item that asks nothing now is not told as unsent, and leaves the storage", "no longer asks" not in pg.inner_text(row(12)) and "Drop" not in pg.evaluate(STORED), (pg.inner_text(row(12)), pg.evaluate(STORED)))
     pg.evaluate(seed, [f"a{b}", 1]); home(pg)
     say("a stored marker with no time (an old build's) or an old one does not say it was left mid-send", "under way" not in pg.inner_text(row(b)), pg.inner_text(row(b)))
     pg.evaluate(seed, [f"a{b}", int(time.time() * 1000) - 60000]); home(pg)
@@ -938,6 +940,7 @@ SCENARIOS = (sc_resize, sc_resize_phone, sc_double, sc_replied, sc_left, sc_apar
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
     ("the server's reply does not end a row's in-flight marker", "if(D[k])delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),
+    ("a pick for an item that asks nothing is still told", "if(d&&d.x&&!rowForm(li)){delete d.x;save()}", "", sc_left, "a pick set aside for an item that asks nothing now is not told as unsent, and leaves the storage"),
     ("an old marker still says the send was left", "if(now-d.s<300000)d.e=", "d.e=", sc_left, "a stored marker with no time (an old build's) or an old one does not say it was left mid-send"),
     ("the panel's width is not cut to the range", "clamp:function(n){return Math.min(W.max(),Math.max(W.min,n))}", "clamp:function(n){return n}", sc_resize, "a drag to the far left stops at the widest: the smaller of 900 px and 70% of the window"),
     ("the panel's width is not kept", "localStorage.setItem(W.key,String(n))", "0", sc_resize, "a reload keeps the width"),
