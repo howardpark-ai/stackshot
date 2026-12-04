@@ -38,6 +38,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [The render cookie](render-cookie.md): The read-only session cookie a session on the server box uses to look at signed-in pages headlessly: issue, list, revoke, what it can open and what it can never do.
 - [The access log](access-log.md): The record of sign-ins, refusals and members-file changes: the monthly file, the journal lines, the fields, and how to read which account signed in to which board and when.
 - [The audit lines, the stall pass and the ladder](stall-and-ladder.md): The readings the audit passes share, the hourly audit line and the idle hand-over, the stall pass, the one ladder of nudges, and how the hand-off record follows the mover.
+- [The answer's timeline line](answer-timeline.md): The one dated line the server writes on a project page for each decision the person answers on the board: which answers count, the two line styles, once-only keys, the retry queue and the two off switches.
 - [Scoped engineer auto-spawn](scoped-engineer-autospawn.md): The server's request to sala for a scoped engineer on an idle item of a busy lead: the trigger, the caps, sala's exit codes, the log and the off switch (stage 1, off by default).
 
 ## Hooks and the audit
