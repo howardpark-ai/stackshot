@@ -25,7 +25,7 @@ Phases (run in this order, each one repeatable):
 
 Which pages: the slugs of the SOURCE brain's own list that are `--prefix` (required: the project's top page) or stand under it, compared with the
 project record's page keys (pages the record lacks and record keys with no page are reported). `--keep SLUG` (repeatable) leaves a page out;
-`--only SLUG` (repeatable) and `--limit N` narrow a run to part of the set (the moved set for the link report stays the whole set).
+`--only SLUG` (repeatable) and `--limit N` narrow a run to part of the set (the moved set for the link report stays the whole set); with --restub, N counts the pages put or marked, not the pages listed.
 
 Links: slugs stay the same, so a [[wikilink]] between moved pages stays valid. A [[link]] or a notes-repo mirror URL that points at a page
 outside the moved set is only listed, never changed; mirror URLs inside a moved page stay as written (they are history).
@@ -288,7 +288,7 @@ def select(run):
     work = [s for s in whole if not a.only or s in set(a.only)]
     for s in a.only or []:
         if s not in listed: run.fail(f"--only {s}: not a page of the source under {a.prefix}")
-    if a.limit: work = work[:a.limit]
+    if a.limit and not (a.restub and a.phase == "stub"): work = work[:a.limit]       # --restub counts its own limit: pages put or recorded, after the skipped ones are dropped
     return listed, whole, work
 
 def record_report(run, listed):
@@ -457,7 +457,9 @@ def restub_text(stub, slug, label, a):
     return pat.sub(lambda m: m.group(1) + new, stub)
 
 def phase_restub(run, whole, work):
+    left = run.a.limit or None       # --limit N: N pages put or recorded (in a dry run, N pages that would be); skipped and failed pages do not count
     for s in work:
+        if left == 0: break
         m = run.m["pages"].get(s, {}); url = run.a.to_mirror.replace("{slug}", s)
         if not m.get("stubbed"): run.say(f"skip {s}: not stubbed by this tool; --restub leaves it alone"); continue
         if m.get("restubbed") == url: run.say(f"skip {s}: already restubbed"); continue
@@ -469,10 +471,12 @@ def phase_restub(run, whole, work):
         text = restub_text(p.content, s, page_label(t.content, s), run.a)
         if text is None: run.fail(f"{s}: the pointer has no 'This page moved to ... under the same slug' line to rewrite; not touched"); continue
         same = text == p.content
+        if left: left -= 1
         if not run.apply: run.say(f"dry run: {'the pointer already carries the link, would only record it:' if same else 'would restub'} {s}"); continue
         if not same:
             rc, res = gb(run.src, ["put", s, "--expected-revision", p.rev], stdin=text)
-            if rc != 0 or '"error"' in res: run.fail(f"restub {s}: {res.strip()[:300]}"); continue
+            if rc != 0 or '"error"' in res:
+                run.fail(f"restub {s}: {res.strip()[:300]}"); left = left + 1 if left is not None else None; continue
             run.ledger("restub", s, rev=p.rev, url=url)
         m["restubbed"] = url; run.save(); run.say(f"skip {s}: the pointer already carries the link" if same else f"restub {s}")
 
