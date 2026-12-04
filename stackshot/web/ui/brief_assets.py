@@ -277,16 +277,17 @@ window.dispatchEvent(new Event('focus'))})}
 function yours(s,words){if(!words||$('.bsaid',s))return;var p=el('p','bnow bsaid',SST('js.brief.you_said',{what:words.length>300?words.slice(0,300)+'…':words}));s.insertBefore(p,s.children[1]||null)}
 function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();sync(f);if(D[k])put(k,f,false)}}
 function rowSent(k,said){rowDim(rowFor(k),said)}
+function sentLine(li,said){var p=$('.bsentline',li);if(p)p.textContent=said;else li.appendChild(el('p','isent ok bsentline',said))}      // one Sent line on a row, saying the newest send
 function rowDim(li,said){if(!li)return;li.classList.add('sent');var f=rowForm(li);if(f){f.reset();f.hidden=true;f.removeAttribute('data-gid')}
-if(!$('.bsentline',li)){var p=el('p','isent ok bsentline',said);li.appendChild(p)}}
+sentLine(li,said)}
 // the item still asks after the send (a note on a step that stays open, a tick that leaves other steps): the row is read again from the page itself and put back in its place, so its form
 // takes the next send; the page's address, scroll and panel are not touched. A page that cannot be read, or a row it no longer has, leaves the row as it was, form kept and reset, with the Sent line.
-function rowAgain(k,said){var li=rowFor(k),id=li&&li.id;if(!li)return;var keep=function(){var f=rowForm(li);if(f){f.reset();sync(f)}if(!$('.bsentline',li))li.appendChild(el('p','isent ok bsentline',said))};
+function rowAgain(k,said){var li=rowFor(k),id=li&&li.id;if(!li)return;var keep=function(){var l=rowFor(k);if(!l)return;var f=rowForm(l);if(f){f.reset();f._sent=0;sync(f)}sentLine(l,said)};      // f._sent: the submit guard of the page's own script, cleared so a second send is not held back
 if(!id||!window.fetch){keep();return}
 fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
-var D=new DOMParser().parseFromString(t,'text/html'),n=[].filter.call(D.querySelectorAll('li[id]'),function(x){return x.id===id})[0],cur_=rowFor(k);
+var doc=new DOMParser().parseFromString(t,'text/html'),n=[].filter.call(doc.querySelectorAll('li[id]'),function(x){return x.id===id})[0],cur_=rowFor(k);
 if(!cur_)return;if(!n||!$('form.hanswer',n)){rowDim(cur_,said);ANSWERED[k]=1;return}
-var x=document.importNode(n,true);cur_.parentNode.replaceChild(x,cur_);x.appendChild(el('p','isent ok bsentline',said));document.dispatchEvent(new Event('stackshot:swapped'))},function(){keep()})}
+var x=document.importNode(n,true);cur_.parentNode.replaceChild(x,cur_);sentLine(x,said);document.dispatchEvent(new Event('stackshot:swapped'))}).catch(keep)}
 // ---- the brief itself
 function show(){if(P)P.focus({preventScroll:true});else window.scrollTo(0,0)}
 function nextButton(s){if(P&&!$('.bnext',s))s.appendChild(btn('b bnext',SST('js.brief.next')))}
