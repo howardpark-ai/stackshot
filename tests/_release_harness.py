@@ -715,7 +715,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
         if no_agentbox: (box / "stackshot/core/agentbox.py").unlink()
         (d / "stackshot.toml").write_text(f'[paths]\nstate = "{d}"\n[release]\ndeploy_ssh = "{env.get("deploy_ssh", "")}"\n[hosts]\nlookup = "{d}/bin/where-is {{role}}"\n')
         (d / "bin/where-is").write_text(f'#!/bin/sh\ncase "$1" in box) echo {socket.gethostname()} ;; far) echo deploy-host ;; *) exit 1 ;; esac\n'); (d / "bin/where-is").chmod(0o755)
-    e = {**ENV0, **({"STACKSHOT_CONFIG": str(d / "stackshot.toml")} if real else {}), "PATH": f"{d}/bin:" + (CLEAN_PATH if nosal else os.environ.get("PATH", "")), "RT_DIR": str(d), "XDG_CONFIG_HOME": str(d / "xdg"), "RELEASE_POLL_MAIN": "20", "RELEASE_POLL_PR": "20", "RELEASE_GH_TTL": "0", "RELEASE_TRACE": str(d / "trace.log"), **{f"RT_{k.upper()}": v for k, v in env.items()}, **(extra or {})}   # the suite's waits are the 20 s ones it was written for, and no read is reused unless a scenario asks
+    e = {**ENV0, **({"STACKSHOT_CONFIG": str(d / "stackshot.toml")} if real else {}), "PATH": f"{d}/bin:" + (CLEAN_PATH if nosal else os.environ.get("PATH", "")), "RT_DIR": str(d), "XDG_CONFIG_HOME": str(d / "xdg"), "RELEASE_POLL_MAIN": "20", "RELEASE_POLL_PR": "20", "RELEASE_GH_TTL": "0", "RELEASE_TRACE": str(d / "trace.log"), "RELEASE_SWEEP_QUEUE": "", **{f"RT_{k.upper()}": v for k, v in env.items()}, **(extra or {})}   # the suite's waits are the 20 s ones it was written for, and no read is reused unless a scenario asks
     held = None; timer = None; rheld = None
     if remote_hold:
         (d / "remote/releases").mkdir(parents=True, exist_ok=True); rheld = open(d / "remote/releases/deploy.lock", "w"); fcntl.flock(rheld, fcntl.LOCK_EX)
