@@ -339,7 +339,7 @@ subagents are the detail a line says and the audit ties to an item by name. 200 
   outside the store and the fleet folders, so a push every few minutes republishes nothing.
 - **How the audit reads it** (`stackshot/audit/agent_state.py`): `busy` or `idle` only when the snapshot is no older than 15 minutes (`MAX_AGE_S`) and not dated more than five minutes ahead of the clock, names the agent, and its entry has `read` true and a state of busy or idle.
   Anything else (no snapshot, a torn file, a stale one, an agent it does not list, `read` false, an unknown state) is unknown, never idle: the audit writes its unknown line, flags nothing and hands nothing on. A busy agent's subagents are
-  the ones the entry lists; an idle agent has none. The reader trusts `state` and does not count the subagents again.
+  the ones the entry lists; an idle agent has none. The reader trusts `state` and does not count the subagents again. When this board has no snapshot of its own that reads, the reader falls back to the file `[agent_state] shared_path` names (another board's, on the same box; off by default) and judges it by the same rules.
 
 ## The machine list the fleet manager posts
 
