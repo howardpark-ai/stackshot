@@ -310,10 +310,13 @@ body.insertBefore(s,body.firstChild);cur.fp='unread';
 var done=el('div','bsent');done.setAttribute('data-ok','1');done.appendChild(el('p','isent ok',SST('js.brief.sent')));cur.sent=done;cur.sentFp='';      // once the item can be read, it still says Sent
 notes();show()}
 function banner(text){var old=$('.bchanged',V);if(old)old.remove();var n=el('div','bchanged');n.setAttribute('role','status');n.appendChild(el('span','',text));n.appendChild(btn('b warn',SST('js.brief.show_latest'),latest));V.insertBefore(n,V.firstChild)}
-// each read has a number: only the newest one is drawn, so an older one cannot put the item back as it was
-function latest(){var me=cur;if(!me)return;var n=++me.n;load(page(me.k)+'/brief').then(function(a){if(cur===me&&me.n===n)render(a,true)},function(){if(cur===me&&me.n===n)banner(SST('js.brief.fail_load'))})}
+// each read has a number: only the newest one is drawn, so an older one cannot put the item back as it was. The read he asked for (Show latest, Try again) is not dropped by a check of the
+// live refresh that comes while it is under way (the refresh a write starts lands within moments of it): that check waits for the read, then runs, whether the read was drawn or failed
+function latest(){var me=cur;if(!me)return;var n=++me.n;me.asked=n;
+function end(){if(me.asked!==n)return;me.asked=0;if(me.again&&cur===me){me.again=0;check()}}
+load(page(me.k)+'/brief').then(function(a){try{if(cur===me&&me.n===n)render(a,true)}finally{end()}},function(){try{if(cur===me&&me.n===n)banner(SST('js.brief.fail_load'))}finally{end()}})}
 // the lists moved on: read the open item again; with nothing half-written it is drawn anew, else a line says it changed and the draft stays
-function check(){var me=cur;if(!me||!me.fp||SENDING[me.k])return;var n=++me.n;load(page(me.k)+'/brief').then(function(a){if(cur!==me||me.n!==n||SENDING[me.k])return;var old=$('.bchanged',V);
+function check(){var me=cur;if(!me||!me.fp||SENDING[me.k])return;if(me.asked){me.again=1;return}var n=++me.n;load(page(me.k)+'/brief').then(function(a){if(cur!==me||me.n!==n||SENDING[me.k])return;var old=$('.bchanged',V);
 if(a.getAttribute('data-fp')===me.fp){if(old)old.remove();return}
 var f=boxForm(),at=document.activeElement,typing=!!f&&f.contains(at)&&at.tagName==='TEXTAREA',d=D[me.k];
 if(!(d&&(d.c||d.t))&&!typing){render(a,true);return}

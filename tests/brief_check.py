@@ -833,6 +833,12 @@ def sc_lost_pick(pg, say):
     say("…and a new pick puts the line away", pg.eval_on_selector("#brief .aerr", "e => e.hidden") and pg.query_selector(f"{row(n)} .bnote") is None)
 
 
+def click_marked(pg, sel):
+    """click, and mark the read that click starts (a header on the fetch it makes at once), so a route holds that read and not one the page's own refresh started"""
+    pg.evaluate("""(sel) => { const f = window.fetch; window.fetch = (u, o) => f(u, Object.assign({}, o, {headers: Object.assign({}, o && o.headers, {'X-Asked': '1'})}));
+        try { document.querySelector(sel).click(); } finally { window.fetch = f; } }""", sel)
+
+
 def sc_held(pg, say):
     n = fresh(ask=None, opts=None, state="your-step", step="run the one line `true`", needs=["home-here"])
     home(pg); open_(pg, n); pg.fill("#brief textarea", "a note on the old step")
@@ -851,11 +857,51 @@ def sc_held(pg, say):
     # a comment that was being written when the item became a question
     m = fresh(ask=None, opts=None); home(pg); open_(pg, m); pg.fill("#brief textarea", "only a comment"); away(pg)
     rewrite(m, needs=["decision"], ask=ASK, options=OPTS); pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 424242}))")
-    soon(pg, "() => !!document.querySelector('#brief .bchanged')"); pg.click("#brief .bchanged button"); soon(pg, "() => !!document.querySelector('#brief .bheld')")
+    soon(pg, "() => !!document.querySelector('#brief .bchanged')")
+    # the live refresh the write started lands while the read Show latest asked for is under way (it did by chance, often enough to fail one run in twenty): here every time
+    plain, asked = re.compile(rf"/items/a{m}/brief$"), []
+    pg.route(plain, lambda r: r.continue_() if asked or "x-asked" not in r.request.headers else asked.append(r))
+    click_marked(pg, "#brief .bchanged button")
+    for _ in range(40):
+        if asked: break
+        pg.wait_for_timeout(100)
+    pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 424243}))"); pg.wait_for_timeout(300)
+    if asked: asked[0].continue_()
+    pg.unroute(plain); soon(pg, "() => !!document.querySelector('#brief .bheld')")
     s = state(pg)
     say("a comment under way does not move into a decision's box", s["note"] == "" and pg.query_selector("#brief .bheld code") is not None and pg.inner_text("#brief .bheld code") == "only a comment", s)
     pg.click("#brief .bheld .bdrop")
     say("…and Discard drops it", soon(pg, "() => !document.querySelector('#brief .bheld')") and "only a comment" not in pg.evaluate(STORED), pg.evaluate(STORED))
+
+
+def sc_latest_fails(pg, say):
+    m = fresh(ask=None, opts=None); home(pg); open_(pg, m); pg.fill("#brief textarea", "only a comment"); away(pg)
+    rewrite(m, needs=["decision"], ask=ASK, options=OPTS); pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 424250}))")
+    soon(pg, "() => !!document.querySelector('#brief .bchanged')")
+    plain, held, reads = re.compile(rf"/items/a{m}/brief$"), [], []
+
+    def route(r):
+        if not held and "x-asked" in r.request.headers: held.append(r)
+        else: reads.append(r.request.url); r.continue_()
+
+    def waited(count):
+        for _ in range(40):
+            if len(reads) >= count: return True
+            pg.wait_for_timeout(100)
+        return False
+    pg.route(plain, route); click_marked(pg, "#brief .bchanged button")
+    for _ in range(40):
+        if held: break
+        pg.wait_for_timeout(100)
+    pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 424251}))"); pg.wait_for_timeout(300)
+    waiting = len(reads)
+    if held: held[0].fulfill(status=500, body="broken")
+    soon(pg, "() => (document.querySelector('#brief .bchanged') || {innerText: ''}).innerText.includes('could not be read')")
+    say("a read Show latest asked for that fails says so, and the check that came during it ran after it", waiting == 0 and waited(1) and "could not be read" in pg.inner_text("#brief .bchanged"), (waiting, reads))
+    again = len(reads); pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 424252}))")
+    say("…and a later check reads the item, so the panel is not left waiting on the read that failed", waited(again + 1), reads)
+    pg.unroute(plain); pg.click("#brief .bchanged button")
+    say("…and Show latest asked again draws it", soon(pg, "() => !!document.querySelector('#brief .bheld')"), pg.inner_text("#brief"))
 
 
 def sc_older_read(pg, say):
@@ -1019,7 +1065,7 @@ def sc_resize_phone(pg, say):
     pg.set_viewport_size({"width": 800, "height": 800}); say("at 800 px it is there", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") != "none")
 
 
-SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_again, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
+SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_again, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_latest_fails, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
     ("the server's reply does not end a row's in-flight marker", "if(D[k])delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),
@@ -1036,6 +1082,9 @@ MUTANTS = (
     ("a dropped pick is not named", "){d.x=d.l||d.c;d.c=''}save()}", "){d.c=''}save()}", sc_lost_pick, "a pick dropped because the question changed is named under Send"),
     ("a note that fits no box is not set aside", "function stash(d){", "function stash(d){return;", sc_held,
      "Done with a note on a step that is gone records nothing; the note that fits no box is held, offered with Copy and Put it in the box"),
+    ("a check under way drops the read Show latest asked for", "if(me.asked){me.again=1;return}", "", sc_held, "a comment under way does not move into a decision's box"),
+    ("a read that fails leaves the check waiting", "banner(SST('js.brief.fail_load'))}finally{end()}", "banner(SST('js.brief.fail_load'))}finally{}", sc_latest_fails,
+     "…and a later check reads the item, so the panel is not left waiting on the read that failed"),
     ("an older read is drawn when it lands", "if(cur!==me||me.n!==n||SENDING[me.k])return;var old", "if(cur!==me)return;var old", sc_older_read, "an older read that lands late does not put the item back"),
     ("a redraw forgets an open ?", "\ndocument.dispatchEvent(new Event('stackshot:redrawn'))}", "}", sc_redrawn_tip, "a ? left open stays open when the item is drawn anew"),
     ("a closed panel keeps its ? open", "V.innerHTML='';document.dispatchEvent(new Event('stackshot:redrawn'));", "V.innerHTML='';", sc_redrawn_tip,
