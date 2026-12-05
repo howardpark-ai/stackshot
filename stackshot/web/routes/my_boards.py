@@ -190,6 +190,13 @@ def closed_href(names: list[str], every: list[str] | tuple[str, ...] = ()) -> st
     return "/closed?board=" + ",".join(quote(n, safe="") for n in names)
 
 
+def home_href(names: list[str], every: list[str] | tuple[str, ...] = ()) -> str:
+    """Where the four section cards of the Closed review go: the `/` shell for the boards `names`, plain `/` when they are all of the person's boards (`every`), else `/?board=a,b`, kept in the query as the chips keep it; the card adds `#<section id>`."""
+    if every and set(names) >= set(every):
+        return "/"
+    return "/?board=" + ",".join(quote(n, safe="") for n in names)
+
+
 def closed_of_in(every: list[str] | tuple[str, ...]):
     """`closed_of` for a person whose boards are `every`: with one board, that board's Closed page is all of the person's, plain `/closed`."""
     return (lambda name: "/closed") if len(every) == 1 else closed_of
@@ -274,7 +281,8 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     view = "/closed" if closed else ROOT      # the path the chips keep: the Closed review's chips stay on /closed, the home's on /
     heading = ", ".join(scope) if named and scope else ""
     if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
-        cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]))
+        cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]),
+                                  home_href=home_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]) if closed else "")
         chips = _view.chips([n for n, _t in boards], lambda n: _scope_href(n, view), scope, _view.totals_tip(reads), view)
         body = board.sent_notes_html() + (_view.closed_body(reads, _own, closed_of_in([n for n, _t in boards])) if closed else _view.body(reads, _own, heading))
         tail = R.row_scripts(f"<script>{R._brief.JS}</script>") + (f"<script>{R._LANDED_JS}</script>" if closed else "")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py); the Closed page's own script: Clear, Clear all and Undo in place, each post to the board its form names
