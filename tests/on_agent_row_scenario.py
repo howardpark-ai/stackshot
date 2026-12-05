@@ -7,7 +7,7 @@ An On agent row on the home page shows, in place of the age since the row's stat
   * the age forms: "<1m", "46m", "1h 44m", "2h 42m", "2d 3h", in Python (fmt_span) and in the script, the same for the same seconds;
   * the pill: "active" (green), "quiet" (amber), "idle over 1 h" (red), with the band on the age too;
   * the words: "Last: <what> at <HH:MM>" in the board's zone for each kind of activity the record has (every kind of last_activity.KINDS), the date too when it was not today, the words escaped;
-  * the fallback: an item with no record, or a torn one, keeps the old age ("3h ago") and has no activity line; a parked (on hold) item, and rows of the other lists (Your move, Waiting), have none either;
+  * the fallback: an item with no record, or a torn one, keeps the old age ("on agent for 3h") and has no activity line; a parked (on hold) item, and rows of the other lists (Your move, Waiting), have none either;
   * the item page shows the line for an item on an agent, and not for an item with no record or one on Your move;
   * the live update does not see the age, the pill or the band as a change of the block (_VOLATILE), and the script keeps them current on a swap;
   * the legacy markdown board (web/render.py) draws no age and no row for On agent, so it is the same with or without the record.
@@ -161,13 +161,13 @@ check("the title, the id and the mover stay: the row is still the one row", 'cla
 # ---- the fallback ----
 for i, why in ((160, "no record"), (161, "a record of an unknown kind"), (162, "a record with no time"), (163, "a record whose time is a bool"), (164, "a record whose time is a string"), (165, "a record two hours ahead of the clock")):
     h_ = row(i)
-    check(f"{why}: the old age ('3h ago', counted from the state's start, ticked by data-ts), no pill, no activity line",
-          "3h ago" in h_ and 'data-ts="' in h_ and "ir-actl" not in h_ and "ir-pill" not in h_ and "data-at" not in h_ and "Last:" not in h_, h_[:500])
+    check(f"{why}: the old age ('on agent for 3h', counted from the state's start, ticked by data-ts), no pill, no activity line",
+          "on agent for 3h" in h_ and 'data-ts="' in h_ and "ir-actl" not in h_ and "ir-pill" not in h_ and "data-at" not in h_ and "Last:" not in h_, h_[:500])
 check("a record five minutes ahead of the clock (inside the skew) reads as just now, not as no record", "&lt;1m" in age_of(row(166)).group(2) and "ir-actl" in row(166) and age_of(row(166)).group(1) == "ok", row(166)[:400])
 check("…and the item page of the one two hours ahead draws no line either", 'class="ir-actl"' not in b.item_html("a165") and 'class="ir-actl"' not in b.item_html("a163") and 'class="ir-actl"' not in b.item_html("a164") and 'class="ir-actl"' in b.item_html("a166"))
 for n, v in enumerate(BIG):
     h_ = row(190 + n)
-    check(f"an `at` of {v!r} (past the calendar) is a torn record: the row is drawn with the old age and no line, nothing raises", "3h ago" in h_ and "ir-actl" not in h_ and "data-at" not in h_, h_[:300])
+    check(f"an `at` of {v!r} (past the calendar) is a torn record: the row is drawn with the old age and no line, nothing raises", "on agent for 3h" in h_ and "ir-actl" not in h_ and "data-at" not in h_, h_[:300])
 h_all = b.html()
 check("…the home page and each such item's page are drawn whole", all('id="task-a-%d"' % (190 + n) in h_all for n in range(len(BIG))) and all("3h" in b.item_html(f"a{190 + n}") and 'class="ir-actl"' not in b.item_html(f"a{190 + n}") for n in range(len(BIG))))
 check("…the record refuses them at the source (read gives None) and the latest time kept is still readable",
@@ -178,7 +178,7 @@ try:
     try: guarded = b.act_parts(pair["a101"][0]); rowh = row(101); iph = b.item_html("a101")
     except Exception as e_: guarded, rowh, iph = f"raised {e_!r}", "", ""
 finally: render._lastact.read = _read
-check("…and a time that got past the source is caught in the row too: no activity, the old age", guarded is None and "ir-actl" not in rowh and "8h ago" in rowh and 'class="ir-actl"' not in iph)
+check("…and a time that got past the source is caught in the row too: no activity, the old age", guarded is None and "ir-actl" not in rowh and "on agent for 8h" in rowh and 'class="ir-actl"' not in iph)
 check("a held item with a record (it is in Waiting) is drawn with no activity line, and act_parts gives it nothing whatever the list",
       'class="ir-actl"' not in row(170) and "data-at" not in row(170) and b.act_parts(pair["a170"][0]) is None and b.act_parts(pair["a101"][0]) is not None, row(170)[:400])
 pj_demo, pj_quiet = b.routing_html("projects/demo"), b.routing_html("projects/quiet")

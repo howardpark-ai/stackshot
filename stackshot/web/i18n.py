@@ -302,6 +302,19 @@ def fmt_span(seconds: float, lang: str | None = None) -> str:
     return t("age.span_day", lang, d=m // 1440, h=m % 1440 // 60)
 
 
+def fmt_dur(seconds: float, lang: str | None = None) -> str:
+    """A span of time the page's one way, without "ago": "<1m", "11m", "3h" (to 48 h), "5d". The duration inside an age label (fmt_label); the page script's fl() says the same, from the same age.* keys."""
+    m = max(int(seconds), 0) // 60
+    if m < 1:
+        return t("age.span_now", lang)
+    return t("age.dur_min", lang, n=m) if m < 60 else t("age.dur_hour", lang, n=m // 60) if m < 48 * 60 else t("age.dur_day", lang, n=m // 1440)
+
+
+def fmt_label(key: str, seconds: float, lang: str | None = None) -> str:
+    """An age that says what it counts: the template `key` (age.label.*) with the span `seconds` as fmt_dur writes it, e.g. "in the release queue for 11m"."""
+    return t(key, lang, age=fmt_dur(seconds, lang))
+
+
 def fmt_age(seconds: float, lang: str | None = None, quiet: bool = False) -> str:
     """How long ago, the page's one format: "just now", "12m ago", "3h ago" (to 48 h), "5d ago". quiet=True is the form that only marks the start of a silence: ">21h ago" (the mark, then the age, never "just now")."""
     s = max(int(seconds), 0)

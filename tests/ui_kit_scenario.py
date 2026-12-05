@@ -829,18 +829,18 @@ ALLPG2 = pages_now(); H2 = cards_of(header_of(ALLPG2["home"]))
 check("header: a new Your move item raises the count on home and on every other page alike", int(H2[0][1]) == int(HOME_CARDS[0][1]) + 1
       and all([c[1:] for c in cards_of(header_of(pg))] == [c[1:] for c in H2] for pg in ALLPG2.values()), [(nm, cards_of(header_of(pg))[0]) for nm, pg in ALLPG2.items()])
 # cost: a page that is not home asks the release queue once and classifies the open items once for its cards
-calls = {"run": 0, "classify": 0}
+calls = {"run": 0, "show": 0, "classify": 0}
 _run0, _classify0 = rel._run, r2._home.classify
-rel._run = lambda argv: (calls.__setitem__("run", calls["run"] + 1), _run0(argv))[1]
+rel._run = lambda argv: (calls.__setitem__("show" if "show" in argv else "run", calls.get("show" if "show" in argv else "run", 0) + 1), _run0(argv))[1]
 r2._home.classify = lambda *a, **k: (calls.__setitem__("classify", calls["classify"] + 1), _classify0(*a, **k))[1]
 try:
     bq = Bd(); bq.item_html("a1", answer=None); calls_item = dict(calls)
-    calls.update(run=0, classify=0); bq = Bd(); bq.landed_html(); calls_closed = dict(calls)
-    calls.update(run=0, classify=0); bq = Bd(); bq.projects_html(); calls_prj = dict(calls)
+    calls.update(run=0, show=0, classify=0); bq = Bd(); bq.landed_html(); calls_closed = dict(calls)
+    calls.update(run=0, show=0, classify=0); bq = Bd(); bq.projects_html(); calls_prj = dict(calls)
 finally:
     rel._run, r2._home.classify = _run0, _classify0
-check("header cost: the item page, Closed and Projects ask the release queue at most once and classify the open items once for the cards (the lists are drawn once per Board)",
-      calls_item["run"] <= 1 and calls_closed["run"] <= 1 and calls_prj["run"] <= 1 and calls_closed["classify"] == 1 and calls_prj["classify"] == 1 and calls_item["classify"] <= 2, (calls_item, calls_closed, calls_prj))
+check("header cost: the item page, Closed and Projects ask the release queue at most once (one systemctl call for the units, one for their start times) and classify the open items once for the cards (the lists are drawn once per Board)",
+      calls_item["run"] <= 1 and calls_closed["run"] <= 1 and calls_prj["run"] <= 1 and calls_item.get("show", 0) <= 1 and calls_closed.get("show", 0) <= 1 and calls_prj.get("show", 0) <= 1 and calls_closed["classify"] == 1 and calls_prj["classify"] == 1 and calls_item["classify"] <= 2, (calls_item, calls_closed, calls_prj))
 
 # ---- 12. Waiting: an item that waits on an outside event reads "On <event> · backstop <day>", never as a relay ("ask by"); an anchor wait still reads as before
 import datetime as _dt

@@ -303,7 +303,7 @@ const head=process.argv[1], fa=process.argv[2], lang=JSON.parse(process.argv[3])
 const window={};  // the page head's script defines window.SSD / window.SST; the override the server puts in is window.SSI
 const vm=require('vm');const ctx={window};vm.createContext(ctx);vm.runInContext(head.replace(/^<script>|<\/script>$/g,''),ctx);
 if(lang)ctx.window.SSI=lang;
-vm.runInContext('var SST=window.SST;'+fa+';var out=[];[0,5,59,60,61,3599,3600,7200,86399,86400,47*3600,48*3600,5*86400].forEach(function(s){out.push([fa(s),fa(s,true),fl('age.label.release',s)])});'
+vm.runInContext('var SST=window.SST;'+fa+';var out=[];[0,5,59,60,61,3599,3600,7200,86399,86400,47*3600,48*3600,5*86400].forEach(function(s){out.push([fa(s),fa(s,true),fl("age.label.release",s)])});'
   +'out.push(SST("js.sent_done",{who:"w"}),SST("no.such.key"),SST("js.copied"));',ctx);
 process.stdout.write(JSON.stringify(vm.runInContext('out',ctx)));"""
     spans_js = [0, 5, 59, 60, 61, 3599, 3600, 7200, 86399, 86400, 47 * 3600, 48 * 3600, 5 * 86400]

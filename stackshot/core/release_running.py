@@ -7,11 +7,12 @@ one, its user unit and its log, are on the box release.sh runs on. With [release
     release.sh's exit   `end`: the same call once, the entry marked ended
 
 An entry (JSON) is {"stamp": nanoseconds on the sending box, "ended": bool, "age": seconds since the release's log was written, or null when it cannot be read, "tail": the end of that log}. On the server box it is the file
-<state>/releases/running/pr-<n>:
+<state>/releases/running/pr-<n>, with one more key the server box adds as it stores it, "first": when this box first saw the release (epoch seconds, its clock; started() lists them):
   - one file a release, so no release writes over another's;
   - it counts for EXPIRE_S after it was written there, by that box's clock, so a release that died without a word holds nothing for long;
   - it replaces an entry that still counts only with a newer stamp: a beat that arrives after the release said it ended (a connection given up and finished late) changes nothing;
-  - the log's age travels instead of its time, so the two boxes' clocks are never compared: the log was written `age` before the file was.
+  - the log's age travels instead of its time, so the two boxes' clocks are never compared: the log was written `age` before the file was;
+  - "first" is kept from entry to entry while the release runs (a file is replaced by each beat, so its own times say only the last one), and starts again for an entry that follows an ended one or an expired one.
 A box whose config leaves deploy_ssh unset is sent nothing and has no such folder: its readers see its own units and logs only.
 
 Run by path from release.sh (standard library only):
@@ -138,6 +139,18 @@ def _counting(p: Path, now: float) -> "tuple[float, dict] | None":
     return None if e is None else (written, e)
 
 
+def _first(old: "tuple[float, dict] | None") -> float:
+    """When the release was first seen: the counting entry it follows (not an ended one) says so, or when that one was written when it has no "first" (stored before there was one); else now."""
+    if old is None or old[1]["ended"]:
+        return time.time()
+    f = old[1].get("first")
+    return float(f) if _is_time(f) else old[0]
+
+
+def _is_time(f: object) -> bool:
+    return type(f) in (int, float) and math.isfinite(f) and f > 0
+
+
 def put(n: int, raw: str) -> str:
     """Store the entry `raw` of the release of PR `n`. "" when it stands, or a newer one that still counts does; else why it was refused."""
     new = parse(raw)
@@ -152,7 +165,7 @@ def put(n: int, raw: str) -> str:
         if old is not None and old[1]["stamp"] >= new["stamp"]:
             return ""
         part = d / f".pr-{int(n)}.part"       # one writer at a time (the lock), so one name; a reader never sees half an entry
-        part.write_text(raw, encoding="utf-8")
+        part.write_text(json.dumps({**new, "first": _first(old)}), encoding="utf-8")
         os.replace(part, p)
         for other in d.glob("pr-*"):          # what has expired is read by nobody
             try:
@@ -179,6 +192,23 @@ def running() -> "dict[int, tuple[float, str] | None]":
             continue
         written, e = got
         out[int(m.group(1))] = None if e["age"] is None else (written - e["age"], e["tail"])
+    return out
+
+
+def started() -> "dict[int, float]":
+    """{PR number: when this box first saw its release running (epoch seconds, this box's clock)} for the releases running() lists whose entry holds one. Empty when none is, or nothing can be read."""
+    try:
+        d = read_folder()
+        names = os.listdir(d)
+    except Exception:  # noqa: BLE001  — as running(): no folder, nothing is told
+        return {}
+    now = time.time()
+    out: "dict[int, float]" = {}
+    for name in names:
+        m = _NAME.fullmatch(name)
+        got = _counting(d / name, now) if m else None
+        if got is not None and not got[1]["ended"] and _is_time(got[1].get("first")):
+            out[int(m.group(1))] = float(got[1]["first"])
     return out
 
 
