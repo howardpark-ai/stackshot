@@ -68,7 +68,7 @@ _JOBALERT_AHEAD = dt.timedelta(minutes=5)                                       
 _JOBALERT_GRACE_MIN = 600.0
 _JOBALERT_GRACE_TIMES = 3
 _JOBALERT_GRACE_CEIL = 1800.0       # an interval over this opens at once
-_JOBALERT_OWN_INTERVALS = {"stackshot-standby-push.service": 300, "stackshot-unit-freshness.service": 600, "stackshot-audit.service": 0, "stackshot-memo-files-clean.service": 0}      # seconds; 0 = once a day or less
+_JOBALERT_OWN_INTERVALS = {"stackshot-standby-push.service": 300, "stackshot-pages-mirror.service": 300, "stackshot-unit-freshness.service": 600, "stackshot-audit.service": 0, "stackshot-memo-files-clean.service": 0}      # seconds; 0 = once a day or less
 _JOBALERT_INTERVAL = re.compile(r"(\d+(?:\.\d+)?)\s*(s|sec|m|min|h|hr|d)?", re.I)
 _JOBALERT_UNIT_SECONDS = {"s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "hr": 3600, "d": 86400}
 _JOBALERT_PENDING_KEEP = 20          # failed runs' times a pending record keeps (the newest); the count goes on past it

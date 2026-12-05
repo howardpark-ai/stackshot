@@ -1,0 +1,22 @@
+# stackshot-pages-mirror.service — one run of `stackshot pages-mirror`: the pages folder copied into the mirror checkout, committed and pushed (docs/pages-mirror.md).
+# The settings are in [pages] (mirror_source, mirror_checkout, mirror_branch). A run while an earlier one is live exits 0 and changes nothing; a refusal or a failed push exits 1.
+# Started by stackshot-pages-mirror.timer. Install: ./install.sh units (only with [pages] mirror_source and mirror_checkout both set)
+[Unit]
+Description=stackshot — keep the pages mirror current
+# model lane: none — no model is called: the unit copies files and runs git
+X-Model-Lane=none
+X-Model-Note=no model call: copies the pages folder into a git checkout, commits and pushes it
+# the job's project, as the Agents tab shows it (<scope>/<project>); a timer without it is reported as no-project
+X-Project=@AUDIT_PROJECT@
+X-Runs-With=servers
+# X-Runs-With=servers: the job runs with the stackshot server and moves when the server moves
+
+[Service]
+Type=oneshot
+# every git call ends by itself after 120 s; this is the ceiling above them
+TimeoutStartSec=10min
+WorkingDirectory=@CHECKOUT@
+Environment=STACKSHOT_CONFIG=@CONFIG@
+# ~/.local/bin first, as in the other units (a user manager started after a reboot has no ~/.local/bin on its PATH); git and ssh are found on it too
+Environment=PATH=@HOME@/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@UV@ run --project @CHECKOUT@ --locked stackshot pages-mirror
