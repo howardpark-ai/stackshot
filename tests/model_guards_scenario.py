@@ -1117,5 +1117,32 @@ finally:
     if _was_kw is None: _cfg.CFG.pop("keywords", None)
     else: _cfg.CFG["keywords"] = _was_kw
 
+# ---- a step that OPENS with a stated time or an outside event, for an item with no wake (reads_as_opening_wait): the opener must be the whole trigger, closed by a comma, a dash or the end
+_at9 = datetime.datetime(2026, 11, 5, 9, 0)
+rw = lambda t, at=_at9: mg.reads_as_opening_wait(t, at)
+K1 = "\uC624\uD6C4 10\uC2DC\uAC00 \uC9C0\uB09C \uB4A4 \uD68C\uC0AC \uD398\uC774\uC9C0\uC5D0\uC11C \uB450 \uAC8C\uC2DC\uBB3C\uC774 \uC62C\uB77C\uAC14\uB294\uC9C0 \uC77D\uC5B4 \uD655\uC778\uD558\uACE0, \uD504\uB85C\uC81D\uD2B8 \uD398\uC774\uC9C0\uC5D0 \uC801\uACE0 \uD56D\uBAA9\uC744 \uB2EB\uB294\uB2E4"
+K2 = "\uB450 \uAC8C\uC2DC\uBB3C\uC774 \uC62C\uB77C\uAC14\uC73C\uBA74 #news\uC5D0 \uC9C0\uB09C\uBC88 1·2\uD3B8\uCC98\uB7FC \uACF5\uC9C0\uD558\uACE0 \uC2AC\uB799 \uAE00 \uB9C1\uD06C\uB97C \uB2E4\uB978 \uC138\uC158\uC5D0\uAC8C \uC54C\uB9B0\uB2E4"
+for _t in ("after 22:00, check and close", "at 22:00 KST, check and close", "at 22:05, check the report", "after 10pm, close the item", "until 22:00 - then close", "22:05, check and close", "after 22:00",
+           "then at 22:00, close it", "until 2026-12-08, then check", "after Nov 9th, close it", "on Mon Nov 9th, check it", "from 22:00, close it", "until 22:00 Seoul, then close it", "until 22:00, then check and close", "until 22:00,", "till 22:00 - close it", "after 22:00, write the report", "at 22:00, fix the cron job", "from 22:00, analyze the logs",
+           "when the next release lands, check the fleet reaches it", "once the vendor replies, send the file", K1, K1.replace("\uAC00 \uC9C0\uB09C", " \uC9C0\uB09C"), "\uC624\uD6C4 10\uC2DC \uC774\uD6C4 \uD655\uC778\uD558\uACE0 \uB2EB\uAE30", "22:00 \uB4A4\uC5D0 \uD655\uC778", "22:00 \uC774\uD6C4 \uB2EB\uAE30", "22\uC2DC \uC9C0\uB09C \uB4A4 \uB2EB\uAE30", "22:00\uAE4C\uC9C0 \uB300\uAE30"):
+    check(f"reads_as_opening_wait reads {_t[:50]!r}", bool(rw(_t)), rw(_t))
+for _t in ("write the report after reviewing the diff", "check the diff at 22:00 sharp", "fix the retry loop and mention 22:00 in the log", "after reviewing the diff, wait", "run the build, then at 22:00 verify",
+           "after 10 minutes, check the log", "before 22:00, write the report", "by 22:00, write the report", "after 2026-11-05, close it", "after Nov 4th, close it", "when I finish the draft, send it", "once the tests pass, merge",
+           "`after 22:00` is the time the cron runs", "22:00\uAE4C\uC9C0 \uBCF4\uACE0\uC11C \uC791\uC131", "3\uC2DC\uAC04 \uB4A4\uC5D0 \uD655\uC778", "\uC624\uC804 8\uC2DC \uC774\uD6C4 \uD655\uC778", "10\uC2DC \uD68C\uC758 \uC790\uB8CC \uC791\uC131", "after 08:30, check it", "at 08:59, check it",
+           "22:00 cron job is failing: fix it", "14:00 standup notes: write them up", "2pm standup notes need a rewrite", "10pm deploy script: fix the rollback", "22:05 check and close",
+           "until 22:00, keep polling the queue", "until 22:00, fix the queue", "till 22:00 KST, keep triaging", "until 2026-11-20, keep triaging the bugs",
+           "until 22:00 keep polling the queue and fix failures", "until 2026-11-20 keep triaging the bugs", "at 22:00 the cron fires and fails; investigate the log now", "from 22:00 logs, find the error",
+           "from 22:00 onward the logs show errors; fix them", "once 22:00 logs are read, fix it", "at 22:00 logs show the crash; diagnose", "after 22:00 incident, write a postmortem", "after 22:00 build fails, bisect it",
+           "after 22:00 (UTC), close it", "after 22:00 UTC, close it", "after 22:00 PST, close it", "after 22:00 JST, close it", "after 22:00 +09:00, close it", "at 22:00 Z, close it", "at 22:00 CET, close it",
+           "22:00\uAE4C\uC9C0 \uB300\uAE30\uD558\uC9C0 \uB9D0\uACE0 \uBC14\uB85C \uD655\uC778", "\uC624\uD6C4 10\uC2DC \uC774\uD6C4 \uB300\uAE30\uD558\uC9C0 \uB9D0\uACE0 \uD655\uC778", "\uC624\uD6C4 10\uC2DC\uAC00 \uC9C0\uB09C \uB4A4 \uAE30\uB2E4\uB9AC\uC9C0 \uC54A\uACE0 \uD655\uC778", "22:00\uC5D0 cron\uC774 \uC2E4\uD328\uD55C\uB2E4"):
+    check(f"reads_as_opening_wait does not read {_t[:50]!r}", not rw(_t), rw(_t))
+check("reads_as_opening_wait: the real Korean step (after 10 p.m., read the page and close) reads at 20:00 and not at 23:00, with the subject particle or without", bool(rw(K1, datetime.datetime(2026, 11, 5, 20, 0))) and not rw(K1, datetime.datetime(2026, 11, 5, 23, 0)) and bool(rw(K1.replace("\uAC00 \uC9C0\uB09C", " \uC9C0\uB09C"), datetime.datetime(2026, 11, 5, 20, 0))), None)
+check("reads_as_opening_wait: a clock that is still ahead reads, one that passed does not (the same words at 23:00)", bool(rw("after 22:00, close it")) and not rw("after 22:00, close it", datetime.datetime(2026, 11, 5, 23, 0)), None)
+check("reads_as_timed_step is unchanged by the split (the event half): the same event opener reads", mg.reads_as_timed_step("once the vendor replies, send it", "2026-11-06T08:00") != "", None)
+for _t in ("if both posts are up, announce them in the channel", "if tests pass, merge it", K2, "\uC624\uB958\uAC00 \uC5C6\uC73C\uBA74, \uBC30\uD3EC\uD55C\uB2E4"):
+    check(f"reads_as_follow_up reads {_t[:40]!r}", mg.reads_as_follow_up(_t) is True, mg.reads_as_follow_up(_t))
+for _t in ("merge the PR if tests pass", "announce the posts", "if tests pass", "fix the retry loop", "\uC624\uB958\uB97C \uACE0\uCE5C\uB2E4", "write the report, if you can"):
+    check(f"reads_as_follow_up does not read {_t[:40]!r}", mg.reads_as_follow_up(_t) is False, mg.reads_as_follow_up(_t))
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model guards scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
