@@ -1,4 +1,4 @@
-"""Link-chips check (a browser; run by .github/workflows/link-chips.yml, not in the suite loop). tests/ref_links_scenario.py pins what the pages say and tests/answer_frame_check.py draws the answer frame;
+"""Link-chips check (a browser; run by .github/workflows/browser.yml (the light-checks job), not in the suite loop). tests/ref_links_scenario.py pins what the pages say and tests/answer_frame_check.py draws the answer frame;
 this is what only a browser shows for the other three places a decision's reference links (`metadata.links`) are drawn beside its ask: the home row, the item page and the side panel the home opens on a
 title. It starts the REAL server (tests/_link_chips.py: the real app, a temporary config and store, no network beyond this machine) with one person signed in by the board's own cookie and two open decisions:
 `a1` with five links (the most the field takes, one label near the longest), `a2` an old card with none. At 390 px (touch) and 1280 px, light and dark, on each of the three places it checks that:
