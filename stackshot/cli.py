@@ -1309,6 +1309,7 @@ PROGRAMS = {
     "minute": ("stackshot.web.minute", "the minute set's runner as a process of its own, when [runner] process = \"unit\" (needs the server extra: uv run --extra server stackshot minute)"),
     "requests": ("stackshot.tools.request_summary", "the server's request log: `requests summary` (p50 and p95 per route, the slowest calls, the errors, the starts)"),
     "frontdoor-token": ("stackshot.frontdoor.boardtoken", "copy a board's machine token (its oauth.env; --board NAME for a board made by board-create) into the front door's token file, after a new token (docs/front-door.md)"),
+    "page-commit": ("stackshot.web.page_commit", "commit page files a script wrote straight into the brain's tree, as the board's page-written notice does (server box only; needs the server extra; docs/front-door.md, A brain write reaches the board)"),
     "publish": ("stackshot.web.publish", "the stackshot publisher"),
     "standby-copy": ("stackshot.tools.standby_copy", "one consistent copy of the server's data for a standby, and `standby-copy --verify DIR` to check a received one (docs/standby-copy.md)"),
     "standby-push": ("stackshot.tools.standby_push", "push one consistent copy of the server's data to a standby over ssh, on the settings of [standby_copy] (docs/standby-copy.md)"),
