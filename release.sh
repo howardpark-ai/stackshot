@@ -15,7 +15,7 @@
 #     is reported and skipped, and a failed main run for a merged one pauses the queue (THE RELEASE QUEUE below).
 #   - With the salamander merge queue in mode on (host file; THE TWO MERGE QUEUES below) the release queue starts one thing at a time: two or more queued PRs (at most 4 at a time, release.sh's own number) are released together by that queue
 #     (`release.sh --group N N...`, which the release queue starts itself): one deploy and one `done:` line per PR; one queued PR is released alone. GitHub's queue is the default (no host file, or mode off).
-#   - A PR whose branch is behind main is not touched: the merge queue builds it on main's tip. A PR that conflicts with main only on the generated tests/tool_text.snapshot.json is mended (2a below).
+#   - A PR whose branch is behind main is not touched: the merge queue builds it on main's tip. A PR that conflicts with main only on generated files (tests/tool_text.snapshot.json, the split docs, stackshot.example.toml: GENERATORS of tools/single_writer.py) is mended (2a below).
 #     Watch a release with `release.sh --status N`: the log's newest line says what is waited for.
 #   - With [release] deploy_ssh set, a release copies its last-good record to the server box itself; after a copy that failed, `release.sh --copy-record` does it now (4c-record). It also tells that box that it runs (4c-running).
 #   - Auto mode also refuses a loop of release.sh runs.
@@ -85,10 +85,10 @@
 #                                    to the salamander merge queue (otherwise the release fails and nothing is closed). The release reopens only a close GitHub answered for its own call (gh pr close returned, not saying the PR was closed
 #                                    already), however the release ends after that (the exit trap). A close call that errored or never answered, and a PR a rerun finds CLOSED, are never reopened by a release: GitHub does not say whose call
 #                                    closed a PR, and the message says how to reopen it by hand. A gh error replaces nothing. What is not covered: docs/development.md.
-#                                 2a. A CONFLICT THAT IS ONLY THE GENERATED TOOL-TEXT SNAPSHOT is mended instead of failing (regen_snapshot, tools/snapshot_regen.py): two PRs that both change tool text
-#                                 conflict on tests/tool_text.snapshot.json and on nothing else, and the by-hand fix is always the same. When the first look at the PR says CONFLICTING, or GitHub removed the PR
+#                                 2a. A CONFLICT THAT IS ONLY GENERATED FILES is mended instead of failing (regen_snapshot, tools/snapshot_regen.py): two PRs that both change tool text, or both add a part of a split doc
+#                                 or a fragment of the example config, conflict on the generated file (tests/tool_text.snapshot.json, docs/front-door.md and the three other split pages, stackshot.example.toml) and on nothing else, and the by-hand fix is always the same. When the first look at the PR says CONFLICTING, or GitHub removed the PR
 #                                 from the merge queue and the PR conflicts with main now, this fetches main and the PR head (git only: no GitHub call), merges main into the head in a temporary worktree of its own
-#                                 (removed on every way out), and, only if the snapshot is the SOLE conflicted path, takes main's snapshot, runs `python3 tools/tool_text.py update` then `check`, commits the merge and pushes it to the PR
+#                                 (removed on every way out), and, only if every conflicted path is a generated file listed in .github/single-writer-files with a command in GENERATORS, takes main's copy of each, runs its generator then its check, commits the merge and pushes it to the PR
 #                                 branch (a plain push: a branch its author pushed to meanwhile is refused, never forced). The log says so in one line, the PR head is read until it moves, the PR's tests on the new head are waited for
 #                                 (the `suites` check must be reported and completed on that very commit) and the PR is enqueued again. Any other conflicted path, a clean local merge, a failed update or check, a refused push, a cross-repository PR
 #                                 or no helper: the release fails, the reason in one more log line. At most RELEASE_REGEN_MAX (1) time in a release, so it cannot loop;
@@ -101,7 +101,7 @@
 #                                 one GitHub call from the hour's shared budget, so it is not polled faster; the first looks after the call come every 10 s until the entry shows, QUEUE_GRACE, 3 min). MERGED: the merge commit GitHub made is the one to deploy. A PR that was in the queue and is not any more, and is not merged
 #                                 (GitHub confirms it on a second read 10 s later, and three more reads 10 s apart find it still not MERGED): the reason GitHub gave is read from the timeline (`RemovedFromMergeQueueEvent` dated at or after the enqueue call: an older event is an earlier enqueue's),
 #                                 and the release fails "merge queue" with it before any deploy, the queue of releases going on with the others (a skip: the PR is not merged). A PR that shows MERGED on any of those reads is merged: the release goes on.
-#                                 Only a removal for a conflict with main that is only the snapshot (2a) is mended and enqueued again. A PR closed meanwhile fails "pr state"; one still in the queue after QUEUE_WAIT fails "merge queue" (it may merge later: rerun release.sh N to carry on from the merge; the next release's deploy carries it too).
+#                                 Only a removal for a conflict with main that is only generated files (2a) is mended and enqueued again. A PR closed meanwhile fails "pr state"; one still in the queue after QUEUE_WAIT fails "merge queue" (it may merge later: rerun release.sh N to carry on from the merge; the next release's deploy carries it too).
 #                                 A RERUN ON A MERGED PR (an earlier release was killed, or gave up after QUEUE_WAIT, and GitHub merged the PR later) carries on from the merge: it reads the merge commit and goes to the deploy gate, the deploy, main's run, the last-good record and the report.
 #                                 Nothing says such a merge came through the queue, so the gate is closed for it (4b) and the deploy waits for main's tests (4d).
 #                                 Then the head branch: the open PRs based on it (`gh pr list --base`) are retargeted to main (`gh pr edit --base main`, one log line each), and the branch is
@@ -286,8 +286,8 @@ gq_since=""   # ghq_read: the second the PR's merge-queue entry was made (GitHub
 MERGEABLE_WAIT="${RELEASE_WAIT_MERGEABLE:-180}"   # seconds GitHub may say mergeable UNKNOWN (it recomputes after main moves) before the release gives up; read every 10 s
 LOCK_FILE="${DEPLOY_LOCK_FILE:-$LOGDIR/deploy.lock}"      # next to the other release state; DEPLOY_LOCK_FILE / DEPLOY_LOCK_WAIT let the tests point elsewhere
 LOCK_WAIT="${DEPLOY_LOCK_WAIT:-900}"                      # seconds: a deploy takes seconds to a few minutes (healthz waits up to 180 s), so 15 min is a stuck one
-REGEN_MAX="${RELEASE_REGEN_MAX:-1}"                      # snapshot regenerations (2a) at most in one release: a second conflict after the first push may be a real one, and a loop is never the answer
-SNAPSHOT_REGEN="${RELEASE_SNAPSHOT_REGEN:-$HERE/tools/snapshot_regen.py}"   # the helper that mends a conflict on tests/tool_text.snapshot.json alone; RELEASE_SNAPSHOT_REGEN lets the tests point at a stub
+REGEN_MAX="${RELEASE_REGEN_MAX:-1}"                      # regenerations (2a) at most in one release: a second conflict after the first push may be a real one, and a loop is never the answer
+SNAPSHOT_REGEN="${RELEASE_SNAPSHOT_REGEN:-$HERE/tools/snapshot_regen.py}"   # the helper that mends a conflict on generated files alone; RELEASE_SNAPSHOT_REGEN lets the tests point at a stub
 SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE-$HERE/tools/sweep_queue_runs.py}"   # cancels the runs of merge-queue entries the queue has replaced (step 3 below); RELEASE_SWEEP_QUEUE names another program (tests), empty turns the sweep off
 TESTS_CHECK="${RELEASE_TESTS_CHECK:-suites}"             # the PR check (the job of tests.yml, the required one) that must be reported before a verdict of the checks counts: a quick check alone must not read as a pass
 QUEUE_WAIT="${RELEASE_QUEUE_WAIT:-10800}"   # seconds a PR may stay in GitHub's merge queue before the release gives up waiting (3 h: an entry's checks time out after 60 min, and a PR behind a failure is rebuilt and tested again)
@@ -1189,26 +1189,26 @@ fetch_retry() {   # git fetch of main (and the refs in "$@"), three tries: anoth
     for try in 1 2 3; do git fetch --quiet origin main "$@" 2>/dev/null && return 0; [ $try = 3 ] || sleep 2; done
     return 1
 }
-regen_snapshot() {   # 2a: $1 = the step it is for (mergeable | removed). A PR that conflicts with main on the generated tests/tool_text.snapshot.json alone is mended here: tools/snapshot_regen.py merges
+regen_snapshot() {   # 2a: $1 = the step it is for (mergeable | removed). A PR that conflicts with main on generated files (GENERATORS of tools/single_writer.py) alone is mended here: tools/snapshot_regen.py merges
     trace "fn regen_snapshot"
-                     # main into the PR head in a temporary worktree, and only if that file is the SOLE conflicted path takes main's copy, regenerates it (tool_text.py update, then check), commits the merge and
+                     # main into the PR head in a temporary worktree, and only if those files are ALL the conflicted paths takes main's copies, regenerates them (each generator, then its check), commits the merge and
                      # pushes it to the PR branch (plain push, never forced). 0 = pushed (the caller waits for the head to move); 1 = not done, the reason in the log: the caller fails as it always did.
                      # Bounded by REGEN_MAX per release ($regens). Uses git only (the fetch, the push): no GitHub API call. Runs inside run(): view, pr, regens are its
     local step="$1" branch cross head res
-    if [ "$regens" -ge "$REGEN_MAX" ]; then say "$step: the tool-text snapshot was regenerated $regens time(s) in this release already (RELEASE_REGEN_MAX=$REGEN_MAX); not again"; return 1; fi
-    [ -f "$SNAPSHOT_REGEN" ] || { say "$step: no snapshot regeneration here ($SNAPSHOT_REGEN is missing)"; return 1; }
+    if [ "$regens" -ge "$REGEN_MAX" ]; then say "$step: generated files were regenerated $regens time(s) in this release already (RELEASE_REGEN_MAX=$REGEN_MAX); not again"; return 1; fi
+    [ -f "$SNAPSHOT_REGEN" ] || { say "$step: no regeneration helper here ($SNAPSHOT_REGEN is missing)"; return 1; }
     branch="$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefName") or "")')"
     cross="$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("isCrossRepository") is True)')"
     head="$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")')"
-    [ -n "$branch" ] && [ "$cross" = False ] && [[ "$head" =~ ^[0-9a-f]{7,64}$ ]] || { say "$step: the snapshot is not regenerated: the PR's branch is not one this repository can push to (branch '$branch', cross-repository $cross)"; return 1; }
-    fetch_retry "refs/pull/$pr/head" || { say "$step: the snapshot is not regenerated: cannot fetch main and the PR head from origin"; return 1; }
+    [ -n "$branch" ] && [ "$cross" = False ] && [[ "$head" =~ ^[0-9a-f]{7,64}$ ]] || { say "$step: the generated files are not regenerated: the PR's branch is not one this repository can push to (branch '$branch', cross-repository $cross)"; return 1; }
+    fetch_retry "refs/pull/$pr/head" || { say "$step: the generated files are not regenerated: cannot fetch main and the PR head from origin"; return 1; }
     regens=$((regens+1))
-    say "$step: the PR conflicts with main; looking for a conflict in tests/tool_text.snapshot.json alone (regeneration $regens of $REGEN_MAX): merging main into ${head:0:7} in a temporary worktree"
+    say "$step: the PR conflicts with main; looking for a conflict in generated files alone (regeneration $regens of $REGEN_MAX): merging main into ${head:0:7} in a temporary worktree"
     res="$(python3 "$SNAPSHOT_REGEN" --repo "$HERE" --branch="$branch" --head "$head" </dev/null)" || true   # stdout (the verdict line) captured; stderr (the helper's details) goes to the log
     res="$(echo "$res" | tail -1)"
     case "$res" in
-        "pushed "*) say "$step: the only conflicted path was tests/tool_text.snapshot.json: took main's, regenerated it (tool_text.py update, check passed), and pushed the merge ${res#pushed } to $branch"; return 0 ;;
-        *) say "$step: the snapshot is not regenerated: ${res:-no answer from $SNAPSHOT_REGEN}"; return 1 ;;
+        "pushed "*) say "$step: the only conflicted paths were generated files: took main's, regenerated them (each generator, then its check, passed), and pushed the merge ${res#pushed } to $branch"; return 0 ;;
+        *) say "$step: the generated files are not regenerated: ${res:-no answer from $SNAPSHOT_REGEN}"; return 1 ;;
     esac
 }
 tests_on_head() {   # 0 when the tests job ($TESTS_CHECK) has a completed, successful check run on $headsha itself (GitHub's check-runs of that commit); anything else, or unreadable: 1
@@ -2718,8 +2718,8 @@ run() {
     }
     view_head() { echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin)["headRefOid"])'; }
     mergeable_stage() {   # $1 = start | removed. 1. The PR is open and mergeable. GitHub recomputes mergeable for a little while after main moves and says UNKNOWN meanwhile (a PR can fail on it right after another merge):
-                          # read again every 10 s for up to MERGEABLE_WAIT (3 min). CONFLICTING, or UNKNOWN when the time is up, fails; so does a PR that is no longer open. 2a: a conflict that is only the generated tool-text
-                          # snapshot is mended here, then GitHub is read until it has the new head and has recomputed ($regen_pushed = 1: the caller waits for the tests on the new head); anything else fails as before.
+                          # read again every 10 s for up to MERGEABLE_WAIT (3 min). CONFLICTING, or UNKNOWN when the time is up, fails; so does a PR that is no longer open. 2a: a conflict that is only generated files
+                          # is mended here, then GitHub is read until it has the new head and has recomputed ($regen_pushed = 1: the caller waits for the tests on the new head); anything else fails as before.
                           # In "removed" mode GitHub took the PR out of the merge queue ($removed_why): a PR that is mergeable and was not mended is for the caller to fail with that reason
         local step=mergeable why="" oldh mwaited=0 rwaited=0
         [ "$1" != removed ] || { step="merge queue"; why="$removed_why; "; }
@@ -2750,7 +2750,7 @@ run() {
                     [ $rwaited -lt $MERGEABLE_WAIT ] || break
                 done
                 [ "$state" = OPEN ] || fail "pr state" "${why}the PR is $state"
-                say "mergeable: after the snapshot regeneration GitHub says $mergeable (head $(view_head | cut -c1-7))"
+                say "mergeable: after the regeneration GitHub says $mergeable (head $(view_head | cut -c1-7))"
             fi
         fi
         case "$mergeable" in
