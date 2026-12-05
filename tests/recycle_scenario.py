@@ -468,9 +468,10 @@ check("the History line of a recycle that freed its item says unparked, and one 
 
 # ---- 7. release.sh --recycle: flags the PR's anchored items after a green deploy, sala's idle recycle when none (after)
 rel = pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8")
+rel_recycle = re.sub(r"(?s)# --- the live check after a release \(begin.*?# --- the live check after a release \(end\) ---", "", rel)   # the live check files a board item of its own (item-open --subject) when the site fails: that is not the recycle
 check("release.sh parses", subprocess.run(["bash", "-n", os.path.join(STACK, "release.sh")]).returncode == 0)
 check("release.sh --recycle: recycle-due --pr for the PR, then the fleet tool's idle recycle as the fallback, never a new item; no tool named in it",
-      'client.py recycle-due --pr "$url"' in rel and "elif idle_recycle " in rel and "recycle-due projects" not in rel and "--subject" not in rel and not re.search(r"\bsala\b", rel))   # the fleet tool; `salamander ci-runs` is the CI-run reader, another tool
+      'client.py recycle-due --pr "$url"' in rel and "elif idle_recycle " in rel and "recycle-due projects" not in rel and "--subject" not in rel_recycle and not re.search(r"\bsala\b", rel))   # the fleet tool; `salamander ci-runs` is the CI-run reader, another tool
 _fn = re.search(r"(?ms)^idle_recycle\(\) \{.*?^\}", rel).group(0)
 _fake = T / "fake-fleet"; _fake.write_text(f'#!/bin/sh\nprintf "%s|" "$@" > "{tmp}/fake-fleet.args"\n'); _fake.chmod(0o755)
 def _idle(cfg):
