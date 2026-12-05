@@ -50,7 +50,8 @@ now0 = time.time(); DAY = 86400.0
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 BACK, FRONT = "team-back", "home-front"
 ASK = "Decide: ship the thing now · Recommend: yes · Stakes: a week of delay · By: no date"
-day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + 9 * 3600))
+day_at = lambda t, n: time.strftime("%Y-%m-%d", time.gmtime(t + n * DAY + 9 * 3600))          # the KST day n days after the instant t
+day = lambda n: day_at(now0, n)
 fails = []; ran = []
 def check(name, cond, got=None):
     ran.append(name)
@@ -95,20 +96,23 @@ item(13, wait_kind="relay", wait_event="the vendor replies", mover=BACK, until=d
 item(14, status="completed", outcome="done")                                                     # not alive
 item(16)                                                                                         # a fit item the second freeze meets
 item(17, wake=day(5))                                                                            # alive, with a hand-off wake: the server leaves its end to that date
+item(15, end=day(5)); item(18, ask_by=day(5)); item(19, chase=day(5))                           # alive, no wait, but an end held in a legacy field (end, ask_by on no relay, chase): the server makes no 14-day end for it
 
 # ================================================================ 3. unfit items are refused, nothing changes
-BEFORE = {n: raw(n) for n in (1, 2, 3, 4, 10, 11, 12, 13, 14, 17)}; FILES = files()
-for n, word in ((10, "owner's decision"), (11, "parked"), (12, "doing"), (13, "external wait (relay)"), (14, "not alive"), (17, "hand-off wake")):
+BEFORE = {n: raw(n) for n in (1, 2, 3, 4, 10, 11, 12, 13, 14, 15, 17, 18, 19)}; FILES = files()
+for n, word in ((10, "owner's decision"), (11, "parked"), (12, "doing"), (13, "external wait (relay)"), (14, "not alive"), (17, "hand-off wake"), (15, "end of its own"), (18, "end of its own"), (19, "end of its own")):
     code, out = create([f"a{n}", "a1", "a2"])
     check(f"refused: a{n} among fit items is refused by id and state ({word}) and the run exits 1", code == 1 and f"unfit a{n}: " in out and word in out, (code, out))
     check(f"refused: ...nothing is written (no freeze item, every item file as it was)", files() == FILES and all(raw(k) == v for k, v in BEFORE.items()), (files(), out))
 code, out = create(["a1", "a99"])
 check("refused: an item the board does not hold is named and refused", code == 1 and "unfit a99: no such item" in out and files() == FILES, (code, out))
-code, out = create(["a10", "a11", "a12", "a13", "a14"])
-check("refused: every unfit state in one run is listed, one line each", code == 1 and all(f"unfit a{n}: " in out for n in (10, 11, 12, 13, 14)), out)
+code, out = create(["a10", "a11", "a12", "a13", "a14", "a15", "a18", "a19"])
+check("refused: every unfit state in one run is listed, one line each", code == 1 and all(f"unfit a{n}: " in out for n in (10, 11, 12, 13, 14, 15, 18, 19)), out)
 
 # ================================================================ 1. fit items freeze
+t_before = time.time()
 code, out = create(["a1", "a2", "a3"])
+t_after = time.time()
 FID = (re.search(r"freeze item ([a-z]\d+)", out) or [None, ""])[1]
 check("create: three fit items freeze, exit 0, the freeze item is named", code == 0 and FID and out.count("frozen a") == 3, (code, out))
 fz = rd(FID) if FID else {}
@@ -116,7 +120,7 @@ check("create: the freeze item is one open item, subject Freeze: and the reason,
 for n in (1, 2, 3):
     m = rd(n)["metadata"]
     check(f"create: a{n} waits after the freeze item, with the server's backstop end", m.get("after") == [FID] and m.get("until") and m.get("until_server") == m.get("until"), m)
-    check(f"create: a{n}'s backstop is the 14 days the docs name", m.get("until") == day(14), m.get("until"))
+    check(f"create: a{n}'s backstop is the 14 days the docs name", m.get("until") in (day_at(t_before, 14), day_at(t_after, 14)), (m.get("until"), t_before, t_after))      # the server reads its own clock: both readings that bracket the write, so a run across midnight KST holds
 check("create: the one item the freeze did not name is as it was", raw(4) == BEFORE[4])
 check("create: the printed thaw instruction closes the freeze item with an outcome_text", f"item_id={FID}" in out and "outcome_text=" in out and "outcome=done" in out, out)
 code, out = run("status", "--board", BOARD)
@@ -233,11 +237,12 @@ for i in (30, 31):
     item(i); shutil_.copy(T / f"store/a/{i}.json", LIVE / f"store/a/{i}.json")                                          # the same ids on both boards: which one was written shows
 def snap(root):
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(pathlib.Path(root).rglob("*")) if p.is_file()}
-def sub(*argv, config=None):
-    env = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_CONFIG", "FREEZE_REEXEC")}
-    env.update(HOME=str(HOME), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", PYTHONDONTWRITEBYTECODE="1")
+def sub(*argv, config=None, home=None, **extra):
+    """The tool as a command: `config` is STACKSHOT_CONFIG, `home` the HOME whose default config it finds, `extra` more environment (BOARD_MCP_CONFIG, FREEZE_REEXEC)."""
+    env = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG", "FREEZE_REEXEC")}
+    env.update(HOME=str(home or HOME), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", PYTHONDONTWRITEBYTECODE="1", **extra)
     if config: env["STACKSHOT_CONFIG"] = config
-    r = subprocess.run([sys.executable, os.path.join(STACK, "tools/freeze.py"), *argv], env=env, capture_output=True, text=True, timeout=600, cwd=str(HOME))
+    r = subprocess.run([sys.executable, os.path.join(STACK, "tools/freeze.py"), *argv], env=env, capture_output=True, text=True, timeout=600, cwd=str(home or HOME))
     return r.returncode, r.stdout + r.stderr
 LIVE_BEFORE, HOME_BEFORE = snap(LIVE), snap(HOME)
 code, out = sub("create", "--board", BOARD, "--reason", "the release", "--items", "a30", "--sender", FRONT)
@@ -258,5 +263,79 @@ check("config: with STACKSHOT_CONFIG set to the other board, the tool starts aga
 thaw(FID8)
 code, out = run("create", "--board", str(LIVE / "stackshot.toml"), "--reason", "x", "--items", "a30", "--sender", FRONT)
 check("config: a run whose server modules loaded another config refuses (exit 2) and writes nothing to either board", code == 2 and "nothing was written" in out and snap(LIVE) == LIVE_BEFORE, (code, out))
+
+# ================================================================ 9. a board by name, the other ways to point at a config, the loop guard, a reason with quotes
+import shlex
+BD = T / "boards"; NB = BD / "named"; DECOY = T / "decoy"; HOME2 = T / "home2"
+for root in (NB, DECOY):
+    for d in ("store/a", "state", "brain/projects", "secrets", "touch"): (root / d).mkdir(parents=True)
+    for n in ("projects.json", "next-id", "anchors.json"): (root / "store" / n).write_text((T / "store" / n).read_text())
+    (root / "RULES.md").write_text((T / "RULES.md").read_text())
+(NB / "stackshot.toml").write_text(mk_toml(str(NB)), encoding="utf-8")
+decoy_toml = mk_toml(str(DECOY)); assert not re.search(r"(?m)^\[board_create\]", decoy_toml)
+(DECOY / "stackshot.toml").write_text(decoy_toml + f'\n[board_create]\nboards_dir = "{BD}"\n', encoding="utf-8")          # a default config that knows where the named boards live
+(HOME2 / ".config/stackshot").mkdir(parents=True)
+(HOME2 / ".config/stackshot/stackshot.toml").write_text((DECOY / "stackshot.toml").read_text(), encoding="utf-8")
+for i in (70, 71, 72, 73, 74, 75, 76, 77):
+    item(i); shutil_.copy(T / f"store/a/{i}.json", NB / f"store/a/{i}.json"); shutil_.copy(T / f"store/a/{i}.json", DECOY / f"store/a/{i}.json")
+def rdn(i): return json.loads((NB / f"store/a/{i}.json").read_text())
+def args(items, board, reason="the release"): return ["create", "--board", board, "--reason", reason, "--items", *items, "--sender", FRONT]
+def untouched(*snaps): return all(snap(r) == b for r, b in snaps)
+DECOY_BEFORE, HOME_BEFORE, HOME2_BEFORE = snap(DECOY), snap(HOME), snap(HOME2)
+guard = lambda: untouched((DECOY, DECOY_BEFORE), (HOME, HOME_BEFORE), (HOME2, HOME2_BEFORE))
+
+code, out = sub(*args(["a70"], "named"), "--boards-dir", str(BD))
+f = (re.search(r"freeze item ([a-z]\d+)", out) or [None, ""])[1]
+check("name: a board named (not a path) with --boards-dir is written, the default board is not", code == 0 and f and rdn(70)["metadata"].get("after") == [f] and guard(), (code, out))
+code, out = sub("status", "--board", "named", "--boards-dir", str(BD))
+check("name: ...status by name with --boards-dir reads the same board (the folder survives the start again)", code == 0 and f in out and "a70:" in out, (code, out))
+check("name: ...and the freeze item is in that board's store only", any(p.name == f[1:] + ".json" for p in (NB / "store").rglob("*.json")) and not any(p.name == f[1:] + ".json" for p in (DECOY / "store").rglob("*.json")))
+code, out = sub(*args(["a71"], "named"), home=HOME2)
+f2 = (re.search(r"freeze item ([a-z]\d+)", out) or [None, ""])[1]
+check("name: a board named with no --boards-dir, found through the default config's boards_dir, is written (the name is looked up once, not again under the board's own config)", code == 0 and f2 and rdn(71)["metadata"].get("after") == [f2] and untouched((DECOY, DECOY_BEFORE), (HOME, HOME_BEFORE)), (code, out))
+NB_BEFORE = snap(NB)
+code, out = sub(*args(["a72"], "named"))
+check("name: a name no folder holds (no --boards-dir, the default config names none) exits 2 and writes nothing", code == 2 and "no board" in out and snap(NB) == NB_BEFORE and guard(), (code, out))
+
+NBT = str(NB / "stackshot.toml")
+code, out = sub(*args(["a72"], NBT), BOARD_MCP_CONFIG=NBT)
+f3 = (re.search(r"freeze item ([a-z]\d+)", out) or [None, ""])[1]
+check("env: with only BOARD_MCP_CONFIG set (the board's own config) the tool writes that board", code == 0 and f3 and rdn(72)["metadata"].get("after") == [f3] and guard(), (code, out))
+code, out = sub(*args(["a73"], NBT), BOARD_MCP_CONFIG=str(DECOY / "stackshot.toml"))
+f4 = (re.search(r"freeze item ([a-z]\d+)", out) or [None, ""])[1]
+check("env: with only BOARD_MCP_CONFIG set to another board, the tool starts again under the named board and writes only it", code == 0 and f4 and rdn(73)["metadata"].get("after") == [f4] and guard(), (code, out))
+
+NB_BEFORE = snap(NB)
+code, out = sub(*args(["a74"], NBT), config=str(DECOY / "stackshot.toml"), FREEZE_REEXEC="1")
+check("guard: a stale FREEZE_REEXEC=1 on another config makes the tool refuse (exit 2, nothing was written, no new start)", code == 2 and "nothing was written" in out and snap(NB) == NB_BEFORE and guard(), (code, out))
+
+real_execv = F.os.execv
+def no_exec(*a, **k): raise OSError(8, "Exec format error")
+F.os.execv = no_exec
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        code = F.main(args(["a74"], NBT), reexec=True)
+except Exception as e:  # noqa: BLE001
+    code = f"raised {e.__class__.__name__}: {e}"
+finally:
+    F.os.execv = real_execv
+check("exec: an execv that fails is one error line and exit 2, no traceback, nothing written", code == 2 and "Traceback" not in buf.getvalue() and buf.getvalue().strip().count("\n") == 0 and "freeze:" in buf.getvalue() and snap(NB) == NB_BEFORE, (code, buf.getvalue()))
+check("exec: ...and the loop guard is not left set in this process", not os.environ.get("FREEZE_REEXEC") and os.environ.get("STACKSHOT_CONFIG") == f"{tmp}/stackshot.toml", os.environ.get("FREEZE_REEXEC"))
+os.environ.pop("FREEZE_REEXEC", None); os.environ["STACKSHOT_CONFIG"] = f"{tmp}/stackshot.toml"
+
+# a reason with a double quote or a newline
+REASON = 'the "big" release, it\'s $HOME `now`'
+code, out = run(*args(["a1"], BOARD, REASON))
+FIDQ = (re.search(r"freeze item ([a-z]\d+)", out) or [None, ""])[1]
+line = next((l for l in out.splitlines() if l.startswith("thaw: ")), "")
+try: words = shlex.split(line[len("thaw: "):]) if line else []
+except ValueError: words = []                                                          # a line a shell cannot read back
+check("quote: a reason with quotes, an apostrophe, $ and a backtick freezes and prints a thaw line a shell reads back as the same call", code == 0 and FIDQ and words[:1] == ["stackshot_complete"] and f"item_id={FIDQ}" in words
+      and f"outcome_text=- thawed: {REASON} is over" in words and "reason=thawed" in words, (code, out, words))
+thaw(FIDQ)
+FILES = files(); B1 = raw(1)
+code, out = run(*args(["a1"], BOARD, "two\nlines"))
+check("quote: a reason with a newline is refused (exit 2) with a message, and nothing is written", code == 2 and "newline" in out and files() == FILES and raw(1) == B1, (code, out))
 
 print(("ok" if not fails else "FAILED") + f": freeze, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
