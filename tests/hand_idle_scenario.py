@@ -687,6 +687,12 @@ def probe_tell_hand_idle_off():
     return (got == ["a1"] and len(to_mover()) == 1 and len(sent) == 1 and mover_of(1) == "home-peer" and "no update for over an hour; update it or hand it back" in to_mover()[0][2]
             and "builder" not in to_mover()[0][2] and to_mover()[0][3] == "stall" and m_["hand_idle"] == {"mover_told_at": now0} and len(history(1)) == 1)
 rule("10 with hand_idle off an idle on-agent item tells its mover (one short message, one History line) and goes to nobody", probe_tell_hand_idle_off, [(HI, "tell_all", lambda *a, **k: [])])
+def probe_tell_names_park():
+    wipe(); off(); put(1, act=90); mtick(); one = to_mover()[0][2] if to_mover() else ""
+    wipe(); sent.clear(); off(); put(1, act=90); put(2, act=90); mtick(); two = to_mover()[0][2] if to_mover() else ""
+    return ("or park it with `until` and a `wait_reason` (a date over 7 days out takes `wait_kind=\"time\"` and a `wait_basis` instead) if its open steps only wait for a time or an outside event" in one and one.count("park it") == 1
+            and "update each or hand it back, or park it with `until` and a `wait_reason`" in two and two.count("park it") == 1)
+rule("10 the tell names the park as an exit, in the one-item message and once in the several-item one", probe_tell_names_park, [(audit_ticks_svc, "PARK_EXIT", "")])
 def probe_tell_once_an_hour():
     wipe(); off(); put(1, act=90); mtick(); n0 = len(to_mover())
     mtick(now0 + 10 * MIN); n1 = len(to_mover())

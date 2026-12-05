@@ -483,6 +483,11 @@ def reads_as_timed_step(text: Any, wake: Any, today: Any = None, dated_only: boo
             return why
     if dated_only:
         return ""
+    return _opening_event(plain)
+
+
+def _opening_event(plain: str) -> str:
+    """The phrase by which a step (plain, its opener off) STARTS on an outside event ("when the next release lands", "after the next deploy"), else ""."""
     m = _EVENT_OPEN_RX.match(plain)
     if m and not _negated(plain, m.start("w")):
         nx = _EVENT_NEXT_RX.match(plain)
@@ -495,6 +500,89 @@ def reads_as_timed_step(text: Any, wake: Any, today: Any = None, dated_only: boo
             if len(head.split()) >= 2 and not _SELF_RX.search(head) and not _OWN_CI_RX.search(head):
                 return clean(f"{m.group('w')} {head}").lower()
     return ""
+
+
+# ---------------------------------------------------------------------------------------------------------------- a step that opens with a stated time
+# An item on an agent with NO wake whose every open step only waits: "after 22:00, check and close". The wake-less twin of reads_as_timed_step: the step must OPEN with the time (after / at / until /
+# till / once / from <clock>, a bare clock, or a date after after / until / till / once / on), in English or Korean, and the time must still be ahead (a time that passed today is work to do now).
+# A time later in the step, or one after an action ("check the diff at 22:00"), is the step's content, not its trigger. A missed wait is fine, a false one is not.
+_OPEN_CLOCK = r"(?:(?P<h1>\d{1,2}):(?P<m1>\d{2})\s*(?P<a1>am|pm)?|(?P<h2>\d{1,2})\s*(?P<a2>am|pm))(?![\w:])"
+_OPEN_END = r"(?:\s+(?:kst|seoul))?\s*(?:,|[-–—](?=\s)|$)"      # what may follow the time: the instance's own zone word, then a comma, a dash or the end: any word straight after the time makes it the step's subject, not its trigger
+_OPEN_CLOCK_RX = re.compile(rf"^(?:then[,\s]+)?(?:(?P<w>after|at|until|till|once|from)\s+|@\s*)(?:the\s+)?{_OPEN_CLOCK}(?P<end>{_OPEN_END})", re.I)
+_OPEN_BARE_CLOCK_RX = re.compile(rf"^{_OPEN_CLOCK}\s*,", re.I)      # a bare clock opens a wait only before a comma ("22:05, check and close")
+_OPEN_DATE_RX = re.compile(r"^(?:then[,\s]+)?(?:after|until|till|once|on)\s+(?:the\s+)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+)?", re.I)
+_KO_CLOCK = r"(?:(?P<ap>\uC624\uC804|\uC624\uD6C4)\s*)?(?:(?P<kh>\d{1,2})\s*\uC2DC(?!\uAC04)(?:\s*(?P<km>\d{1,2})\s*\uBD84)?|(?P<ch>\d{1,2}):(?P<cm>\d{2})(?![\d:]))"
+_KO_OPEN_RX = re.compile(rf"^{_KO_CLOCK}\s*(?:[\uAC00\uC774\uB294\uC740\uB3C4])?\s*(?:(?:\uC774\uD6C4|\uC9C0\uB09C\s*\uB4A4|\uB4A4)|\uAE4C\uC9C0\s*(?:\uB300\uAE30|\uAE30\uB2E4|\uBCF4\uB958))")      # the wait-end words ("after", "once past") after the time and its subject particle; "until" only with a waiting verb
+_KO_NEGATION_RX = re.compile(r"\uB9D0\uACE0|\uC9C0\s*(?:\uB9D0|\uC54A|\uB9C8)")      # "do not wait, check now": the step says to act, not to wait
+
+
+def _ko_hours(m: "re.Match[str]") -> "list[int]":
+    """The 24-hour hours a Korean clock match can mean: the a.m. / p.m. marker settles it, a bare hour of 12 or less is ambiguous and gives both, [] for no hour."""
+    h = int(m.group("kh") or m.group("ch"))
+    mi = int(m.group("km") or m.group("cm") or 0)
+    if h > 24 or mi > 59:
+        return []
+    if m.group("ap"):
+        return [h % 12 + (12 if m.group("ap") == "\uC624\uD6C4" else 0)] if h <= 12 else []
+    return [h, h + 12] if 1 <= h < 12 else [h % 24]
+
+
+def _until_is_work(sep: str, tail: str) -> bool:
+    """Is the step "until <time>, <something>" work done DURING the time ("until 22:00, keep polling the queue")? `sep` is what closed the opener's time (a comma, a dash or nothing), `tail` the rest of the step.
+    It waits only when the step ends there, a dash closes it, or the words after the comma start with "then" ("until 22:00, then check and close"); the comma form with any other words is work.
+    "after|at|from <time>, <work>" is not asked: that step does not start before the time."""
+    return "," in sep and bool(tail.strip()) and not re.match(r"then\b", tail.strip(), re.I)
+
+
+def reads_as_opening_wait(text: Any, now: Any) -> str:
+    """What makes this step (one line of next, its `<name>: ` opener already off) wait when it has no wake, as a short phrase, else "". `now` is a datetime in the instance's zone. The step must OPEN with
+    a stated time and nothing else before its comma: "after|at|until|till|once|from <clock>[ KST]," or "after|until|till|once|on <date>," (a dash or the end of the text also closes it; a bare clock only
+    before a comma), so "after 22:00, check and close" reads and "22:00 cron job is failing" or "after 22:00 build fails, bisect it" (a noun after the time) does not. Any other zone word or offset ("(UTC)", PST,
+    +09:00) is no local time. "until|till <time>, <work>" is work done during the time and does not read, unless the step ends there, a dash follows or the words after the comma start with "then". The Korean forms: a time of day, with its subject particle, then the words for "after" or "once past", or the word for "until" followed by a waiting verb; a negation anywhere in the
+    step ("do not wait, check now") makes it work. Or an outside event as reads_as_timed_step reads it. The time must still be ahead of `now` (a clock that passed today, a date that is today or earlier is work to do
+    now); a time later in the step is not read. A negation, a code span, a link, a fenced block and a single-quoted span are not read. A miss is fine, a false flag is not."""
+    first = next((ln for ln in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines() if ln.strip()), "")
+    plain = _MARK_RX.sub("", _QUOTED_RX.sub(lambda m: " " * len(m.group(0)), _plain(clean(first))).replace("**", "")).strip()
+    if not plain:
+        return ""
+    day, minute = now.date(), now.hour * 60 + now.minute
+    if m := _OPEN_CLOCK_RX.match(plain) or _OPEN_BARE_CLOCK_RX.match(plain):
+        v = _clock_value(m)
+        if (m.groupdict().get("w") or "").lower() in ("until", "till") and _until_is_work(m.group("end") or "", plain[m.end():]):
+            return ""
+        return clean(plain[:m.start("end")] if "end" in m.groupdict() and m.group("end") is not None else plain[:m.end()]).rstrip(" ,").lower() if v and int(v[:2]) * 60 + int(v[3:]) > minute else ""
+    if m := _KO_OPEN_RX.match(plain):
+        mi = int(m.group("km") or m.group("cm") or 0)
+        hs = _ko_hours(m)
+        if _KO_NEGATION_RX.search(plain) or not hs or not all(h * 60 + mi > minute for h in hs):
+            return ""
+        return clean(plain[:m.end()])
+    if d := _OPEN_DATE_RX.match(plain):
+        rest = plain[d.end():]
+        for word, when in _states.named_dates(rest, day):
+            if rest.startswith(word):
+                e = re.match(r"(?:\s+(?:kst|seoul))?\s*(?:,|[-–—](?=\s)|$)", rest[len(word):], re.I)
+                if not e:
+                    return ""
+                if re.match(r"(?:then[,\s]+)?(?:until|till)\b", plain, re.I) and _until_is_work(e.group(0), rest[len(word) + e.end():]):
+                    return ""
+                return clean(plain[:d.end() + len(word)]).lower() if when > day else ""
+    return _opening_event(plain)
+
+
+_IF_CLAUSE_RX = re.compile(r"^if\s+[^,]{1,76},", re.I)
+_KO_IF_RX = re.compile(r"(?:\uC73C\uBA74|\uD558\uBA74|\uC774\uBA74|\uB77C\uBA74|\uB418\uBA74|\uC558\uC73C\uBA74|\uC5C8\uC73C\uBA74|\uD588\uC73C\uBA74)(?=[\s,]|$)")
+
+
+def reads_as_follow_up(text: Any) -> bool:
+    """Is this step (one line of next, its opener off) a conditional follow-up, one that only applies once something else is known ("if both posts are up, announce them")? True only when its first clause
+    (up to the first comma or sentence end, at most 80 characters) is a condition: English opens with "if " and has a comma; Korean has a conditional ending (the words for "if" / "when it is") closing a word of that clause. Anything else is work."""
+    first = next((ln for ln in str(text or "").splitlines() if ln.strip()), "")
+    plain = _MARK_RX.sub("", _plain(clean(first))).replace("**", "").strip()
+    if _IF_CLAUSE_RX.match(plain):
+        return True
+    clause = re.split(r"[,.;!?]", plain, 1)[0][:80]
+    return bool(_KO_IF_RX.search(clause)) and not _IF_CLAUSE_RX.match(plain) and bool(re.search(r"[\uAC00-\uD7A3]", clause))
 
 
 # ---------------------------------------------------------------------------------------------------------------- a next line that defers on another item in words

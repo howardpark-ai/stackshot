@@ -75,6 +75,7 @@ from stackshot.service import runner as runner_svc
 from stackshot.web.tools import brief as _wt_brief
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
+from stackshot.audit import audit_checks as AC
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
 telling.front_sender = lambda who: False
@@ -609,6 +610,30 @@ check("6 a passed ask_by is dead only with no stored kind: a kind's own date, a 
 item(721, needs=["external"], ask_by=PAST6, wait_kind="relay", wait_event="the vendor's reply")
 out6 = tried6(721, wait_event="another reply")
 check("6 a stored kind's passed date is not dropped by a write that restates its wait", mt(721).get("ask_by") == PAST6 or W.stored_until(mt(721)) == PAST6, (out6[-500:], mt(721)))
+
+# ================================================================ 7. the park forms the audit's finding and the idle-mover tell name are accepted by the update write
+# audit_checks.CLOCK_WAIT_FIX and audit_ticks.PARK_EXIT name these forms; each is sent here exactly as the text words it, so the texts cannot drift from the server.
+def sends(i, **kw):
+    try:
+        return "", _wt_update.stackshot_update(f"a{i}", sender=BACK, **kw)
+    except Exception as e:
+        return str(e)[:500], ""
+for i7 in range(7001, 7010): item(i7, needs=[BACK])
+e, out = sends(7001, until=w(1) + "T22:00", wait_reason="the step waits for 22:00")
+check("7 a time within the cap: a bare until with a wait_reason is accepted and parks the item", not e and W.stored_until(mt(7001)).startswith(w(1)), (e, mt(7001)))
+e, out = sends(7002, until=w(1) + "T22:00", wait_kind="time", wait_reason="the step waits for 22:00")
+check("7 within the cap a wait_kind=time park is refused (so the text names the bare until there)", "recorded words" in e, (e, out[-200:]))
+e, out = sends(7003, until=w(30), wait_kind="time", wait_basis=f"the soak window ends {w(30)}")
+check("7 a time beyond the cap: until with wait_kind=time and a wait_basis naming the date is accepted", not e and mt(7003).get("wait_kind") == "time", (e, mt(7003)))
+e, out = sends(7004, wait_kind="event", wait_event="pr_merged acme/widgets#12")
+check("7 an outside event the server watches: wait_kind=event with a wait_event of the listed form is accepted", not e and mt(7004).get("wait_kind") == "event", (e, mt(7004)))
+check("7 CLOCK_WAIT_FIX names exactly these forms (bare until + wait_reason, wait_kind=time + wait_basis, wait_kind=event + a listed wait_event, wait_kind=relay)", all(x in AC.CLOCK_WAIT_FIX for x in ("until=<the time> with wait_reason", 'wait_kind=\"time\" and wait_basis', 'wait_kind=\"event\" with wait_event=\"pr_merged <owner/repo#n>\"', 'wait_kind=\"relay\" with wait_event=<who or what> and until=')), AC.CLOCK_WAIT_FIX)
+e, out = sends(7005, wait_kind="event", wait_event="the vendor replies")
+check("7 an event the server cannot watch is refused as an event wait (so the text sends it as a relay)", "is not an event the server watches" in e, (e, out[-200:]))
+e, out = sends(7006, wait_kind="relay", wait_event="the vendor replies", until=w(2), wait_reason="the vendor replies only after that date")
+check("7 any other outside event: wait_kind=relay with a wait_event and until is accepted", not e and mt(7006).get("wait_kind") == "relay", (e, mt(7006)))
+from stackshot.service import audit_ticks as _at7
+check("7 PARK_EXIT names the generic forms: until and a wait_reason, the far date's wait_kind=time and wait_basis", "`until` and a `wait_reason`" in _at7.PARK_EXIT and 'wait_kind="time"' in _at7.PARK_EXIT and "wait_basis" in _at7.PARK_EXIT, _at7.PARK_EXIT)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": until write scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

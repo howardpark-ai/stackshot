@@ -313,6 +313,9 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
     return written
 
 
+PARK_EXIT = "park it with `until` and a `wait_reason` (a date over 7 days out takes `wait_kind=\"time\"` and a `wait_basis` instead) if its open steps only wait for a time or an outside event"      # the tells name the park, in forms the update write takes (tests/until_write_scenario.py, section 7)
+
+
 def _unread_mover_tell(rows: "list[dict[str, Any]]", items: "dict[str, dict[str, Any]]", now: float) -> "list[str]":
     """An item idle over an hour (`hourly.HOUR`) whose mover's subagents the audit could not read goes to its MOVER: the audit cannot say the item is moving, so the mover is asked to write one line on it (a status
     write is the hourly update) or hand it back. One message per mover, sent as the lead's alarm is (`telling.tell_woken`), and the run of "could not be read" lines is marked `mover_told` (`hourly_log.mark_told`), so a run
@@ -331,7 +334,7 @@ def _unread_mover_tell(rows: "list[dict[str, Any]]", items: "dict[str, dict[str,
         gids = [r["gid"] for r in rs]
         lines = [f"{_gh.shown(r['gid'])} \"{_anc.notice_title(items.get(r['gid']) or {})}\" ({r['project']}): quiet for {int(r['silent'] // 60)} minutes" for r in rs]
         body = ("These items of yours have been quiet for over an hour, and the hourly audit could not read what your subagents are running, so it cannot tell that they are moving. "
-                "Write one line on each (`status`, what is happening now), or hand it back if you are not working on it:\n" + "\n".join("- " + x for x in lines))
+                "Write one line on each (`status`, what is happening now), or hand it back if you are not working on it, or " + PARK_EXIT + ":\n" + "\n".join("- " + x for x in lines))
         try:
             _telling.tell_woken(",".join(gids), to, f"[stackshot] Idle over an hour: {body}\n{_notice.no_reply_owed()} → "
                                 + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
@@ -864,7 +867,7 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
     for mover, pairs in told.items():
         try:
             gids, lines = [g for g, _l in pairs], [l for _g, l in pairs]
-            body = lines[0] + "." if len(lines) == 1 else f"{len(lines)} items of yours have had no update for over an hour; update each or hand it back:\n" + "\n".join("- " + x for x in lines)
+            body = lines[0] + f", or {PARK_EXIT}." if len(lines) == 1 else f"{len(lines)} items of yours have had no update for over an hour; update each or hand it back, or {PARK_EXIT}:\n" + "\n".join("- " + x for x in lines)
             _telling.tell_woken(",".join(gids), _hooks().session_id(mover) or mover, f"[stackshot] {body}\n{_notice.no_reply_owed()} → "
                                 + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
         except Exception as e:  # noqa: BLE001
