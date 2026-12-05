@@ -6,6 +6,8 @@ clone (the same file when `[paths] brain` is that folder), and calls `publish.pu
 `deleted` removes the slug's file. Returns {"committed": True | False} (False: the files are as committed already, or [publish] pages is off, which writes no note), or {"error": text} for a commit that
 failed; the note of that write (who, which pages, why) then stays in `<state>/page-notes/` and `retry()` runs it again, from the publisher's next pass (`publish._publish_now`), until it commits.
 
+`stackshot page-commit` (web/page_commit.py) calls `note_page_write` on the board's host for a page a script wrote straight into the brain's tree.
+
 HTTP: `POST /frontdoor/page-written`, JSON {"slug", "deleted", "rename_from"}, with the front door's signed identity header (`behind_door.check`, the same one the MCP path takes); the identity names the
 author. Only on a board whose `[behind_frontdoor]` has `identity_secret_file`; a request without a verified identity is 403. 200 with the result above; 503 with {"error"} for a failed commit."""
 from __future__ import annotations
@@ -49,6 +51,11 @@ def _file(slug: str) -> str:
         return text
 
 
+def slug_ok(n: str) -> bool:
+    """Is `n` a page slug the board will commit: a relative path of non-empty parts, none of them `.` or `..`."""
+    return bool(_SLUG.fullmatch(n)) and not any(p in ("", ".", "..") for p in n.split("/"))
+
+
 def _run(slug: str, person: str, email: str, deleted: bool, rename_from: str) -> dict[str, Any]:
     names = [n for n in (slug, rename_from) if n]
     out = _pub.REPO / _pub.PAGES_REL
@@ -73,7 +80,7 @@ def note_page_write(slug: str, person: str, deleted: bool = False, rename_from: 
     """Commit the page `slug` (and the removal of `rename_from`'s file) as `person`'s write. See the module text."""
     if not _pub._pages_on():
         return {"committed": False, "skipped": "[publish] pages is off"}
-    if not all(_SLUG.fullmatch(n) and not any(p in ("", ".", "..") for p in n.split("/")) for n in (slug, rename_from) if n):
+    if not all(slug_ok(n) for n in (slug, rename_from) if n):
         return {"error": f"page slug refused: {[slug, rename_from]!r}"}      # nothing to retry, so no note
     who = _members.person_of(person)
     email = who.emails[0] if who and who.emails else ""
