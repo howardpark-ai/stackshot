@@ -20,4 +20,4 @@ A failure prints `FAIL <width> px, <scheme>: <what>`. Four renderings run, each 
 
 **Adding an action.** Add the item in `tests/_main_user.py` `start()` and a row to `ACTIONS`; the scenario and the check both read the table. A new kind of row (an email decision with a draft, a quiet or an active agent card) is a new item and a new button in the table.
 
-**Not covered yet.** Opening the panel from a title and filtering by a board chip; Undo and Clear on the Closed page (the home rows have no Undo); the live site after a release. `dark_default_check` runs in the `dark-default` job of `home-look.yml`; the other by-hand checks (`home_step_send_check`, `hcard_height_check`, `phone_width_check`) are separate and are not in this job yet.
+**Not covered yet.** Opening the panel from a title and filtering by a board chip; Undo and Clear on the Closed page (the home rows have no Undo); the live site after a release. `dark_default_check`, `home_step_send_check` and `hcard_height_check` run in the `dark-default`, `home-step-send` and `hcard-height` jobs of `home-look.yml`; the by-hand `phone_width_check` is separate and is not in CI yet.

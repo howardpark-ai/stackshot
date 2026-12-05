@@ -85,8 +85,8 @@ BOX = """() => { const t = document.getElementById('astep-a2'), r = t.getBoundin
 def grow_checks(pg, how):
     """The step row's note box, one row as sala's composer: one line high at rest (22px line, 4px above and below: 30px), a line more for each typed line up to 40% of the window's height, then it scrolls inside; one line again once cleared or after the form resets (a send);
     the form's top, the box's top and the arrow's offset from the text's bottom edge stay put while it changes height."""
-    pg.wait_for_selector("#astep-a2", state="visible"); pg.wait_for_timeout(100)
-    r0 = pg.evaluate(BOX)
+    pg.wait_for_selector("#astep-a2", state="visible"); pg.fill("#astep-a2", ""); pg.wait_for_timeout(100)      # at rest = empty: the checks before this one leave two lines of spaces in the box
+    r0 =pg.evaluate(BOX)
     check(f"{how}: step note box has rows=1, no resize grip, and rests one line high (30px)", r0["rows"] == 1 and not r0["grip"] and abs(r0["h"] - 30) <= 1, r0)
     pg.fill("#astep-a2", "one"); pg.wait_for_timeout(100); r1 = pg.evaluate(BOX)
     check(f"{how}: one typed line keeps it one line high", abs(r1["h"] - r0["h"]) <= 1, r1)
