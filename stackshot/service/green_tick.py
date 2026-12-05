@@ -239,18 +239,18 @@ def is_green(d: dict[str, Any]) -> bool:
     return d.get("state") == "open" and not d.get("draft") and not d.get("merged") and str(d.get("mergeable_state") or "").lower() == "clean"
 
 
-def _tell_mover(gid: str, who: str, text: str, line: str, now: float, tag: str) -> bool:
-    """The History line on the item and, for a session that is no front agent, the notice. → whether the item was saved."""
+def _tell_mover(gid: str, who: str, text: str, line: str, now: float, tag: str, notify: bool = True) -> bool:
+    """The History line on the item and, for a session that is no front agent, the notice (`notify` False writes the line only, with its reason). → whether the item was saved."""
     with _writes.ITEM_LOCK:
         item = _load(gid)
         if item.get("status") != "open":
             return False
         meta = item.setdefault("metadata", {})
         front = bool(who) and _telling.front_keeper(who, str(meta.get("project") or ""))[0]
-        _stall.note(meta, now, line + (": no notice is sent to a front agent" if front else ""), width=300)
+        _stall.note(meta, now, line + (": no notice is sent to a front agent" if front else "" if notify else ": the conflict wake tells the builder, no notice is sent here"), width=300)
         _writes.save(gid, item, note="green pr: " + line[:80])
         link = _telling.notice_link(gid)
-    if who and _ho.is_session_name(who) and not front:
+    if notify and who and _ho.is_session_name(who) and not front:
         _telling.tell_woken(gid, _hooks().session_id(who) or who, f"[stackshot] {text} → {link}", tag=tag)
     return True
 
@@ -339,7 +339,7 @@ def _skip_step(key: str, gids: list[str], row: dict[str, Any], d: dict[str, Any]
     line = f"PR {key} has been skipped by the release feeder for {age} min: {SKIP_WHY[why]}"
     text = (f"{line} ({_gh.shown(gid)}). {SKIP_DO[why]} If something has to happen first, store the wait on the item (an event wait, kind pr_released or pr_merged) so the server watches it. "
             f"This is told once.")
-    if _tell_mover(gid, _stallsvc.stall_mover(gid, item), text, line, now, "green_pr"):
+    if _tell_mover(gid, _stallsvc.stall_mover(gid, item), text, line, now, "green_pr", notify=why != "conflict"):      # a conflict is the conflict wake's notice: the item gets the line only
         rec["told"] = now
         return [gid]
     return []
