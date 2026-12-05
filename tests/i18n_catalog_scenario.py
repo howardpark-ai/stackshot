@@ -4,11 +4,12 @@ Covers:
   * the real file: it parses, is an object of strings, is written the way the converter wrote it (UTF-8, 2-space indent, a trailing newline), and the validator finds nothing wrong with it
     against the real call sites in stackshot/;
   * the module stackshot.web.i18n_catalog still exposes CATALOG, equal to the file, and i18n.EN holds every key of it;
+  * the built wheel (`uv build --wheel`, into a scratch folder) holds stackshot/web/i18n_catalog.json, byte for byte the file in the tree: the module reads it at import, so a wheel without it cannot start;
   * the validator, in a throwaway tree, refuses: a file that is not JSON, a key written twice, a top level that is not an object, a value that is not text, an unbalanced brace, a positional field, a field name that is not an
     identifier, a text whose fields differ from the ones a Python call or a page script passes (a missing, an extra and a renamed one); and lets through a call that spreads its fields or passes a variable.
 
     tests/run-suite i18n_catalog        → exit 0 / 1"""
-import json, os, pathlib, shutil, sys
+import json, os, pathlib, shutil, subprocess, sys, zipfile
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
@@ -60,6 +61,16 @@ check("a page script call that passes the fields (shorthand, nested braces and s
 check("a call that spreads its fields, or passes a variable, is not checked", tree({"a.b": "Hi {who}"}, 't("a.b", **d)\nX = "SST(\'a.b\',v)"\n') == [])
 check("a key with no literal call site gets the template check only", tree({"a.b": "Hi {who}"}, 't(k, who=1)\n') == [])
 check("the lang keyword is not a field", tree({"a.b": "Hi {who}"}, 't("a.b", lang="ko", who=1)\n') == [])
+
+# the built wheel carries the file the module loads at import
+whl_dir = T / "wheel"
+built = subprocess.run(["uv", "build", "--wheel", "--out-dir", str(whl_dir), STACK], capture_output=True, text=True)
+wheels = sorted(whl_dir.glob("*.whl"))
+check("a wheel builds", built.returncode == 0 and len(wheels) == 1, (built.stdout + built.stderr)[-600:])
+if wheels:
+    member = "stackshot/web/i18n_catalog.json"
+    with zipfile.ZipFile(wheels[0]) as z:
+        check("the built wheel holds stackshot/web/i18n_catalog.json, the same bytes as the tree's", member in z.namelist() and z.read(member) == REAL.read_bytes(), [n for n in z.namelist() if "i18n" in n])
 
 n_bad = len(fails)
 print(f"{len(ran) - n_bad}/{len(ran)} checks passed")

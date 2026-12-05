@@ -34,7 +34,15 @@ One flat dict, `CATALOG`, of dotted key -> `str.format` template, kept in i18n_c
     audit.*    the Audits page: its headings, groups (audit.desc.*), paces (audit.pace.*), modes (audit.mode.*), sources (audit.source.*), the findings feed and the run table
     js.colors.*  the three lines of the colour tool that name the app and the words of its preview strip (the tool's own panel words are in shared/colortool.js, which another app pins and which has no table)
 
-(`date.*` and `age.*`, the date and age forms, are in i18n.py beside the code that fills them.)
+(`date.*` and the age forms `age.now`, `age.min`, `age.hour`, `age.day` and `age.span_*` are in i18n.py beside the code that fills them. The other `age.*` keys are in this file: `age.dur_*`, the duration a card's age shows, and `age.label.*`, the lines that say what the age counts.)
+
+Notes on keys that the JSON file cannot hold (it takes no comments):
+
+  * home.new_fmt / home.new_word: the Closed card's "N new" badge. new_fmt puts the count and the word together ({word} is new_word, drawn in the badge's <em>); new_word carries its own leading space, which is the gap
+    after the count (the card's width rules read the word without it). A language that writes the word before the count or with no gap changes these two together.
+  * age.label.* and age.dur_*: a card's age says what it counts (ui/render.py home_row, Board.stamp, the page scripts' tick and lact); the duration is `{age}`: a span as age.dur_* writes it, or the activity's own (age.span_*, in i18n.py).
+    The age.* keys are in the table every page carries.
+  * js.attach.*: the words of the attachment module (shared/attach.js) in a note box: the module's own keys after "js.attach.".
 
 A template's `{name}` fields are the ones the page fills in; a translation may leave a field out and may not name another (i18n.validate). A value with markup in it (`<em>`) is a field the page supplies, never
 part of the text. A new page string goes in here, with its English text, in the same change that routes the page through `t()` (CONTRIBUTING.md); the file for another language is kept outside this repository.
