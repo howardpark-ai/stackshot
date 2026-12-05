@@ -166,6 +166,9 @@ jobs:
     name: main shard plan
     runs-on: ${{ fromJSON(github.event_name == 'merge_group' && '["ubuntu-latest"]' || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # it only reads a map and lists suites; the light runner while LIGHT_RUNNER names one, hosted otherwise and for a fork's pull request
     timeout-minutes: 15
+    permissions:
+      contents: read   # the checkout
+      actions: read    # the map artifact of main's newest refresh run
     outputs:
       shard0: ${{ steps.plan.outputs.shard0 }}
       shard1: ${{ steps.plan.outputs.shard1 }}
@@ -195,6 +198,25 @@ jobs:
           path: .suitemap/map.json
           key: suitemap-newest
           restore-keys: suitemap-
+      # The cache above misses on a self-hosted runner whose host has no zstd: actions/cache then packs and looks for gzip, a cache version the refresh's zstd entries (hosted runner) never match, so the plan fell back to the hash plan
+      # (shards of 1186 to 256 seconds, measured) and a draft pull request picked every suite. Then the map is read the way `suitemap.py fetch` reads it: the artifact `suitemap` of main's newest refresh run that still has one (a run
+      # whose audit failed after publishing counts: the artifact is the map). Any failure here leaves no map, which is the hash plan as before, never a failed job.
+      - name: the suite map, from main's newest refresh
+        if: ${{ hashFiles('.suitemap/map.json') == '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          run_id=$(gh api "repos/$REPO/actions/artifacts?name=suitemap&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
+          [ -n "$run_id" ] || { echo "::warning::no map artifact on main: the plan is the hash plan"; exit 0; }
+          dl="$RUNNER_TEMP/suitemap-dl"
+          rm -rf "$dl"
+          gh run download "$run_id" --repo "$REPO" -n suitemap -D "$dl"
+          mkdir -p .suitemap
+          cp "$dl/map.json" .suitemap/map.json
+          rm -rf "$dl"
+          echo "the suite map is the artifact of run $run_id"
       # A pull request only: the selection, made here once (the same command and fallback the `suites` job used to run itself). A failed selection is every suite. The output is one line: the names, separated by spaces
       # A ready pull request's one full run (opened, reopened, ready_for_review; not a push to it) runs every suite, as an entry does: its selection is `all`. It is checked out on refs/pull/N/merge, made when the event fired; this step says when main has moved since
       - name: the merge is on the tip of main
