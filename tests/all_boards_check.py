@@ -60,7 +60,7 @@ git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import all_boards as _ab, all_boards_view as _view, home_rows as _rows
-from stackshot.web.routes import my_boards as _mb
+from stackshot.web.routes import my_boards as _mb, my_boards_links as _mbl
 
 fails = []; ran = []
 
@@ -94,7 +94,7 @@ READS = [_ab.Read("main", "main", "ok", board_rows("main")),
          _ab.Read("slow", "slow", _ab.SLOW), _ab.Read("away", "away", _ab.AWAY)]
 OWN = {"main"}
 _mb._own = lambda name: name in OWN      # this check's server is the board "main": the rest are placed as boards it does not serve
-_mb.enabled = lambda: True      # and it offers the sign-in, as a signed-in member's server does: the page has the title's Log out menu, not the bare link at the bottom
+_mb.enabled = _mbl.enabled = lambda: True      # and it offers the sign-in, as a signed-in member's server does: the page has the title's Log out menu, not the bare link at the bottom
 page = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS), "ada@example.invalid")      # the app puts the signed-in person's address in on the way out (app.py _board_menu)
 page_one = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",)), "ada@example.invalid")      # `/?board=main`: the same renderer, one board
 check("the page is drawn for the made-up boards (the grey ones their own section, the others in the states)", all(f'id="board-{r.name}"' in page for r in READS[3:]) and all(f'id="{i}"' in page for i in ("your-move", "agents-at-work", "queued-release", "waiting-list")))

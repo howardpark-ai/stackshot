@@ -593,5 +593,13 @@ check("the all-boards view reads the same ids", got == ["main", "dev"], got)
 check("a malformed `brains` is read as none, not as a crash", [n for n, _t in _door_members.boards_of(ADA, per_board(brains="dev-brain")) or ()] == ["main", "dev", "dev-brain"])
 check("the front door's own brain stays out of its list as before", "brain" not in [n for n, _t in _door_members.boards_of(ADA) or ()])
 
+# ================================================================ the links module: every name moved out of my_boards is still read there
+from stackshot.web.routes import my_boards_links as _mbl
+_MOVED = ("PATH ROOT LOGOUT LOGIN _HEADERS enabled ACCT acct_slot account_title _LOGOUT_ICON _LOGOUT_JS logout_ui account_name _SLOT with_account _scope_href closed_of closed_href home_href "
+          "closed_of_in own_name own_closed own_view page_at _SENT item_at item_page_at item_redirect canvas_at canvas_redirect").split()
+gone = [n for n in _MOVED if getattr(_mb, n, None) is not getattr(_mbl, n, object())]
+check("every name routes/my_boards_links.py holds is the same object under `my_boards`, for the renderers, the routes and the tests that read it there", not gone, gone)
+check("the page, root and asked handlers stay in my_boards, not in the links module", all(hasattr(_mb, n) and not hasattr(_mbl, n) for n in ("page", "root", "asked", "signed_out_page", "not_found", "register")))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

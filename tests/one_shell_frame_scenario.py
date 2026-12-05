@@ -125,7 +125,7 @@ import base64, hashlib
 from stackshot.core import config as _cfg
 from stackshot.service import canvas as _canvas
 from stackshot.web import canvas_guard as _guard
-from stackshot.web.routes import my_boards as _mb
+from stackshot.web.routes import my_boards as _mb, my_boards_links as _mbl
 
 _cfg.CFG.setdefault("canvas", {})["import"] = True
 WORD = "storedcanvasword"
@@ -172,11 +172,11 @@ try:
         check("(e) a version's address is one 302 with &v=<id>", r.status_code == 302 and r.headers.get("location") == f"{SHELL}&v={V1}", (r.status_code, r.headers.get("location")))
         check("... which answers 200 and moves no further", (lambda h: h.status_code == 200 and "location" not in h.headers)(req(r.headers.get("location", "/"))))
         real_name = _mb.own_name
-        _mb.own_name = lambda: "x y&z"
+        _mb.own_name = _mbl.own_name = lambda: "x y&z"      # the link helpers read `own_name` of their own module, so both are set
         try:
             check("the board value of the target is url-encoded", _mb.canvas_at(7) == "/?board=x%20y%26z&canvas=7" and _mb.canvas_at(7, V1) == f"/?board=x%20y%26z&canvas=7&v={V1}", _mb.canvas_at(7))
         finally:
-            _mb.own_name = real_name
+            _mb.own_name = _mbl.own_name = real_name
         r = req("/main/canvas/7", method="HEAD")
         check("a HEAD of the old address is the same hop", r.status_code == 302 and r.headers.get("location") == SHELL, (r.status_code, r.headers.get("location")))
 
@@ -251,7 +251,7 @@ try:
 
     # a server that offers no shell keeps the canvas page at its old address
     real = _mb.enabled
-    _mb.enabled = lambda: False
+    _mb.enabled = _mbl.enabled = lambda: False      # both: the link helpers and the redirects read `enabled` of their own module
     try:
         with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as c2:
             c2.cookies.set(_signin._UI_COOKIE, COOKIE)
@@ -262,7 +262,7 @@ try:
             b = c2.get("/main/items/a1/brief", follow_redirects=False)
             check("... and the brief's link is /main/canvas/7", 'class="bcanvas-open" href="/main/canvas/7"' in b.text, re.findall(r'class="bcanvas-open" href="[^"]*"', b.text))
     finally:
-        _mb.enabled = real
+        _mb.enabled = _mbl.enabled = real
 finally:
     _ui.PREFIX = ""
 
