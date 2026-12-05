@@ -1176,9 +1176,9 @@ res = AR.run(dry=True, now=now, items=f26, anchors={}, env=env(sessions=lambda: 
 check("the dry run lists it as a page-agents line", any("[page-agents] projects/alpha · no agents map · 1 open item" in l and "(to falcon-engineer)" in l for l in out), out)
 ROLES.pop("falcon-main", None)
 rec_clear()
-# a live session that created an item of a project whose agents map has no line for it: one more kind of page agent line, never marked for the owner
+# a live session that moves an item of a project whose agents map has no line for it: one more kind of page agent line, never marked for the owner
 OFFREG = {"projects/alpha": {"session": "alpha", "role": "name", "status": "active", "type": "project", "agents": {"alpha-main": "keeps it"}, "back_agents": {}, "title": ""}}
-f_off = build(item(1, owner="alpha-ghost"), item(2, owner="alpha-ghost"), item(3))
+f_off = build(item(1, mover="alpha-ghost"), item(2, mover="alpha-ghost"), item(3))
 rec_clear(); rec = go(f_off, env_=env(sessions=lambda: ({"alpha-main", "alpha-ghost"}, set()), registry=lambda: OFFREG))
 offm = [(to, t) for to, t, fy in sent if "Page agent lines" in t and to != "projects/example"]
 check("a session its project's agents map has no line for: one message to the audit's builder (the page's -main agent is a front agent), unmarked, with the line and the header that names the kind",
