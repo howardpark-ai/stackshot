@@ -53,6 +53,7 @@ say() { echo "SAY $*"; }
 tell() { printf '%s\\n' "$1" >> "$D/tell.log"; }
 @FUNCS@
 @BLOCK@
+[ -z "${RT_QLOCK_BUSY:-}" ] || q_locked() { say "the queue lock $QUEUE.lock was not free for 30 s"; return 3; }   # the lock held by someone else: q_locked's own 30 s wait is not waited for
 "$@"
 '''
 
@@ -152,6 +153,15 @@ d = world("hard-held")
 act(d, 1, HARD_OUT)
 check("exit 1 when main's failure paused the queue already: that pause stands, the item and the report still go", rd(d, PAUSE).startswith("PR #3 failed at main's tests") and len(lines(rd(d, ITEM))) == 1 and len(lines(rd(d, "tell.log"))) == 1)
 
+d = world("hard-lockbusy")
+r = act(d, 1, HARD_OUT, RT_QLOCK_BUSY=1)
+t = lines(rd(d, "tell.log"))
+calls = [c.split("\0") for c in lines(rd(d, ITEM))]
+check("exit 1 with the queue lock busy: the log and the report say the pause could NOT be written, never that the queue is paused, and the release is not failed",
+      r.returncode == 0 and not (d / PAUSE).exists() and "could NOT be written" in r.stdout and "paused by the live check" not in r.stdout and len(t) == 1 and "NOT paused" in t[0]
+      and "queue is paused" not in t[0] and f"{d}/releases/queue.paused" in t[0] and "queue --pause" not in t[0], (r.stdout, t))
+check("exit 1 with the queue lock busy: the item is still filed and does not say the queue is paused", len(calls) == 1 and any("NOT paused" in a for a in calls[0]) and not any("The release queue is paused" in a for a in calls[0]), calls)
+
 d = world("hard-noitem")
 r = act(d, 1, HARD_OUT, RT_ITEM_FAIL=1)
 t = lines(rd(d, "tell.log"))
@@ -187,7 +197,20 @@ run(d, "live_check_after", "PR #7", head, "/log/pr-7.log", "", RT_LC_OUT="live_c
 args = rd(d, "live_args.log").rstrip("\n").split("\0")
 check("with no [auth] base_url and ui_open off, neither option is passed", args == ["--url", "https://board.stub.test", "--expect-sha", head, "--retry-seconds", "90"], args)
 
-for nm, url in (("empty", ""), ("placeholder", "https://stackshot.example.com"), ("placeholder-prefix", "https://example.org/board")):
+d = world("after-prefix", cfg={"instance.board_url": "https://board.stub.test:8443/prefix/"})
+head = git(d, "rev-parse", "HEAD")
+r = run(d, "live_check_after", "PR #7", head, "/log/pr-7.log", "", RT_LC_OUT="live_check: PASS", RT_LC_RC=0)
+args = rd(d, "live_args.log").rstrip("\n").split("\0")
+check("a board_url with a path prefix, a trailing slash and a port: --url is scheme://host:port only, and the log line names that address", args[:2] == ["--url", "https://board.stub.test:8443"] and f"SAY live_check: https://board.stub.test:8443 expects {head[:7]}" in r.stdout, (args, r.stdout))
+
+d_origin = world("origin")
+for url, want in (("https://board.stub.test/prefix", "https://board.stub.test"), ("https://h.test/", "https://h.test"), ("https://h.test", "https://h.test"), ("http://127.0.0.1:8080/prefix/", "http://127.0.0.1:8080"),
+                  ("https://h.test:8443/a/b?x=1#f", "https://h.test:8443"), ("https://user:pw@h.test/prefix", "https://h.test"), ("http://[::1]:9000/prefix", "http://[::1]:9000"), ("http://[::1]/", "http://[::1]"),
+                  ("", ""), ("h.test/prefix", ""), ("ftp://h.test/", ""), ("https://h.test:notaport/", "")):
+    r = run(d_origin, "lc_origin", url)
+    check(f"the check's address is the host root: {url!r} -> {want!r}", r.stdout.strip() == want and r.returncode == 0, (r.stdout, r.stderr))
+
+for nm, url in (("empty", ""), ("placeholder", "https://stackshot.example.com"), ("placeholder-prefix", "https://example.org/board"), ("placeholder-port-prefix", "http://user@example.net:8080/board")):
     d = world(f"nourl-{nm}", cfg={"instance.board_url": url})
     head = git(d, "rev-parse", "HEAD")
     r = run(d, "live_check_after", "PR #7", head, "/log/pr-7.log", "")
@@ -247,6 +270,81 @@ try:
         print("--- log\n" + r.stdout + "--- queue.paused\n" + rd(d, PAUSE) + "--- item call (client.py args)\n" + "\n".join(" | ".join(c) for c in calls) + "\n--- report line\n" + "\n".join(t) + "\n---")
 finally:
     srv.shutdown(); srv.server_close()
+
+# ---------------------------------------------------------------- a board_url with a path prefix: the real check against a site that is healthy at its root and answers a sign-in redirect under /prefix
+SEEN, SHA = [], [""]
+TYPES = {".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain"}
+
+
+class PrefixedSite(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        SEEN.append(self.path)
+        loc = None
+        if path == "/prefix" or path.startswith("/prefix/"):
+            status, ctype, body, loc = 302, "text/plain", b"", "/ui/login?next=" + path
+        elif path == "/healthz":
+            status, ctype = 200, "text/plain"
+            body = b"ok"
+            if "format=json" in self.path: ctype, body = "application/json", json.dumps({"status": "ok", "running_commit": SHA[0]}).encode()
+        elif path == "/":
+            status, ctype, body = 200, "text/html", b"<html></html>"
+        elif path == "/ui/login":
+            status, ctype, body, loc = 302, "text/plain", b"", "/"
+        elif path == "/boards":
+            status, ctype, body = 404, "text/plain", b"none"
+        elif os.path.splitext(path)[1] in TYPES:
+            status, ctype, body = 200, TYPES[os.path.splitext(path)[1]], b"x"
+        else:
+            status, ctype, body = 404, "text/plain", b"gone"
+        self.send_response(status); self.send_header("Content-Type", ctype)
+        if loc: self.send_header("Location", loc)
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), PrefixedSite)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+try:
+    port = srv.server_address[1]
+    d = world("prefixed", cfg={"instance.board_url": f"http://127.0.0.1:{port}/prefix/", "auth.base_url": "", "auth.ui_open": "true"}, live="real")
+    SHA[0] = head = git(d, "rev-parse", "HEAD")
+    r = run(d, "live_check_after", "PR #7", head, "/log/pr-7.log", "", RELEASE_LIVE_CHECK_RETRY=0)
+    check("a board_url with a path prefix: the check passes against the host root", "live_check: PASS" in r.stdout and "HARD" not in r.stdout and not (d / PAUSE).exists() and rd(d, "tell.log") == "" and rd(d, ITEM) == "", (r.stdout, r.stderr))
+    check("a board_url with a path prefix: the check asked the host root only, nothing under /prefix", len(SEEN) > 5 and not any(p.startswith("/prefix") for p in SEEN) and "/healthz" in SEEN, SEEN)
+finally:
+    srv.shutdown(); srv.server_close()
+
+# ---------------------------------------------------------------- the call sites: each release route calls live_check_after once after its `released` step and once after `main_green post`; rollback() and the not-live path call none
+# (tests/_release_harness.py sets RELEASE_LIVE_CHECK=off, so no release scenario runs these four lines)
+def body(name):
+    return re.search(rf"^{name}\(\) \{{.*?^\}}$", SRC, re.S | re.M).group(0).splitlines()
+
+
+def calls_in(ls):
+    return [i for i, l in enumerate(ls) if re.search(r"(^\s*|[;{]\s*)live_check_after ", l.split("   #")[0])]
+
+
+def line_no(ls, pat, start=0):
+    return next((i for i in range(start, len(ls)) if re.search(pat, ls[i])), -1)
+
+
+for fn, rel, lab in (("run_group", r'released "\$m" "\$M"', "group"), ("run", r'released "\$pr" "\$\{mergeoid:-\$verified\}"', "single")):
+    ls = body(fn)
+    c = calls_in(ls)
+    mg = line_no(ls, r"if main_green post ")
+    check(f"{lab} route: exactly two live_check_after calls", len(c) == 2, [ls[i][:90] for i in c])
+    if len(c) == 2:
+        check(f"{lab} route: the first (a release deployed after main's tests) is on the line that runs `released`, after it", re.search(rel + r".*live_check_after ", ls[c[0]]) is not None and "fast" in ls[c[0]], ls[c[0]][:200])
+        rel2 = line_no(ls, r'released "\$(m|pr)" "\$(M|verified)"', mg)
+        check(f"{lab} route: the second is after `main_green post` and its `released` step, in the passing branch and not in the not-live branch",
+              0 < mg < rel2 < c[1] and ls[c[1]].strip().startswith("live_check_after ") and line_no(ls, r'if \[ -n "\$mg_notlive" \]', mg) < c[1], (mg, rel2, c))
+        nl = line_no(ls, r'if \[ -n "\$mg_notlive" \]', mg)
+        end = line_no(ls, r"^\s{8}fi\s*$", nl)
+        check(f"{lab} route: the not-live branch calls none", nl > 0 and end > nl and not [i for i in c if nl <= i <= end], (nl, end, c))
+check("rollback() calls none", not calls_in(body("rollback")))
+check("only the two routes call live_check_after (four calls outside its own block)", len([l for l in SRC.splitlines() if re.search(r"(^\s*|[;{]\s*)live_check_after ", l.split("   #")[0]) and not l.startswith("live_check_after")]) == 4)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed" + (f" — FAILED: {', '.join(fails)}" if fails else ""))
 sys.exit(1 if fails else 0)

@@ -46,7 +46,7 @@
 #   ./release.sh queue --list     the queued PRs in order, each running, waiting or started but not running, whether the queue is paused (queue.paused) and why, and whether deploys are paused (deploy.paused) and why
 #   ./release.sh queue --drop N   take PR N out of the queue (a release already started is not stopped, and a PR already in GitHub's merge queue stays there: the CLI cannot remove it)
 #   ./release.sh queue --resume   after a pause of the queue (queue.paused: main's run failed, or the live check of the public site failed HARD after a deploy: the pause's words say which), once main or the site is fixed: the queue goes on (waiting PRs start up to the cap, and a queued release that was started but is no longer running starts again). It resumes queue.paused ONLY: a deploy pause stands (and the command says so)
-#                                 THE LIVE CHECK: after every release (a single PR or a group) is deployed and main's run on it passed (4c, 4d), `python3 tools/live_check.py --url <[instance] board_url> --expect-sha <the live commit>
+#                                 THE LIVE CHECK: after every release (a single PR or a group) is deployed and main's run on it passed (4c, 4d), `python3 tools/live_check.py --url <scheme://host[:port] of [instance] board_url, its path prefix dropped> --expect-sha <the live commit>
 #                                 [--auth-base <[auth] base_url>] [--ui-open when [auth] ui_open] --retry-seconds 90` fetches the public site signed out, outside the deploy lock (live_check_after, live_check_act). Exit 0 (PASS): one log
 #                                 line `live_check: PASS`. Exit 1 (HARD: the site is down or sick, a 5xx, the wrong commit): the release queue is paused, whoever started the release (queue.paused; `release.sh queue --list` shows why; `./release.sh queue --resume`
 #                                 goes on once the site is dealt with; a pause that stood already keeps its words), ONE board item is filed with the failing lines (client.py post item-open, marker live_check:hard-<digest of the
@@ -2031,6 +2031,16 @@ q_paused_stop() {   # in run(), before the PR is enqueued: a pause stops a relea
 # 2 SOFT: one board item and the report line, no pause. 64, any other code, a timeout or a check that cannot run: a warning in the log and the report, no pause, no item. Never fails the release.
 LIVE_CHECK_RETRY="${RELEASE_LIVE_CHECK_RETRY:-90}"       # live_check.py --retry-seconds: a server that is still starting must not fail the check
 LIVE_CHECK_TIMEOUT="${RELEASE_LIVE_CHECK_TIMEOUT:-240}"   # seconds the whole check may take (its retry window and one attempt of 28 s, with room): past it the check counts as not run
+lc_origin() {   # $1 = a URL: prints scheme://host[:port] of an http(s) URL (userinfo, path, query and fragment dropped; an IPv6 host keeps its brackets), nothing when it is not one.
+                # The check probes health and static files at the host root; the board prefix of [instance] board_url (https://host/prefix) is a signed-in route, so /prefix/healthz answers a sign-in redirect and would read as HARD
+    python3 -I -c 'import sys, urllib.parse as p
+try:
+    u = p.urlsplit(sys.argv[1].strip()); h = u.hostname; n = u.port
+except ValueError:
+    sys.exit(0)
+if u.scheme in ("http", "https") and h:
+    print(u.scheme + "://" + ("[" + h + "]" if ":" in h else h) + (":%d" % n if n else ""))' "${1:-}" 2>/dev/null
+}
 live_check_byhand() {   # $1 = the commit the release deployed, $2 = the commit to go back to (empty: the last-good record). The words rollback() prints for the by-hand rollback
     trace "fn live_check_byhand"
     local good dep="${1:-}" to="${2:-}"; read_good || true
@@ -2047,13 +2057,14 @@ lc_pause_file() {   # under the queue's lock: $1 = the words. The pause of an ea
 live_check_item() {   # $1 = hard | soft, $2 = label, $3 = commit, $4 = url, $5 = the failing lines (newlines). One board item through the client's item-open route: the marker holds a digest of the failing lines,
                       # so a repeat of the same failure while the item is open files nothing (the route answers the same item). Prints one log line; sets lc_item_note when nothing was filed
     trace "fn live_check_item"
-    local kind="$1" label="$2" sha="$3" url="$4" fails="$5" mv key out l
+    local kind="$1" label="$2" sha="$3" url="$4" fails="$5" mv key out l pline="The release queue is paused; nothing was rolled back. Resume: ./release.sh queue --resume"
+    [ "${lc_paused:-1}" = 1 ] || pline="The release queue was NOT paused (its lock was busy); nothing was rolled back. Pause it by hand: write the words into $QUEUE.paused"
     local -a args=()
     mv="$(python3 stackshot/core/config.py get release.item_mover 2>/dev/null)"; mv="${mv:-release}"
     key="$(printf '%s' "$fails" | sha1sum | cut -c1-8)"
     args+=(--line "Live check $(echo "$kind" | tr a-z A-Z) on $url after $label at ${sha:0:7}")
     while IFS= read -r l; do [ -z "$l" ] || args+=(--line "${l:0:112}"); done < <(printf '%s\n' "$fails" | head -3)
-    if [ "$kind" = hard ]; then args+=(--line "The release queue is paused; nothing was rolled back. Resume: ./release.sh queue --resume"); else args+=(--line "A soft failure: the site is up, the queue is not paused"); fi
+    if [ "$kind" = hard ]; then args+=(--line "$pline"); else args+=(--line "A soft failure: the site is up, the queue is not paused"); fi
     lc_item_note=""
     if out="$(python3 stackshot/fleet/client.py post item-open "live_check:$kind-$key" --project "$REPORT_TO" --subject "Fix the live site: a $kind live check failed after a release" \
              --mover "$mv" --step "$mv: look at the failing checks, fix the site or roll back by hand" --sender release "${args[@]}" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then
@@ -2064,19 +2075,24 @@ live_check_item() {   # $1 = hard | soft, $2 = label, $3 = commit, $4 = url, $5 
 }
 live_check_act() {   # $1 = exit code, $2 = output, $3 = label (PR #N), $4 = checked commit, $5 = url, $6 = the log, $7 = deployed commit, $8 = rollback target (may be empty). What the exit code means: see above
     trace "fn live_check_act"
-    local rc="$1" out="$2" label="$3" sha="$4" url="$5" lg="$6" dep="${7:-}" back="${8:-}" last fails flat byhand why
+    local rc="$1" out="$2" label="$3" sha="$4" url="$5" lg="$6" dep="${7:-}" back="${8:-}" last fails flat byhand why pnote prc=0
     last="$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)"
     fails="$(printf '%s\n' "$out" | grep '^FAIL ' | sort -s -k2,2 | cut -c1-200)"; flat="$(printf '%s\n' "$fails" | cut -c1-110 | head -3 | paste -sd'|' - | sed 's/|/ | /g')"
-    lc_item_note=""
+    lc_item_note=""; lc_paused=1; pnote=""
     case "$rc:$last" in
         "0:live_check: PASS") say "live_check: PASS ($url at ${sha:0:7})" ;;
         "1:live_check: HARD")
             byhand="$(live_check_byhand "$dep" "$back")"
             say "live_check: HARD ($url at ${sha:0:7}): $flat"
-            q_locked lc_pause_file "live check HARD on $url after $label at ${sha:0:7}, $(date -u +%FT%TZ): ${flat:-no failing line read}; nothing was rolled back; once the site is dealt with: ./release.sh queue --resume"
-            say "release queue: paused by the live check: no new release starts; release.sh queue --resume once the site is dealt with"
+            q_locked lc_pause_file "live check HARD on $url after $label at ${sha:0:7}, $(date -u +%FT%TZ): ${flat:-no failing line read}; nothing was rolled back; once the site is dealt with: ./release.sh queue --resume" || prc=$?
+            if [ "$prc" = 0 ]; then say "release queue: paused by the live check: no new release starts; release.sh queue --resume once the site is dealt with"
+            else
+                lc_paused=0
+                say "WARNING: release queue: the pause could NOT be written (queue lock busy or $QUEUE.paused not writable, exit $prc): the queue is NOT paused; the release goes on"
+                pnote="The release queue is NOT paused: the pause could not be written (queue lock busy); write the words into $QUEUE.paused by hand to stop new releases (./release.sh queue --resume removes it)"
+            fi
             live_check_item hard "$label" "$sha" "$url" "$fails"
-            tell "[release] $label: the live check of $url FAILED HARD at ${sha:0:7}: ${flat:-no failing line read}. The release queue is paused (queue.paused): no new release starts; ./release.sh queue --resume once the site is dealt with. Nothing was rolled back; roll back $byhand$lc_item_note · log $lg" ;;
+            tell "[release] $label: the live check of $url FAILED HARD at ${sha:0:7}: ${flat:-no failing line read}. ${pnote:-The release queue is paused (queue.paused): no new release starts; ./release.sh queue --resume once the site is dealt with}. Nothing was rolled back; roll back $byhand$lc_item_note · log $lg" ;;
         "2:live_check: SOFT")
             say "live_check: SOFT ($url at ${sha:0:7}): $flat"
             live_check_item soft "$label" "$sha" "$url" "$fails"
@@ -2089,9 +2105,9 @@ live_check_act() {   # $1 = exit code, $2 = output, $3 = label (PR #N), $4 = che
 live_check_after() {   # $1 = label (PR #N), $2 = the commit the release deployed (or found live), $3 = the log, $4 = the commit to go back to by hand (may be empty). Never fails the release
     trace "fn live_check_after"
     [ "${RELEASE_LIVE_CHECK:-on}" = off ] && return 0   # switched off by the operator (the release tests, whose stubs know no public site): no check, no line, no report
-    local label="$1" dep="$2" lg="$3" back="${4:-}" url auth uiopen head out rc host; local -a args=()
-    url="$(python3 stackshot/core/config.py get instance.board_url 2>/dev/null | tail -1)"; url="${url%/}"
-    host="${url#*://}"; host="${host%%[/:]*}"
+    local label="$1" dep="$2" lg="$3" back="${4:-}" url raw auth uiopen head out rc host; local -a args=()
+    raw="$(python3 stackshot/core/config.py get instance.board_url 2>/dev/null | tail -1)"; url="$(lc_origin "$raw")"   # the host root only: see lc_origin
+    host="${url#*://}"; case "$host" in "["*) host="${host%%]*}"; host="${host#[}" ;; *) host="${host%%:*}" ;; esac; url="${url:-$raw}"
     case "$host" in ''|example.com|*.example.com|example.org|*.example.org|example.net|*.example.net)
         say "WARNING: live_check: skipped, [instance] board_url is ${url:-not set} (no public address): the site was not checked after the deploy"
         tell "[release] $label: WARNING the live check was skipped: this host's config has no public address ([instance] board_url is ${url:-not set}), so the site was not checked after the deploy · log $lg"
