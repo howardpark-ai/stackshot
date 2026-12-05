@@ -137,10 +137,17 @@ def parse(text: Any) -> list[Part]:
 _SEP_ONLY = re.compile(r"^[\s,;:.&+/-]*(?:\b(?:and|then|or)\b[\s,;:.&+/-]*)*$", re.I)
 
 
+def _is_span_command(span: str) -> bool:
+    """A backticked span is a command when it has a space in it, unless it reads as a label or a value to check (`Repository contents`, `Docker Desktop`: it opens with a capitalised word and has no flag after it),
+    which stays inline. Anything else with a space (a lowercase tool the command words do not know included) is a command, as before."""
+    toks = _words(span)
+    return " " in span.strip() and not (len(toks) > 1 and _title_name(toks[0]) and not is_pane_line(span) and not flagshaped(toks[1:]))
+
+
 def split_spans(text: str) -> tuple[str, list[str]]:
     """(the line with each command span out of it, the commands). A span is a command when it has a space in it (a lone word stays inline). The line says "the command below" ("command 1 below" …) where
     a command was, except where the span ended the line after a colon (it is dropped: "In PowerShell:" then the block) and when nothing but commands was on the line (no text at all)."""
-    spans = [m for m in SPAN_RX.finditer(text) if " " in m.group(1).strip()]
+    spans = [m for m in SPAN_RX.finditer(text) if _is_span_command(m.group(1))]
     if not spans:
         return text, []
     cmds = [m.group(1).strip() for m in spans]
@@ -165,7 +172,7 @@ def commands_of(text: Any) -> list[str]:
     """Every command in the step, in order: the spans with a space in them, and the fenced blocks (each whole). A legacy whole-step `! cmd` is one command."""
     t = str(text or "").strip()
     if not structured(t):
-        return [t] if t.startswith("!") else [m.group(1).strip() for m in SPAN_RX.finditer(t) if " " in m.group(1).strip()]
+        return [t] if t.startswith("!") else [m.group(1).strip() for m in SPAN_RX.finditer(t) if _is_span_command(m.group(1))]
     out: list[str] = []
     for p in parse(t):
         if p.kind == "cmd":

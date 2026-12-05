@@ -3962,7 +3962,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                     link = [False]      # one Open shell link for the item and its sub-items together
                     own = f"{self.md_line(text, gid) if text else ''}{_cmd_blocks(cmds + it.fences, link)}"
                     lis.append(f"<li>{own}{self.step_subs_html(it.subs, gid, link)}{inside.get(n, '')}</li>")
-                out.append(f'<ol class="stepol"{f" start={p.start}" if p.start != 1 else ""}>' + "".join(lis) + "</ol>")
+                out.append(f'<ol class="stepol"{f' start="{p.start}"' if p.start != 1 else ""}>' + "".join(lis) + "</ol>")
         return "".join(out) + inside.get(-1, "")
     def step_subs_html(self, subs, gid, link):
         """The sub-items of a numbered step (step_commands.Item.subs) as a bulleted list inside its <li>: each one's text as inline markdown with the commands taken out of it into code blocks with a Copy button
