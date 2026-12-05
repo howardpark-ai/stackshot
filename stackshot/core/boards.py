@@ -162,8 +162,21 @@ ROLES_FILE = "roles-own.json"   # projects/project_registry.py ROLES_OWN: not im
 ROLES_MAX_AGE = 3600            # seconds: a board's file not rewritten for longer is a retired board's, and adds nothing (its server rewrites it at least every ROLES_EVERY)
 
 
+def main_state_board() -> Board | None:
+    """The board `[board_create] main_state` names (the state folder of a board this one has no folder for, read by path for its `roles-own.json` only), named by that folder's parent, or None when the key
+    is unset, the folder is this process's own state folder, or it does not exist."""
+    raw = _cfg.get("board_create", "main_state")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    folder = Path(os.path.expanduser(raw.strip()))
+    own = main_board().state
+    if not folder.is_dir() or (own is not None and os.path.realpath(folder) == os.path.realpath(own)):
+        return None
+    return Board(Path(os.path.realpath(folder)).parent.name or "state", "", None, folder, "")
+
+
 def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, str]]:
-    """({session name: roles entry}, {session name: permanent id}) read from the `roles-own.json` of each other board of `listing()` (the files their servers keep in their own state folders), the earlier board
+    """({session name: roles entry}, {session name: permanent id}) read from the `roles-own.json` of each other board of `listing()`, then the one `[board_create] main_state` names (the files their servers keep in their own state folders), the earlier board
     of the listing first where two hold a name. Only the `sessions` and `ids` maps are read, never an item or a record. A board with no state folder, no file, one last modified over `ROLES_MAX_AGE` before `now`, or one that is not JSON with an object
     `sessions` adds nothing, and an entry that is not an object with a string `role` is left out: this never raises, and one broken board never stops the others."""
     sessions: dict[str, dict] = {}
@@ -173,8 +186,9 @@ def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, st
     except OSError:
         return sessions, ids
     now = time.time() if now is None else now
-    for b in boards:
-        if b.main or b.state is None:
+    extra = main_state_board()
+    for b in [x for x in boards if not x.main] + ([extra] if extra else []):     # the extra board last: an earlier board wins a name, and this board's own entry wins over all
+        if b.state is None:
             continue
         try:
             f = b.state / ROLES_FILE

@@ -12,8 +12,10 @@ for by the `<state>/roles-own.json` it would write. No sala is run (none is reac
   5  overlap    board-check's one-board check still reports an agent on the record of both boards
   6  three      with three boards each publishes its own entries apart (roles-own.json, nothing merged in) and reads only the others' own files: an agent a board dropped from its merged
                 roles.json is not brought back, and the own file of a board that is not rewritten for over an hour (a retired board) adds nothing
+  7  main_state  a board with no folder for main reads main's roles-own.json by the path `[board_create] main_state` names: unset, a missing folder, its own state folder, a stale, missing or non-JSON
+                file add nothing; a name both hold keeps this board's entry
 
-    tests/run-suite roles_all_boards        → exit 0 / 1"""
+    tests/run-suite roles_all_boards       → exit 0 / 1"""
 import json, os, re, sys, pathlib, logging, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -131,6 +133,33 @@ check("6: an own file 30 minutes old still counts", "ops-eng" in mine()["session
 put(dev2, "roles-own.json", {"ops-eng": {"role": "front", "project": "projects/dev2"}}, age=2 * 3600)
 PR._roles_sync(now=t + 420)
 check("6: an own file over an hour old (a board that retired) adds nothing", "ops-eng" not in mine()["sessions"] and "infra-eng" in mine()["sessions"], list(mine()["sessions"]))
+
+# ---- 7. a board with no folder for main: [board_create] main_state names the folder that holds main's roles-own.json
+from stackshot.core import config as _cfg
+nofolders = T / "empty-boards"; nofolders.mkdir()
+other_main = T / "other-main/state"; other_main.mkdir(parents=True)           # the state folder of a board this board has no folder for (its roles-own.json by path)
+BC = _cfg.CFG.setdefault("board_create", {}); BC["boards_dir"] = str(nofolders)  # nothing in boards_dir: the board of 2 to 6 is not listed any more
+MF = other_main / "roles-own.json"
+def main_file(sessions, age=0.0):
+    MF.write_text(json.dumps({"generated": "2026-12-03T00:00:00Z", "sessions": sessions, "ids": {"far-eng": "id-far"}})); os.utime(MF, (time.time() - age,) * 2)
+FAR = {"far-eng": {"role": "front", "project": "projects/far"}, "home-shared": {"role": "back", "project": "projects/far"}}
+main_file(FAR)
+BC.pop("main_state", None); PR._roles_sync(now=t + 500)
+check("7: main_state unset → nothing of that folder is read", mine()["sessions"] == own, list(mine()["sessions"]))
+BC["main_state"] = str(other_main); PR._roles_sync(now=t + 510)
+S = mine()["sessions"]
+check("7: main_state set → a name only that file holds is added, as written, with its id", S.get("far-eng") == FAR["far-eng"] and mine().get("ids", {}).get("far-eng") == "id-far", mine())
+check("7: …a name both hold keeps this board's entry, and this board's other entries are as they were", S["home-shared"] == own["home-shared"] and all(S[n] == own[n] for n in own) and set(S) - set(own) == {"far-eng"}, S)
+BC["main_state"] = str(T / "no-such-folder"); PR._roles_sync(now=t + 520)
+check("7: main_state naming a folder that does not exist adds nothing and breaks nothing", mine()["sessions"] == own, list(mine()["sessions"]))
+BC["main_state"] = str(main / "state"); PR._roles_sync(now=t + 530)
+check("7: main_state naming this board's own state folder adds nothing", mine()["sessions"] == own, list(mine()["sessions"]))
+BC["main_state"] = str(other_main); main_file(FAR, age=2 * 3600); PR._roles_sync(now=t + 540)
+check("7: a file over an hour old is skipped", mine()["sessions"] == own, list(mine()["sessions"]))
+MF.unlink(); PR._roles_sync(now=t + 550)
+check("7: a missing file is skipped without a crash", mine()["sessions"] == own, list(mine()["sessions"]))
+MF.write_text("{ not json"); PR._roles_sync(now=t + 560)
+check("7: a file that is not JSON is skipped", mine()["sessions"] == own, list(mine()["sessions"]))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
