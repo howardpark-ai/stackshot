@@ -257,8 +257,8 @@ for lbl in ("free up 5.5 GB", "sort by Date/Time", "make 4.0", "top 3.12", "free
 for c in ("Docker run -it x", "Git pull --rebase", "Export -x data", "Ping /n 3 host", "Kill $pid now", "Source ./env.sh", "Cat ~/notes.txt", "sort -u Date/Time", "sort by notes.txt", "free 5.5 -m"):
     check(f"5c titles: …`{c}` still reads as a command (a flag follows)", P(step=f"Run `{c}` and say done") != "", P(step=f"Run `{c}` and say done"))
 LABELS_5C = ("Export data", "Source code", "Kill switch", "Ping me", "Docker Desktop", "Claude Code", "Git Settings", "Python 3.12", "Su Kim", "Free up 5.5 GB", "Sort by Date/Time", "Make 4.0", "Top 10 5.5",
-             "free up 5.5 GB", "sort by Date/Time", "make 4.0", "top 3.12", "free trial 5.5")
-CMDS_5C = ("Docker run -it x", "Git pull --rebase", "Export -x data", "Ping /n 3 host", "Kill $pid now", "Source ./env.sh", "Cat ~/notes.txt", "sort -u Date/Time", "sort by notes.txt", "free 5.5 -m")
+             "free up 5.5 GB", "sort by Date/Time", "make 4.0", "top 3.12", "free trial 5.5", "Make sure", "Go home", "make sure", "go home", "make sense", "go back", "Make deploy", "Go build")
+CMDS_5C = ("Docker run -it x", "Git pull --rebase", "Export -x data", "Ping /n 3 host", "Kill $pid now", "Source ./env.sh", "Cat ~/notes.txt", "sort -u Date/Time", "sort by notes.txt", "free 5.5 -m", "make deploy", "make test", "go build", "go test", "make all")
 for lbl in LABELS_5C:
     check(f"5c agree: `{lbl}` is a label to the home's span rule and to the step's check alike", not SC._is_span_command(lbl) and not SC.looks_like_command(lbl), (SC._is_span_command(lbl), SC.looks_like_command(lbl)))
 for c in CMDS_5C:
