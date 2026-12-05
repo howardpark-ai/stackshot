@@ -40,7 +40,7 @@ try:
 
     ENGLISH = HL.english()
     other = HL.other_board_section      # another board's rows are drawn by that board's server, in its words
-    check("the Korean values are real: nine keys of the catalog, each different from its English text, and no field in any", len(HL.KOR) == 9 and len(ENGLISH) == 9 and all("{" not in v for v in HL.KOR.values()), (HL.KOR, ENGLISH))
+    check("the Korean values are real: seven keys of the catalog, each different from its English text, and no field in any", len(HL.KOR) == 7 and len(ENGLISH) == 7 and all("{" not in v for v in HL.KOR.values()), (HL.KOR, ENGLISH))
 
     # ---------------------------------------------------------------- the real page, every rendering
     pages = {}

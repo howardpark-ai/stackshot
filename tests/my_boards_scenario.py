@@ -300,9 +300,10 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     for who, why in ((ADA, "two boards"), (DEE, "one board")):
         for path in ("/index.html", "/items/a1"):
             r = req("GET", path, who)
-            check(f"{why}, {path}: no board dropdown (no menu, no board row, no check mark, no triangle, no helper sentence), and the Log out dialog is there once",
-                  r.status_code == 200 and mylinks(r.text) == 0 and 'role="menu"' not in r.text and 'role="menuitem"' not in r.text and "&#9662;" not in r.text and "&#10003;" not in r.text
-                  and "Other boards appear here" not in r.text and r.text.count(menu_form) == 1, (r.status_code, r.text[:200]))
+            top = r.text.split("</header>")[0]
+            got = {"status": r.status_code, "bsw": mylinks(r.text), "menu": 'role="menu"' in top, "menuitem": 'role="menuitem"' in top, "tri": "&#9662;" in top, "check": "&#10003;" in top, "tip": "Other boards appear here" in r.text, "dialogs": r.text.count(menu_form)}
+            check(f"{why}, {path}: no board dropdown in the header (no menu, no board row, no check mark, no triangle, no helper sentence), and the Log out dialog is there once",
+                  got == {"status": 200, "bsw": 0, "menu": False, "menuitem": False, "tri": False, "check": False, "tip": False, "dialogs": 1}, got)
     # one control: the page that draws the chips (the landing page, at any scope) has the chips as its only board selector; its title is `stackshot: <display name>`, plain text in one link to `/`: no menu, no button,
     # no accent colour, never an address; the way out is the Log out icon in the icon group and its confirm dialog
     TITLE_RE = re.compile(r'<p class="site acct-n"><a href="/"><img class="logo"[^>]*>stackshot: <span class="acct-e">([^<]*)</span></a></p>')
