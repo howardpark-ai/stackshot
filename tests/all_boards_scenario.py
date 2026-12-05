@@ -697,7 +697,7 @@ try:
         placed = _view.place(_li, "zz", "", True)
         check("place: a foreign row names its board for the side panel (data-bd), its item title opens in place (no target, no rel) and a link off this host keeps its tab",
               placed.startswith('<li class="irow hrow" data-bd="zz">')and '<a class="ir-link" href="/?board=zz&amp;item=zz/7">' in placed and placed.count('target="_blank"') == 1 and 'href="https://example.com/x" target="_blank"' in placed
-              and _view.place(_li.replace("<li ", '<li data-bd="main" '), "zz", "", True) == "" and _view.place(_li, "zz", "", False) == _li.replace("#7", "zz#7"), placed)
+              and _view.place(_li.replace("<li ", '<li data-bd="main" '), "zz", "", True) == "" and _view.place(_li, "zz", "", False) == _li.replace("#7", "zz#7").replace('href="/items/7"', 'href="/?board=zz&amp;item=7"'), placed)
         def _idrow(text): return f'<li><a class="ir-link" href="/items/7"><span class="ir-id">{text}</span> <span class="hgoal">t</span></a></li>'
         for _name in ("alpha", "zz"):      # a board with a name of its own draws alpha#7, a board with none #7 (the id as the board drew it); the page writes the name once either way
             for _foreign in (False, True):
