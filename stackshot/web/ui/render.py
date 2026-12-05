@@ -1792,6 +1792,7 @@ class Board:
         """`viewer`: the member the home page is drawn for (the signed-in one). On a board of several members Your move holds only what names that member, another member's move is listed under
         Waiting and a session that acts as a member says so; anything else (one member, a name that is no member, none) draws the page every member shares."""
         self.viewer = _model.board_viewer(viewer)
+        self.no_board = False      # set for a page that names no board (an account page, the all-boards view): its header draws no search box over one board and its panel no Projects of one board
         ZONE = _cfg.tz(); now = now or datetime.datetime.now(ZONE)
         PUB = _fleet.publisher()                                                 # the box that runs the server: first column, always live
         FLEET = fleet_names()                                                    # letter → fleet name
@@ -4155,7 +4156,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
     def _home_at() -> str:
         """Where the four list cards of a page that is not home go: `/?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py), else this board's own `under("/")`; `#your-move` and so on follow."""
         from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
-        return _mb._scope_href(_mb.own_name()) if _mb.enabled() else under("/")
+        return _mb.own_home() if _mb.enabled() else under("/")
 
     def home_counts(self, lists=None, off_home=False, totals=None, closed_href="", home_href=""):
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):
@@ -4398,12 +4399,13 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
               else _rendered_line(rstamp))         # a page drawn per request says when it was drawn; home's line is about the published board
         css = f"<style>{_abv.HEADER_CSS}</style>" if chips and chips_css else ""      # the look of the shell's header (chips, account title, log-out dialog): a page that draws the chips carries the rules for them (the all-boards page has them in its head: chips_css=False)
         acct = (chips or account) and _account_title(icon_href("favicon.svg"))      # the title of a page with chips or of an account page (`account`: Runners, Audits): the account; every page of a shell server holds the Log out button in its icon group (my_boards.logout_ui)
-        return (f'{css}<header class="top">\n{_theme_btn()}{_panel_btn()}{_logout_ui()}\n{conn}<div class="hbar">{acct or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{rl}</div>\n{counts}\n{_search.box(q, in_place=search_page)}\n{chips}</header>')
+        return (f'{css}<header class="top">\n{_theme_btn()}{_panel_btn()}{_logout_ui()}\n{conn}<div class="hbar">{acct or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{rl}</div>\n{counts}\n{'' if self.no_board else _search.box(q, in_place=search_page)}\n{chips}</header>')
 
     def account_header(self) -> str:
         """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot: <name>`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""
         from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
         on = _mb.enabled()
+        self.no_board = on      # the page belongs to no board: no search box over one board, no Projects panel of one board's
         return self.page_header(counts="" if on else None, account=on)
 
     def account_site(self) -> str:
@@ -4583,7 +4585,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         # setup step or update is a line inside its card, under its version rows (the card's border marks it); only a failure of a machine that has
         # no card gets a separate alert card, in a column of its own at the end. The cards are the fleet's machines (the publisher, then the others by letter), or, while a machine list is drawn, the list's.
         if not _viewer_is_admin():      # the admin's sections (Machines, Runners, Anchor hub, Audit) are empty for everyone else, and nothing behind them is read (the routes that feed them refuse too: web/auth/admin.py)
-            return {"machines": "", "runners": "", "anchorhub": "", "audit-panel": "", "projects-panel": projects_panel_html()}
+            return {"machines": "", "runners": "", "anchorhub": "", "audit-panel": "", "projects-panel": "" if self.no_board else projects_panel_html()}
         _fleet_cards = [FLEET.get(L, _t("panel.mach.cloud") if L == "c" else L) for L in _COLS]
         _orphans = [c for L in sorted(self.mfacts) if L not in _COLS for c in orphan_alert_cards(L)]       # a failed machine the panel draws no card for
         _lv = _mpanel.view(now.timestamp())      # None: no fleet manager is paired, the panel is what it was
@@ -4618,7 +4620,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         return {"machines": _top_fold("machines", f'<h2 class="hdr">{esc(panel_label("machines"))}</h2>', f'\n{self.recycle_html()}{_head}{matrix_html}{_foot}', is_open=True),
                 "runners": runners_html(), "anchorhub": receivers_html(),
                 "audit-panel": _top_fold("audit-panel", f'<h2 class="hdr">{esc(panel_label("audit-panel"))}</h2>', self.audit_line() + self.gh_calls_card(), is_open=True),
-                "projects-panel": projects_panel_html()}
+                "projects-panel": "" if self.no_board else projects_panel_html()}
 
     def project_agents(self, k):
         """The agents the Projects page lists for project `k` -> (declared, [(name, what it is for, is_background)]).

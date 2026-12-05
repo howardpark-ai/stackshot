@@ -341,7 +341,13 @@ try:
         check("a board with 0 in a state has no sub-section there (main has none queued for release)", all(n != "main" for n, _c in st[2][2]) and MAIN["release"] == 0, st[2])
         folds_all = re.findall(r'<details class="fold[^"]*"[^>]*><summary>(.*?)</summary>', boards_html(page), re.S)
         check("every fold summary of the page holds a heading like the home page's: an h2 (a state) or an h3.iscope (a board), never bare text", folds_all and all(x.startswith(("<h2>", '<h3 class="iscope">')) and x.endswith(("</h2>", "</h3>")) for x in folds_all), folds_all[:4])
-        home = req("/index.html", ADA).text
+        from stackshot.web.routes import my_boards as _mbx
+        _was = _mbx.needs_board
+        _mbx.needs_board = lambda request: None      # the board's own home, as `/<name>/` draws it (the bare `/index.html` names no board and goes to `/`: tests/no_board_picked_scenario.py)
+        try:
+            home = req("/index.html", ADA).text
+        finally:
+            _mbx.needs_board = _was
         shape = lambda t: re.sub(r'<span class="count">\d+</span>', '<span class="count">N</span>', t)
         head = lambda t, sid: (re.search(rf'<section id="{sid}"><details class="fold" data-fold="{sid}"(?: open)?><summary><h2>.*?</h2></summary>', t, re.S) or [""])[0]
         check("the state headings are the home page's own, byte for byte once the count is taken out (same section id, fold key, open default, h2 and title)", all(head(page, i) and shape(head(page, i)) == shape(head(home, i)) for i in STATE_IDS), [(head(page, i)[:140], head(home, i)[:140]) for i in STATE_IDS[:1]])

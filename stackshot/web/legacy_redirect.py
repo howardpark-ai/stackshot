@@ -72,6 +72,18 @@ def enabled() -> bool:
     return _cfg.web_legacy_redirects()
 
 
+_DATA = frozenset({"answer-frame", "files", "raw", "revision"})      # the subpaths of an item or canvas that serve data to a frame or a script: they have no shell page, so an old link keeps its move under the prefix
+
+
+def bare_home(path: str, query: str) -> str | None:
+    """Where an old root page address that names no board goes on a server that offers the `/` shell: `/` (every board), `/closed` (with its query) for `/landed`; None where the shell is off, the query names a board (the
+    old move under the prefix keeps it) or the path is a data subpath. A redirect never picks the board the server holds: the person chooses it at `/`."""
+    from stackshot.web.routes import my_boards as _mb
+    if not _mb.enabled() or names_boards(query) or _DATA & set(path.split("/")):
+        return None
+    return "/closed" + ("?" + query if query else "") if path == "/landed" else "/"
+
+
 def moved(prefix: str, address: str) -> str | None:
     """The address under `prefix` for an old root address (path, with its query and fragment as written), or None when it is no old page address or the switch is off."""
     if not prefix or not enabled():
@@ -79,6 +91,8 @@ def moved(prefix: str, address: str) -> str | None:
     path = address.split("?", 1)[0].split("#", 1)[0]
     if not is_page(path) or shell_page(path, address.partition("?")[2].split("#", 1)[0]):
         return None
+    if (home := bare_home(path, address.partition("?")[2].split("#", 1)[0])) is not None:
+        return home
     return prefix + "/" + address[len("/index.html"):] if path == "/index.html" else prefix + address      # the old home goes straight to the clean address `<prefix>/`
 
 
@@ -93,6 +107,8 @@ def target(scope: dict[str, Any], prefix: str) -> str | None:
     query = bytes(scope.get("query_string") or b"").decode("latin-1")
     if shell_page(path, query):
         return None
+    if (home := bare_home(path, query)) is not None:      # no board named: every board, never this server's
+        return home
     if path == "/index.html":      # the old home goes straight to the clean address `<prefix>/`, one hop (BoardAddress sends `<prefix>/index.html` there too)
         return prefix + "/" + ("?" + query if query else "")
     return prefix + raw + ("?" + query if query else "")

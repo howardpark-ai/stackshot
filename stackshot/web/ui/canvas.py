@@ -68,7 +68,7 @@ def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> s
     title = name + (f" · {rec['title']}" if rec["title"] else "")
     if in_shell:
         from stackshot.web.routes import my_boards as _mb      # at the call, as `link` does
-        where, home, item = _mb.canvas_at, _mb._scope_href(_mb.own_name()), _mb.item_at(_gh.href_id(rec["item"])) if rec["item"] else ""
+        where, home, item = _mb.canvas_at, _mb.own_home(), _mb.item_at(_gh.href_id(rec["item"])) if rec["item"] else ""
     else:
         where, home, item = address, under("/"), under(_gh.item_path(rec["item"])) if rec["item"] else ""
     bar = [f'<a href="{_esc(home)}">&#8249; {_esc(t("canvas.board"))}</a><span class="cv-name">{_esc(title)}</span>']

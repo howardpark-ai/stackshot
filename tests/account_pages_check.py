@@ -1,0 +1,164 @@
+"""Account pages check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The Runners and Audits pages belong to the account, not to a board: tests/no_board_picked_scenario.py pins their markup
+(no board's name, no `?board=`, no board's search box or Projects panel); this is what only a browser shows. The two pages are drawn by the real app (a made-up board `northwind` and its one member, in a temporary
+folder, no live store, no network) and served from a loopback server that answers the page and 404s the rest. At 1280 px and 390 px (touch), light and dark, each page:
+
+  - opens under the account title (`stackshot: <name>`, the title's link goes to `/`), not under the board's name;
+  - draws no count cards (`#counts`, `.hcards`), no board chips (`.bchips`) and no search box over one board;
+  - draws no Projects section in the side panel;
+  - does not scroll sideways (`documentElement.scrollWidth` is not wider than the window) and every header part lies inside the window;
+  - raises no script error.
+
+    tests/run-suite account_pages_check     -> exit 0 / 1
+    (the browser, once per machine: uvx playwright@1.63.0 install chromium)
+    ACCOUNT_PAGES_SHOTS=<folder> also saves a screenshot of each page there."""
+import http.server, json, logging, os, pathlib, re, subprocess, sys, threading, time
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+sys.path.insert(0, STACK)
+tmp = _scratch.mkdtemp(prefix="account-pages-"); T = pathlib.Path(tmp)
+SHOTS = os.environ.get("ACCOUNT_PAGES_SHOTS", "")
+BOARD = "https://board.example.invalid"
+NAME = "northwind"
+ADA = "ada@example.invalid"
+MEMBERS = T / "members.json"
+SECRET = "[masked secret]" + "s" * 32
+MEMBERS.write_text(json.dumps({"ada": {"boards": [NAME], "emails": [ADA]}}), encoding="utf-8")
+(T / "secrets").mkdir()
+(T / "secrets/identity").write_text(SECRET)
+(T / "secrets/board-token").write_text("token-board-" + "t" * 40)
+for f in (T / "secrets").iterdir():
+    f.chmod(0o600)
+
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml = _instance.set_person(toml, "ada")
+for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
+                 (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = true')):
+    toml, n = re.subn(pat, rep, toml); assert n == 1, pat
+SHELL_TOML = f'''
+[behind_frontdoor]
+members_file = "{MEMBERS}"
+board_name = "{NAME}"
+identity_secret_file = "{tmp}/secrets/identity"
+
+[frontdoor]
+identity_header = "x-forwarded-user"
+identity_secret_file = "{tmp}/secrets/identity"
+members_file = "{MEMBERS}"
+
+[[frontdoor.backends]]
+name = "{NAME}"
+url = "http://127.0.0.1:8010/mcp"
+token_file = "{tmp}/secrets/board-token"
+'''
+(T / "stackshot.toml").write_text(toml + SHELL_TOML, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "touch"): (T / d).mkdir(parents=True)
+now = time.time(); H = 3600
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
+(T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[work] the agent job", "description": "- A fixture item.", "status": "open", "updated": now - 3 * H, "state_updated": now - 3 * H,
+    "confirmed": now - 3 * H, "metadata": {"project": "projects/alpha", "mover": "alpha-build", "next": "alpha-build: build it"}}))
+(T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
+git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
+git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
+logging.disable(logging.INFO)
+fails, ran = [], []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond:
+        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
+
+
+from starlette.testclient import TestClient
+
+from stackshot.web import server, publish as _web_publish, app as _webapp, ui as _ui
+from stackshot.web.auth import signin as _signin
+from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
+from stackshot.audit import audit as _audit, audit_overview as _ov
+from stackshot.web import runners as _runners
+
+_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_signin._ui_client_id = lambda: "test-client"
+_signin._auth_mode = lambda: "google"
+_audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
+_ov.card = lambda *a, **k: {"groups": [], "note": ""}
+_runners.enabled = lambda: True
+_runners.peek = lambda: {"ts": time.time(), "runners": [{"name": "r1"}], "failed": [], "errors": {}}
+_runners.counts = lambda snap: [{"box": "box-a", "online": 1, "active": 0, "state": "idle"}]
+_runners.card_total = lambda c: {"cls": "", "text": "0/1"}
+_runners.serve = lambda: {"ts": time.time(), "runners": [{"name": "r1", "box": "box-a", "repo": "o/r", "state": "idle", "disabled": False, "kind": "", "reason": "", "job": None}], "failed": [], "errors": {},
+                          "switch": {"box-a": {"ok": True, "mode": "on"}}, "route": {}, "recent": {}}
+
+PAGES = {}
+app = server.mcp.http_app()
+COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
+with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
+    for path in ("/runners", "/audits"):
+        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
+        r = c.get(path, follow_redirects=False)
+        check(f"{path} answers 200 at its bare address", r.status_code == 200, (r.status_code, r.headers.get("location")))
+        PAGES[path] = r.text
+print(f"drew {len(PAGES)} account pages: {[len(v) for v in PAGES.values()]}", flush=True)
+
+
+class H1(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = PAGES.get(self.path.split("?", 1)[0])
+        self.send_response(200 if body is not None else 404); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers()
+        self.wfile.write((body or "").encode("utf-8"))
+
+    def log_message(self, *a):
+        pass
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H1)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+ORIGIN = f"http://127.0.0.1:{srv.server_address[1]}"
+MEASURE = """() => {
+  const vw = innerWidth, q = s => Array.from(document.querySelectorAll(s));
+  const head = document.querySelector('header.top'), title = document.querySelector('header.top .hbar a, header.top .hbar p, header.top .hbar h1');
+  const wide = q('header.top *').filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > vw + 1 || r.left < -1); }).map(e => e.tagName + '.' + e.className);
+  return {vw, sw: document.documentElement.scrollWidth, wide, title: title ? title.textContent.trim() : '', head: !!head,
+          cards: q('#counts, .hcards').length, chips: q('.bchips, .bchip').length, search: q('header.top form[action$="/search"], header.top input[type=search], header.top .sbox').length,
+          projects: q('#projects-panel, #projects-panel *').length, body: document.body.innerText};
+}"""
+try:
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        try:
+            br = p.chromium.launch()
+        except Exception as e:
+            print(f"no browser: {str(e).splitlines()[0][:200]}\n  install it once: uvx playwright@1.63.0 install chromium"); sys.exit(1)
+        for width, phone in ((1280, False), (390, True)):
+            for scheme in ("light", "dark"):
+                ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {}))
+                for path in PAGES:
+                    label = f"{path} at {width} px, {scheme}"
+                    pg = ctx.new_page(); errs = []
+                    pg.on("pageerror", lambda e, errs=errs: errs.append(str(e)[:200]))
+                    pg.goto(ORIGIN + path, wait_until="load"); pg.wait_for_timeout(300)
+                    m = pg.evaluate(MEASURE)
+                    check(f"{label}: the page has its header", m["head"], m)
+                    check(f"{label}: it opens under the account title, not the board's name ({m['title']!r})", m["title"].startswith("stackshot") and NAME not in m["title"].lower(), m["title"])
+                    check(f"{label}: no board count cards ({m['cards']}) and no chips ({m['chips']})", m["cards"] == 0 and m["chips"] == 0, m)
+                    check(f"{label}: no search box over one board ({m['search']})", m["search"] == 0, m)
+                    check(f"{label}: no Projects panel ({m['projects']})", m["projects"] == 0, m)
+                    check(f"{label}: no sideways scroll (page {m['sw']} px in a window of {m['vw']})", m["sw"] <= m["vw"], m)
+                    check(f"{label}: every header part lies inside the window ({m['wide'][:3]})", not m["wide"], m["wide"])
+                    check(f"{label}: no script error", not errs, errs)
+                    if SHOTS:
+                        pathlib.Path(SHOTS).mkdir(parents=True, exist_ok=True)
+                        pg.screenshot(path=f"{SHOTS}/{path.strip('/')}-{width}-{scheme}.png", full_page=True)
+                    pg.close()
+                ctx.close()
+        br.close()
+finally:
+    srv.shutdown()      # the temporary folder goes with _scratch at exit
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

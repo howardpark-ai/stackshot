@@ -44,6 +44,8 @@ async def item_brief(request: Request) -> Response:
     g = _ui_guard(request)
     if g is not None:
         return g
+    if (every := _my_boards.needs_board(request)) is not None:      # a bare `/items/<key>/brief` names no board
+        return every
     box = _answer_box(request, _signin._ui_email(request), gid)
     try:
         bare = request.headers.get("sec-fetch-dest") == "empty"      # a script's fetch (the home panel); a page load, a frame or a client that says nothing gets the whole page

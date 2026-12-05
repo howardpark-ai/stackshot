@@ -168,6 +168,16 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
         return c.request(method, path, follow_redirects=False, **kw)
 
+    def reqo(method, path, who=None, **kw):
+        """`req` as the board's own address asks (`/<name>/index.html` and the like, which the shell moves to `/?board=<name>`): the page the board's renderer draws, where a bare address (no board named) is a redirect to `/` (tests/no_board_picked_scenario.py)."""
+        from stackshot.web.routes import my_boards_links as _mbl_
+        was = (_mb.needs_board, _mbl_.needs_board)
+        _mb.needs_board = _mbl_.needs_board = lambda request: None
+        try:
+            return req(method, path, who, **kw)
+        finally:
+            _mb.needs_board, _mbl_.needs_board = was
+
     # ================================================================ who sees which boards
     r = req("GET", "/", ADA)
     check("a member's page is 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
@@ -177,7 +187,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
           all(m in r.text for m in ('<header class="top">', 'class="site acct-n"', 'id="logout-open"', '<main id="top">', "color-scheme", "--bg")) and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
     check("the shared shell's page rules (the board's own, the other pages' CSS) are the page's: it has no style of its own", "header.top{" in r.text)
     check("the page's header has the logo and the title `stackshot: <name>` in one link to /", re.search(r'<p class="site acct-n"><a href="/"><img class="logo"[^>]*>stackshot: <span class="acct-e">ada</span></a></p>', r.text) is not None, r.text[:300])
-    home = req("GET", "/index.html", ADA).text
+    home = reqo("GET", "/index.html", ADA).text
     check("the shell markers are the home page's", all(m in home for m in ('<header class="top">', 'id="layout"')))
     # the item brief's panel (ui/brief_assets.py) is on the page a member lands on, as the page's rows are: its markup, its width script, and its script that takes a row's title link
     from stackshot.web.ui import brief_assets as _ba
@@ -237,9 +247,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("/ui/logout from another site is still refused, and keeps the session", r.status_code == 403 and not r.headers.get_list("set-cookie"), r.status_code)
 
     # ================================================================ the board's own header and panel are for this board's members
-    MARKERS = ('<header class="top">', 'class="site', 'class="hcards"', 'class="hcard', 'id="counts"', 'action="/search"', '<aside id="panel"', '<!--ps:', 'id="panel-colors"')
+    MARKERS = ('<header class="top">', 'class="site', 'class="hcards"', 'class="hcard', 'id="counts"', '<aside id="panel"', '<!--ps:', 'id="panel-colors"')
     mem = req("GET", "/", ADA).text
-    site = re.search(r'<(?:p|h1) class="site"><a href="[^"]*">(?:<img[^>]*>)?(.*?)</a></(?:p|h1)>', req("GET", "/index.html", ADA).text)      # the board's own page names the instance; the landing page names its scope (`all`, which the chips say too)
+    site = re.search(r'<(?:p|h1) class="site"><a href="[^"]*">(?:<img[^>]*>)?(.*?)</a></(?:p|h1)>', reqo("GET", "/index.html", ADA).text)      # the board's own page names the instance; the landing page names its scope (`all`, which the chips say too)
     check("a member of this board sees every header and panel marker (so the next checks are not vacuous)", all(m in mem for m in MARKERS) and site is not None and site.group(1), [m for m in MARKERS if m not in mem])
     site_title = site.group(1) if site else "\0"
     counts = re.findall(r'<a class="hcard[^"]*"[^>]*><b>(\d+)</b>', mem)
@@ -294,13 +304,13 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     # ================================================================ the link on the board's pages
     alone = None
     for label, path in (("home", "/index.html"), ("an item page", "/items/a1"), ("a project page", "/projects/alpha")):
-        r = req("GET", path, ADA)
+        r = reqo("GET", path, ADA)
         check(f"{label} answers a member and carries no board dropdown", r.status_code == 200 and mylinks(r.text) == 0 and 'class="bsw"' not in r.text and 'class="bmenu"' not in r.text, (r.status_code, r.text.count("bsw")))
         check(f"{label}: its header keeps the site title and the Log out button, with no explaining text beside them", r.text.find('id="logout-open"') < r.text.find("</header>") and 'class="myb"' not in r.text and "boards.menu" not in r.text
               and re.search(r'<(?:p|h1) class="site(?: acct-n)?">' if label == "home" else r'<p class="site acct-n">', r.text) is not None)      # an item's and a project's page draw the shell's header, the account title with the chips (the board's own title is the home's alone)
     for who, why in ((ADA, "two boards"), (DEE, "one board")):
         for path in ("/index.html", "/items/a1"):
-            r = req("GET", path, who)
+            r = reqo("GET", path, who)
             top = r.text.split("</header>")[0]
             got = {"status": r.status_code, "bsw": mylinks(r.text), "menu": 'role="menu"' in top, "menuitem": 'role="menuitem"' in top, "tri": "&#9662;" in top, "check": "&#10003;" in top, "tip": "Other boards appear here" in r.text, "dialogs": r.text.count(menu_form)}
             check(f"{why}, {path}: no board dropdown in the header (no menu, no board row, no check mark, no triangle, no helper sentence), and the Log out dialog is there once",
@@ -376,7 +386,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     write_members(BASE_MEMBERS)
     # the title is a link to `/` on the home, a board's view and an item's page, drawn in the title's own colour (the theme's text variable): no rule gives the account title the link or accent colour
     for path in ("/", "/?board=main", "/?board=main,side", "/index.html", "/items/a1"):
-        r = req("GET", path, ADA)
+        r = reqo("GET", path, ADA)
         head = header_of(r.text)
         check(f"{path}: the title is a link to / (the all-boards home), a plain anchor", re.search(r'<(?:p|h1) class="site[^"]*"><a href="/">', head) is not None and (path.startswith("/index") or path.startswith("/items") or "<summary" not in head), head[:300])
     page_css = req("GET", "/", ADA).text
@@ -384,10 +394,10 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the account title's rules colour the title and its link with the text variable and use no accent colour, link colour or white", acct_rules != [] and all("var(--acc)" not in x and "#fff" not in x.lower() and "white" not in x for x in acct_rules)
           and any("header.top .acct-n,header.top .acct-n a{color:var(--fg)}" in x for x in acct_rules), acct_rules)
     import html as _h
-    r = req("GET", "/index.html", IAN)
+    r = reqo("GET", "/index.html", IAN)
     check("a board with an address and no title is a list row under its address, never its id, and has no dropdown row", rows(req("GET", "/", IAN).text)[1:] == [("/?board=north-aux", "north-aux")] and 'class="bmn"' not in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
     # the dropdown's rules and script are gone from the page
-    r = req("GET", "/index.html", ADA)
+    r = reqo("GET", "/index.html", ADA)
     gone = [k for k in (".bsw", "bsw-b", ".bmenu", ".bmi", ".bmn", ".bmc", "form.bso", "button.out", "__bsw") if k in r.text]
     check("no rule, markup or script of the board dropdown is in the page", not gone, gone)
     page = _join.page("https://board.example.invalid/mcp")
@@ -549,7 +559,7 @@ function settle(){return new Promise(function(r){setImmediate(r)})}
     _door_members.own_address = lambda cfg=None: "dev"      # the id of this board is "main"; it is served under the address "dev"
     try:
         chip = _mb._scope_href("dev")
-        pg = req("GET", "/index.html", ADA).text
+        pg = reqo("GET", "/index.html", ADA).text
         check("a board whose id is not its address: its chip's link is /?board=dev, never its id /?board=main, and its page has no dropdown row", chip == "/?board=dev" and 'class="bmi' not in pg, chip)
     finally:
         _door_members.own_address, _ui.PREFIX = _own0, ""

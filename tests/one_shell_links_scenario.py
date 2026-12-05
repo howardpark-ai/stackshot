@@ -196,7 +196,8 @@ try:
             bad, allowed = strays(r.text)
             check(f"{path}: no href, action or address of a board's own path outside LATER", not bad, sorted(set(bad))[:12])
         for path, page in seen.items():
-            check(f"{path} draws the sidebar: Audits, Runners and Projects links are there", all(f'href="{a}' in page for a in ('/audits"', '/runners"', "/projects?board=main#")), re.findall(r'href="[^"]*(?:audits|runners|projects)[^"]*"', page)[:8])
+            named = "board=main" in path      # a page of exactly one board draws its Projects; the all-boards view (and the account pages) name no board and link none
+            check(f"{path} draws the sidebar: Audits and Runners links are there, and Projects links only on a page of one named board", all(f'href="{a}' in page for a in ('/audits"', '/runners"')) and (("/projects?board=main#" in page) == named), re.findall(r'href="[^"]*(?:audits|runners|projects)[^"]*"', page)[:8])
         check("the checker itself sees a board path (so a pass is not blindness)", strays('<a href="/main/audits">x</a><form action="/main/runners/switch"></form><a href="/main/anchors#x">y</a>')[0] == ["/main/audits", "/main/runners/switch", "/main/anchors#x"]
               and strays('<a href="/audits?board=main">x</a><a href="/items/a1">y</a><a href="/static/x.css">z</a><a href="https://e.example/main/x">w</a>')[0] == [], strays('<a href="/main/audits">x</a>'))
 
@@ -216,9 +217,9 @@ try:
             old_q = req(f"/main{v}?board=main")
             check(f"/main{v}?board=main is the same hop", old_q.status_code == 302 and old_q.headers["location"] == f"{v}?board=main", (old_q.status_code, old_q.headers.get("location")))
             bare = req(v)
-            check(f"{v} with no board named is the old root address: a 302 to /main{v}, which ends at the shell's address", bare.status_code == 302 and bare.headers["location"] == f"/main{v}", (bare.status_code, bare.headers.get("location")))
+            check(f"{v} with no board named is the old root address: a 302 to / (every board), never to /main{v}", bare.status_code == 302 and bare.headers["location"] == "/", (bare.status_code, bare.headers.get("location")))
             r4 = req(f"{v}?board=")
-            check(f"{v}?board= (a blank name) names no board: it is {v} with none", r4.status_code == 302 and r4.headers["location"].startswith(f"/main{v}"), (r4.status_code, r4.headers.get("location")))
+            check(f"{v}?board= (a blank name) names no board: it is {v} with none", r4.status_code == 302 and r4.headers["location"] == "/", (r4.status_code, r4.headers.get("location")))
 
         # Runners and Audits are account pages: no board is picked, whatever address the person came by, and the page never adds `?board=` to the address
         for v in ("/runners", "/audits"):
@@ -268,7 +269,7 @@ try:
             bad, _allowed = strays(pg)
             check(f"{v} carries no href, action or address of a board's own path outside LATER", not bad, sorted(set(bad))[:12])
             check(f"{v} is an admin page: no board chips (no nav, no chip link), no board's own title menu or ▾", '<nav class="bchips"' not in pg and '<a class="bchip"' not in pg and 'class="bsw"' not in pg and 'class="bmenu"' not in pg, re.findall(r'<[^>]*bchip[^>]*>', pg)[:3])
-            check(f"{v} still links Audits, Runners and Projects in the shell (the panel), Audits and Runners with no board named", all(f'href="{a}' in pg for a in ('/audits"', '/runners"', "/projects?board=main#")), re.findall(r'href="[^"]*(?:audits|runners|projects)[^"]*"', pg)[:8])
+            check(f"{v} still links Audits and Runners in the shell (the panel) with no board named, and no Projects (an account page belongs to no board)", all(f'href="{a}' in pg for a in ('/audits"', '/runners"')) and "/projects?board=" not in pg, re.findall(r'href="[^"]*(?:audits|runners|projects)[^"]*"', pg)[:8])
             check(f"{v} writes no /main/... address in its scripts either (the panel audit card, the runners refresh)", not re.findall(r"/main/(?:audit|runners)", pg), re.findall(r"/main/(?:audit|runners)[^'\"]*", pg)[:6])
         rn = req("/runners").text
         check("the Runners page's Disable button posts to /runners/switch at the root, and its refresh fetches /runners.json at the root", 'action="/runners/switch"' in rn and "/runners.json" in rn and "/main/runners" not in rn, re.findall(r'action="[^"]*"', rn))
@@ -299,7 +300,7 @@ try:
             r = req(old)
             check(f"{old} is one hop to {PG}", r.status_code == 301 and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
         r = req("/projects/alpha")
-        check("/projects/alpha with no board named is the old root address: a 302 to /main/projects/alpha, which ends at the shell's address", r.status_code == 302 and r.headers.get("location") == "/main/projects/alpha", (r.status_code, r.headers.get("location")))
+        check("/projects/alpha with no board named is the old root address: a 302 to / (every board), never to /main/projects/alpha", r.status_code == 302 and r.headers.get("location") == "/", (r.status_code, r.headers.get("location")))
         r = req("/projects/nope?board=main")
         check("a project there is none of is the 404 at the shell's address, and the old address is a hop to it", (r.status_code, r.text) == (404, "no such project") and req("/main/projects/nope").headers.get("location") == "/projects/nope?board=main", (r.status_code, r.text[:60]))
         for q in ("nonesuch", "main,nonesuch"):
@@ -379,7 +380,7 @@ try:
                 check(f"{label}: the account title and the board chips are still there", 'class="site acct-n"' in pg and 'class="bchips"' in pg, re.findall(r'<(?:p class="site[^>]*|nav class="bchips")', pg))
 
         # the pages that drew the board's own title (an item's brief, a project, the projects list, the search) draw the shell's header: the account title and the chips, no board-named title, the Log out button where it was
-        for label, path in (("item's brief page", "/main/items/a1/brief"), ("project", "/projects/alpha?board=main"), ("projects", "/projects?board=main"), ("search", "/search?q=item")):
+        for label, path in (("item's brief page", "/main/items/a1/brief"), ("project", "/projects/alpha?board=main"), ("projects", "/projects?board=main"), ("search", "/main/search?q=item")):
             pg = drawn(path).text
             check(f"{label} ({path}): the shell's header, the account title and the board chips, with `main` marked, and no board's own title or tag",
                   'class="site acct-n"' in pg and 'class="bchips"' in pg and 'aria-current="page">main</a>' in pg and '<p class="site">' not in pg and 'class="btag"' not in pg and "<h1 class=\"site\"" not in pg,
@@ -405,10 +406,8 @@ try:
         with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c3:
             c3.cookies.set(_signin._UI_COOKIE, COOKIE)
             pg = c3.get("/items/a1", follow_redirects=False)
-            check("an item's own page (a board with no path prefix): a 200 page with the account title and the board chips, `main` marked, and no board's own title or tag",
-                  pg.status_code == 200 and 'class="site acct-n"' in pg.text and 'class="bchips"' in pg.text and 'aria-current="page">main</a>' in pg.text and '<p class="site">' not in pg.text and 'class="btag"' not in pg.text,
-                  (pg.status_code, re.findall(r'<(?:p|h1) class="site[^>]*|<nav class="bchips"', pg.text)))
-            check("... and the Log out button stays once in the icon group", pg.text.count('id="logout-open"') == 1, pg.text.count('id="logout-open"'))
+            check("an item's page at the root (a board with no path prefix) names no board: a 302 to / (every board), never to the board's own page",
+                  pg.status_code == 302 and pg.headers.get("location") == "/", (pg.status_code, pg.headers.get("location")))
     finally:
         _ui.PREFIX = "/main"
 
