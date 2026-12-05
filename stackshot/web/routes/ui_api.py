@@ -395,11 +395,12 @@ async def site_runners(request: Request):
         return shell
     from starlette.concurrency import run_in_threadpool
     token = _runners_token_maker(request)
+    chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
 
     rmod, _, nmod = _ui_mods()
 
     def page() -> str:
-        return nmod.page_html(rmod.Board(str(_store.STORE)), _runners.serve(), token)     # the last snapshot at once; a rebuild (GitHub and ssh) runs in its own thread
+        return nmod.page_html(rmod.Board(str(_store.STORE)), _runners.serve(), token, chips=chips)     # the last snapshot at once; a rebuild (GitHub and ssh) runs in its own thread
     return HTMLResponse(await run_in_threadpool(page), headers={"Cache-Control": "no-store"})
 
 
@@ -492,7 +493,8 @@ async def audits_page(request: Request):
 
     from stackshot.web.ui import render as r2
 
-    return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).audits_html(runner=_runner_status())), headers={"Cache-Control": "no-store"})
+    chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
+    return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).audits_html(runner=_runner_status(), chips=chips)), headers={"Cache-Control": "no-store"})
 
 
 async def audit_status(request: Request):

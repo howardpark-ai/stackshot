@@ -14,7 +14,6 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.web import i18n as _i18n
 from stackshot.web.runners import ORG_MARK, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, switch_boxes, switch_enabled, unused
-from stackshot.web.ui import under
 from stackshot.web.ui import explain as _xp
 
 # ----------------------------------------------------------------------------- the page
@@ -119,8 +118,9 @@ def _buttons(b: str, sw: dict[str, Any], token: Any) -> str:
         acts = ["on"] if sw["mode"] == "off" else ["off"]
     else:
         acts = ["off", "on"]
+    from stackshot.web.ui.render import _at      # at the call: render.py imports this module's page
     tk = _e(token(b))
-    return "".join(f'<form class="mact" method="post" action="{under("/runners/switch")}"><input type="hidden" name="box" value="{_e(b)}"><input type="hidden" name="act" value="{a}">'
+    return "".join(f'<form class="mact" method="post" action="{_at("/runners/switch")}"><input type="hidden" name="box" value="{_e(b)}"><input type="hidden" name="act" value="{a}">'
                    f'<input type="hidden" name="token" value="{tk}"><button type="submit" class="b">{_e(_i18n.t("runners.act." + a))}</button></form>' for a in acts)      # SWITCH_ACTIONS has the English words (and the server's failure line); the button says them in the request's language
 
 
@@ -263,11 +263,11 @@ fetch(f.getAttribute('action'),{method:'POST',credentials:'same-origin',headers:
 .catch(function(){return {ok:false,text:SST('js.runners.no_answer')}})
 .then(function(o){clearTimeout(tm);show(o.text,o.ok);b.disabled=false;b.textContent=was;busy=false;load();setTimeout(load,10000)})});
 if(box.hasAttribute('data-refreshing'))setTimeout(load,2000);
-setInterval(function(){if(!document.hidden)load()},30000);document.addEventListener('visibilitychange',function(){if(!document.hidden)load()})})();</script>""".replace("@RUNNERS_JSON@", under("/runners.json"))
+setInterval(function(){if(!document.hidden)load()},30000);document.addEventListener('visibilitychange',function(){if(!document.hidden)load()})})();</script>"""
 
 
-def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
-    """The CI runners page in the board's chrome (as the search page draws it): the home title bar and side panel, the count cards and table, the refresh script."""
+def page_html(board: Any, snap: dict[str, Any], token: Any = None, chips: str = "") -> str:
+    """The CI runners page in the board's chrome (as the search page draws it): the home title bar and side panel, the count cards and table, the refresh script. `chips` (the `/` shell's row of board links, my_boards.admin_chips) makes the header the shell's: the account title and the chips."""
     from stackshot.web.ui import render as R
     font_css = str(_cfg.get("instance", "font_css") or "")
     title = _i18n.t("runners.title", site=board.title)
@@ -278,11 +278,11 @@ def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_e(title)}</title>'
             f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{_e(font_css)}">' if font_css else "")
-            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_CSS}</style></head>{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header()}'
+            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_CSS}</style></head>{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(chips=chips)}'
             f'{heading}'
             f'<p id="rn-note" class="rstale-js" role="status"></p><p id="rn-result" role="status" aria-live="polite"></p>'
             f'<div id="rn-body" data-ts="{int(snap["ts"])}"{" data-stale=\"1\"" if snap.get("stale") else ""}{" data-refreshing=\"1\"" if snap.get("refreshing") or snap.get("pending") else ""}>{table_html(snap, token=token)}</div></main>' + board.panel_tail()
-            + _JS % (json.dumps(str(_cfg.get("instance", "timezone") or "UTC")), json.dumps(_cfg.tz_abbr())) + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
+            + _JS.replace("@RUNNERS_JSON@", R._at("/runners.json")) % (json.dumps(str(_cfg.get("instance", "timezone") or "UTC")), json.dumps(_cfg.tz_abbr())) + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + '</body></html>')
 
 
 def _org_phrase(snap: dict[str, Any]) -> str:

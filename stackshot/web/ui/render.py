@@ -1075,6 +1075,13 @@ def _view(path: str) -> str:
     """The address of a view the side panel, the count cards and a project's name link to (`/audits`, `/runners`, `/projects`, `/<page key>`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return _mb.own_view(path) if _mb.enabled() else under(path)
+def _at(path: str) -> str:
+    """The address a form or a script of a page posts to or fetches (`/runners/switch`, `/audit/now`): the root address `path` in the `/` shell where it is offered (the shell's pages are at `/`, and these routes answer there, never moved), else under(path)."""
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    return path if _mb.enabled() else under(path)
+def _audit_js() -> str:
+    """The Audit card's script for a page's panel: its `/audit/status` and `/audit/now` at the root in the `/` shell (`_at`), as the module's text (filled with the prefix at import) otherwise."""
+    return _AUDIT_JS.replace(PREFIX + "/audit/", _at("/audit/")) if PREFIX else _AUDIT_JS
 def _logout_ui() -> str:
     from stackshot.web.routes import my_boards as _mb      # at the call, as `_landing` does
     return _mb.logout_ui()
@@ -4432,7 +4439,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                 f'{_xp.head("<h1>" + _t("projects.title") + "</h1>", _xp.explain("projects", _t("projects.note"), _t("projects.title")))}<section id="by-project">{self.projects_table()}</section></main>'
                 + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + '</body></html>')
 
-    def audits_html(self, runner=None) -> str:
+    def audits_html(self, runner=None, chips: str = "") -> str:
         """The Audits page (GET /audits, behind the board's sign-in, drawn on request): the three paces the audits run at, the audit groups (each a fold of its audits with their pace and mode, the number
         of audits and the findings of the last 24 hours), the latest findings, and the recent runs, with an Audit now button at the top (the same button as the side panel card's: _AUDIT_JS drives both, and both post
         to /audit/now). The data is audit_overview.overview: the findings log, the run records and, for the ten-minute set's last run, `runner`, the runner's record (service/runner.py status; None draws no "last").
@@ -4518,7 +4525,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
                 f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("audit.title")} · {e(self.title)}</title>'
                 f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
-                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_PANEL_BODY}<div id="layout"><main id="top" class="audits-page">{self.page_header()}'
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_PANEL_BODY}<div id="layout"><main id="top" class="audits-page">{self.page_header(chips=chips)}'
                 f'<div class="atop"><h1>{_t("audit.title")}</h1>{btn}</div><p class="asub">{e(sub)}{off_tip}</p><div class="apaces">{paces_html}</div>'
                 f'{groups_head}<div class="agroups">{groups_html}</div>'
                 f'<h2>{_t("audit.findings")} <small>{e(fsub)}</small></h2>{feed}'
@@ -4541,7 +4548,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same
         five blocks from panel_blocks), the end of <div id="layout"> (opened before the <main>, with <body class="panel-pin">: every page is drawn with the panel open, and apply_panel_open closes it for a person who has), the panel's scripts and the header's height script (_HDR_JS). The script of
         the Audit card is the home page's; the card's refresh on the page's poll stays the home page's (these pages do not poll). GitHub calls: see panel_blocks (none of its own; at most one throttled background runners refresh per 120 s, shared by all pages)."""
-        return _panel_frame(self.panel_blocks()) + f'</div><script>{_PANEL_JS}</script><script>{_PORDER_JS}</script><script>{_LANG_JS}</script><script>{_AUDIT_JS}</script><script>{_HDR_JS}</script><script>{_FOLD_JS}</script>' + _STAMP_JS
+        return _panel_frame(self.panel_blocks()) + f'</div><script>{_PANEL_JS}</script><script>{_PORDER_JS}</script><script>{_LANG_JS}</script><script>{_audit_js()}</script><script>{_HDR_JS}</script><script>{_FOLD_JS}</script>' + _STAMP_JS
 
     def panel_blocks(self) -> dict:
         """The side panel's five blocks (Machines, Runners, Anchor hub, Audit, Projects) as HTML, keyed as the home page swaps them: the one builder the home page and every other page

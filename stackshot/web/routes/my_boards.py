@@ -291,6 +291,16 @@ def view_redirect(request: Request, path: str) -> Response | None:
     return None
 
 
+def admin_chips(request: Request) -> str:
+    """The header of an admin view (Runners, Audits) drawn in the `/` shell: the row of the person's boards, this server's board marked, each chip the board's home in the shell (`/?board=<name>`), which `page_header` draws under
+    the account title in place of the board's own title and ▾ menu. '' where this server offers no shell (the page keeps the board's own header) or the person's boards are not known."""
+    who = _signin._ui_signed_address(request) if enabled() else None
+    boards = (_door_members.boards_of(who) or ()) if who else ()
+    if not boards:
+        return ""
+    return _view.chips([n for n, _t in boards], _scope_href, (own_name(),))
+
+
 def closed_redirect(request: Request) -> Response:
     """The answer to `GET /<board>/closed` (the mark BoardAddress puts on the request) on a server that offers the shell: a 302 to `/closed?board=<board>`, or to `/closed` with the query it came with when that
     names boards (`/<board>/closed?board=a,b`). The target carries no mark, so it never comes back here."""

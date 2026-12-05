@@ -18,6 +18,8 @@ Covers:
     trailing-slash forms, `/<board>/routing/<key>.html`) is one hop to it, which opens the same page and moves no further; a POST is not moved;
   * an item's page is `/?board=<board>&item=<key>`: `/<board>/items/<key>` is one 302 to it (`?sent=` kept as `/?sent=..&item=..&scope=<board>`), which answers 200 and moves no further; the brief, the answer
     frame and the watch address are not redirected, a POST at the old address is not, and every link to an item the pages of the shell draw is the shell's address;
+  * the Runners and Audits pages are drawn in the shell: the account title and the board chips (no board title, no ▾ menu), the Disable/Enable form, the runners JSON and the audit buttons at root addresses
+    (the POSTs and JSON answer there, not moved), and a server with no shell draws them with the board's own header and `/<board>/...` addresses;
   * a server that offers no shell (no members file) keeps its own addresses, `/<board>/audits` and so on.
 
     tests/run-suite one_shell_links        → exit 0 / 1"""
@@ -126,6 +128,12 @@ _runners.enabled = lambda: True
 _runners.peek = lambda: {"ts": time.time(), "runners": [{"name": "r1"}], "failed": [], "errors": {}}
 _runners.counts = lambda snap: [{"box": "box-a", "online": 1, "active": 0, "state": "idle"}]
 _runners.card_total = lambda c: {"cls": "", "text": "0/1"}
+# The Runners page draws its Disable button for a machine whose switch it read: one idle runner on box-a, the switch on, a switch script "configured", a token maker the route gives.
+from stackshot.web.ui import runners as _uirun
+_runners.serve = lambda: {"ts": time.time(), "runners": [{"name": "r1", "box": "box-a", "repo": "o/r", "state": "idle", "disabled": False, "kind": "", "reason": "", "job": None}], "failed": [], "errors": {},
+                          "switch": {"box-a": {"ok": True, "mode": "on"}}, "route": {}, "recent": {}}
+_runners.switch_enabled = lambda: True
+_uirun.enabled, _uirun.switch_enabled, _uirun.switch_boxes = (lambda: True), (lambda: True), (lambda: {"box-a"})
 
 LATER = {
     "item": (re.compile(r"^/main/items/[^/?#]+/"), "an item's answer, watch, brief and file addresses, which the panel and the forms use and which are never redirected (an item's page itself is the shell's `/?board=<board>&item=<key>`, so it is not here)"),
@@ -229,6 +237,26 @@ try:
             cards = re.findall(r'<a class="hcard[^"]*" href="([^"]*)"', pg)
             check(f"{v}?board=main: its count cards go to the shell's home and Closed page, never /main/", cards and all(a.startswith(("/?board=main", "/closed?board=main")) for a in cards), cards)
 
+        # the two admin pages are drawn in the shell: the account title and the chips, no board's title or ▾ menu, and every address they write is a root one
+        for v in ("/runners", "/audits"):
+            pg = req(f"{v}?board=main").text
+            bad, _allowed = strays(pg)
+            check(f"{v}?board=main carries no href, action or address of a board's own path outside LATER", not bad, sorted(set(bad))[:12])
+            check(f"{v}?board=main has the account title and the board chips, and no board's own title or ▾ menu", 'class="site acct-n"' in pg and 'class="bchips"' in pg and 'aria-current="page">main</a>' in pg
+                  and 'class="bsw"' not in pg and '<p class="site">' not in pg and 'class="bmenu"' not in pg, re.findall(r'<(?:p class="site[^>]*|details class="bsw"|nav class="bchips")', pg))
+            check(f"{v}?board=main: its chips keep the home view and its panel links Audits, Runners and Projects in the shell", 'href="/?board=main"' in pg and all(f'href="{a}' in pg for a in ("/audits?board=main", "/runners?board=main", "/projects?board=main#")), re.findall(r'href="[^"]*board=main[^"]*"', pg)[:8])
+            check(f"{v}?board=main writes no /main/... address in its scripts either (the panel audit card, the runners refresh)", not re.findall(r"/main/(?:audit|runners)", pg), re.findall(r"/main/(?:audit|runners)[^'\"]*", pg)[:6])
+        rn = req("/runners?board=main").text
+        check("the Runners page's Disable button posts to /runners/switch at the root, and its refresh fetches /runners.json at the root", 'action="/runners/switch"' in rn and "/runners.json" in rn and "/main/runners" not in rn, re.findall(r'action="[^"]*"', rn))
+        au = req("/audits?board=main").text
+        check("the Audits page's scripts post /audit/now and read /audit/status at the root", "fetch('/audit/now'" in au and "fetch('/audit/status'" in au, re.findall(r"fetch\('[^']*audit[^']*'", au))
+        for path in ("/runners.json", "/audit/status"):
+            r = req(path)
+            check(f"{path} at the root answers JSON, not a redirect", r.status_code == 200 and "location" not in r.headers and r.headers["content-type"].startswith("application/json"), (r.status_code, r.headers.get("location")))
+        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
+        r = c.post("/runners/switch", data={"box": "box-a", "act": "off", "token": "wrong"}, headers={"Origin": BOARD}, follow_redirects=False)
+        check("a POST at the root /runners/switch is answered where it is (the token check refuses a wrong token), never moved", r.status_code in (400, 403) and "location" not in r.headers, (r.status_code, r.headers.get("location"), r.text[:80]))
+
         # a project's page: the shell's address, the old addresses one hop in
         PG = "/projects/alpha?board=main"
         pp = req(PG)
@@ -327,6 +355,11 @@ try:
             home = c2.get("/main/", follow_redirects=False)
             check("... and the board's own home links /main/audits", home.status_code == 200 and 'href="/main/audits"' in home.text and "/audits?board=" not in home.text, (home.status_code, re.findall(r'href="[^"]*audits[^"]*"', home.text)[:4]))
             check("... and a project page is /main/projects/alpha, its link on the home too, with no board in the address", c2.get("/main/projects/alpha", follow_redirects=False).status_code == 200 and 'href="/main/projects/alpha"' in home.text and "projects/alpha?board=" not in home.text, re.findall(r'href="[^"]*projects/alpha[^"]*"', home.text)[:4])
+            for v in ("runners", "audits"):
+                pg = c2.get(f"/main/{v}", follow_redirects=False)
+                check(f"with no shell, /main/{v} keeps the board's own header (its title and ▾-less site link) and no chips", pg.status_code == 200 and "location" not in pg.headers and 'class="bchips"' not in pg.text and 'acct-n' not in pg.text and '<p class="site">' in pg.text, (pg.status_code, re.findall(r'<p class="site[^>]*', pg.text)))
+            check("... and its Disable form posts to /main/runners/switch", 'action="/main/runners/switch"' in c2.get("/main/runners", follow_redirects=False).text)
+            check("... and its audit script posts to /main/audit/now", "fetch('/main/audit/now'" in c2.get("/main/audits", follow_redirects=False).text)
             ri = c2.get("/main/items/a1", follow_redirects=False)
             check("with no shell, an item's page is the page itself at /main/items/a1 (no redirect), and the home links it there", ri.status_code == 200 and "location" not in ri.headers and 'href="/main/items/a1"' in home.text.replace("&amp;", "&") + c2.get("/main/", follow_redirects=False).text, (ri.status_code, ri.headers.get("location")))
     finally:
