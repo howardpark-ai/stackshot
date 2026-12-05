@@ -389,9 +389,9 @@ try:
         _ui.PREFIX = "/main"
 
     # a server that offers no shell keeps its own addresses
-    from stackshot.web.routes import my_boards as _mb
+    from stackshot.web.routes import my_boards as _mb, my_boards_links as _mbl
     real = _mb.enabled
-    _mb.enabled = lambda: False
+    _mb.enabled = _mbl.enabled = lambda: False      # both: the link helpers and the redirects read `enabled` of their own module
     try:
         with TestClient(_webapp.BoardAddress(app, "/main"), base_url=BOARD, raise_server_exceptions=False) as c2:
             c2.cookies.set(_signin._UI_COOKIE, COOKIE)
@@ -416,7 +416,7 @@ try:
             ri = c2.get("/main/items/a1", follow_redirects=False)
             check("with no shell, an item's page is the page itself at /main/items/a1 (no redirect), and the home links it there", ri.status_code == 200 and "location" not in ri.headers and 'href="/main/items/a1"' in home.text.replace("&amp;", "&") + c2.get("/main/", follow_redirects=False).text, (ri.status_code, ri.headers.get("location")))
     finally:
-        _mb.enabled = real
+        _mb.enabled = _mbl.enabled = real
 finally:
     _ui.PREFIX = ""
 
