@@ -1149,7 +1149,7 @@ check("example config: a map without the file measurement selects every suite, a
 # the example config written in fragments (stackshot.example.toml.d/): the fragments' change is judged by the file's own change in the same diff, and adds the suites that opened a fragment
 FRAG = "stackshot.example.toml.d/010-model.toml"
 git("checkout", "-q", "-B", "frag-base", base2)
-write(FRAG, "[model]\nguards = true\n"); write("stackshot.example.toml.d/000-header.toml", "# the example config\n\n")
+write("tests/parts_scenario.py", "print('x')\n"); write(FRAG, "[model]\nguards = true\n"); write("stackshot.example.toml.d/000-header.toml", "# the example config\n\n")
 base2f = commit("the example config in fragments")
 def fmap2(fixture_path):
     m = fmap(fixture_path); m["commit"] = base2f
