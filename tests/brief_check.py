@@ -1,4 +1,4 @@
-"""Item brief check (a browser; run by .github/workflows/brief.yml, not in the suite loop). The route and what the pages say are tests/brief_scenario.py; this is what only a browser
+"""Item brief check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The route and what the pages say are tests/brief_scenario.py; this is what only a browser
 shows. It starts the server in-process over HTTPS on localhost with a temporary config and fixture data (no live store, no network beyond this machine). A browser signed in with the
 board's cookie then checks that:
 

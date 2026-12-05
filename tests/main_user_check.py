@@ -1,4 +1,4 @@
-"""The board's main user in a browser (run by .github/workflows/main-user.yml, not in the suite loop): the owner is signed in on a seeded two-board Korean board (tests/_main_user.py: the real server of tests/_home_look.py
+"""The board's main user in a browser (run by .github/workflows/browser.yml, not in the suite loop): the owner is signed in on a seeded two-board Korean board (tests/_main_user.py: the real server of tests/_home_look.py
 and five items of the owner's move, two decisions with Yes and No, a decision with three options, a step to finish and a step with a command in a Copy box) and presses every your-move action of the home, one by one, on a page reloaded
 for each. A defect the owner would meet on the home fails here before it merges. Per rendering (1280 and 390 px, light and dark: four runs, each in a process and on a fresh board of its own, since Done and a pick use an item up):
 

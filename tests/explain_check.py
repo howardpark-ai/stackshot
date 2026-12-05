@@ -1,4 +1,4 @@
-"""Explainer check (a browser; run by .github/workflows/explain.yml, not in the suite loop). What the "?" control (ui/explain.py) holds and what its script does are
+"""Explainer check (a browser; run by .github/workflows/browser.yml, not in the suite loop). What the "?" control (ui/explain.py) holds and what its script does are
 tests/explain_scenario.py; this is what only a browser shows. The board's renderers write fixture pages into a temporary folder (no live store, no network) and the browser opens
 the files. It checks that:
 
