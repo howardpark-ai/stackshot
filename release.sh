@@ -371,9 +371,10 @@ released() {  # $1 = a PR, $2 = its merge commit: main's full run passed on it a
                # for the PR (client.py released; refused unless the merge is in last-good and HEAD): an item whose only open steps are that release is closed, done,
                # with no session turn; one with another open step has the release step ticked and its mover told once, a real notice (the green report is log-only).
                # Never fails the run; what it did, and why an item was left alone, is a log line
-    local out
+    local out uv
+    uv="$(command -v uv || echo "$HOME/.local/bin/uv")"   # as install.sh's server_python: the server extra's python has the registry database's driver, the bare system python3 has not (the step then read the last-good copy); a missing or failing uv is a failed call below, a log line
     record_sync   # deploy_ssh: the server reads its own copy of the record, so it has to have it before it is asked
-    if out="$(python3 stackshot/fleet/client.py released --pr "https://github.com/$REPO/pull/$1" --sha "$2" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then say "items of PR #$1: $(echo "$out" | sed 's/^stackshot: //' | paste -sd ';' -)"
+    if out="$("$uv" run --project "$HERE" --locked --extra server python stackshot/fleet/client.py released --pr "https://github.com/$REPO/pull/$1" --sha "$2" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then say "items of PR #$1: $(echo "$out" | sed 's/^stackshot: //' | paste -sd ';' -)"
     else say "the items of PR #$1 were not settled: $(echo "$out" | tail -1 | sed 's/^stackshot: //')"; fi
     return 0
 }

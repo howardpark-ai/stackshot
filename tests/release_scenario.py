@@ -98,7 +98,12 @@ RELEASED_ARGS = "released | --pr | https://github.com/example-owner/stackshot/pu
 check("clean (main's tests first): once it is live the server is asked to settle the PR's items, once, after the green report, naming the merge",
       len(s["released"]) == 1 and s["released"][0] == RELEASED_ARGS + MERGE
       and "items of PR #23: closed a1" in s["log"] and s["log"].index("done: ") < s["log"].index("items of PR #23"), (s["released"], s["log"]))
+check("clean: the items call goes through the server extra (uv run with the checkout as project, locked, the server extra), the python that has the registry database's driver, not the bare system python3",
+      len(s["uv"]) == 1 and s["uv"][0] == f"run --project {s['dir']}/box --locked --extra server python stackshot/fleet/client.py released --pr https://github.com/example-owner/stackshot/pull/23 --sha {MERGE}", s["uv"])
 check("clean: no branch call besides the one lookup (the branch is already gone)", len(refchecks(s)) == 1 and not deletes(s), s["gh"])
+s = scenario("clean-uv-fails", merge="ok", uv_fail="1")
+check("uv itself fails: no item is settled, a log line says so, the release still exits 0 with its green report", s["rc"] == 0 and s["released"] == [] and "the items of PR #23 were not settled: error: uv failed" in s["log"]
+      and s["msg"].rstrip("\n").endswith(GREEN_ARGS), (s["rc"], s["released"], s["log"]))
 s = scenario("clean-released-fails", merge="ok", released="fail")
 check("the items call fails: a log line, the release still exits 0 with its green report", s["rc"] == 0 and "the items of PR #23 were not settled: closed a1" in s["log"]
       and s["msg"].rstrip("\n").endswith(GREEN_ARGS), (s["rc"], s["log"]))
