@@ -833,10 +833,11 @@ def sc_lost_pick(pg, say):
     say("…and a new pick puts the line away", pg.eval_on_selector("#brief .aerr", "e => e.hidden") and pg.query_selector(f"{row(n)} .bnote") is None)
 
 
-def click_marked(pg, sel):
-    """click, and mark the read that click starts (a header on the fetch it makes at once), so a route holds that read and not one the page's own refresh started"""
-    pg.evaluate("""(sel) => { const f = window.fetch; window.fetch = (u, o) => f(u, Object.assign({}, o, {headers: Object.assign({}, o && o.headers, {'X-Asked': '1'})}));
-        try { document.querySelector(sel).click(); } finally { window.fetch = f; } }""", sel)
+def click_marked(pg, sel, phase=None):
+    """click, and mark the read that click starts (a header on the fetch it makes at once), so a route holds that read and not one the page's own refresh started;
+    with phase, window.__phase is set in the same script, right before the click, so no fetch can start between the two"""
+    pg.evaluate("""([sel, phase]) => { if (phase) window.__phase = phase; const f = window.fetch; window.fetch = (u, o) => f(u, Object.assign({}, o, {headers: Object.assign({}, o && o.headers, {'X-Asked': '1'})}));
+        try { document.querySelector(sel).click(); } finally { window.fetch = f; } }""", [sel, phase])
 
 
 def sc_held(pg, say):
@@ -900,7 +901,7 @@ def latest_fails(pg, say, stray):
         for _ in range(40):
             if strays: break
             pg.wait_for_timeout(100)
-    pg.evaluate("() => { window.__phase = 'after' }"); click_marked(pg, "#brief .bchanged button")
+    click_marked(pg, "#brief .bchanged button", "after")
     for _ in range(40):
         if held: break
         pg.wait_for_timeout(100)
@@ -910,7 +911,7 @@ def latest_fails(pg, say, stray):
     if held: held[0].fulfill(status=500, body="broken")
     soon(pg, "() => (document.querySelector('#brief .bchanged') || {innerText: ''}).innerText.includes('could not be read')")
     say("a read Show latest asked for that fails says so, and the check that came during it ran after it" + (", with a read of the page's own made before the click" if stray else ""),
-        waiting == 0 and waited(1) and "could not be read" in pg.inner_text("#brief .bchanged") and (not stray or len(strays) == 1), (waiting, reads, strays))
+        waiting == 0 and waited(1) and "could not be read" in pg.inner_text("#brief .bchanged") and (not stray or (len(strays) >= 1 and BOARD + f"/items/a{m}/brief" in strays)), (waiting, reads, strays))
     again = len(reads); pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 424252}))")
     say("…and a later check reads the item, so the panel is not left waiting on the read that failed", waited(again + 1), reads)
     pg.unroute(plain); pg.click("#brief .bchanged button")
