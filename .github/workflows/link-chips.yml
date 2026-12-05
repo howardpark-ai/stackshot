@@ -9,6 +9,7 @@ on:
       - "stackshot/model/ref_links.py"
       - "shared/**"
       - "stackshot.example.toml"
+      - "stackshot.example.toml.d/**"
       - "tests/link_chips_check.py"
       - "tests/_*.py"
       - "tests/run-suite"

@@ -1146,6 +1146,43 @@ check("example config: on a map from before the link (every suite opens the real
 out, err = ex_sel(lambda: ex_sub("[runners]\n", PLAIN + "\n[runners]\n"), "plain comment, no strace", map_={**json.loads(MAP2.read_text()), "strace": False})
 check("example config: a map without the file measurement selects every suite, as for any data file", out == "all", (out, err))
 
+# the example config written in fragments (stackshot.example.toml.d/): the fragments' change is judged by the file's own change in the same diff, and adds the suites that opened a fragment
+FRAG = "stackshot.example.toml.d/010-model.toml"
+git("checkout", "-q", "-B", "frag-base", base2)
+write(FRAG, "[model]\nguards = true\n"); write("stackshot.example.toml.d/000-header.toml", "# the example config\n\n")
+base2f = commit("the example config in fragments")
+def fmap2(fixture_path):
+    m = fmap(fixture_path); m["commit"] = base2f
+    m["suites"]["parts"] = {"ok": True, "failed": False, "files": ["stackshot.example.toml", FRAG], "dirs": ["", "tests", "stackshot.example.toml.d"], "whole": [], "py": {}, "seconds": 1}
+    return m
+MAPF = T / "mapf.json"; MAPF.write_text(json.dumps(fmap2("tests/example_base.toml")))
+def fr_sel(edit, msg, *, map_=MAPF):
+    git("checkout", "-q", "-B", f"f{len(ran)}", base2f)
+    edit()
+    head = commit(msg)
+    r = tool("select", "--map", str(map_), "--to", head, env={"SUITEMAP_ROOT": str(R)})
+    return r.stdout.strip(), r.stderr
+def frag_edit(a, b): sub(FRAG, a, b)
+out, err = fr_sel(lambda: (ex_sub("[runners]\n", PLAIN + "\n[runners]\n"), frag_edit("[model]\n", "# " + PLAIN[2:] + "\n[model]\n")), "fragment and file: a plain comment")
+alone, _ = ex_sel(lambda: ex_sub("[runners]\n", PLAIN + "\n[runners]\n"), "the file alone: a plain comment")
+check("example fragments: a fragment and the file changed by a plain comment pick what the file's change alone picks (the direct readers) and the suite that opened the fragment",
+      alone.split() == ["direct"] and out.split() == ["direct", "parts"] and "fragment of the example config" in err, (out, alone, err))
+out, err = fr_sel(lambda: (ex_sub("guards = true", "guards = false"), frag_edit("guards = true", "guards = false")), "fragment and file: a setting flipped")
+alone, _ = ex_sel(lambda: ex_sub("guards = true", "guards = false"), "the file alone: a setting flipped")
+check("example fragments: a fragment and the file changed by a flipped setting pick what the file's change alone picks (the fixture readers too) and the fragment's reader",
+      alone.split() == FIX and out.split() == FIX + ["parts"], (out, alone, err))
+out, err = fr_sel(lambda: (ex_end("[extra]\nk = 1\n"), write("stackshot.example.toml.d/020-extra.toml", "[extra]\nk = 1\n")), "fragment and file: a table added")
+alone, _ = ex_sel(lambda: ex_end("[extra]\nk = 1\n"), "the file alone: a table added")
+check("example fragments: a new fragment and the file changed by a table added pick what the file's change alone picks, and the suite that lists the folder",
+      alone.split() == FIX and out.split() == FIX + ["parts"], (out, alone, err))
+out, err = fr_sel(lambda: frag_edit("guards = true", "guards = false"), "a fragment alone")
+check("example fragments: a fragment changed and the file not: the file's readers, the fixture readers and the fragment's reader (nothing to read the change by)",
+      out.split() == FIX + ["parts"] and "file not changed with it" in err, (out, err))
+out, err = fr_sel(lambda: write("stackshot.example.toml.d/020-extra.toml", "[extra]\nk = 1\n"), "a new fragment alone")
+check("example fragments: a new fragment and the file not changed: the same, and no fail-open for the folder", out.split() == FIX + ["parts"], (out, err))
+out, err = fr_sel(lambda: frag_edit("guards = true", "guards = false"), "a fragment alone, no strace", map_={**json.loads(MAPF.read_text()), "strace": False})
+check("example fragments: a map without the file measurement selects every suite", out == "all", (out, err))
+
 # ---- the edits of the delta review, on the real example config and the real tests/_instance.py: each of E1-E4 and E6-E9 breaks the fixture suites
 # (run by hand on a scratch copy: audits_page, install, server_fixes, ui_guards, wait_end ... fail on E1/E7; stall on E2; 141 of 148 on E3;
 # all of them on E8/E9/E6), so each must select the fixture readers; E5 and E10 break nothing and stay at the direct readers
