@@ -24,6 +24,7 @@ from stackshot.service import agent_state as _svc
 MAX_AGE_S = 15 * 60.0        # a snapshot written longer ago than this says nothing: every agent reads unknown
 SKEW_S = 300.0               # a snapshot dated this far ahead of the clock is a skew of clocks, still read; dated further ahead it is no snapshot
 BUSY, IDLE, UNKNOWN = "busy", "idle", "unknown"
+NO_PANE = "no live pane of this session on this box"      # the sender's own `why` for a session it lists with no pane (salamander lib/agentstate.py): the pane runs a shell and claude is gone
 TURN = "turn"                # the snapshot's word for a pane in a turn
 NUMBER_MAX = 1e12            # a time is epoch seconds: a number past this, or not finite, is no time (a hand-edited file may hold -Infinity or a huge integer; reading one never raises)
 _UNSET: Any = object()
