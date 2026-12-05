@@ -9,7 +9,7 @@ Covers:
   * a server that is not there: exit 1, never a traceback; --json prints one JSON object with a list of checks.
 
     tests/run-suite livecheck          -> exit 0 / 1"""
-import json, logging, os, pathlib, re, subprocess, sys, threading, time
+import json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -161,6 +161,12 @@ rc, out, err = lc(BASE, DOCS, "--json")
 try: doc = json.loads(out)
 except ValueError: doc = None
 check("--repo with --json: one object, PASS, the health detail in it", rc == 0 and isinstance(doc, dict) and doc.get("result") == "PASS" and "restarts" in doc["checks"][0]["detail"], (rc, out[:300]))
+
+(T / "bare" / "tools").mkdir(parents=True); shutil.copy(TOOL, T / "bare" / "tools" / "live_check.py")      # a copy with no stackshot/ package beside it: the freshness rule cannot be loaded
+REAL_TOOL, TOOL = TOOL, T / "bare" / "tools" / "live_check.py"
+rc, out, err = lc(BASE, DOCS)
+TOOL = REAL_TOOL
+check("--repo with the freshness rule unloadable: HARD, exit 1, check 1 says the rule could not be loaded, no traceback", rc == 1 and failed(out, 1) and "freshness rule could not be loaded" in out and "Traceback" not in err, (rc, out, err))
 
 # a port nobody listens on
 import socket

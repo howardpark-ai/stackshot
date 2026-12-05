@@ -99,6 +99,7 @@ def fail_text(e: BaseException) -> str:
 
 def judge_commit(repo: str, running: str, expect: str) -> tuple[bool, str]:
     """A running_commit that is not the expected one, judged by stackshot/tools/unit_freshness.py (the same git and deploy.sh answers its timer uses). -> (ok, what to say)."""
+    r12, e12 = running[:12], expect[:12]      # the line is cut short in a log line: the reason must come early
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     sys.path.insert(0, root)      # python3 -I puts nothing of the script's folder on the path
     try:
@@ -106,7 +107,6 @@ def judge_commit(repo: str, running: str, expect: str) -> tuple[bool, str]:
     except Exception as e:      # noqa: BLE001 — a checkout this tool cannot read the rule from: strict
         return False, f"running_commit {r12}, expected {e12} (the freshness rule could not be loaded: {type(e).__name__})"
     path = Path(repo)
-    r12, e12 = running[:12], expect[:12]      # the line is cut short in a log line: the reason must come early
     if uf.real_ancestor(path)(expect, running) is True:
         return True, f"running_commit {r12} is ahead of {e12} (a later release deployed past it)"
     behind = uf.real_ancestor(path)(running, expect)
