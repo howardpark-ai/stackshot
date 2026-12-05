@@ -260,5 +260,7 @@ out = subprocess.run(["bash", str(dsh), "--restarts-for"], input=b"stackshot/web
 check("deploy.sh --restarts-for lists the units' flags, one per line, and exits 0", out.returncode == 0 and out.stdout.decode().split() == ["server", "minute", "puller", "door", "signin"], out)
 out = subprocess.run(["bash", str(dsh), "--restarts-for"], input=b"", capture_output=True, timeout=60)
 check("deploy.sh --restarts-for with no files prints nothing", out.returncode == 0 and out.stdout == b"", out)
+out = subprocess.run(["bash", str(dsh), "--restarts-for"], input=b"stackshot/web/i18n_catalog.json\n", capture_output=True, timeout=60)
+check("deploy.sh --restarts-for: the i18n catalog alone restarts the server and the minute runner (the loader reads it once at import)", out.returncode == 0 and out.stdout.decode().split() == ["server", "minute"], out)
 
 print(("ok" if not fails else "FAILED") + f": unit freshness scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
