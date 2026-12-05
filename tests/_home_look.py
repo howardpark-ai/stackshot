@@ -13,12 +13,15 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 
 ADA, DEE = "ada@example.invalid", "dee@example.invalid"
+ADA_NAME = "Ada L"        # her members-file display_name: the title shows it, never her address; dee has none and is shown by her key, `dee`
 OWN, OTHER = "alpha", "beta"            # board ids (the members file's)
 OWN_NAME, OTHER_NAME = "harbor", "sidekick"      # the one name of each (board-addresses.json): the address, the label, the id of every row
 # Korean for the keys the home uses. Written as escapes so this file holds no Hangul (the repository's own text is English); `chr`-free, plain \u escapes of a string literal.
 KOR = {
     "boards.signout": "\ub85c\uadf8\uc544\uc6c3",                 # Sign out
     "boards.account": "\uacc4\uc815",                              # Account
+    "boards.logout.ask": "\ub85c\uadf8\uc544\uc6c3\ud560\uae4c\uc694?",    # Log out?
+    "boards.logout.cancel": "\ucde8\uc18c",                        # Cancel
     "boards.title": "\ub0b4 \ubcf4\ub4dc",                         # My boards
     "boards.all": "\uc804\uccb4",                                  # all
     "boards.switch": "\ubcf4\ub4dc \ubc14\uafb8\uae30",            # Switch board
@@ -73,7 +76,7 @@ def start() -> Env:
     server_port, stand_port = _free_port(), _free_port()
     env.base = f"http://127.0.0.1:{server_port}"
     SECRET = "[masked secret]" + "s" * 32
-    (T / "members.json").write_text(json.dumps({"ada": {"boards": [OWN, OTHER], "emails": [ADA]}, "dee": {"boards": [OWN], "emails": [DEE]}}), encoding="utf-8")
+    (T / "members.json").write_text(json.dumps({"ada": {"boards": [OWN, OTHER], "emails": [ADA], "display_name": ADA_NAME}, "dee": {"boards": [OWN], "emails": [DEE]}}), encoding="utf-8")
     (T / "board-addresses.json").write_text(json.dumps({OWN: OWN_NAME, OTHER: OTHER_NAME}), encoding="utf-8")
     (T / "locales").mkdir()
     (T / "locales/ko.json").write_text(json.dumps(KOR, ensure_ascii=True), encoding="utf-8")

@@ -62,6 +62,8 @@ def wait_words(mod: "_model.Model") -> str:
     """The kind of a wait in words, as board.md and the brief say it ("a time", "an anchor event", "another item's close", "news only <owner> relays", "a fleet event"): the model's own KIND_WORDS. "" for an item that is not waiting."""
     if mod.state != _model.WAITING or mod.wait is None:
         return ""
+    if mod.wait.said:
+        return mod.wait.event      # an item whose next line says it waits (model/said_wait.py): the line is the wait's name
     return _model.KIND_WORDS.get(mod.wait.kind, "").format(owner=_model.wait_owner(mod))
 
 

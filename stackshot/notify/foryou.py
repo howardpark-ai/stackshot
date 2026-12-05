@@ -21,12 +21,10 @@ What is stored, in one small JSON file in the state dir (<state>/for-you.json), 
 A file that does not parse is moved aside to for-you.json.bad-<epoch> and the list starts empty (ids go on growing).
 A row whose kind is no longer in KINDS (a `release_failed` row of before an earlier change) is dropped when the file is read, so it leaves the list
 and the next write removes it from the file.
-  flags   {gid: "watch" | "mute"}: the owner's own setting for an item, made on its page. mute = no rows for it; watch = rows
-          for an item that is not watched by default. No flag = the default (notify/foryou_rows.watched).
-  keys    {key: epoch} every key ever made, kept 30 days, so a row he marked seen is not made again by the due-date pass
+  keys   {key: epoch} every key ever made, kept 30 days, so a row he marked seen is not made again by the due-date pass
   seq     the last id given
 
-This module is the rules only, on the plain dict the file holds (`{rows, flags, keys, seq}`): it reads no file and no clock (the callers pass `now`), and a function that changes the list changes the
+This module is the rules only, on the plain dict the file holds (`{rows, keys, seq}`; a `flags` key that an older file holds, the per-item Watch / Mute setting, is not read, and the next write leaves it out): it reads no file and no clock (the callers pass `now`), and a function that changes the list changes the
 dict it is given in place, for the caller to save. Stdlib only. Nothing here knows what an item is: the rules (which events, which items are watched) are notify/foryou_rows.py's.
 """
 from __future__ import annotations
@@ -37,7 +35,6 @@ import re
 from typing import Any
 
 KINDS = ("closed", "reopened", "decision", "check_failed", "due")      # i18n: skip  (the kind ids)
-MODES = ("watch", "mute")
 MAX_ROWS = 200                 # the list keeps this many rows; the oldest go first
 KEYS_DAYS = 30                 # a key is remembered this long after its row was made
 SLACK_TRIES = 3                # an urgent row's Slack post is tried this many times in all, then left on the list only
@@ -45,7 +42,7 @@ SLACK_AGE = 24 * 3600.0        # …and only while the row is younger than this
 
 
 def empty() -> dict[str, Any]:
-    return {"rows": [], "flags": {}, "keys": {}, "seq": 0}
+    return {"rows": [], "keys": {}, "seq": 0}
 
 
 def salvage_seq(text: str) -> int:
@@ -57,11 +54,10 @@ def salvage_seq(text: str) -> int:
 
 
 def parse(d: dict[str, Any]) -> dict[str, Any]:
-    """The list a decoded file holds: rows of a kind still in KINDS, the flags and keys that are well formed, and `seq` (which still counts the id of a row that was dropped)."""
+    """The list a decoded file holds: rows of a kind still in KINDS, the keys that are well formed, and `seq` (which still counts the id of a row that was dropped)."""
     out = empty()
     raw = [r for r in d.get("rows") or [] if isinstance(r, dict) and r.get("id") is not None]
     out["rows"] = [r for r in raw if r.get("kind") in KINDS]       # a retired kind (release_failed) goes; `seq` below still counts its id
-    out["flags"] = {str(k): str(v) for k, v in (d.get("flags") or {}).items() if str(v) in MODES} if isinstance(d.get("flags"), dict) else {}
     out["keys"] = {str(k): float(v) for k, v in (d.get("keys") or {}).items() if isinstance(v, (int, float))} if isinstance(d.get("keys"), dict) else {}
     try:
         out["seq"] = max(int(d.get("seq") or 0), max([int(r["id"]) for r in raw] or [0]))
@@ -171,33 +167,12 @@ def mark_slacked(d: dict[str, Any], row_id: int, ts: float) -> None:
             r["slacked"] = ts
 
 
-# ----------------------------------------------------------------------------- the per-item flag
-def flag_mode(mode: Any) -> str:
-    """A flag's word as it is stored: "watch", "mute", or "" for the default ("default" or ""). ValueError for any other word."""
-    mode = str(mode or "").strip().lower()
-    if mode in ("default", ""):
-        return ""
-    if mode not in MODES:
-        raise ValueError(f"for-you: a flag is one of {' | '.join(MODES)} | default")
-    return mode
-
-
-def set_flag(d: dict[str, Any], gid: str, mode: str) -> None:
-    """Set an item's flag in `d` to `mode` (from flag_mode); "" clears it."""
-    if mode:
-        d["flags"][gid] = mode
-    else:
-        d["flags"].pop(gid, None)
-
-
 # ----------------------------------------------------------------------------- the client API's reading
-def payload(rows: list[dict[str, Any]], flags: dict[str, str], tz: Any, now: float, shown_of: Any = None) -> dict[str, Any]:
-    """What `client.py get for-you` returns: {"generated", "rows": [newest first, each with `when` (ISO, the instance zone `tz`)],
-    "flags": {item as shown: "watch" | "mute"}}. `rows` and `flags` are as the list holds them; `shown_of` turns a store id into the id a session reads."""
+def payload(rows: list[dict[str, Any]], tz: Any, now: float) -> dict[str, Any]:
+    """What `client.py get for-you` returns: {"generated", "rows": [newest first, each with `when` (ISO, the instance zone `tz`)]}. `rows` is as the list holds them."""
     stamp = lambda t: dt.datetime.fromtimestamp(float(t), tz).isoformat(timespec="seconds")
     out = []
     for r in rows:
         out.append({**{k: r.get(k) for k in ("id", "kind", "item", "project", "what", "url", "urgent", "ts")},
                     "when": stamp(r.get("ts") or 0), "slacked": bool(r.get("slacked")), **({"member": r["member"]} if r.get("member") else {})})
-    fl = {(shown_of(g) if shown_of else g): m for g, m in flags.items()}
-    return {"generated": stamp(now), "rows": out, "flags": fl}
+    return {"generated": stamp(now), "rows": out}
