@@ -1,7 +1,7 @@
 """Scenario test for the second language on the pages that came after the home page and the string table: the search page, the CI runners page and the colour tool (stage 4 of the Korean UI:
 stackshot/web/ui/search.py, ui/runners.py, web/runners.py's words, ui/colortool.py), then the Audits page and the side panel's audit card, the routing page (a project's details), Projects, Closed
 (the Completed section's pager and the landed page's script), For you, the sent notices, the said tags and the sessions list (stage 3b: stackshot/web/ui/render.py, with the audit module's English
-words in stackshot/audit/audit_overview.py), and their keys in i18n_catalog.py. Fixture data, the pages through Starlette's test client and straight from their builders, a fake GitHub, no live
+words in stackshot/audit/audit_overview.py), and their keys in i18n_catalog.json. Fixture data, the pages through Starlette's test client and straight from their builders, a fake GitHub, no live
 store, no network. People and addresses are made up. The repository holds no text in another language, so the second language here is an ASCII TEST locale written into a temporary folder: every
 value is the English text wrapped as `[x:...]`, and the date and age forms are ASCII templates. It proves the routing; it says nothing about any real translation. (tests/locale_scenario.py is the
 string table's own suite and the home page's; this one is the pages that came after it.) The suite runs in two parts on one scratch folder: the search, runners and colour-tool checks first, then
@@ -403,7 +403,7 @@ def locale_audits_part():
 
     # ---- 1. the repository's text: no Hangul in this file or the sources
     HANGUL = re.compile("[%s-%s%s-%s%s-%s]" % tuple(chr(c) for c in (0xAC00, 0xD7A3, 0x3131, 0x318E, 0x1100, 0x11FF)))      # built from code points: this file holds no Hangul itself
-    SOURCES = ("stackshot/web/ui/render.py", "stackshot/audit/audit_overview.py", "stackshot/web/i18n_catalog.py")
+    SOURCES = ("stackshot/web/ui/render.py", "stackshot/audit/audit_overview.py", "stackshot/web/i18n_catalog.py", "stackshot/web/i18n_catalog.json")
     SRC = {rel: pathlib.Path(STACK, rel).read_text(encoding="utf-8") for rel in SOURCES}
     check("this file and the sources hold no Hangul letter", not HANGUL.search(pathlib.Path(__file__).read_text(encoding="utf-8")) and not [r for r, s in SRC.items() if HANGUL.search(s)])
 

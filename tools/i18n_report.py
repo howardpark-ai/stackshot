@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/i18n_report.py — how much of the board's page text is routed through the string table (stackshot/web/i18n.py, i18n_catalog.py), module by module. A helper, not a gate: it exits 0.
+"""tools/i18n_report.py — how much of the board's page text is routed through the string table (stackshot/web/i18n.py, i18n_catalog.json), module by module. A helper, not a gate: it exits 0.
 
 Usage:
   python3 tools/i18n_report.py                 the table for the page modules and the shared render code
