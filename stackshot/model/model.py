@@ -216,6 +216,7 @@ class Wait:
     basis: str = ""            # a time wait's reason: a real outside date (wait_basis text) …
     owner_words: bool = False  # … or the owner's recorded words (cap_ok)
     queued: bool = False       # an item wait that is no stored wait: the mover is busy on the item in `after` and this one stands in line behind it (model/queued.py, derived and never stored)
+    said: bool = False         # an event wait that is no stored wait: the item's own next line says it waits, and `event` is that line (model/said_wait.py, derived and never stored)
 
     @property
     def post_explicit(self) -> bool:
@@ -634,6 +635,8 @@ def words(mod: Model, label: Callable[[str], str] = str, shown: Callable[[str], 
         what = "the mover's other item (queued behind " + (", ".join(shown(x) for x in w.after) or "no item stored") + ")"
     elif w.kind == "item":
         what = "the close of " + (", ".join(shown(x) for x in w.after) or "no item stored") + ("" if w.after else (" (" + back(f"backstop wake {w.backstop}") + ")" if w.backstop else ""))      # the backstop stays stored and in force; with an item named the line says only what the item waits on
+    elif w.kind == "event" and w.said:
+        what = "what its next line says (" + w.event + ")"
     elif w.kind == "event":
         what = "a fleet event (" + (w.event or "wait_event not set") + ("; " + back(f"backstop {w.backstop}") if w.backstop else "") + ")"
     elif w.kind == _wl.LIST:

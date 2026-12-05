@@ -24,7 +24,7 @@ function reload(){location.reload()}
 function apply(t){var D=new DOMParser().parseFromString(t,'text/html'),m=D.querySelector('meta[name="stackshot-landing"]');if(!m)throw 0;if(m.content===H)return 'same';
 var P=[];S.forEach(function(q){var o=document.querySelector(q),n=D.querySelector(q);if(!o!==!n)P.push(0);else if(o)P.push([o,n])});
 if(P.indexOf(0)>=0){if(busy())return 'busy';throw 0}
-if(P.some(function(p){return busy(p[0])||p[0].querySelector('details:not(.fold)[open]')}))return 'busy';
+if(P.some(function(p){return busy(p[0])||p[0].querySelector('details:not(.fold)[open]')||p[0].querySelector('li.lcleared')}))return 'busy';
 var y=window.scrollY,open={};P.forEach(function(p){p[0].querySelectorAll('details.fold').forEach(function(d){open[d.getAttribute('data-fold')||d.id]=d.open})});
 P.forEach(function(p){var x=document.importNode(p[1],true);x.querySelectorAll('details.fold').forEach(function(d){var k=d.getAttribute('data-fold')||d.id;if(k in open&&d.open!==open[k])d.open=open[k]});p[0].parentNode.replaceChild(x,p[0])});
 H=m.content;M.content=H;if(window.scrollY!==y)window.scrollTo(0,y);document.dispatchEvent(new Event('stackshot:swapped'));return 'done'}

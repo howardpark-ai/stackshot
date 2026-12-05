@@ -1,8 +1,7 @@
 """foryou.py: the For you list's file: one small JSON file in the state dir (<state>/for-you.json), read and written atomically under a lock of its own.
 
-The rules of the list (the kinds of row, what a row holds, how many are kept, the keys, the flags, what the client API returns) are notify/foryou.py's, on the plain dict the file holds, and read no clock;
-this module is what reads and writes the file and the clock: `rows`, `add`, `raise_urgent`, `has_key`, `mark_seen`, `seen`, `resolve`, `row_by_id`, `slack_result`, `slack_pending`, `mark_slacked`, `flag`, `flags`,
-`set_flag` and `payload`, which the saves (service/foryou_events.py), the Slack hook (service/foryou_slack.py), the routes and the board's render call.
+The rules of the list (the kinds of row, what a row holds, how many are kept, the keys, what the client API returns) are notify/foryou.py's, on the plain dict the file holds, and read no clock;
+this module is what reads and writes the file and the clock: `rows`, `add`, `raise_urgent`, `has_key`, `mark_seen`, `seen`, `resolve`, `row_by_id`, `slack_result`, `slack_pending`, `mark_slacked` and `payload`, which the saves (service/foryou_events.py), the Slack hook (service/foryou_slack.py), the routes and the board's render call.
 
 A file that does not parse is moved aside to for-you.json.bad-<epoch> and the list starts empty (ids go on growing). Stdlib only; the server and the renderer share these functions."""
 from __future__ import annotations
@@ -175,31 +174,8 @@ def mark_slacked(row_id: int, ts: float | None = None) -> None:
         _save(d)
 
 
-# ----------------------------------------------------------------------------- the per-item flag
-def flag(gid: str) -> str:
-    """The owner's setting for an item: "watch", "mute" or "" (the default)."""
-    with _LOCK:
-        return _load()["flags"].get(gid, "")
-
-
-def flags() -> dict[str, str]:
-    with _LOCK:
-        return dict(_load()["flags"])
-
-
-def set_flag(gid: str, mode: str) -> str:
-    """Set an item's flag; "default" (or "") clears it → the flag now ("" = default). ValueError for any other word."""
-    mode = _fy.flag_mode(mode)
-    with _LOCK:
-        d = _load()
-        _fy.set_flag(d, gid, mode)
-        _save(d)
-        return mode
-
-
 # ----------------------------------------------------------------------------- the client API's reading
-def payload(shown_of: Any = None, tz: Any = None, now: float | None = None) -> dict[str, Any]:
-    """What `client.py get for-you` returns: {"generated", "rows": [newest first, each with `when` (ISO, the instance zone)],
-    "flags": {item as shown: "watch" | "mute"}}. `shown_of` turns a store id into the id a session reads."""
+def payload(tz: Any = None, now: float | None = None) -> dict[str, Any]:
+    """What `client.py get for-you` returns: {"generated", "rows": [newest first, each with `when` (ISO, the instance zone)]}."""
     tz = tz or _cfg.tz()
-    return _fy.payload(rows(), flags(), tz, time.time() if now is None else now, shown_of)
+    return _fy.payload(rows(), tz, time.time() if now is None else now)

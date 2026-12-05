@@ -107,6 +107,11 @@ def folder() -> Path:
     return Path(_cfg.state("releases", "running"))
 
 
+def read_folder() -> Path:
+    """Where running() reads: [release] running_from when set (a board that runs beside the one release.sh tells reads that one's folder), else folder(). put and end write to folder() only."""
+    return Path(_cfg.release_running_from() or folder())
+
+
 def parse(raw: str) -> "dict | None":
     """The entry `raw` holds, None when it is not one (a send that was cut off, another version's shape)."""
     try:
@@ -161,7 +166,7 @@ def put(n: int, raw: str) -> str:
 def running() -> "dict[int, tuple[float, str] | None]":
     """The releases another box says are running: {PR number: (when its log was written, by this box's clock, and the end of that log), or None when the entry carries no log}. Empty when none is, or nothing can be read."""
     try:
-        d = folder()
+        d = read_folder()
         names = os.listdir(d)
     except Exception:  # noqa: BLE001  — no folder (a one-box install), or no state folder to read: nothing is told
         return {}

@@ -252,18 +252,19 @@ def _other(a):
     check("the command: exit 0 with the reason read from --body-file, exit 1 with no body (a missing file is an empty body)", r.returncode == 0 and "from a file" in r.stdout and r2.returncode == 1 and "stackshot/web/tools/get.py:_fmt" in r2.stdout, (r.returncode, r.stdout, r2.returncode, r2.stdout))
     wf = (pathlib.Path(STACK) / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     body_refs = [l for l in wf.splitlines() if "github.event.pull_request.body" in l and not l.lstrip().startswith("#")]
-    runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest
+    HEAVY_RUNS_ON = "${{ fromJSON(github.event_name == 'merge_group' && '[\"ubuntu-latest\"]' || vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the one heavy job (`measure`) runs where the repository variable says, else hosted; a merge-queue entry is always hosted
+    runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest, `measure` aside
     check("the workflow runs it on pull_request events only, on GitHub's hosted runners (ubuntu-latest), with the body in an environment variable and never in the shell text",
-          "tools/tool_text.py touched" in wf and "github.event_name == 'pull_request'" in wf and len(runs_on) >= 2 and all(r.split("#")[0].strip() == "runs-on: ubuntu-latest" for r in runs_on)
+          "tools/tool_text.py touched" in wf and "github.event_name == 'pull_request'" in wf and len(runs_on) >= 2 and all(r.split("#")[0].strip() in ("runs-on: ubuntu-latest", "runs-on: " + HEAVY_RUNS_ON) for r in runs_on) and sum(r.startswith("runs-on: ${{") for r in runs_on) == 1
           and len(body_refs) >= 1 and all(r.strip().startswith("PR_BODY:") for r in body_refs), (runs_on, body_refs))
-    # Every job of the three workflows runs on ubuntu-latest.
+    # Every job of the three workflows runs on ubuntu-latest, tests.yml's `measure` aside (its runner is the repository variable HEAVY_RUNNER, hosted while that is unset).
     import yaml
     sw = {}
     for f in ("tests.yml", "clean-text.yml", "suitemap-refresh.yml"):
         text = (pathlib.Path(STACK) / ".github/workflows" / f).read_text(encoding="utf-8"); y = yaml.safe_load(text)
         sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items()]
-    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest",
-          all(r == "ubuntu-latest" for rs in sw.values() for n, r in rs)
+    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER, else ubuntu-latest)",
+          all(r == ("ubuntu-latest" if (f, n) != ("tests.yml", "measure") else HEAVY_RUNS_ON) for f, rs in sw.items() for n, r in rs)
           and sum(len(rs) for rs in sw.values()) == 11, sw)   # tests.yml: proof (main's read of the queue's run), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
 
     # ================================================================= 5. the generated what-changed line

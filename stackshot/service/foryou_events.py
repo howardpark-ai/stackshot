@@ -1,8 +1,8 @@
-"""foryou_events.py: the rows the For you list makes, the part that reads and writes: whether the owner watches an item (`_foryou_watched`, which reads his flag), the row a save makes (`_foryou_on_save`,
+"""foryou_events.py: the rows the For you list makes, the part that reads and writes: the row a save makes (`_foryou_on_save`,
 `_foryou_make`), the Landed list's record beside it (`_landed_on_save`) and the due-date pass (`_foryou_tick`).
 
 The rules (which events make a row, what the line says, the key of an event, the due-date window) are notify/foryou_rows.py's, on the item as the file held it and as it is now; the list's file is service/foryou.py's,
-the Landed list's service/landed.py's and the Slack hook service/foryou_slack.py's. What this module reads is the flag, the session's name, the item's page, the open items and the clock, and what it reaches in web/ (the
+the Landed list's service/landed.py's and the Slack hook service/foryou_slack.py's. What this module reads is the session's name, the item's page, the open items and the clock, and what it reaches in web/ (the
 debounced publish, the page's parser of an ask line and the words for a date) is in service/foryou_hooks.py. `writes.save` calls `_foryou_on_save` and `_landed_on_save` on this module, the close fallback in
 service/telling.py reads `_FORYOU_FAILED` and `_foryou_key` here, and the dates pass calls `_foryou_tick`; `_FORYOU_LAST` and `_FORYOU_FAILED` are mutated in place, never rebound. A suite that stubs a name sets it on this module."""
 from __future__ import annotations
@@ -32,11 +32,6 @@ from stackshot.service.store import _load
 _FORYOU_LAST = [0.0]
 
 
-def _foryou_watched(gid: str, item: dict[str, Any]) -> tuple[bool, str]:
-    """Is this item one he watches, and why: his own flag first (mute / watch), then the defaults. → (watched, the reason in words)."""
-    return _rows.watched(_fy.flag(gid), item)
-
-
 def _foryou_key(gid: str, kind: str, item: dict[str, Any]) -> str:
     """The key of one event on an item: the same event never makes two rows (foryou.add). The state clock tells one close from the next."""
     return _rows.key(gid, kind, item)
@@ -63,7 +58,7 @@ def _row_member(item: dict[str, Any], kind: str) -> str:
 def _foryou_make(gid: str, item: dict[str, Any], kind: str, what: str, disc: Any, urgent: bool = False) -> dict[str, Any] | None:
     """One row for a watched item's event (None when the item is not watched or the event already has its row). A write that fails is
     raised after a close's key is noted in _FORYOU_FAILED, so the close can still reach someone (tell_close_owner)."""
-    watched, _why = _foryou_watched(gid, item)
+    watched, _why = _rows.watched(item)
     if not watched:
         return None
     try:
@@ -93,7 +88,7 @@ def _owner_moves(gid: str, item: dict[str, Any], unread: bool = False) -> bool:
 def _foryou_raise(gid: str, item: dict[str, Any], kind: str, disc: Any) -> dict[str, Any] | None:
     """The row of an event that is on the list without the post becomes urgent and is posted, for a watched item (the row `_foryou_make` made, or one that stays on the list for the owner to see). None when
     there is no such row (never made, marked seen: it stays seen) or it is urgent already (posted once or on its retries: never twice)."""
-    watched, _why = _foryou_watched(gid, item)
+    watched, _why = _rows.watched(item)
     if not watched:
         return None
     row = _fy.raise_urgent(_rows.key_of(gid, kind, disc))
@@ -106,7 +101,7 @@ def _foryou_on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any
     """Called by writes.save with the item as the file held it (`before`, None for a create) and as it is now: the rows for what changed.
     `own` = his own answer from the board, which makes no row (he did it) but still takes a decision row off the list."""
     if _cstore.is_test(item):
-        return      # a test item makes no row (_foryou_watched also refuses it, for the passes that make a row by another way)
+        return      # a test item makes no row (`_rows.watched` also refuses it, for the passes that make a row by another way)
     if _rows.decision_left(before, item):
         try:
             _fy.resolve(gid, "decision")

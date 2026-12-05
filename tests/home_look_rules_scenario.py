@@ -36,11 +36,11 @@ try:
         return client.request("GET", path, headers=HL.NAV, follow_redirects=follow)
 
     def opened(markup):      # the menu as a person sees it once opened
-        return markup.replace('<details class="bsw acct">', '<details class="bsw acct" open>')
+        return markup.replace('<dialog id="logout-dialog"', '<dialog id="logout-dialog" open')
 
     ENGLISH = HL.english()
     other = HL.other_board_section      # another board's rows are drawn by that board's server, in its words
-    check("the Korean values are real: seven keys of the catalog, each different from its English text, and no field in any", len(HL.KOR) == 7 and len(ENGLISH) == 7 and all("{" not in v for v in HL.KOR.values()), (HL.KOR, ENGLISH))
+    check("the Korean values are real: nine keys of the catalog, each different from its English text, and no field in any", len(HL.KOR) == 9 and len(ENGLISH) == 9 and all("{" not in v for v in HL.KOR.values()), (HL.KOR, ENGLISH))
 
     # ---------------------------------------------------------------- the real page, every rendering
     pages = {}
@@ -55,10 +55,12 @@ try:
         for rule, found in (("empty-region", R.empty_regions(root)), ("repeated-text", R.repeated_text(root)), ("setting-agrees", R.settings_agree(root, named)), ("untranslated", R.untranslated(root, ENGLISH, other))):
             check(f"{name}: the real page passes {rule}", not found, found[:4])
         check(f"{name}: the header's links are found", len(R.header_links(root)) >= 3, R.header_links(root))
-        check(f"{name}: the real page has the pieces the rules read (a title, chips with one marked, a menu with Sign out in Korean)",
-              root.first("header.top").first(".site") is not None and root.first("nav.bchips") is not None and len(R._selected_chips(root)) >= 1 and HL.KOR["boards.signout"] in R.text(root.first("details.bsw")), name)
+        check(f"{name}: the real page has the pieces the rules read (a title, chips with one marked, the Log out icon with its Korean label, a dialog with the Korean question and buttons)",
+              root.first("header.top").first(".site") is not None and root.first("nav.bchips") is not None and len(R._selected_chips(root)) >= 1
+              and root.first("button.lbtn") is not None and root.first("button.lbtn").attrs.get("aria-label") == root.first("button.lbtn").attrs.get("title") == HL.KOR["boards.signout"]
+              and R.vtext(root.first("#logout-q")) == HL.KOR["boards.logout.ask"] and R.vtext(root.first("#logout-cancel")) == HL.KOR["boards.logout.cancel"] and R.vtext(root.first("#logout-confirm")) == HL.KOR["boards.signout"], name)
     for name in ("all", "two", "one"):
-        check(f"{name}: the title is `stackshot:<ada's address>` and nothing else (no board name), the one marked chip is the page's selection", R.vtext(R.parse(pages[name][0]).first("header.top").first(".acct-n")) == f"stackshot:{HL.ADA}" and "<title>stackshot:" + HL.ADA + "</title>" in pages[name][0] and R._selected_chips(R.parse(pages[name][0])), name)
+        check(f"{name}: the title is `stackshot: <ada's display name>`, never her address, and nothing else (no board name), the one marked chip is the page's selection", R.vtext(R.parse(pages[name][0]).first("header.top").first(".acct-n")) == f"stackshot: {HL.ADA_NAME}" and "<title>stackshot: " + HL.ADA_NAME + "</title>" in pages[name][0] and HL.ADA not in R.vtext(R.parse(pages[name][0]).first("header.top")) and HL.ADA not in re.search(r"<title>.*?</title>", pages[name][0]).group(0) and R._selected_chips(R.parse(pages[name][0])), name)
     check("the board rows carry the board's name before the number, once (harbor#a2, sidekick#a2)", "harbor#a2" in pages["all"][0] and "sidekick#a2" in pages["all"][0] and not re.search(r"(\w+)#\1#", pages["all"][0]))
 
     check("the person on both boards has Done chips on the real page (the own board's and the other's), the rule's input", all(R.parse(pages[n][0]).find("button.b.done") for n in ("all", "two", "board", "bare")), [len(R.parse(pages[n][0]).find("button.b.done")) for n in pages])
@@ -113,25 +115,24 @@ try:
     check("(3) harbor#harbor#a2 in a row's title is flagged", bad != allp and any("harbor#harbor#" in p for p in flagged(R.repeated_text(R.parse(bad)), "repeated-text")), R.repeated_text(R.parse(bad)))
 
     # (4) the title and the chips of one setting, and the menu's mark
-    bad = solo.replace('</a></p><details class="bsw acct">', '</a><span class="btag">harbor</span></p><details class="bsw acct">', 1)
+    bad = solo.replace('</span></a></p>', '</span></a><span class="btag">harbor</span></p>', 1)
     check("(4a) a board tag in the header, whose title names no board, is flagged", bad != solo and any("a board tag" in p for p in R.settings_agree(R.parse(bad), False)), R.settings_agree(R.parse(bad), False))
-    bad = allp.replace(f'stackshot:<span class="acct-e">{HL.ADA}</span></summary>', "harbor</summary>", 1)
-    check("(4b) a title that names a board, not `stackshot:<email>`, is flagged", bad != allp and any("the title says" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
-    bad = allp.replace(f"stackshot:<span class=\"acct-e\">{HL.ADA}</span>", f"stackshot:<span class=\"acct-e\">{HL.ADA}</span> <span>{HL.DEE}</span>", 1)
-    check("(4b) a second email address in the header is flagged", bad != allp and any("email addresses are shown" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
+    bad = allp.replace(f'stackshot: <span class="acct-e">{HL.ADA_NAME}</span></a>', "harbor</a>", 1)
+    check("(4b) a title that names a board, not `stackshot: <name>`, is flagged", bad != allp and any("the title says" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
+    bad = allp.replace(f"stackshot: <span class=\"acct-e\">{HL.ADA_NAME}</span>", f"stackshot: <span class=\"acct-e\">{HL.ADA}</span>", 1)
+    check("(4b) an email address in the header title is flagged", bad != allp and any("email addresses are shown" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
     row = '<a class="bmi cur" role="menuitem" aria-current="true" href="/harbor/"><span class="bmn">harbor</span><span class="bmc" aria-hidden="true">&#10003;</span></a>'
-    menu_open = f'<div class="bmenu" role="menu" aria-label="{HL.KOR["boards.account"]}">'
-    bad = allp.replace(menu_open, menu_open + row, 1)
+    bad = allp.replace("</header>", '<div class="bmenu" role="menu">' + row + "</div></header>", 1)
     check("(4c) a menu row with a check mark on a board while the chips mark another is flagged", bad != allp and any("mark of a selected board in the header" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
     bad = allp.replace('<a class="bchip" href="/" aria-current="page">', '<a class="bchip" href="/">', 1)
     check("(4d) chips with none marked is flagged", any("no chip is marked" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
 
     # (5) English left on the Korean page
     ko_out = HL.KOR["boards.signout"]
-    bad = opened(allp).replace(f'<span class="bmn">{ko_out}</span>', '<span class="bmn">Log out</span>', 1)
-    check("(5) `Sign out` in the menu of a Korean page is flagged", bad != opened(allp) and any("'Log out'" in p for p in R.untranslated(R.parse(bad), ENGLISH, other)), R.untranslated(R.parse(bad), ENGLISH, other))
-    bad = opened(allp).replace(f'aria-label="{HL.KOR["boards.account"]}"', 'aria-label="Account"', 1)
-    check("(5) an English accessible label (Account) on the menu is flagged", bad != opened(allp) and any("aria-label" in p for p in R.untranslated(R.parse(bad), ENGLISH, other)), R.untranslated(R.parse(bad), ENGLISH, other))
+    bad = opened(allp).replace(f'id="logout-confirm">{ko_out}</button>', 'id="logout-confirm">Log out</button>', 1)
+    check("(5) `Log out` on the confirm button of a Korean page dialog is flagged", bad != opened(allp) and any("'Log out'" in p for p in R.untranslated(R.parse(bad), ENGLISH, other)), R.untranslated(R.parse(bad), ENGLISH, other))
+    bad = opened(allp).replace(f'aria-label="{ko_out}"', 'aria-label="Log out"', 1)
+    check("(5) an English accessible label (Log out) on the icon is flagged", bad != opened(allp) and any("aria-label" in p for p in R.untranslated(R.parse(bad), ENGLISH, other)), R.untranslated(R.parse(bad), ENGLISH, other))
     bad = allp.replace(f'">{HL.KOR["boards.all"]}</a>', '">all</a>', 1)
     check("(5) the English `all` for a chip is flagged", bad != allp and R.untranslated(R.parse(bad), ENGLISH, other), R.untranslated(R.parse(bad), ENGLISH, other))
     check("(5) text that is not a control (an item's own title) is never judged", not R.untranslated(R.parse('<ul><li><span>Log out</span></li></ul>'), ENGLISH, other))

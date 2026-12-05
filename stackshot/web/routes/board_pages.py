@@ -33,7 +33,6 @@ from stackshot.web.auth import admin as _admin
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
-from stackshot.web.routes.answers import _watch_box
 
 
 ZONE = _cfg.tz()
@@ -116,10 +115,6 @@ def _item_page(request: Request, gid: str):
     rmod = _ui_mods()[0]
     box = _answer_box(request, email, gid)
     try:
-        try:
-            watch = _watch_box(email, gid, _load(gid))
-        except Exception:  # noqa: BLE001  — the control is an extra; the page never fails for it
-            watch = None
         board = rmod.Board(str(_store.STORE))
         kw: dict[str, Any] = {}
         if "contact" in inspect.signature(board.item_html).parameters:     # chosen by the renderer, not the URL prefix: the one that draws the side column's first row takes the derived contact (an open item's live one)
@@ -127,7 +122,7 @@ def _item_page(request: Request, gid: str):
                 kw["contact"] = _contact_label(_load(gid))
             except Exception:  # noqa: BLE001  — an extra; the row then reads the stored contact
                 pass
-        return HTMLResponse(board.item_html(gid, answer=box, watch=watch, **kw), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(board.item_html(gid, answer=box, **kw), headers={"Cache-Control": "no-store"})
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
 

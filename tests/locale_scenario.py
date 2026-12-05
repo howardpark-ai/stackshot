@@ -741,12 +741,11 @@ for n_ in range(56): ic(251, {"priority": "p1" if n_ % 2 == 0 else "p3"}, update
 git("add", "-A"); git("commit", "-q", "-m", "ipx all")
 IPX_IDS = [201, 202, 203, 204, 205, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262]
 IPX_BOX = {"action": "/items/a1/answer", "token": "TOKEN", "sent": ""}
-IPX_WATCH = {"action": "/items/a1/watch", "token": "TOKEN", "flag": "", "watched": True, "why": "it is yours"}
 def ipx_pages():
-    """Every fixture item page, plain and with the answer box and the watch control, in the language now current; {(id, variant): html}."""
+    """Every fixture item page, plain and with the answer box, in the language now current; {(id, variant): html}."""
     bd_ = r2.Board(f"{tmp}/store"); out = {}
     for i in IPX_IDS:
-        for k_, kw in (("plain", {}), ("box", {"answer": IPX_BOX, "watch": IPX_WATCH}), ("mute", {"watch": {**IPX_WATCH, "flag": "mute"}}), ("off", {"watch": {**IPX_WATCH, "flag": "", "watched": False, "why": ""}}), ("on", {"watch": {**IPX_WATCH, "flag": "watch"}})):
+        for k_, kw in (("plain", {}), ("box", {"answer": IPX_BOX})):
             out[(i, k_)] = bd_.item_html(f"a{i}", **kw)
         out[(i, "contact")] = bd_.item_html(f"a{i}", contact="alpha-main")
     _iu = r2.issue_url
@@ -768,10 +767,10 @@ ipx_en = ipx_pages()
 write_ko(test_locale()); set_dir(LOC); reset_warned()
 with i18n.use("ko"):
     ipx_ko = ipx_pages()
-IPX_NEW = sorted(k for k in EN if re.match(r"^(item|wait|answer|watch|more|link)\.", k))
+IPX_NEW = sorted(k for k in EN if re.match(r"^(item|wait|answer|more|link)\.", k))
 IPX_KO_ALL = "\n".join(ipx_ko.values()); IPX_KO_U = html.unescape(IPX_KO_ALL)
-check("the item page has strings in the table (the areas item, wait, answer, watch, more and link)", len(IPX_NEW) > 150, len(IPX_NEW))
-check("every fixture page rendered in both languages", len(ipx_en) == len(ipx_ko) == len(IPX_IDS) * 6 + 5 and all("<html" in h for h in ipx_en.values()), (len(ipx_en), len(ipx_ko)))
+check("the item page has strings in the table (the areas item, wait, answer, more and link)", len(IPX_NEW) > 150, len(IPX_NEW))
+check("every fixture page rendered in both languages", len(ipx_en) == len(ipx_ko) == len(IPX_IDS) * 3 + 5 and all("<html" in h for h in ipx_en.values()), (len(ipx_en), len(ipx_ko)))
 check("the item pages in English carry no marker and keep <html lang=\"en\"> (apply_lang rewrites it per person)", all("[x:" not in h and '<html lang="en">' in h for h in ipx_en.values()),
       [k for k, h in ipx_en.items() if "[x:" in h][:5])
 check("a queued item's page says why it waits, in English and marked in the test locale", "· queued</span>" in ipx_en[(201, "queued")] and EN["wait.queued_help"] in ipx_en[(201, "queued")] and all(MARK(EN[k]) in ipx_ko[(201, "queued")] for k in ("wait.queued", "wait.queued_help")) and 'href="/items/a202"' in ipx_en[(201, "queued")], re.findall(r"Waits on.{0,300}", ipx_en[(201, "queued")])[:1])
@@ -853,7 +852,7 @@ check("…and in the test locale each kind reads from its own key with the same 
 # the English-only values of the item page's areas, in both languages: the English page says the table's words, the test locale's page marks them
 _en_all = html.unescape(_nojs("\n".join(ipx_en.values())))
 def _en_pat(v): return re.compile(".{0,600}?".join(re.escape(x) for x in re.split(r"\{[^}]*\}", v)), re.S)
-LOW_B = sorted(k for k in IPX_NEW if (k.startswith(("link.google_", "item.log.", "wait.what.")) or k in ("item.earlier_steps", "item.no_open_steps", "item.github_issue", "item.github_issue_tip", "wait.chase_help", "watch.not_watched")) and k not in IPX_DIRECT)
+LOW_B = sorted(k for k in IPX_NEW if (k.startswith(("link.google_", "item.log.", "wait.what.")) or k in ("item.earlier_steps", "item.no_open_steps", "item.github_issue", "item.github_issue_tip", "wait.chase_help")) and k not in IPX_DIRECT)
 check("the English-only values (the Google links, the earlier and open steps, the GitHub issue, the History's lines, the wait's words and chase text, the watch's) are listed", len(LOW_B) >= 40, len(LOW_B))
 check("…each reads as the table's words on some English fixture page", all(_en_pat(EN[k]).search(_en_all) for k in LOW_B), [k for k in LOW_B if not _en_pat(EN[k]).search(_en_all)])
 check("…and each is marked on some page in the test locale", all(k in seen for k in LOW_B), [k for k in LOW_B if k not in seen])

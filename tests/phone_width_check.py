@@ -36,7 +36,7 @@ machines, five receivers, long paths, code and links; no live store, no network)
     inside the card, no word "update"); and the rows the Audit card's script draws from GET /audit/status are the rows the server drew, for six states of the audit (no run yet,
     last run with findings, with one, with none, running, did not finish) with the button's disabled state alike.
 
-  - the buttons of the board's pages: on the home page, an item page (the decision's answer box, a step with its command and draft, the Watch / Mute / Default control), Closed, Projects, a project, Search and
+  - the buttons of the board's pages: on the home page, an item page (the decision's answer box, a step with its command and draft; no For you block of Watch / Mute / Default), Closed, Projects, a project, Search and
     Runners (with its Disable / Enable buttons), at 390 px with touch emulation and at 1280 px, light and dark, the summary panel open and closed: every `.b` computes to the secondary look (1 px solid --ibd outline, no fill,
     --fg text, 13 px, 8 px corners, 32 px tall, 44 px on a coarse pointer; a disabled one at 45% opacity, a flat grey one in the dark theme) and the composer's Send, the one `.b.main`, to the main look (a solid --acc fill, --on-acc text, 600 weight, a disabled
     one at 50%); none keeps the old Primary, Standard or Quiet class or fill, none runs past the screen or its card; on hover the outline firms up to --fg and a light fill appears (the main one darkens or lightens its fill;
@@ -1539,9 +1539,8 @@ with sync_playwright() as p:
     # ---- the buttons of the board's pages: one light look (ui/render.py _BTN_CSS) ----
     ui_runners.switch_enabled = lambda: True; ui_runners.switch_boxes = lambda: {"box-a", "box-b", "box-c"}      # the Disable / Enable forms are drawn (a pool-mode.sh is configured on the host); the page is handed its tokens
     _sw = {"box-a": {"ok": True, "mode": "on"}, "box-b": {"ok": True, "mode": "off", "since": time.time() - 600}, "box-c": {"ok": False, "why": "unread"}}
-    _WQ = {"action": "/items/a1/watch", "token": "W", "flag": "watch", "watched": True, "why": "you asked"}
     _BA = {"action": "/items/a60/answer", "token": "T", "sent": ""}
-    BTN_PAGES = {"home": b.html(), "item (decision)": b.item_html("a60", answer=_BA), "item (comment)": b.item_html("a1", answer={**_BA, "action": "/items/a1/answer"}, watch=_WQ),
+    BTN_PAGES = {"home": b.html(), "item (decision)": b.item_html("a60", answer=_BA), "item (comment)": b.item_html("a1", answer={**_BA, "action": "/items/a1/answer"}),
                  "item (step)": b.item_html("a81", answer={**_BA, "action": "/items/a81/answer"}), "Closed": b.landed_html(), "Projects": b.projects_html(), "project": b.routing_html("projects/alpha"),
                  "Search": HEADER_PAGES["Search"], "runners": ui_runners.page_html(b, {**_six, "switch": _sw}, token=lambda b: "T")}
     BTN_FILES = {}
@@ -1626,8 +1625,8 @@ with sync_playwright() as p:
                     if HSHOTS and step == 0 and scheme == "light" and nm in ("item (decision)", "runners"):
                         pg.screenshot(path=os.path.join(HSHOTS, f"buttons-{re.sub(chr(32), '-', nm)}-{w}.png"), full_page=True)
                 ctx.close()
-    check("the buttons: every kind was measured (Audit now is a text link now, checked in the panel alignment block): Send, Copy, Clear, Clear all, Watch, Mute, Default, Disable, Enable, the title bar's icon buttons, in the panel open and closed at both widths",
-          {"Send", "Copy", "Clear", "Clear all", "Watch", "Mute", "Default", "Disable", "Enable", "Theme: system", "Search"} <= seen_btn["labels"]
+    check("the buttons: every kind was measured (Audit now is a text link now, checked in the panel alignment block): Send, Copy, Clear, Clear all, Disable, Enable, the title bar's icon buttons, in the panel open and closed at both widths; no item page has a Watch or a Mute button",
+          {"Send", "Copy", "Clear", "Clear all", "Disable", "Enable", "Theme: system", "Search"} <= seen_btn["labels"] and not ({"Watch", "Mute"} & seen_btn["labels"])
           and {(390, "open"), (390, "closed"), (1280, "open"), (1280, "closed")} <= seen_btn["states"] and len(seen_btn["pages"]) == len(BTN_FILES), (sorted(seen_btn["labels"]), sorted(seen_btn["states"])))
     # ---- the color tool (shared/colortool.js, stackshot's settings in ui/colortool.py): on every page a Colors button (a bare two-color circle split by a diagonal line, no text, no frame) at the very bottom of the side panel, on the dark theme only. At 360, 390 and 412 px (touch)
     # and 800, 1100 and 1440 px it overlaps no other fixed control (the reload and Back to top buttons, the title bar's theme and panel buttons); the panel it opens is fixed in the page body, opens upward from the button, lies above the reload and Back to top

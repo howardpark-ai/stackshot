@@ -45,10 +45,11 @@ def new_entries(before: dict[str, Any] | None, after: dict[str, Any] | None) -> 
     return [x for x in log_of(after) if (x.get("at"), x.get("text")) not in seen]
 
 
-def mark_told(meta: dict[str, Any]) -> None:
-    """Mark the newest entry as told: the project's lead has been sent the audit fault its run of `unread` lines makes (`"told": true`, so the run is told once)."""
+def mark_told(meta: dict[str, Any], key: str = "told") -> None:
+    """Mark the newest entry as told: the project's lead has been sent the audit fault its run of `unread` lines makes (`"told": true`, so the run is told once). `key="mover_told"` marks that the item's mover was told its item is
+    idle over an hour with its subagents unread; the two flags are independent."""
     log = log_of(meta)
     if log:
         newest = max(range(len(log)), key=lambda i: log[i]["at"])
-        log[newest]["told"] = True
+        log[newest][key] = True
         meta[KEY] = {"log": log[-KEEP:]}

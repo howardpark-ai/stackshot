@@ -38,7 +38,7 @@ CACHE_MAX = 256
 PATH = "/frontdoor/home-rows"      # routes/door_home.py PATH (not imported: that module needs the server)
 OK, SLOW, CLOSED, REFUSED, AWAY, ERROR = "ok", "slow", "closed", "refused", "away", "error"
 
-_cache: dict[tuple[str, str], tuple[float, "Read"]] = {}
+_cache: dict[tuple[str, str, int], tuple[float, "Read"]] = {}
 
 
 @dataclass(frozen=True)
@@ -57,12 +57,12 @@ def clear() -> None:
     _cache.clear()
 
 
-async def _over_http(settings: Any, backend: Any, member: str) -> Read:
+async def _over_http(settings: Any, backend: Any, member: str, page: int = 1) -> Read:
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
     from stackshot.frontdoor.backend import Backends
     hdr, auth = Backends(settings).http_headers(backend.name, member)
     u = urllib.parse.urlsplit(backend.url)
-    url = f"{u.scheme}://{u.netloc}{PATH}"
+    url = f"{u.scheme}://{u.netloc}{PATH}" + (f"?page={page}" if page > 1 else "")
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(TIMEOUT_SECONDS), headers=hdr, auth=auth) as c:
         r = await c.get(url)
     if r.status_code in (401, 403):
@@ -73,17 +73,17 @@ async def _over_http(settings: Any, backend: Any, member: str) -> Read:
     return Read(backend.name, "", OK, data) if _rows.valid(data) else Read(backend.name, "", ERROR)
 
 
-async def _one(bid: str, name: str, address: str, member: str, own: str) -> Read:
+async def _one(bid: str, name: str, address: str, member: str, own: str, page: int = 1) -> Read:
     """The read of one board, never raising."""
     try:
         if bid == own:
-            data = await asyncio.wait_for(run_in_threadpool(_rows.read, _rows.viewer_of(address)), TIMEOUT_SECONDS)
+            data = await asyncio.wait_for(run_in_threadpool(_rows.read, _rows.viewer_of(address), page), TIMEOUT_SECONDS)
             return Read(bid, name, OK, data)
         settings = _fc.parse()[0]
         backend = next((b for b in settings.backends if b.name == bid and b.kind == "board"), None)
         if backend is None or not settings.identity_secret_file or not member:
             return Read(bid, name, AWAY)
-        got = await asyncio.wait_for(_over_http(settings, backend, member), TIMEOUT_SECONDS)
+        got = await asyncio.wait_for(_over_http(settings, backend, member, page), TIMEOUT_SECONDS)
         return Read(bid, name, got.state, got.data)
     except (asyncio.TimeoutError, TimeoutError):
         return Read(bid, name, SLOW)
@@ -96,19 +96,19 @@ async def _one(bid: str, name: str, address: str, member: str, own: str) -> Read
         return Read(bid, name, SLOW if "Timeout" in kind else CLOSED if "Connect" in kind else ERROR)
 
 
-async def read_all(address: str, only: frozenset[str] | None = None) -> list[Read]:
-    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked."""
+async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1) -> list[Read]:
+    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page)."""
     boards = tuple(b for b in (_members.board_ids_of(address) or ()) if only is None or b[0] in only)
     member = _members.member_key_of(address)
     own = _door.settings().board
     now = time.monotonic()
 
     async def one(bid: str, name: str) -> Read:
-        key = (member, bid)
+        key = (member, bid, page)
         have = _cache.get(key)
         if have and now - have[0] < CACHE_SECONDS:
             return Read(bid, name, have[1].state, have[1].data)
-        got = await _one(bid, name, address, member, own)
+        got = await _one(bid, name, address, member, own, page)
         _cache[key] = (time.monotonic(), got)
         while len(_cache) > CACHE_MAX:
             _cache.pop(min(_cache, key=lambda k: _cache[k][0]))
