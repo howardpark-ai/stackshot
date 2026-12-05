@@ -17,7 +17,10 @@ from __future__ import annotations
 import html
 import re
 from typing import Callable
+from urllib.parse import quote
 
+from stackshot.github import ghsync as _gh
+from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import all_boards as _ab
 from stackshot.web import home_rows as _rows
 from stackshot.web import i18n as _i18n
@@ -68,11 +71,35 @@ def with_board(name: str, text: str) -> str:
 _SHARED = re.compile(r"/(?:(?:favicon\.(?:svg|ico)|manifest\.webmanifest|apple-touch-icon\.png|icon-(?:192|512|maskable-512)\.png|robots\.txt)|fonts/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)(?:[?#]|$)")      # the files every board serves at the root address, each by its whole path (web/auth/signin.py _UI_PUBLIC); a row names none of them today. A bare word first segment (/favicon/x, /icons/items/1) can be a board's name, so it is never one of them
 
 
+def _unprefixed(value: str, prefix: str) -> str:
+    """`value`, an address a board's row carries, without the board's own address prefix."""
+    if prefix and (value == prefix or value.startswith((prefix + "/", prefix + "?", prefix + "#"))):
+        return value[len(prefix):] or "/"
+    return value
+
+
 def _address(value: str, name: str, prefix: str, link: bool = True) -> str:
     """`value`, an address a board's row carries, as it is here: `/<name>` + the address the board drew without its own prefix. A page-local `#x` is the caller's; a protocol-relative `//host` never comes here (home_rows.parse refuses its row)."""
-    if prefix and (value == prefix or value.startswith((prefix + "/", prefix + "?", prefix + "#"))):
-        value = value[len(prefix):] or "/"
+    value = _unprefixed(value, prefix)
     return value if link and _SHARED.match(value) else "/" + name + value      # a form action is always the board's own, never a shared file
+
+
+_ITEMS = _gh.item_page("")      # "/items/", the one spelling (ghsync.item_page)
+_ITEM_PAGE = re.compile(re.escape(_ITEMS) + _ITEM_KEY)      # an item's page address, whole: not its `/brief`, `/answer` or `/files`, which stay at the board's path
+
+
+def item_href(name: str, key: str, foreign: bool) -> str:
+    """An item's address in the `/` shell, written for an attribute: `/?board=<name>&item=<key>`, the page of that board with the item's brief open on load (the panel reads `item`). This server's own board's key is
+    the bare id, another board's is `<name>/<id>`, as the panel keys them (ui/brief_assets.py). Never `/<name>/items/<key>`: that old address moves here."""
+    n = quote(name, safe="")
+    return "/?board=" + n + "&amp;item=" + (n + "/" if foreign else "") + quote(key, safe="")
+
+
+def item_links(markup: str, name: str, prefix: str, foreign: bool = False) -> str:
+    """`markup` (drawn by a board's own renderer, with `prefix`) with each link to an item's page (`<a href="<prefix>/items/<id>">`) written as its address in the shell (`item_href`)."""
+    def one(m: re.Match) -> str:
+        return m.group(1) + item_href(name, m.group(2), foreign) + '"'
+    return re.sub(r'(<a\s(?:[^<>]*?\s)?href=")' + re.escape(prefix + _ITEMS) + _ITEM_KEY + '"', one, markup)
 
 
 def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
@@ -82,7 +109,7 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
     where the page's script asks for the form's token, and `data-board`, where the answer takes the page back to), and every id is prefixed with the board's name, since two boards each have an item
     with the same number."""
     if not foreign:
-        return _RID.sub(lambda m: m.group(1) + with_board(name, m.group(2)), markup)
+        return _RID.sub(lambda m: m.group(1) + with_board(name, m.group(2)), item_links(markup, name, prefix))
     toks = _rows.parse(markup)
     if toks is None:
         return ""
@@ -123,7 +150,8 @@ def _start(t: _rows.Start, name: str, prefix: str) -> str:
         if title and k in ("target", "rel"):
             continue
         if v is not None and k in ("href", "action"):
-            v = f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix, k == "href") if v.startswith("/") else v
+            at = _ITEM_PAGE.fullmatch(_unprefixed(v, prefix)) if k == "href" and t.tag == "a" and v.startswith("/") else None      # a link to an item's page opens it in the shell (`item_href`)
+            v = item_href(name, at.group(1), True) if at else f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix, k == "href") if v.startswith("/") else v
         elif v is not None and k in _IDREF:
             v = f"{name}--{v}"
         parts.append(f" {k}" if v is None else f' {k}="{v}"')

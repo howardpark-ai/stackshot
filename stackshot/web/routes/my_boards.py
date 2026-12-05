@@ -24,6 +24,7 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
+from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
@@ -221,6 +222,30 @@ def own_view(path: str) -> str:
 def page_at(key: str) -> str:
     """Where this server's board's project page `key` (`projects/x`) is: `/<key>?board=<name>` in the shell, else under the board's prefix."""
     return own_view("/" + key) if enabled() else _ui.under("/" + key)
+
+
+_SENT = re.compile(r"[A-Za-z0-9_-]{1,40}")      # an answer's notice code (`decision`, `done`, ...)
+
+
+def item_at(key: str, sent: str = "") -> str:
+    """Where this server's board's item `key` is in the shell: `/?board=<name>&item=<key>`, the board's page with the item's brief open on load (`_item_query`). With the `sent` code of an answer it is where an answer sent from
+    a row returns to, `/?sent=<code>&item=<key>&scope=<name>`: the page keeps the board as its scope and names the item in its notice (`asked` reads `scope` once a `sent` is there)."""
+    n = quote(own_name(), safe="")
+    return f"/?sent={quote(sent, safe='')}&item={quote(key, safe='')}&scope={n}" if sent else f"/?board={n}&item={quote(key, safe='')}"
+
+
+def item_page_at(key: str) -> str:
+    """Where this server's board's item page `key` is: its address in the shell where it is offered, else under the board's prefix."""
+    return item_at(key) if enabled() else _ui.under(_gh.item_page(key))
+
+
+def item_redirect(request: Request, key: str) -> Response | None:
+    """The answer of an item's page `/<board>/items/<key>` on a server that offers the shell: a 302 to `item_at` (its `?sent=<code>`, an answer's notice, kept), one hop, to a page that carries no mark and so never comes back. None where
+    the page is drawn: no shell, or an address that is not the board's own (`/items/<key>` at the root). Only a GET gets here; the item's `/brief`, `/answer-frame` and every POST are other routes and are never moved."""
+    if not enabled() or not request.scope.get("board_own_address"):
+        return None
+    sent = request.query_params.get("sent") or ""
+    return RedirectResponse(item_at(key, sent if _SENT.fullmatch(sent) else ""), status_code=302, headers=_HEADERS)
 
 
 def view_redirect(request: Request, path: str) -> Response | None:

@@ -104,6 +104,31 @@ def one(width: int, scheme: str) -> int:
                     check(f"{gid}: the action could be pressed", False, str(e).splitlines()[0] if str(e) else repr(e)); shot(step)
                 errs.clear()
 
+            # an old-style item link (`/<board>/items/<id>`, as a Slack message, a brain page or a bookmark holds it) opens the item in the `/` shell, and an answer from the panel is taken
+            old = f"/{MU.OLD_LINK['board']}/items/{MU.OLD_LINK['gid']}"
+            try:
+                resp = pg.goto(env.base + old, wait_until="load")      # the one 302 is followed by the browser; resp is the page it ended on
+                pg.wait_for_timeout(1200)      # the page's script has opened the panel for `item`
+                at = pg.evaluate("() => ({path: location.pathname, board: new URLSearchParams(location.search).get('board'), item: new URLSearchParams(location.search).get('item'), shown: !document.getElementById('brief').hidden, "
+                                 "title: (document.getElementById('brief-title') || {}).textContent || '', body: (document.getElementById('brief-main') || {}).innerText || ''})")
+                check(f"{old} lands on the shell: / with the board as the chip and the item open, no per-board page", resp is not None and resp.status == 200 and at["path"] == "/" and at["board"] == MU.OLD_LINK["board"] and at["item"] == MU.OLD_LINK["gid"], (resp.status if resp else None, at))
+                check(f"{old}: the panel is open and its brief loaded (the item's title, not an error)", at["shown"] and "old link" in at["title"] and len(at["body"]) > 40, at)
+                check(f"{old}: no script error on the landing", not errs, errs); shot("old-link")
+                form = pg.locator("#brief-main form:has(label.acard)").first
+                before = MU.stored(MU.OLD_LINK["gid"])
+                form.locator("label.acard").nth(0).click()
+                with pg.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/answer"), timeout=10000) as ri:
+                    form.locator('button[name="act"][value="answer"]').click()
+                check(f"{old}: the answer from the panel is taken (a 200 with `sent`)", ri.value.status == 200, ri.value.status)
+                pg.wait_for_timeout(900)
+                after = pg.evaluate("() => ({path: location.pathname, shown: !document.getElementById('brief').hidden, body: (document.getElementById('brief-main') || {}).innerText || ''})")
+                check(f"{old}: after the answer the page is still the shell's `/` and the panel still loads (a brief or the closed hand-over, never an error page)", after["path"] == "/" and "not found" not in after["body"].lower() and not errlines(), (after, errlines()))
+                check(f"{old}: the item's record is different after the answer", MU.stored(MU.OLD_LINK["gid"]) != before)
+                check(f"{old}: no script error after the answer", not errs, errs)
+            except Exception as e:
+                check(f"{old}: the old link opened and was answered", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("old-link")
+            errs.clear()
+
             home()
             tile = pg.locator('nav#counts a.hcard[href*="/closed"]')
             check("the Closed card is one link to the review page", tile.count() == 1, tile.count())

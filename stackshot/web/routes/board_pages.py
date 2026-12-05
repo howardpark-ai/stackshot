@@ -28,6 +28,7 @@ from stackshot.web import i18n as _i18n, render as _rmod
 from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
 from stackshot.web import stopping as _stopping
+from stackshot.web import legacy_redirect as _legacy
 from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.auth import admin as _admin
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
@@ -111,6 +112,8 @@ def _item_page(request: Request, gid: str):
     g = _ui_guard(request)
     if g is not None:
         return g
+    if (shell := _my_boards.item_redirect(request, _gh.href_id(gid))) is not None:      # `/<board>/items/<key>` is the board's page in the `/` shell with the item open
+        return shell
     email = _signin._ui_email(request)
     rmod = _ui_mods()[0]
     box = _answer_box(request, email, gid)
@@ -136,9 +139,13 @@ def _details_page(request: Request, key: str):
     if (shell := _my_boards.view_redirect(request, "/" + key)) is not None:      # `/<board>/<page key>` is `/<page key>?board=<board>` in the `/` shell
         return shell
     try:
-        return HTMLResponse(_ui_mods()[0].Board(str(_store.STORE)).routing_html(key), headers={"Cache-Control": "no-store"})
+        page = _ui_mods()[0].Board(str(_store.STORE)).routing_html(key)
     except KeyError:
         return PlainTextResponse("no such project", status_code=404)
+    if _my_boards.enabled() and _legacy.names_boards(request.url.query):      # in the shell (`/<page key>?board=<name>`): its items open in the shell too
+        from stackshot.web import all_boards_view as _view, ui as _ui
+        page = _view.item_links(page, _my_boards.own_name(), _ui.PREFIX)
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
 # The web app manifest, so the board installs as an app window (Chrome "Install page as app"). render.py's _APP_HEAD links it
@@ -176,7 +183,7 @@ def _page_at(request: Request, name: str):
         at = _gh.href_id(gid)             # where the page lives: the id, an issue-numbered one at its number (/items/g<n> redirects to /items/<n>),
                                           # a temporary one at board-tmp-<machine>-<n> (/items/l<n> redirects there)
         if m.group(2) or at != raw:
-            return RedirectResponse(under(_gh.item_page(at)), status_code=301)
+            return RedirectResponse(_my_boards.item_page_at(at), status_code=301)
         return _item_page(request, gid)
     key = _details_key(name)
     if key:                               # /<page key>: the project's details page; /<key>.html and /<key>/ → 301 to /<key>

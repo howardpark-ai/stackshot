@@ -45,7 +45,7 @@ class Forms(HTMLParser):
             self.cur["textarea"] = a.get("name", "")
         elif self.cur is not None and tag == "button":
             self.cur["buttons"].append({"type": a.get("type", "submit"), "name": a.get("name", ""), "value": a.get("value", "")})
-        elif tag == "a" and a.get("href") and "/items/" in a["href"]:
+        elif tag == "a" and a.get("href") and ("/items/" in a["href"] or "&item=" in a["href"] or "?item=" in a["href"]):      # an item's page: the old address, or the shell's `/?board=<name>&item=<key>`
             self.links.append(a["href"])
 
     def handle_endtag(self, tag):

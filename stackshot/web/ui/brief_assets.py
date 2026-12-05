@@ -172,6 +172,7 @@ return fetch(url,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'
 .then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(x){clearTimeout(t);var a=new DOMParser().parseFromString(x,'text/html').querySelector('article.bitem');if(!a)throw 0;return a},function(e){clearTimeout(t);throw e})}
 // ---- the rows of the home page
 function keyOf(li){var a=li&&$('a.ir-link',li),h=a&&(a.getAttribute('href')||''),m=a&&/\/items\/([^\/?#]+)$/.exec(h),x=a&&ADDR.exec(h),b=li&&li.getAttribute('data-bd')||'';      // this board's own address only: a row of another board stays a link, unless this page placed it (data-bd, all_boards_view.place), whose link must name that board
+var s=a&&/^\/\?board=([^&#]+)&item=([^&#]+)$/.exec(h);if(s){var sk='';try{sk=decodeURIComponent(s[2])}catch(e){}return sk&&(b?sk.indexOf(b+'/')===0&&KEY.test(sk):sk.indexOf('/')<0&&ID.test(sk))?sk:''}      // an item's address in the `/` shell (`/?board=<name>&item=<key>`, all_boards_view.item_href): the key is its `item`, this board's bare and another board's `<name>/<id>`
 if(!b)return m&&h===page(m[1])&&KEY.test(m[1])?m[1]:'';return x&&ID.test(x[2])&&x[1]===b&&KEY.test(b+'/'+x[2])?b+'/'+x[2]:''}
 function rows(){return all('li.irow.hrow').filter(function(li){return li.getClientRects().length&&keyOf(li)})}
 function rowFor(k){return all('li.irow.hrow').filter(function(li){return keyOf(li)===k})[0]||null}
