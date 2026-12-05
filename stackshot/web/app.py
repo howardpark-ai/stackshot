@@ -122,20 +122,19 @@ def _panel_ordered(request, resp):
 
 
 def _board_menu(request, resp):
-    """A page's HTML answer with the board switcher's menu listing the boards of the signed-in person (my_boards.with_boards); any other answer, and a page that cannot be changed, as it is."""
+    """A page's HTML answer with the signed-in person's name in its account slots (my_boards.with_account); any other answer, and a page that cannot be changed, as it is."""
     try:
         if (request.method != "GET" or not isinstance(resp, HTMLResponse) or resp.status_code != 200
                 or not str(resp.media_type or "").startswith("text/html")):
             return resp
         page = bytes(resp.body).decode("utf-8")
         who = _signin._ui_email(request)
-        out = _routes_my_boards.with_boards(page, who) if 'class="bsw"' in page else page
-        out = _routes_my_boards.with_account(out, who)
+        out = _routes_my_boards.with_account(page, who)
         if out != page:
             resp.body = out.encode("utf-8")
             resp.headers["content-length"] = str(len(resp.body))
-    except Exception as e:  # noqa: BLE001  — a menu that cannot be filled is the one row, never a refused page
-        print(f"board menu not filled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    except Exception as e:  # noqa: BLE001  — a name that cannot be filled is the neutral word, never a refused page
+        print(f"account name not filled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return resp
 
 

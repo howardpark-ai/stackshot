@@ -1,4 +1,4 @@
-"""my_boards.py (web/routes): the person's boards at `/`, and the switcher beside the board's name that every board page carries.
+"""my_boards.py (web/routes): the person's boards at `/`.
 
 `GET /`, signed in, on a board that reads its members from the front door's file: the all-boards view (web/all_boards_view.py: the totals, the compact list of boards, one merged Your move, a section per board; what each board
 holds is read by web/all_boards.py, only for boards the file lists for the person), one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
@@ -48,18 +48,8 @@ _HEADERS = {
 
 
 def enabled() -> bool:
-    """Whether this server offers the page (and so the switcher): its members are the front door's file, and its browser sign-in is its own to ask."""
+    """Whether this server offers the page (and so the shell): its members are the front door's file, and its browser sign-in is its own to ask."""
     return bool(_door.settings().members_file) and not (_signin._ui_open() or _signin._auth_mode() == "off")
-
-
-_SWITCHER_JS = ("<script>(function(){if(window.__bsw)return;window.__bsw=1;function shut(e){document.querySelectorAll('details.bsw[open]').forEach(function(d){if(!e||!d.contains(e.target))d.open=false})}"
-                "document.addEventListener('click',shut);document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})})();</script>")
-
-
-def signout_row() -> str:
-    """The menu's last row, a button in a form that opens the sign-out page (a GET, as the typed address is: the page refuses any other way in). `with_boards` puts the other boards in at the current row and leaves what follows it where it is."""
-    return (f'<form class="bso" method="get" action="{LOGOUT}"><button type="submit" class="bmi out" role="menuitem">'
-            f'<span class="bmn">{html.escape(_i18n.t("boards.signout"))}</span></button></form>')
 
 
 ACCT = "\x00acct\x00"      # where the header and the tab title put the signed-in person's name: the page is drawn once for everyone, `with_account` fills it per request
@@ -116,44 +106,6 @@ def with_account(page: str, who: str) -> str:
         return page
     name = html.escape(account_name(who), quote=True)
     return _SLOT.sub(lambda m: name or m.group(1), page)
-
-
-def switcher(title: str, rows: bool = True) -> str:
-    """The board switcher at the top of every board page, '' when there is no list of boards: a ▾ beside the board's name that opens a menu. Its rows are the person's boards, this board's own row
-    marked as the current one (no heading line; the full list stays at `/`, which the menu does not link to). The helper sentence about boards a person is not on yet is the menu's
-    tooltip (a title attribute), never a row. The header has no request, so it draws this board's row only; `with_boards` puts the person's other boards in on the way out.
-    `rows` False is the menu of a page that draws the chips (the landing page): the chips are that page's one board selector and its title names what they select, so the menu holds Sign out alone,
-    named for the account, with no board row and no check; it has no current row, which is also why `with_boards` leaves it as it is."""
-    if not enabled():
-        return ""
-    e = lambda k: html.escape(_i18n.t(k), quote=True)
-    if not rows:
-        return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.account")}">&#9662;</summary>'
-                f'<div class="bmenu" role="menu">' + signout_row() + '</div></details>' + _SWITCHER_JS)
-    title = _door_members.own_name() or title      # the row shows the board's name, as every other row does, never the page title (`stackshot: <name>`) the header is given
-    return (f'<details class="bsw"><summary class="bsw-b" aria-label="{e("boards.switch")}">&#9662;</summary>'
-            f'<div class="bmenu" role="menu" title="{e("boards.tip")}">'
-            f'<a class="bmi cur" role="menuitem" aria-current="true" aria-label="{html.escape(title, quote=True)}, {e("boards.current")}" href="{html.escape(_scope_href(_door_members.own_address() or _door.settings().board), quote=True)}"><span class="bmn">{html.escape(title)}</span>'
-            f'<span class="bmc" aria-hidden="true">&#10003;</span></a>' + signout_row() + '</div></details>' + _SWITCHER_JS)
-
-
-_CURRENT_ROW = re.compile(r'<a class="bmi cur" role="menuitem" aria-current="true"[^>]*>.*?</a>', re.S)
-
-
-def with_boards(page: str, who: str) -> str:
-    """`page` with the switcher's menu listing every board the member `who` (a sign-in address) is on, this board's row (the one marked current) kept where the file puts it. The header is drawn once for
-    everyone, so it holds this board's row only; this is put in on the way out of a request that has a signed-in person (as the side panel's order is). The page as it was when the menu is not there, the
-    file does not list this board for the person, or their boards cannot be read."""
-    m = _CURRENT_ROW.search(page) if who else None
-    if m is None:
-        return page
-    boards = _door_members.boards_of(who) or ()
-    mine = (_door.settings().board, _door_members.own_address())
-    if not any(a in mine for a, _t in boards):
-        return page
-    rows = "".join(m.group(0) if a in mine else
-                   f'<a class="bmi" role="menuitem" href="{html.escape(_scope_href(a), quote=True)}"><span class="bmn">{html.escape(t)}</span></a>' for a, t in boards)
-    return page[:m.start()] + rows + page[m.end():]
 
 
 def _row(name: str, title: str) -> str:

@@ -24,8 +24,6 @@ KOR = {
     "boards.logout.cancel": "\ucde8\uc18c",                        # Cancel
     "boards.title": "\ub0b4 \ubcf4\ub4dc",                         # My boards
     "boards.all": "\uc804\uccb4",                                  # all
-    "boards.switch": "\ubcf4\ub4dc \ubc14\uafb8\uae30",            # Switch board
-    "boards.current": "\ud604\uc7ac \ubcf4\ub4dc",                 # current board
     "home.step_done": "\uc644\ub8cc",                              # Done
 }
 

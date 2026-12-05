@@ -62,7 +62,6 @@ DONE = r"""() => {
   let ground = ''; for (const e of [document.body, document.documentElement]) { const c = getComputedStyle(e).backgroundColor; if (!clear(c)) { ground = c; break; } }
   return [...document.querySelectorAll('button.b.done')].map(b => { const c = getComputedStyle(b); return {who: 'button.b.done in ' + (b.closest('section.bsec') || {id: 'page'}).id, bg: c.backgroundColor, fg: c.color, ground, disabled: b.disabled}; });
 }"""
-OPEN_MENU = "() => document.querySelectorAll('details.bsw').forEach(d => d.open = true)"
 HEADERS = {**HL.NAV}
 
 env = HL.start()
@@ -103,7 +102,6 @@ try:
                     pg.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
                     resp = pg.goto(env.base + path, wait_until="load"); pg.wait_for_timeout(700)
                     check(f"{tag}: the address answers a page", resp is not None and resp.status == 200 and "<title>" in pg.content(), resp.status if resp else None)
-                    pg.evaluate(OPEN_MENU)
                     root = R.parse(pg.content())
                     report(f"{tag}", R.empty_regions(root) + R.empty_by_layout(pg.evaluate(LAYOUT)))
                     report(f"{tag}", R.repeated_text(root))
@@ -114,7 +112,7 @@ try:
                     if chips or who == HL.ADA: report(f"{tag}", R.accent_fills(chips, scheme))      # the person on one board has no step of their own, so no Done chip: nothing to hold
                     check(f"{tag}: no script error", not errs, errs)
                     if SHOTS:
-                        pg.evaluate("() => { document.querySelectorAll('details.bsw').forEach(d => d.open = false); window.scrollTo(0, 0); }")
+                        pg.evaluate("() => window.scrollTo(0, 0)")
                         pg.screenshot(path=os.path.join(SHOTS, f"home-{scope}-{width}-{scheme}.png"), full_page=True)
                     ctx.close()
         for a in api.values(): a.dispose()
