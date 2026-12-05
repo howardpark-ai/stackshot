@@ -1,0 +1,39 @@
+[pilot]                                             # the router-and-agent model: it holds for EVERY project page of the registry (a top-level page key, projects/ or infra/ ...), its sub-pages with it
+                                                    # (the former `projects = [...]` list is gone and ignored if present). Every anchor notice and board notice is held and ruled by the router;
+                                                    # a page with no agent of its own falls to its hub page's front agent, else to the scope's general front agent ([router] general_*)
+waiting_minutes = 60                                # a notice left without a ruling this long is flagged on the board ("N waiting")
+own_repos = []                                      # private repositories only; the fleet's own GitHub repositories, each "owner/repo", "owner/*" or a numeric repository ID (an int or a digit string, e.g. 123456789, from `gh api /repos/<owner>/<repo> --jq .id`: the form that survives a transfer to another owner, matched against the event's repository.id; an event without an ID matches by name only): on these, a PR opened, merged, closed or given
+                                                    # new commits, and CI passing again after a failure, is logged by the anchors service and not delivered, ruled merged by `stackshot (auto)` and kept on the
+                                                    # project's routing page; it still releases an item held on the anchor.
+                                                    # A comment, a review, failing CI and every event on another repository are delivered as before.
+                                                    # [] = none (everything delivered). Read at each event: a reload applies it
+writer_owes_page = false                            # true = another session's board write is that writer's page update (its Current
+                                                    # state; any page write for a next-only change or a park), never refused; still missing after
+                                                    # [page_rule] grace_minutes it moves to the project's keeper with the board notice. A close of an item with
+                                                    # anchors scoped to it still sends the keeper that notice, which owes nothing for the anchors: the anchors the close ended
+                                                    # (none of their items open any more) are listed in the close's reply and logged on the routing log (anchors/anchor_sweep.py). false = the keeper is charged and told at once
+never_named = []                                    # background agents the server never names in an item's needs on its own (a handover message that
+                                                    # names the item, or the agent's own update or close), for a mandate that never works items, e.g.
+                                                    # ["my-audit"] (the daily board audit).
+                                                    # A listed agent can still be named by hand (needs=)
+
+# [job_gap.repos]                                   # `stackshot/fleet/client.py post job-gap open <timer> <code> --repo <owner/name>` (sala's job-gap watcher) files one item per gap in a scheduled job, under the project page
+                                                    # that owns the repo that holds the job's script, moved by that project's builder. This table maps "owner/name" (compared as other repo names are: case, [github.moved]) to
+                                                    # the project page key; a repo it does not list is refused (400, naming the ones it does). ABSENT = no repo is listed (the code names none).
+                                                    # Uncomment the header and the lines you need. Read at each call: a reload applies it
+# "me/my-scripts" = "projects/scripts"
+# "me/my-app" = "projects/app"
+
+# [job_alert]                                       # `stackshot/fleet/client.py job-failed <unit> <host> <time> <project>` files one item per failed scheduled job and machine, for the project's builder; `job-ok` closes it
+                                                    # (docs/client-contract.md). A job with no project (`-`), or one with no single page here, is filed under the general project's builder.
+# fallback_project = "ops/general"                  # that project's page key (no default: with none set a job with no project is refused, 409). Read at each call: a reload applies it
+# grace_minutes = 10                                # for a unit whose interval is not listed in [job_alert.intervals]: how long it must have stayed failed, from its first failure, before its item opens (a failure that heals inside it makes no item)
+
+# [job_alert.projects]                              # the label a unit carries (`scope/project`, or any text the job tool writes) -> the project page key it is filed under. Consulted first, before the page key and the
+                                                    # project name (`scope-project`); a key that names no page here falls through to them. ABSENT = no label is mapped (the code names none). Read at each call: a reload applies it
+# "acme/widgets" = "projects/acme-widgets"
+
+# [job_alert.intervals]                            # unit -> how often it runs: "3m", "90s", "1h", a number of seconds, or "once" (a one-shot). The grace of a unit is max(10 minutes, 3 x interval) up to a 30 minute interval; a "once" unit and
+                                                    # an interval over 30 minutes open at once (docs/client-contract.md). stackshot's own timers are known without an entry. Read at each call: a reload applies it
+# "release-check.service" = "3m"
+

@@ -1,0 +1,10 @@
+[steps]                                             # where the owner runs the commands of a board step (the text of the create and update tools is built from this at start: restart-only)
+owner_shell = ""                                    # "powershell" = the owner runs a step's commands in PowerShell on a Windows machine: a command in a next line that starts "<owner>:" must say where it runs ("In PowerShell: ...")
+                                                    # and a command for the Linux host is written `ssh -t <bash_host> '<command>'`; a bare bash command is refused.
+                                                    # "sala-shell" = the owner runs them in sala's Shell, a terminal in the sala web UI that runs bash on bash_host (paste there with Shift+Insert, not Ctrl+V): a command is bash as typed there, or
+                                                    # `ssh <host> '<command>'` for another machine; no line saying where it runs is asked for, and a PowerShell or Windows-only command outside ssh is refused.
+                                                    # "" (the default) = no place is asked for: a command only has to be in backticks
+bash_host = ""                                      # the Linux host that such a bash command is run on over ssh (powershell), or the one sala's Shell runs on (sala-shell), e.g. "myhost" or a role word, "host:primary" (see [hosts]); "" = none named
+shell_name = ""                                     # sala-shell only: the name of the owner's Shell session in sala, written into the tool text next to "sala's Shell" (e.g. "my-shell"); "" = none named, the text says "sala's Shell" alone
+shell_url = ""                                      # sala-shell only: the page that opens the owner's shell, e.g. "https://shell.example.com/terminal" or "/shell"; a command's box then carries an "Open shell" link to it (a new tab). Only an http(s) URL (no user name or password in it, a port from 1 to 65535 if any) or a path starting with "/" counts; "" = no link
+

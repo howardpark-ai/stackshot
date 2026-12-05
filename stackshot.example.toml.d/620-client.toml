@@ -1,0 +1,80 @@
+[client]                                            # one machine's half (stackshot/fleet/client.py): where it reaches the server; the server box itself uses its local port (<secrets>/client.url)
+url = "https://stackshot.example.com"
+                                                    # (the mode keys of — reads, sessions, delivery, liveness — are gone since an earlier change: a machine off the server box
+                                                    # reads through the client API, the server knows its sessions from its own clients, a line for another machine waits
+                                                    # in the server's inbox, and a machine is online while its puller checks in. A file that still has them at those
+                                                    # values loads; any other value is refused with one line. Likewise [units] scope: the units are user units.)
+online_minutes = 10                                 # a machine is online while its puller checked in within this many minutes; a session its puller stopped
+                                                    # reporting (marked gone) is still expected back this long (a pane being relaunched keeps its id)
+dead_after_minutes = 60                             # the message tool refuses a session whose pane has been gone this long (never less than online_minutes) while its machine is online:
+                                                    # a retired or stopped session's name would otherwise queue a message that never arrives. A machine that is asleep, or has no
+                                                    # puller to tell, is never counted dead. Long enough that panes still coming back after a reboot are addressed
+inbox_flag_minutes = 5                              # a line that waits this long in the server's inbox for a session that is running (not marked gone, on a machine whose puller checks
+                                                    # in) is reported once: to the session that sent it, and to the fleet's builder ([fleet] operator_session; its project's keeper
+                                                    # when it is retired), with the likeliest reason, and a journal line. A line held on purpose (sala's relaunch hold in
+                                                    # held-msg.txt or held-resume-msg.txt, a paused source) and the flag's own lines are not reported. 0 turns it off
+inbox_hold_minutes = 10                             # how long a hold on a session's inbox made through the client API (post inbox-hold, docs/inbox-holds.md) lasts when the call names no time; a hold
+                                                    # never released is taken out of its file when it runs out (the minute tick). Above 1440 counts as 1440, a negative or a non-number as 10; 0 = until released (only a call that leaves minutes out gets it: a call that asks for 0 is refused). A hold written into held-<source>.txt
+                                                    # by hand or by a tool's own file edit carries no time and is never expired here. Server's config. Live
+resume_hold_max_hours = 6                           # how long a key may stay in a reboot's resume file (held-resume-<source>.txt, beside the other hold files) before the server's minute tick lifts it:
+                                                    # a resume's hold is otherwise lifted only by a later resume that verifies the key, and a session that came back some other way would wait for good. The age is the time the key
+                                                    # was first seen in the file (kept in holds-resume.json beside it); a later resume that finds the key queued and cannot verify it holds it afresh and starts the age again.
+                                                    # Only the hold is lifted, the queued lines stay in the inbox (a journal line names the key and its age). 0 = never lift; a negative value, a bool, a word or a number that is not finite is 6 (a number in a string, "2", is read as 2).
+                                                    # A resume more often than this limit keeps a key it finds queued and cannot verify held; the first sweep after an upgrade starts every present key's age.
+                                                    # held-<source>.txt (another tool's) is never touched. docs/inbox-holds.md. Server's config. Live
+push_mode = "local"                                 # where push.py (the delivery script, run by scripts) puts a line: "local" (the default) = into this box's own inbox and queue
+                                                    # folders, right on the server's box; "server" = send it to the server through the client API's `message` call with this box's token,
+                                                    # for a box that is not the server's (the folders there are nobody's); "auto" = "server" when the client URL ([client] url,
+                                                    # <secrets>/client.url, $STACKSHOT_URL) names another machine, "local" when it is this box or loopback. $ANCHOR_PUSH_MODE overrides it
+                                                    # for one process; the server's own programs set it to local. The server then delivers by the message rules (docs/puller-and-inbox.md). Client box's config
+stale_notice_hours = 6                              # a queued stall, wake, wait-ended or hand-off notice older than this is dropped instead of delivered (a session that was away, or a box that was
+                                                    # moved, would otherwise get a batch of old lines). Whatever its age, such a notice is also dropped when the item it names has closed, been parked
+                                                    # again or has another mover by then, and of several about the same items only the newest is delivered. 0 turns the expiry off (the state checks stay)
+self_update = true                                  # true: a client box's puller keeps its stackshot checkout current while the box is idle (no live session,
+                                                    # no claude process): the whole checkout fast-forwarded to the server's commit, then the puller reloaded;
+                                                    # a target commit tried once, then after 1 h, 4 h and daily, every attempt reported with its poll
+                                                    # (facts.updates, on the machine's card). The puller never touches the Claude CLI (the machine's own provisioning does).
+                                                    # In the server's config it speaks for every box, and the server never says yes to its own box (deploy.sh
+                                                    # keeps that checkout); in a client box's own config, false is that box's veto. Live
+repo_url = ""                                       # the repository address the server tells every box's puller to follow (puller 10, in each poll's answer as `repo`). ""
+                                                    # = this server checkout's origin as https with no user or password (git@github.com:o/r.git -> https://github.com/o/r.git).
+                                                    # Set it when that is not an address the boxes can fetch from (an ssh alias). A clean, idle box whose origin is another
+                                                    # repository takes it (fetching from it first); the same repository in another form (ssh or https) is no move. Server's config. Live
+mirror_server_state = false                         # a client box's puller (puller 12) keeps copies of the server's published state files in its own state folder (roles.json, projects.json,
+                                                    # clients/fleet/<letter>/machine.json and sessions.json, site/versions.json, clients/advertised-commit), for the readers on that box that
+                                                    # open them directly: set true in the config of a box whose server runs on ANOTHER machine. false (default): one box, unchanged. A copy is
+                                                    # rewritten by a temporary file and a rename after each successful poll (at most every 30 s); a read that fails, or an answer that is
+                                                    # empty or misshapen, leaves the old file in place (logged once). A box that is the server itself (a loopback server address, or the
+                                                    # server's own hostname in the answer, or the server's secrets file clients.json on the box) never writes. Client box's config. Live
+session_links = ""                                  # the fleet tool's live store of session links, <letter>/sessions.json: a session's link is the url the
+                                                    # tool writes for its transcript id there (stackshot builds none; no row or an empty url = no link, a
+                                                    # missing store is logged once). e.g. "~/.local/state/salamander/fleet" (sala's heartbeat store).
+                                                    # "" = no session links. Cloud/Cowork sessions keep their claude.ai link.
+                                                    # The same directory holds <letter>/session-registry.json, the fleet tool's permanent session ids (stackshot/fleet/sessions_registry.py): with it a
+                                                    # session is stored on an item by that id and shown by its current name; without it (or with "") nothing changes.
+                                                    # (board.md and the brief still give this link; the web pages link a name to session_view instead.)
+                                                    # Contract: stackshot-contracts.md in howardpark-ai/salamander, 1 (Heartbeat fleet store); the registry file beside it is 19 (Session registry file).
+# mockup_hosts = ["mockup.example.invalid"]         # the hosts whose https://<host>/mockup/<n> page counts as a design decision's mockup, like a claude.ai artifact page (the fleet tool serves one for a session
+                                                    # without the artifact tool). The host ends at the slash, the id is digits only and a path with a . or .. segment (a backslash counts as a slash) is no mockup.
+                                                    # The link must start after white space, a bracket, a quote or * (a link wrapped only in _underscores_ is not recognized). The host is set here only: a missing key,
+                                                    # a misshaped value, [] and a list with no usable host mean no host, so only a claude.ai artifact page counts. Live
+session_view = ""                                   # the fleet tool's web view of one session, e.g. "https://sala.example.com/#s={name}": on the board, the item page
+                                                    # and the project page every session name with a live pane (fleet.present) links here, {name} its
+                                                    # url-quoted name, in a new tab; a name with no live pane, a cloud session's included, stays text.
+                                                    # "" = no session links on the pages. Live
+                                                    # Contract: none for the page; the link form is the url of stackshot-contracts.md in howardpark-ai/salamander, 1.
+lanes_file = ""                                     # the fleet tool's lane record (one row per session, <session><TAB><lane>; lane-default beside it): what
+                                                    # the done check `lane <session> <lane>` reads, as the tool reads it (the row, else the default, else the tool's default lane),
+                                                    # and the lane record the fleet tool keeps (with lane-signin.state beside it, the tool's sign-in watch).
+                                                    # e.g. "~/.local/state/salamander/lanes.tsv" (sala's). "" = no lane data: that check is refused. Live
+                                                    # Contract: stackshot-contracts.md in howardpark-ai/salamander, 12 (Lanes and limit state).
+limit_file = ""                                     # the fleet tool's usage-limit watch state (sala's SALA_LIMIT_STATE, e.g. "~/.claude/salamander-limit.json"). Not read any more: it
+                                                    # served the re-send of an unruled notice to a keeper, which went with the old routing; the key stays so an existing config loads
+                                                    # Contract: stackshot-contracts.md in howardpark-ai/salamander, 12 (Lanes and limit state).
+recycle_env_prefix = ""                             # `stackshot/fleet/client.py recycled` (the fleet tool's end-of-recycle hook) reads a flag it is not given from
+                                                    # <prefix>KIND, STARTED, FLAG_AT, RESULT and SKIPPED in the environment, e.g. "SALA_RECYCLE_". "" = flags only
+                                                    # Contract: stackshot-contracts.md in howardpark-ai/salamander, 4 (Post-recycle hook).
+session_ttl_hours = 12                              # a session registered by its hook on a machine with no puller is marked gone after this long without a sign of life
+session_horizon_days = 30                           # a gone session's identity (name, link, machine) stays in the view this long, and for as long as an open board
+                                                    # item names it as owner; then it is forgotten (identity apart from presence)
+

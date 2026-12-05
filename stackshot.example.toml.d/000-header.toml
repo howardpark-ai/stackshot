@@ -1,0 +1,8 @@
+# stackshot.example.toml — the defaults of a stackshot instance: every path, identity, rule and label that belongs to a setup
+# rather than to the code. Copy it to ~/.config/stackshot/stackshot.toml (or point STACKSHOT_CONFIG at your copy), set your
+# values, and keep it beside your store, not in this repo: the code never carries an instance's config.
+# Read through stackshot/core/config.py (stdlib tomllib, no dependency) by the server, the publisher, the renderer, anchor-hub, the pane
+# gate on every machine, the puller and the reboot hooks. Paths may use ~. A client box (one that only runs the puller and the
+# pane gate) needs none of this: <secrets>/client.url and <secrets>/client.token are enough, and this file's defaults apply.
+# Overrides for tests: STACKSHOT_CONFIG=<file> picks another file; STACKSHOT_FLEET_DIR points the readers of the session and machine state elsewhere.
+

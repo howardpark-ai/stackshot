@@ -1,0 +1,10 @@
+[portal]
+account_id = ""                                     # Cloudflare account id, when this instance is an MCP Portal server; empty: install.sh skips the portal-sync unit
+server_id = "stackshot"                             # this instance's entry in the portal
+token_file = "~/.config/stackshot/portal-token"
+catalog_file = ""                                   # the connector catalog `stackshot/fleet/connectors.py build` writes after every sync: the portal's entries
+                                                    # joined with the CLI's connector names, which every hook reads to tell a direct call from a call inside
+                                                    # a portal Code Mode script; "" = <paths.state>/connectors.json
+catalog_commit = false                              # true: a changed catalog is committed and pushed in the git checkout that holds it (an instance's
+                                                    # own config repo, so that every box carries the same names)
+

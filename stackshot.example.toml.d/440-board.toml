@@ -1,0 +1,15 @@
+[board]                                             # what the server tells a session about its items
+kind = "shared"                                     # "personal" (one owner) or "shared" (several members). Only a personal board reads its owner's own accounts (mailbox, Drive, Slack direct messages,
+                                                    # GitHub notifications): on a shared board the anchors tool refuses those anchors, the anchor hub drops their routes and [anchor_hub] sent_mail_watch stays off.
+                                                    # No key, or any other word, counts as "shared". Write "personal" only for a board that has exactly one member. Shown in the tool text and the sessions and brief answers
+aliases = []                                        # other names of this board, read where its own name is: `m1#7` is item 7 as `main#7` is, `/m1/items/7` is a permanent redirect to `/main/items/7`,
+                                                    # and a front door call's `board = "m1"` names the board. Needs the board to have a name (a name in its web address); each is 2 to 32 lower-case letters, digits
+                                                    # and hyphens, starting with a letter, not a reserved word, not the name or id of another board or backend, not listed twice. An entry that fails is no alias,
+                                                    # and the config notes say why. Text the server writes always carries the board's own name. e.g. aliases = ["m1"]. Live
+tell_owner = true                                   # another session's close of an item, or its change to the item's next, needs, check or after, tells the item's
+                                                    # owner one short line (a filing edit sends nothing); at most one per item per owner per 10 minutes, a close always.
+                                                    # Not when the owner is the instance owner or no session, nor to the writer; a front agent owner is told as a message to the item's
+                                                    # project page key, where the router rules it ("owner X may need to act"). false = nobody is told beyond the older notices (a decision, a close or reopen on a pilot project). Live
+handback_hold_seconds = 180                          # the one line a front agent keeper hears when a builder hands an item back to it alone is held this long; a close of the item
+                                                    # inside the window drops it, so the keeper hears only the close. 0 = sent at once. A held line survives a restart (<state>/handback-held.json). Live
+

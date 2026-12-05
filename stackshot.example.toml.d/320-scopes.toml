@@ -1,0 +1,10 @@
+[scopes]                                            # the board's project groups, derived from the page's org and tags (never a new field)
+order = ["work", "home", "infra"]
+default = "home"
+[scopes.by_org]
+work = "work"
+[scopes.by_tag]
+infra = "infra"
+[scopes.by_prefix]
+"infra/" = "infra"
+

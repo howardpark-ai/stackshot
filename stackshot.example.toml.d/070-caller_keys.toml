@@ -1,0 +1,3 @@
+[caller_keys]                                       # a caller trusted by a key of its own (stackshot/service/caller_pass.py; docs/client-contract.md, "A caller's own key")
+item_project = ""                                    # the project page whose front agent is asked, on the board, whether to trust each key a caller enrolls, e.g. "projects/mine"; "" = no item is raised (`stackshot client keys approve <fingerprint>` on the server box still approves). Read at each call: a reload applies it
+

@@ -1,0 +1,3 @@
+[idle]                                              # no idle pass runs any more (the stall pass and the hand-off ladder move a quiet mover); one key of this section is still read (an older `hours` key is no longer read: a config file that has it loads, and it does nothing)
+park_days = 3                                       # only a raise stored with a "Park until" button (an older form) still reads this, as the fallback day of that button
+

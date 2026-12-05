@@ -1,0 +1,5 @@
+[step_proof]                                        # a step of an item's next that names the event which finishes it (a pull request merged or released) is ticked by the server (stackshot/model/step_proof.py).
+                                                    # Without a switch, the first pass of the server's clock after a start only logs what it would do (and keeps it in <state>/step-proof-dry.json);
+                                                    # the passes after it act. Set it to decide for yourself:
+# live = true                                       # act from the first pass; false: only ever log (`stackshot/fleet/client.py sweep-step-proof` still acts when it is run by hand)
+

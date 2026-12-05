@@ -1,0 +1,8 @@
+[project_scopes]                                    # optional: the scopes of the project picker (stackshot/fleet/client.py get projects); without this section these are the defaults
+order = ["general"]                                 # the scopes, in the order the picker shows them (default ["general"]); a project's front agent is called <scope>-<slug>-main
+default = "general"                                 # the scope a page falls to when none matches (also where [router] general_<scope> falls back to)
+# orgs = ["general"]                                # the scopes a page may name as its `org:` (default: every scope in order)
+retired_statuses = ["archived", "retired", "closed", "done", "dropped", "completed", "merged"]   # a page whose frontmatter `status:` is one of these is retired: never in the picker, not re-listed, no label may add an agent
+# [project_scopes.by_prefix]                        # page key prefix -> scope, e.g. "infra/" = "infra"
+# [project_scopes.by_tag]                           # page tag -> scope, e.g. infra = "infra"
+

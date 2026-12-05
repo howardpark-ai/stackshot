@@ -1,0 +1,30 @@
+[stall]                                             # the stall pass (stackshot/waits/stall.py): an open, live item whose mover is a session (a front agent included) is moved on by stackshot when
+                                                    # that session has no turn running for `minutes`: the CLI's registry says the pane is idle and its status changed that long ago (a pane that
+                                                    # starts a turn restarts the count). Steps, each `minutes` after the one before it: the notice goes to the mover once more; the hand-off's cold
+                                                    # call (`claude -p`, [model] cold_call) names who takes it, at most once per item in 24 hours; the project's builder; when none can take it the
+                                                    # fleet's builder ([fleet] operator_session) is sent one message, once per hand-off record, and the item stays with its mover. Not looked at: a parked item or on a wait, one the owner or an
+                                                    # outsider moves, a hand-off in flight to a session that is not a front agent (the hand-off ladder has it), a pane the registry does not show
+                                                    # (another machine's). Each step is written on the item (History) and the journal. Needs [model] handoff on. Live
+enabled = true                                      # false: the pass does nothing, but only with [stall] pause_item (below) naming an item with the owner's answer, and only for [stall] max_pause_hours (below) from when the server first saw it: a pause always ends on its own.
+                                                    # The server logs the start and the end of a
+                                                    # pause (`stall: paused until <local time> (<why>)`, `stall: pause ended, the pass runs again`) and a reload, doctor and the start name its end time
+# paused_until = "2099-03-14T21:00+00:00"           # an ISO-8601 time with an offset: no step until then, and the pass runs again with no edit. Like enabled = false it is cut to max_pause_hours
+                                                    # from when the server first saw it. Unset (the default) = no pause. Live
+max_pause_hours = 4                                 # the longest a pause (enabled = false, or a paused_until) holds the pass, counted from when the server first saw it (the reload or start that
+                                                    # read it; kept in <state>/stall_pause.json so a restart does not reset the clock). After it the pass runs although the file still says false.
+                                                    # A value above 24 is read as 24: no pause is longer. Live
+# pause_item = "<board name>#N"                          # an agent never switches the pass off. A pause (enabled = false, or a paused_until still ahead) is honored only when this names a
+                                                    # board item that carries the owner's own answer approving a pause (a board answer or comment, or his GitHub comment, whose option or text says "pause") dated within the 4 hours before the server first
+                                                    # saw the setting. Otherwise the server keeps the pass running, logs ONE line (`stall: pause refused, the pass keeps running: <why>`, once per
+                                                    # config load) and doctor shows it. Unset (the default) = every pause is refused. Live
+minutes = 10                                       # how long a mover's pane may have no turn running before a step is taken, and the wait between steps
+alarm = true                                        # the stalled top-priority alarm (docs/stall-and-ladder.md): an open p1 item an agent moves, not waiting on the owner and not parked, with no real progress for alarm_minutes (a step done, a pull request opened or merged, a commit on one, a passed verification; a confirm, a next or work-line edit and a note are not) or past a stated `ETA HH:MM` on its work line, tells its mover and the owner's front agent once, at most once an hour per item. false = off. Live
+alarm_minutes = 30                                  # no real progress for this long raises the alarm (a value that is not a positive number is 30). Live
+# alarm_contact = ""                                # the front agent told when an item has no contact and its project has no -main agent. Live
+every_seconds = 20                                  # how often the pass looks at the board; it rides the runner, which ticks every 60 seconds, so a smaller value still runs once per tick
+max_per_tick = 5                                    # how many first steps (the notice again) one tick takes; the rest follow on the next ticks, so a deploy or a restart that finds many long-idle
+                                                    # panes sends no flood. The cap is per round, so with one round a minute a burst of idle panes after a deploy is worked off over several minutes. No clock starts before the pass first ran (recorded in <state>/stall.json): the first step of any item is `minutes`
+                                                    # after that at the earliest. A `doing` item carries no expected time, so a quiet mover is looked at by its pane's minutes alone (a pane with a background
+                                                    # subagent running shows busy and is left alone). A front agent is never sent an item notice: its first
+                                                    # step is the History line alone and a raise shows on the For-you list.
+
