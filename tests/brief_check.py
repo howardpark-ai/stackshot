@@ -874,34 +874,53 @@ def sc_held(pg, say):
     say("…and Discard drops it", soon(pg, "() => !document.querySelector('#brief .bheld')") and "only a comment" not in pg.evaluate(STORED), pg.evaluate(STORED))
 
 
-def sc_latest_fails(pg, say):
+def latest_fails(pg, say, stray):
     m = fresh(ask=None, opts=None); home(pg); open_(pg, m); pg.fill("#brief textarea", "only a comment"); away(pg)
     rewrite(m, needs=["decision"], ask=ASK, options=OPTS); pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 424250}))")
     soon(pg, "() => !!document.querySelector('#brief .bchanged')")
-    plain, held, reads = re.compile(rf"/items/a{m}/brief$"), [], []
+    # every fetch the page makes carries the phase it was made in, stamped when fetch is called (not when the request reaches the route), so a read the page's own live
+    # refresh started before the click is never counted as one made after it, however late it arrives; only the reads of the 'after' phase are asserted on
+    pg.evaluate("""() => { window.__phase = 'before'; const f = window.fetch;
+        window.fetch = (u, o) => { const h = new Headers(o && o.headers); h.set('X-Phase', window.__phase); return f(u, Object.assign({}, o, {headers: h})) } }""")
+    plain, held, reads, strays = re.compile(rf"/items/a{m}/brief$"), [], [], []
 
     def route(r):
         if not held and "x-asked" in r.request.headers: held.append(r)
-        else: reads.append(r.request.url); r.continue_()
+        elif r.request.headers.get("x-phase") == "after": reads.append(r.request.url); r.continue_()
+        else: strays.append(r.request.url); r.continue_()
 
     def waited(count):
         for _ in range(40):
             if len(reads) >= count: return True
             pg.wait_for_timeout(100)
         return False
-    pg.route(plain, route); click_marked(pg, "#brief .bchanged button")
+    pg.route(plain, route)
+    if stray:      # a read of the page's own, made before the click and landing at the route before it (what the live refresh does by chance): it must not count
+        pg.evaluate("(u) => fetch(u, {credentials: 'same-origin'}).catch(() => 0)", BOARD + f"/items/a{m}/brief")
+        for _ in range(40):
+            if strays: break
+            pg.wait_for_timeout(100)
+    pg.evaluate("() => { window.__phase = 'after' }"); click_marked(pg, "#brief .bchanged button")
     for _ in range(40):
         if held: break
         pg.wait_for_timeout(100)
+    # a read that must not happen has nothing to wait on: this window is for a wrongly started read to reach the route
     pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 424251}))"); pg.wait_for_timeout(300)
     waiting = len(reads)
     if held: held[0].fulfill(status=500, body="broken")
     soon(pg, "() => (document.querySelector('#brief .bchanged') || {innerText: ''}).innerText.includes('could not be read')")
-    say("a read Show latest asked for that fails says so, and the check that came during it ran after it", waiting == 0 and waited(1) and "could not be read" in pg.inner_text("#brief .bchanged"), (waiting, reads))
+    say("a read Show latest asked for that fails says so, and the check that came during it ran after it" + (", with a read of the page's own made before the click" if stray else ""),
+        waiting == 0 and waited(1) and "could not be read" in pg.inner_text("#brief .bchanged") and (not stray or len(strays) == 1), (waiting, reads, strays))
     again = len(reads); pg.evaluate("() => document.dispatchEvent(new CustomEvent('stackshot:newer', {detail: 424252}))")
     say("…and a later check reads the item, so the panel is not left waiting on the read that failed", waited(again + 1), reads)
     pg.unroute(plain); pg.click("#brief .bchanged button")
     say("…and Show latest asked again draws it", soon(pg, "() => !!document.querySelector('#brief .bheld')"), pg.inner_text("#brief"))
+
+
+def sc_latest_fails(pg, say): latest_fails(pg, say, False)
+
+
+def sc_latest_fails_stray(pg, say): latest_fails(pg, say, True)
 
 
 def sc_older_read(pg, say):
@@ -1065,7 +1084,7 @@ def sc_resize_phone(pg, say):
     pg.set_viewport_size({"width": 800, "height": 800}); say("at 800 px it is there", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") != "none")
 
 
-SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_again, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_latest_fails, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
+SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_again, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_latest_fails, sc_latest_fails_stray, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
     ("the server's reply does not end a row's in-flight marker", "if(D[k])delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),
