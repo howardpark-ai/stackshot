@@ -71,6 +71,8 @@ def cookie_file() -> Path:
     except Exception:  # noqa: BLE001
         board = ""
     base = Path(os.path.expanduser(COOKIE_FILE))
+    if board and board != _names.OWNER_BOARD and not _names.SLUG.fullmatch(board):
+        raise ValueError(f"the board name {board[:40]!r} is not a name this command writes a file for: use 1 lower-case letter then 1 to 31 lower-case letters, digits or '-' ([a-z][a-z0-9-]{{1,31}})")
     return base if not board or board == _names.OWNER_BOARD else base.with_name(f"{base.name}.{board}")
 
 
@@ -136,12 +138,12 @@ def issue(now: float | None = None) -> tuple[str, float, Path]:
     email = person.emails[0] if person.emails else ""
     if not email or not _invites.session_holds(email, ""):
         raise SystemExit("render-cookie: the board's first member has no address that signs in without a Google account id, so no cookie can stand for it")
+    out = cookie_file()      # before anything is stored: a board name that cannot make a file name refuses here, with nothing saved
     rid, exp = secrets.token_hex(8), int(now) + COOKIE_DAYS * 86400
     value = s._ui_sign(json.dumps({"email": email, "exp": exp, "ro": 1, "rid": rid}))
     with _locked():
         rows = [r for r in load() if float(r.get("exp") or 0) > now - COOKIE_DAYS * 86400]      # one that ran out a month ago is forgotten
         _save(rows + [{"id": rid, "issued": int(now), "exp": exp, "revoked": None}])
-    out = cookie_file()
     try:
         atomic_write(out, f"{s._UI_COOKIE}={value}\n".encode("utf-8"))
     except BaseException:
@@ -290,7 +292,11 @@ def main(argv: list[str] | None = None) -> int:
         print("render-cookie: refused: " + _ro.REFUSAL, file=sys.stderr)
         return 2
     if a.cmd == "issue":
-        rid, exp, out = issue()
+        try:
+            rid, exp, out = issue()
+        except ValueError as e:
+            print(f"render-cookie: refused: {e}", file=sys.stderr)
+            return 2
         print(f"id {rid}\nexpires {_day(exp)}\nfile {out}")
         return 0
     if a.cmd == "list":
