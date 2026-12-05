@@ -1,5 +1,5 @@
 # The reference-link chips of a decision in a browser (tests/link_chips_check.py): on the home row, the item page and the side panel, at 390 and 1280 px, light and dark, the chips show, lie inside the window
-# and open their address in a new tab, and an old card with no links draws no chip and no empty block. A browser shows what the scenario suites cannot (layout, stacking, colors, a click), and tests.yml's suites install none.
+# and open their address in a new tab, and an old card with no links shows no chip and no empty block. A browser shows what the scenario suites cannot (layout, stacking, colors, a click), and tests.yml's suites install none.
 # DEVIATION from "every check runs in tests.yml", with its reason: as in all-boards.yml, this one needs a browser download, so it runs on its own and only when what it covers can have changed.
 name: link-chips
 on:
