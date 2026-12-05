@@ -874,6 +874,13 @@ try:
                 check("... its item links and posts stay under /main/: an item at /main/items/<id>, a form posting to /main/items/<id>/answer, no data-base, nothing under another board",
                       'href="/main/items/a2"' in one and [a for a in actions(one) if "/items/" in a] and all(re.fullmatch(r"/main/items/a\d+/answer", a) for a in actions(one) if "/items/" in a) and 'data-base="/' not in one and not re.search(r'(?:href|action)="/(?:side|lag|bad|nope|gone|ghost)/items', one), actions(one)[:4])
                 check("... an answer from it comes back to this page (the row script returns to location.pathname, and the combination it was showing)", "bb&&m2?location.pathname" in one and "pageScope(" in one and "answer-tokens" in one)
+                from stackshot.web.ui import render as _R
+                _js = _R._ANSWER_JS; _sub = _js[_js.index("fetch(F.action"):]
+                _hook = _sub.index("ssBrief.row(F,j.sent))return"); _repl = _sub.index("location.replace(to)")
+                check("... a row's answer is handed to the brief's script before any navigation: the in-place hook comes ahead of the one location.replace, is taken for every form.hanswer whenever the page has ssBrief.row, and the reload stays only behind it (a page without the brief script)",
+                      _hook < _repl and "if(F.matches('form.hanswer')&&window.ssBrief&&ssBrief.row){" in _sub[:_hook] and _sub.count("location.replace(") == 1 and "ssBrief.row" in one and "row:function(f,code)" in one, (_hook, _repl))
+                _row = one[one.index("row:function(f,code)"):one.index("takes:function(a)")]
+                check("... ssBrief.row takes every row in place: it answers true both for a row whose link names no item it reads (dimmed as Sent) and for one it does (never `return false`), so the reload cannot run on a page that has the script", "return false" not in _row and _row.count("return true") == 2 and "rowDim(li" in _row, _row[:300])
                 # the page of `/`, the same renderer
                 r = preq("/", ADA); allp = r.text
                 tips = re.search(r'<nav class="bchips".*?</nav>', preq("/", ADA).text, re.S).group(0)
