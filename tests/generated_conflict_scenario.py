@@ -11,7 +11,8 @@ page AND a hand-written file is declined, nothing pushed; (c) the snapshot alone
 helper itself is run twice on a branch that main already got ahead of (the second run, on the pushed head, finds nothing to merge and declines).
 
     tests/run-suite generated_conflict        -> exit 0 / 1"""
-import json, os, pathlib, shutil, subprocess, sys, tempfile
+import json, os, pathlib, shutil, subprocess, sys
+import _scratch
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 HELPER = os.path.join(STACK, "tools", "snapshot_regen.py")
@@ -29,7 +30,7 @@ if sys.argv[1] == "update": SNAP.write_text(live())
 elif sys.argv[1] == "check": sys.exit(0 if SNAP.read_text() == live() else 1)
 '''
 
-tmp = tempfile.mkdtemp(prefix="genconflict-")
+tmp = _scratch.mkdtemp(prefix="genconflict-")
 ROOT = pathlib.Path(tmp)
 ENV = {"PATH": os.environ["PATH"], "HOME": str(ROOT / "home"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "TMPDIR": tmp}
 AUTHOR = ["-c", "user.name=Test Author", "-c", "user.email=author@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
