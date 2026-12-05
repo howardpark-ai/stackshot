@@ -285,6 +285,12 @@ The reference links of a decision (the Gmail draft, canvas, page or mockup to op
 draft text: the card shows these as clickable chips beside the ask, and the paste box holds only text to paste. links=[] (or "none") removes them; a write that does not pass links keeps the stored ones. A write that changes them while
 the item stands on his move counts as changing its question, as a change to the draft or the options does.
 
+## param DRAFT_HEAD
+The header facts of an email in `draft`: draft_head={"from": "...", "to": "...", "cc": "...", "subject": "...", "attachments": ["report.pdf"]}, at least one key; from, to, cc and subject one line of at most {{HEAD_LINE_MAX}}
+characters each, 1 to {{HEAD_ATT_MAX}} attachments. The card shows them above the paste box and Copy never takes them: the draft holds the body alone (no From, To, Cc, Subject or Attachments line in it). Needs a draft.
+"in_gmail_draft": true says the session sends the Gmail draft itself and the text is in it: the box is then not drawn (the head still is), and links must hold that Gmail draft to open. A write that does not pass draft_head
+keeps the stored one; draft_head={} (or "none") removes it, and so does clear_draft.
+
 ## param OPTIONS
 The alternatives of a decision, one per line: options=[{"label": "Approve", "line": "Approve the schema",
 "recommended": true}, {"label": "Decline", "line": "Wait a week", "recommended": false}]
@@ -342,6 +348,8 @@ draft, with a step that names a text to post, send or paste ({{DRAFT_STEMS}}, an
 links the document that holds the text (an https:// link to a doc, Drive file, Notion page or Slack thread; a GitHub
 issue, pull request or commit link, or a link to the board, does not count). draft="none" (or update clear_draft=true)
 removes it; a create can store one before the step exists.
+An email's From, to, cc, subject and attachments go in draft_head, never into the draft text: the card draws them above the paste box and Copy takes the body alone. When the session sends the Gmail draft itself, set
+"in_gmail_draft": true with the Gmail draft in links, and the card draws the head and the link without a box that would only repeat the draft.
 Reference links for the decision (a Gmail draft, a canvas, a page): pass them as links=[{label, url}], never inside the draft text; the card shows them as clickable chips beside the ask. The paste box holds only text to paste.
 A close, or an answer that takes the ask off his move, drops them.
 

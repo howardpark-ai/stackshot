@@ -43,6 +43,7 @@ from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
 from stackshot.model import brief_text as _brief_text, draft as _draft
 from stackshot.model import faults as _faults
+from stackshot.model import draft_head as _draft_head
 from stackshot.model import ref_links as _ref_links
 from stackshot.model import field_gates as _fg
 from stackshot.model.ids import _norm_id
@@ -565,6 +566,27 @@ def gate_links_arg(links: Any) -> list[dict[str, str]] | None:
     if faults:
         raise _faults.refusals(faults)
     return got
+
+
+def gate_draft_head_arg(head: Any) -> dict[str, Any] | None:
+    """create/update(draft_head=...): the draft's header facts as they are to be stored, {} to clear, None when not passed (draft_head.parse). A bad value is refused with every fault, each naming draft_head and the fix."""
+    got, faults = _draft_head.parse(head)
+    if faults:
+        raise _faults.refusals(faults)
+    return got
+
+
+def draft_head_faults(head: dict[str, Any] | None, has_draft: bool, links: list[dict[str, str]]) -> list[str]:
+    """The faults of a head this write stores (`head`: the mapping, None or {} when the write sets none), given whether the item will hold a draft and the reference links it will hold: a head describes the
+    draft, so it needs one; `in_gmail_draft` hides the box, so it needs the Gmail address in links to open instead."""
+    if not head:
+        return []
+    out = []
+    if not has_draft:
+        out.append("Refused: draft_head describes the draft's header; pass the draft too (the body text to paste), or leave draft_head out")
+    if head.get("in_gmail_draft") and not _draft_head.gmail_linked(links):
+        out.append("Refused: draft_head in_gmail_draft says the text is in the Gmail draft, so the box is not drawn; links must then hold that Gmail draft (https://mail.google.com/...) to open it")
+    return out
 
 
 def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
@@ -1627,7 +1649,7 @@ def _ask_pre_read(gid: str, item: dict[str, Any]) -> "dict[str, Any]":
     for k in _ASK_HELD_TEXT_KEYS:
         v = meta.get(k)
         held += [e.get("text") if isinstance(e, dict) else e for e in (v if isinstance(v, list) else [v])]
-    return {"gid": gid, "ask": h.ask_stands(item), "rec": dict(_askl.rec_of(meta)), "look": _askl.look_back(meta), "meta": {k: meta.get(k) for k in ("draft", "options", "links")}, "old": "\n".join(x for v in held for x in _askl.text_leaves(v) if x.strip())}
+    return {"gid": gid, "ask": h.ask_stands(item), "rec": dict(_askl.rec_of(meta)), "look": _askl.look_back(meta), "meta": {k: meta.get(k) for k in ("draft", "draft_head", "options", "links")}, "old": "\n".join(x for v in held for x in _askl.text_leaves(v) if x.strip())}
 
 
 def gate_contact(name: str, project: str, keep: tuple[str, ...] = ()) -> str:
