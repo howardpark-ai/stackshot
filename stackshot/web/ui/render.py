@@ -71,6 +71,7 @@ from stackshot.model import model as _model   # the item model: dead, alive or w
 from stackshot.model import last_activity as _lastact   # the item's last-activity record: the On agent rows and the item page show it (act_parts)
 from stackshot.web import home as _home   # the home page's three lists on that model: Your move, On agent, Waiting (home.py)
 from stackshot.waits import handoff as _ho   # "handed to X, not yet taken" on an On agent row (handoff.py)
+_AGE_LABEL = {_home.YOUR_MOVE: "age.label.mine", _home.AGENTS: "age.label.agent_since", RELEASE_LIST: "age.label.release", _home.WAITING: "age.label.wait"}      # what each list's age counts (the string table's keys); Waiting's slot is its end date and the age is its hover, so its label shows only where another member's move has no slot
 LIST_ORDER = (_home.YOUR_MOVE, _home.AGENTS, RELEASE_LIST, _home.WAITING)      # the four lists in the order the home page and the project page draw them
 from stackshot.waits import watchers as _watch   # a relay's subject and the chases logged on a wait (watchers.py)
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
@@ -925,10 +926,11 @@ _SST_HEAD = ("<script>window.SSD=" + json.dumps(_i18n.js_table("en")).replace("<
              "return f?s.replace(/\\{(\\w+)\\}/g,function(m,x){return f[x]==null?m:f[x]}):s}</script>")
 # How long ago, in script: the same forms as i18n.fmt_age ("just now", "12m ago", "3h ago" to 48 h, "5d ago"; q: the ">21h ago" mark of a silence's start), from the table's age.* keys.
 _AGE_FN = ("function fa(s,q){var m=Math.floor(Math.max(s,0)/60),k=m<60?'age.min':m<2880?'age.hour':'age.day',n=m<60?m:m<2880?Math.floor(m/60):Math.floor(m/1440);"
-           "return q?'>'+SST(k,{n:n}):s<60?SST('age.now'):SST(k,{n:n})}")
+           "return q?'>'+SST(k,{n:n}):s<60?SST('age.now'):SST(k,{n:n})}"
+           "function fl(l,s){var m=Math.floor(Math.max(s,0)/60);return SST(l,{age:m<1?SST('age.span_now'):SST(m<60?'age.dur_min':m<2880?'age.dur_hour':'age.dur_day',{n:m<60?m:m<2880?Math.floor(m/60):Math.floor(m/1440)})})}")      # an age that says what it counts (i18n.fmt_label)
 # The ages kept current in script: every [data-ts] (epoch seconds) is redrawn every 30 s, and the "rendered" line of the home page goes grey when its stamp is older than its limit. The home page and the all-boards page run it the same.
 _TICK_JS = ("function dur(s){var m=Math.floor(Math.max(s,0)/60);return m<60?m+'m':m<2880?Math.floor(m/60)+'h':Math.floor(m/1440)+'d'}" + _AGE_FN +
-            "\nfunction tick(){var n=Date.now()/1000;document.querySelectorAll('[data-ts]').forEach(function(e){var s=n-(+e.getAttribute('data-ts'));e.textContent=fa(s,e.hasAttribute('data-q'))});\n\n"
+            "\nfunction tick(){var n=Date.now()/1000;document.querySelectorAll('[data-ts]').forEach(function(e){var s=n-(+e.getAttribute('data-ts'));var l=e.getAttribute('data-l');e.textContent=l?fl(l,s):fa(s,e.hasAttribute('data-q'))});\n\n"
             "var g=document.getElementById('rendered'),gs=g&&g.querySelector('[data-ts]');if(gs)g.classList.toggle('old',n-(+gs.getAttribute('data-ts'))>+g.getAttribute('data-stale'))}\n"
             "tick();setInterval(tick,30000);")
 # The last activity of an On agent row, kept current in script: every [data-at] (epoch seconds of the activity) is redrawn every 30 s. The age (.ir-age) says it as i18n.fmt_span does ("<1m", "46m", "1h 44m", "2d 3h", the age.span_* keys), the
@@ -939,7 +941,7 @@ _ACT_WORD = {_lastact.OK: "home.act.active", _lastact.WARN: "home.act.quiet", _l
 _LACT_JS = ("function lact(){var n=Date.now()/1000;document.querySelectorAll('[data-at]').forEach(function(e){var s=n-(+e.getAttribute('data-at'));if(s<-%d)return;s=Math.max(s,0);var m=Math.floor(s/60),"
             "b=s>%d?'bad':s>=%d?'warn':'ok';e.setAttribute('data-b',b);"
             "e.textContent=e.classList.contains('ir-pill')?e.getAttribute('data-w-'+b):"
-            "m<1?SST('age.span_now'):m<60?SST('age.span_min',{m:m}):m<1440?SST('age.span_hour',{h:Math.floor(m/60),m:m%%60}):SST('age.span_day',{d:Math.floor(m/1440),h:Math.floor(m%%1440/60)})})}"
+            "(function(a){var l=e.getAttribute('data-l');return l?SST(l,{age:a}):a})(m<1?SST('age.span_now'):m<60?SST('age.span_min',{m:m}):m<1440?SST('age.span_hour',{h:Math.floor(m/60),m:m%%60}):SST('age.span_day',{d:Math.floor(m/1440),h:Math.floor(m%%1440/60)}))})}"
             "lact();setInterval(lact,30000);document.addEventListener('stackshot:swapped',lact);") % (int(_lastact.SKEW_S), _lastact.BAND_BAD_S, _lastact.BAND_WARN_S)
 _APP_HEAD = _SST_HEAD + ('<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">'
              f'<link rel="apple-touch-icon" href="{icon_href("apple-touch-icon.png")}">'          # 180 px, opaque (auth/signin.py _APP_ICONS)
@@ -1070,7 +1072,7 @@ def _landing() -> str:
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return "/" if _mb.enabled() else under("/")
 def _view(path: str) -> str:
-    """The address of a view the side panel and the count cards link to (`/audits`, `/runners`, `/projects`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
+    """The address of a view the side panel, the count cards and a project's name link to (`/audits`, `/runners`, `/projects`, `/<page key>`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return _mb.own_view(path) if _mb.enabled() else under(path)
 def _logout_ui() -> str:
@@ -1386,7 +1388,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&drag){e.pre
 # and keeps its label, and the card around the form (the home row, else the form) carries data-sending, which dims it. The POST asks for JSON ({sent}, and for a home row {to}, the page the redirect would open);
 # on success the page opens there, on any failure the card, the label and the typed text come back as they were and the .aerr line says why.
 _ANSWER_JS = r"""<script>(function(){if(!window.fetch||!window.URLSearchParams)return;
-function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
+function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')&&!/^\/projects\//.test(location.pathname)?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.disabled=!on})}
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
@@ -1583,7 +1585,7 @@ var t=e.target;if(!t||!t.matches||!t.matches(Q))return;var f=t.form;if(!f)return
 if(!mod&&(e.shiftKey||e.altKey||touch()))return;
 e.preventDefault();if(e.repeat)return;var b=f.querySelector('button[name=act]');if(!b||b.disabled)return;if(f.requestSubmit)f.requestSubmit(b);else b.click()})})();</script>"""
 _HOME_JS = r"""(function(){var T={},SK='ss-home-scroll';
-function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
+function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')&&!/^\/projects\//.test(location.pathname)?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function bs(f){var b=f.getAttribute('data-base');return b?[b,'answer-tokens'].join('/'):'@ROOT@/answer-tokens'}
 function kf(f){return bs(f)+'|'+f.getAttribute('data-gid')}
 function run(){var F=[].slice.call(document.querySelectorAll('form.hanswer[data-gid]'));if(!F.length)return;if(!window.fetch){F.forEach(function(f){f.hidden=true});return}
@@ -2324,14 +2326,16 @@ class Board:
         for pre, sc in _SC_PRE.items():
             if k.startswith(pre): return sc
         return _SC_DEFAULT
-    def stamp(self, t, cls="", quiet=False):
+    def stamp(self, t, cls="", quiet=False, label=""):
         """HTML: a time shown as its age (">21h ago" when it only marks the start of a silence), the full time in an instant CSS
-        tooltip (a native title waits ~1 s); the page script keeps the age current. title="" stops a card's own title popping up."""
+        tooltip (a native title waits ~1 s); the page script keeps the age current. title="" stops a card's own title popping up.
+        `label` (an age.label.* key) says what the age counts, "in the release queue for 11m": the text is that template's, and data-l names it so the script's redraw says the same."""
         s_ = (self.now - t).total_seconds()
         at = f"{t:%Y-%m-%d %H:%M} {_cfg.tz_abbr(t)}"
-        return (f'<span class="tip{" " + cls if cls else ""}" data-ts="{int(t.timestamp())}"{" data-q" if quiet else ""} '
-                f'data-tip="{esc(_t("item.when.no_change_since", when=at) if quiet else at)}" title="">'
-                f'{_i18n.fmt_age(s_, quiet=True) if quiet else ago(s_)}</span>')
+        text = esc(_i18n.fmt_label(label, s_)) if label else _i18n.fmt_age(s_, quiet=True) if quiet else ago(s_)
+        lbl = f' data-l="{label}"' if label else ""
+        return (f'<span class="tip{" " + cls if cls else ""}" data-ts="{int(t.timestamp())}"{" data-q" if quiet else ""}{lbl} '
+                f'data-tip="{esc(_t("item.when.no_change_since", when=at) if quiet else at)}" title="">{text}</span>')
     def anchor_entries(self, page):
         """One page's anchors from the anchors file, as clean dicts (clean_anchor_entries)."""
         return clean_anchor_entries(self.anchors.get(page))
@@ -3047,8 +3051,8 @@ class Board:
         # ---- the sidebar: mover, owner and creator first, then project, then, priority, wake, anchors, the GitHub issue
         tk = proj_top(r) or pk                        # the project it shows is the top-level one; the link stays the page the item is filed on (pk), as the gbrain page link below does
         has_proj_page = (pk in self.proj or tk in self.proj) and bool(self.label_scope(tk))      # the Project field already names it through proj_label, scope and all, but only on a multi-scope instance (label_scope's own rule): the sidebar's own Group field below is left out then, so the group is read once, not twice; a single-scope instance has no scope on the Project row (label_scope hides it there too), so Group still carries it
-        if pk in self.proj: prj = f'<a href="{e(under("/" + pk))}">{e(self.proj_label(tk))}</a>'
-        elif tk in self.proj: prj = f'<a href="{e(under("/" + tk))}">{e(self.proj_label(tk))}</a>'      # the filed page has no row of its own: the project's page stands in
+        if pk in self.proj: prj = f'<a href="{e(_view("/" + pk))}">{e(self.proj_label(tk))}</a>'
+        elif tk in self.proj: prj = f'<a href="{e(_view("/" + tk))}">{e(self.proj_label(tk))}</a>'      # the filed page has no row of its own: the project's page stands in
         elif pk: prj = (f'<code>{e(tk)}</code> <span class="dim">·</span> ' if tk != pk else "") + f'<code>{e(pk)}</code> <span class="aflag">{_t("item.page_missing")}</span>'      # the flag sits beside the page that is missing, the one the item is filed on
         else: prj = f'<span class="dim">{_t("item.no_project")}</span>'
         if mirror: prj += f' <span class="dim">·</span> <a href="{e(mirror)}" target="_blank" rel="noopener">{_t("item.gbrain_page")}</a>'
@@ -3725,8 +3729,14 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         return {_home.YOUR_MOVE: _ui.title(_ui.YOUR_MOVE), _home.AGENTS: _ui.title(_ui.AGENT), RELEASE_LIST: _ui.title(_ui.RELEASE), _home.WAITING: _ui.title(_ui.WAITING)}[which]
     def queued_release_ids(self):
         """The ids of the items linked to a pull request whose release is in the release script's queue (ui/releasing.py: that release is running; the link is an anchor, an open step's proof or an open step's words): read once per Board, one systemctl call, no GitHub call."""
-        if getattr(self, "_rel_ids", None) is None: self._rel_ids = _rel.queued_items(self.scoped_urls(), self.rows)
+        if getattr(self, "_rel_ids", None) is None:
+            self._rel_start = _rel.queued_starts(self.scoped_urls(), self.rows)
+            self._rel_ids = set(self._rel_start)
         return self._rel_ids
+    def release_started(self, gid):
+        """When the release of the item's pull request started (epoch seconds; the earliest of its running releases), 0 when it is not known: read with queued_release_ids, once per Board, no GitHub call."""
+        self.queued_release_ids()
+        return (getattr(self, "_rel_start", None) or {}).get(str(gid)) or 0
     def home_lists(self, rows=None):
         """The home page's four lists (of the given open rows, default every open item): home_pairs, with the items whose pull request is in the release queue taken out of On agent and out of Waiting into Queued for release (RELEASE_LIST), same order. A running release
         is the one thing that item is doing, so it reads there and nowhere else, whether the item sat On agent or read as waiting (a next line that says it waits, a wait on a release). An item on Your move stays there (it needs him), and an item whose release has not been queued yet stays where it was."""
@@ -4139,11 +4149,11 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         o = self._sess_obj(r) or {}
         fleet = [x.get("name") for x in self.sess.values() if isinstance(x, dict)]
         return tuple(dict.fromkeys(str(x) for x in who + names + [o.get("name")] + fleet if x))
-    def act_parts(self, r):
+    def act_parts(self, r, labelled=False):
         """The last activity of an open item (its metadata.last_activity record, model/last_activity.py) as an On agent row and the item page draw it: (age_html, line_html), None when the item has no record or is parked (on hold, or after
         another item: nothing is expected of it, so no idle flag). The age is the time since the activity ("46m", "1h 44m", "2d 3h"), drawn on the title line in place of the age since the row's state began; the line is the pill (active
         under 45 minutes, quiet to an hour, idle over 1 h) and "Last: <what it was> at <HH:MM>" (the date too when it was not today). Both carry the activity's time in data-at, which the page script (_LACT_JS) keeps current, with the band in data-b.
-        The age is taken from the render's own clock here, so a page with no script says the same."""
+        The age is taken from the render's own clock here, so a page with no script says the same. `labelled` (the home row): the age says what it counts, "last activity 1h 44m ago" (the item page has its own label beside it)."""
         if r.get("status") != "open" or is_parked(r): return None
         rec = _lastact.read(r, self.now.timestamp())      # a record stamped more than SKEW_S ahead of the clock is none: the old age and no line, never "<1m" for a time that has not come
         if not rec: return None
@@ -4154,7 +4164,8 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         words = {k: _t(v) for k, v in _ACT_WORD.items()}
         clock = f"{t:%H:%M}" if t.date() == self.now.date() else self.when(rec["at"])
         tip = esc(_t("home.last_tip", when=self.when(rec["at"]), tz=_cfg.tz_abbr(t)))
-        age = f'<span class="tip ir-age" data-at="{int(rec["at"])}" data-b="{b}" data-tip="{tip}" title="">{esc(_i18n.fmt_span(sec))}</span>'
+        age = (f'<span class="tip ir-age" data-at="{int(rec["at"])}" data-b="{b}" data-l="age.label.agent" data-tip="{tip}" title="">{esc(_t("age.label.agent", age=_i18n.fmt_span(sec)))}</span>' if labelled
+               else f'<span class="tip ir-age" data-at="{int(rec["at"])}" data-b="{b}" data-tip="{tip}" title="">{esc(_i18n.fmt_span(sec))}</span>')
         line = (f'<span class="ir-pill" data-at="{int(rec["at"])}" data-b="{b}" data-w-ok="{esc(words[_lastact.OK])}" data-w-warn="{esc(words[_lastact.WARN])}" data-w-bad="{esc(words[_lastact.BAD])}">{esc(words[b])}</span>'
                 f'<span class="ir-lwhat">{esc(_t("home.last", what=rec["what"], time=clock))}</span>')
         return age, line
@@ -4173,12 +4184,13 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         have a part in it (home_step), and the draft only on an item whose member they are."""
         e = esc; m = r["metadata"]; gid = r["gid"]
         ts = _home.since(r, mod, same_ref)
+        if which == RELEASE_LIST: ts = self.release_started(r["gid"]) or ts      # Queued for release counts from when the release started, not from the item's hand-off; no known start leaves the item's own age
         t0 = datetime.datetime.fromtimestamp(ts, self.now.tzinfo) if ts else None
         cls = _home.age_class((self.now - t0).total_seconds()) if (which == _home.YOUR_MOVE and t0) else ""
-        age = self.stamp(t0, "ir-age" + (f" {cls}" if cls else "")) if t0 else ""
+        age = self.stamp(t0, "ir-age" + (f" {cls}" if cls else ""), label=_AGE_LABEL.get(which, "")) if t0 else ""      # every list's age says what it counts
         theirs = which == _home.WAITING and mod.state == _model.ALIVE      # another member's move, listed in the viewer's Waiting
         if which == _home.WAITING and not theirs: age = self.wait_end_slot(mod, t0)      # Waiting is sorted by end date, so its slot shows the end date; the age is the hover
-        act = self.act_parts(r) if which == _home.AGENTS else None      # On agent: the age is the time since the item's last activity, with the pill and what it was under the mover; an item with no record keeps the old age and has no line
+        act = self.act_parts(r, labelled=True) if which == _home.AGENTS else None      # On agent: the age is the time since the item's last activity, with the pill and what it was under the mover; an item with no record keeps the old age and has no line
         if act: age = act[0]
         who = []
         if which in (_home.AGENTS, RELEASE_LIST):      # Queued for release rows are On agent rows: the mover, or the hand-off not yet taken
@@ -4243,7 +4255,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         own sub-page badge and the who line name that); "" for an item with no project. Reads the registry the board already holds, no lookup of its own."""
         k = proj_top(r) or proj_key(r)
         if not k: return ""
-        return _ui.project_line(under("/" + (self.row_of(k) or k)), self.proj_label(k))
+        return _ui.project_line(_view("/" + (self.row_of(k) or k)), self.proj_label(k))
     def sent_notes_html(self):
         """The hidden element the home page's script (_HOME_JS) reads to show the notice of an answer sent from a row: the item page's own notices (one text per ?sent= code, the home wording where it has
         one) and the prefix an issue-numbered id is written with. The home page and the project page carry it, both draw answer forms in their rows; the notice shows after #counts, else after this element."""
@@ -4799,7 +4811,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
             for k in ks:
                 t = self.proj_title(k)
                 # the name opens the project's details page in a new tab; its items, its watch and its gbrain page are there
-                pl = f'<a href="{esc(under("/" + k))}" target="_blank" rel="noopener" title="{esc(t)}">{esc(t)}</a>'
+                pl = f'<a href="{esc(_view("/" + k))}" target="_blank" rel="noopener" title="{esc(t)}">{esc(t)}</a>'
                 declared, ags = self.project_agents(k)
                 cell = (f'<ul class="pagents">{"".join(agent_li(k, *x) for x in ags)}</ul>' if ags
                         else f'<span class="dim">{_t("projects.none_running" if declared else "projects.no_agent")}</span>')

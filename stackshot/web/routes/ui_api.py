@@ -454,7 +454,8 @@ async def site_routing(request: Request):
     key = _details_key(str(request.path_params.get("key", "")))
     if not key:
         return PlainTextResponse("not found", status_code=404)
-    return RedirectResponse(under("/" + key), status_code=301)
+    from stackshot.web.routes import my_boards as _mb
+    return RedirectResponse(_mb.page_at(key), status_code=301)
 
 
 # The daily board audit: the board's "Audit now" button and its "last audit ran" line. Both sit

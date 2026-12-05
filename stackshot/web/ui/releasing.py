@@ -14,6 +14,9 @@ An item is linked to a pull request three ways, any one is enough (Board.queued_
   3. an open step's words (next or checklist) that link the PR's URL or say "PR #N" / "PR N" / "pull request #N", or the status line of an open step (its work line) that does. Done and dropped steps and the description do not count: they say what was, not what is next.
 So a builder's step "release [PR #12](…)" puts its item in the section while PR #12's release runs, with no anchor needed.
 
+A card's age there counts from when its release started (Board.release_started): the unit's ActiveEnterTimestamp (one `systemctl --user show` call over the active units) or, for a release another box told this one, when that
+box first told it (core/release_running.py started()); an item linked to several running releases counts from the earliest; a start that cannot be read leaves the card with the item's own age, as before.
+
 Read once per page render (Board.queued_release_ids); an answer that cannot be had (no systemctl, no user bus, a timeout) is "nothing queued" from the units here, and what a release box told this box is read
 from files: a page never fails or waits on it."""
 from __future__ import annotations
@@ -43,14 +46,50 @@ def _run(argv: list[str]) -> str:
     return subprocess.run(argv, capture_output=True, text=True, timeout=5).stdout
 
 
-def release_units() -> set[int]:
-    """The pull request numbers whose release is running now: its unit is active (started and running) or activating on this box, or the box it runs on told this one (core/release_running.py)."""
-    told = set(_told.running())
+def _unit_prs() -> set[int] | None:
+    """The pull request numbers whose release unit is active or activating on this box; None when systemctl cannot be asked."""
     try:
         out = _run(["systemctl", "--user", "list-units", "--plain", "--no-legend", "--no-pager", "--state=active,activating", "stackshot-release-*.service"])      # i18n: skip  (a systemd unit glob)
     except (OSError, subprocess.SubprocessError):
-        return told
-    return told | {int(n) for n in _UNIT_RX.findall(str(out or ""))}
+        return None
+    return {int(n) for n in _UNIT_RX.findall(str(out or ""))}
+
+
+def release_units() -> set[int]:
+    """The pull request numbers whose release is running now: its unit is active (started and running) or activating on this box, or the box it runs on told this one (core/release_running.py)."""
+    return set(_told.running()) | (_unit_prs() or set())
+
+
+def _unit_starts(prs: set[int]) -> dict[int, float]:
+    """When each unit became active (epoch seconds), by pull request number: one `systemctl --user show` call over the units, unix times. A unit with no time (still activating), or a call that fails, leaves its number out."""
+    if not prs:
+        return {}
+    names = [f"stackshot-release-{n}.service" for n in sorted(prs)]
+    try:
+        out = _run(["systemctl", "--user", "show", "--timestamp=unix", "-p", "Id", "-p", "ActiveEnterTimestamp", *names])      # i18n: skip  (a systemctl call)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    got: dict[int, float] = {}
+    n = 0
+    for line in str(out or "").splitlines():
+        key, _, val = line.partition("=")
+        m = _UNIT_RX.search(val) if key == "Id" else None
+        if m:
+            n = int(m.group(1))
+        elif key == "ActiveEnterTimestamp" and n and re.fullmatch(r"@\d{1,12}", val.strip()) and int(val.strip()[1:]) > 0:
+            got[n] = float(val.strip()[1:])
+    return got
+
+
+def release_starts() -> dict[int, float]:
+    """{pull request number: when its release started (epoch seconds, 0 when unknown)} for every release running now: the unit's start on this box, and the time a release box first told this one of it; the earlier when both are known."""
+    told = _told.started()
+    units = _unit_prs() or set()
+    here = _unit_starts(units)
+    out: dict[int, float] = {n: 0.0 for n in set(_told.running()) | units}
+    for n in out:
+        out[n] = min((x for x in (here.get(n), told.get(n)) if x), default=0.0)
+    return out
 
 
 def own_repo() -> str:
@@ -73,17 +112,24 @@ def pr_of(url: str) -> int:
     return int(m.group(2))
 
 
-def queued_items(scoped: dict[str, list[str]], rows: list[dict] | None = None) -> set[str]:
-    """The ids of the items linked to a pull request whose release is in the queue. `scoped`: item id → the anchor URLs scoped to it (Board.scoped_urls); `rows`: the open items, whose open steps
-    link a pull request too (step_prs). One systemctl read; the steps are read only when some release is running."""
-    prs = release_units()
+def queued_starts(scoped: dict[str, list[str]], rows: list[dict] | None = None) -> dict[str, float]:
+    """The items linked to a pull request whose release is in the queue, by id, each with when its release started: the earliest start of the pull requests it is linked to (epoch seconds, 0 when none is known). `scoped`: item id → the anchor
+    URLs scoped to it (Board.scoped_urls); `rows`: the open items, whose open steps link a pull request too (step_prs). Two systemctl reads (the units, then their start times, the second only when a unit runs); the steps are read only when some release is running."""
+    starts = release_starts()
+    prs = set(starts)
     if not prs:
-        return set()
-    out = {str(g) for g, urls in scoped.items() if any(pr_of(u) in prs for u in urls)}
+        return {}
+    linked = {str(g): {n for n in map(pr_of, urls) if n in prs} for g, urls in scoped.items()}
+    out = {g: ns for g, ns in linked.items() if ns}
     for r in rows or []:
-        if r.get("status") != "completed" and str(r.get("gid")) not in out and step_prs(r.get("metadata"), loose=True) & prs:
-            out.add(str(r["gid"]))
-    return out
+        if r.get("status") != "completed" and str(r.get("gid")) not in out and (ns := step_prs(r.get("metadata"), loose=True) & prs):
+            out[str(r["gid"])] = ns
+    return {g: min((starts[n] for n in ns if starts[n]), default=0.0) for g, ns in out.items()}
+
+
+def queued_items(scoped: dict[str, list[str]], rows: list[dict] | None = None) -> set[str]:
+    """The ids of the items linked to a pull request whose release is in the queue (queued_starts without the times)."""
+    return set(queued_starts(scoped, rows))
 
 
 def step_prs(meta: dict | None, keeper: str = "", loose: bool = False) -> set[int]:

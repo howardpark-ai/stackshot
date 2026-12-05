@@ -56,13 +56,13 @@ _BACK_SCOPED = re.compile(r"([^?#]*)\?board=([a-z0-9][a-z0-9-]*(?:,[a-z0-9][a-z0
 
 
 def _answer_back_scoped(v: str) -> tuple[tuple[str, str] | None, str]:
-    """`_answer_back` of `v`, and the combination `a,b` when `v` is `<the landing page>?board=a,b` (with an optional anchor): the query is cut off before the one check of the path, and only the landing page (`/`, under the prefix when it has one)
-    may carry it. The scope is "" for any other address; names are checked later against the person's boards, as `?board=` is."""
+    """`_answer_back` of `v`, and the combination `a,b` when `v` is `<the landing page or a project's page>?board=a,b` (with an optional anchor): the query is cut off before the one check of the path, and only the landing page (`/`, under the
+    prefix when it has one) and a project's page (`/projects/...`, its address in the shell is `/projects/<p>?board=<b>`) may carry it; an item's page may not. The scope is "" for any other address; names are checked later against the person's boards, as `?board=` is."""
     m = _BACK_SCOPED.fullmatch(str(v or ""))
     if not m:
         return _answer_back(v), ""
     back = _answer_back(m.group(1) + (m.group(3) or ""))
-    return (back, m.group(2)) if back and back[0] == "/" else (None, "")
+    return (back, m.group(2)) if back and (back[0] == "/" or back[0].startswith("/projects/")) else (None, "")
 
 
 async def item_answer(request: Request):
@@ -104,7 +104,10 @@ async def item_answer(request: Request):
         if code in ("done", "donenote", "stepreply"):     # and who takes it from here: a session name, which the page shows only when it is one of the fleet's it knows
             try: q["then"] = _session_label(str(_model.derive(_load(gid)).mover or ""))[:80]
             except Exception: pass
-        to = under(path) + "?" + urlencode(q) + frag
+        if scope and path != "/":      # a project's page in the shell: its address is `<path>?board=<boards>`, the one address (under() would make it the old `/<board>/projects/..`, which the page moves back and drops `sent` and `item` on the way)
+            to = path + "?" + urlencode({"board": scope, **{k: v for k, v in q.items() if k != "scope"}}, safe=",") + frag
+        else:
+            to = under(path) + "?" + urlencode(q) + frag
     else:
         to = ""
     if request.headers.get("accept", "").strip().lower() == "application/json":      # a script that asks for the code itself gets it in place of the redirect; every gate above is the same for it. With a `back` (the home page's row) it also gets `to`, the address the redirect would go to, so the page opens it without a second read of the page

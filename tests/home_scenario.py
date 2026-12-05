@@ -632,6 +632,23 @@ console.log(JSON.stringify(out));
           _go[:4] == [False, True, True, False], (_go, _gr.stderr[:300]))
     check("home answer: a form with no token is cancelled, a form that is not an answer form is left alone, another answer form is not held by the first one's window",
           _go[4:] == [True, False, False, False], (_go, _gr.stderr[:300]))
+# pageScope, run in node over a stub location (no browser): a project page keeps its `board` in the address after a send (?sent= present, the redirect carried `board=`), so the next answer's back= still names the board;
+# the home page, whose redirect carries `scope=` with a send, is unchanged. The function is cut out of the page script by its own text.
+_ps0 = _hj.find("function pageScope(k){")
+_ps1 = _hj.find("\n", _ps0) if _ps0 >= 0 else -1
+check("project page scope: pageScope is found in the page script", _ps0 >= 0 and _ps1 > _ps0, _ps0)
+if _ps0 >= 0 and shutil.which("node"):
+    _ps_js = r"""
+const src = require('fs').readFileSync(0, 'utf8');
+function scope(path, search) { const ctx = {URLSearchParams, location: {pathname: path, search}}; require('vm').runInNewContext(src + ';this.r = pageScope("?board=")', ctx); return ctx.r; }
+console.log(JSON.stringify([scope('/projects/x', '?board=b&sent=done&item=5'), scope('/projects/x', '?board=a,b&sent=done&item=5'), scope('/projects/x', '?board=b'),
+  scope('/', '?sent=done&item=5&scope=b'), scope('/', '?board=b'), scope('/', '?sent=done&item=5&board=b'), scope('/projects/x', '')]));
+"""
+    _pr = subprocess.run(["node", "-e", _ps_js], input=_hj[_ps0:_ps1], capture_output=True, text=True, timeout=30)
+    _po = json.loads(_pr.stdout) if _pr.returncode == 0 and _pr.stdout.strip() else []
+    check("project page scope: after a send the project page's address keeps its board (so a second answer's back= names it), with one board or several, and with none sent it is as before",
+          _po[:3] == ["?board=b", "?board=a,b", "?board=b"] and _po[6:] == [""], (_po, _pr.stderr[:300]))
+    check("project page scope: the home page is unchanged (a send there reads `scope`, not `board`; with no send it reads `board`)", _po[3:6] == ["?board=b", "?board=b", ""], (_po, _pr.stderr[:300]))
 _aj = render._ANSWER_JS
 check("send pending: the home page carries the one shared send script once (the item page's), every home answer form (decision and step) has the error line it shows a refusal in, and the script is not a copy per form",
       h.count(_aj) == 1 and "form.ianswer,form.hanswer" in _aj and re.findall(r"<form class=\"hanswer.*?</form>", h, re.S) and all(f.count(chr(60) + "p class=\"isent warn aerr\" role=\"alert\" hidden></p>") == 1 for f in re.findall(r"<form class=\"hanswer.*?</form>", h, re.S)), None)
