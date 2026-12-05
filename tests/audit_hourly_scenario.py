@@ -31,7 +31,7 @@ network, no model call, no message sent.
   24 a mover's own status write with new text is the item's hourly update (kind `update`, the text its words, the row reads it), as the audit's line is: the same text again, a write by anyone but the mover and a cleared status
      are not; the audit's own line still stamps beside it and the newer of the two is the record
   26 the first line is owed after 45 minutes without activity (`hourly.EVERY`, the same as `FAST_GAP`), so it lands inside the hour: none at 44 minutes, one at 46, the cadence after it and the slow stretch unchanged, the constants pinned by value, the idle hand-over still waits a full hour, a tied pull request's event still verifies within the hour
-  27 an idle line says why nothing was verified in one short clause after the unchanged words `idle, nothing verified`: a busy pane that proves nothing of this item (the mover's other items on agents), a pane that is idle, at a shell, asleep or not given,
+  27 an idle line says why nothing was verified in one short clause after the unchanged words `idle, nothing verified`: a busy pane that proves nothing of this item (the mover's other items on agents), a pane that is idle, turn over with a background shell running, asleep or not given,
      a subagent tied to other items or none running, no recorded event in the hour; the clause is capped, stored whole, and every reader (kind, `idle_marked`, the idle hand-over, `get`, the History) is unchanged
   20 the tie by description first, a read error kept for the pass, a front test that raises
 
@@ -1090,9 +1090,10 @@ check("27 busy pane, three other items on agents: the clause names the busy pane
 wipe27(); put(1, act=90); put(2, act=90); panes["home-peer"] = "busy"; tick()
 check("27 busy pane, one other item on an agent: singular", idle27(1) == IDLE27(now0) + f" (the mover's pane is busy, but it carries 1 other item on an agent; {NO_SUB}; {NO_EV})", idle27(1))
 # a pane that is not in a turn: its state in the snapshot is the reason
-for st, words in (("idle", "the mover's pane is idle"), ("shell", "the mover's pane is at a shell"), ("sleeping", "the mover's pane is asleep"), ("dozing", "the mover's pane is dozing")):
+for st, words in (("idle", "the mover's pane is idle"), ("shell", "the mover's turn is over, a background shell still runs"), ("sleeping", "the mover's pane is asleep"), ("dozing", "the mover's pane is dozing")):
     wipe27(); put(1, act=90); panes["home-peer"] = st; tick()
     check(f"27 a pane that is {st}: the clause says so", idle27(1) == IDLE27(now0) + f" ({words}; {NO_SUB}; {NO_EV})", idle27(1))
+check("27 the words for a shell pane never say the pane is at a shell (the word is Claude's own status: a background shell runs after the turn is over)", "at a shell" not in HR.PANE_STATE["shell"] and "background shell" in HR.PANE_STATE["shell"], HR.PANE_STATE["shell"])
 # a pane word the pass is not given (an empty one, or a reading that raises); a missing, old or unread snapshot never gets here: the line is audit_unknown
 for st in ("", "boom"):
     wipe27(); put(1, act=90); panes["home-peer"] = st; tick()
