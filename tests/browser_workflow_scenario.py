@@ -92,7 +92,7 @@ check("each job's own timeout holds its checks' budgets", jobs["home-look"]["tim
 uploads = {j: [s for s in jobs[j]["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact")] for j in ("home-look", "light-checks", "brief-queue")}
 check("each job that draws screenshots uploads them even after a failure, and a run with none uploads nothing", all(len(u) == 1 and u[0]["if"] == "always()" and u[0]["with"]["if-no-files-found"] == "ignore" for u in uploads.values()), uploads)
 for env_name in ("ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "MAIN_USER_SHOTS"):
-    check(f"{env_name} is a folder under the uploaded one in light-checks", f"{env_name}:" in str(jobs["light-checks"]["steps"]) and "browser-shots" in str(jobs["light-checks"]["steps"]), env_name)
+    check(f"{env_name} is a folder under the uploaded one in light-checks", f"'{env_name}'" in str(jobs["light-checks"]["steps"]) and "browser-shots" in str(jobs["light-checks"]["steps"]), env_name)
 check("home-look's screenshots are the HOME_LOOK_SHOTS folder it uploads", "HOME_LOOK_SHOTS" in str(jobs["home-look"]) and "home-look-shots" in str(jobs["home-look"]))
 
 # ================================================================= 4. the one shared setup, and the caches
@@ -114,7 +114,7 @@ OLD_FILES = ["all-boards", "answer-frame", "brief", "canvas", "explain", "home-l
 check("the eight old workflow files are gone", not any((WF_DIR / f"{n}.yml").exists() for n in OLD_FILES), [n for n in OLD_FILES if (WF_DIR / f"{n}.yml").exists()])
 tracked = subprocess.run(["git", "-C", STACK, "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0")
 pat = re.compile(r"(?:workflows/|\b)(?:" + "|".join(OLD_FILES) + r")\.yml")
-mine = {"tests/browser_workflow_scenario.py"}
+mine = {"tests/browser_workflow_scenario.py", ".github/workflows/browser.yml", "tools/browser_plan.py"}   # these two say what they replace
 left = {}
 for f in tracked:
     if not f or f in mine: continue
