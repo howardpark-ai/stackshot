@@ -1,0 +1,5 @@
+[page_gate]                                         # the pane-side gate (stackshot/projects/pages.py, hooked on every machine): a page debt is said at the next prompt while it
+                                                    # is owed, and a keeper is shown its pages' Current state at session start. The Stop hook asks nothing about
+                                                    # pages (the end-of-turn page question and its `mode`/`block_after` keys were retired)
+keeper_currency = "keepers"                        # a page keeper's debt settles only on a Current-state edit. "keepers" = every session that keeps an active page | "all" | "off" | a list of session names
+

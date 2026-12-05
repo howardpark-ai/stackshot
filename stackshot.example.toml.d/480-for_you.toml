@@ -1,0 +1,5 @@
+[for_you]                                           # the owner's For you list: rows on the board for what he should see; see docs/for-you-and-closed.md
+slack_command = ""                                  # an urgent row (a due date within 24 h) is also posted once to Slack by this command: an argv
+                                                    # (e.g. "/path/to/post-to-slack.sh"), the text on its standard input, exit 0 = posted. "" (the default) = no Slack
+                                                    # path: stackshot holds no Slack posting credential of its own, so name a script that already posts
+

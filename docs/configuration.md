@@ -4,7 +4,7 @@ What this page covers: the config file, where it is read from, host words, and t
 
 An instance is one TOML file outside this repository: `$STACKSHOT_CONFIG`, else `~/.config/stackshot/stackshot.toml`,
 else a `stackshot.toml` next to the code, else the shipped `stackshot.example.toml` (see `stackshot/core/config.py`). Only one file is
-read; nothing is merged. The table lists every key of `stackshot.example.toml` with its example value. "Yes" in the last
+read; nothing is merged. The table lists every key of `stackshot.example.toml` with its example value (that file is generated from the fragments in `stackshot.example.toml.d/`: to add or change a key, edit its table's fragment and run `python3 tools/example_toml_parts.py`). "Yes" in the last
 column marks what a second person must set; "if used" marks what matters only with that optional piece.
 
 A running process reads the file again without a restart: the server on `systemctl --user reload` (SIGHUP, sent when `stackshot-reload.path` sees the file change), and a client box's puller (puller 13) by itself, once per poll cycle, when the file it was started with has changed (a `stackshot.toml` that is a link into another repository is watched at its target, and a link pointed at another file counts as a change). A valid file replaces the running config at once; a broken one is logged and the running config kept; the restart-only keys keep their running value until the next restart. A key marked "Live" is read where it is used, so the next read sees the new value.

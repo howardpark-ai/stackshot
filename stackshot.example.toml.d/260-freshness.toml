@@ -1,0 +1,5 @@
+[freshness]                                         # an active open item reads stale when it has gone this many days without being confirmed (computed, never sent):
+call_days = 1                                       # needs decision (your call)
+agent_days = 1                                      # no needs (on agent)
+external_days = 3                                   # needs external (on others). Parked items are never stale; nor are completed ones
+

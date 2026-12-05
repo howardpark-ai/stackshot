@@ -1,8 +1,9 @@
 # Files one step writes: a pull request may change them only by running their generator (tools/single_writer.py, the `single-writer` job of tests.yml).
 # One path per line. A file is listed only when it has a generator that GENERATORS in tools/single_writer.py knows; a hand-written file is not listed.
-# Not listed, for want of a generator: stackshot.example.toml, docs/configuration.md, docs/configuration-integrations.md (hand-written; see docs/development.md).
+# Not listed, for want of a generator: docs/configuration.md, docs/configuration-integrations.md (hand-written; see docs/development.md).
 tests/tool_text.snapshot.json
 docs/board-ui.md
 docs/front-door.md
 docs/item-model.md
 docs/stall-and-ladder.md
+stackshot.example.toml

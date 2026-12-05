@@ -1,0 +1,6 @@
+[presence]                                          # when the owner counts as there for a front agent's pane. The prompt hook of another repo writes <state>/prompts/<session id> (epoch seconds,
+                                                    # the last time he typed in that pane); stackshot only reads it. An item notice reaches a front agent only while he is there AND the agent touched the item in its
+                                                    # current conversation (a progress notice then rides his next turn as an fyi line; the close of an item or a stuck item is told as a turn); otherwise it is held and
+                                                    # logged. A missing section or key means 30. Live (read at use)
+minutes = 30                                        # how long after his last prompt in a pane he counts as there
+

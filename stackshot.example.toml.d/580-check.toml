@@ -1,0 +1,9 @@
+[check]                                             # the done check: an item handed to another session carries metadata.check,
+                                                    # one of pr_merged <owner>/<repo>#<n> · item_closed <id> · lane <session> <lane> · unit_active <unit>;
+                                                    # the server runs it every minute and, when it passes, closes the item itself (outcome done, the reason
+                                                    # naming the check), telling the item's mover (the owner's words on the item make it a row on the For you list). A check
+                                                    # that can no longer pass (a pull request closed unmerged) fails at once and the keeper is told. The
+                                                    # other kinds are local reads; this is the pace of the GitHub one:
+github_minutes = 5                                  # one pull request is read at most this often (one GET, shared by the items that name it; while GitHub is
+                                                    # down the wait doubles up to an hour). 0 = every pass. Live
+

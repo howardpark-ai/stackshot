@@ -1,0 +1,4 @@
+[agent_state]                                       # OPTIONAL: where the hourly audit reads the fleet's agent-state snapshot when THIS board has none of its own (stackshot/audit/agent_state.py `snapshot`; docs/agents-box.md, "The audit's agent state")
+shared_path = ""                                    # a path, `~` expanded: another board's `<paths.state>/agent-state.json` on the SAME box. The fleet's session manager pushes to ONE board's server; a second board on that box (a dev board) reads the same file instead of reading unknown for every
+                                                    # item. Used only when this board's own snapshot is missing or does not read; an old (over 15 minutes) or unreadable one stays unknown, never idle. Empty (the default) = off. Read at use, so a reload turns it on
+

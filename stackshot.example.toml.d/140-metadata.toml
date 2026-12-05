@@ -1,0 +1,18 @@
+[metadata.owner]
+required = true
+[metadata.project]
+required = true
+registry = "projects"
+[metadata.needs]
+enum = ["decision", "external"]
+[metadata.priority]
+enum = ["p1", "p2", "p3"]
+[metadata.due]
+format = "YYYY-MM-DD"
+[metadata.next]
+type = "string"
+line_max = 200                                      # a line of next over this many characters after its `<actor>: ` prefix is refused (0 = off: a note again); links counted as in a description;
+                                                    # a `<owner>: `command`` line (one backtick span) and next's first line when it is an ask line
+                                                    # (the call passing no ask) are not judged; the whole line is capped at line_max + 80 (280), a name being up to three words
+require_marks = true                                # next is a checklist; a write of next (or next="none") that drops one of the sender's own open steps without marking it (done=[…] or dropped=[…]) is refused; other sessions' lines are never the sender's to answer for, and clear_next=true is a deliberate wipe that marks every line dropped. false = a way back: the step reads as dropped, nobody and no time
+

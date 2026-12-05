@@ -1,0 +1,44 @@
+[anchor_hub]                                        # the hub reads the owner's own accounts, so it delivers Gmail, Drive, Slack direct-message and GitHub notification events only to a board with [board] kind = "personal"
+enabled = false                                     # true: install.sh installs and enables anchor-hub's user unit (the receivers need their tokens
+                                                    # in <secrets>/anchor-hub/env); false: the unit is not installed (an existing one is left alone)
+hook_url = "https://hooks.example.com"              # the public address of the webhook receiver (Drive, Gmail, Notion push)
+hook_port = 8010
+self_emails = []                                    # the owner's own edits and comments are not news (Notion)
+slack_team = ""                                     # permalink host when Slack's auth_test carries no url
+github_login = ""                                   # the login whose own GitHub activity is not news, when `gh api /user` is refused (the token is a GitHub App's: the bot's login, e.g. "my-app[bot]").
+                                                    # Empty: with a person's token its login is read as before; with an App token nothing is told apart and every event is news
+notifications_token_file = ""                       # a file holding a classic personal token with the `notifications` scope and nothing else (mode 600, one word), e.g. "~/.config/stackshot/notifications-token":
+                                                    # the token the `github:<owner/repo>@notifications` anchors are read with, for that one endpoint (GitHub answers it to a person's sign-in only, never to an App's token).
+                                                    # Every other read keeps the token `gh` holds. Empty: with an App token those anchors are not read, with a person's token they are read with it.
+                                                    # A file that is not mode 600 or stricter, empty, or whose token GitHub refuses leaves them unread, and each one's status says so. Read on every use: no restart
+slack_allow_self_channels = []                      # Slack channel ids where the owner's own posts and edits are delivered (bots' posts stay dropped);
+                                                    # elsewhere the hub's own user is not news. A list, or one comma- or whitespace-separated string
+direct = {}                                         # anchor id → one session: each event on it goes at once and whole (up to 4,000 chars, with its ts and
+                                                    # thread_ts) to that session alone, past the bindings, the keeper, mention filters and the debounce;
+                                                    # bots' Slack posts are dropped there. e.g. { "slack:C0123ABCD" = "my-session" }. The value "none"
+                                                    # makes the anchor log only: each event goes in the routing log ("direct: log only") and to nobody,
+                                                    # nothing held for later. e.g. { "github:owner/repo@releases" = "none" }
+# direct_answer = { "slack:D0123ABCD" = "sala dm my-app -" }   # anchor id → how to answer there: the anchor's direct notice ends with the line
+                                                    # "answer with: <command>" and, for a `sala dm <app> ...` command, a second line with the same command plus `--thread <ts>`
+                                                    # after the app name, after the text and outside the 4,000-char clip. An anchor with no entry, and an empty, over-200-char or
+                                                    # malformed value (a line break or control character included), change nothing.
+quiet = { drive = 1800 }                            # per event kind: after the first notice, hold the rest until the anchor has been quiet this long (s) — one notice per
+                                                    # editing session; other kinds: 60 s from the first
+quiet_max_hold = 10800                              # s: a burst that never goes quiet still reports this often
+gmail_poll_seconds = 300                            # a mailbox Google will not push for is read this often (poll external servers sparingly)
+sent_mail_watch = "off"                             # (only a personal board, [board] kind, ever reads sent mail: on a shared board this is read as off) a step of the user's to send a mail ticks itself when a mail he sent fits it (docs/configuration-integrations.md, "Sent mail watch"):
+                                                    # "off" (the anchors service reads no sent mail), "count" (the dry run: counted in <state>/sent-mail-counts.json, nothing ticked,
+                                                    # asked or sent to a model) or "on". Anything else (true and false included) reads as off. Read each minute
+gmail_topics = {}                                   # per account: the Pub/Sub topic in its OAuth client's own Cloud project, "user@example.com" = "projects/<id>/topics/<name>"
+gmail_names = {}                                    # per mailbox, the short name a Gmail anchor scopes itself by: { work = "user@example.com" }; a mailbox with none is scoped by its address and not named in titles; names: letters, digits . _ -; a scope lists them comma-separated, no spaces
+google_oauth_envs = {}                              # stackshot/anchors/anchor_hub_google_auth.py: label → an oauth.env with GOOGLE_OAUTH_CLIENT_ID/SECRET, e.g. { team = "~/.config/example-google/oauth.env" }
+sweep_per_tick = 50                                 # stackshot/anchors/anchor_sweep.py: the most anchor entries one ten-minute tick removes when they have ended (an item scoped to them closed, a merged or closed
+                                                    # GitHub issue or pull request quiet for 14 days, an archived or deleted repository or issue, a closed or archived page); each removal still logs its restore call.
+                                                    # A larger backlog is spread over the next ticks. A whole number of 1 or more; anything else reads as 50. Read at each tick: a reload applies it
+unreadable_days = 7                                 # stackshot/anchors/anchor_sweep.py rule 5: an anchor the anchors reader cannot read (a refusal on two reads at least five minutes apart starts the count, the
+                                                    # page's keeper is told once) is removed from its page after this many days, unless an open item waits on it or it was added, or added again, within them; the count ends
+                                                    # when it reads again. A whole number of 1 to 3650: 0 or below, and anything that is no whole number, reads as 7 (to stop removals set a large number),
+                                                    # and more than 3650 counts as 3650. Read at each tick
+require_sender = false                              # stackshot/fleet/push.py refuses a drop that names no sender (--from or $PUSH_FROM). false (the bridge
+                                                    # while callers switch): it is labelled with the calling program's name instead
+

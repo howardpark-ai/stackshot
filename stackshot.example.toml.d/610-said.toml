@@ -1,0 +1,23 @@
+[said]                                             # the trailers: a session's write may carry his own words on the item
+                                                    # (said=[{tag, quote, msg, session}], tag Acked-by | Suggested-by | Reported-by), checked against his
+                                                    # message in that session's transcript on the server box. A readable transcript that fails the check (no
+                                                    # such message, not his own, injected text, the quote not in it) refuses the write; one the box cannot
+                                                    # read (a cloud session, another machine) stores the entry unchecked. The item page shows
+                                                    # "Acked-by: <owner> <link>", never the quote (no issue comment since an earlier change).
+                                                    # A paste of his (an attachment entry in his own turn) is never his words; said=[{kind: acted, quote,
+                                                    # msg, session}] records it as proof he did a step (tag Done-by), read by the audit's N4 only.
+transcripts = ["~/.claude/projects"]
+                                                    # where the transcripts are: <root>/*/<session uuid>.jsonl under any of these (one path or a list; each
+                                                    # Claude config dir keeps its own projects/)
+injected_marker = ""                                # Text a fleet tool types into a pane (a brief, a cue) reads as his in the transcript (origin.kind human),
+                                                    # so a message that STARTS with this marker ("<marker> Read …", or the marker on a line of its own) is
+                                                    # refused as not his; one that only mentions it further down is his. e.g. "<!-- sala -->" (sala puts it
+                                                    # first). "" = no marker. The two lists below are
+                                                    # STOPGAPS for messages typed before the marker shipped: anything they do not list passes, and nothing
+                                                    # newer relies on them.
+                                                    # Contract: stackshot-contracts.md in howardpark-ai/salamander, 2 (Message marker).
+injected_prefixes = []                              # e.g. ["[auto-note]", "Relay note:"]
+                                                    # STOPGAP: a message that starts with any of these is refused as not his
+injected_phrases = []                               # e.g. ["pasted by the relay tool"]
+                                                    # STOPGAP: a message that contains any of these (spawn's fixed wording) is refused as not his
+

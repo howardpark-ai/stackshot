@@ -1,0 +1,16 @@
+[waiting]                                           # what an item waits on (stackshot/waits/waiting.py): every open item has a mover (the one party whose move it is now: a session, the owner, an
+                                                    # outside party, or for an `after` item the item it waits on). No "expected by" time is computed for it and a parked item (parked, or after
+                                                    # an open item) carries no stale mark: it waits until its wake or its blocker closes. default_days and agent_hours, which timed that
+                                                    # computed date, are no longer read: a config file that still has them loads, and they do nothing.
+                                                    # All live (read at use).
+cap_days = 7                                        # the longest a wake a session sets may lie after the item's last move; no wait is exempt (anchored too). A due date is
+                                                    # a deadline and is not refused
+cap_needs_owner = true                             # true: a longer wake is refused unless the owner's words are on the item (an Acked-by said= entry checked against a
+                                                    # real transcript, a message from the last cap_days; or his board answer given since the item's last state change); false: allowed.
+                                                    # The cap gates the write only; a date stored earlier is read as it is.
+                                                    # A wake past the cap may also stand on a real-world date instead of his words: update(wait_basis="<what happens> YYYY-MM-DD"),
+                                                    # for that wake only (metadata.wait_basis; a different wake drops it). Not for a wake within the cap, nor for a park with no date.
+basis_weekday = 0                                   # the weekday (0 = Monday … 6 = Sunday; -1 = every day) on which board.md's head and the brief list the waits that stand on a
+                                                    # real-world date, for a person to check the dates still hold
+dated_wait_min_hours = 1                            # a doing item whose wake is more than this many hours out, with every open step dated for that day or later, is shown as waiting until then (stackshot/waits/dated_wait.py); nearer, it is work in hand
+

@@ -156,7 +156,9 @@ The rules, per changed file F (git diff --name-status -M), the first that applie
      reaches every suite: the listers of the top are nearly all of them, and a new root .py is rare, so every glob of the root
      may read it
   7. any other file → the suites that touched it; added, deleted or renamed: also the suites that listed its directory;
-     a data file of the DATA table (stackshot.example.toml) is first read by what it holds, not by who touched it: see *The example config*
+     a data file of the DATA table (stackshot.example.toml) is first read by what it holds, not by who touched it: see *The example config*;
+     a fragment of a data file written in parts (DATA_PARTS: stackshot.example.toml.d/) → the suites that opened it, and the file's own change in the same diff picks the
+     rest: when the file is not in the diff, the file counts as changed in a way that reaches its fixture readers too
   A suite the map has no clean measurement for (new since, or `ok: false`) always runs. When the union is every suite: all.
   INNER names the suites that run other suites as their own checks (scratch runs rename, redact, lead and migration to see
   that they leave no folder behind): they pass or fail with them, but the code those inner runs ran is not in the outer
@@ -215,6 +217,10 @@ itself changes → all (rule 2 above). The names come from ONE place, the consta
 ast.literal_eval (no import of repo code); the scenario of this tool runs apply() and fails when it changes a name the constants do not
 list, which holds for a name in a hardcoded `_set` or append of apply() (a name dropped from a constant and from apply() together is not
 caught). A _instance.py that cannot be read this way makes every change to the example count as a change of code.
+Fragments (stackshot.example.toml.d/NNN-<table>.toml, Sat Dec 5th 2026): the file is generated from them (tools/example_toml_parts.py), and no suite but the one that checks
+the file is what its fragments make opens a fragment. A pull request that changes a fragment changes the generated file in the same diff (CI's single-writer job fails it
+otherwise), and the file's diff is judged by every rule above, so the fragments pick exactly the suites the file's change picks, plus the suites that opened the fragment.
+A fragment changed with the file left as it was has no diff to read: it counts as a change that reaches the fixture readers too.
 SUITEMAP_EXAMPLE_RULE=A3 (the default; any other value than A1 and A2 is an error, checked when a command starts); A2 is the rule before the
 keys case (blank lines and plain comments only: the way back when an added key is found to break a fixture suite); A1 leaves no cheap case:
 every change to the example, a comment included, selects the fixture readers too (the old behaviour of the file), for the day a comment edit
@@ -447,6 +453,9 @@ HARNESS = (".github/", "tests/run-suite", "pyproject.toml", "uv.lock", "tests/su
 # data files the selection reads by what they hold (see *The example config* above): file -> the tracked link the fixture suites read it through.
 # Another data file joins by a line here; a change to a link selects everything (the link is what the fixture readers' map entries name).
 DATA = {"stackshot.example.toml": "tests/example_base.toml"}
+# a data file written in fragments (tools/example_toml_parts.py): file -> the folder of its fragments. The suites read the file, not the fragments (only the suite that
+# checks the file is what its fragments make opens them), so a fragment is judged by the file's own change in the same diff (see *The example config*).
+DATA_PARTS = {"stackshot.example.toml": "stackshot.example.toml.d/"}
 INSTANCE = "tests/_instance.py"   # where the names the fixture suites' config building touches are declared (see *The example config*)
 
 
@@ -3430,7 +3439,8 @@ def tree_has(rev, word, example=True):
     """True when `word` is a whole word of a file of the tree at rev (the example config left out unless `example`), and when that cannot be told"""
     key = (rev, word, example)
     if key not in _TREE:
-        spec = ["--", ".", *([] if example else [":(exclude)stackshot.example.toml"])]
+        # the example's fragments hold the same words as the example, so they are left out with it
+        spec = ["--", ".", *([] if example else [":(exclude)stackshot.example.toml", *(f":(exclude){p.rstrip('/')}" for p in DATA_PARTS.values())])]
         r = subprocess.run(["git", "-C", ROOT, "grep", "-q", "-w", "-F", "-e", word, rev, *spec], capture_output=True, text=True)
         _TREE[key] = r.returncode != 1
     return _TREE[key]
@@ -3663,6 +3673,23 @@ def selection(m, a, b, pathspec=(), skip_b=False):
             return "all", why + [(f, "the harness or the gate itself")]
         if any(p in DATA.values() for p in (old, new)):
             return "all", why + [(f, "the link the fixture suites read the example config through: every suite")]
+        frag = next((d for d, p in DATA_PARTS.items() if any(q.startswith(p) for q in (old, new) if q)), None)
+        if frag:
+            # a fragment of a data file written in parts: the generated file is in the same change (CI's single-writer job fails a PR without it), and its own diff, read by what
+            # it holds, picks the readers; the fragment adds the suites that opened it (the one that checks the file is what its fragments make). A fragment changed and the
+            # file not (not regenerated, or the file reverted): what changed is not known, so the file counts as changed in a way that reaches the fixture readers too.
+            if not m.get("strace"):
+                return "all", why + [(f, "a fragment of the example config, and the map has no file measurement (no strace)")]
+            probe = [p for p in (old, new) if p]
+            alone = frag not in {p for r in ns.strip().split("\n") for p in r.split("\t")[1:]}
+            if alone:
+                probe += [frag, DATA[frag]]
+            hit = {s for s, e in S.items() if any(p in e.get("files", ()) for p in probe)
+                   or (st[0] in "ADR" and any(os.path.dirname(p) in e.get("dirs", ()) for p in (old, new) if p))}
+            why.append((f, ("a fragment of the example config and the file not changed with it: the file's readers and the fixture readers; " if alone else
+                            "a fragment of the example config: the file's own change in this diff picks its readers; ") + f"opened by {len(hit)} suite(s)"))
+            sel |= hit & now
+            continue
         ms = SUITE_RE.match(f)
         if ms:
             if ms.group(1) in now:
