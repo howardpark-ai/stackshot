@@ -7,6 +7,7 @@ one row per button a person presses on the home, with what pressing it must leav
     env = start()      # env.base, env.cookie(who), env.stop(), env.tmp, as _home_look.start(); the extra items are in the store
     ACTIONS            # the table below
     stored(gid)        # the item's record now, for a before/after comparison
+    answers(gid)       # the item's stored answer records (each with `choice` and `text`)
 """
 import json, os, sys, time
 
@@ -89,3 +90,9 @@ def stored(gid: str) -> str:
     """The item's record as the store holds it now (a string: two are equal when nothing was written to the item)."""
     from stackshot.service import store as _svcstore
     return json.dumps(_svcstore._load(gid), sort_keys=True, default=str)
+
+
+def answers(gid: str) -> list:
+    """The owner's answers on the item as the store holds them now (metadata.answers: one record per answer, with `choice` and `text` as sent)."""
+    from stackshot.service import store as _svcstore
+    return [a for a in ((_svcstore._load(gid).get("metadata") or {}).get("answers") or []) if isinstance(a, dict)]

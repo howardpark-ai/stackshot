@@ -307,7 +307,8 @@ def part_button_set():
     check("the main button is the composer's Send arrow and nothing else: every .main button on every page is a Send (act=answer, comment or note, the arrow named Send by its aria-label)", mains and all(nv in ("act=answer", "act=comment", "act=note") and lab == "Send" for _, nv, lab in mains), mains[:8])
     check("one main button per form: no form on any page holds two, and every Send is a main (a step form's Done chip and a decision form's Send chip, both .b.done, are secondary)",
           all(len([b for b in buttons(f) if "main" in b[0]]) <= 1 for h in ALL.values() for f in forms(h))
-          and all("main" in b[0] or "done" in b[0] for h in ALL.values() for b in buttons(h) if b[2] == "Send"), None)
+          and all("main" in b[0] or ("done" in b[0] and b[1] == "act=answer") for h in ALL.values() for b in buttons(h) if b[2] == "Send")      # a Send that is no main is the .b.done chip, which posts act=answer
+          and all(len([b for b in buttons(h) if b[2] == "Send" and "main" not in b[0]]) == len([b for f in forms(h) if re.search(r'class="[^"]*\bhanswer\b', re.match(r"<form\b[^>]*>", f).group(0)) for b in buttons(f) if b[2] == "Send" and "done" in b[0] and b[1] == "act=answer"]) for h in ALL.values()), None)      # and it sits in a home answer form (form.hanswer), on no other page or form
     check("every other button (Clear, Clear all, Undo, seen, Copy, Watch, Mute, Default, Reload, the icon buttons) is secondary: no .main", all("main" not in b[0] for h in ALL.values() for b in buttons(h) if b[2] not in ("Send", "Done")), None)
 
     # ---- 2. the mapping

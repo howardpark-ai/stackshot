@@ -82,6 +82,9 @@ try:
         except ValueError: j = None
         check(f"{gid}: the server takes the action", st == 200 and isinstance(j, dict) and isinstance(j.get("sent"), str), (st, body[:300]))
         check(f"{gid}: the item's record is different after it", MU.stored(gid) != before)
+        if any(s[0] == "lead" for s in a["press"]):      # the browser check reads the stored answer through MU.answers: the picked option and the note, as sent
+            rec = (MU.answers(gid) or [{}])[-1]
+            check(f"{gid}: the stored answer holds the picked option and the note", bool(fields.get("choice")) and rec.get("choice") == fields["choice"] and rec.get("text") == fields["text"], rec)
 finally:
     env.stop()
 print(("ok" if not fails else "FAILED") + ": main-user scenario" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
