@@ -9,7 +9,7 @@ Covers:
   * a server that is not there: exit 1, never a traceback; --json prints one JSON object with a list of checks.
 
     tests/run-suite livecheck          -> exit 0 / 1"""
-import json, logging, os, pathlib, re, subprocess, sys, threading, time
+import json, logging, os, pathlib, re, shutil, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -41,7 +41,7 @@ ICONS = {"/favicon.svg": ("image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/
          "/icon-192.png": ("image/png", b"\x89PNG1"), "/icon-512.png": ("image/png", b"\x89PNG2"), "/icon-maskable-512.png": ("image/png", b"\x89PNG3"),
          "/apple-touch-icon.png": ("image/png", b"\x89PNG4"), "/fonts/D2Coding-Regular.woff2": ("font/woff2", b"wOF2x"), "/robots.txt": ("text/plain; charset=utf-8", b"User-agent: *\n")}
 
-def fake(fault=None):
+def fake(fault=None, running=None):
     born = time.monotonic()
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -55,7 +55,7 @@ def fake(fault=None):
             if path == "/healthz":
                 if fault == "healthz500": return self.send(500, b"boom")
                 if "format=json" in query:
-                    return self.send(200, json.dumps({"running_commit": "ffff999" if fault == "wrong_commit" else SHA}).encode(), "application/json")
+                    return self.send(200, json.dumps({"running_commit": running or ("ffff999" if fault == "wrong_commit" else SHA)}).encode(), "application/json")
                 return self.send(200, b"ok")
             if path == "/": return self.send(302, Location="/ui/login?next=%2F")
             if path == "/ui/login":
@@ -76,8 +76,8 @@ def fake(fault=None):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
-def with_fake(fault, *args):
-    srv = fake(fault)
+def with_fake(fault, *args, running=None):
+    srv = fake(fault, running)
     try:
         return run_tool("--url", f"http://127.0.0.1:{srv.server_address[1]}", *args)
     finally:
@@ -112,6 +112,61 @@ took = time.monotonic() - t0
 check("a server that answers 503 for 10 s and then is right: exit 0 with --retry-seconds 30, judged on the last attempt", rc == 0 and summary(out) == "live_check: PASS" and 9 < took < 29, (rc, took, out, err))
 rc, out, err = with_fake("warmup", "--retry-seconds", "0")
 check("the same server with --retry-seconds 0: one attempt, exit 1 (HARD)", rc == 1, (rc, out))
+
+# ------------------------------------------------------------------ 2b. --repo: a release that restarts nothing leaves the server on an older commit (running_commit is read once, when the server starts)
+GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+REPO = T / "repo"; REPO.mkdir()
+def g(*a): return subprocess.run(["git", *a], cwd=REPO, env=GITENV, check=True, capture_output=True, text=True).stdout.strip()
+def commit(msg, files):
+    for rel, text in files.items():
+        f = REPO / rel; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(text)
+    g("add", "-A"); g("commit", "-q", "-m", msg); return g("rev-parse", "HEAD")
+g("init", "-q", "-b", "main")
+(REPO / "deploy.sh").write_text(pathlib.Path(STACK, "deploy.sh").read_text())
+BASE = commit("base", {"readme": "a"})
+DOCS = commit("docs and tests only", {"docs/a.md": "x", "tests/t.py": "y"})                  # deploy.sh restarts nothing for these
+UNIT = commit("a unit file", {"units/stackshot.service.in": "[Service]"})                   # restarts stackshot.service
+DOCS2 = commit("docs again", {"docs/b.md": "z"})
+def lc(running, expect, *extra, repo=REPO):
+    return with_fake(None, "--expect-sha", expect, "--repo", str(repo), *extra, running=running)
+
+rc, out, err = lc(BASE, DOCS)
+check("--repo, running behind and only docs and tests differ: exit 0, check 1 ok and says nothing restarts stackshot.service", rc == 0 and lines_of(out)[0].startswith("ok") and "restarts" in lines_of(out)[0] and "behind" in lines_of(out)[0], (rc, out, err))
+rc, out, err = lc(BASE, UNIT)
+check("--repo, running behind and a file that restarts stackshot.service differs: HARD, exit 1, check 1 names the restart", rc == 1 and failed(out, 1) and "restarts stackshot.service" in out, (rc, out, err))
+rc, out, err = lc(UNIT, DOCS2)
+check("--repo, running at a restarting release and a docs-only one after it: exit 0", rc == 0, (rc, out, err))
+rc, out, err = lc(BASE, DOCS2)
+check("--repo, running behind across a restarting file: HARD", rc == 1 and failed(out, 1), (rc, out, err))
+rc, out, err = lc(DOCS[:12], DOCS)
+check("--repo, running equal (a short sha of it): exit 0", rc == 0 and "ahead" not in out and "behind" not in out, (rc, out, err))
+rc, out, err = lc(DOCS2, DOCS)
+check("--repo, running ahead of the expected commit: exit 0, the line says it is ahead", rc == 0 and "ahead" in lines_of(out)[0], (rc, out, err))
+rc, out, err = lc(DOCS2, UNIT)
+check("--repo, running ahead across a restarting file: still exit 0 (a later release deployed past it)", rc == 0 and "ahead" in lines_of(out)[0], (rc, out, err))
+rc, out, err = lc("0" * 40, DOCS)
+check("--repo, a running commit git does not know: HARD, the line says git cannot say", rc == 1 and failed(out, 1) and "git cannot say" in out, (rc, out, err))
+g("checkout", "-q", "-b", "side", BASE); SIDE = commit("a side line", {"side": "s"}); g("checkout", "-q", "main")
+rc, out, err = lc(SIDE, DOCS)
+check("--repo, running a commit on another line of history: HARD, the line says so", rc == 1 and failed(out, 1) and "history" in out, (rc, out, err))
+rc, out, err = lc(BASE, DOCS, repo=T / "nowhere")
+check("--repo that is no git checkout: HARD, the line says why", rc == 1 and failed(out, 1) and "cannot say" in out, (rc, out, err))
+saved = (REPO / "deploy.sh").read_bytes(); (REPO / "deploy.sh").write_text("#!/usr/bin/env bash\nexit 3\n")
+rc, out, err = lc(BASE, DOCS)
+check("--repo whose deploy.sh cannot answer: HARD, the line says deploy.sh cannot say", rc == 1 and failed(out, 1) and "deploy.sh" in out, (rc, out, err))
+(REPO / "deploy.sh").write_bytes(saved)
+rc, out, err = with_fake(None, "--expect-sha", DOCS, running=BASE)
+check("without --repo the old strict equality stays: running behind is HARD", rc == 1 and failed(out, 1), (rc, out, err))
+rc, out, err = lc(BASE, DOCS, "--json")
+try: doc = json.loads(out)
+except ValueError: doc = None
+check("--repo with --json: one object, PASS, the health detail in it", rc == 0 and isinstance(doc, dict) and doc.get("result") == "PASS" and "restarts" in doc["checks"][0]["detail"], (rc, out[:300]))
+
+(T / "bare" / "tools").mkdir(parents=True); shutil.copy(TOOL, T / "bare" / "tools" / "live_check.py")      # a copy with no stackshot/ package beside it: the freshness rule cannot be loaded
+REAL_TOOL, TOOL = TOOL, T / "bare" / "tools" / "live_check.py"
+rc, out, err = lc(BASE, DOCS)
+TOOL = REAL_TOOL
+check("--repo with the freshness rule unloadable: HARD, exit 1, check 1 says the rule could not be loaded, no traceback", rc == 1 and failed(out, 1) and "freshness rule could not be loaded" in out and "Traceback" not in err, (rc, out, err))
 
 # a port nobody listens on
 import socket

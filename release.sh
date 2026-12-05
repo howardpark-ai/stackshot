@@ -46,9 +46,9 @@
 #   ./release.sh queue --list     the queued PRs in order, each running, waiting or started but not running, whether the queue is paused (queue.paused) and why, and whether deploys are paused (deploy.paused) and why
 #   ./release.sh queue --drop N   take PR N out of the queue (a release already started is not stopped, and a PR already in GitHub's merge queue stays there: the CLI cannot remove it)
 #   ./release.sh queue --resume   after a pause of the queue (queue.paused: main's run failed, or the live check of the public site failed HARD after a deploy: the pause's words say which), once main or the site is fixed: the queue goes on (waiting PRs start up to the cap, and a queued release that was started but is no longer running starts again). It resumes queue.paused ONLY: a deploy pause stands (and the command says so)
-#                                 THE LIVE CHECK: after every release (a single PR or a group) is deployed and main's run on it passed (4c, 4d), `python3 tools/live_check.py --url <scheme://host[:port] of [instance] board_url, its path prefix dropped> --expect-sha <the live commit>
+#                                 THE LIVE CHECK: after every release (a single PR or a group) is deployed and main's run on it passed (4c, 4d), `python3 tools/live_check.py --url <scheme://host[:port] of [instance] board_url, its path prefix dropped> --expect-sha <the live commit> --repo <this checkout>
 #                                 [--auth-base <[auth] base_url>] [--ui-open when [auth] ui_open] --retry-seconds 90` fetches the public site signed out, outside the deploy lock (live_check_after, live_check_act). Exit 0 (PASS): one log
-#                                 line `live_check: PASS`. Exit 1 (HARD: the site is down or sick, a 5xx, the wrong commit): the release queue is paused, whoever started the release (queue.paused; `release.sh queue --list` shows why; `./release.sh queue --resume`
+#                                 line `live_check: PASS`. Exit 1 (HARD: the site is down or sick, a 5xx, the wrong commit: a server older than the checkout is wrong only if a file between the two restarts stackshot.service, so a release of docs or tests that restarts nothing passes; see live_check.py --repo): the release queue is paused, whoever started the release (queue.paused; `release.sh queue --list` shows why; `./release.sh queue --resume`
 #                                 goes on once the site is dealt with; a pause that stood already keeps its words), ONE board item is filed with the failing lines (client.py post item-open, marker live_check:hard-<digest of the
 #                                 failing lines>: the same failure files no second item while the first is open; [release] item_mover names who moves it, default "release"), and the [release] report line carries the by-hand rollback command.
 #                                 NOTHING ROLLS BACK BY ITSELF. Exit 2 (SOFT: the site is up, a sign-in page or a static file is not as expected): the board item and the report line, no pause. Exit 64, any other code, a timeout
@@ -2027,7 +2027,7 @@ q_paused_stop() {   # in run(), before the PR is enqueued: a pause stops a relea
 }
 # --- the live check after a release (begin; tests/release_livecheck_scenario.py reads this block) ---
 # After a release is deployed (and, where main's run is waited for after the deploy, main's run passed), tools/live_check.py fetches the public site signed out and the release acts on its exit code, outside the deploy lock.
-# 0 PASS: one log line. 1 HARD (site down, a 5xx, wrong commit): the release queue is paused (queue.paused, release.sh queue --resume), one board item, the report names the by-hand rollback; nothing rolls back by itself.
+# 0 PASS: one log line. 1 HARD (site down, a 5xx, wrong commit; --repo: an older server counts only when a restarting file differs): the release queue is paused (queue.paused, release.sh queue --resume), one board item, the report names the by-hand rollback; nothing rolls back by itself.
 # 2 SOFT: one board item and the report line, no pause. 64, any other code, a timeout or a check that cannot run: a warning in the log and the report, no pause, no item. Never fails the release.
 LIVE_CHECK_RETRY="${RELEASE_LIVE_CHECK_RETRY:-90}"       # live_check.py --retry-seconds: a server that is still starting must not fail the check
 LIVE_CHECK_TIMEOUT="${RELEASE_LIVE_CHECK_TIMEOUT:-240}"   # seconds the whole check may take (its retry window and one attempt of 28 s, with room): past it the check counts as not run
@@ -2119,7 +2119,7 @@ live_check_after() {   # $1 = label (PR #N), $2 = the commit the release deploye
         tell "[release] $label: WARNING the live check was skipped: the live checkout no longer contains ${dep:0:7} (rolled back or reset since the deploy) · log $lg"
         return 0
     fi
-    args=(--url "$url" --expect-sha "$head" --retry-seconds "$LIVE_CHECK_RETRY")   # the checkout's tip: a later release may have deployed past this one since, and then that commit is what must answer
+    args=(--url "$url" --expect-sha "$head" --repo "$PWD" --retry-seconds "$LIVE_CHECK_RETRY")   # the checkout's tip: a later release may have deployed past this one since, and then that commit is what must answer
     auth="$(python3 stackshot/core/config.py get auth.base_url 2>/dev/null | tail -1)"; [ -z "$auth" ] || args+=(--auth-base "$auth")
     uiopen="$(python3 stackshot/core/config.py get auth.ui_open 2>/dev/null | tail -1)"; [ "$uiopen" != true ] || args+=(--ui-open)
     say "live_check: $url expects ${head:0:7}"

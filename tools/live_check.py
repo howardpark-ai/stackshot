@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """tools/live_check.py: the no-sign-in check of the public site, for after a release. Requests with no cookie, no redirect followed; one attempt takes under 30 s.
 
-    python3 tools/live_check.py --url https://board.example.org [--expect-sha SHA] [--auth-base https://auth.example.org] [--ui-open] [--retry-seconds 90] [--json]
+    python3 tools/live_check.py --url https://board.example.org [--expect-sha SHA [--repo DIR]] [--auth-base https://auth.example.org] [--ui-open] [--retry-seconds 90] [--json]
 
     --url            the public base address (required)
     --expect-sha     /healthz?format=json must report this commit as running_commit (a short sha and the full one match when one starts with the other)
+    --repo           a checkout of the project (with --expect-sha): a running_commit that is not --expect-sha is then judged by the rule of stackshot/tools/unit_freshness.py, not by equality. Behind --expect-sha it
+                     fails only if a file that differs between the two is one deploy.sh restarts stackshot.service for (a release of docs or tests restarts nothing, so the server still runs the older commit);
+                     ahead of it (a later release deployed past it) it passes. When git or deploy.sh cannot answer, or the two commits are not in one line of history, it fails and the line says why. Without --repo: equality only
     --auth-base      the address of the sign-in's host ([auth] base_url): the Location of /ui/login must start with <it>/authorize; without it only the path (ends /authorize) and S256 are read
     --ui-open        the site's config says [auth] ui_open: nothing asks for a sign-in, so checks 2, 3, 4 and 6 expect no sign-in wall
     --retry-seconds  a slow first answer (a server still starting) must not fail the check: the whole run is repeated every 5 s until it passes or this many seconds
@@ -12,7 +15,7 @@
     --json           one JSON object instead of one line per check
 
 One line per check: `ok` or `FAIL`, `HARD` or `SOFT`, the check's number, what it saw; then `live_check: PASS|SOFT|HARD`. The seven checks:
-    1 health (HARD)   /healthz is 200 and ok; /healthz?format=json reports --expect-sha as running_commit
+    1 health (HARD)   /healthz is 200 and ok; /healthz?format=json reports --expect-sha as running_commit (with --repo: or an older commit that no restart-worthy file separates from it, or a newer one)
     2 home (SOFT)     / opened as a page, signed out: 302 to /ui/login?next= (200 with --ui-open)
     3 sign-in (SOFT)  /ui/login: 302 to the authorize address with S256 and a stackshot_ui_flow cookie (302 to / with --ui-open)
     4 script (SOFT)   /ui/login asked as a script (Sec-Fetch-Mode: cors): 401 (302 to / with --ui-open)
@@ -29,7 +32,9 @@ import http.client
 import json
 import sys
 import time
+import os
 import urllib.parse
+from pathlib import Path
 
 BUDGET_S = 28.0           # one attempt, under the 30 s the caller allows
 HARD_CHECKS = (1, 7)      # the site down or sick (health, a 5xx); the others are SOFT: the site is up and one of its answers is not as expected
@@ -92,7 +97,32 @@ def fail_text(e: BaseException) -> str:
     return f"no answer: {type(e).__name__}: {str(e)[:120]}"
 
 
-def check_health(site: Site, expect_sha: str) -> tuple[bool, str]:
+def judge_commit(repo: str, running: str, expect: str) -> tuple[bool, str]:
+    """A running_commit that is not the expected one, judged by stackshot/tools/unit_freshness.py (the same git and deploy.sh answers its timer uses). -> (ok, what to say)."""
+    r12, e12 = running[:12], expect[:12]      # the line is cut short in a log line: the reason must come early
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, root)      # python3 -I puts nothing of the script's folder on the path
+    try:
+        from stackshot.tools import unit_freshness as uf
+    except Exception as e:      # noqa: BLE001 — a checkout this tool cannot read the rule from: strict
+        return False, f"running_commit {r12}, expected {e12} (the freshness rule could not be loaded: {type(e).__name__})"
+    path = Path(repo)
+    if uf.real_ancestor(path)(expect, running) is True:
+        return True, f"running_commit {r12} is ahead of {e12} (a later release deployed past it)"
+    behind = uf.real_ancestor(path)(running, expect)
+    if behind is None:
+        return False, f"running_commit {r12}, expected {e12} (git cannot say how they relate in {repo})"
+    if behind is False:
+        return False, f"running_commit {r12}, expected {e12} (not the same line of history)"
+    restart = uf.real_restarts(path)(uf.MAIN_UNIT, running, expect)
+    if restart is None:
+        return False, f"running_commit {r12}, expected {e12} (git or deploy.sh --restarts-for cannot say whether the files between them restart stackshot.service)"
+    if restart:
+        return False, f"running_commit {r12}, expected {e12} (a file between them restarts stackshot.service, which was not restarted)"
+    return True, f"running_commit {r12} is behind {e12}, but no file between them restarts stackshot.service (a release that restarts nothing)"
+
+
+def check_health(site: Site, expect_sha: str, repo: str = "") -> tuple[bool, str]:
     r = site.get("/healthz")
     if r.status != 200 or r.body.decode("utf-8", "replace").split("\n", 1)[0].strip() != "ok":
         return False, f"/healthz: status {r.status}, body {r.body[:40]!r} (want 200 and ok)"
@@ -105,6 +135,8 @@ def check_health(site: Site, expect_sha: str) -> tuple[bool, str]:
         return False, "/healthz?format=json: not JSON"
     running = doc.get("running_commit") if isinstance(doc, dict) else None
     if expect_sha and (not isinstance(running, str) or not running or not (running.startswith(expect_sha) or expect_sha.startswith(running))):
+        if repo and isinstance(running, str) and running:
+            return judge_commit(repo, running, expect_sha)
         return False, f"running_commit {running!r}, expected {expect_sha}"
     return True, f"/healthz ok, running_commit {running}"
 
@@ -175,7 +207,7 @@ def attempt(args) -> list[dict]:
     """One run of the seven checks."""
     site = Site(args.url)
     plan = (
-        (1, "health", lambda: check_health(site, args.expect_sha or "")),
+        (1, "health", lambda: check_health(site, args.expect_sha or "", args.repo or "")),
         (2, "home signed out", lambda: check_home(site, args.ui_open)),
         (3, "sign-in start", lambda: check_login(site, args.auth_base or "", args.ui_open)),
         (4, "sign-in start as a script", lambda: check_script_login(site, args.ui_open)),
@@ -204,6 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="No-sign-in check of the public site (see the file's docstring).")
     ap.add_argument("--url", required=True, help="the public base address")
     ap.add_argument("--expect-sha", help="the commit /healthz?format=json must report as running_commit")
+    ap.add_argument("--repo", help="a checkout of the project: judge a running_commit that is not --expect-sha by what deploy.sh restarts (see the file's docstring)")
     ap.add_argument("--auth-base", help="the sign-in's base address ([auth] base_url)")
     ap.add_argument("--ui-open", action="store_true", help="the site's config has [auth] ui_open on")
     ap.add_argument("--retry-seconds", type=float, default=90.0, help="repeat the run every 5 s until it passes or this long has passed (0: one attempt)")

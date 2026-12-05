@@ -69,6 +69,10 @@ def world(name, cfg=None, live="stub"):
     (co / "stackshot/core/config.py").write_text(CONFIG_STUB)
     (co / "stackshot/fleet/client.py").write_text(CLIENT_STUB)
     (co / "tools/live_check.py").write_text(LIVE_STUB if live == "stub" else (STACK / "tools/live_check.py").read_text())
+    if live != "stub":      # the real check reads its rule from its own checkout (stackshot/tools/unit_freshness.py) and asks deploy.sh what restarts
+        (co / "stackshot/tools").mkdir()
+        for rel in ("stackshot/__init__.py", "stackshot/tools/__init__.py", "stackshot/tools/unit_freshness.py", "deploy.sh"):
+            (co / rel).write_text((STACK / rel).read_text())
     (d / "driver.sh").write_text(DRIVER.replace("@FUNCS@", FUNCS).replace("@BLOCK@", BLOCK))
     for a in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "one"], ["commit", "-q", "--allow-empty", "-m", "two"]):
         subprocess.run(["git", *a], cwd=co, env={**ENV, **GIT}, check=True, capture_output=True)
@@ -186,16 +190,16 @@ d = world("after", cfg={"auth.ui_open": "true"})
 head = git(d, "rev-parse", "HEAD")
 r = run(d, "live_check_after", "PR #7", head, "/log/pr-7.log", "", RT_LC_OUT="live_check: PASS", RT_LC_RC=0)
 args = rd(d, "live_args.log").rstrip("\n").split("\0")
-check("the check is run once with the public address, the live commit, the sign-in host, --ui-open and the retry window",
-      args[:6] == ["--url", "https://board.stub.test", "--expect-sha", head, "--retry-seconds", "90"], args)
-check("the check's arguments carry --auth-base and --ui-open from the config", args[6:] == ["--auth-base", "https://auth.stub.test", "--ui-open"], args)
+check("the check is run once with the public address, the live commit, the checkout, the sign-in host, --ui-open and the retry window",
+      args[:4] == ["--url", "https://board.stub.test", "--expect-sha", head] and args[4] == "--repo" and pathlib.Path(args[5]).samefile(d / "co") and args[6:8] == ["--retry-seconds", "90"], args)
+check("the check's arguments carry --auth-base and --ui-open from the config", args[8:] == ["--auth-base", "https://auth.stub.test", "--ui-open"], args)
 check("a pass through live_check_after is one log line saying what is expected and one saying PASS", [l.split(" (")[0] for l in lines(r.stdout)] == [f"SAY live_check: https://board.stub.test expects {head[:7]}", "SAY live_check: PASS"] and rd(d, "tell.log") == "", r.stdout)
 
 d = world("after-closed", cfg={"auth.ui_open": "false", "auth.base_url": ""})
 head = git(d, "rev-parse", "HEAD")
 run(d, "live_check_after", "PR #7", head, "/log/pr-7.log", "", RT_LC_OUT="live_check: PASS", RT_LC_RC=0)
 args = rd(d, "live_args.log").rstrip("\n").split("\0")
-check("with no [auth] base_url and ui_open off, neither option is passed", args == ["--url", "https://board.stub.test", "--expect-sha", head, "--retry-seconds", "90"], args)
+check("with no [auth] base_url and ui_open off, neither option is passed", args[:4] == ["--url", "https://board.stub.test", "--expect-sha", head] and args[6:] == ["--retry-seconds", "90"], args)
 
 d = world("after-prefix", cfg={"instance.board_url": "https://board.stub.test:8443/prefix/"})
 head = git(d, "rev-parse", "HEAD")
@@ -313,6 +317,42 @@ try:
     r = run(d, "live_check_after", "PR #7", head, "/log/pr-7.log", "", RELEASE_LIVE_CHECK_RETRY=0)
     check("a board_url with a path prefix: the check passes against the host root", "live_check: PASS" in r.stdout and "HARD" not in r.stdout and not (d / PAUSE).exists() and rd(d, "tell.log") == "" and rd(d, ITEM) == "", (r.stdout, r.stderr))
     check("a board_url with a path prefix: the check asked the host root only, nothing under /prefix", len(SEEN) > 5 and not any(p.startswith("/prefix") for p in SEEN) and "/healthz" in SEEN, SEEN)
+finally:
+    srv.shutdown(); srv.server_close()
+
+# ---------------------------------------------------------------- a release that restarts nothing: the server still runs an older commit, and the real check judges it by what deploy.sh restarts
+def add_commit(d, files):
+    for rel, text in files.items():
+        f = d / "co" / rel; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(text)
+    git(d, "add", *files); git(d, "commit", "-q", "-m", "c " + ",".join(files))
+    return git(d, "rev-parse", "HEAD")
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), PrefixedSite)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+try:
+    cfg = {"instance.board_url": f"http://127.0.0.1:{srv.server_address[1]}", "auth.base_url": "", "auth.ui_open": "true"}
+    for name, files, running_is_old, hard in (("docs", {"docs/a.md": "x", "tests/t.py": "y"}, True, False), ("unit", {"units/stackshot.service.in": "[Service]"}, True, True), ("equal", {"docs/a.md": "x"}, False, False)):
+        d = world(f"restartfree-{name}", cfg=cfg, live="real")
+        old = git(d, "rev-parse", "HEAD")
+        head = add_commit(d, files)
+        SHA[0] = old if running_is_old else head
+        r = run(d, "live_check_after", "PR #7", head, "/log/pr-7.log", old, RELEASE_LIVE_CHECK_RETRY=0)
+        if hard:
+            check(f"restart-free scenario {name}: the server is on an older commit and a restarting file differs: HARD, queue paused", "live_check: HARD" in r.stdout and (d / PAUSE).exists(), (r.stdout, r.stderr))
+        else:
+            check(f"restart-free scenario {name}: no pause, no item, no report line, one PASS line", "live_check: PASS" in r.stdout and "HARD" not in r.stdout and not (d / PAUSE).exists() and rd(d, ITEM) == "" and rd(d, "tell.log") == "", (r.stdout, r.stderr))
+    d = world("restartfree-ahead", cfg=cfg, live="real")
+    old = git(d, "rev-parse", "HEAD")
+    SHA[0] = add_commit(d, {"units/stackshot.service.in": "[Service]"})      # the server runs a newer commit than the checkout's tip (the tip is then reset back to the older one)
+    git(d, "reset", "-q", "--hard", old)
+    r = run(d, "live_check_after", "PR #7", old, "/log/pr-7.log", "", RELEASE_LIVE_CHECK_RETRY=0)
+    check("restart-free scenario ahead: the server runs a commit after the checkout's tip, no pause", "live_check: PASS" in r.stdout and not (d / PAUSE).exists(), (r.stdout, r.stderr))
+    d = world("restartfree-nogit", cfg=cfg, live="real")
+    old = git(d, "rev-parse", "HEAD"); head = add_commit(d, {"docs/a.md": "x"}); SHA[0] = old
+    (d / "co/deploy.sh").write_text("#!/usr/bin/env bash\nexit 3\n")
+    r = run(d, "live_check_after", "PR #7", head, "/log/pr-7.log", old, RELEASE_LIVE_CHECK_RETRY=0)
+    check("restart-free scenario, deploy.sh cannot answer: HARD, queue paused, the line says why", "live_check: HARD" in r.stdout and (d / PAUSE).exists() and "deploy.sh" in rd(d, PAUSE) and "restarts-for" in rd(d, PAUSE), (r.stdout, rd(d, PAUSE)))
 finally:
     srv.shutdown(); srv.server_close()
 
