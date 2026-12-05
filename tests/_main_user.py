@@ -29,6 +29,20 @@ ACTIONS = (
 
 OLD_LINK = {"gid": "a10", "board": "harbor"}      # the decision the old-link step opens at `/<board>/items/<id>` (the address a Slack message, a brain page or a bookmark holds); not in ACTIONS: it is answered from the panel, not from the home's row
 
+CANVAS = {"number": 7, "board": "harbor", "item": "a1", "title": "Harbor plan", "word": "canvasframeword"}      # the canvas the old-canvas-link step opens at `/<board>/canvas/<n>`; its page holds `word`, which the step reads inside the frame
+
+
+def _canvas() -> None:
+    """Put one canvas in the board's canvas store through the service's own import (the server of this process reads the same store)."""
+    import base64, hashlib
+    from stackshot.core import config as _cfg
+    from stackshot.service import canvas as _cv
+    _cfg.CFG.setdefault("canvas", {})["import"] = True
+    page = f'<!doctype html><meta name="viewport" content="width=device-width"><title>Plan</title><body><p>{CANVAS["word"]}</p></body>'.encode()
+    status, out = _cv.post("testbox", {"number": CANVAS["number"], "version": None, "content": base64.b64encode(page).decode(), "bytes": len(page), "sha256": hashlib.sha256(page).hexdigest(),
+                                       "modified": time.time(), "title": CANVAS["title"], "item": CANVAS["item"]})
+    assert status == 200, (status, out)
+
 
 def _item(tmp, i, subject, **meta):
     now = time.time()
@@ -51,6 +65,7 @@ def start() -> "HL.Env":
     with _writes.ITEM_LOCK:
         for k in ("8", "9", "10"):
             _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
+    _canvas()
     warm(env)
     return env
 
