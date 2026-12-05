@@ -848,7 +848,7 @@ try:
               "`/>` on a tag that is not void, a name with `:` or a tag with `-`, a tag inside a textarea (a browser reads it as text), are refused by the check and by place",
               not took and all(_rows.valid(_row(x)) for x in ('<li><span class="x" hidden>x</span></li>', '<li><svg viewBox="0 0 24 24"><path d="M1 2"/></svg></li>', "<li><br/><br></li>")), took[:3])
         amp = ['<li><a href="/x&amp;y">x</a></li>', '<li><span id="a&#47;b">x</span></li>', '<li><span class="a&amp;b">x</span></li>', '<li><form method="post" action="/items/7&#47;answer"></form></li>',
-               '<li><label for="a&#58;b">x</label></li>', '<li><ul><li>x</li></ul></li>']
+               '<li><label for="a&#58;b">x</label></li>', '<li><li>x</li></li>', '<li><div><li>x</li></div></li>']
         check("place writes no row with an entity in an address, an id or a class, nor one with a nested <li>; an entity in free text is placed as written",
               all(_view.place(x, "zz", "", True) == "" for x in amp) and 'title="a &amp; b"' in _view.place('<li><span title="a &amp; b">x &amp; y</span></li>', "zz", "", True), [x for x in amp if _view.place(x, "zz", "", True)])
         dots = ["/../x", "/%2e%2e/x", "/favicon/../logout", "/./x", "/a/%2E/x", "/a/.%2e/x", "/a/%2e./x", "/a/%2E%2e", "/a/..?q=1", "/a/..#f", "/a%2Fb", "/a%5cb", "/a/%2f../b"]

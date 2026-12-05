@@ -35,10 +35,10 @@ LISTS = ("your-move", "agents", "release", "waiting")      # the home page's fou
 VERSION = 2
 # What a row may hold: the tags and attributes the board's own home rows emit (ui/render.py home_row, ui/kit.py row, the decision cards, the note box, the step block, the Done chip, the item link) and nothing else.
 # A row is checked, not cleaned: one thing outside this list refuses the whole row (and so the board's answer), so the page never holds markup that a browser could read differently from this scan.
-_TAGS = frozenset({"li", "div", "span", "a", "p", "b", "i", "em", "strong", "small", "br", "ul", "label", "form", "input", "textarea", "button", "pre", "code", "svg", "path"})
+_TAGS = frozenset({"li", "div", "span", "a", "p", "b", "i", "em", "strong", "small", "br", "ul", "ol", "details", "summary", "label", "form", "input", "textarea", "button", "pre", "code", "svg", "path"})
 _VOID = frozenset({"input", "br", "path"})      # path is written `<path .../>`
 _ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expanded", "aria-hidden", "aria-label", "aria-labelledby", "checked", "class", "d", "data-at", "data-b", "data-cards", "data-gid", "data-key", "data-l", "data-needs-text", "data-st",
-                    "data-step", "data-tip", "data-ts", "data-w-bad", "data-w-ok", "data-w-warn", "data-xp", "disabled", "fill", "for", "height", "hidden", "href", "id", "maxlength", "method", "name", "rel", "role", "rows", "stroke", "stroke-linecap",
+                    "data-step", "data-tip", "data-ts", "data-w-bad", "data-w-ok", "data-w-warn", "data-xp", "disabled", "fill", "for", "height", "hidden", "href", "id", "maxlength", "method", "name", "rel", "role", "rows", "start", "stroke", "stroke-linecap",
                     "stroke-linejoin", "stroke-width", "tabindex", "target", "title", "type", "value", "viewBox", "width"})      # not data-base, data-board: only the page that places a row writes those
 _BARE = frozenset({"checked", "data-cards", "data-needs-text", "data-step", "disabled", "hidden"})      # the flags, which the board writes with no value and only so; every other attribute has one
 _TEXT_ATTRS = frozenset({"title", "aria-label", "data-tip", "data-w-bad", "data-w-ok", "data-w-warn", "value"})      # free text a person reads: the one place a row may hold an entity
@@ -51,7 +51,7 @@ _NAME = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
 _GID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 _BY_NAME = {"id": _NAME, "for": _NAME, "aria-controls": _NAME, "aria-describedby": _NAME, "aria-labelledby": _NAME, "data-xp": _NAME, "data-gid": _GID, "data-key": _NAME, "action": _ACTION,
             "target": re.compile(r"_blank"), "rel": re.compile(r"noopener( noreferrer)?"), "method": re.compile(r"post"), "name": _NAME,
-            "type": re.compile(r"hidden|radio|submit|button|checkbox"), "data-ts": re.compile(r"[0-9]{1,12}"), "data-at": re.compile(r"[0-9]{1,12}"), "data-b": re.compile(r"ok|warn|bad"), "data-l": re.compile(r"age\.label\.[a-z_]{1,20}"), "maxlength": re.compile(r"[0-9]{1,6}"), "rows": re.compile(r"[0-9]{1,3}"),
+            "type": re.compile(r"hidden|radio|submit|button|checkbox"), "data-ts": re.compile(r"[0-9]{1,12}"), "data-at": re.compile(r"[0-9]{1,12}"), "data-b": re.compile(r"ok|warn|bad"), "data-l": re.compile(r"age\.label\.[a-z_]{1,20}"), "maxlength": re.compile(r"[0-9]{1,6}"), "rows": re.compile(r"[0-9]{1,3}"), "start": re.compile(r"[0-9]{1,4}"),
             "tabindex": re.compile(r"-?[0-9]"), "role": re.compile(r"[a-z]{1,20}"), "data-st": re.compile(r"[a-z-]{1,20}")}      # each held with fullmatch: `$` would take a value that ends in a newline
 
 # A row is read once, by `parse`, into tokens, and the check and the page that places a row (all_boards_view.place) both use that one list: the check passes or refuses the list, and place writes the row
@@ -108,7 +108,7 @@ def parse(markup: str) -> list[Token] | None:
 
 
 def _ok(toks: list[Token]) -> bool:
-    """Whether the tokens are one `<li>` the board's own renderer writes: only the tags and attributes above, every tag closed in order, no nested `<li>`, no text outside the row or inside a textarea, and
+    """Whether the tokens are one `<li>` the board's own renderer writes: only the tags and attributes above, every tag closed in order, an `<li>` only as the row itself or directly in an `<ol>` or `<ul>` (a step's numbered lines), no text outside the row or inside a textarea, and
     every attribute held to its rule (_start_ok)."""
     stack: list[str] = []
     done = False
@@ -123,7 +123,7 @@ def _ok(toks: list[Token]) -> bool:
                 return False
             done = not stack
         else:
-            if t.tag not in _TAGS or (t.void and t.tag not in _VOID) or (t.tag == "li") == bool(stack) or not _start_ok(t):
+            if t.tag not in _TAGS or (t.void and t.tag not in _VOID) or (t.tag == "li") != (not stack or stack[-1] in ("ol", "ul")) or not _start_ok(t):
                 return False
             if t.tag not in _VOID:
                 stack.append(t.tag)

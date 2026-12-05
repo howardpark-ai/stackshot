@@ -27,6 +27,7 @@ from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import queued as _queued
+from stackshot.model import step_commands as _sc
 from stackshot.model import steps as _steps
 from stackshot.waits import waiting as _wt
 
@@ -219,9 +220,9 @@ def sort_waiting(pairs: list[tuple[dict[str, Any], "_model.Model"]], tie: Callab
 def copyables(step: str) -> tuple[str, list[str]]:
     """(the step's text, the blocks to copy) for a step only the owner takes: each backticked command (a span with a space in it; a lone word stays inline) leaves the line for a block
     of its own, the text saying "the command below". With no command the text comes back whole and no block: a link stays in the line, drawn as a link like any other. The text is returned with its markdown as written."""
-    cmds = [m.group(1) for m in re.finditer(r"`([^`\n]+)`", step) if " " in m.group(1).strip()]
+    cmds = [m.group(1) for m in re.finditer(r"`([^`\n]+)`", step) if _sc._is_span_command(m.group(1))]
     if cmds:
         n = iter(range(1, len(cmds) + 1))
-        text = re.sub(r"`([^`\n]+)`", lambda m: (_i18n.t("home.cmd_below") if len(cmds) == 1 else _i18n.t("home.cmd_n_below", n=next(n))) if " " in m.group(1).strip() else m.group(0), step)
+        text = re.sub(r"`([^`\n]+)`", lambda m: (_i18n.t("home.cmd_below") if len(cmds) == 1 else _i18n.t("home.cmd_n_below", n=next(n))) if _sc._is_span_command(m.group(1)) else m.group(0), step)
         return text, [c.strip() for c in cmds]
     return step, []
