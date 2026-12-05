@@ -11,6 +11,7 @@ worker thread the reader gives twice the connect seconds (default 4 s): a read t
 """
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 import time
@@ -35,8 +36,7 @@ class Read:
         """The members as the members file holds them, every field of an entry kept (what the invite tool reads); None when this read does not carry the other fields."""
         if self.state != "database" or self.extras is None:
             return None
-        return [(n, {"boards": list(e["boards"]), **({"aliases": list(e["aliases"])} if e["aliases"] else {}), **({"emails": list(e["emails"])} if e["emails"] else {}),
-                     **self.extras.get(n, {})}) for n, e in self.members]
+        return [(n, copy.deepcopy({**e, **self.extras.get(n, {})})) for n, e in self.members]       # an entry is already shaped as the file writes it (`entry_of`: no empty aliases or emails)
 
 
 _lock = threading.Lock()

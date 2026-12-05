@@ -128,6 +128,10 @@ try:
           inv.admit("nobody@example.invalid", "5", True) == "" and inv.admit("inv@example.invalid", "999", True) == "other_account")
     check("none of those reads counted a file read, in the log or in the counter file", logged("invites_invited") == 0 and not counter_lines() and file_reads.counts() == {}, (LOGS.lines, counter_lines()))
     check("the files stayed absent", not MEMBERS.exists() and not ADDRESSES.exists())
+    docs = rreader.read().documents()
+    check("documents: the database read gives the members file's own document, members with no aliases (all of them here) included", docs is not None and json.loads(json.dumps(dict(docs))) == LIVE, docs)
+    bare = rreader.Read("database", [("Bare", {"boards": ["side"]})], {}, {})
+    check("documents: a member with no aliases and no emails is read, not a KeyError, and keeps just its boards", bare.documents() == [("Bare", {"boards": ["side"]})], bare)
 
     # ---------------------------------------------------------------- a first sign-in's record and a removal go through the database and are read back from it
     check("admit: the first verified sign-in of an invited address records its account in the database", inv.admit("fresh@example.invalid", "777", True) == "")
