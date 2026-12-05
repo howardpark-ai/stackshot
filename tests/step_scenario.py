@@ -256,6 +256,17 @@ for lbl in ("free up 5.5 GB", "sort by Date/Time", "make 4.0", "top 3.12", "free
     check(f"5c titles: …lower case `{lbl}`: version, size and Date/Time are no argument", P(step=f"Click `{lbl}` and say done") == "", P(step=f"Click `{lbl}` and say done"))
 for c in ("Docker run -it x", "Git pull --rebase", "Export -x data", "Ping /n 3 host", "Kill $pid now", "Source ./env.sh", "Cat ~/notes.txt", "sort -u Date/Time", "sort by notes.txt", "free 5.5 -m"):
     check(f"5c titles: …`{c}` still reads as a command (a flag follows)", P(step=f"Run `{c}` and say done") != "", P(step=f"Run `{c}` and say done"))
+LABELS_5C = ("Export data", "Source code", "Kill switch", "Ping me", "Docker Desktop", "Claude Code", "Git Settings", "Python 3.12", "Su Kim", "Free up 5.5 GB", "Sort by Date/Time", "Make 4.0", "Top 10 5.5",
+             "free up 5.5 GB", "sort by Date/Time", "make 4.0", "top 3.12", "free trial 5.5")
+CMDS_5C = ("Docker run -it x", "Git pull --rebase", "Export -x data", "Ping /n 3 host", "Kill $pid now", "Source ./env.sh", "Cat ~/notes.txt", "sort -u Date/Time", "sort by notes.txt", "free 5.5 -m")
+for lbl in LABELS_5C:
+    check(f"5c agree: `{lbl}` is a label to the home's span rule and to the step's check alike", not SC._is_span_command(lbl) and not SC.looks_like_command(lbl), (SC._is_span_command(lbl), SC.looks_like_command(lbl)))
+for c in CMDS_5C:
+    check(f"5c agree: `{c}` is a command to the home's span rule and to the step's check alike", SC._is_span_command(c) and SC.looks_like_command(c), (SC._is_span_command(c), SC.looks_like_command(c)))
+for lbl in ("Yes / No", "Wi-Fi / Network", "Windows 10/11", "Sign-In page", "Open-Source code", "Pop-Up window", "Settings / Privacy", "Read-Only mode"):
+    check(f"5c spans: `{lbl}` (a bare slash between words, or a hyphenated word that is no cmdlet) is a label", not SC._is_span_command(lbl), lbl)
+for c in ("Get-Item x", "ConvertFrom-Json x", "Restart-Service spooler", "Set FOO=bar", "ConvertTo-SecureString x", "Dir C:\\x", "Python script.py", "Git status", "Run ./x.sh now", "Open docs/readme.md", "Show /etc/hosts"):
+    check(f"5c spans: `{c}` is a command", SC._is_span_command(c), c)
 check("5c titles: a cmdlet, a path and a drive letter are commands whatever the case; a /x flag must be a whole token", "does not say where" in P(step="Run `Get-Process claude`") and "does not say where" in P(step="Run `C:\\tools\\x.exe go`")
       and "does not say where" in P(step="Run `Ping /n 3 host`") and P(step="Run `Ping /n/x host`") == "", None)
 # a write that newly moves an item into your-step is judged on its whole description
