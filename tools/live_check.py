@@ -7,7 +7,9 @@
     --expect-sha     /healthz?format=json must report this commit as running_commit (a short sha and the full one match when one starts with the other)
     --repo           a checkout of the project (with --expect-sha): a running_commit that is not --expect-sha is then judged by the rule of stackshot/tools/unit_freshness.py, not by equality. Behind --expect-sha it
                      fails only if a file that differs between the two is one deploy.sh restarts stackshot.service for (a release of docs or tests restarts nothing, so the server still runs the older commit);
-                     ahead of it (a later release deployed past it) it passes. When git or deploy.sh cannot answer, or the two commits are not in one line of history, it fails and the line says why. Without --repo: equality only
+                     ahead of it (a later release deployed past it) it passes. When git or deploy.sh cannot answer, or the two commits are not in one line of history, it fails and the line says why. Without --repo: equality only.
+                     A running_commit (or --expect-sha) that is not hex of 4 to 64 characters is never given to git: the line says it is not a commit. --repo without --expect-sha is ignored: one
+                     `note:` line says so (on stdout; on stderr with --json, so stdout stays one object) and the exit status is the checks' as usual
     --auth-base      the address of the sign-in's host ([auth] base_url): the Location of /ui/login must start with <it>/authorize; without it only the path (ends /authorize) and S256 are read
     --ui-open        the site's config says [auth] ui_open: nothing asks for a sign-in, so checks 2, 3, 4 and 6 expect no sign-in wall
     --retry-seconds  a slow first answer (a server still starting) must not fail the check: the whole run is repeated every 5 s until it passes or this many seconds
@@ -30,6 +32,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import re
 import sys
 import time
 import os
@@ -97,11 +100,18 @@ def fail_text(e: BaseException) -> str:
     return f"no answer: {type(e).__name__}: {str(e)[:120]}"
 
 
+COMMIT_RE = re.compile(r"[0-9a-fA-F]{4,64}")
+
+
 def judge_commit(repo: str, running: str, expect: str) -> tuple[bool, str]:
     """A running_commit that is not the expected one, judged by stackshot/tools/unit_freshness.py (the same git and deploy.sh answers its timer uses). -> (ok, what to say)."""
     r12, e12 = running[:12], expect[:12]      # the line is cut short in a log line: the reason must come early
+    for what, value in (("running_commit", running), ("the expected value", expect)):
+        if not COMMIT_RE.fullmatch(value):      # running_commit comes from the site: hex or it never reaches git (a leading "-" would be an option)
+            return False, f"running_commit {r12}, expected {e12} ({what} is not a commit)"
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    sys.path.insert(0, root)      # python3 -I puts nothing of the script's folder on the path
+    if root not in sys.path:
+        sys.path.insert(0, root)      # python3 -I puts nothing of the script's folder on the path; a retry adds nothing twice
     try:
         from stackshot.tools import unit_freshness as uf
     except Exception as e:      # noqa: BLE001 — a checkout this tool cannot read the rule from: strict
@@ -243,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="print one JSON object")
     ap.error = lambda msg: (print(f"live_check: {msg}", file=sys.stderr), sys.exit(64))      # argparse's own exit 2 would read as SOFT
     args = ap.parse_args(argv)
+    note = "note: --repo is ignored without --expect-sha (the running_commit is not compared with anything)" if args.repo and not args.expect_sha else ""
     try:
         Site(args.url)
     except ValueError as e:
@@ -256,8 +267,12 @@ def main(argv: list[str] | None = None) -> int:
             break
         time.sleep(RETRY_EVERY_S)
     if args.json:
+        if note:
+            print(note, file=sys.stderr)
         print(json.dumps({"result": v, "url": args.url, "checks": results}))
     else:
+        if note:
+            print(note)
         for r in results:
             print(f"{'ok  ' if r['ok'] else 'FAIL'} {'HARD' if r['hard'] else 'SOFT'} {r['n']} {r['name']}: {r['detail']}")
         print(f"live_check: {v}")
