@@ -4283,7 +4283,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
         return _mb._scope_href(_mb.own_name()) if _mb.enabled() else under("/")
 
-    def home_counts(self, lists=None, off_home=False, totals=None, closed_href=""):
+    def home_counts(self, lists=None, off_home=False, totals=None, closed_href="", home_href=""):
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):
         one card per count, the number over its label, each a link: Your move, On agent, Queued for release and Waiting to their lists, Closed to the Closed page (/closed, the Landed page renamed).
         Closed: the number is the items closed in the last 14 days, done, dropped and superseded alike (len(self.done), the Last 14 days section's count), and on the label line, right after the word "Closed", the count
@@ -4292,6 +4292,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         so the cards' size and that wording never follow the panel.
         `totals` (the all-boards page at `/`: {your-move, agents, release, waiting, closed, new} -> the count over every board the person is on) draws the five cards from those numbers (plus `closed` and `new`): the four lists link to their own list on that page, Closed to `closed_href`, the review page of the boards the page shows
         (never an in-page anchor: that page has no Closed section; routes/my_boards.py closed_href says which address).
+        `home_href` (the review page at `/closed`, which holds none of the four sections): the four lists link to `home_href` + their section's `#id` (`/` or `/?board=a,b`, routes/my_boards.py home_href), where `/` opens the section a hash names.
         `lists` is home_lists() (default: drawn here, so a page that is not home gets the same four counts home shows from the same code). `off_home=True` (every page but home): the four list cards link to home
         with that list open (`/#your-move` and so on: home opens the section a hash names, _FOLD_JS), where on home itself they are the bare `#your-move` that filters in place."""
         lists = self.home_lists() if lists is None and totals is None else lists
@@ -4305,10 +4306,10 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
             return f'<a class="hcard{cls}" href="{href}"{t}{need}><b>{n}</b><span>{label}{badge}</span></a>'
         if totals is not None:
             return (f'<nav class="hcards" id="counts" aria-label="{esc(_t("home.counts"))}">'
-                    + card("#your-move", " call", _ui.title(_ui.YOUR_MOVE), totals[_home.YOUR_MOVE])
-                    + card("#agents-at-work", "", _ui.title(_ui.AGENT), totals[_home.AGENTS])
-                    + card("#queued-release", "", _ui.title(_ui.RELEASE), totals[RELEASE_LIST], _t("home.queued_tip"), short=_t("home.queued_short"))
-                    + card("#waiting-list", "", _ui.title(_ui.WAITING), totals[_home.WAITING])
+                    + card(home_href + "#your-move", " call", _ui.title(_ui.YOUR_MOVE), totals[_home.YOUR_MOVE])
+                    + card(home_href + "#agents-at-work", "", _ui.title(_ui.AGENT), totals[_home.AGENTS])
+                    + card(home_href + "#queued-release", "", _ui.title(_ui.RELEASE), totals[RELEASE_LIST], _t("home.queued_tip"), short=_t("home.queued_short"))
+                    + card(home_href + "#waiting-list", "", _ui.title(_ui.WAITING), totals[_home.WAITING])
                     + card(closed_href, "" if totals["closed"] else " zero", _ui.word(_ui.CLOSED), totals["closed"], _t("home.closed_tip") + (_t("home.closed_tip_new", n=totals["new"]) if totals["new"] else ""), new=totals["new"]) + '</nav>')
         nl = self.landed_count()        # the closes of agents that he has not cleared: exactly the lines of the New section of the Closed page
         nd = len(self.done)             # the items closed in the last 14 days, done, dropped and superseded alike, a stub a move left behind not among them: exactly the rows of the Last 14 days section
