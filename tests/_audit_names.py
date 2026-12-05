@@ -76,7 +76,7 @@ def collect(T, who: str) -> dict[str, str]:
 
         # waits/handoff: the hand-off line of get, to a member
         import datetime as dt
-        hnow = dt.datetime.combine(dt.date.today(), dt.time(0, 0, 30)).timestamp()  # 30 s after local midnight
+        hnow = dt.datetime.combine(dt.date.today(), dt.time(12)).timestamp()  # local noon: now-120 and now-60 stay on today's date at any clock time
         rec = {"to": who, "from": "alpha-back", "at": hnow - 120}
         out["handoff line, open"] = " | ".join(ho.words({"status": "open", "metadata": {"handoff": rec}}, hnow))
         out["handoff line, closed"] = " | ".join(ho.closed_words({"status": "completed", "metadata": {"handoff": {**rec, "closed_at": hnow - 60}}}, hnow))
