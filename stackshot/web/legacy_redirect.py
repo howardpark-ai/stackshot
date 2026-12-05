@@ -49,9 +49,17 @@ def names_boards(query: str) -> bool:
 SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects"})      # the views that the `/` shell draws, each at its own root address with `?board=<name>` (web/routes/my_boards.py `own_view`)
 
 
+def is_project_page(path: str) -> bool:
+    """True for a project's page at its one address, `/<page dir>/<slug>` (`/projects/x`, `/infra/x/sub`): not the `.html` or trailing-slash forms, which move on to it."""
+    import re
+    from stackshot.core import config as _cfg
+    key = path[1:]
+    return bool(key) and not key.endswith((".html", "/")) and ".." not in key and re.fullmatch(_cfg.page_dirs_re() + r"/[\w./-]+", key) is not None
+
+
 def shell_page(path: str, query: str) -> bool:
-    """True for `/closed`, `/audits`, `/runners` or `/projects` with `?board=...` on a server that offers the `/` shell (routes/my_boards.py): the shell's own address of the view, which stays at the root (the board's `/<name><path>` redirects to it, so it must never redirect back)."""
-    if path not in SHELL_VIEWS or not names_boards(query):
+    """True for `/closed`, `/audits`, `/runners`, `/projects` or a project's page (`/projects/x`) with `?board=...` on a server that offers the `/` shell (routes/my_boards.py): the shell's own address of the view, which stays at the root (the board's `/<name><path>` redirects to it, so it must never redirect back)."""
+    if (path not in SHELL_VIEWS and not is_project_page(path)) or not names_boards(query):
         return False
     from stackshot.web.routes import my_boards as _mb
     return _mb.enabled()

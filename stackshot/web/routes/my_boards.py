@@ -203,8 +203,13 @@ def own_view(path: str) -> str:
     return path + "?board=" + quote(own_name(), safe="")
 
 
+def page_at(key: str) -> str:
+    """Where this server's board's project page `key` (`projects/x`) is: `/<key>?board=<name>` in the shell, else under the board's prefix."""
+    return own_view("/" + key) if enabled() else _ui.under("/" + key)
+
+
 def view_redirect(request: Request, path: str) -> Response | None:
-    """The answer of a board view (`/audits`, `/runners`, `/projects`) that is not the page itself, on a server that offers the shell; None where the page is drawn. `GET /<board><path>` (the mark BoardAddress puts on the
+    """The answer of a board view (`/audits`, `/runners`, `/projects`, a project page `/<page key>`) that is not the page itself, on a server that offers the shell; None where the page is drawn. `GET /<board><path>` (the mark BoardAddress puts on the
     request) is a 302 to `<path>?board=<board>`, which carries no mark, so it never comes back; `<path>?board=<name>` is this server's board's own view alone, so a name that is not this board's is the one 404 `root`
     gives. With no `board=` the page is drawn as ever."""
     if not enabled():

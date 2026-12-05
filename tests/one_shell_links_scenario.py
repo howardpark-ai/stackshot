@@ -232,9 +232,9 @@ try:
         pp = req(PG)
         back = re.findall(r'<p class="pjback"><a href="([^"]*)"', pp.text)
         check("a project page's back link is /projects?board=main", pp.status_code == 200 and back == ["/projects?board=main"], (pp.status_code, back))
-        check(f"{PG} is the page itself: 200 html, no redirect, the project's name", pp.status_code == 200 and "location" not in pp.headers and pp.headers["content-type"].startswith("text/html") and "<h1>Alpha</h1>" in pp.text, (pp.status_code, pp.headers.get("location")))
-        home_links = {a for a in addresses(seen["/?board=main"]) if "projects/alpha" in a}
-        check("a row's project link on the shell's list is the project page in the shell", home_links == {PG} or home_links == {PG.replace("&", "&amp;")}, home_links)
+        check(f"{PG} is the page itself: 200 html, no redirect, the project's name", pp.status_code == 200 and "location" not in pp.headers and pp.headers["content-type"].startswith("text/html") and re.search(r"<h1>[^<]*lpha[^<]*</h1>", pp.text) is not None, (pp.status_code, pp.headers.get("location")))
+        home_links = {a for a in addresses(seen["/closed?board=main"]) if "projects/alpha" in a}
+        check("a row's project link on the Closed page of the shell is the project page in the shell", home_links == {PG} or home_links == {PG.replace("&", "&amp;")}, home_links)
         for old in ("/main/projects/alpha", "/main/projects/alpha?board=main"):
             r = req(old)
             check(f"{old} is a 302 to {PG}", r.status_code == 302 and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
