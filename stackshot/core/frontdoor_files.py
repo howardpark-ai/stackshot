@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core import registry_snapshot as _snapshot
+from stackshot.registry import file_reads as _file_reads
 
 MAX_BYTES = 64 * 1024            # a secret or a members file larger than this is refused unread (a secret is a few dozen bytes; a stray big file is no secret)
 MIN_SECRET = 16                  # a signing secret, a bearer token or an OAuth client secret shorter than this is not used
@@ -224,6 +225,7 @@ def _members_loaded(path: str) -> tuple[list[tuple[str, object]], float | None, 
     db = _database_members(path)
     if db is not None:
         return db[0], db[2], db[1]
+    _file_reads.note("members")
     try:
         raw = _read_text(path, "members_file")
         pairs = _members_pairs(raw, path)
@@ -246,6 +248,7 @@ def _members_object(path: str) -> list[tuple[str, object]]:
 
 def members_file_fault(path: str) -> str:
     """Why the members file itself cannot be used ("" when it can), whatever the last-good copy holds: what a doctor check says. When the copy stands in, the line says so and for how long."""
+    _file_reads.note("members_file_fault")
     try:
         _members_pairs(_read_text(path, "members_file"), path)
         return ""

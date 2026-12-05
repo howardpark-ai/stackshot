@@ -26,7 +26,7 @@ updated nor confirmed is asked once to update them, `confirm` them, or say there
 turn's own final message: `Board: no change, <reason>` covers every such item, `Board <id>: no change, <reason>` one
 item, a bare `Board:` line followed by one bullet per item (`- <id>: no change, <reason>`) several, and the reason is at
 least three words (the same line in the instance's own language, set under `[keywords.pages]` `board_label` and `no_change`, reads the same). Parked items are never asked
-about. The hook gets the session's open items with one read of the client API (`items?key=<session>`), only on a turn
+about. A turn whose whole final message, trimmed, is `No response requested.` (a notice that needs no answer) is asked nothing at Stop and kept no note. The hook gets the session's open items with one read of the client API (`items?key=<session>`), only on a turn
 that wrote something; when the server does not answer, nothing is asked. With `mode = "note"` the same question does not
 hold the turn: `check` keeps it in the session's state and `nag` says it at the next prompt as one line (`Board question
 unanswered last turn: <items>. Answer it in the reply.`), which saves the extra model request a block costs. The turn's

@@ -4,7 +4,7 @@
 holds is read by web/all_boards.py, only for boards the file lists for the person), one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
 The one renderer draws the page for any scope, always at `/`: every board of the person's, `/?board=a` one board, `/?board=a,b` a combination. A chip filters in place and never changes the path; this server's own bare address `/<name>` (also `/<name>/`, the mark BoardAddress puts on the request) is a redirect to `/?board=<name>`, after its sign-in and membership check, and the board's other addresses under `/<name>/` are as before. A board the person is not on and a board there is none of get the same 404 as BoardAddress gives (`not_found`).
 A page that shows boards keeps itself current (web/landing_live.py): it polls its own address and swaps what changed in place, or shows the home's "newer board" notice while the home's busy guard holds.
-The Closed card of these pages opens the review (`closed_href`): `GET /closed?board=a` for one board, `GET /closed?board=a,b` for several (`closed_review`, the Closed page's New and Last 14 days sections with each board nested in them). `GET /boards` is an alias that sends the browser to `/`.
+The Closed card of these pages opens the review (`closed_href`): plain `GET /closed` when the page shows all of the person's boards (one shell, no board in the address), `GET /closed?board=a` for one board, `GET /closed?board=a,b` for a subset, kept in the query as `/` keeps it (`closed_review`, the Closed page's New and Last 14 days sections with each board nested in them). `GET /boards` is an alias that sends the browser to `/`.
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
 header made from a bearer token), so the caller is known from the board's own session, and the boards are those the front door's members file lists for that sign-in address
@@ -172,9 +172,9 @@ def _item_query(request: Request) -> str:
     return "&item=" + quote(k, safe="") if k and "sent" not in q and re.fullmatch(_ITEM_KEY, k) else ""
 
 
-def _scope_href(name: str) -> str:
-    """Where a board's chip and header link go: the landing page scoped to it, `/?board=<name>`. The one address of the home is `/`: a chip filters in place and never changes the path, for this server's own board and every other alike."""
-    return ROOT + "?board=" + quote(name, safe="")
+def _scope_href(name: str, base: str = ROOT) -> str:
+    """Where a board's chip and header link go: the page `base` (the landing page `/`, or the Closed review `/closed`) scoped to it, `/?board=<name>`. A chip filters in place and never changes the path (the view it is tapped on), for this server's own board and every other alike."""
+    return base + "?board=" + quote(name, safe="")
 
 
 def closed_of(name: str) -> str:
@@ -182,9 +182,17 @@ def closed_of(name: str) -> str:
     return "/closed?board=" + quote(name, safe="")
 
 
-def closed_href(names: list[str]) -> str:
-    """Where the Closed card of a page that shows the boards `names` goes: `/closed?board=a` for one, `/closed?board=a,b` for several (`closed_review`), the chip's current selection. Never an in-page anchor."""
+def closed_href(names: list[str], every: list[str] | tuple[str, ...] = ()) -> str:
+    """Where the Closed card of a page that shows the boards `names` goes: plain `/closed` when `names` are all of the person's boards (`every`), the one shell with no board in its address; `/closed?board=a` for one
+    board of several, `/closed?board=a,b` for a subset (`closed_review`), the chip's current selection, kept in the query as `/` keeps it (`/?board=a,b`). Never an in-page anchor."""
+    if every and set(names) >= set(every):
+        return "/closed"
     return "/closed?board=" + ",".join(quote(n, safe="") for n in names)
+
+
+def closed_of_in(every: list[str] | tuple[str, ...]):
+    """`closed_of` for a person whose boards are `every`: with one board, that board's Closed page is all of the person's, plain `/closed`."""
+    return (lambda name: "/closed") if len(every) == 1 else closed_of
 
 
 def own_name() -> str:
@@ -230,19 +238,23 @@ def closed_redirect(request: Request) -> Response:
 
 
 def closed_back(request: Request) -> str:
-    """Where the 303 after a Clear goes: the Closed page the form was posted from (the browser's Referer, which the Closed page sends to its own origin only), kept with its boards and its page, `/closed?board=a,b` or
-    `/closed?board=a&page=2`; this server's board's own Closed page when the request carries no such page. Built here from the names and the page number alone, so it always starts with `/closed`."""
+    """Where the 303 after a Clear goes: the Closed page the form was posted from (the browser's Referer, which the Closed page sends to its own origin only), kept with its boards and its page: plain `/closed` (or
+    `/closed?page=2`) for all of the person's boards, `/closed?board=a,b` or `/closed?board=a&page=2` for a subset; plain `/closed` when the request carries no such page. Built here from the names and the page
+    number alone, so it always starts with `/closed`."""
     from urllib.parse import parse_qs, urlsplit
     try:
         ref = urlsplit(request.headers.get("referer") or "")
         q = parse_qs(ref.query)
     except ValueError:
-        return own_closed()
+        return "/closed"
+    if ref.path != "/closed":
+        return "/closed"
     names = [n for v in q.get("board", []) for n in v.split(",") if n]
-    if ref.path != "/closed" or not names:
-        return own_closed()
+    who = _signin._ui_signed_address(request)
+    every = [n for n, _t in (_door_members.boards_of(who) or ())] if who else []
+    base = closed_href(names, every) if names else "/closed"
     page = (q.get("page") or [""])[0]
-    return closed_href(names) + (f"&page={page}" if page.isdecimal() and len(page) < 9 and page != "1" else "")
+    return base + (("&" if "?" in base else "?") + f"page={page}" if page.isdecimal() and len(page) < 9 and page != "1" else "")
 
 
 def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), closed: bool = False) -> str:
@@ -259,11 +271,12 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     top = ""
     tail = live = conn = panel = ""
     cards = chips = ""
+    view = "/closed" if closed else ROOT      # the path the chips keep: the Closed review's chips stay on /closed, the home's on /
     heading = ", ".join(scope) if named and scope else ""
     if reads and boards:      # the all-boards view: the rows every board of the scope draws for the person (all_boards.py, all_boards_view.py)
-        cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards]))
-        chips = _view.chips([n for n, _t in boards], _scope_href, scope, _view.totals_tip(reads))
-        body = board.sent_notes_html() + (_view.closed_body(reads, _own, closed_of) if closed else _view.body(reads, _own, heading))
+        cards = board.home_counts(totals=_view.totals(reads), closed_href=closed_href(list(scope) or [n for n, _t in boards], [n for n, _t in boards]))
+        chips = _view.chips([n for n, _t in boards], lambda n: _scope_href(n, view), scope, _view.totals_tip(reads), view)
+        body = board.sent_notes_html() + (_view.closed_body(reads, _own, closed_of_in([n for n, _t in boards])) if closed else _view.body(reads, _own, heading))
         tail = R.row_scripts(f"<script>{R._brief.JS}</script>") + (f"<script>{R._LANDED_JS}</script>" if closed else "")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py); the Closed page's own script: Clear, Clear all and Undo in place, each post to the board its form names
         panel = R._brief.panel_html()
         conn = _live.banner(board.when(board.now))
@@ -360,12 +373,13 @@ async def closed_review(request: Request) -> Response:
             return PlainTextResponse("signed out: open the board in the browser to sign in again", status_code=401, headers=_HEADERS)
         return RedirectResponse("/ui/login?next=" + quote("/closed" + ("?" + request.url.query if request.url.query else ""), safe="/"), status_code=302, headers=_HEADERS)
     boards = _door_members.boards_of(who) or ()
-    scope = asked(request, boards)
-    if not scope:
+    scope = asked(request, boards)      # () is plain `/closed`: every board of the person's
+    shown = scope if scope else tuple(n for n, _t in boards)
+    if scope is None or not shown:
         return not_found()
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
-    at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?board=a&page=2`, home_rows.CLOSED_ROWS to a page); a combination shows each board's first
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope), int(at) if len(scope) == 1 and at.isdecimal() and len(at) < 9 else 1)
+    at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?page=2` for a person of one board, `?board=a&page=2`), home_rows.CLOSED_ROWS to a page); a combination shows each board's first
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, int(at) if len(shown) == 1 and at.isdecimal() and len(at) < 9 else 1)
     return HTMLResponse(page(boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True), headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
 
 

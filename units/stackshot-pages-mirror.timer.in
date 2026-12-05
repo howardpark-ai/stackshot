@@ -1,0 +1,15 @@
+# stackshot-pages-mirror.timer — the pages mirror: two minutes after the machine boots (at once when the timer is started later than that), then five minutes after each run starts
+# of stackshot-pages-mirror.service. A run that is missed is not made up (the next one carries everything).
+# Install: ./install.sh units — only with [pages] mirror_source and mirror_checkout both set; with either empty an installed one is disabled and removed
+[Unit]
+Description=stackshot — keep the pages mirror current
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=15s
+RandomizedDelaySec=0
+Unit=stackshot-pages-mirror.service
+
+[Install]
+WantedBy=timers.target

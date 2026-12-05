@@ -382,7 +382,7 @@ def probe_stale_view():
     d = rd(2); d["metadata"]["steps"] = STEP("in progress", now0 - 95 * MIN); (T / "store/a/2.json").write_text(json.dumps(d))      # its mover started it after the pass read the store
     return tick(items=view) == [] and mover_of(2) == "home-peer" and sent == []
 rule("5 an item its mover started after the pass read it is read again under the lock and stays", probe_stale_view,
-     [(HI, "balance_due", lambda items, gid, now, minutes, front, behind, same, anchored=None, builder=None: {"mover": "home-peer", "project": "projects/alpha", "kind": "queued", "tried": [], "told_none": False, "capped": False})])
+     [(HI, "balance_due", lambda items, gid, now, minutes, front, behind, same, anchored=None, builder=None, mover_state=None: {"mover": "home-peer", "project": "projects/alpha", "kind": "queued", "tried": [], "told_none": False, "capped": False})])
 def probe_anchors_unreadable():
     queue_setup()
     real = _anc.load
@@ -969,6 +969,82 @@ def probe_guard_silent():
     with _Err() as e: got = tick()
     return got == [] and e.text == ""
 check("22 a tick that does not pass the guards (balance off) writes no line", probe_guard_silent() is True)
+
+# ================================================================ 23. a congested mover hands its untouched item to a free builder
+def took(mins=60): return ho("home-peer", mins, taken_at=now0 - (mins - 2) * MIN)      # an item its mover took: a started one
+def congested(act=20, started=2, state="busy"):
+    """home-peer holds `started` taken items (activity 40, 50 minutes ago) and a1, untouched for `act` minutes (the newest, so the item in hand: the queue rule leaves it, the congested rule takes it); team-aux is idle and free."""
+    wipe(); on(); put(1, act=act, last=act)
+    for k in range(started): put(2 + k, act=40 + 10 * k, last=40 + 10 * k, **took())
+    panes["team-aux"] = "idle"
+    if state: panes["home-peer"] = state
+check("23 the queue is silent for it: the untouched item is the item in hand", (congested(), HI.balance_queue(NR.load_all(None), now0, 600.0, None))[1] == {})
+with _Err() as err23: got = (congested(), tick())[1]
+h23 = history(1)
+check("23 an untouched item (20 min) of a mover with 2 started items goes to the free builder on the next tick", got == ["a1"] and mover_of(1) == "team-aux" and mover_of(2) == "home-peer" and mover_of(3) == "home-peer", (got, mover_of(1)))
+check("23 ONE History line says the rule fired, names the started items held and why, and who it was with", len(h23) == 1 and h23[0].startswith("handed to team-aux: no activity for 15 min while its mover holds 2 started items (")
+      and f"{shown(2)}: its hand-off was taken" in h23[0] and f"{shown(3)}: its hand-off was taken" in h23[0] and "so it goes to a free builder" in h23[0] and h23[0].endswith("(it was with home-peer)"), h23)
+check("23 the new builder is told once, the old mover ONCE to disregard it, the held items are not touched", len(to_builder("team-aux")) == 1 and [x[2] for x in told("balance")] == [disregard(1, "team-aux")] and history(2) == [] and history(3) == [], sent)
+check("23 the record counts the move, and a second pass does nothing more", mt(1)["balance"]["count"] == 1 and tick(now0 + MIN) == [] and len(told("balance")) == 1)
+check("23 the server logs it", "a1 congested, moved from home-peer to team-aux" in err23.text, err23.text)
+def probe_congested(**kw):
+    congested(**kw); return tick()
+check("23 the age: 14 minutes untouched stays, 15 moves", probe_congested(act=14) == [] and probe_congested(act=15) == ["a1"])
+check("23 ONE started item is no congestion: it stays", probe_congested(started=1) == [] and mover_of(1) == "home-peer")
+def probe_fires(): return probe_congested() == ["a1"] and mover_of(1) == "team-aux"
+rule("23 the congested rule fires", probe_fires, [(HI, "held_started", lambda *a, **k: [])])
+def probe_busy_and_idle(): return all(probe_congested(state=s) == ["a1"] for s in ("busy", "idle"))
+check("23 the mover's state is read: busy or idle by the snapshot both let it fire", probe_busy_and_idle() is True)
+# an unreadable agent state is unknown, never idle
+def probe_unknown():
+    out = []
+    congested(state="")      # the snapshot does not name the mover
+    out.append(tick() == [] and mover_of(1) == "home-peer")
+    congested(state="boom")      # the read raises
+    out.append(tick() == [] and mover_of(1) == "home-peer")
+    congested(); real = _AS.snapshot
+    def bad(*a, **k): raise OSError("the shared agent-state file cannot be read")
+    _AS.snapshot = bad      # the shared file itself cannot be read
+    try:
+        with _Err() as e: out.append(tick() == [] and mover_of(1) == "home-peer" and sent == [])
+    finally: _AS.snapshot = real
+    out.append("a1 stays with home-peer: its mover's agent state could not be read: unknown, never idle" in e.text)
+    return all(out) or out
+rule("23 an agent state that cannot be read counts as unknown, never idle: nothing is taken from the mover", probe_unknown, [(audit_ticks_svc, "_state_word", lambda who, now=None, snap=None: "idle")])
+# a free builder: what is skipped and why
+def probe_skips():
+    congested(); panes["team-back"] = "busy"; put(60, mover="team-aux", act=3, last=3)      # team-back is busy, team-aux holds an item: none is free
+    first = tick() == [] and mover_of(1) == "home-peer"
+    wipe_item = (T / "store/a/60.json"); wipe_item.unlink()
+    second = tick(now0 + MIN)
+    return first and second == ["a1"] and mover_of(1) == "team-aux" and "skipped: team-back (agent state busy)" in history(1)[0]
+check("23 no free builder keeps the item (no note); when one frees up it goes, and the History line names the one skipped and why", probe_skips() is True)
+def probe_skip_load():
+    congested(); panes["team-back"] = "idle"; put(60, mover="team-back", act=3, last=3)
+    got = tick()
+    return got == ["a1"] and mover_of(1) == "team-aux" and "skipped: team-back (holds 1 open item)" in history(1)[0]
+check("23 a builder with an open item is skipped as not free, whatever its pane says", probe_skip_load() is True)
+def probe_dead():
+    congested(); dead["team-back"] = "no pane"; panes["team-back"] = "idle"
+    return tick() == ["a1"] and mover_of(1) == "team-aux" and "skipped: team-back (no pane)" in history(1)[0]
+check("23 a builder with no pane is skipped", probe_dead() is True)
+def probe_unknown_builder():
+    congested(); panes.pop("team-aux")
+    return tick() == [] and mover_of(1) == "home-peer"
+check("23 a builder whose state is unknown is not free: with no other, the item stays", probe_unknown_builder() is True)
+# the limits stay: the idle hand-over's 24 hours, the lifetime cap
+def probe_recent():
+    congested(); d = rd(1); d["metadata"]["hand_idle"] = {"handed_at": now0 - 3600, "from": "x", "to": "home-peer"}; (T / "store/a/1.json").write_text(json.dumps(d))
+    return tick() == [] and mover_of(1) == "home-peer"
+check("23 an item the idle hand-over moved in the last 24 hours is left alone", probe_recent() is True)
+# oldest first
+def probe_order():
+    congested(); put(10, mover="home-peer2", act=30, last=30)
+    for k in range(2): put(11 + k, mover="home-peer2", act=60, last=60, **ho("home-peer2", 70, taken_at=now0 - 60 * MIN))
+    its = NR.load_all(None); same = HO.same if hasattr(HO, "same") else (lambda a, b: str(a).casefold() == str(b).casefold())
+    rows = HI.balance_all(its, now0, 10.0, None, {}, same, None, None, lambda who: "idle")
+    return [g for g, r in rows if r["kind"] == "congested"] == ["a10", "a1"]
+check("23 oldest first: the item untouched longest goes first, whatever its number", probe_order() is True)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

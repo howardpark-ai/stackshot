@@ -55,7 +55,7 @@ def from_files(members_file: str) -> tuple[_store.Registry, list[str], int]:
         members.append((key, _store.entry_of(list(rec.boards), list(rec.aliases), emails, extra)))
     if not members:
         problems.append("the members file holds no member: a database with none is not a source")
-    addresses = _ba.read_strict(members_file)
+    addresses = _ba.read_strict(members_file, counted=False)
     seen: dict[str, str] = {}
     for board, address in addresses.items():
         if not board.strip() or address != address.strip().lower() or not address:
