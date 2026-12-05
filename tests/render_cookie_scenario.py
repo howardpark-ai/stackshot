@@ -200,6 +200,16 @@ check("issue for another board writes render-cookie.<board>: one `stackshot_ui=`
 check("…and leaves the owner board's render-cookie file as it was", COOKIE_FILE.read_text() == before)
 p = cli("render-cookie", "issue", cfg=f"{tmp}/main.toml")
 check("the owner board (board_name main) still writes the plain render-cookie file, and not a render-cookie.main", p.returncode == 0 and COOKIE_FILE.read_text() != before and not COOKIE_FILE.with_name("render-cookie.main").exists(), (p.returncode, p.stderr[-200:]))
+# a board name that cannot be a file name is refused before anything is stored
+def rows_now():
+    f = T / "state/render-cookies.json"; return f.read_text() if f.exists() else ""
+for label, bad in (("a slash", "a/b"), ("an upper-case letter", "Stack"), ("33 characters", "a" * 33)):
+    (T / "bad.toml").write_text(toml + f'\n[behind_frontdoor]\nboard_name = "{bad}"\n', encoding="utf-8")
+    st_before, files_before = rows_now(), sorted(x.name for x in COOKIE_FILE.parent.iterdir())
+    p = cli("render-cookie", "issue", cfg=f"{tmp}/bad.toml")
+    check(f"a board name with {label} is refused (exit 2, the shape named), with no cookie stored and no file written",
+          p.returncode == 2 and "refused" in p.stderr and "[a-z][a-z0-9-]{1,31}" in p.stderr and "Traceback" not in p.stderr and rows_now() == st_before
+          and sorted(x.name for x in COOKIE_FILE.parent.iterdir()) == files_before, (p.returncode, p.stderr[-300:]))
 p = cli("render-cookie")
 check("a call with no subcommand prints the usage and exits 2", p.returncode == 2 and "usage: stackshot render-cookie" in p.stderr and "issue,list,revoke" in p.stderr, p.stderr[-300:])
 p = cli("render-cookie", "revoke")
