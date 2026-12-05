@@ -18,7 +18,7 @@ Covers:
     trailing-slash forms, `/<board>/routing/<key>.html`) is one hop to it, which opens the same page and moves no further; a POST is not moved;
   * an item's page is `/?board=<board>&item=<key>`: `/<board>/items/<key>` is one 302 to it (`?sent=` kept as `/?sent=..&item=..&scope=<board>`), which answers 200 and moves no further; the brief, the answer
     frame and the watch address are not redirected, a POST at the old address is not, and every link to an item the pages of the shell draw is the shell's address;
-  * the Runners and Audits pages are drawn in the shell: the account title and the board chips (no board title, no ▾ menu), the Disable/Enable form, the runners JSON and the audit buttons at root addresses
+  * the Runners and Audits pages are drawn in the shell with no board chips (they are admin pages, nothing to pick; no ▾ menu), the Disable/Enable form, the runners JSON and the audit buttons at root addresses
     (the POSTs and JSON answer there, not moved), and a server with no shell draws them with the board's own header and `/<board>/...` addresses;
   * a server that offers no shell (no members file) keeps its own addresses, `/<board>/audits` and so on;
   * the board dropdown is gone: no page of the shell (home, one board, Closed, Audits, Runners, a project, projects, search, an item's brief) holds `bsw`, `bmenu` or a menu row anywhere (markup, rules, script),
@@ -239,14 +239,17 @@ try:
             cards = re.findall(r'<a class="hcard[^"]*" href="([^"]*)"', pg)
             check(f"{v}?board=main: its count cards go to the shell's home and Closed page, never /main/", cards and all(a.startswith(("/?board=main", "/closed?board=main")) for a in cards), cards)
 
-        # the two admin pages are drawn in the shell: the account title and the chips, no board's title or ▾ menu, and every address they write is a root one
+        # every page of the shell that keeps the chips carries the CSS that draws them (a chip row with no rule is one run of unstyled text)
+        for path in ("/?board=main", "/closed?board=main", "/projects?board=main", "/projects/alpha?board=main", "/?board=main&item=a1"):
+            pg = req(path).text
+            check(f"{path} keeps the board chips, and carries the rule that draws them (nav.bchips a.bchip) and the account title's", 'class="bchips"' in pg and "nav.bchips a.bchip{" in pg and "header.top .acct-n" in pg, (req(path).status_code, 'class="bchips"' in pg, "nav.bchips a.bchip{" in pg))
+        # the two admin pages are drawn in the shell without board chips (nothing there to pick), and every address they write is a root one
         for v in ("/runners", "/audits"):
             pg = req(f"{v}?board=main").text
             bad, _allowed = strays(pg)
             check(f"{v}?board=main carries no href, action or address of a board's own path outside LATER", not bad, sorted(set(bad))[:12])
-            check(f"{v}?board=main has the account title and the board chips, and no board's own title or ▾ menu", 'class="site acct-n"' in pg and 'class="bchips"' in pg and 'aria-current="page">main</a>' in pg
-                  and 'class="bsw"' not in pg and '<p class="site">' not in pg and 'class="bmenu"' not in pg, re.findall(r'<(?:p class="site[^>]*|details class="bsw"|nav class="bchips")', pg))
-            check(f"{v}?board=main: its chips keep the home view and its panel links Audits, Runners and Projects in the shell", 'href="/?board=main"' in pg and all(f'href="{a}' in pg for a in ("/audits?board=main", "/runners?board=main", "/projects?board=main#")), re.findall(r'href="[^"]*board=main[^"]*"', pg)[:8])
+            check(f"{v}?board=main is an admin page: no board chips (no nav, no chip link), no board's own title menu or ▾", '<nav class="bchips"' not in pg and '<a class="bchip"' not in pg and 'class="site acct-n"' not in pg and 'class="bsw"' not in pg and 'class="bmenu"' not in pg, re.findall(r'<[^>]*bchip[^>]*>', pg)[:3])
+            check(f"{v}?board=main still links Audits, Runners and Projects in the shell (the panel)", all(f'href="{a}' in pg for a in ("/audits?board=main", "/runners?board=main", "/projects?board=main#")), re.findall(r'href="[^"]*board=main[^"]*"', pg)[:8])
             check(f"{v}?board=main writes no /main/... address in its scripts either (the panel audit card, the runners refresh)", not re.findall(r"/main/(?:audit|runners)", pg), re.findall(r"/main/(?:audit|runners)[^'\"]*", pg)[:6])
         rn = req("/runners?board=main").text
         check("the Runners page's Disable button posts to /runners/switch at the root, and its refresh fetches /runners.json at the root", 'action="/runners/switch"' in rn and "/runners.json" in rn and "/main/runners" not in rn, re.findall(r'action="[^"]*"', rn))
@@ -344,7 +347,7 @@ try:
             return r
         DROP = ("bsw", "bmenu", "bmi", "bmc", "bmn", "bso", "__bsw")
         for label, path, titled in (("home", "/", True), ("one board", "/?board=main", True), ("item", "/?board=main&item=a1", True), ("item's brief page", "/main/items/a1/brief", False), ("project", "/projects/alpha?board=main", False),
-                                    ("projects", "/projects?board=main", False), ("search", "/search?q=item", False), ("Closed", "/closed?board=main", True), ("Audits", "/audits?board=main", True), ("Runners", "/runners?board=main", True)):
+                                    ("projects", "/projects?board=main", False), ("search", "/search?q=item", False), ("Closed", "/closed?board=main", True), ("Audits", "/audits?board=main", False), ("Runners", "/runners?board=main", False)):
             r = drawn(path)
             pg = r.text
             check(f"{label} ({path}): a 200 page", r.status_code == 200 and "<header" in pg, (r.status_code, r.headers.get("location")))
@@ -362,6 +365,7 @@ try:
             check(f"{label} ({path}): the shell's header, the account title and the board chips, with `main` marked, and no board's own title or tag",
                   'class="site acct-n"' in pg and 'class="bchips"' in pg and 'aria-current="page">main</a>' in pg and '<p class="site">' not in pg and 'class="btag"' not in pg and "<h1 class=\"site\"" not in pg,
                   re.findall(r'<(?:p|h1) class="site[^>]*|<nav class="bchips"', pg))
+            check(f"{label} ({path}): the chips come with the rule that draws them", "nav.bchips a.bchip{" in pg and "header.top .acct-n" in pg, "nav.bchips a.bchip{" in pg)
             check(f"{label}: the Log out button stays once in the icon group, before the title", pg.count('id="logout-open"') == 1 and pg.find('id="logout-open"') < pg.find('class="site acct-n"'), pg.count('id="logout-open"'))
 
         # with the old addresses' redirects off ([web] legacy_redirects), the shell's addresses still answer, the old ones are the one 404
@@ -402,7 +406,7 @@ try:
             check("... and a project page is /main/projects/alpha, its link on the home too, with no board in the address", c2.get("/main/projects/alpha", follow_redirects=False).status_code == 200 and 'href="/main/projects/alpha"' in home.text and "projects/alpha?board=" not in home.text, re.findall(r'href="[^"]*projects/alpha[^"]*"', home.text)[:4])
             for v in ("runners", "audits"):
                 pg = c2.get(f"/main/{v}", follow_redirects=False)
-                check(f"with no shell, /main/{v} keeps the board's own header (its title and ▾-less site link) and no chips", pg.status_code == 200 and "location" not in pg.headers and 'class="bchips"' not in pg.text and 'acct-n' not in pg.text and '<p class="site">' in pg.text, (pg.status_code, re.findall(r'<p class="site[^>]*', pg.text)))
+                check(f"with no shell, /main/{v} keeps the board's own header (its title and ▾-less site link) and no chips", pg.status_code == 200 and "location" not in pg.headers and 'class="bchips"' not in pg.text and 'class="site acct-n"' not in pg.text and '<p class="site">' in pg.text, (pg.status_code, re.findall(r'<p class="site[^>]*', pg.text)))
             for path in ("/main/", "/main/projects/alpha", "/main/items/a1"):
                 pg = c2.get(path, follow_redirects=False)
                 check(f"with no shell, {path} still draws the board's site title and no dropdown or sign-out button", pg.status_code == 200 and '<header class="top">' in pg.text and re.search(r'<(?:p|h1) class="site', pg.text) is not None
@@ -410,7 +414,7 @@ try:
             for label, path in (("item's brief page", "/main/items/a1/brief"), ("project", "/main/projects/alpha"), ("projects", "/main/projects"), ("search", "/main/search?q=item"), ("item", "/main/items/a1")):
                 pg = c2.get(path, follow_redirects=False)
                 check(f"with no shell, the {label} ({path}) keeps the board's own title and no chips, no account title", pg.status_code == 200 and re.search(r'<(?:p|h1) class="site"><a href="[^"]*"><img', pg.text) is not None
-                      and 'class="bchips"' not in pg.text and 'acct-n' not in pg.text and 'id="logout-open"' not in pg.text, (path, pg.status_code, re.findall(r'<(?:p|h1) class="site[^>]*', pg.text)))
+                      and 'class="bchips"' not in pg.text and 'class="site acct-n"' not in pg.text and 'id="logout-open"' not in pg.text, (path, pg.status_code, re.findall(r'<(?:p|h1) class="site[^>]*', pg.text)))
             check("... and its Disable form posts to /main/runners/switch", 'action="/main/runners/switch"' in c2.get("/main/runners", follow_redirects=False).text)
             check("... and its audit script posts to /main/audit/now", "fetch('/main/audit/now'" in c2.get("/main/audits", follow_redirects=False).text)
             ri = c2.get("/main/items/a1", follow_redirects=False)
