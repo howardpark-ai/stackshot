@@ -13,6 +13,8 @@ and the answer's post, from a loopback server of its own, which records every ad
   - a list of 12 rows shows all 12 and no "Show N more" fold; a grey section shows its name and reason and no count;
   - every "?" opens its explanation on a click or tap, inside the window, and Escape closes it; a fold opens and closes on a tap of its summary;
   - `/?board=main`, the same page filtered to one board (`scope-<width>-<scheme>.png`): no sideways scroll, the header's title is the board's name, one section, its chip marked;
+  - one shell, one address per view (light only): the Closed card of `/` is plain `/closed` with all of the boards and keeps a subset in the query (`/closed?board=main`, `?board=main,side`); on `/` and on `/closed`, from all of the boards and from a subset, a tap
+    on EACH chip (the all chip and every board's) stays on that view's path and changes only the selection (all: no query; a board: `?board=<name>`), with that chip marked;
   - the light and dark grounds differ, and there is no script error.
 
     tests/run-suite all_boards_check     -> exit 0 / 1
@@ -95,6 +97,14 @@ page = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=Tr
 page_one = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",)), "ada@example.invalid")      # `/?board=main`: the same renderer, one board
 check("the page is drawn for the made-up boards (the grey ones their own section, the others in the states)", all(f'id="board-{r.name}"' in page for r in READS[3:]) and all(f'id="{i}"' in page for i in ("your-move", "agents-at-work", "queued-release", "waiting-list")))
 check("the rows are the board's own: decision cards, a step with its Done, in this board and in the other", page.count('class="hanswer" data-cards') >= 4 and page.count("hanswer hstep") >= 2, page.count("hanswer"))
+def shell_page(path, query):
+    """The page of a shell view as the server draws it for the scope the query names: `/` and `/closed`, every board (no `board=`) or the named subset, in the file's order."""
+    from urllib.parse import parse_qs
+    names = [n for v in parse_qs(query).get("board", []) for n in v.split(",") if n]
+    scope = tuple(r.name for r in READS if r.name in names)
+    return _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=[r for r in READS if r.name in scope] if scope else READS, scope=scope, closed=(path == "/closed")), "ada@example.invalid")
+
+
 SHOTS_DIR = pathlib.Path(SHOTS) if SHOTS else None
 if SHOTS_DIR:
     SHOTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -129,6 +139,8 @@ class H1(http.server.BaseHTTPRequestHandler):
                                    f'<a class="inlink" href="/items/{m.group(2)}/files">files</a><form class="plain" method="post" action="/items/{m.group(2)}/answer"></form>{asks}</div></article>', "text/html; charset=utf-8")
         if self.path == "/?board=main":
             return self._send(200, page_one, "text/html; charset=utf-8")
+        if path == "/closed" or (path == "/" and "board=" in self.path):      # the shell's other views: the Closed review and any scope of the home, drawn by the real renderer for the scope the address names
+            return self._send(200, shell_page(path, self.path.partition("?")[2]), "text/html; charset=utf-8")
         if path == "/":
             return self._send(200, page, "text/html; charset=utf-8")
         self._send(404, "")
@@ -360,6 +372,28 @@ with sync_playwright() as p:
             check(f"{tag}: a board's sub-heading is flat and dim like the single-board home's section heading: its weight, case, spacing, text colour and rule colour, and no larger", all(sub[k] == home1[k] for k in ("fw", "tt", "ls", "color", "rule")) and sub["fs"] <= home1["fs"], (sub, home1))
             if SHOTS:
                 pg.evaluate("() => window.scrollTo(0, 0)"); pg.screenshot(path=os.path.join(SHOTS, f"scope-{width}-{scheme}.png"), full_page=True)
+            if scheme == "light":
+                # one shell, one address per view: the Closed card is plain /closed for all of the boards and keeps a subset in the query as `/` does; a chip changes the selection and never the view, on every view of the shell
+                for start, card_want in (("", "/closed"), ("?board=main", "/closed?board=main"), ("?board=main,side", "/closed?board=main,side")):
+                    pg.goto(URL + start); pg.wait_for_timeout(200)
+                    card = pg.evaluate("() => { const a = document.querySelectorAll('nav.hcards a.hcard')[4]; return a ? a.pathname + a.search : '' }")
+                    check(f"{tag}: on `/{start}` the Closed card opens `{card_want}` (plain /closed with all of the boards, no `board=`)", card == card_want, card)
+                pg.goto(URL); pg.wait_for_timeout(200)
+                with pg.expect_navigation(): pg.locator("nav.hcards a.hcard").nth(4).click()
+                check(f"{tag}: tapping the Closed card on `/` lands on plain /closed", pg.evaluate("() => location.pathname + location.search") == "/closed", pg.evaluate("() => location.href"))
+                for view in ("", "closed"):
+                    for start in ("", "?board=main", "?board=main,side"):
+                        pg.goto(URL + view + start); pg.wait_for_timeout(200)
+                        here = "/" + view
+                        chips = pg.evaluate("() => [...document.querySelectorAll('nav.bchips a.bchip')].map(a => ({label: a.textContent.trim(), path: a.pathname, search: a.search}))")
+                        check(f"{tag}: `{here}{start}` draws the all chip and one chip per board, each addressed on `{here}` (the view), none on another path", len(chips) == len(READS) + 1 and all(c["path"] == here for c in chips) and chips[0]["search"] == "", chips)
+                        for i in range(len(chips)):
+                            pg.goto(URL + view + start); pg.wait_for_timeout(200)
+                            with pg.expect_navigation(): pg.locator("nav.bchips a.bchip").nth(i).click()
+                            pg.wait_for_timeout(100)
+                            now_ = pg.evaluate("() => ({path: location.pathname, search: location.search, cur: [...document.querySelectorAll('nav.bchips a.bchip[aria-current]')].map(a => a.textContent.trim())})")
+                            want_search = "" if i == 0 else "?board=" + chips[i]["label"]
+                            check(f"{tag}: on `{here}{start}` a tap on the chip `{chips[i]['label'][:12]}` stays on `{here}` with {want_search or 'no selection (all)'} and marks that chip", now_["path"] == here and now_["search"] == want_search and len(now_["cur"]) == 1 and now_["cur"][0] == chips[i]["label"], now_)
             check(f"{tag}: no script error", not errs, errs)
             ctx.close()
     br.close()
