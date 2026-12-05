@@ -174,25 +174,31 @@ with pages(True):
     (store / ".gbrain-owner.json").write_text("{}", encoding="utf-8"); (store / "pages" / "stray.md").write_text("not asked for\n", encoding="utf-8")
     code, out, err = cmd("--author", "Ada Example", "scripts/one")
     check("cmd put: exit 0 says committed, one commit adding only the named file, the member as author, the stray files untouched",
-          code == 0 and "committed" in out and "already" not in out and count(store) == c0 + 1 and files("HEAD") == ["A\tpages/scripts/one.md"]
+          code == 0 and out == "scripts/one: committed\n" and count(store) == c0 + 1 and files("HEAD") == ["A\tpages/scripts/one.md"]
           and last(store)[:2] == ["Ada Example <ada@example.org>", "Board Bot <bot@example.org>"] and not notes()
           and git(store, "status", "--porcelain", "--", "pages/stray.md", ".gbrain-owner.json").count("??") == 2, (code, out, err, files("HEAD")))
     (store / ".gbrain-owner.json").unlink(); (store / "pages" / "stray.md").unlink()
     wt("scripts/one", "# One\ntimeline\nNext: more\n"); wt("scripts/two", "# Two\n")
     code, out, err = cmd("--author", "ada example", "scripts/one", "scripts/two")
-    check("cmd edit: two slugs are one commit, an alias or other letter case names the member",
-          code == 0 and count(store) == c0 + 2 and sorted(files("HEAD")) == ["A\tpages/scripts/two.md", "M\tpages/scripts/one.md"] and last(store)[0] == "Ada Example <ada@example.org>", (code, out, err, files("HEAD")))
+    check("cmd edit: two slugs are one commit each and one line each, an other letter case names the member",
+          code == 0 and out == "scripts/one: committed\nscripts/two: committed\n" and count(store) == c0 + 3 and files("HEAD~1") == ["M\tpages/scripts/one.md"] and files("HEAD") == ["A\tpages/scripts/two.md"]
+          and last(store)[0] == "Ada Example <ada@example.org>" and last(store, "HEAD~1")[0] == "Ada Example <ada@example.org>", (code, out, err, files("HEAD")))
     code, out, err = cmd("--author", "Ada Example", "scripts/one", "scripts/two")
-    check("cmd already committed: exit 0, says so, no new commit", code == 0 and "already committed" in out and count(store) == c0 + 2, (code, out, err))
+    check("cmd already committed: exit 0, a line `unchanged` per slug, no new commit", code == 0 and out == "scripts/one: unchanged\nscripts/two: unchanged\n" and count(store) == c0 + 3, (code, out, err))
+    c0 += 1
     wt("scripts/two", None)
     code, out, err = cmd("--author", "Ada Example", "--deleted", "scripts/two")
-    check("cmd delete: --deleted commits the removal of the file", code == 0 and count(store) == c0 + 3 and files("HEAD") == ["D\tpages/scripts/two.md"], (code, out, err, files("HEAD")))
+    check("cmd delete: --deleted commits the removal of the file", code == 0 and out == "scripts/two: committed\n" and count(store) == c0 + 3 and files("HEAD") == ["D\tpages/scripts/two.md"], (code, out, err, files("HEAD")))
     wt("scripts/old", "# Old\n"); cmd("--author", "Ada Example", "scripts/old"); c1 = count(store)
     wt("scripts/old", None); wt("scripts/new", "# Old\n")
     code, out, err = cmd("--author", "Ada Example", "--rename-from", "scripts/old", "scripts/new")
     check("cmd rename: --rename-from removes the old file in the same commit", code == 0 and count(store) == c1 + 1
           and git(store, "show", "--no-renames", "--name-only", "--format=", "HEAD").splitlines() == ["pages/scripts/new.md", "pages/scripts/old.md"], (code, out, err))
-    c2 = count(store); code, out, err = cmd("--author", "Nobody Known", "scripts/one")
+    c2 = count(store); code, out, err = cmd("--author", "Ada Example", "--deleted", "scripts/one", "scripts/two")
+    check("cmd --deleted with two slugs: exit 2, nothing committed", code == 2 and "one slug" in err and count(store) == c2, (code, out, err))
+    code, out, err = cmd("--author", "Ada Example", "--rename-from", "scripts/old", "scripts/one", "scripts/two")
+    check("cmd --rename-from with two slugs: exit 2, nothing committed", code == 2 and "one slug" in err and count(store) == c2, (code, out, err))
+    code, out, err = cmd("--author", "Nobody Known", "scripts/one")
     check("cmd unknown author: exit 2, a message, nothing committed", code == 2 and "Nobody Known" in err and count(store) == c2 and not notes(), (code, out, err))
     code, _, err = cmd("--author", "Ada Example", "../escape")
     check("cmd bad slug: exit 2, nothing committed, no note", code == 2 and err and count(store) == c2 and not notes(), (code, err))
@@ -200,18 +206,27 @@ with pages(True):
     check("cmd no slug: exit 2", code == 2, (code, err))
     wt("scripts/late", "# Late\n"); lock = store / ".git" / "index.lock"; lock.write_text("")
     code, out, err = cmd("--author", "Ada Example", "scripts/late"); kept = [json.loads(p.read_text()) for p in notes()]
-    check("cmd failed commit: exit 1 with the error text, nothing committed, the retry note kept", code == 1 and (out + err).strip() and count(store) == c2
+    check("cmd failed commit: exit 1, a `failed` line with the error text, nothing committed, the retry note kept", code == 1 and out.startswith("scripts/late: failed: ") and len(out.splitlines()) == 1 and count(store) == c2
           and len(kept) == 1 and kept[0]["slug"] == "scripts/late" and kept[0]["person"] == "Ada Example" and kept[0]["error"], (code, out, err, kept))
     lock.unlink(); got = N.retry()
     check("cmd failed commit: the publisher's next pass commits it and removes the note", got == 1 and count(store) == c2 + 1 and last(store)[0].startswith("Ada Example") and not notes(), (got, last(store)))
+    # two slugs, the second has no file and no page: the first is committed, the second fails with its own line and note, exit 1
+    from stackshot.projects import rename_page as RP
+    real_get = RP.get; RP.get = lambda slug: (None, None)
+    try:
+        wt("scripts/mixed", "# Mixed\n"); code, out, err = cmd("--author", "Ada Example", "scripts/mixed", "scripts/ghost")
+    finally: RP.get = real_get
+    check("cmd mixed: the good slug is committed, the other fails, one line each, exit 1, one note", code == 1 and out.splitlines()[0] == "scripts/mixed: committed" and out.splitlines()[1].startswith("scripts/ghost: failed: ")
+          and count(store) == c2 + 2 and len(notes()) == 1, (code, out, err, notes()))
+    for p in notes(): p.unlink()
 with pages(False):
     c3 = count(store); wt("scripts/off", "# Off\n"); code, out, err = cmd("--author", "Ada Example", "scripts/off")
-    check("cmd pages off: exit 0 with a line saying so, nothing committed, no note", code == 0 and "off" in out and count(store) == c3 and not notes(), (code, out, err))
+    check("cmd pages off: exit 0 with a line saying so, nothing committed, no note", code == 0 and out.startswith("scripts/off: skipped") and "off" in out and count(store) == c3 and not notes(), (code, out, err))
 wt("scripts/off", None)
 r = subprocess.run([sys.executable, "-m", "stackshot.web.page_commit", "--author", "Nobody Known", "scripts/x"], cwd=STACK, capture_output=True, text=True)
 check("cmd entry point: `python -m stackshot.web.page_commit` exits 2 for an unknown author", r.returncode == 2 and "Nobody Known" in r.stderr, (r.returncode, r.stderr[-300:]))
 r = subprocess.run([sys.executable, "-m", "stackshot.web.page_commit", "--author", "Ada Example", "scripts/x"], cwd=STACK, capture_output=True, text=True)
-check("cmd entry point: pages off in the example config, exit 0 with the line", r.returncode == 0 and "off" in r.stdout, (r.returncode, r.stdout, r.stderr[-300:]))
+check("cmd entry point: pages off in the example config, exit 0 with the line", r.returncode == 0 and r.stdout.startswith("scripts/x: skipped") and "off" in r.stdout, (r.returncode, r.stdout, r.stderr[-300:]))
 
 # the HTTP route: only the front door's signed identity is let in; the identity is the author
 from starlette.applications import Starlette

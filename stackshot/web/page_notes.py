@@ -6,8 +6,6 @@ clone (the same file when `[paths] brain` is that folder), and calls `publish.pu
 `deleted` removes the slug's file. Returns {"committed": True | False} (False: the files are as committed already, or [publish] pages is off, which writes no note), or {"error": text} for a commit that
 failed; the note of that write (who, which pages, why) then stays in `<state>/page-notes/` and `retry()` runs it again, from the publisher's next pass (`publish._publish_now`), until it commits.
 
-`note_pages_write(slugs, ...)` is the same for several pages in one commit; `stackshot page-commit` (web/page_commit.py) calls it on the board's host for a page a script wrote straight into the brain's tree.
-
 HTTP: `POST /frontdoor/page-written`, JSON {"slug", "deleted", "rename_from"}, with the front door's signed identity header (`behind_door.check`, the same one the MCP path takes); the identity names the
 author. Only on a board whose `[behind_frontdoor]` has `identity_secret_file`; a request without a verified identity is 403. 200 with the result above; 503 with {"error"} for a failed commit."""
 from __future__ import annotations
@@ -51,13 +49,8 @@ def _file(slug: str) -> str:
         return text
 
 
-def slug_ok(n: str) -> bool:
-    """Is `n` a page slug the board will commit: a relative path of non-empty parts, none of them `.` or `..`."""
-    return bool(_SLUG.fullmatch(n)) and not any(p in ("", ".", "..") for p in n.split("/"))
-
-
-def _run(slugs: list[str], person: str, email: str, deleted: bool, rename_from: str) -> dict[str, Any]:
-    names = [n for n in (*slugs, rename_from) if n]
+def _run(slug: str, person: str, email: str, deleted: bool, rename_from: str) -> dict[str, Any]:
+    names = [n for n in (slug, rename_from) if n]
     out = _pub.REPO / _pub.PAGES_REL
     try:
         with _pub.pages_lock():
@@ -78,22 +71,16 @@ def _run(slugs: list[str], person: str, email: str, deleted: bool, rename_from: 
 
 def note_page_write(slug: str, person: str, deleted: bool = False, rename_from: str = "") -> dict[str, Any]:
     """Commit the page `slug` (and the removal of `rename_from`'s file) as `person`'s write. See the module text."""
-    return note_pages_write([slug], person, deleted, rename_from)
-
-
-def note_pages_write(slugs: list[str], person: str, deleted: bool = False, rename_from: str = "") -> dict[str, Any]:
-    """`note_page_write` for several pages: all of `slugs` (and the removal of `rename_from`'s file) in one commit, as `person`'s write; `stackshot page-commit` calls it."""
-    slugs = list(slugs)
     if not _pub._pages_on():
         return {"committed": False, "skipped": "[publish] pages is off"}
-    if not all(slug_ok(n) for n in (*slugs, rename_from) if n):
-        return {"error": f"page slug refused: {[*slugs, rename_from]!r}"}      # nothing to retry, so no note
+    if not all(_SLUG.fullmatch(n) and not any(p in ("", ".", "..") for p in n.split("/")) for n in (slug, rename_from) if n):
+        return {"error": f"page slug refused: {[slug, rename_from]!r}"}      # nothing to retry, so no note
     who = _members.person_of(person)
     email = who.emails[0] if who and who.emails else ""
-    note = _dir() / (hashlib.sha1("\0".join([*slugs, rename_from]).encode()).hexdigest()[:20] + ".json")
+    note = _dir() / (hashlib.sha1(f"{slug}\0{rename_from}".encode()).hexdigest()[:20] + ".json")
     note.parent.mkdir(parents=True, exist_ok=True)
-    note.write_text(json.dumps({"slug": slugs[0] if slugs else "", "slugs": slugs, "person": who.name if who else person, "email": email, "deleted": bool(deleted), "rename_from": rename_from}), encoding="utf-8")
-    res = _run(slugs, who.name if who else person, email, bool(deleted), rename_from)
+    note.write_text(json.dumps({"slug": slug, "person": who.name if who else person, "email": email, "deleted": bool(deleted), "rename_from": rename_from}), encoding="utf-8")
+    res = _run(slug, who.name if who else person, email, bool(deleted), rename_from)
     if "error" in res:
         rec = json.loads(note.read_text(encoding="utf-8")); rec["error"] = res["error"]
         note.write_text(json.dumps(rec), encoding="utf-8")
@@ -108,7 +95,7 @@ def retry() -> int:
     for note in sorted(_dir().glob("*.json")) if _pub._pages_on() else []:
         try:
             r = json.loads(note.read_text(encoding="utf-8"))
-            res = _run(r.get("slugs") or [r["slug"]], r["person"], r.get("email", ""), bool(r.get("deleted")), r.get("rename_from", ""))
+            res = _run(r["slug"], r["person"], r.get("email", ""), bool(r.get("deleted")), r.get("rename_from", ""))
         except (OSError, ValueError, KeyError):
             continue
         if "error" not in res:
