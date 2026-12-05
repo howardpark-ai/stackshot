@@ -320,6 +320,36 @@ try:
     check("the 'GitHub calls' line is gone from the page: no calls_line, no such text in the table or the JSON",
           not hasattr(R, "calls_line") and "github calls" not in R2.table_html(R._unread('x'), T0).lower() and "github calls" not in R2.data(R._unread('x'), T0)["html"].lower())
     check("_get: the rate-limit headers it saw are recorded", ghsync.rate_seen().get("limit") == 5000, ghsync.rate_seen())
+    # [runners] token_file: the page's own token for every GitHub read (an org installation's token); unset = ghsync.token(); set but missing or empty = a plain line, no call, no fall back
+    ORG_TOK = "org-token-" + "9876543210"; TF = T / "tokfile"; TF.mkdir(exist_ok=True)
+    R._open = lambda req, timeout: fake_urlopen(req, timeout)
+    tf_was = R._cfg.CFG.setdefault("runners", {}).get("token_file")
+    def tf_get(path, key=None):
+        n0 = len(SEEN)
+        try: R._get(path); err = ""
+        except RunnersError as e: err = str(e)
+        return (SEEN[-1][1].get("Authorization") if len(SEEN) > n0 else None), err, len(SEEN) - n0
+    try:
+        R._cfg.CFG["runners"].pop("token_file", None); R._ETAGS.clear()
+        auth, err, n = tf_get("/orgs/example-org/actions/runners?per_page=100&page=1")
+        check("token_file unset: the org read uses ghsync's token, as before", auth == f"Bearer {SECRET}" and n == 1, (auth, err))
+        (TF / "org.tok").write_text(ORG_TOK + "\n  \n", encoding="utf-8")
+        R._cfg.CFG["runners"]["token_file"] = str(TF / "org.tok")
+        got = {p: tf_get(p) for p in ("/orgs/example-org/actions/runners?per_page=100&page=1", "/repos/example-owner/stackshot/actions/runners?per_page=100&page=1",
+                                      "/repos/example-owner/stackshot/actions/runs?per_page=2", "/repos/example-owner/stackshot/actions/variables/HEAVY_RUNNER")}
+        check("token_file set: the org read, the repo read, the run lookup and the route variable all send the file's token (whitespace stripped), not ghsync's",
+              all(a == f"Bearer {ORG_TOK}" and e == "" and c == 1 for a, e, c in got.values()), got)
+        for label, setup in (("empty", lambda: (TF / "empty.tok").write_text(" \n", encoding="utf-8")), ("missing", lambda: None)):
+            setup(); R._cfg.CFG["runners"]["token_file"] = str(TF / f"{label}.tok")
+            auth, err, n = tf_get("/orgs/example-org/actions/runners?per_page=100&page=1")
+            check(f"token_file set but {label}: one plain line naming the key and the file, no GitHub call, no fall back to ghsync's token",
+                  n == 0 and auth is None and f"[runners] token_file is set but the file {label}.tok is " in err and SECRET not in err and ORG_TOK not in err and str(TF) not in err, (n, err))
+    finally:
+        if tf_was is None: R._cfg.CFG["runners"].pop("token_file", None)
+        else: R._cfg.CFG["runners"]["token_file"] = tf_was
+        import shutil; shutil.rmtree(TF, ignore_errors=True); R._ETAGS.clear()
+    check("the 403 lines say a token minted for another owner also answers 403, and name [runners] token_file",
+          all("another account" in t and "[runners] token_file" in t for t in (R._org_error("o", RunnersError("x", 403)), R._perm_error("o/r", "the runs", "Actions: read", RunnersError("x", 403)))))
 finally:
     R._open = real_open
 R._get = fake_get
