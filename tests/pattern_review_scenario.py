@@ -137,7 +137,7 @@ check("3 log: a row has the time, the pass, the item, kind, agent, project and t
 check("3 log: the record itself is written as before", json.loads(P.read_text())["findings"][1]["id"] == "board#2", None)
 _cfg.CFG["audit"]["pattern_review"] = "off"; reset()
 AR.write_pass_record(P, {"started": now, "finished": now + 1, "findings": [fnd(1)]})
-check("3 log: with the review off no log is kept, the record is written", not (T / "state/audit/findings-log.jsonl").exists() and P.exists(), None)
+check("3 log: with the review off the log is kept all the same (a file append, no model call), the record is written", [r["id"] for r in log_rows()] == ["board#1"] and P.exists(), [r["id"] for r in log_rows()])
 _cfg.CFG["audit"].pop("pattern_review", None)
 check("3 config: off is the default, shadow is on, anything else reads as the default", _cfg.audit_pattern_review() == "off" and (_cfg.CFG["audit"].__setitem__("pattern_review", " SHADOW ") or _cfg.audit_pattern_review() == "shadow")
       and (_cfg.CFG["audit"].__setitem__("pattern_review", "live") or _cfg.audit_pattern_review() == "off") and (_cfg.CFG["audit"].__setitem__("pattern_review", 3) or _cfg.audit_pattern_review() == "off"), None)
@@ -271,7 +271,7 @@ check("9 failure: a stage that raises is a stage not made: the run finishes, the
 # ---- 10. off, and the dry run
 _cfg.CFG["audit"]["pattern_review"] = "off"; reset()
 rec = go(f4)
-check("10 off: no call, nothing on the record, no log", CALLS == [] and "pattern_review" not in rec and not (T / "state/audit/findings-log.jsonl").exists() and "pattern review" not in summary(), list(rec))
+check("10 off: no call, nothing on the record, no review line; the run's own findings are in the log", CALLS == [] and "pattern_review" not in rec and "pattern review" not in summary() and len([r for r in log_rows() if r["source"] == "run"]) == 7, (list(rec), len(log_rows())))
 _cfg.CFG["audit"]["pattern_review"] = "shadow"; reset()
 AR.write_pass_record(P, {"started": now, "finished": now + 1, "findings": [fnd(1), fnd(2), fnd(3)]})
 log_before = (T / "state/audit/findings-log.jsonl").read_text()
@@ -325,6 +325,13 @@ rec = go(f4)
 check("13 malformed: a log with such lines in it is read, the review is not failed and drafts as before", pr_of(rec)["failed"] == 0 and [d["key"] for d in pr_of(rec)["drafts"]] == [K], pr_of(rec))
 
 # ---- 14. the log's upkeep does not depend on the review
+_cfg.CFG["audit"]["pattern_review"] = "off"; reset()      # 14a: off: the review stays off (no call, no draft, no record) and the log is kept and pruned all the same
+AR.log_findings([AC.log_row(fnd(9168), now - 20 * DAY, "filing"), AC.log_row(fnd(BID_A + 1), now - 3600, "filing")])
+rec = go(f4)
+ids14a = sorted({r["id"] for r in log_rows()})
+check("14a off: the run still logs its own findings and prunes the rows past 14 days; the review makes no call, drafts nothing and leaves no record",
+      CALLS == [] and "pattern_review" not in rec and f"board#{BID_A}" not in ids14a and f"board#{BID_A + 1}" in ids14a and len([r for r in log_rows() if r["source"] == "run"]) == 7, (CALLS, ids14a))
+_cfg.CFG["audit"]["pattern_review"] = "shadow"
 reset()
 AR.log_findings([AC.log_row(fnd(9168), now - 20 * DAY, "filing")])
 AR.group_patterns = boom
