@@ -20,7 +20,9 @@ Covers:
     frame and the watch address are not redirected, a POST at the old address is not, and every link to an item the pages of the shell draw is the shell's address;
   * the Runners and Audits pages are drawn in the shell: the account title and the board chips (no board title, no ▾ menu), the Disable/Enable form, the runners JSON and the audit buttons at root addresses
     (the POSTs and JSON answer there, not moved), and a server with no shell draws them with the board's own header and `/<board>/...` addresses;
-  * a server that offers no shell (no members file) keeps its own addresses, `/<board>/audits` and so on.
+  * a server that offers no shell (no members file) keeps its own addresses, `/<board>/audits` and so on;
+  * the board dropdown is gone: no page of the shell (home, one board, Closed, Audits, Runners, a project, projects, search, an item's brief) holds `bsw`, `bmenu` or a menu row anywhere (markup, rules, script),
+    every one keeps a Log out button, the pages that had the account title and chips keep them, and a server with no shell still draws the board's site title.
 
     tests/run-suite one_shell_links        → exit 0 / 1"""
 import asyncio, json, logging, os, pathlib, re, subprocess, sys, time
@@ -332,6 +334,28 @@ try:
             kinds |= set(strays(page)[1])
         check("every kind in LATER is drawn by some page of the shell (a line left after its stage moved it fails here)", kinds == set(LATER), sorted(set(LATER) - kinds))
 
+        # the board dropdown is gone from every page: no ▾ menu, no board rows, no menu rules; the account title and chips stay where a page had them, and every page keeps a way to sign out
+        def drawn(path):
+            r = req(path)
+            for _hop in range(3):
+                if r.status_code not in (301, 302):
+                    break
+                r = req(r.headers["location"])
+            return r
+        DROP = ("bsw", "bmenu", "bmi", "bmc", "bmn", "bso", "__bsw")
+        for label, path, titled in (("home", "/", True), ("one board", "/?board=main", True), ("item", "/?board=main&item=a1", True), ("item's brief page", "/main/items/a1/brief", False), ("project", "/projects/alpha?board=main", False),
+                                    ("projects", "/projects?board=main", False), ("search", "/search?q=item", False), ("Closed", "/closed?board=main", True), ("Audits", "/audits?board=main", True), ("Runners", "/runners?board=main", True)):
+            r = drawn(path)
+            pg = r.text
+            check(f"{label} ({path}): a 200 page", r.status_code == 200 and "<header" in pg, (r.status_code, r.headers.get("location")))
+            left = [k for k in DROP if re.search(rf'(?<![\w-]){k}(?![\w-])', pg)]
+            check(f"{label}: no board dropdown (no bsw, bmenu, bmi, bmc, bmn, bso or __bsw anywhere in the page, its markup, rules or script)", not left, left)
+            check(f"{label}: no ▾ menu and no 'Switch board' text", "&#9662;" not in pg and "<details class=\"bsw" not in pg and "Switch board" not in pg and "Other boards appear here" not in pg)
+            check(f"{label}: a way to sign out stays (the Log out icon button and its confirm dialog, once)", pg.count('id="logout-open"') == 1 and pg.count('id="logout-dialog"') == 1 and 'action="/ui/logout"' in pg, pg.count('id="logout-open"'))
+            check(f"{label}: no sign-out row of a menu (no button.out, no form.bso)", 'class="bmi out"' not in pg and '<form class="bso"' not in pg)
+            if titled:
+                check(f"{label}: the account title and the board chips are still there", 'class="site acct-n"' in pg and 'class="bchips"' in pg, re.findall(r'<(?:p class="site[^>]*|nav class="bchips")', pg))
+
         # with the old addresses' redirects off ([web] legacy_redirects), the shell's addresses still answer, the old ones are the one 404
         from stackshot.core import config as _cfgmod
         real_lr = _cfgmod.web_legacy_redirects
@@ -358,6 +382,10 @@ try:
             for v in ("runners", "audits"):
                 pg = c2.get(f"/main/{v}", follow_redirects=False)
                 check(f"with no shell, /main/{v} keeps the board's own header (its title and ▾-less site link) and no chips", pg.status_code == 200 and "location" not in pg.headers and 'class="bchips"' not in pg.text and 'acct-n' not in pg.text and '<p class="site">' in pg.text, (pg.status_code, re.findall(r'<p class="site[^>]*', pg.text)))
+            for path in ("/main/", "/main/projects/alpha", "/main/items/a1"):
+                pg = c2.get(path, follow_redirects=False)
+                check(f"with no shell, {path} still draws the board's site title and no dropdown or sign-out button", pg.status_code == 200 and '<header class="top">' in pg.text and re.search(r'<(?:p|h1) class="site', pg.text) is not None
+                      and 'class="bsw"' not in pg.text and 'class="bmenu"' not in pg.text and 'id="logout-open"' not in pg.text, (path, pg.status_code, re.findall(r'<(?:p|h1) class="site[^>]*', pg.text)))
             check("... and its Disable form posts to /main/runners/switch", 'action="/main/runners/switch"' in c2.get("/main/runners", follow_redirects=False).text)
             check("... and its audit script posts to /main/audit/now", "fetch('/main/audit/now'" in c2.get("/main/audits", follow_redirects=False).text)
             ri = c2.get("/main/items/a1", follow_redirects=False)
