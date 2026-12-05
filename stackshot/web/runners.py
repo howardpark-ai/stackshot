@@ -22,7 +22,7 @@ Where the facts come from (read only; nothing here changes the pool except the b
            need /orgs/<org>/actions/runner-groups here. A token that cannot read the org's runners (403/404) leaves the page with what was read and one plain line naming the missing permission.
            The machine of a runner comes from its labels (_box_of), so a new machine needs no config. For a busy runner
            GET .../actions/runs?status=in_progress, then each run's /jobs until every busy runner has its job (job.runner_name): the run gives
-           head_branch and pull_requests, the job started_at (a busy org runner is looked for in the runs of every configured repo). The token is ghsync.token() (never printed or logged). The whole snapshot is cached for
+           head_branch and pull_requests, the job started_at (a busy org runner is looked for in the runs of every configured repo). The token is ghsync.token(), or the file [runners] token_file names when set (never printed or logged). The whole snapshot is cached for
            [runners] cache_s (25 s) in this process, so many viewers never multiply the calls, and jobs are fetched only when some runner is busy.
            A busy runner's job is told at the two ends of a job too, where GitHub's lists lag the runner by seconds: a run still queued holds the job (one list of at most MAX_QUEUED queued runs,
            asked only for a runner still unmatched), a job GitHub lists as completed while the runner is still busy is "finishing job…", and a runner no run names is told by what the previous snapshot
@@ -96,6 +96,7 @@ DEFAULTS: dict[str, Any] = {
     "call_s": 8,             # one GitHub call at most this long (and never longer than what is left of build_s)
     "switch_script": "",     # the path of pool-mode.sh (a script you provide); "" = no Disable / Enable buttons, and the route refuses
     "switch": True,          # false: this setup has no CI switch (pool-mode.sh): no machine's switch is read (no ssh, no files), no machine row says "switch not read", and an offline runner is a restart or a fault by its time offline alone
+    "token_file": "",        # a file (~ allowed) holding the token for every GitHub read of this page; "" = the board's own token (ghsync.token()). Set it when the organization's runners belong to another GitHub App installation than the board's token (a user-installation token answers 403 on an org's runners): a token minted for the organization. A set file that is missing or empty is an error line, never a fall back
     "route_var": "",         # the name of a repo variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"] or ["ubuntu-latest"]); "" = not read. Needs the token's repository permission "Variables: read"
     "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
     "recent_cache_s": 60,    # the route variable and the recent jobs are kept this long, apart from the runners (the page asks every 30 s; the variable and the runs change slower)
@@ -202,11 +203,31 @@ def _open(req: urllib.request.Request, timeout: float) -> Any:
     return _OPENER.open(req, timeout=timeout)
 
 
+def _token() -> str:
+    """The token of every GitHub read of the page: the file [runners] token_file names when it is set (a set file that is missing, unreadable or empty is a RunnersError, never a fall back to
+    ghsync.token(), which would hide the very 403 the key is for), else ghsync.token(). Never printed, logged or put in an error."""
+    path = str(conf("token_file")).strip()
+    if not path:
+        tok = _gh.token()
+        if not tok:
+            raise RunnersError("no GitHub token (gh auth login on this box, or [github] token_file)")
+        return tok
+    name = os.path.basename(os.path.expanduser(path)) or path
+    try:
+        with open(os.path.expanduser(path), encoding="utf-8") as f:
+            tok = f.read().strip()
+    except OSError:
+        raise RunnersError(f"[runners] token_file is set but the file {name} is missing or cannot be read") from None
+    except UnicodeDecodeError:
+        raise RunnersError(f"[runners] token_file is set but the file {name} cannot be read") from None
+    if not tok:
+        raise RunnersError(f"[runners] token_file is set but the file {name} is empty")
+    return tok
+
+
 def _get(path: str, timeout: float = 8) -> Any:
     """GET <api>/<path> as JSON with the server's GitHub login. The one place that talks to GitHub: tests replace it."""
-    tok = _gh.token()
-    if not tok:
-        raise RunnersError("no GitHub token (gh auth login on this box, or [github] token_file)")
+    tok = _token()
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json",
                "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "stackshot-runners"}
     with _ELOCK:
@@ -300,7 +321,7 @@ def _org_error(login: str, e: Exception) -> str:
     """The one plain line for an organization whose runners could not be read. 403/404 mean the token cannot see them: name the permission."""
     if isinstance(e, RunnersError) and e.code in (403, 404):
         return (f"{login}: the organization's shared runners could not be read; the server's GitHub token lacks the permission "
-                f"(fine-grained token: organization \"Self-hosted runners: read\"; classic token: admin:org read), or GitHub is limiting the token (a rate limit or SSO also answers 403)")
+                f"(fine-grained token: organization \"Self-hosted runners: read\"; classic token: admin:org read), or GitHub is limiting the token (a rate limit or SSO also answers 403), or the token was minted for another account than the organization (a user-installation token cannot read an org's runners; see [runners] token_file)")
     return f"{login}: the organization's shared runners could not be read ({_say(e)})"
 
 
@@ -809,7 +830,7 @@ def _side(kind: str, repo: str, read: Any) -> Any:
 def _perm_error(repo: str, what: str, perm: str, e: Exception) -> str:
     """The one plain line for a read that failed. 403/404 mean the token cannot see it: name the permission."""
     if isinstance(e, RunnersError) and e.code in (403, 404):
-        return f"{repo}: cannot read {what}; the server's GitHub token lacks the repository permission \"{perm}\" (GitHub also answers this way when it is limiting the token, or when what was asked for does not exist)"
+        return f"{repo}: cannot read {what}; the server's GitHub token lacks the repository permission \"{perm}\" (GitHub also answers this way when it is limiting the token, when the token was minted for another account than the repository's (see [runners] token_file), or when what was asked for does not exist)"
     return f"{repo}: {what} could not be read ({_say(e)})"
 
 

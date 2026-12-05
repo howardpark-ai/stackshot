@@ -98,7 +98,7 @@ Do not pass `--yes` unless every answer is given as a flag. `--yes` fills gaps w
 | `[portal] account_id` | `""` | No portal-sync unit |
 | `[router] *` | defaults | Needs Claude Code signed in on the box |
 | `[machines_panel] latest_lookups` | `true` | Asks npm for the latest Claude Code version. Shows `?` without `npm` |
-| `[runners]` | empty | Optional: no table, or empty `repos`, = the board does not use runners; the page and side panel say so and nothing is read |
+| `[runners]` | empty | Optional: no table, or empty `repos`, = the board does not use runners; the page and side panel say so and nothing is read. `token_file` (optional) names a file with the token for the page's GitHub reads, for an organization whose runners need a token minted for that organization |
 | `[fleet] *`, `[steps] *`, `[terminal] *` | empty | No fleet tool |
 | `[client] session_links / session_view / lanes_file` | `""` | No fleet tool |
 
