@@ -1609,6 +1609,8 @@ def cmd_nag():
             print(inject_text(sid, name, pages)); mark_shown(sid, "shown"); keeper_log(sid, name, "inject:prompt", pages)
     return 0
 
+NO_RESPONSE = "No response requested."
+
 def cmd_check():
     """Stop: the end-of-turn board check ([board_check] mode). It asks nothing about pages: the page question at the end of a
     turn (the keeper question with its `Page: no change, <reason>` line, the read-only turn's reminder, and the page debt
@@ -1627,9 +1629,10 @@ def cmd_check():
         return _act[0]
     # note mode: the question is kept in the session's state and `nag` says it at the next
     # prompt, instead of a block, which costs one more full-context request per turn.
+    final = str(payload.get("last_assistant_message") or "") or activity().get("final") or ""
+    if final.strip() == NO_RESPONSE: return 0           # a reply that is only `No response requested.` (a notice that needs no answer) is asked nothing and needs no Board line
     due, bact = board_due(sid, name, payload, activity)
     asked = bact.get("asked") or []
-    final = str(payload.get("last_assistant_message") or "") or activity().get("final") or ""
     foreign = board_foreign(sid, final, activity()) if board_lines(final) else []
     if not due and not asked and not foreign: return 0
     line, notes, told = [], [], {}

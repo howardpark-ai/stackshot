@@ -1059,6 +1059,13 @@ rc, err = bstop(A, transcript("ship it", COMMIT, "Pushed.\nBoard: no change")); 
 nb, nn = len(blog("block")), len(blog("note"))
 rc, err = bstop(A, transcript("ship it", COMMIT, "[quiet]")); check("quiet: a reply of exactly [quiet] is an ordinary reply: asked", rc == 2 and err.startswith("BOARD: this turn did real work") and "s5 " in err and "s6 " in err, (rc, err[:200]))
 rc, err = bstop(A, transcript("ship it", COMMIT, "  [quiet]\n")); check("quiet: [quiet] with surrounding whitespace: asked", rc == 2 and "s5 " in err and "s6 " in err, (rc, err[:200]))
+NR = "No response requested."      # a reply that is only this (a notice that needs no answer) is asked nothing, in block and note mode, and no note is kept for the next prompt
+for md in ("block", "note"):
+    fresh(); p.save_state(A, {}); rc, err = bstop(A, transcript("ship it", COMMIT, final=NR), mode=md); check(f"no-response: {md}: the stub alone is not asked", rc == 0 and err == "" and not p.load_state(A).get("notes"), (rc, err[:200], p.load_state(A)))
+    fresh(); p.save_state(A, {}); rc, err = bstop(A, transcript("ship it", COMMIT), mode=md, last_assistant_message="\n " + NR + " \n"); check(f"no-response: {md}: the payload's message, trimmed, is the stub: not asked", rc == 0 and err == "" and not p.load_state(A).get("notes"), (rc, err[:200]))
+    fresh(); p.save_state(A, {}); rc, err = bstop(A, transcript("ship it", COMMIT, final=NR + " Also done."), mode=md); check(f"no-response: {md}: the stub plus another sentence is still asked", (rc == 2 if md == "block" else bool(p.load_state(A).get("notes"))) and "s5 " in (err or " ".join(p.load_state(A).get("notes") or [])), (rc, err[:200]))
+    fresh(); p.save_state(A, {}); rc, err = bstop(A, transcript("ship it", COMMIT, final=""), mode=md); check(f"no-response: {md}: an empty reply is asked as before", (rc == 2 if md == "block" else bool(p.load_state(A).get("notes"))) and "s5 " in (err or " ".join(p.load_state(A).get("notes") or [])), (rc, err[:200]))
+fresh()
 rc, err = bstop(A, transcript("ship it", COMMIT), last_assistant_message="[quiet]\n"); check("quiet: [quiet] as the payload's last message: asked", rc == 2 and "s5 " in err and "s6 " in err, (rc, err[:200]))
 check("quiet: …and the asks are logged as blocks", len(blog("block")) > nb, (nb, blog("block")[-1:]))
 p.save_state(A, {}); rc, err = bstop(A, transcript("ship it", COMMIT, "[quiet]"), mode="note")
