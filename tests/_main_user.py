@@ -27,6 +27,8 @@ ACTIONS = (
     {"gid": "a9", "kind": STEP, "press": (("copy",), ("type", "A note for the step."), ("send", "note"))},      # a step with a command in a Copy box, then a note
 )
 
+OLD_LINK = {"gid": "a10", "board": "harbor"}      # the decision the old-link step opens at `/<board>/items/<id>` (the address a Slack message, a brain page or a bookmark holds); not in ACTIONS: it is answered from the panel, not from the home's row
+
 
 def _item(tmp, i, subject, **meta):
     now = time.time()
@@ -43,9 +45,11 @@ def start() -> "HL.Env":
           options=[{"label": "A · Wait", "line": "Hold the plan.", "recommended": False}, {"label": "B · Go", "line": "Run the plan now.", "recommended": True},
                    {"label": "C · Drop", "line": "Drop the plan.", "recommended": False}])
     _item(env.tmp, 9, "[work] harbor step with a command", state="your-step", step="ada: run `make deploy` on the box", owner_step="ada: run `make deploy` on the box", next="ada: run `make deploy` on the box")
+    _item(env.tmp, 10, "[work] harbor decision opened from an old link", needs=["decision"], next="ada: decide the old-link thing",
+          ask="Decide: take the old link? · Recommend: yes · Stakes: low · By: Mon")
     from stackshot.service import store as _svcstore, writes as _writes
     with _writes.ITEM_LOCK:
-        for k in ("8", "9"):
+        for k in ("8", "9", "10"):
             _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
     warm(env)
     return env

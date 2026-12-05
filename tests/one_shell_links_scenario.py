@@ -15,7 +15,9 @@ Covers:
     answers as ever;
   * a project's page is `/projects/<p>?board=<board>` (a project by key, `/<page key>?board=<board>`, the same): a 200 page of the shell with no redirect, a board that is not this one's the one 404, a
     person not on the board the one 404 `/<board>/projects/<p>` gives; every link to it on the shell's pages is that address, and the old `/<board>/projects/<p>` (and `/<board>/<page key>`, its `.html` and
-    trailing-slash forms, `/<board>/routing/<key>.html`) is one hop to it, which opens the same page and moves no further; a POST, an item's page and its brief are not moved;
+    trailing-slash forms, `/<board>/routing/<key>.html`) is one hop to it, which opens the same page and moves no further; a POST is not moved;
+  * an item's page is `/?board=<board>&item=<key>`: `/<board>/items/<key>` is one 302 to it (`?sent=` kept as `/?sent=..&item=..&scope=<board>`), which answers 200 and moves no further; the brief, the answer
+    frame and the watch address are not redirected, a POST at the old address is not, and every link to an item the pages of the shell draw is the shell's address;
   * a server that offers no shell (no members file) keeps its own addresses, `/<board>/audits` and so on.
 
     tests/run-suite one_shell_links        → exit 0 / 1"""
@@ -126,7 +128,7 @@ _runners.counts = lambda snap: [{"box": "box-a", "online": 1, "active": 0, "stat
 _runners.card_total = lambda c: {"cls": "", "text": "0/1"}
 
 LATER = {
-    "item": (re.compile(r"^/main/items/"), "an item's page and its answer, watch and brief addresses (stage: item pages)"),
+    "item": (re.compile(r"^/main/items/[^/?#]+/"), "an item's answer, watch, brief and file addresses, which the panel and the forms use and which are never redirected (an item's page itself is the shell's `/?board=<board>&item=<key>`, so it is not here)"),
     "search": (re.compile(r"^/main/search(?:[?#]|$)"), "the search box and its results (stage: search)"),
     "clear": (re.compile(r"^/main/landed/"), "the Closed page's Clear, Clear all and Undo forms, which post to the board that owns the close (stage: Closed forms)"),
 }
@@ -256,8 +258,45 @@ try:
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
         r = c.post("/main/projects/alpha", follow_redirects=False)
         check("a POST at the old project address is not moved", r.status_code != 302 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
+        # an item's page: the shell's address, one hop in, never a second
+        IT = "/?board=main&item=a1"
+        check("the checker flags an item's page link on a page of the shell", strays('<a href="/main/items/a1">x</a><a href="/main/items/a1?sent=sent">y</a>')[0] == ["/main/items/a1", "/main/items/a1?sent=sent"], strays('<a href="/main/items/a1">x</a>'))
         r = req("/main/items/a1")
-        check("an item's page is not moved by this stage (still its own address, no project redirect)", r.status_code == 200 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
+        check(f"/main/items/a1 is one 302 to {IT}", r.status_code == 302 and r.headers.get("location") == IT, (r.status_code, r.headers.get("location")))
+        hop = req(r.headers.get("location", ""))
+        check("... which answers 200, an html page of the shell, and moves no further (no loop, no second hop)", hop.status_code == 200 and "location" not in hop.headers and hop.headers["content-type"].startswith("text/html"), (hop.status_code, hop.headers.get("location")))
+        for old in ("/main/items/a1?board=main", BOARD + "/main/items/a1"):
+            r = req(old)
+            check(f"{old} is the same one hop", r.status_code == 302 and r.headers.get("location") == IT, (r.status_code, r.headers.get("location")))
+        r = req("/main/items/a1?sent=sent")
+        check("an answer notice's address (?sent=) is kept in the one hop: the item, the code and the board as the chip", r.status_code == 302 and r.headers.get("location") == "/?sent=sent&item=a1&scope=main", (r.status_code, r.headers.get("location")))
+        check("... and that address answers 200 with no further hop", (lambda h: h.status_code == 200 and "location" not in h.headers)(req(r.headers.get("location", ""))))
+        for tail in ("/brief", "/answer-frame", "/watch"):
+            r = req("/main/items/a1" + tail)
+            check(f"/main/items/a1{tail} is never redirected", "location" not in r.headers and r.status_code != 302, (r.status_code, r.headers.get("location")))
+        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
+        for tail in ("", "/answer", "/watch"):
+            r = c.post("/main/items/a1" + tail, follow_redirects=False)
+            check(f"a POST at /main/items/a1{tail} is not redirected to the shell (it is answered where it is)", not str(r.headers.get("location", "")).startswith("/?"), (r.status_code, r.headers.get("location")))
+        # an answer sent from the item's old page, or from the shell's board view, comes back into the shell with the board kept as the chip
+        from stackshot.web import answers as _web_answers
+        def answer(back=None):
+            c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
+            return c.post("/main/items/a2/answer", data={"token": _web_answers._answer_token(ADA, "a2"), "text": " ", "act": "comment", **({"back": back} if back else {})}, headers={"Origin": BOARD}, follow_redirects=False)
+        r = answer()
+        check("an answer with no back address returns to the shell in one hop, the item named and the board as the chip", r.status_code == 303 and r.headers.get("location") == "/?sent=empty&item=a2&scope=main", (r.status_code, r.headers.get("location")))
+        check("... and that address answers 200 with no further hop", (lambda h: h.status_code == 200 and "location" not in h.headers)(req(r.headers.get("location", ""))))
+        r = answer("/?board=main")
+        to = r.headers.get("location", "")
+        back_at = urlsplit(to)
+        landed = req(to)
+        check("an answer sent from /?board=main lands on `/` of the shell in one hop (the 303), the board kept as the chip (scope=main) and the notice's item", r.status_code == 303 and back_at.path == "/" and "scope=main" in back_at.query and "item=a2" in back_at.query and "sent=empty" in back_at.query and landed.status_code == 200 and "location" not in landed.headers, (r.status_code, to, landed.status_code, landed.headers.get("location")))
+        r = req("/main/items/nonesuch")
+        check("an item that is none is not turned into a shell address", not str(r.headers.get("location", "")).startswith("/?"), (r.status_code, r.headers.get("location")))
+        # the links the pages of the shell draw to an item are the shell's address, not the board's page
+        item_links = {a.replace("&amp;", "&") for page in seen.values() for a in addresses(page) if re.search(r"items/a?\d+(?:[?#]|$)|[?&;]item=", a)}
+        check("every link to an item a page of the shell draws is `/?board=main&item=<key>`, never /main/items/<key>", all(a.startswith("/?board=main&item=") for a in item_links), sorted(item_links)[:8])
+        check("... and the pages do draw some (a link rewritten to nothing would pass the check above)", len(item_links) >= 1, sorted({a for page in seen.values() for a in addresses(page) if "item" in a})[:12])
         r = req("/main/projects")
         check("/main/projects is still the one hop to /projects?board=main", r.status_code == 302 and r.headers.get("location") == "/projects?board=main", (r.status_code, r.headers.get("location")))
         kinds = set()
@@ -288,6 +327,8 @@ try:
             home = c2.get("/main/", follow_redirects=False)
             check("... and the board's own home links /main/audits", home.status_code == 200 and 'href="/main/audits"' in home.text and "/audits?board=" not in home.text, (home.status_code, re.findall(r'href="[^"]*audits[^"]*"', home.text)[:4]))
             check("... and a project page is /main/projects/alpha, its link on the home too, with no board in the address", c2.get("/main/projects/alpha", follow_redirects=False).status_code == 200 and 'href="/main/projects/alpha"' in home.text and "projects/alpha?board=" not in home.text, re.findall(r'href="[^"]*projects/alpha[^"]*"', home.text)[:4])
+            ri = c2.get("/main/items/a1", follow_redirects=False)
+            check("with no shell, an item's page is the page itself at /main/items/a1 (no redirect), and the home links it there", ri.status_code == 200 and "location" not in ri.headers and 'href="/main/items/a1"' in home.text.replace("&amp;", "&") + c2.get("/main/", follow_redirects=False).text, (ri.status_code, ri.headers.get("location")))
     finally:
         _mb.enabled = real
 finally:

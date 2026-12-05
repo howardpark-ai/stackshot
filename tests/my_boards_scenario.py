@@ -187,7 +187,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"{label}: the panel's width script is in the head and its script (the title-link interceptor) ends the page, once", pg.count("window.ssBW=") == 1 and pg.count("window.ssBrief=") == 1
               and pg.index("window.ssBW=") < pg.index("</head>") and pg.index("window.ssBrief=") > pg.index("</main>"))
         links = re.findall(r'<li class="irow hrow[^"]*"[^>]*>.*?<a class="ir-link" href="([^"]*)"([^>]*)>', pg, re.S)
-        check(f"{label}: a row's title link is the one the panel takes: a class ir-link in an li.irow.hrow, its href this board's item address", links and all(re.fullmatch(r"/items/[a-z0-9]+", h) for h, _a in links), links)
+        check(f"{label}: a row's title link is the one the panel takes: a class ir-link in an li.irow.hrow, its href this board's item address", links and all(re.fullmatch(r"/items/[a-z0-9]+|/\?board=main&amp;item=[a-z0-9]+", h) for h, _a in links), links)
     from starlette.requests import Request as _Rq
     iq = lambda qs: _mb._item_query(_Rq({"type": "http", "method": "GET", "path": "/main", "query_string": qs.encode(), "headers": []}))
     check("the bare board address keeps a key the panel takes on its way to `/?board=`, and nothing else", (iq("item=a1"), iq("item=2467"), iq("item=a1&sent=1"), iq("item=../x"), iq("item="), iq("x=1")) == ("&item=a1", "&item=2467", "", "", "", ""),
