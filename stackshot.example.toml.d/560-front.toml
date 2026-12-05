@@ -82,6 +82,7 @@ to_background_senders = []                          # the front agents that send
 
 # [board_create]                                    # `stackshot board-create` (docs/front-door.md, "Creating a board"): where the new boards live and the database server their brains use. Read by that command only
 # boards_dir = "~/.config/stackshot/boards"         # one folder per board: its config, secrets, data repository and unit text (default as shown)
+# main_state = "~/stackshot/state"                  # for a board that has no folder for the main board in boards_dir: the main board's state folder, read for its roles-own.json only, so the merged roles.json lists the main board's agents too. A stale, missing or unreadable file adds nothing. Unset (default): no extra board is read
 # members_file = "~/.config/stackshot/frontdoor-members.json"   # the front door's members file the new board's members are written to (default: [frontdoor] members_file). It must exist
 # gbrain_program = "gbrain"                         # the gbrain program: it makes the board's read-and-write-only token (`gbrain auth create`) and is what the board's brain unit runs (default as shown; a name or a path)
 # [board_create.brain_server]                       # the boards' Postgres server; the command makes a login and a database per board there. Unset = the command prints its plan and makes nothing
