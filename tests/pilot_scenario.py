@@ -825,10 +825,10 @@ ns = _pg("projects/beta")
 check("item rows: one home-page row per item, the anchor id kept, one top line (the number and the goal linking /items/<gid>, the age)",
       '<li class="irow hrow" id="task-a-61" data-st="you"><div class="ir-top"><span class="ir-title"><a class="ir-link" href="/items/a61" target="_blank" rel="noopener"><span class="ir-id">a61</span> <span class="hgoal">queue item 61</span></a></span>' in ns, ns[:900])
 check("…the age at the right of the top line, no mover on a Your move row, the step alone on its own line, no project label",
-      re.search(r'id="task-a-61" data-st="you"><div class="ir-top">.*?<span class="tip ir-age" data-ts="\d+"[^>]*>3h ago</span></div>.*?<div class="ir-det"><span class="hnext">pick vendor A or B; then tell the keeper</span></div>', ns)
+      re.search(r'id="task-a-61" data-st="you"><div class="ir-top">.*?<span class="tip ir-age" data-ts="\d+"[^>]*>your move for 3h</span></div>.*?<div class="ir-det"><span class="hnext">pick vendor A or B; then tell the keeper</span></div>', ns)
       and "hwho" not in ns[ns.find('id="task-a-61"'):ns.find("</li>", ns.find('id="task-a-61"'))] and "hproj" not in ns and "iown" not in ns, ns)
 check("…the due badge is kept on the project page's rows, alone on the line under the top line; the home page's rows carry none",
-      re.search(r'3h ago</span></div><div class="ir-who"><span class="badge due">Due in 5 d \(\d\d-\d\d [A-Z][a-z]{2}\)</span></div><div class="ir-det">', ns[ns.find('id="task-a-61"'):]) and "badge due" not in bd.html(), ns[ns.find('id="task-a-61"'):][:700])
+      re.search(r'your move for 3h</span></div><div class="ir-who"><span class="badge due">Due in 5 d \(\d\d-\d\d [A-Z][a-z]{2}\)</span></div><div class="ir-det">', ns[ns.find('id="task-a-61"'):]) and "badge due" not in bd.html(), ns[ns.find('id="task-a-61"'):][:700])
 _ns_a = _pg("projects/alpha")
 check("…an item with no next step says so on its row", '<li class="irow hrow" id="task-a-60" data-st="you">' in _ns_a and 'no next step on the item' in _ns_a[_ns_a.find('id="task-a-60"'):][:600], _ns_a[:900])
 _bh = bd.html()
@@ -2307,7 +2307,7 @@ check("ask/stale project page: a decision's row carries the ask and its answer f
 check("ask/stale project page: on others and on agent say no confirmation", '<span class="iwarn" title="no confirmation for 4 d — may be out of date">⚠</span>' in _kl(86)
       and '<span class="iwarn" title="no confirmation for 3 d — may be out of date">⚠</span>' in _kl(82), (_kl(86), _kl(82)))
 check("ask/stale project page: a fresh row is unchanged: no ⚠, no flag beside its age", _kl(84).startswith('<li class="irow hrow" id="task-a-84" data-st="you"><div class="ir-top"><span class="ir-title"><a class="ir-link" href="/items/a84"') and "⚠" not in _kl(84) and "⚠" not in _kl(81) and "iwarn" not in _kl(84), _kl(84))
-check("ask/stale project page: nothing else new in a stale row: the text is the number, the goal, the age, the ⚠, then the ask", re.sub(r"<[^>]+>", "", _kl(83)).startswith("a83") and re.search(r"^a83.*? ago⚠", re.sub(r"<[^>]+>", "", _kl(83))), re.sub(r"<[^>]+>", "", _kl(83)))
+check("ask/stale project page: nothing else new in a stale row: the text is the number, the goal, the age, the ⚠, then the ask", re.sub(r"<[^>]+>", "", _kl(83)).startswith("a83") and re.search(r"^a83.*?your move for \d+[mhd]⚠", re.sub(r"<[^>]+>", "", _kl(83))), re.sub(r"<[^>]+>", "", _kl(83)))
 km = bk.markdown()
 _mi = lambda gid: km[km.find(f"**a{gid} · "):].split("\n- mover:", 1)[0]
 check("ask/stale board.md: a your-call item carries its ask, a stale one says stale (before the ask)", _mi(83).endswith(f"p2 · stale · ask: {KASK}")
