@@ -141,13 +141,13 @@ def totals_tip(reads: list[_ab.Read]) -> str:
     return _xp.explain("totals", _t("boards.tip_total") + (" " + _t("boards.total_off", n=off) if off else ""), _t("boards.title"))
 
 
-def chips(names: list[str], href_of: Callable[[str], str], current: tuple[str, ...] = (), tip: str = "") -> str:
-    """The row of board links under the header's search box: `all` (the page at `/`) and one plain link to each of the person's boards (`names`, the file's order), those in `current` marked (none is all;
+def chips(names: list[str], href_of: Callable[[str], str], current: tuple[str, ...] = (), tip: str = "", all_href: str = "/") -> str:
+    """The row of board links under the header's search box: `all` (the page it is on, `all_href`: `/` on the home, `/closed` on the Closed review: a chip changes the selection and never the view) and one plain link to each of the person's boards (`names`, the file's order), those in `current` marked (none is all;
     one board is the page, several a combination). The links are the same on every page that draws the row, so a chip is one tap from any scope to any other. `tip` (totals_tip) is the row's last item."""
     def one(href: str, label: str, mark: str) -> str:
         return f'<a class="bchip" href="{_e(href, quote=True)}"{" aria-current=" + chr(34) + mark + chr(34) if mark else ""}>{_e(label)}</a>'
     mark = "page" if len(current) == 1 else "true"
-    return (f'<nav class="bchips" aria-label="{_e(_t("boards.title"), quote=True)}">' + one("/", _t("boards.all"), "" if current else "page")
+    return (f'<nav class="bchips" aria-label="{_e(_t("boards.title"), quote=True)}">' + one(all_href, _t("boards.all"), "" if current else "page")
             + "".join(one(href_of(n), n, mark if n in current else "") for n in names) + tip + "</nav>")
 
 
@@ -210,7 +210,7 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
         at, pages = rd.data.get("closed_page"), _rows.pages_of(shut)
         if type(at) is not int or pages < 2:
             return ""
-        href = lambda p: _e(closed_of(rd.name) + (f"&page={p}" if p > 1 else "") + "#completed", quote=True)
+        href = lambda p: _e(closed_of(rd.name) + (("&" if "?" in closed_of(rd.name) else "?") + f"page={p}" if p > 1 else "") + "#completed", quote=True)
         side = lambda word, p, rel: f'<a class="pg" rel="{rel}" href="{href(p)}">{_e(_t(word))}</a>' if p else f'<span class="pg off" aria-disabled="true">{_e(_t(word))}</span>'
         return (f'<nav class="lpager" aria-label="{_e(_t("closed.pager"))}">{side("closed.newer", at - 1 if at > 1 else 0, "prev")}<span class="lpos">{_e(_t("closed.page_of", page=at, pages=pages))}</span>'
                 f'{side("closed.older", at + 1 if at < pages else 0, "next")}</nav>')

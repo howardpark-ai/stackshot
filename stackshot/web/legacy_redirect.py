@@ -47,8 +47,9 @@ def names_boards(query: str) -> bool:
 
 
 def shell_closed(path: str, query: str) -> bool:
-    """True for `/closed?board=...` on a server that offers the `/` shell (routes/my_boards.py): the shell's own Closed address, which stays at the root (the board's `/<name>/closed` redirects to it, so it must never redirect back)."""
-    if path != "/closed" or not names_boards(query):
+    """True for `/closed` (plain: every board of the person's, or with `?board=...` a subset) on a server that offers the `/` shell (routes/my_boards.py): the shell's own Closed address, which stays at the root (the board's
+    `/<name>/closed` redirects to it, so it must never redirect back). `query` is kept in the signature of the callers; no query changes the answer."""
+    if path != "/closed":
         return False
     from stackshot.web.routes import my_boards as _mb
     return _mb.enabled()
