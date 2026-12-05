@@ -5,6 +5,7 @@ for each. A defect the owner would meet on the home fails here before it merges.
   the home       answers a page, no script error, no error line (`.aerr`) shown, no closed section (no section or fold named closed, no heading of the Closed word)
   each action    of tests/_main_user.py ACTIONS (pick a card, type a note, Send, Done, Copy): the form's buttons can be pressed, the server answers the send with a 200 and `{sent}`, no error line shows, no script error, and the item's
                  record in the store is different afterwards (the result is read from the store, not only from the page)
+  an old canvas link (`/<board>/canvas/<n>`) lands on `/?board=..&canvas=..`: one frame, sandboxed with scripts only, at the raw address, the page's text shown inside it, no sideways scroll, no script error
   the Closed card  is a link, says the Closed word in Korean, opens the review page (a 200 with a main), with no script error
 
 A failure prints `FAIL <rendering>: <what>`. The other board's rows (`sidekick`, a stand-in server's copy of the same rows) are drawn but not pressed: its forms post to an address the edge routes to another server. The page's network
@@ -129,8 +130,29 @@ def one(width: int, scheme: str) -> int:
                 check(f"{old}: the old link opened and was answered", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("old-link")
             errs.clear()
 
+            # an old canvas link (`/<board>/canvas/<n>`, as an item's text or a bookmark holds it) opens the canvas in the `/` shell: the bar and one sandboxed frame that shows the page
+            cv = MU.CANVAS; old = f"/{cv['board']}/canvas/{cv['number']}"
+            try:
+                resp = pg.goto(env.base + old, wait_until="load")      # the one 302 is followed by the browser
+                at = pg.evaluate("() => ({path: location.pathname, board: new URLSearchParams(location.search).get('board'), canvas: new URLSearchParams(location.search).get('canvas'), "
+                                 "frames: [...document.querySelectorAll('iframe')].map(f => ({sandbox: f.getAttribute('sandbox'), src: f.getAttribute('src'), h: f.getBoundingClientRect().height, w: f.getBoundingClientRect().width})), "
+                                 "wide: document.documentElement.scrollWidth > window.innerWidth + 1, bar: (document.querySelector('header') || {}).innerText || ''})")
+                check(f"{old} lands on the shell: / with the board and the canvas in the address", resp is not None and resp.status == 200 and at["path"] == "/" and at["board"] == cv["board"] and at["canvas"] == str(cv["number"]), (resp.status if resp else None, at))
+                check(f"{old}: one frame, sandboxed with scripts only, at the raw address", len(at["frames"]) == 1 and at["frames"][0]["sandbox"] == "allow-scripts" and at["frames"][0]["src"] == f"/{cv['board']}/canvas/{cv['number']}/raw", at["frames"])
+                check(f"{old}: the bar names the canvas", cv["title"] in at["bar"], at["bar"])
+                inside = pg.frame_locator("iframe").locator("body")
+                inside.wait_for(timeout=10000)
+                check(f"{old}: the canvas's page is shown inside the frame", cv["word"] in inside.inner_text(), inside.inner_text()[:200])
+                check(f"{old}: the frame has room and the page does not scroll sideways", at["frames"][0]["h"] > 100 and at["frames"][0]["w"] > 200 and not at["wide"], at)
+                check(f"{old}: no script error on the canvas", not errs, errs); shot("old-canvas")
+                still = pg.evaluate("() => location.pathname + location.search")
+                check(f"{old}: the shell's address does not move again", still.startswith("/?board=") and "canvas=" in still, still)
+            except Exception as e:
+                check(f"{old}: the old canvas link opened in the shell", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("old-canvas")
+            errs.clear()
+
             home()
-            tile = pg.locator('nav#counts a.hcard[href*="/closed"]')
+            tile =pg.locator('nav#counts a.hcard[href*="/closed"]')
             check("the Closed card is one link to the review page", tile.count() == 1, tile.count())
             if tile.count() == 1:
                 check("the Closed card says the Closed word in Korean", MU.CLOSED_KO in tile.inner_text(), tile.inner_text())
