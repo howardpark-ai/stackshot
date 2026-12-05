@@ -1862,6 +1862,31 @@ check("the map's cache is read the same way everywhere: key suitemap-newest (nev
 plan_cache = next(st for st in pj["steps"] if st.get("name") == "the suite map")
 check("the shard plan reads the map exactly as the suites job does (the same key and fallback), so the plan and a pull request's own selection come from one map; the shards read none (they run the plan's lists)",
       plan_cache["with"] == cache_step["with"] and plan_cache["uses"] == cache_step["uses"] and not any(st.get("name") == "the suite map" for st in mj["steps"]), [plan_cache["with"], cache_step["with"]])
+# The plan job's map: the cache restore misses on a self-hosted runner whose host has no zstd (actions/cache packs gzip there, a cache version the refresh's zstd entries never match), so a second step reads main's newest
+# published artifact. What the plan then does is checked through the real CLI: balanced by the measured seconds with a map, the hash plan (same count, every suite once, exit 0) with none.
+fb_step = next((st for st in pj["steps"] if st.get("name") == "the suite map, from main's newest refresh"), {})
+pj_names = [st.get("name") for st in pj["steps"]]
+check("the plan job reads the map's artifact when the cache gave none: a step after the cache step and before the selection and the plan, only while .suitemap/map.json is absent, never failing the job, with `actions: read` for the job",
+      bool(fb_step) and pj_names.index("the suite map") < pj_names.index(fb_step["name"]) < pj_names.index("the suites the change reaches")
+      and "hashFiles('.suitemap/map.json') == ''" in fb_step["if"] and fb_step["continue-on-error"] is True and pj["permissions"].get("actions") == "read"
+      and "name=suitemap" in fb_step["run"] and 'head_branch == "main"' in fb_step["run"] and "expired == false" in fb_step["run"] and "-n suitemap" in fb_step["run"] and ".suitemap/map.json" in fb_step["run"], (fb_step, pj.get("permissions")))
+def plan_lists(*extra):
+    r = real("plan", "--of", str(sm.SHARDS), *extra)
+    got = {l.split("=", 1)[0]: l.split("=", 1)[1] for l in r.stdout.splitlines() if "=" in l}
+    return r.returncode, [got.get(f"shard{i}", "").split() for i in range(sm.SHARDS)], got.get("matrix")
+rc_t, with_map, mx_t = plan_lists("--map", str(TIMES))
+secs_t = {n: 5 + (i * 37) % 300 for i, n in enumerate(every) if i}; med_t = sorted(secs_t.values())[len(secs_t) // 2]
+ld_t = [sum(secs_t.get(n, med_t) for n in p) for p in with_map]
+ld_hash = [sum(secs_t.get(n, med_t) for n in p) for p in nomap]
+check("plan job: with a map, the plan CLI exits 0, holds every suite once in all six lists, and the lists' measured seconds differ by no more than the longest suite",
+      rc_t == 0 and once(with_map) and all(with_map) and max(ld_t) - min(ld_t) <= max(secs_t.values()) and json.loads(mx_t) == {"shard": list(range(sm.SHARDS))}, (rc_t, ld_t))
+check("plan job: the measured plan's longest list is shorter than the hash plan's (the hash plan is what a missed restore gave)", max(ld_t) < max(ld_hash), (max(ld_t), ld_hash))
+junk = T / "junk-map.json"; junk.write_text("{not json", encoding="utf-8")
+blank = T / "blank-map.json"; blank.write_text("", encoding="utf-8")
+for label, extra in (("missing", ("--map", str(T / "no-such-map.json"))), ("not JSON", ("--map", str(junk))), ("empty", ("--map", str(blank))), ("not given", ())):
+    rc_f, lists_f, mx_f = plan_lists(*extra)
+    check(f"plan job: with the map {label}, the plan CLI exits 0 and falls back to the hash plan: the same six lists as with no map, every suite once, the shard count unchanged",
+          rc_f == 0 and lists_f == nomap and once(lists_f) and json.loads(mx_f) == {"shard": list(range(sm.SHARDS))}, (rc_f, [len(p) for p in lists_f]))
 conc = y["concurrency"]
 check("merge_group: the concurrency group holds the ref (each entry has its own branch, so entries never share a group) and cancel-in-progress is true for a pull_request only: an entry's run is never cancelled by another",
       "github.ref" in conc["group"] and "github.workflow" in conc["group"]
