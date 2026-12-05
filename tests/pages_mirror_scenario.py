@@ -6,6 +6,7 @@
   4  one edit       one edited file: exactly one new commit with one changed file, the remote has it
   5  removal        a source file removed: removed from the checkout and the remote
   6  skipped        a `.git` folder and `.gbrain-managed` files in the source are not copied
+  6b owner file   `.gbrain-owner.json` in the source is never copied, and a tracked copy in the checkout is removed
   7  refusals       the source missing or empty, or the checkout not a git repository: exit 1, one line, the checkout untouched
   8  delete limit   more than max(20, 10%) removals: exit 1 with the count, nothing changed; --allow-delete lets it through
   9  not fast       a remote that moved ahead: exit 1 with git's text, no force, the local commit kept, the remote's own commit still its head
@@ -119,8 +120,26 @@ rc, out, err = run(CFG)
 check("removal: pushed", rc == 0 and out.startswith("pages mirror: pushed "), (rc, out, err))
 check("removal: gone from the checkout and the remote", not (CK / "projects" / "gamma.md").exists() and remote_files(BARE) == WANT - {"projects/gamma.md"}, remote_files(BARE))
 
+# 6b owner file: gbrain's `.gbrain-owner.json` (a token and local paths) is never copied, and one already tracked in the checkout is removed
+OWN_JSON = '{"token": "not-a-real-token", "root": "/not/a/real/root", "device": "not-a-real-device"}\n'
+OSRC = T / "owner-source"; (OSRC / "projects").mkdir(parents=True)
+(OSRC / "index.md").write_text("index\n"); (OSRC / "projects" / "alpha.md").write_text("# alpha\n")
+(OSRC / ".gbrain-managed").write_text("x\n")
+(OSRC / ".gbrain-owner.json").write_text(OWN_JSON); (OSRC / "projects" / ".gbrain-owner.json").write_text(OWN_JSON)
+OBARE = T / "owner-remote.git"; subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(OBARE)], check=True, env=GENV)
+OCK = new_checkout("owner-mirror", OBARE)
+(OCK / "old.md").write_text("old\n"); (OCK / ".gbrain-owner.json").write_text(OWN_JSON)      # an earlier copy, already tracked and pushed
+git(OCK, "add", "-A"); git(OCK, "commit", "-q", "-m", "earlier"); git(OCK, "push", "-q", "origin", "main")
+rc, out, err = run(config("owner.toml", OSRC, OCK))
+OWANT = {"index.md", "projects/alpha.md"}
+check("owner file: pushed", rc == 0 and out.startswith("pages mirror: pushed ") and not err, (rc, out, err))
+check("owner file: not in the checkout at any depth", not (OCK / ".gbrain-owner.json").exists() and not (OCK / "projects" / ".gbrain-owner.json").exists())
+check("owner file: no longer tracked, not in the remote", not [f for f in git(OCK, "ls-files").split() if f.endswith(".gbrain-owner.json")]
+      and remote_files(OBARE) == OWANT, (git(OCK, "ls-files"), remote_files(OBARE)))
+check("owner file: no token in any pushed file", "not-a-real-token" not in git(OBARE, "show", "main:index.md") + git(OBARE, "show", "main:projects/alpha.md"))
+
 # 7 refusals
-before = git(CK, "status", "--porcelain=v2", "--branch")
+before =git(CK, "status", "--porcelain=v2", "--branch")
 rc, out, err = run(config("nosrc.toml", T / "nowhere", CK))
 check("source missing: exit 1, one line", rc == 1 and not out and err.startswith("pages mirror: refused") and "\n" not in err, (rc, out, err))
 empty = T / "empty"; empty.mkdir()

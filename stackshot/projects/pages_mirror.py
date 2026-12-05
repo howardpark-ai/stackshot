@@ -6,7 +6,7 @@ An instance that keeps its pages in a folder no git runs in (gbrain's managed co
 The settings are in `[pages]`: `mirror_source` (the folder), `mirror_checkout` (the checkout) and `mirror_branch` ("main"). With the source or the checkout empty the mirror is off: one line, exit 0.
 
 One run, in order: take the lock (held by another run: exit 0, nothing said); refuse when the source is missing or has no file, or the checkout is not a git repository on the mirror branch; work out the copy
-(every regular file of the source except under a `.git` folder and files named `.gbrain-managed`; a file is written only when its bytes differ; a checkout file the source lacks is removed); refuse when
+(every regular file of the source except under a `.git` folder and files named `.gbrain-managed` or `.gbrain-owner.json`; a file is written only when its bytes differ; a checkout file the source lacks is removed, a copy of `.gbrain-owner.json` included); refuse when
 that removes more than the delete limit; apply it; with nothing for git to see print "no change"; else `git add -A`, commit "pages mirror: N files changed" with the checkout's own identity and push the branch to
 its upstream remote (the only remote when none is set). A push the remote rejects is not forced: exit 1 with git's text, the commit stays and the next run tries it again.
 
@@ -31,6 +31,7 @@ GIT_TIMEOUT = 120
 DELETE_FLOOR = 20                 # a run may always remove this many files ...
 DELETE_SHARE = 0.10               # ... or this share of the checkout's tracked files, whichever is more
 SKIP_FILES = (".gbrain-managed", ".git")
+OWNER_FILES = (".gbrain-owner.json",)      # gbrain's ownership marker holds a token and local paths: never copied, and a copy in the checkout is removed
 LOCK_NAME = "pages-mirror.lock"
 _USERINFO = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]*@")
 
@@ -62,14 +63,14 @@ def git(checkout: str, *args: str, ok: tuple[int, ...] = (0,)) -> str:
     return r.stdout
 
 
-def tree(root: str) -> set[str]:
-    """The relative paths of the regular files under root, leaving out every `.git` folder and the files SKIP_FILES names. A link is not a regular file."""
+def tree(root: str, owner: bool = False) -> set[str]:
+    """The relative paths of the regular files under root, leaving out every `.git` folder and the files SKIP_FILES names (and OWNER_FILES unless `owner`: the checkout's tree lists them so the plan removes them). A link is not a regular file."""
     out: set[str] = set()
     for here, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d != ".git"]
         for f in files:
             p = os.path.join(here, f)
-            if f in SKIP_FILES or os.path.islink(p) or not os.path.isfile(p):
+            if f in SKIP_FILES or (f in OWNER_FILES and not owner) or os.path.islink(p) or not os.path.isfile(p):
                 continue
             out.add(os.path.relpath(p, root))
     return out
@@ -78,7 +79,7 @@ def tree(root: str) -> set[str]:
 def plan(source: str, checkout: str) -> tuple[list[str], list[str]]:
     """(the files to write, the files to remove), relative paths: a file is written when the checkout lacks it or its bytes differ."""
     src = tree(source)
-    dst = tree(checkout)
+    dst = tree(checkout, owner=True)
     write = sorted(r for r in src if r not in dst or not filecmp.cmp(os.path.join(source, r), os.path.join(checkout, r), shallow=False))
     return write, sorted(dst - src)
 
