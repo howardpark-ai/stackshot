@@ -44,7 +44,7 @@ The first two are live states; the third is a recorded event, one the activity r
 rests on a recorded event alone stamps nothing, since that event is in the record already at its own time. The audit's write still moves no `activity` clock (model/activity.py): only `last_activity`.
 
 No pull request is read from GitHub here: the audit uses recorded data only (a new head commit is one of the recorded events: it breaks a busy stretch, audit/busy_tell.py). When nothing is
-verified the line reads `Audit hh:mm: idle, nothing verified` followed by one short clause of the reasons (`idle_why`: the mover's pane busy but with other items on agents, or idle, at a shell, asleep or not given; no subagent tied to the item; no recorded event in the hour), and its log entry carries kind `audit_idle`, which audit/hand_idle.py reads to hand the item on (by the kind, never the words).
+verified the line reads `Audit hh:mm: idle, nothing verified` followed by one short clause of the reasons (`idle_why`: the mover's pane busy but with other items on agents, or idle, turn over with a background shell running, asleep or not given; no subagent tied to the item; no recorded event in the hour), and its log entry carries kind `audit_idle`, which audit/hand_idle.py reads to hand the item on (by the kind, never the words).
 
 Pure: no server import, no file, no clock read but the zone for the hour and minute in the line. Stdlib plus the repo's modules."""
 from __future__ import annotations
@@ -73,7 +73,7 @@ PANE = "the mover's pane is in a turn"      # the phrase of a busy pane; a line 
 LIVE_ONLY = " (live state only, nothing recorded on the item)"
 IDLE = "idle, nothing verified"      # an idle line starts with it, whatever clause follows (`WHY_MAX`): every reader that matches the line by its start keeps working
 WHY_MAX = 160            # the reasons of the clause after `IDLE`, joined with "; ", in characters (without the surrounding " (" and ")", so the whole clause can reach WHY_MAX + 3): whole reasons are dropped from its end past this, so a line stays well inside the log's own clip (hourly_log.CLIP)
-PANE_STATE = {"idle": "the mover's pane is idle", "shell": "the mover's pane is at a shell", "sleeping": "the mover's pane is asleep"}      # a pane that is not in a turn, by the state the snapshot gives
+PANE_STATE = {"idle": "the mover's pane is idle", "shell": "the mover's turn is over, a background shell still runs", "sleeping": "the mover's pane is asleep"}      # a pane that is not in a turn, by the state the snapshot gives
 PANE_UNREAD = "the mover's pane state was not given"      # an idle line reaches it only when a fresh snapshot lists the mover and gives no pane word, or no pane reading was given to the pass: a missing, old (agent_state.MAX_AGE_S) or unread snapshot makes the line `audit_unknown`, never idle (audit_ticks._mover_subagents)
 NO_SUBAGENT = "no subagent is running for the mover"
 SUBAGENT_ELSEWHERE = "its running subagents are tied to other items"
