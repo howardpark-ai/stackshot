@@ -721,6 +721,16 @@ def cmd_registry_import(a: argparse.Namespace) -> int:
     return exchange.import_(os.path.expanduser(mf), say, write=a.write, replace=a.replace, cfg=owner_cfg)
 
 
+def cmd_registry_file_reads(a: argparse.Namespace) -> int:
+    import time
+    from stackshot.registry import file_reads
+    got = file_reads.counts(time.time() - a.hours * 3600)
+    for reader, n in sorted(got.items()):
+        say(f"{reader}: {n} file read(s)")
+    say(f"{sum(got.values())} file reads in the last {a.hours:g} hours")
+    return 0
+
+
 # ---------------------------------------------------------------------------- doctor
 def unit_active(name: str, user: bool) -> str:
     cmd = ["systemctl"] + (["--user"] if user else []) + ["is-active", name]
@@ -1441,7 +1451,7 @@ def setup_main(argv: list[str]) -> int:
     ck.add_argument("--main-config", default="", help="the main instance's config, read for its front door, [[brains]] and whether its anchor-hub serves this board (default ~/.config/stackshot/stackshot.toml; the checks never read it from STACKSHOT_CONFIG, but a board given by NAME is looked up in the boards_dir of the config STACKSHOT_CONFIG names, else of that default)")
     ck.set_defaults(fn=cmd_board_check)
 
-    rg = sub.add_parser("registry", help="the registry database: import the members and board addresses files into it",
+    rg = sub.add_parser("registry", help="the registry database: import the members and board addresses files into it, and count the reads that still use the files",
                         description="import: compare the members file and board-addresses.json with the registry database ([registry_database] of the config) and print one line per member and "
                                     "per board (new, same, differs, only in the database; member keys and counts, never an address). Nothing is written without --write, which loads the database from the "
                                     "files in one transaction and sets registry_state.loaded as its last statement; a second import changes nothing. A loaded database that differs from the files is "
@@ -1452,6 +1462,11 @@ def setup_main(argv: list[str]) -> int:
     ri.add_argument("--replace", action="store_true", help="with --write: overwrite a loaded database that differs from the files")
     ri.add_argument("--members-file", help="the members file (default: [frontdoor] members_file of the config); board-addresses.json is read beside it")
     ri.set_defaults(fn=cmd_registry_import)
+    rf = rgs.add_parser("file-reads", help="how often a reader used the members file or board-addresses.json as its source (the counter)",
+                        description="Prints one line per reader that read a registry file as its source, with the number of reads, from the counter file under the state directory "
+                                    "(registry-file-reads.jsonl) of the config this command runs under (STACKSHOT_CONFIG, else the default). The last line is the total; `0 file reads` means no reader needed a file in the period.")
+    rf.add_argument("--hours", type=float, default=72.0, help="the period, counted back from now (default 72, three days)")
+    rf.set_defaults(fn=cmd_registry_file_reads)
 
     c = sub.add_parser("client", help="this machine's client: install, or mint a token for another machine",
                        description="install: store a token, start the puller, add the hooks · mint NAME: a token for another machine")

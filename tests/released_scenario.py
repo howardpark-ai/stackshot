@@ -585,8 +585,16 @@ try:
         check("time limit: ...and a report of it is 'cannot be read' as soon", e == UNREADABLE and took < _fake_ssh.STUCK_SECONDS - 2 and not fsame(f0), (e, took))
         rlive_svc.REMOTE_SECONDS = real_limits[1]; rlive_svc.READ_SECONDS = 4; ssh.mode("slow 1.5"); ssh.clear(); got = dry(7, SIBM[7])
         check("slow machine: a report is accepted when every session there is slow, since it makes one", got == SIBM[7] and len(ssh.calls()) == 1, (got, ssh.calls()))
-        lg("reset", "-q", "--hard", SIBM[7]); rlive_svc.READ_SECONDS = 1.7; ssh.mode("slow 1"); ssh.clear(); e, took = timed(lambda: dry(7, SIBM[8]))
-        check("time limit: the sessions of one report share the limit, so answers that are each in time but slow end it", "cannot be read" in e and took < 6 and len(ssh.calls()) == 2 and not fsame(f0), (e, took, ssh.calls()))
+        # Limit 30 s, shared by the sessions of one report: the module counts what each session took on its own clock (time.monotonic in _within). This check gives it a clock that moves 27 s per ssh
+        # session, so the first session is "slow" by 27 s of the 30 and the second has 3 s. Each answer takes 4 real seconds: the first has 30 real seconds to end (a loaded runner cannot outlast
+        # that), the second 3 and is ended there, so one report took two sessions and none more. No real second is measured against a limit tighter than the box's start-up of one session.
+        class SessionClock:
+            monotonic = staticmethod(lambda: 27.0 * len(ssh.calls()))
+        real_time = rlive_svc.time
+        lg("reset", "-q", "--hard", SIBM[7]); rlive_svc.READ_SECONDS = 30; rlive_svc.time = SessionClock; ssh.mode("slow 4"); ssh.clear()
+        try: e = dry(7, SIBM[8])
+        finally: rlive_svc.time = real_time
+        check("time limit: the sessions of one report share the limit, so answers that are each in time but slow end it", "cannot be read" in e and len(ssh.calls()) == 2 and not fsame(f0), (e, ssh.calls()))
         lg("reset", "-q", "--hard", SIBM[8]); ssh.mode("")
         check("time limit: ...and the next read has its own", rlive_svc.foreign_prs(SIB)[0] == SIBM[8])
         rlive_svc.READ_SECONDS = real_limits[0]
