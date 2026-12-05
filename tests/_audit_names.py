@@ -75,9 +75,11 @@ def collect(T, who: str) -> dict[str, str]:
         out["wait end fix: a member moves it"] = str(wait_fixes._wait_end_fix("a13", {"token": "t", "op": "after"}, now).get("why"))
 
         # waits/handoff: the hand-off line of get, to a member
-        rec = {"to": who, "from": "alpha-back", "at": now - 120}
-        out["handoff line, open"] = " | ".join(ho.words({"status": "open", "metadata": {"handoff": rec}}, now))
-        out["handoff line, closed"] = " | ".join(ho.closed_words({"status": "completed", "metadata": {"handoff": {**rec, "closed_at": now - 60}}}, now))
+        import datetime as dt
+        hnow = dt.datetime.combine(dt.date.today(), dt.time(0, 0, 30)).timestamp()  # 30 s after local midnight
+        rec = {"to": who, "from": "alpha-back", "at": hnow - 120}
+        out["handoff line, open"] = " | ".join(ho.words({"status": "open", "metadata": {"handoff": rec}}, hnow))
+        out["handoff line, closed"] = " | ".join(ho.closed_words({"status": "completed", "metadata": {"handoff": {**rec, "closed_at": hnow - 60}}}, hnow))
     finally:
         for obj, name, value in reversed(saved):
             setattr(obj, name, value)
