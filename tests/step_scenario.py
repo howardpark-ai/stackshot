@@ -141,7 +141,7 @@ check("2 parts: a plain line, one list of three items (a continuation joins its 
 t, c = SC.split_spans("Run `ssh -t box-a 'a b'` then `Get-Date -Format o` and `lone` word")
 check("2 parts: commands leave the line for 'command 1 below' placeholders, a lone word stays inline", c == ["ssh -t box-a 'a b'", "Get-Date -Format o"] and t == "Run command 1 below then command 2 below and `lone` word", (t, c))
 check("2 parts: one command is 'the command below'; a span after a colon at the line's end is dropped; a line of commands only has no text",
-      SC.split_spans("Run `a b c` now")[0] == "Run the command below now" and SC.split_spans("In PowerShell: `a b c`") == ("In PowerShell:", ["a b c"]) and SC.split_spans("`a b` and `c d`") == ("", ["a b", "c d"]), None)
+      SC.split_spans("Run `git a b` now")[0] == "Run the command below now" and SC.split_spans("In PowerShell: `git a b`") == ("In PowerShell:", ["git a b"]) and SC.split_spans("`git a` and `git c`") == ("", ["git a", "git c"]), None)
 check("2 parts: structured() is true for a numbered line or a fence, not for prose with a number in it", SC.structured("1. a") and SC.structured("x\n2) b") and SC.structured("```\nx y\n```") and not SC.structured("Step 1. do it") and not SC.structured("run 3. times"), None)
 check("2 parts: an unclosed fence runs to the end; an empty one is dropped", SC.parse("```\nssh -t box-a 'a'")[0].text == "ssh -t box-a 'a'" and SC.parse("```\n```\n1. x")[0].kind == "ol", None)
 
@@ -700,7 +700,7 @@ check("10 text: update's description says the step is a one-line summary with no
       and "in ops-x's pane" not in d and "never a `! ` line, the pane form, which is refused in a step and in a next line that starts `the owner:`" in d and "the description holds a shell command" in d and "A step that carries a command" in d
       and "points elsewhere" in d and "pointer_patterns" in d and "a step that names his Next line passes" in d and "[model] guards = false" in d, d[-2400:])
 check("10 text: …a backticked span with a space reads as a command, so a label goes in bold or quotes",
-      "a backticked span with a space in it that reads as a shell command" in d and "A button or menu label is not a command: put it in bold or quotes, not backticks" in d, None)
+      "a backticked span that reads as a shell command" in d and "A button or menu label is not a command: put it in bold or quotes, not backticks" in d, None)
 check("10 text: …a description write is judged only on the commands it adds, and a fence there counts only when tagged and is judged line by line",
       "judged only on the commands it adds or changes" in d and "tagged sh, bash, shell, powershell, pwsh or console, and each command line of a tagged fence is judged" in d and "untagged fence holds pasted output" in d, None)
 check("10 text: create's description carries no step text (it sets no step)", "step (update only" not in snap["create"]["description"] and "Say where each command runs" not in snap["create"]["description"], None)

@@ -726,9 +726,9 @@ _lj = render._LIVE_JS
 check("in place: a decision box with text in it holds the swap — busy() also tests every form.hanswer textarea and text input for a typed value, not only the focused element",
       "form.hanswer textarea" in _lj and "form.hanswer input[type=text]" in _lj and "if(l[i].value)return true" in _lj and "||typed(r))" in _lj, _lj[_lj.find("function typed"):][:400])
 check("home.copyables: a command leaves the line (several are numbered), a link stays in the text and is no block, a plain step has none",
-      home.copyables("run `a b` then `c d`") == ("run command 1 below then command 2 below", ["a b", "c d"]) and home.copyables("open https://x.example/a?b=1.") == ("open https://x.example/a?b=1.", [])
+      home.copyables("run `git a` then `git c`") == ("run command 1 below then command 2 below", ["git a", "git c"]) and home.copyables("open https://x.example/a?b=1.") == ("open https://x.example/a?b=1.", [])
       and home.copyables("do `one` thing") == ("do `one` thing", []) and home.copyables("[the page](https://x.example/p) now") == ("[the page](https://x.example/p) now", [])
-      and home.copyables("see https://x.example/a then run `a b`") == ("see https://x.example/a then run the command below", ["a b"]))
+      and home.copyables("see https://x.example/a then run `git a`") == ("see https://x.example/a then run the command below", ["git a"]))
 check("home.list_of: waiting, the owner's alive, an agent's alive, dead", (home.list_of(model.Model(model.WAITING)), home.list_of(model.Model(model.ALIVE, mover=model.item_person().name)), home.list_of(model.Model(model.ALIVE, mover="x")), home.list_of(model.Model(model.DEAD)))
       == ("waiting", "your-move", "agents", ""))
 check("home.watched_by: the scheduler, the anchor module, the server", [home.watched_by(k) for k in ("time", "relay", "anchor", "item")] == ["the scheduler", "the scheduler", "the anchor module", "the server"])
