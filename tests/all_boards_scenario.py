@@ -288,6 +288,7 @@ try:
             return sum(len(HITS[n]) for n in names)
 
         # ============================================================ a person on seven boards
+        req("/", ADA)      # a warm-up: the first request imports what the page draws with, which on a loaded machine outlasts the 1 s a board is given, and every board then reads as not answering
         _ab.clear(); _rows.clear()
         MAIN = real_rows(_rows.viewer_of(ADA))["counts"]      # what the board counts for ada: the numbers every check below is made of
         SIDE = {**MAIN, "agents": 14}
