@@ -312,7 +312,7 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
         live = _live.fingerprint(cards, chips, body) + _live.script()
     if not member:
         return head + f'{R._PANEL_BODY_CLOSED}<div id="layout"><main id="top">{conn}{cards}{chips}{body}</main></div>' + panel + _xp.SCRIPT + R._THEME_JS + R._BFCACHE_JS + tail + live + '</body></html>'
-    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, conn=conn, board_tag=label if named else "", board_named=named)}{body}</main>' + board.panel_tail() + panel
+    return (head + f'{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(counts=cards or None, chips=chips, chips_css=False, conn=conn, board_tag=label if named else "", board_named=named)}{body}</main>' + board.panel_tail() + panel
             + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>')
 
 

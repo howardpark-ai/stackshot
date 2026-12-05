@@ -38,7 +38,7 @@ dialog.lgd .lgd-b{padding:20px 20px 16px}dialog.lgd .lgd-q{margin:0 0 16px;font-
 header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}
 """
 
-CSS = """
+_BODY_CSS = """
 section.bsec{margin:0 0 8px}
 section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:12px 0 6px;padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line)}
 section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow-wrap:anywhere}section.bsec>.bhead .xp{margin-left:-6px}
@@ -46,6 +46,7 @@ section.bsec.empty>.bhead h2.bname{color:var(--mut);font-weight:400}section.bsec
 section.bsec.off{opacity:.78}section.bsec.off h2.bname{color:var(--mut)}section.bsec.off p.why{margin:0 0 4px;color:var(--mut);font-size:13px}
 #boards details.sfold>summary>h3.iscope{border-bottom-color:var(--line)}
 """
+CSS = HEADER_CSS + _BODY_CSS      # the all-boards page adds all of it to its own head; the other pages that draw the shell header carry HEADER_CSS alone (ui/render.py page_header)
 
 # A tap on a count card opens that state's section (the page's folds keep their own state otherwise) and brings it into view.
 JS = ("<script>(function(){function go(id,e){var s=document.getElementById(id),d=s&&s.querySelector(':scope>details.fold');if(!d)return false;d.open=true;"
