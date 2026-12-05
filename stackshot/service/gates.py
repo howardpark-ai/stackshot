@@ -44,6 +44,7 @@ from stackshot.model import contact as _contact
 from stackshot.model import brief_text as _brief_text, draft as _draft
 from stackshot.model import faults as _faults
 from stackshot.model import draft_head as _draft_head
+from stackshot.model import draft_links as _draft_links
 from stackshot.model import ref_links as _ref_links
 from stackshot.model import field_gates as _fg
 from stackshot.model.ids import _norm_id
@@ -587,6 +588,14 @@ def draft_head_faults(head: dict[str, Any] | None, has_draft: bool, links: list[
     if head.get("in_gmail_draft") and not _draft_head.gmail_linked(links):
         out.append("Refused: draft_head in_gmail_draft says the text is in the Gmail draft, so the box is not drawn; links must then hold that Gmail draft (https://mail.google.com/...) to open it")
     return out
+
+
+def draft_link_faults(draft: str, stored: str, links: list[dict[str, str]]) -> list[str]:
+    """The faults of a draft this write sets (`draft`: the normalized text, "" when the write sets none; `stored`: the text the item holds now, "" for a create) given the reference links the item will hold:
+    a draft that holds a link line is refused naming `links` (draft_links.py). A draft the write leaves as stored is not judged, so an old card that holds a URL keeps saving."""
+    if not draft or draft == _draft.normalize(stored):
+        return []
+    return _draft_links.faults(draft, links)
 
 
 def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:

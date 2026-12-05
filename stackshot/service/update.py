@@ -1114,6 +1114,9 @@ def update_unlocked(
         fc.add("Refused: a completed item keeps no links (a close drops them); links go with an open item")
     if head_set and (status or item.get("status")) == "completed":
         fc.add("Refused: a completed item keeps no draft_head (a close drops it); draft_head goes with an open item")
+    if draft_set:      # a draft the write changes holds no link line: the link goes in links (draft_links.py); a draft sent as stored is not judged
+        for why in _gates.draft_link_faults(draft_set, str((item.get("metadata") or {}).get("draft") or ""), links_set if links_set is not None else _ref_links.of(item.get("metadata"))):
+            fc.add(why)
     if head_set:      # a head the write sets is judged against the draft and the links the item will hold after it
         for why in _gates.draft_head_faults(head_set, bool(draft_set or (not clear_draft and _draft.kept(item))), links_set if links_set is not None else _ref_links.of(item.get("metadata"))):
             fc.add(why)
