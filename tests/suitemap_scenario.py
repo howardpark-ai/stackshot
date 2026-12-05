@@ -1270,13 +1270,67 @@ EX3 = '''
     [auth]
     dom = 1
 
+    [page_gate]
+    keeper_currency = "keepers"
+
+    [spread]
+    sp_one = 1
+
+    [bound]
+    bd_one = 1
+
+    [dumped]
+    dp_one = 1
+
+    [looped]
+    lp_one = 1
+
+    [viewed]
+    vw_one = 1
+
+    [strays]
+    st_one = 1
+
+    [equal]
+    eq_one = 1
+
+    [narrow]
+    nr_one = 1
+    nr_two = 2
+    nr_three = 3
+    nr_four = 4
+
     [flags]
     flags = [1]
 '''
 write("stackshot.example.toml", EX3)
 write("stackshot/tide.py", "level = 1\nspan = 2\nflags = 3\nberth = 4\nplank = 5\ndom = 6\n")
+# readers of a table AS A WHOLE (what a key added to it reaches without any suite naming the key), and of keys one by one (what A3 may still narrow)
+write("stackshot/reader.py", '''
+    import json
+    def client(cfg, _cfg):        # the whole [page_gate] goes to the client (stackshot/web/routes/client_api.py)
+        return {"page_gate": {str(k): v for k, v in (_cfg.get("page_gate") or {}).items()}, "k": "keeper_currency"}
+    def spread(cfg): return {"x": 1, **cfg["spread"], "k": "sp_one"}
+    def bound(cfg):
+        t = cfg["bound"]
+        return [k for k in t], "bd_one"
+    def dumped(cfg): return json.dumps(cfg["dumped"]), "dp_one"
+    def looped(cfg):
+        for k in cfg["looped"]: print(k)
+        return "lp_one"
+    def viewed(cfg): return list(cfg["viewed"].values()), "vw_one"
+    STRAY = ("strays", ("st_one",))
+    def narrow(cfg, _cfg):
+        return cfg["narrow"]["nr_one"], cfg.get("narrow", {}).get("nr_two"), "nr_three" in cfg["narrow"], _cfg.get("narrow", "nr_four")
+''')
+write("tests/other_scenario.py", '''
+    def check(cfg, CFG):
+        assert cfg["equal"] == {"eq_one": 1}      # a test that compares a table as a whole
+        CFG["narrow"] = {"nr_one": 5}             # a test that REPLACES a table reads nothing of the example
+        CFG.pop("narrow")
+''')
 write("docs/words.md", "a docs line that says lighthouse\n")
-for s in ("direct", "fx1", "fx2", "other"): write(f"tests/{s}_scenario.py", "print('x')\n")
+for s in ("direct", "fx1", "fx2"): write(f"tests/{s}_scenario.py", "print('x')\n")
 write("tests/fx1_scenario.py", "import re\ntoml = re.sub(r'(?m)^(\\[wharf\\]\\n)berth = 1', r'\\g<1>berth = 2', toml)\n")
 os.symlink("../stackshot.example.toml", R / "tests/example_base.toml"); harness_stub(R)
 shutil.copy(os.path.join(SCR, "_instance.py"), R / "tests" / "_instance.py")
@@ -1355,6 +1409,18 @@ out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9 
 check("A3: a comment next to the new key that holds a name the constants patch (aliases) selects the fixture readers", out.split() == FIX, (out, err))
 out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n") or ak_sub('"ann" = 1\n', '"ann" = 1\nfresh_other = 1\n'), "one fine key and one in a table of data")
 check("A3: one fine key and one in a table of data: the fixture readers", out.split() == FIX, (out, err))
+# a table the code or a test reads AS A WHOLE: a key added to it reaches a fixture suite though no suite names the key (stackshot/web/routes/client_api.py returns the whole [page_gate]
+# in the client config, and tests/client_scenario.py compares it to a dict: with a key added at its end the `client` suite failed while A3 picked the direct readers alone)
+for tbl, last, how in (("page_gate", 'keeper_currency = "keepers"\n', "the whole table in an answer: (cfg.get(t) or {}).items()"), ("spread", "sp_one = 1\n", "**cfg[t]"),
+                       ("bound", "bd_one = 1\n", "t = cfg[t], then for k in t"), ("dumped", "dp_one = 1\n", "json.dumps(cfg[t])"), ("looped", "lp_one = 1\n", "for k in cfg[t]"),
+                       ("viewed", "vw_one = 1\n", "cfg[t].values()"), ("strays", "st_one = 1\n", "the name as a constant that is no key access (a tuple of names)"),
+                       ("equal", "eq_one = 1\n", "a test that compares cfg[t] to a dict")):
+    out, err = ak_sel(lambda: ak_sub(last, last + "fresh_key = 1\n"), f"key in a whole-read table {tbl}")
+    check(f"A3: a new key in [{tbl}], which the tree reads as a whole ({how}), selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("st_one = 1\n", "st_one = 1\nfresh_key = 1\n") or ak_sub("lp_one = 1\n", "lp_one = 1\n\n# Plain words.\n"), "key in a whole-read table and a plain comment")
+check("A3: a whole-read table and a plain comment elsewhere: the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("nr_four = 4\n", "nr_four = 4\nfresh_key = 1\n"), "key in a table read key by key")
+check("A3: a new key in a table the tree reads only key by key (cfg[t][k], cfg.get(t, {}).get(k), k in cfg[t], get(t, k)) and a test only replaces or drops (CFG[t] = {...}, CFG.pop(t)): the direct readers alone", out.split() == D, (out, err))
 out, err = ak_sel(lambda: ak_sub("level = 3\n", "level = 4\nfresh_key = 1\n"), "key and a value edit")
 check("A3: a new key together with a value edit selects the fixture readers", out.split() == FIX, (out, err))
 out, err = ak_sel(lambda: ak_sub("# the example config\n", "# the example config\nfresh_key = 1\n"), "key above every table")
