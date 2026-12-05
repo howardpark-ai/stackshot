@@ -338,7 +338,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     _wapp._board_home_drop(); hm3 = get("/").text
     hrow = re.search(r'<form class="hanswer" data-cards method="post" action="/items/a30/answer".*?</form>', hm3, re.S)
     check("home: the row's answer form has the same cards, note and one Send (drawn hidden until its token arrives)", bool(hrow) and hrow.group(0).count('class="acard"') == 3 and _html.escape(LONG["Alpha"]) in hrow.group(0) and 'value="B · Beta"' in hrow.group(0)
-          and 'aria-label="Send" disabled><svg' in hrow.group(0) and '</svg></button></div></div><p class="isent warn aerr"' in hrow.group(0) and "ahint" not in hrow.group(0) and "placeholder" not in hrow.group(0) and not re.search(r'<button[^>]*name="choice"', hrow.group(0)), (hrow.group(0) if hrow else hm3[:200])[:500])
+          and 'aria-label="Send" disabled><svg' in hrow.group(0) and '</svg></button></div></div><div class="aside"><button type="submit" class="b done" name="act" value="answer" disabled>Send</button></div></div><p class="isent warn aerr"' in hrow.group(0) and "ahint" not in hrow.group(0) and "placeholder" not in hrow.group(0) and not re.search(r'<button[^>]*name="choice"', hrow.group(0)), (hrow.group(0) if hrow else hm3[:200])[:500])
     hrow2 = re.search(r'<form class="hanswer" data-cards method="post" action="/items/a31/answer".*?</form>', hm3, re.S)
     check("home: a two-option row has no letters", bool(hrow2) and 'class="akey"' not in hrow2.group(0) and hrow2.group(0).count('class="acard"') == 2)
     check("home: the page script re-reads the Send state once the tokens arrive, and the busy check counts a picked card", "ssCards.sync(f)" in hm3 and "form.hanswer input[name=choice]:checked" in hm3)

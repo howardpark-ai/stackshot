@@ -305,9 +305,10 @@ def part_button_set():
     def forms(h): return re.findall(r"<form\b.*?</form>", h, re.S)
     mains = [(name, b[1], b[2]) for name, h in ALL.items() for b in buttons(h) if "main" in b[0]]
     check("the main button is the composer's Send arrow and nothing else: every .main button on every page is a Send (act=answer, comment or note, the arrow named Send by its aria-label)", mains and all(nv in ("act=answer", "act=comment", "act=note") and lab == "Send" for _, nv, lab in mains), mains[:8])
-    check("one main button per form: no form on any page holds two, and every Send is a main (a step form's Done chip is secondary)",
+    check("one main button per form: no form on any page holds two, and every Send is a main (a step form's Done chip and a decision form's Send chip, both .b.done, are secondary)",
           all(len([b for b in buttons(f) if "main" in b[0]]) <= 1 for h in ALL.values() for f in forms(h))
-          and all("main" in b[0] for h in ALL.values() for b in buttons(h) if b[2] == "Send"), None)
+          and all("main" in b[0] or ("done" in b[0] and b[1] == "act=answer") for h in ALL.values() for b in buttons(h) if b[2] == "Send")      # a Send that is no main is the .b.done chip, which posts act=answer
+          and all(len([b for b in buttons(h) if b[2] == "Send" and "main" not in b[0]]) == len([b for f in forms(h) if re.search(r'class="[^"]*\bhanswer\b', re.match(r"<form\b[^>]*>", f).group(0)) for b in buttons(f) if b[2] == "Send" and "done" in b[0] and b[1] == "act=answer"]) for h in ALL.values()), None)      # and it sits in a home answer form (form.hanswer), on no other page or form
     check("every other button (Clear, Clear all, Undo, seen, Copy, Watch, Mute, Default, Reload, the icon buttons) is secondary: no .main", all("main" not in b[0] for h in ALL.values() for b in buttons(h) if b[2] not in ("Send", "Done")), None)
 
     # ---- 2. the mapping
@@ -325,9 +326,9 @@ def part_button_set():
     comm = bd.answer_html(json.loads((T / "store/a/3.json").read_text()) | {"gid": "a3"}, BOX, comment_only=True)
     check("the comment-only box's Send is the main .b", c(comm, "act=comment") == [{"b", "main", "sendbtn"}], comm[-300:])
     hc = cards(home)
-    check("the home row's ask form: the option cards with the recommended one badged, Send the main .b (drawn disabled until a token comes); a step's row note arrow the main .b and its Done chip the orange .b.done, both drawn disabled the same way",
+    check("the home row's ask form: the option cards with the recommended one badged, Send the main .b and, at the left of the box, the Send chip the .b.done (both drawn disabled until a token comes); a step's row note arrow the main .b and its Done chip the orange .b.done, both drawn disabled the same way",
           hc.get("Ship") == ("Ship", True) and hc.get("Wait") == ("Wait", False) and not [b for b in buttons(home) if b[1].startswith("choice=")]
-          and c(home, "act=answer") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=answer")) and c(home, "act=done") and all(x == {"b", "done"} for x in c(home, "act=done")) and c(home, "act=note") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=note")) and not c(home, "act=send"),
+          and c(home, "act=answer") and all(x in ({"b", "main", "sendbtn"}, {"b", "done"}) for x in c(home, "act=answer")) and {"b", "done"} in c(home, "act=answer") and {"b", "main", "sendbtn"} in c(home, "act=answer") and c(home, "act=done") and all(x == {"b", "done"} for x in c(home, "act=done")) and c(home, "act=note") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=note")) and not c(home, "act=send"),
           (hc, c(home, "act=answer"), c(home, "act=done"), c(home, "act=note")))
     check("the item page draws no Watch, Mute or Default button (the For you block is gone)", not [b for h in pg.values() for b in buttons(h) if b[1].startswith("mode=")] and not any("iwatch" in h for h in pg.values()))
     check("Closed: Clear, Clear all and Undo (the script's, which draws it) are plain .b",

@@ -5,6 +5,8 @@ for each. A defect the owner would meet on the home fails here before it merges.
   the home       answers a page, no script error, no error line (`.aerr`) shown, no closed section (no section or fold named closed, no heading of the Closed word)
   each action    of tests/_main_user.py ACTIONS (pick a card, type a note, Send, Done, Copy): the form's buttons can be pressed, the server answers the send with a 200 and `{sent}`, no error line shows, no script error, and the item's
                  record in the store is different afterwards (the result is read from the store, not only from the page)
+  the row buttons the decision's Send button and the step's Done chip, at the left of the composer (above it in a form under 560 px): the same normal button height (32 px, 44 on a phone's coarse pointer, the copy button's), centred on the composer's row,
+                 and the Send button sends a picked option with a typed note (the answer is read from the store)
   an old canvas link (`/<board>/canvas/<n>`) lands on `/?board=..&canvas=..`: one frame, sandboxed with scripts only, at the raw address, the page's text shown inside it, no sideways scroll, no script error
   the Closed card  is a link, says the Closed word in Korean, opens the review page (a 200 with a main), with no script error
 
@@ -15,7 +17,7 @@ is the loopback alone (fonts are stopped), as in tests/home_look_check.py.
     tests/run-suite main_user_check --width 390 --scheme dark       one run
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     MAIN_USER_SHOTS=<folder> saves a screenshot of each home and of each failing step there: main-<width>-<scheme>-<step>.png"""
-import argparse, os, re, subprocess, sys
+import argparse, os, re, subprocess, sys, urllib.parse
 
 SCR = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, SCR)
 SHOTS = os.environ.get("MAIN_USER_SHOTS", "")
@@ -76,6 +78,41 @@ def one(width: int, scheme: str) -> int:
 
             home(*[a["gid"] for a in MU.ACTIONS]); shot("home")
             check("no script error on the home", not errs, errs); check("no error line on the home", not errlines(), errlines())
+            # the side buttons of the composer row: the step's Done chip and the decision's Send button, at the left of the composer (stacked above it where the row is narrow, under 560 px): the same height, a normal
+            # button's (32 px, the copy button's and the chips'; 44 px, a phone's touch target, on a coarse pointer), not the composer's (about 64 px); where they sit left of the composer they are centred on its row
+            geo = pg.evaluate(r"""(o) => {
+              const own = (g) => document.querySelector(`[data-fold$=".${o.own}"] form[data-gid="${g}"]`), rc = (e) => { const r = e.getBoundingClientRect(); return {t: r.top, b: r.bottom, l: r.left, r: r.right, h: r.height, w: r.width} };
+              const one = (g, sel) => { const f = own(g), b = f && f.querySelector(sel), x = f && f.querySelector('.abox'); return b && x ? {btn: rc(b), box: rc(x), form: rc(f), cw: f.clientWidth - parseFloat(getComputedStyle(f).paddingLeft) - parseFloat(getComputedStyle(f).paddingRight), off: b.disabled, label: b.textContent.trim()} : null };
+              const cp = document.querySelector(`[data-fold$=".${o.own}"] button.copy`);
+              // the height rules that reach a button, in document order: [selector, media text, min-height, height, max-height]; a media rule counts when it is the coarse-pointer one or holds now (the headless browser's own pointer may be fine)
+              const sizing = (g, sel) => { const f = own(g), b = f && f.querySelector(sel), out = [];
+                const walk = (rules, media) => { for (const r of rules) {
+                  if (r.cssRules && r.media) { const c = r.media.mediaText; if (/pointer:\s*coarse/.test(c) || matchMedia(c).matches) walk(r.cssRules, c); }
+                  else if (r.style && r.selectorText && b && b.matches(r.selectorText) && (r.style.minHeight || r.style.height || r.style.maxHeight)) out.push([r.selectorText, media, r.style.minHeight, r.style.height, r.style.maxHeight]) } };
+                for (const sh of document.styleSheets) { try { walk(sh.cssRules, "") } catch (e) {} }
+                return out };
+              return {coarse: matchMedia('(pointer: coarse)').matches, dec: one(o.dec, '.alead > .aside > button'), step: one(o.step, '.astepdone > button'), copy: cp ? rc(cp).h : null, rules: {dec: sizing(o.dec, '.alead > .aside > button'), step: sizing(o.step, '.astepdone > button')}} }""", {"own": HL.OWN_NAME, "dec": "a3", "step": "a6"})
+            check("the decision row has a Send button next to its composer, and the step row its Done chip", geo["dec"] is not None and geo["step"] is not None, geo)
+            if geo["dec"] and geo["step"]:
+                want = 44 if phone and geo["coarse"] else 32      # at 390 px the 44 px target is the stylesheet check above; the measured height is 44 only where the browser reports a coarse pointer, else the base 32 px
+                # the 44 px target is proved through the stylesheet (headless Chromium reports a fine pointer at 390 px whatever the context asks for): the coarse-pointer rule gives every .b a min-height of 44 px and comes after the base rule (32 px),
+                # and no other rule (the Done and Send selectors included) sets a height on the button; the measured height below is 44 too where the browser does report a coarse pointer
+                if phone:
+                    for who in ("dec", "step"):
+                        rl = geo["rules"][who]; co = [i for i, r in enumerate(rl) if r[0] == ".b" and "coarse" in r[1] and r[2] == "44px"]; base = [i for i, r in enumerate(rl) if r[0] == ".b" and not r[1] and r[2] == "32px"]
+                        check(f"{who}: the stylesheet gives the button a 44 px minimum on a coarse pointer, after the 32 px base rule", len(co) == 1 and len(base) == 1 and co[0] > base[0], rl)
+                        check(f"{who}: no other rule sets the button's height (the Done and Send selectors leave the 44 px alone)", all(r[0] == ".b" for r in rl) and all(not r[3] and not r[4] for r in rl), rl)
+                else:
+                    check("the browser's pointer is fine on the desktop", not geo["coarse"], geo["coarse"])
+                for who in ("dec", "step"):
+                    g = geo[who]
+                    check(f"{who}: the button is a normal button's height ({want} px), not the composer's ({g['box']['h']:.0f} px tall)", abs(g["btn"]["h"] - want) <= 1.5 and g["btn"]["h"] < g["box"]["h"], g)
+                    stacked = g["btn"]["b"] <= g["box"]["t"] + 1      # the row is narrow (a form under 560 px wide): the button sits above the composer
+                    check(f"{who}: the button sits at the composer's left, or above it where the form is under 560 px wide ({g['cw']:.0f} px)", stacked == (g["cw"] < 560) and (stacked or g["btn"]["r"] <= g["box"]["l"] + 1), g)
+                    if not stacked: check(f"{who}: the button is centred on the composer's row", abs((g["btn"]["t"] + g["btn"]["b"]) / 2 - (g["box"]["t"] + g["box"]["b"]) / 2) <= 1.5, g)
+                check("the two buttons are the same height", abs(geo["dec"]["btn"]["h"] - geo["step"]["btn"]["h"]) <= 0.5, geo)
+                if geo["copy"] is not None: check("the buttons are the copy button's height", abs(geo["dec"]["btn"]["h"] - geo["copy"]) <= 1.5, geo)
+                check("the decision's Send button reads Send and is off until a card is picked or a note is typed", geo["dec"]["label"] and geo["dec"]["off"], geo["dec"])
             closed = pg.evaluate(r"""(w) => ({
               sections: [...document.querySelectorAll('main section, main details')].filter(e => /closed/i.test(e.id || '') || /closed/i.test(e.getAttribute('data-fold') || '')).map(e => e.id || e.getAttribute('data-fold')),
               headings: [...document.querySelectorAll('main h2, main h3')].filter(e => e.textContent.trim().startsWith(w)).map(e => e.textContent.trim())})""", MU.CLOSED_KO)
@@ -86,15 +123,26 @@ def one(width: int, scheme: str) -> int:
                 try:
                     home(gid); f = own(gid)
                     check(f"{gid}: the row's form is shown", f.is_visible(), None)
-                    before = MU.stored(gid); sent = None
+                    before = MU.stored(gid); sent = None; picked = None
                     for act in a["press"]:
-                        if act[0] == "pick": f.locator("label.acard").nth(act[1]).click()
+                        if act[0] == "pick":
+                            picked = f.locator("label.acard").nth(act[1]).locator("input").get_attribute("value")      # the option the card stands for (the cards list the recommended one first), read from the page
+                            f.locator("label.acard").nth(act[1]).click()
                         elif act[0] == "type": f.locator("textarea").fill(act[1])
                         elif act[0] == "copy": f.locator("xpath=ancestor::li[1]").locator("button.copy").first.click()
-                        elif act[0] == "send":
+                        elif act[0] in ("send", "lead"):
+                            if act[0] == "lead":      # the decision's Send button at the left of the composer: off until a card is picked or a note is typed, on after, and it posts the answer
+                                btn = f.locator(".alead > .aside > button")
+                                check(f"{gid}: the Send button left of the composer is on once a card is picked and a note is typed", btn.count() == 1 and btn.is_enabled(), btn.count())
+                            else: btn = f.locator(f'button.sendbtn[value="{act[1]}"]') if act[1] in ("answer", "note") else f.locator(f'button[name="act"][value="{act[1]}"]')      # the arrow, or the step's Done chip
                             with pg.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/answer"), timeout=10000) as ri:
-                                f.locator(f'button[name="act"][value="{act[1]}"]').click()
+                                btn.click()
                             sent = ri.value
+                            if act[0] == "lead":
+                                body = urllib.parse.parse_qs(sent.request.post_data or "")
+                                check(f"{gid}: the answer sent by the left button holds the picked option, the note and act=answer", bool(picked) and body.get("choice") == [picked] and body.get("text") == ["A note with the pick."] and body.get("act") == ["answer"], (sent.request.post_data or "")[:300])
+                                pg.wait_for_timeout(300); rec = (MU.answers(gid) or [{}])[-1]
+                                check(f"{gid}: the item's record holds the picked option and the note (the answer landed)", bool(picked) and rec.get("choice") == picked and rec.get("text") == "A note with the pick.", rec)
                     if sent is not None:
                         check(f"{gid}: the server takes the send", sent.status == 200, sent.status)
                         pg.wait_for_timeout(700)      # the page then opens where the server said
@@ -119,7 +167,7 @@ def one(width: int, scheme: str) -> int:
                 before = MU.stored(MU.OLD_LINK["gid"])
                 form.locator("label.acard").nth(0).click()
                 with pg.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/answer"), timeout=10000) as ri:
-                    form.locator('button[name="act"][value="answer"]').click()
+                    form.locator('button.sendbtn[value="answer"]').click()
                 check(f"{old}: the answer from the panel is taken (a 200 with `sent`)", ri.value.status == 200, ri.value.status)
                 pg.wait_for_timeout(900)
                 after = pg.evaluate("() => ({path: location.pathname, shown: !document.getElementById('brief').hidden, body: (document.getElementById('brief-main') || {}).innerText || ''})")

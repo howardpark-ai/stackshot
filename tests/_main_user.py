@@ -7,6 +7,7 @@ one row per button a person presses on the home, with what pressing it must leav
     env = start()      # env.base, env.cookie(who), env.stop(), env.tmp, as _home_look.start(); the extra items are in the store
     ACTIONS            # the table below
     stored(gid)        # the item's record now, for a before/after comparison
+    answers(gid)       # the item's stored answer records (each with `choice` and `text`)
 """
 import json, os, sys, time
 
@@ -18,12 +19,14 @@ CLOSED_KO = chr(0xC644) + chr(0xB8CC)      # the Closed count card's word in Kor
 HL.KOR.setdefault("state.closed", CLOSED_KO)      # before start(): the base writes its locale folder from this table
 
 DECISION, STEP = "decision", "step"
-# gid: the item's store id on the board's own list; kind; what is pressed, in order: ("pick", n) a decision card by its place, ("type", text) the note box, ("send", value) a button by its `value`, ("copy",) the Copy box.
+# gid: the item's store id on the board's own list; kind; what is pressed, in order: ("pick", n) a decision card by its place, ("type", text) the note box, ("send", value) the composer's arrow (answer, note) or the step's Done chip (done) by its `value`,
+# ("lead",) the decision's Send button at the left of the composer (posts act=answer), ("copy",) the Copy box.
 ACTIONS = (
     {"gid": "a2", "kind": DECISION, "press": (("pick", 0), ("send", "answer"))},        # the base's decision, no stored options: Yes and No
     {"gid": "a3", "kind": DECISION, "press": (("type", "A note for the decision."), ("send", "answer"))},      # a note alone answers
     {"gid": "a8", "kind": DECISION, "press": (("pick", 1), ("send", "answer"))},        # three stored options
     {"gid": "a6", "kind": STEP, "press": (("send", "done"),)},                           # the base's step: Done with the box empty
+    {"gid": "a11", "kind": DECISION, "press": (("pick", 1), ("type", "A note with the pick."), ("lead",))},      # two stored options: pick one, add a note, press the Send button at the left of the composer (not the arrow)
     {"gid": "a9", "kind": STEP, "press": (("copy",), ("type", "A note for the step."), ("send", "note"))},      # a step with a command in a Copy box, then a note
 )
 
@@ -59,11 +62,14 @@ def start() -> "HL.Env":
           options=[{"label": "A · Wait", "line": "Hold the plan.", "recommended": False}, {"label": "B · Go", "line": "Run the plan now.", "recommended": True},
                    {"label": "C · Drop", "line": "Drop the plan.", "recommended": False}])
     _item(env.tmp, 9, "[work] harbor step with a command", state="your-step", step="ada: run `make deploy` on the box", owner_step="ada: run `make deploy` on the box", next="ada: run `make deploy` on the box")
+    _item(env.tmp, 11, "[work] harbor decision sent with the left button", needs=["decision"], next="ada: choose the route",
+          ask="Decide: which route? · Recommend: B · Stakes: low · By: Mon",
+          options=[{"label": "A · Short", "line": "Take the short route.", "recommended": False}, {"label": "B · Long", "line": "Take the long route.", "recommended": True}])
     _item(env.tmp, 10, "[work] harbor decision opened from an old link", needs=["decision"], next="ada: decide the old-link thing",
           ask="Decide: take the old link? · Recommend: yes · Stakes: low · By: Mon")
     from stackshot.service import store as _svcstore, writes as _writes
     with _writes.ITEM_LOCK:
-        for k in ("8", "9", "10"):
+        for k in ("8", "9", "10", "11"):
             _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
     _canvas()
     warm(env)
@@ -84,3 +90,9 @@ def stored(gid: str) -> str:
     """The item's record as the store holds it now (a string: two are equal when nothing was written to the item)."""
     from stackshot.service import store as _svcstore
     return json.dumps(_svcstore._load(gid), sort_keys=True, default=str)
+
+
+def answers(gid: str) -> list:
+    """The owner's answers on the item as the store holds them now (metadata.answers: one record per answer, with `choice` and `text` as sent)."""
+    from stackshot.service import store as _svcstore
+    return [a for a in ((_svcstore._load(gid).get("metadata") or {}).get("answers") or []) if isinstance(a, dict)]
