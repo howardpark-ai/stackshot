@@ -147,5 +147,6 @@ if shutil.which("caddy"):
 else:
     print("skipped: the real Caddy check (no caddy on PATH)", flush=True)
 
+check("install.sh runs its `uv run` in a private uv environment under the scratch folder, never the shared test one", ENV.get("UV_PROJECT_ENVIRONMENT", "").startswith(str(T) + os.sep), ENV.get("UV_PROJECT_ENVIRONMENT"))
 print(("ok" if not fails else "FAILED") + f": splitter boards scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""), flush=True)
 sys.exit(1 if fails else 0)

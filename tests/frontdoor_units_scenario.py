@@ -394,6 +394,7 @@ else:
     skipped.append("the real Caddy checks (no caddy on this machine's PATH)")
 
 check("end: sudo was never called", not (T / "sudo-called").exists())
+check("install.sh runs its `uv run` in a private uv environment under the scratch folder, never the shared test one", ENV.get("UV_PROJECT_ENVIRONMENT", "").startswith(str(T) + os.sep), ENV.get("UV_PROJECT_ENVIRONMENT"))
 for s in skipped: print(f"skipped: {s}", flush=True)
 print(("ok" if not fails else "FAILED") + f": front door units scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "") + (f", {len(skipped)} part skipped" if skipped else ""), flush=True)
 sys.exit(1 if fails else 0)

@@ -581,5 +581,6 @@ check("doctor says the server port belongs to someone else rather than reporting
 
 shutil.rmtree(tmp, ignore_errors=True)
 check("hermetic: nothing here read the host's sala session registry (CI runs on a box that has one)", "sessions_registry" not in sys.modules)
+check("install.sh runs its `uv run` in a private uv environment under the scratch folder, never the shared test one", ENV.get("UV_PROJECT_ENVIRONMENT", "").startswith(str(T) + os.sep), ENV.get("UV_PROJECT_ENVIRONMENT"))
 print(("ok" if not fails else "FAILED") + f": setup scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
 sys.exit(1 if fails else 0)
