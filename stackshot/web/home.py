@@ -218,7 +218,7 @@ def sort_waiting(pairs: list[tuple[dict[str, Any], "_model.Model"]], tie: Callab
 
 
 def copyables(step: str) -> tuple[str, list[str]]:
-    """(the step's text, the blocks to copy) for a step only the owner takes: each backticked command (a span with a space in it; a lone word stays inline) leaves the line for a block
+    """(the step's text, the blocks to copy) for a step only the owner takes: each backticked command (a span _is_span_command reads as one: a flag, an assignment, a path separator, a cmdlet or a known command name; a label or a lone word stays inline) leaves the line for a block
     of its own, the text saying "the command below". With no command the text comes back whole and no block: a link stays in the line, drawn as a link like any other. The text is returned with its markdown as written."""
     cmds = [m.group(1) for m in re.finditer(r"`([^`\n]+)`", step) if _sc._is_span_command(m.group(1))]
     if cmds:

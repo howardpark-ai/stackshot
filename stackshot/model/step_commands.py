@@ -2,8 +2,7 @@
 in the step rather than the description, and the steps are a numbered list, not bullets).
 
 The step (metadata.step, states.py) is one line, or, when it has a numbered line (`1.` or `1)` at the start of a line) or a fenced block, a few lines kept as written. parse() reads it into the
-parts the item page and the home row draw: plain lines, an ordered list whose items hold their commands, and a command block standing alone. A command is a backticked span with a space in it (the
-rule home.copyables has always had; a lone word stays inline) or a fenced ``` block; each is drawn in a code block with a Copy button.
+parts the item page and the home row draw: plain lines, an ordered list whose items hold their commands, and a command block standing alone. A command is a backticked span with a space in it that reads as one (_is_span_command: a flag, a NAME=value, a path separator, a cmdlet or a known command name first; a label such as `Open Settings` or `read only`, and a lone word, stay inline) or a fenced ``` block; each is drawn in a code block with a Copy button.
 
 The step is a ONE-LINE SUMMARY of what he does, and what he runs
 goes in the "<owner>:" lines of next, which his Your step block draws in full with their copy boxes (render.step_nexts_html). A step that carries a command (a backticked span that looks like a shell command,
@@ -137,15 +136,44 @@ def parse(text: Any) -> list[Part]:
 _SEP_ONLY = re.compile(r"^[\s,;:.&+/-]*(?:\b(?:and|then|or)\b[\s,;:.&+/-]*)*$", re.I)
 
 
+_PS_NAME_RX = re.compile(r"^[A-Za-z]+-[A-Z][A-Za-z]+$")                      # a cmdlet: Get-Item, ConvertTo-SecureString
+_PATH_TOK_RX = re.compile(r"[/\\]")
+_WORDS_PATH_RX = re.compile(r"^[A-Za-z]+(?:/[A-Za-z]+)+$")                     # and/or, Date/Time: words joined by a slash, not a path
+_ASSIGN_RX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
 def _is_span_command(span: str) -> bool:
-    """A backticked span is a command when it has a space in it, unless it reads as a label or a value to check (`Repository contents`, `Docker Desktop`: it opens with a capitalised word and has no flag after it),
-    which stays inline. Anything else with a space (a lowercase tool the command words do not know included) is a command, as before."""
+    """A backticked span is a command when it has a space in it and one of these holds: it is a `! ` pane line; it has a flag (`-x`, `--long`, `/x`, `$var`, a `./` or `~/` path) after the first word;
+    a `NAME=value` word (`Set FOO=bar`); a word with a path separator (`C:\\x`, `./run`, not `and/or` or `Date/Time`); its first word is a cmdlet (`ConvertTo-SecureString x`); or its first word, in lowercase,
+    is a known command name (COMMAND_WORDS: `git status`, `Python script.py`). A first word that is also English (AMBIGUOUS: go, make, find, sort, ...) counts only with an argument-shaped token after it.
+    A capitalised first word counts as a name only when the words after it do not start with a capital (`Git status` runs, `Docker Desktop` is a label). Anything else with a space (`Settings`-style labels
+    such as `Open Settings` or `Read only`, a lowercase label such as `read only`, a value to check) stays inline."""
+    if " " not in span.strip():
+        return False
+    if is_pane_line(span):
+        return True
+    raw = span.split()
     toks = _words(span)
-    return " " in span.strip() and not (len(toks) > 1 and _title_name(toks[0]) and not is_pane_line(span) and not flagshaped(toks[1:]))
+    if not toks:
+        return False
+    rest = toks[1:]
+    if len(raw) > len(toks) or flagshaped(rest) or any(_ASSIGN_RX.match(t) for t in rest):
+        return True      # a leading NAME=value (an environment prefix), a flag, an assignment
+    if any(_PATH_TOK_RX.search(t) and not _WORDS_PATH_RX.match(t) for t in toks):
+        return True
+    w = toks[0]
+    if _PS_NAME_RX.match(w) or w.startswith(("$", "&")):
+        return True
+    low = w.lower()
+    if low in AMBIGUOUS:
+        return argshaped(rest)
+    if low in COMMAND_WORDS:
+        return not w[:1].isupper() or not any(t[:1].isupper() for t in rest)
+    return False
 
 
 def split_spans(text: str) -> tuple[str, list[str]]:
-    """(the line with each command span out of it, the commands). A span is a command when it has a space in it (a lone word stays inline). The line says "the command below" ("command 1 below" …) where
+    """(the line with each command span out of it, the commands). A span is a command by the rule of _is_span_command (a flag, an assignment, a path separator, a cmdlet or a known command name; a label or a lone word stays inline). The line says "the command below" ("command 1 below" …) where
     a command was, except where the span ended the line after a colon (it is dropped: "In PowerShell:" then the block) and when nothing but commands was on the line (no text at all)."""
     spans = [m for m in SPAN_RX.finditer(text) if _is_span_command(m.group(1))]
     if not spans:
@@ -169,7 +197,7 @@ def split_spans(text: str) -> tuple[str, list[str]]:
 
 
 def commands_of(text: Any) -> list[str]:
-    """Every command in the step, in order: the spans with a space in them, and the fenced blocks (each whole). A legacy whole-step `! cmd` is one command."""
+    """Every command in the step, in order: the spans that are commands (_is_span_command), and the fenced blocks (each whole). A legacy whole-step `! cmd` is one command."""
     t = str(text or "").strip()
     if not structured(t):
         return [t] if t.startswith("!") else [m.group(1).strip() for m in SPAN_RX.finditer(t) if _is_span_command(m.group(1))]
