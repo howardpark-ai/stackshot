@@ -7,6 +7,8 @@ for each. A defect the owner would meet on the home fails here before it merges.
                  record in the store is different afterwards (the result is read from the store, not only from the page)
   the row buttons the decision's Send button and the step's Done chip, at the left of the composer (above it in a form under 560 px): the same normal button height (32 px, 44 on a phone's coarse pointer, the copy button's), centred on the composer's row,
                  and the Send button sends a picked option with a typed note (the answer is read from the store)
+                 the 44 px touch target is read from the stylesheet: the walk reads @media rules at the viewport's width (the pointer feature taken out) and @container rules at the width of the button's own container, and the page is
+                 given the removed override and two like it as mutants, which the walk must report at 390 px (MUTANTS)
   an old canvas link (`/<board>/canvas/<n>`) lands on `/?board=..&canvas=..`: one frame, sandboxed with scripts only, at the raw address, the page's text shown inside it, no sideways scroll, no script error
   the Closed card  is a link, says the Closed word in Korean, opens the review page (a 200 with a main), with no script error
 
@@ -22,6 +24,63 @@ import argparse, os, re, subprocess, sys, urllib.parse
 SCR = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, SCR)
 SHOTS = os.environ.get("MAIN_USER_SHOTS", "")
 RENDERINGS = ((1280, "light"), (1280, "dark"), (390, "light"), (390, "dark"))
+
+# The height rules that reach a button, in document order: [selector, condition text, min-height, height, max-height]. A rule counts when it applies at this viewport:
+#  - an @media rule: its text with the pointer and hover features taken out (the headless browser's pointer may be fine where a phone's is coarse, so a coarse-pointer rule is taken to hold) must match now, so the 390 px width is read;
+#  - an @container rule: the nearest ancestor of the button that is a size container (of the rule's name, when it has one) has a content width that meets the rule's width condition (min-width, max-width, width with < <= > >=);
+#    a condition this walk cannot read (or, not, a height, a style query) is taken to hold, so the check fails loud rather than miss a rule;
+#  - @supports, @layer and other grouping rules are walked into.
+SIZING_JS = r"""(o) => {
+  const own = (g) => document.querySelector(`[data-fold$=".${o.own}"] form[data-gid="${g}"]`);
+  const mediaHolds = (text) => { const parts = text.split(/\s+and\s+/).filter(x => !/\(\s*(any-)?(pointer|hover)\s*:/.test(x)); return matchMedia(parts.length ? parts.join(' and ') : 'all').matches };
+  const containerOf = (b, name) => { for (let e = b.parentElement; e; e = e.parentElement) { const cs = getComputedStyle(e);
+    if (/inline-size|size/.test(cs.containerType) && (!name || cs.containerName.split(/\s+/).includes(name))) return {w: e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)} } return null };
+  const containerHolds = (b, r) => { const text = r.conditionText || '', c = containerOf(b, r.containerName || ''); if (!c || /\b(or|not)\b|style\(|height|block-size|inline-size\s*[<>:]/.test(text.replace(/container-type/g, ''))) return true;
+    const w = c.w, cond = text.replace(/\s+/g, ' ');
+    const feats = [...cond.matchAll(/\(\s*(min-|max-)?width\s*:\s*([\d.]+)px\s*\)/g)].map(m => m[1] === 'min-' ? w >= +m[2] : m[1] === 'max-' ? w <= +m[2] : w === +m[2])
+      .concat([...cond.matchAll(/\(\s*width\s*(<=|>=|<|>)\s*([\d.]+)px\s*\)/g)].map(m => ({'<': w < +m[2], '<=': w <= +m[2], '>': w > +m[2], '>=': w >= +m[2]})[m[1]]))
+      .concat([...cond.matchAll(/\(\s*([\d.]+)px\s*(<=|<)\s*width\s*(<=|<)\s*([\d.]+)px\s*\)/g)].map(m => (m[2] === '<' ? w > +m[1] : w >= +m[1]) && (m[3] === '<' ? w < +m[4] : w <= +m[4])));
+    return feats.every(Boolean) };
+  const sizing = (g, sel) => { const f = own(g), b = f && f.querySelector(sel), out = [];
+    const walk = (rules, ctx) => { for (const r of rules) {
+      if (r.cssRules && r.media) { if (mediaHolds(r.media.mediaText)) walk(r.cssRules, ctx + '@media ' + r.media.mediaText + ' ') }
+      else if (typeof CSSContainerRule !== 'undefined' && r instanceof CSSContainerRule) { if (b && containerHolds(b, r)) walk(r.cssRules, ctx + '@container ' + r.conditionText + ' ') }
+      else if (r.cssRules && !r.selectorText) walk(r.cssRules, ctx)
+      else if (r.style && r.selectorText && b && b.matches(r.selectorText) && (r.style.minHeight || r.style.height || r.style.maxHeight)) out.push([r.selectorText, ctx, r.style.minHeight, r.style.height, r.style.maxHeight]) } };
+    for (const sh of document.styleSheets) { try { walk(sh.cssRules, '') } catch (e) {} }
+    return out };
+  return {dec: sizing(o.dec, '.alead > .aside > button'), step: sizing(o.step, '.astepdone > button')} }"""
+SIZ = {"own": "", "dec": "a3", "step": "a6"}      # "own" is filled from HL.OWN_NAME where it runs
+
+# The old override PR 987 removed (a container rule that took the Done chip's 44 px minimum back to 0 in a narrow form), and two like it, added to the page's own styles: the walk must report the first two where the form is narrow
+# (a phone) and leave them out where it is wide; it must leave out the third, a coarse-pointer rule under a 1000 px width, at 390 px.
+MUTANTS = (
+    ("the removed container override", "@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{min-height:0}form[data-step]>.astepdone>.b{min-height:0}}", "step", True, False),
+    ("a container override on the Send button", "@container (max-width:559px){form.hanswer .alead>.aside>.b{height:20px}}", "dec", True, False),
+    ("a coarse-pointer rule for a wide viewport only", "@media (pointer:coarse) and (min-width:1000px){.astepdone>.b,.alead>.aside>.b{min-height:0}}", "step", False, True),
+)
+
+
+def mutant_section(pg, check, own, width):
+    """Each mutant of MUTANTS is added to the page as a style tag and the walk is run at 390 and at 1280 px: it must report the rule exactly where it applies (MUTANTS' two flags), and with the tag taken out the walk gives the result it gave before."""
+    o = dict(SIZ, own=own); sizes = (390, 1280)
+
+    def walk(w):
+        pg.set_viewport_size({"width": w, "height": 800}); return pg.evaluate(SIZING_JS, o)
+    try:
+        before = {w: walk(w) for w in sizes}
+        for what, css, who, on_phone, on_desktop in MUTANTS:
+            pg.add_style_tag(content=css)
+            try:
+                for w, expect in zip(sizes, (on_phone, on_desktop)):
+                    got = walk(w)[who]; reported = len(got) > len(before[w][who])
+                    check(f"the walk {'reports' if expect else 'leaves out'} the mutant '{what}' at {w} px", reported == expect, got)
+            finally:
+                pg.evaluate("() => document.head.lastElementChild.remove()")
+            for w in sizes:
+                check(f"the page's rule list is back to the normal result after the mutant '{what}' at {w} px", walk(w) == before[w], None)
+    finally:
+        pg.set_viewport_size({"width": width, "height": 800})
 
 
 def parent() -> int:
@@ -84,14 +143,9 @@ def one(width: int, scheme: str) -> int:
               const own = (g) => document.querySelector(`[data-fold$=".${o.own}"] form[data-gid="${g}"]`), rc = (e) => { const r = e.getBoundingClientRect(); return {t: r.top, b: r.bottom, l: r.left, r: r.right, h: r.height, w: r.width} };
               const one = (g, sel) => { const f = own(g), b = f && f.querySelector(sel), x = f && f.querySelector('.abox'); return b && x ? {btn: rc(b), box: rc(x), form: rc(f), cw: f.clientWidth - parseFloat(getComputedStyle(f).paddingLeft) - parseFloat(getComputedStyle(f).paddingRight), off: b.disabled, label: b.textContent.trim()} : null };
               const cp = document.querySelector(`[data-fold$=".${o.own}"] button.copy`);
-              // the height rules that reach a button, in document order: [selector, media text, min-height, height, max-height]; a media rule counts when it is the coarse-pointer one or holds now (the headless browser's own pointer may be fine)
-              const sizing = (g, sel) => { const f = own(g), b = f && f.querySelector(sel), out = [];
-                const walk = (rules, media) => { for (const r of rules) {
-                  if (r.cssRules && r.media) { const c = r.media.mediaText; if (/pointer:\s*coarse/.test(c) || matchMedia(c).matches) walk(r.cssRules, c); }
-                  else if (r.style && r.selectorText && b && b.matches(r.selectorText) && (r.style.minHeight || r.style.height || r.style.maxHeight)) out.push([r.selectorText, media, r.style.minHeight, r.style.height, r.style.maxHeight]) } };
-                for (const sh of document.styleSheets) { try { walk(sh.cssRules, "") } catch (e) {} }
-                return out };
-              return {coarse: matchMedia('(pointer: coarse)').matches, dec: one(o.dec, '.alead > .aside > button'), step: one(o.step, '.astepdone > button'), copy: cp ? rc(cp).h : null, rules: {dec: sizing(o.dec, '.alead > .aside > button'), step: sizing(o.step, '.astepdone > button')}} }""", {"own": HL.OWN_NAME, "dec": "a3", "step": "a6"})
+              return {coarse: matchMedia('(pointer: coarse)').matches, dec: one(o.dec, '.alead > .aside > button'), step: one(o.step, '.astepdone > button'), copy: cp ? rc(cp).h : null} }""", {"own": HL.OWN_NAME, "dec": "a3", "step": "a6"})
+            rules = pg.evaluate(SIZING_JS, dict(SIZ, own=HL.OWN_NAME)); geo["rules"] = rules
+            mutant_section(pg, check, HL.OWN_NAME, width)
             check("the decision row has a Send button next to its composer, and the step row its Done chip", geo["dec"] is not None and geo["step"] is not None, geo)
             if geo["dec"] and geo["step"]:
                 want = 44 if phone and geo["coarse"] else 32      # at 390 px the 44 px target is the stylesheet check above; the measured height is 44 only where the browser reports a coarse pointer, else the base 32 px
