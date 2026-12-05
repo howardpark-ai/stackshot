@@ -55,10 +55,32 @@ SIZ = {"own": "", "dec": "a3", "step": "a6"}      # "own" is filled from HL.OWN_
 # The old override PR 987 removed (a container rule that took the Done chip's 44 px minimum back to 0 in a narrow form), and two like it, added to the page's own styles: the walk must report the first two where the form is narrow
 # (a phone) and leave them out where it is wide; it must leave out the third, a coarse-pointer rule under a 1000 px width, at 390 px.
 MUTANTS = (
-    ("the removed container override", "@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{min-height:0}form[data-step]>.astepdone>.b{min-height:0}}", "step", True),
-    ("a container override on the Send button", "@container (max-width:559px){form.hanswer .alead>.aside>.b{height:20px}}", "dec", True),
-    ("a coarse-pointer rule for a wide viewport only", "@media (pointer:coarse) and (min-width:1000px){.astepdone>.b,.alead>.aside>.b{min-height:0}}", "step", False),
+    ("the removed container override", "@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{min-height:0}form[data-step]>.astepdone>.b{min-height:0}}", "step", True, False),
+    ("a container override on the Send button", "@container (max-width:559px){form.hanswer .alead>.aside>.b{height:20px}}", "dec", True, False),
+    ("a coarse-pointer rule for a wide viewport only", "@media (pointer:coarse) and (min-width:1000px){.astepdone>.b,.alead>.aside>.b{min-height:0}}", "step", False, True),
 )
+
+
+def mutant_section(pg, check, own, width):
+    """Each mutant of MUTANTS is added to the page as a style tag and the walk is run at 390 and at 1280 px: it must report the rule exactly where it applies (MUTANTS' two flags), and with the tag taken out the walk gives the result it gave before."""
+    o = dict(SIZ, own=own); sizes = (390, 1280)
+
+    def walk(w):
+        pg.set_viewport_size({"width": w, "height": 800}); return pg.evaluate(SIZING_JS, o)
+    try:
+        before = {w: walk(w) for w in sizes}
+        for what, css, who, on_phone, on_desktop in MUTANTS:
+            pg.add_style_tag(content=css)
+            try:
+                for w, expect in zip(sizes, (on_phone, on_desktop)):
+                    got = walk(w)[who]; reported = len(got) > len(before[w][who])
+                    check(f"the walk {'reports' if expect else 'leaves out'} the mutant '{what}' at {w} px", reported == expect, got)
+            finally:
+                pg.evaluate("() => document.head.lastElementChild.remove()")
+            for w in sizes:
+                check(f"the page's rule list is back to the normal result after the mutant '{what}' at {w} px", walk(w) == before[w], None)
+    finally:
+        pg.set_viewport_size({"width": width, "height": 800})
 
 
 def parent() -> int:
@@ -123,6 +145,7 @@ def one(width: int, scheme: str) -> int:
               const cp = document.querySelector(`[data-fold$=".${o.own}"] button.copy`);
               return {coarse: matchMedia('(pointer: coarse)').matches, dec: one(o.dec, '.alead > .aside > button'), step: one(o.step, '.astepdone > button'), copy: cp ? rc(cp).h : null} }""", {"own": HL.OWN_NAME, "dec": "a3", "step": "a6"})
             rules = pg.evaluate(SIZING_JS, dict(SIZ, own=HL.OWN_NAME)); geo["rules"] = rules
+            mutant_section(pg, check, HL.OWN_NAME, width)
             check("the decision row has a Send button next to its composer, and the step row its Done chip", geo["dec"] is not None and geo["step"] is not None, geo)
             if geo["dec"] and geo["step"]:
                 want = 44 if phone and geo["coarse"] else 32      # at 390 px the 44 px target is the stylesheet check above; the measured height is 44 only where the browser reports a coarse pointer, else the base 32 px
