@@ -15,7 +15,7 @@ Set `[instance] board_url` to the address with the prefix. The block goes inside
 	reverse_proxy @b_<name> 127.0.0.1:<that board's port>
 ```
 
-A board's links (the chips and the board menu) go to `/?board=<name>`; the bare addresses `/<name>` and `/<name>/` redirect there. A signed-in person who opens `/<name>/...` in a browser for a name that is no board of theirs gets a small 404 page that says so and links the list of boards at `/`, the same page for a name no board has and for a board they are not on; a script or a write gets the plain `not found`.
+A board's links (the chips) go to `/?board=<name>`; the bare addresses `/<name>` and `/<name>/` redirect there. A signed-in person who opens `/<name>/...` in a browser for a name that is no board of theirs gets a small 404 page that says so and links the list of boards at `/`, the same page for a name no board has and for a board they are not on; a script or a write gets the plain `not found`.
 
 A board on another port signs people in with its own cookie key, so a person signed in at the main board is signed out there until the boards share the one `ui-session.key`. Two processes that read the same file accept each other's cookie; two that do not, do not. Sharing the file is a change on the host and is not made by the board. A board's `/canvas` and `/mockup` addresses keep the same isolation headers under its name. The static files stay at the root (`/favicon.svg`, `/fonts/...`, `/manifest.webmanifest`), and the installed app's `start_url` and `scope` stay `/`, so a home-screen app opens at the root address.
 
