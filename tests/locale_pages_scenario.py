@@ -403,13 +403,13 @@ def locale_audits_part():
 
     # ---- 1. the repository's text: no Hangul in this file or the sources
     HANGUL = re.compile("[%s-%s%s-%s%s-%s]" % tuple(chr(c) for c in (0xAC00, 0xD7A3, 0x3131, 0x318E, 0x1100, 0x11FF)))      # built from code points: this file holds no Hangul itself
-    SOURCES = ("stackshot/web/ui/render.py", "stackshot/audit/audit_overview.py", "stackshot/web/i18n_catalog.py", "stackshot/web/i18n_catalog.json")
+    SOURCES = ("stackshot/web/ui/render.py", "stackshot/web/ui/render_js.py", "stackshot/audit/audit_overview.py", "stackshot/web/i18n_catalog.py", "stackshot/web/i18n_catalog.json")
     SRC = {rel: pathlib.Path(STACK, rel).read_text(encoding="utf-8") for rel in SOURCES}
     check("this file and the sources hold no Hangul letter", not HANGUL.search(pathlib.Path(__file__).read_text(encoding="utf-8")) and not [r for r, s in SRC.items() if HANGUL.search(s)])
 
     # ---- 2. the keys
     KEY_USE = re.compile(r"""(?:\b_t|\b_i18n\.t|\bi18n\.t|\bSST)\(\s*['"]([a-z0-9_.-]+)['"]""")
-    used = {k for k in KEY_USE.findall(SRC["stackshot/web/ui/render.py"]) if not k.endswith((".", "_"))}
+    used = {k for k in KEY_USE.findall(SRC["stackshot/web/ui/render.py"] + SRC["stackshot/web/ui/render_js.py"]) if not k.endswith((".", "_"))}
     check("render.py asks for keys by their literal names (a regex that matches nothing would prove nothing)", len(used) > 150, len(used))
     check("every key it asks for by its literal name is in the English catalog", not [k for k in used if k not in EN], [k for k in used if k not in EN])
     GROUP_KEYS = [g["key"] for g in ov.GROUPS]
@@ -424,7 +424,7 @@ def locale_audits_part():
     check("the sent notices' and the session flags' tables name keys the catalog has", all(x in EN for v in r2.Board._SENT_KEYS.values() for x in v[1:]) and all(x in EN for v in r2._AFLAG.values() for x in v), None)
     check("every English value is a plain template (named fields only)", all(i18n.fields_of(v) is not None for v in EN.values()), [k for k, v in EN.items() if i18n.fields_of(v) is None])
     NEW = ("page.", "sessions.", "foryou.", "sent.", "said.", "routing.", "closed.", "js.closed.", "projects.", "audit.")
-    quoted = set(re.findall(r'["\']((?:%s)[a-z0-9_.]+)["\']' % "|".join(re.escape(p) for p in NEW), SRC["stackshot/web/ui/render.py"]))
+    quoted = set(re.findall(r'["\']((?:%s)[a-z0-9_.]+)["\']' % "|".join(re.escape(p) for p in NEW), SRC["stackshot/web/ui/render.py"] + SRC["stackshot/web/ui/render_js.py"]))
     dyn_used = {p + k for p, ks in DYN.items() for k in ks} | {"audit.pace." + k for k in r2._AUDIT_PACES.values()} | {"audit.mode." + k for k in r2._AUDIT_MODES.values()}
     new_keys = [k for k in EN if k.startswith(NEW)]
     dead = [k for k in new_keys if k not in used and k not in quoted and k not in dyn_used]
