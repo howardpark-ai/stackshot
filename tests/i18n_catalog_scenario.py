@@ -4,7 +4,7 @@ Covers:
   * the real file: it parses, is an object of strings, is written the way the converter wrote it (UTF-8, 2-space indent, a trailing newline), and the validator finds nothing wrong with it
     against the real call sites in stackshot/;
   * the module stackshot.web.i18n_catalog still exposes CATALOG, equal to the file, and i18n.EN holds every key of it;
-  * the validator, in a throwaway tree, refuses: a file that is not JSON, a top level that is not an object, a value that is not text, an unbalanced brace, a positional field, a field name that is not an
+  * the validator, in a throwaway tree, refuses: a file that is not JSON, a key written twice, a top level that is not an object, a value that is not text, an unbalanced brace, a positional field, a field name that is not an
     identifier, a text whose fields differ from the ones a Python call or a page script passes (a missing, an extra and a renamed one); and lets through a call that spreads its fields or passes a variable.
 
     tests/run-suite i18n_catalog        → exit 0 / 1"""
@@ -44,6 +44,7 @@ def tree(catalog, py="", name="mod.py"):
 
 check("a clean tree passes", tree({"a.b": "Hi {who}", "c.d": "Plain"}, 't("a.b", who=1)\n_t("c.d")\ni18n.t("a.b", "ko", who=2)\n') == [])
 check("a file that is not JSON is refused", any("cannot be read" in p for p in tree("{not json")))
+check("a key written twice is refused, not read as the last one", any("written twice" in p and "a.b" in p for p in tree('{"a.b": "One", "c.d": "Two", "a.b": "Three"}')))
 check("a top level that is not an object is refused", any("not an object" in p for p in tree("[1, 2]")))
 check("a value that is not text is refused", any("not a string" in p for p in tree({"a.b": 3})))
 check("an unbalanced brace is refused", any("a.b" in p and "plain template" in p for p in tree({"a.b": "Hi {who"})))

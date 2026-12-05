@@ -125,11 +125,21 @@ def script_calls(path: Path) -> list[tuple[str, set[str] | None, int]]:
     return out
 
 
+def _no_repeats(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """json's object hook that refuses a repeated key (a plain load keeps the last one and drops the rest unseen)."""
+    seen: dict[str, object] = {}
+    for k, v in pairs:
+        if k in seen:
+            raise ValueError(f"the key {k!r} is written twice")
+        seen[k] = v
+    return seen
+
+
 def check(root: Path) -> list[str]:
     problems: list[str] = []
     p = root / CATALOG
     try:
-        raw = json.loads(p.read_text(encoding="utf-8"))
+        raw = json.loads(p.read_text(encoding="utf-8"), object_pairs_hook=_no_repeats)
     except (OSError, ValueError) as e:
         return [f"{CATALOG}: cannot be read as JSON ({e})"]
     if not isinstance(raw, dict):
