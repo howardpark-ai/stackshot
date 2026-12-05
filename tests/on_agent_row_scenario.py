@@ -138,7 +138,9 @@ check("the colors are the page's own tokens (no new color): green --t-done, ambe
 # ---- the age forms ----
 FORMS = [(0, "<1m"), (59, "<1m"), (60, "1m"), (44 * M, "44m"), (46 * M, "46m"), (59 * M + 59, "59m"), (60 * M, "1h 0m"), (104 * M, "1h 44m"), (162 * M, "2h 42m"), (23 * H + 59 * M, "23h 59m"), (24 * H, "1d 0h"), (51 * H, "2d 3h")]
 check("fmt_span: <1m, 46m, 1h 44m, 2h 42m, 2d 3h", all(i18n.fmt_span(s) == w for s, w in FORMS), [(s, i18n.fmt_span(s), w) for s, w in FORMS if i18n.fmt_span(s) != w])
-check("the page draws the age in those forms: 1h 44m (red), 46m (amber), 2h 42m (red)", [age_of(row(i)).group(2) for i in (101, 102, 103)] == ["1h 44m", "46m", "2h 42m"], [age_of(row(i)).group(2) for i in (101, 102, 103)])
+check("the page draws the age in those forms under its label: 'last activity 1h 44m ago' (red), '46m' (amber), '2h 42m' (red)", [age_of(row(i)).group(2) for i in (101, 102, 103)] == ["last activity 1h 44m ago", "last activity 46m ago", "last activity 2h 42m ago"], [age_of(row(i)).group(2) for i in (101, 102, 103)])
+check("the age says what it counts on its own, and the script is told which words to redraw it in", 'data-l="age.label.agent"' in age_of(row(101)).group(0) and age_of(row(101)).group(2).startswith("last activity "), age_of(row(101)).group(0))
+check("the item page, which has its own 'Last activity' label before the age, shows the age with no second label", re.search(r'<span class="ir-lbl">[^<]*</span><span class="tip ir-age" data-at="\d+" data-b="\w+" data-tip="[^"]*" title="">1h 44m</span>', b.item_html("a101")) is not None, re.findall(r'ir-lbl.{0,200}', b.item_html("a101"))[:1])
 check("the age is the time since the activity, not since the row's state began (8 hours ago on 101)", "8h ago" not in row(101) and "ir-age" in row(101) and 'data-ts=' not in age_of(row(101)).group(0), row(101)[:600])
 check("the age carries the activity's time for the page script and a tooltip with its date and zone",
       f'data-at="{int(now - 104 * M)}"' in row(101) and "last activity Thu Nov 12th 10:04 KST" in row(101), re.findall(r'data-tip="[^"]*"', row(101)))
@@ -229,6 +231,11 @@ if node:
         check("the page script draws the same age text as fmt_span for the same seconds", all(a == i18n.fmt_span(s) for s, a, _b, _p, _pb in out), [(s, a, i18n.fmt_span(s)) for s, a, _b, _p, _pb in out if a != i18n.fmt_span(s)])
         check("the page script: exactly an hour is amber and an hour and a second red, as la.band reads them", {s: b_ for s, _a, b_, _pt, _pb in out if s in (60 * M, 60 * M + 1)} == {60 * M: "warn", 60 * M + 1: "bad"}, out)
         check("the page script takes the same band as la.band, on the age and on the pill, and the pill's words", all(b_ == la.band(s) == pb and pt == {la.OK: "active", la.WARN: "quiet", la.BAD: "idle over 1 h"}[b_] for s, _a, b_, pt, pb in out), [o for o in out if o[2] != la.band(o[0])])
+    js4 = stub.replace("var W=%s;", "var W=Object.assign(%s,{'data-l':'age.label.agent'});", 1) % (json.dumps(dict(re.findall(r'(data-w-\w+)="([^"]*)"', row(101)))), json.dumps(i18n.js_table("en")), int(now * 1000), ",".join(str(int(s)) for s in secs), int(now), int(now), render._LACT_JS)
+    p4 = subprocess.run([node, "-e", js4], capture_output=True, text=True, timeout=60)
+    try: out4 = json.loads(p4.stdout)
+    except Exception: out4 = None
+    check("the page script redraws a labelled age with its label, the same text as the server for the same seconds (the pill keeps its words)", out4 and all(a == i18n.t("age.label.agent", age=i18n.fmt_span(s)) and pt == {la.OK: "active", la.WARN: "quiet", la.BAD: "idle over 1 h"}[la.band(s)] for s, a, _b, pt, _pb in out4), (out4 or (p4.stderr or "")[-300:]))
     # a page clock half a second on from the hour: the record's whole second (data-at) is 3600.2 s old: red, as the server banded it
     js2 = stub % (json.dumps(dict(re.findall(r'(data-w-\w+)="([^"]*)"', row(101)))), json.dumps(i18n.js_table("en")), int((now + 0.2) * 1000), "3600", int(now), int(now), render._LACT_JS)
     p2 = subprocess.run([node, "-e", js2], capture_output=True, text=True, timeout=60)

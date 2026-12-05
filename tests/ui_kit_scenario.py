@@ -650,6 +650,44 @@ check("step_prs(loose): 'PR N' without the # counts (the words two stuck items h
       loose_of("a: when PR 895 is live, check it; PR 867 (replaces closed PR 834)") == {895, 867, 834} and steps_of("a: when PR 895 is live") == set()
       and loose_of("a: other/repo PR 40, then the PR12 page and PRs 5") == set() and loose_of("a: release PR #123 and PR #1234") == {123, 1234}, None)
 
+# ---- 11b. a card's age says what it counts; on Queued for release it counts from when the release started (the unit's ActiveEnterTimestamp, or the first time a release box told this one), not from the item's state clock
+from stackshot.core import release_running as _rr
+sysd = {"show": [], "starts": {}, "fail": False}
+def _sysd(argv):
+    """The systemctl calls, stubbed: list-units lists `units`; show answers the ActiveEnterTimestamp of the units it is asked for, as `--timestamp=unix` writes it."""
+    if "show" in argv:
+        sysd["show"].append(list(argv))
+        if sysd["fail"]: raise subprocess.SubprocessError("no user bus")
+        return "\n".join(f"Id=stackshot-release-{n}.service\nActiveEnterTimestamp=" + (f"@{int(s)}" if s else "") + "\n" for n in sorted(units) if f"stackshot-release-{n}.service" in argv for s in [sysd["starts"].get(n)])
+    return "".join(f"stackshot-release-{n}.service loaded active running x\n" for n in sorted(units))
+def age_of_row(h, gid):
+    m = re.search(rf'<span class="ir-id">{gid}</span>.*?<span class="tip [^"]*ir-age[^"]*"([^>]*)>([^<]*)</span>', h, flags=re.S)
+    return (m.group(2), m.group(1)) if m else None
+for i, nxt in ((60, "alpha-builder: release PR #61"), (62, "alpha-builder: release PR #63"), (64, "alpha-builder: release PR #65, then PR #66"), (67, "alpha-builder: release PR #68")):
+    item(i, owner=X, subject=f"[work] age of the queued card {i}", age=5 * 3600, next=nxt)       # the state clock is 5 hours old
+units.update({61, 63, 65, 66}); sysd["starts"].update({61: now0 - 11 * 60 - 20, 65: now0 - 40 * 60, 66: now0 - 3 * 60})      # 63 has a unit with no start (still activating); 68 is another box's
+(T / "state/releases/running").mkdir(parents=True, exist_ok=True)
+(T / "state/releases/running/pr-68").write_text(json.dumps({"stamp": 1, "ended": False, "age": None, "tail": "", "first": now0 - 25 * 60 - 20}))
+rel._run = _sysd
+bq = r2.Board(str(T / "store"), now=None); hq = bq.html(); qq = section(hq, "queued-release")
+check("age of a queued card: a release started 11 minutes ago reads 'in the release queue for 11m' though the item's state is 5 hours old", age_of_row(qq, "a60") and age_of_row(qq, "a60")[0] == "in the release queue for 11m", age_of_row(qq, "a60"))
+check("age of a queued card: the stamp's time is the release's start (the page script keeps it current from it), the label key rides on it, the hover keeps the exact time",
+      re.search(r'data-ts="(\d+)"', age_of_row(qq, "a60")[1]) and abs(int(re.search(r'data-ts="(\d+)"', age_of_row(qq, "a60")[1]).group(1)) - (now0 - 11 * 60 - 20)) <= 2
+      and 'data-l="age.label.release"' in age_of_row(qq, "a60")[1] and re.search(r'data-tip="\d{4}-\d\d-\d\d \d\d:\d\d ', age_of_row(qq, "a60")[1]), age_of_row(qq, "a60"))
+check("age of a queued card: a unit with no start time falls back to the item's own age", age_of_row(qq, "a62") and age_of_row(qq, "a62")[0] == "in the release queue for 5h", age_of_row(qq, "a62"))
+check("age of a queued card: an item linked to two running releases counts from the earlier start", age_of_row(qq, "a64") and age_of_row(qq, "a64")[0] == "in the release queue for 40m", age_of_row(qq, "a64"))
+check("age of a queued card: a release another box told this one counts from when it was first told", age_of_row(qq, "a67") and age_of_row(qq, "a67")[0] == "in the release queue for 25m", age_of_row(qq, "a67"))
+check("age of a queued card: one systemctl show call over the active units for the whole render (no call per card), asked for the unix start time", len(sysd["show"]) == 1 and "--user" in sysd["show"][0] and "--timestamp=unix" in sysd["show"][0] and "stackshot-release-61.service" in sysd["show"][0] and "stackshot-release-68.service" not in sysd["show"][0], sysd["show"])
+sysd["fail"] = True; sysd["show"].clear(); qf = section(r2.Board(str(T / "store"), now=None).html(), "queued-release")
+check("age of a queued card: when the start cannot be read every card falls back to the item's own age and the section still lists them", age_of_row(qf, "a60")[0] == "in the release queue for 5h" and age_of_row(qf, "a64")[0] == "in the release queue for 5h" and age_of_row(qf, "a67")[0] == "in the release queue for 25m", (age_of_row(qf, "a60"), age_of_row(qf, "a64"), age_of_row(qf, "a67")))
+sysd["fail"] = False
+check("age labels: Your move says how long it has been the viewer's move", age_of_row(section(hq, "your-move"), "a1") and re.fullmatch(r"your move for \d+m", age_of_row(section(hq, "your-move"), "a1")[0]) and 'data-l="age.label.mine"' in age_of_row(section(hq, "your-move"), "a1")[1], age_of_row(section(hq, "your-move"), "a1"))
+check("age labels: an On agent row with no activity record says how long it has been on the agent", age_of_row(section(hq, "agents-at-work"), "a4") and re.fullmatch(r"on agent for \d+m", age_of_row(section(hq, "agents-at-work"), "a4")[0]), age_of_row(section(hq, "agents-at-work"), "a4"))
+check("age labels: the hover keeps the exact time on every list", all("data-tip=" in age_of_row(sec, g)[1] for sec, g in ((section(hq, "your-move"), "a1"), (qq, "a60"))), None)
+check("age labels: Waiting keeps its end-date slot", "until" in section(hq, "waiting-list") or "no end date" in section(hq, "waiting-list"))
+units.difference_update({61, 63, 65, 66}); (T / "state/releases/running/pr-68").unlink()
+rel._run = lambda argv: "".join(f"stackshot-release-{n}.service loaded active running [systemd-run] release.sh --run {n}\n" for n in sorted(units))
+
 # ---- a machine's failed setup or update is a line inside its own card, under its version rows
 def machines_of(): return r2.Board(str(T / "store"), now=None).panel_blocks()["machines"]
 def mcards(sec): return [c[:c.index("</div></div>") + 6] for c in sec.split('<div class="mcol">')[1:]]       # each column of the matrix up to the close of its card (a card holds no nested div)

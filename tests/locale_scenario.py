@@ -283,6 +283,14 @@ spans = [0, 1, 59, 59.9, 60, 61, 119, 3599, 3600, 7200, 86399, 86400, 47 * 3600,
 check("fmt_age: English equals the helpers it replaced, over spans from 'just now' to days", all(i18n.fmt_age(s, "en") == old_ago(s) and r2.ago(s) == old_ago(s) for s in spans), [s for s in spans if r2.ago(s) != old_ago(s)])
 check("fmt_age: the quiet form is '>' and the age, never 'just now'", all(i18n.fmt_age(s, "en", quiet=True) == ">" + old_dur(s) + " ago" for s in spans), [(s, i18n.fmt_age(s, "en", quiet=True)) for s in spans[:4]])
 check("fmt_age: the test locale writes its own forms", [i18n.fmt_age(s, "ko") for s in (5, 60, 3600, 47 * 3600, 48 * 3600)] == ["A<now>", "A<1min>", "A<1hr>", "A<47hr>", "A<2day>"] and i18n.fmt_age(3 * 3600, "ko", quiet=True) == ">A<3hr>")
+old_dur_label = lambda s: "<1m" if max(int(s), 0) // 60 < 1 else old_dur(s)
+check("fmt_dur and fmt_label: English is '<1m', '11m', '3h', '5d' (the page's one span format) in the label's words, over spans from none to days",
+      all(i18n.fmt_dur(s, "en") == old_dur_label(s) and i18n.fmt_label("age.label.release", s, "en") == f"in the release queue for {old_dur_label(s)}" for s in spans)
+      and i18n.fmt_label("age.label.mine", 3 * 3600, "en") == "your move for 3h" and i18n.fmt_label("age.label.agent_since", 11 * 60, "en") == "on agent for 11m" and i18n.fmt_label("age.label.wait", 86400 * 5, "en") == "waiting for 5d"
+      and i18n.t("age.label.agent", "en", age=i18n.fmt_span(3 * 3600 + 44 * 60)) == "last activity 3h 44m ago", [(s, i18n.fmt_dur(s, "en")) for s in spans[:6]])
+check("fmt_dur and fmt_label: the test locale writes its own words, the duration in the locale's unit forms inside the label's",
+      [i18n.fmt_dur(s, "ko") for s in (5, 11 * 60, 3 * 3600, 47 * 3600, 5 * 86400)] == ["[x:<1m]", "[x:11m]", "[x:3h]", "[x:47h]", "[x:5d]"] and i18n.fmt_label("age.label.release", 3 * 3600, "ko") == "[x:in the release queue for [x:3h]]", i18n.fmt_label("age.label.release", 3 * 3600, "ko"))
+check("every age label has a duration slot, and they are in the keys the page scripts carry (the age.* prefix)", all(i18n.fields_of(EN[k]) == {"age"} for k in EN if k.startswith("age.label.")) and {"age.label.mine", "age.label.release", "age.label.agent", "age.label.agent_since", "age.label.wait", "age.dur_min", "age.dur_hour", "age.dur_day"} <= set(i18n.js_table("en")), [k for k in EN if k.startswith("age.label.")])
 with i18n.use("ko"):
     check("the helpers follow the request's language", r2.ago(120) == "A<2min>" and r2.when_words(days[0]).startswith("D<w") and i18n.fmt_age(120) == "A<2min>")
 check("…and are English again outside it", r2.ago(120) == "2m ago")
@@ -295,7 +303,7 @@ const head=process.argv[1], fa=process.argv[2], lang=JSON.parse(process.argv[3])
 const window={};  // the page head's script defines window.SSD / window.SST; the override the server puts in is window.SSI
 const vm=require('vm');const ctx={window};vm.createContext(ctx);vm.runInContext(head.replace(/^<script>|<\/script>$/g,''),ctx);
 if(lang)ctx.window.SSI=lang;
-vm.runInContext('var SST=window.SST;'+fa+';var out=[];[0,5,59,60,61,3599,3600,7200,86399,86400,47*3600,48*3600,5*86400].forEach(function(s){out.push([fa(s),fa(s,true)])});'
+vm.runInContext('var SST=window.SST;'+fa+';var out=[];[0,5,59,60,61,3599,3600,7200,86399,86400,47*3600,48*3600,5*86400].forEach(function(s){out.push([fa(s),fa(s,true),fl('age.label.release',s)])});'
   +'out.push(SST("js.sent_done",{who:"w"}),SST("no.such.key"),SST("js.copied"));',ctx);
 process.stdout.write(JSON.stringify(vm.runInContext('out',ctx)));"""
     spans_js = [0, 5, 59, 60, 61, 3599, 3600, 7200, 86399, 86400, 47 * 3600, 48 * 3600, 5 * 86400]
@@ -304,8 +312,8 @@ process.stdout.write(JSON.stringify(vm.runInContext('out',ctx)));"""
         sp = subprocess.run(["node", "-e", harness, r2._SST_HEAD, r2._AGE_FN, json.dumps(table)], capture_output=True, text=True, timeout=30)
         ok = sp.returncode == 0
         got = json.loads(sp.stdout) if ok else sp.stderr[-300:]
-        want = [[i18n.fmt_age(s, lg), i18n.fmt_age(s, lg, quiet=True)] for s in spans_js]
-        check(f"the page script's age function says what fmt_age says ({lg}), over the same spans, with and without the quiet mark", ok and got[:len(want)] == want, (got if not ok else [g for g, w in zip(got, want) if g != w][:2]))
+        want = [[i18n.fmt_age(s, lg), i18n.fmt_age(s, lg, quiet=True), i18n.fmt_label("age.label.release", s, lg)] for s in spans_js]
+        check(f"the page script's age function says what fmt_age says ({lg}), over the same spans, with and without the quiet mark, and its labelled form says what fmt_label says", ok and got[:len(want)] == want, (got if not ok else [g for g, w in zip(got, want) if g != w][:2]))
         check(f"the page script's word lookup fills a field, returns an unknown key as it is, and follows the language ({lg})", ok and got[-3:] == [i18n.t("js.sent_done", lg, who="w"), "no.such.key", i18n.t("js.copied", lg)], got[-3:] if ok else got)
     set_dir(None)
 else:
