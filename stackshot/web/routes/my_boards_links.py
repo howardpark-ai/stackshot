@@ -130,8 +130,10 @@ def own_closed() -> str:
 
 
 def own_view(path: str) -> str:
-    """Where this server's board's view `path` (`/audits`, `/runners`, `/projects`) is in the shell: `<path>?board=<name>`, the board a query and never a path. The page itself is drawn by the board's own renderer
-    (`view_redirect` sends the old `/<board><path>` here)."""
+    """Where this server's board's view `path` (`/projects`, a project's page) is in the shell: `<path>?board=<name>`, the board a query and never a path. The page itself is drawn by the board's own renderer
+    (`view_redirect` sends the old `/<board><path>` here). The account's views (`/audits`, `/runners`) pick no board: their address is `path` as it is."""
+    if path in ("/audits", "/runners"):
+        return path
     return path + "?board=" + quote(own_name(), safe="")
 
 

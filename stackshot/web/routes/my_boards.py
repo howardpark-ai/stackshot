@@ -74,7 +74,7 @@ def canvas_view(request: Request, scope: tuple[str, ...]) -> Response:
 
 
 def view_redirect(request: Request, path: str) -> Response | None:
-    """The answer of a board view (`/audits`, `/runners`, `/projects`, a project page `/<page key>`) that is not the page itself, on a server that offers the shell; None where the page is drawn. `GET /<board><path>` (the mark BoardAddress puts on the
+    """The answer of a board view (`/projects`, a project page `/<page key>`; `/audits` and `/runners` are account views, see `account_redirect`) that is not the page itself, on a server that offers the shell; None where the page is drawn. `GET /<board><path>` (the mark BoardAddress puts on the
     request) is a 302 to `<path>?board=<board>`, which carries no mark, so it never comes back; `<path>?board=<name>` is this server's board's own view alone, so a name that is not this board's is the one 404 `root`
     gives. With no `board=` the page is drawn as ever."""
     if not enabled():
@@ -87,8 +87,18 @@ def view_redirect(request: Request, path: str) -> Response | None:
     return None
 
 
+def account_redirect(request: Request, path: str) -> Response | None:
+    """The answer of an account view (`/runners`, `/audits`) that is not the page itself, on a server that offers the shell; None where the page is drawn. These pages belong to the account, not to a board, so no board is ever picked
+    for them: `GET /<board><path>` (the mark BoardAddress puts on the request) and `<path>?board=<name>` (any name, in any list) are a 302 to the plain `<path>`, which carries neither, so it never comes back. A blank `board=` names none."""
+    if not enabled():
+        return None
+    if request.scope.get("board_own_address") or _legacy.names_boards(request.url.query):
+        return RedirectResponse(path, status_code=302, headers=_HEADERS)
+    return None
+
+
 def admin_chips(request: Request) -> str:
-    """The header of an admin view (Runners, Audits) drawn in the `/` shell: the row of the person's boards, this server's board marked, each chip the board's home in the shell (`/?board=<name>`), which `page_header` draws under
+    """The header of a board view drawn in the `/` shell (Projects, a project's page, Search): the row of the person's boards, this server's board marked, each chip the board's home in the shell (`/?board=<name>`), which `page_header` draws under
     the account title in place of the board's own title and ▾ menu. '' where this server offers no shell (the page keeps the board's own header) or the person's boards are not known."""
     who = _signin._ui_signed_address(request) if enabled() else None
     boards = (_door_members.boards_of(who) or ()) if who else ()

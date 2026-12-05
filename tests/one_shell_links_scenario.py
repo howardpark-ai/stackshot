@@ -5,20 +5,21 @@ The plan is one shell for every view (the board is the chip, `?board=`, never th
 the board named) as the admin, and fails when any `href`, form `action` or `data-` address a page carries is a board's own path, `/<board>/...`, that is not in `LATER`.
 
 `LATER` is the one list of what still points at `/<board>/...`, each kind with the stage that moves it. A stage that moves a kind deletes its line here; a link of a kind that is not listed fails the
-suite. The sidebar's views (Audits, Runners, Projects), the count cards and the Closed pager are not in it: they are `/audits?board=<board>`, `/runners?board=<board>`, `/projects?board=<board>`,
+suite. The sidebar's views (Audits and Runners are plain `/audits` and `/runners`; Projects is `/projects?board=<board>`), the count cards and the Closed pager are not in it: they are
 `/?board=<board>` and `/closed?board=<board>&page=N`.
 
 Covers:
   * no page of the shell carries a board path outside `LATER` (and the sidebar's links are the shell's addresses);
-  * the shell's addresses answer: `/audits?board=<board>`, `/runners?board=<board>`, `/projects?board=<board>` are 200 pages with no redirect, a name that is not this board's is the one 404;
-  * the old addresses move in: `/<board>/audits`, `/runners`, `/projects` are one 302 to the shell's address, which does not move again (no loop), and the root `/audits` with no board named still
-    answers as ever;
+  * the shell's addresses answer: `/projects?board=<board>` is a 200 page with no redirect, a name that is not this board's is the one 404;
+  * the old addresses move in: `/<board>/projects` is one 302 to the shell's address, which does not move again (no loop), and the root `/projects` with no board named still answers as ever;
+  * Runners and Audits are account pages at plain `/runners` and `/audits`: no board is picked (no `?board=` is ever added), the tab and the header read `stackshot: <name>`, no board's counts; the old
+    `/runners?board=<name>`, `/audits?board=<name>`, `/<board>/runners` and `/<board>/audits` are one 302 to the plain page;
   * a project's page is `/projects/<p>?board=<board>` (a project by key, `/<page key>?board=<board>`, the same): a 200 page of the shell with no redirect, a board that is not this one's the one 404, a
     person not on the board the one 404 `/<board>/projects/<p>` gives; every link to it on the shell's pages is that address, and the old `/<board>/projects/<p>` (and `/<board>/<page key>`, its `.html` and
     trailing-slash forms, `/<board>/routing/<key>.html`) is one hop to it, which opens the same page and moves no further; a POST is not moved;
   * an item's page is `/?board=<board>&item=<key>`: `/<board>/items/<key>` is one 302 to it (`?sent=` kept as `/?sent=..&item=..&scope=<board>`), which answers 200 and moves no further; the brief, the answer
     frame and the watch address are not redirected, a POST at the old address is not, and every link to an item the pages of the shell draw is the shell's address;
-  * the Runners and Audits pages are drawn in the shell with no board chips (they are admin pages, nothing to pick; no ▾ menu), the Disable/Enable form, the runners JSON and the audit buttons at root addresses
+  * the Runners and Audits pages are drawn in the shell with no board chips (they are account pages, nothing to pick; no ▾ menu), the Disable/Enable form, the runners JSON and the audit buttons at root addresses
     (the POSTs and JSON answer there, not moved), and a server with no shell draws them with the board's own header and `/<board>/...` addresses;
   * a server that offers no shell (no members file) keeps its own addresses, `/<board>/audits` and so on;
   * the board dropdown is gone: no page of the shell (home, one board, Closed, Audits, Runners, a project, projects, search, an item's brief) holds `bsw`, `bmenu` or a menu row anywhere (markup, rules, script),
@@ -195,12 +196,12 @@ try:
             bad, allowed = strays(r.text)
             check(f"{path}: no href, action or address of a board's own path outside LATER", not bad, sorted(set(bad))[:12])
         for path, page in seen.items():
-            check(f"{path} draws the sidebar: Audits, Runners and Projects links are there", all(f'href="{a}' in page for a in ("/audits?board=main", "/runners?board=main", "/projects?board=main#")), re.findall(r'href="[^"]*(?:audits|runners|projects)[^"]*"', page)[:8])
+            check(f"{path} draws the sidebar: Audits, Runners and Projects links are there", all(f'href="{a}' in page for a in ('/audits"', '/runners"', "/projects?board=main#")), re.findall(r'href="[^"]*(?:audits|runners|projects)[^"]*"', page)[:8])
         check("the checker itself sees a board path (so a pass is not blindness)", strays('<a href="/main/audits">x</a><form action="/main/runners/switch"></form><a href="/main/anchors#x">y</a>')[0] == ["/main/audits", "/main/runners/switch", "/main/anchors#x"]
               and strays('<a href="/audits?board=main">x</a><a href="/items/a1">y</a><a href="/static/x.css">z</a><a href="https://e.example/main/x">w</a>')[0] == [], strays('<a href="/main/audits">x</a>'))
 
-        # the shell's own addresses answer
-        for v in ("/audits", "/runners", "/projects"):
+        # the shell's own addresses answer (the board's own view: Projects; Runners and Audits are account pages, below)
+        for v in ("/projects",):
             r = req(f"{v}?board=main")
             check(f"{v}?board=main is the page itself: 200 html, no redirect", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and "location" not in r.headers, (r.status_code, r.headers.get("location")))
             r2 = req(f"{v}?board=nonesuch")
@@ -219,20 +220,38 @@ try:
             r4 = req(f"{v}?board=")
             check(f"{v}?board= (a blank name) names no board: it is {v} with none", r4.status_code == 302 and r4.headers["location"].startswith(f"/main{v}"), (r4.status_code, r4.headers.get("location")))
 
+        # Runners and Audits are account pages: no board is picked, whatever address the person came by, and the page never adds `?board=` to the address
+        for v in ("/runners", "/audits"):
+            bare = req(v)
+            check(f"{v} (nothing typed) is the page itself: 200 html, no redirect, so no board is ever added to its address", bare.status_code == 200 and bare.headers["content-type"].startswith("text/html") and "location" not in bare.headers, (bare.status_code, bare.headers.get("location")))
+            for old_addr in (f"{v}?board=main", f"{v}?board=nonesuch", f"{v}?board=main,nonesuch", f"/main{v}", f"/main{v}?board=main"):
+                r = req(old_addr)
+                check(f"the old link {old_addr} is one 302 to plain {v}, which moves no further", r.status_code == 302 and r.headers.get("location") == v and (req(v).status_code == 200), (r.status_code, r.headers.get("location")))
+            r4 = req(f"{v}?board=")
+            check(f"{v}?board= (a blank name) names no board: the page itself", r4.status_code == 200 and "location" not in r4.headers, (r4.status_code, r4.headers.get("location")))
+            pg = bare.text
+            title = re.search(r"<title>([^<]*)</title>", pg)
+            check(f"{v}: the tab reads under the account title (`stackshot: <name>`), not a board's name", title and "main" not in title.group(1).lower() and "Alpha" not in title.group(1) and title.group(1).startswith(("CI runners", "Audits")) and "·" in title.group(1), title and title.group(1))
+            check(f"{v}: the header is the account title (the same `stackshot: <name>` link to / the all-boards page has), not a board's own title", 'class="site acct-n"' in pg and '<p class="site">' not in pg and 'class="btag"' not in pg, re.findall(r'<(?:p|h1) class="site[^>]*', pg))
+            check(f"{v}: no board's count cards (your move, agents working, waiting, done), no board chips", 'class="hcard' not in pg.split("</header>")[0] and 'class="bchips"' not in pg, re.findall(r'<a class="hcard[^"]*" href="[^"]*"', pg)[:5])
+            check(f"{v}: no address of the page names a board (no `?board=` on any link to Runners or Audits)", not re.findall(r'(?:href|action)="/(?:runners|audits)\?board=[^"]*"', pg), re.findall(r'(?:href|action)="/(?:runners|audits)\?[^"]*"', pg)[:5])
+            hop = req(f"/main{v}")
+            check(f"/main{v} for a person who is on the board: the account page", hop.status_code == 302 and hop.headers["location"] == v, (hop.status_code, hop.headers.get("location")))
+
         # a person signed in who is not on this board: what `/main/<view>` gives them (BoardAddress), the shell's address gives too
         def as_bea(path):
             c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE_BEA)
             return c.get(path, follow_redirects=False)
-        for v in ("/audits", "/runners", "/projects"):
+        for v in ("/projects",):
             old, new = as_bea(f"/main{v}"), as_bea(f"{v}?board=main")
             check(f"a signed-in person who is not on this board gets the one 404 at {v}?board=main, byte for byte what /main{v} gives them", (old.status_code, old.text) == (404, "not found") and (new.status_code, new.text, new.headers.get("content-type")) == (old.status_code, old.text, old.headers.get("content-type")), (old.status_code, new.status_code, new.text[:120]))
             nav = c.get(f"{v}?board=main", follow_redirects=False, headers={"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"})
             nav_old = c.get(f"/main{v}", follow_redirects=False, headers={"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"})
             check(f"... in a browser the same page as /main{v}'s, which says the board was not found and holds nothing of this board", nav.status_code == 404 == nav_old.status_code and nav.text == nav_old.text and "Alpha" not in nav.text, (nav.status_code, nav_old.status_code))
-        check("a member still gets the page at all three (200)", all(req(f"{v}?board=main").status_code == 200 for v in ("/audits", "/runners", "/projects")))
+        check("a member still gets the page at all three (200)", all(req(f"{v}").status_code == 200 for v in ("/audits", "/runners")) and req("/projects?board=main").status_code == 200)
 
         # the pages the sidebar opens draw their own links to each other in the shell too: the count cards, the sidebar, the back link
-        for v in ("/audits", "/runners", "/projects"):
+        for v in ("/projects",):
             pg = req(f"{v}?board=main").text
             own = [a for a in addresses(pg) if re.match(r"/main/(?:audits|runners|projects)(?:[?#]|$)", a)]
             check(f"{v}?board=main links no /main/audits, /main/runners or /main/projects", not own, own[:6])
@@ -243,17 +262,17 @@ try:
         for path in ("/?board=main", "/closed?board=main", "/projects?board=main", "/projects/alpha?board=main", "/?board=main&item=a1"):
             pg = req(path).text
             check(f"{path} keeps the board chips, and carries the rule that draws them (nav.bchips a.bchip) and the account title's", 'class="bchips"' in pg and "nav.bchips a.bchip{" in pg and "header.top .acct-n" in pg, (req(path).status_code, 'class="bchips"' in pg, "nav.bchips a.bchip{" in pg))
-        # the two admin pages are drawn in the shell without board chips (nothing there to pick), and every address they write is a root one
+        # the two admin pages are drawn in the shell under the account title, with no board chips and no board's counts (nothing there to pick), and every address they write is a root one
         for v in ("/runners", "/audits"):
-            pg = req(f"{v}?board=main").text
+            pg = req(v).text
             bad, _allowed = strays(pg)
-            check(f"{v}?board=main carries no href, action or address of a board's own path outside LATER", not bad, sorted(set(bad))[:12])
-            check(f"{v}?board=main is an admin page: no board chips (no nav, no chip link), no board's own title menu or ▾", '<nav class="bchips"' not in pg and '<a class="bchip"' not in pg and 'class="site acct-n"' not in pg and 'class="bsw"' not in pg and 'class="bmenu"' not in pg, re.findall(r'<[^>]*bchip[^>]*>', pg)[:3])
-            check(f"{v}?board=main still links Audits, Runners and Projects in the shell (the panel)", all(f'href="{a}' in pg for a in ("/audits?board=main", "/runners?board=main", "/projects?board=main#")), re.findall(r'href="[^"]*board=main[^"]*"', pg)[:8])
-            check(f"{v}?board=main writes no /main/... address in its scripts either (the panel audit card, the runners refresh)", not re.findall(r"/main/(?:audit|runners)", pg), re.findall(r"/main/(?:audit|runners)[^'\"]*", pg)[:6])
-        rn = req("/runners?board=main").text
+            check(f"{v} carries no href, action or address of a board's own path outside LATER", not bad, sorted(set(bad))[:12])
+            check(f"{v} is an admin page: no board chips (no nav, no chip link), no board's own title menu or ▾", '<nav class="bchips"' not in pg and '<a class="bchip"' not in pg and 'class="bsw"' not in pg and 'class="bmenu"' not in pg, re.findall(r'<[^>]*bchip[^>]*>', pg)[:3])
+            check(f"{v} still links Audits, Runners and Projects in the shell (the panel), Audits and Runners with no board named", all(f'href="{a}' in pg for a in ('/audits"', '/runners"', "/projects?board=main#")), re.findall(r'href="[^"]*(?:audits|runners|projects)[^"]*"', pg)[:8])
+            check(f"{v} writes no /main/... address in its scripts either (the panel audit card, the runners refresh)", not re.findall(r"/main/(?:audit|runners)", pg), re.findall(r"/main/(?:audit|runners)[^'\"]*", pg)[:6])
+        rn = req("/runners").text
         check("the Runners page's Disable button posts to /runners/switch at the root, and its refresh fetches /runners.json at the root", 'action="/runners/switch"' in rn and "/runners.json" in rn and "/main/runners" not in rn, re.findall(r'action="[^"]*"', rn))
-        au = req("/audits?board=main").text
+        au = req("/audits").text
         check("the Audits page's scripts post /audit/now and read /audit/status at the root", "fetch('/audit/now'" in au and "fetch('/audit/status'" in au, re.findall(r"fetch\('[^']*audit[^']*'", au))
         for path in ("/runners.json", "/audit/status"):
             r = req(path)
@@ -347,7 +366,7 @@ try:
             return r
         DROP = ("bsw", "bmenu", "bmi", "bmc", "bmn", "bso", "__bsw")
         for label, path, titled in (("home", "/", True), ("one board", "/?board=main", True), ("item", "/?board=main&item=a1", True), ("item's brief page", "/main/items/a1/brief", False), ("project", "/projects/alpha?board=main", False),
-                                    ("projects", "/projects?board=main", False), ("search", "/search?q=item", False), ("Closed", "/closed?board=main", True), ("Audits", "/audits?board=main", False), ("Runners", "/runners?board=main", False)):
+                                    ("projects", "/projects?board=main", False), ("search", "/search?q=item", False), ("Closed", "/closed?board=main", True), ("Audits", "/audits", False), ("Runners", "/runners", False)):
             r = drawn(path)
             pg = r.text
             check(f"{label} ({path}): a 200 page", r.status_code == 200 and "<header" in pg, (r.status_code, r.headers.get("location")))
@@ -373,9 +392,10 @@ try:
         real_lr = _cfgmod.web_legacy_redirects
         _cfgmod.web_legacy_redirects = lambda: False
         try:
-            for v in ("/audits", "/runners", "/projects", "/closed", "/projects/alpha"):
+            for v in ("/projects", "/closed", "/projects/alpha"):
                 check(f"with legacy_redirects off, {v}?board=main answers 200", req(f"{v}?board=main").status_code == 200, req(f"{v}?board=main").status_code)
-            check("... and an old root address such as /audits is the 404", req("/audits").status_code == 404, req("/audits").status_code)
+            check("... and the account pages /audits and /runners answer 200 as ever (they are no old address)", all(req(v).status_code == 200 for v in ("/audits", "/runners")), [req(v).status_code for v in ("/audits", "/runners")])
+            check("... and an old root address such as /projects is the 404", req("/projects").status_code == 404, req("/projects").status_code)
         finally:
             _cfgmod.web_legacy_redirects = real_lr
 

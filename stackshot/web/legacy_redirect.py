@@ -46,7 +46,8 @@ def names_boards(query: str) -> bool:
     return any(parse_qs(query).get("board") or [])
 
 
-SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects"})      # the views that the `/` shell draws, each at its own root address with `?board=<name>` (web/routes/my_boards.py `own_view`); `/closed` also plain, for every board of the person's
+SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects"})      # the views that the `/` shell draws, each at its own root address (web/routes/my_boards.py `own_view`); `/projects` with `?board=<name>`, the account's views plain
+ACCOUNT_VIEWS = frozenset({"/closed", "/audits", "/runners"})      # the account's own views: each stands at its plain root address with no board picked (`/closed` also with `?board=` for a subset); an old link to one with a board, or under `/<board>`, lands on the plain page
 
 
 def is_project_page(path: str) -> bool:
@@ -58,9 +59,9 @@ def is_project_page(path: str) -> bool:
 
 
 def shell_page(path: str, query: str) -> bool:
-    """True for `/closed` (plain: every board of the person's, or with `?board=...` a subset) and for `/audits`, `/runners`, `/projects` or a project's page (`/projects/x`) with `?board=...` on a server that offers the `/` shell
-    (routes/my_boards.py): the shell's own address of the view, which stays at the root (the board's `/<name><path>` redirects to it, so it must never redirect back). Only `/closed` stands without a board in its query."""
-    if (path not in SHELL_VIEWS and not is_project_page(path)) or (path != "/closed" and not names_boards(query)):
+    """True for the account's views `/closed`, `/audits` and `/runners` (plain: no board picked; `/closed` also with `?board=...` for a subset) and for `/projects` or a project's page (`/projects/x`) with `?board=...`, on a server that offers the `/` shell
+    (routes/my_boards.py): the shell's own address of the view, which stays at the root (the board's `/<name><path>` redirects to it, so it must never redirect back). Only the account's views stand without a board in their query."""
+    if (path not in SHELL_VIEWS and not is_project_page(path)) or (path not in ACCOUNT_VIEWS and not names_boards(query)):
         return False
     from stackshot.web.routes import my_boards as _mb
     return _mb.enabled()
