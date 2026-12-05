@@ -136,18 +136,25 @@ def parse(text: Any) -> list[Part]:
 _SEP_ONLY = re.compile(r"^[\s,;:.&+/-]*(?:\b(?:and|then|or)\b[\s,;:.&+/-]*)*$", re.I)
 
 
-_PS_NAME_RX = re.compile(r"^[A-Za-z]+-[A-Z][A-Za-z]+$")                      # a cmdlet: Get-Item, ConvertTo-SecureString
-_PATH_TOK_RX = re.compile(r"[/\\]")
-_WORDS_PATH_RX = re.compile(r"^[A-Za-z]+(?:/[A-Za-z]+)+$")                     # and/or, Date/Time: words joined by a slash, not a path
+_PS_VERBS = "Get Set New Remove Add Invoke ConvertTo ConvertFrom Select Where Start Stop Test Write Read Out Import Export Copy Move Clear Enable Disable Install Update Find Format Measure Sort Join Split Resolve Register Unregister Restart Wait Compare Show Hide".split()
+_PS_NAME_RX = re.compile(r"^(?:" + "|".join(_PS_VERBS) + r")-[A-Z][A-Za-z]+$")      # a cmdlet: a PowerShell verb, a dash, a noun (Get-Item, ConvertTo-SecureString); Sign-In and Pop-Up are no cmdlet
+_PATH_TOK_RX = re.compile(r"^(?:/[^\s/]|\.{1,2}/|~/|[A-Za-z]:[\\/]|\.\\)|\\")      # a path: a leading /, ./, ../, ~/, a drive letter, or a backslash in it; a lone `/` between words is none
+_DOTTED_PATH_RX = re.compile(r"^[\w.-]+(?:/[\w.-]+)+$")                         # name/parts that include a dot or an extension (docs/readme.md); Windows 10/11 and and/or are not
 _ASSIGN_RX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_SUBCMD_TOOLS = frozenset("git docker npm python python3 pip pip3 uv kubectl systemctl".split())      # a capitalised one of these with one lowercase word after it (`Git status`) is a command; `Python 3.12` and `Docker Desktop` are not
+
+
+def _path_tok(t: str) -> bool:
+    return bool(_PATH_TOK_RX.search(t)) or ("." in t and bool(_DOTTED_PATH_RX.match(t)) and not _VERSION_RX.match(t))
 
 
 def _is_span_command(span: str) -> bool:
     """A backticked span is a command when it has a space in it and one of these holds: it is a `! ` pane line; it has a flag (`-x`, `--long`, `/x`, `$var`, a `./` or `~/` path) after the first word;
-    a `NAME=value` word (`Set FOO=bar`); a word with a path separator (`C:\\x`, `./run`, not `and/or` or `Date/Time`); its first word is a cmdlet (`ConvertTo-SecureString x`); or its first word, in lowercase,
-    is a known command name (COMMAND_WORDS: `git status`, `Python script.py`). A first word that is also English (AMBIGUOUS: go, make, find, sort, ...) counts only with an argument-shaped token after it.
-    A capitalised first word counts as a name only when the words after it do not start with a capital (`Git status` runs, `Docker Desktop` is a label). Anything else with a space (`Settings`-style labels
-    such as `Open Settings` or `Read only`, a lowercase label such as `read only`, a value to check) stays inline."""
+    a `NAME=value` word (`Set FOO=bar`); a path token (a leading `/`, `./`, `~/`, a drive letter, a backslash, or name/parts with a dot such as `docs/readme.md`; a bare `/` between words, `and/or` and
+    `Windows 10/11` are none); its first word is a cmdlet (a PowerShell verb, a dash and a noun: `ConvertTo-SecureString x`; `Sign-In` is not one); or its first word, in lowercase, is a known command name
+    (COMMAND_WORDS: `git status`). A first word that is also English (AMBIGUOUS: go, make, find, sort, ...) counts only with an argument-shaped token after it. A capitalised known name counts only when an
+    argument-shaped token follows (a flag, a path, a file such as `script.py`) or it is one of _SUBCMD_TOOLS with one lowercase word after it (`Python script.py`, `Git status` run; `Export data`,
+    `Source code`, `Kill switch`, `Python 3.12`, `Docker Desktop` are labels, as step_commands.looks_like_command reads them). Anything else with a space (`Open Settings`, `read only`, a value to check) stays inline."""
     if " " not in span.strip():
         return False
     if is_pane_line(span):
@@ -159,7 +166,7 @@ def _is_span_command(span: str) -> bool:
     rest = toks[1:]
     if len(raw) > len(toks) or flagshaped(rest) or any(_ASSIGN_RX.match(t) for t in rest):
         return True      # a leading NAME=value (an environment prefix), a flag, an assignment
-    if any(_PATH_TOK_RX.search(t) and not _WORDS_PATH_RX.match(t) for t in toks):
+    if any(_path_tok(t) for t in toks):
         return True
     w = toks[0]
     if _PS_NAME_RX.match(w) or w.startswith(("$", "&")):
@@ -168,7 +175,9 @@ def _is_span_command(span: str) -> bool:
     if low in AMBIGUOUS:
         return argshaped(rest)
     if low in COMMAND_WORDS:
-        return not w[:1].isupper() or not any(t[:1].isupper() for t in rest)
+        if not w[:1].isupper():
+            return True
+        return argshaped(rest) or (low in _SUBCMD_TOOLS and len(rest) == 1 and rest[0].isalpha() and rest[0].islower())
     return False
 
 

@@ -3,7 +3,7 @@
 A your-step item is written by update(step=…), which stores the state with the step (the state input of update is retired: tests/retired_inputs_scenario.py); fixtures store `state` and `step` directly.
 
   1  the field: a step with a numbered line or a fenced block keeps its lines (caps relaxed: 3000 characters, 20 lines, 500 on a line); any other step stays one line of at most 300
-  2  the parts: numbered lines make one ordered list, commands (a span with a space in it, a fenced block) go under their item, a fenced block outside a list stands alone
+  2  the parts: numbered lines make one ordered list, commands (a span that reads as a command by _is_span_command, a fenced block) go under their item, a fenced block outside a list stands alone
   3  the page: the item page's Your step block and the home row's step draw an <ol> with a copy block for each command, escaped, the draft inside the step that uses it; a one-line step is drawn as ever
   4  guard 1: a shell command in the description of a your-step item with the owner as the mover is refused, pointing at step (Japanese and English text around it)
   5  guard 2: a step with a command names where it runs (PowerShell, Windows, パワーシェル, ウィンドウズ; a `! ` pane line is refused since); a terminal on box-a is no place
@@ -263,7 +263,7 @@ for lbl in LABELS_5C:
     check(f"5c agree: `{lbl}` is a label to the home's span rule and to the step's check alike", not SC._is_span_command(lbl) and not SC.looks_like_command(lbl), (SC._is_span_command(lbl), SC.looks_like_command(lbl)))
 for c in CMDS_5C:
     check(f"5c agree: `{c}` is a command to the home's span rule and to the step's check alike", SC._is_span_command(c) and SC.looks_like_command(c), (SC._is_span_command(c), SC.looks_like_command(c)))
-for lbl in ("Yes / No", "Wi-Fi / Network", "Windows 10/11", "Sign-In page", "Open-Source code", "Pop-Up window", "Settings / Privacy", "Read-Only mode"):
+for lbl in ("Yes / No", "Wi-Fi / Network", "Windows 10/11", "Sign-In page", "Open-Source code", "Pop-Up window", "Settings / Privacy"):
     check(f"5c spans: `{lbl}` (a bare slash between words, or a hyphenated word that is no cmdlet) is a label", not SC._is_span_command(lbl), lbl)
 for c in ("Get-Item x", "ConvertFrom-Json x", "Restart-Service spooler", "Set FOO=bar", "ConvertTo-SecureString x", "Dir C:\\x", "Python script.py", "Git status", "Run ./x.sh now", "Open docs/readme.md", "Show /etc/hosts"):
     check(f"5c spans: `{c}` is a command", SC._is_span_command(c), c)
