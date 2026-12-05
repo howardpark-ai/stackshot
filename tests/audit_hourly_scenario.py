@@ -654,6 +654,11 @@ with _Err() as e17: got17c = tick(subagents=boom_subs)
 check("17 a subagent view that cannot be read fails safe: a line is written, it reads UNKNOWN (kind audit_unknown, not audit_idle), says the subagents could not be read, stamps nothing, and the item is not idle-marked",
       got17c == ["a1", "a2"] and all(lines(i)[0]["kind"] == "audit_unknown" and "could not be read" in lines(i)[0]["text"] and not HR.idle_marked(mt(i)) and "last_activity" not in mt(i) for i in (1, 2)), (got17c, [lines(i) for i in (1, 2)]))
 for i in (1, 2): put(i, mover="home-peer2", act=90)
+def gone_subs(who): raise RuntimeError("the agent's state is unknown: no live pane of this session on this box")      # the sender's words for a session whose pane runs a shell with no claude (audit/agent_state.py state_of)
+with _Err() as e17g: tick(subagents=gone_subs)
+check("17 a mover whose pane runs a shell with no claude (the sender found no live pane of the session) reads unknown like any unread mover, but the line says claude exited at a shell prompt and that sala's bare-pane revive restarts it, not 'could not be read'",
+      all(lines(i)[0]["kind"] == "audit_unknown" and lines(i)[0]["text"].endswith("claude exited at a shell prompt; sala's bare-pane revive restarts it within about 6 minutes, nothing verified") and "could not be read" not in lines(i)[0]["text"] and lines(i)[0].get("unread") for i in (1, 2)), [lines(i) for i in (1, 2)])
+for i in (1, 2): put(i, mover="home-peer2", act=90)
 tick(subagents=lambda who: [{"id": "x", "text": "", "at": 0.0, "unreadable": True}])
 check("17 a subagent entry the sender could not read (listed running with no words) ties to nothing: the mover's items read unknown, not idle", all(lines(i)[0]["kind"] == "audit_unknown" for i in (1, 2)), [lines(i) for i in (1, 2)])
 for p_ in (T / "store/a").glob("*.json"): p_.unlink()
