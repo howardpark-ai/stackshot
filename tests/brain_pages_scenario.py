@@ -12,6 +12,9 @@ The board's route for a brain write (web/page_notes.py `note_page_write`, and `P
 commit each with the signed-in person as author; pages off writes nothing and no note; a failed commit (a locked index) is an error that leaves a note, which `retry()` commits as the same person; a page with
 no file yet is read with get_page; a slug that climbs out of pages/ is refused.
 
+`stackshot page-commit` (web/page_commit.py), the same commit asked for on the board's host for a page a script wrote straight into the brain's tree: a put, an edit of two pages, a delete, a rename,
+already committed (exit 0), pages off (exit 0), an unknown author or a bad slug (exit 2), a failed commit (exit 1, retry note kept), only the named files staged.
+
     tests/run-suite brain_pages        -> exit 0 / 1"""
 import contextlib, json, os, pathlib, re, subprocess, sys, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -154,6 +157,61 @@ with pages(True):
     finally: RP.get = real_get
     r_bad_slug = N.note_page_write("../escape", "Ada Example")
     check("note: a slug that climbs out of pages/ is refused, no note", "error" in r_bad_slug and not notes(), r_bad_slug)
+
+# the host command `stackshot page-commit` (web/page_commit.py): the same commit for a page a script wrote straight into the brain's tree, no front door call
+import io
+from stackshot.web import page_commit as C
+from stackshot import cli as _cli
+def cmd(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try: code = C.main(list(argv))
+        except SystemExit as e: code = e.code
+    return code, out.getvalue(), err.getvalue()
+check("cmd: registered as the program `page-commit`", _cli.PROGRAMS.get("page-commit", ("",))[0] == "stackshot.web.page_commit")
+with pages(True):
+    c0 = count(store); wt("scripts/one", "# One\ntimeline\n")
+    (store / ".gbrain-owner.json").write_text("{}", encoding="utf-8"); (store / "pages" / "stray.md").write_text("not asked for\n", encoding="utf-8")
+    code, out, err = cmd("--author", "Ada Example", "scripts/one")
+    check("cmd put: exit 0 says committed, one commit adding only the named file, the member as author, the stray files untouched",
+          code == 0 and "committed" in out and "already" not in out and count(store) == c0 + 1 and files("HEAD") == ["A\tpages/scripts/one.md"]
+          and last(store)[:2] == ["Ada Example <ada@example.org>", "Board Bot <bot@example.org>"] and not notes()
+          and git(store, "status", "--porcelain", "--", "pages/stray.md", ".gbrain-owner.json").count("??") == 2, (code, out, err, files("HEAD")))
+    (store / ".gbrain-owner.json").unlink(); (store / "pages" / "stray.md").unlink()
+    wt("scripts/one", "# One\ntimeline\nNext: more\n"); wt("scripts/two", "# Two\n")
+    code, out, err = cmd("--author", "ada example", "scripts/one", "scripts/two")
+    check("cmd edit: two slugs are one commit, an alias or other letter case names the member",
+          code == 0 and count(store) == c0 + 2 and sorted(files("HEAD")) == ["A\tpages/scripts/two.md", "M\tpages/scripts/one.md"] and last(store)[0] == "Ada Example <ada@example.org>", (code, out, err, files("HEAD")))
+    code, out, err = cmd("--author", "Ada Example", "scripts/one", "scripts/two")
+    check("cmd already committed: exit 0, says so, no new commit", code == 0 and "already committed" in out and count(store) == c0 + 2, (code, out, err))
+    wt("scripts/two", None)
+    code, out, err = cmd("--author", "Ada Example", "--deleted", "scripts/two")
+    check("cmd delete: --deleted commits the removal of the file", code == 0 and count(store) == c0 + 3 and files("HEAD") == ["D\tpages/scripts/two.md"], (code, out, err, files("HEAD")))
+    wt("scripts/old", "# Old\n"); cmd("--author", "Ada Example", "scripts/old"); c1 = count(store)
+    wt("scripts/old", None); wt("scripts/new", "# Old\n")
+    code, out, err = cmd("--author", "Ada Example", "--rename-from", "scripts/old", "scripts/new")
+    check("cmd rename: --rename-from removes the old file in the same commit", code == 0 and count(store) == c1 + 1
+          and git(store, "show", "--no-renames", "--name-only", "--format=", "HEAD").splitlines() == ["pages/scripts/new.md", "pages/scripts/old.md"], (code, out, err))
+    c2 = count(store); code, out, err = cmd("--author", "Nobody Known", "scripts/one")
+    check("cmd unknown author: exit 2, a message, nothing committed", code == 2 and "Nobody Known" in err and count(store) == c2 and not notes(), (code, out, err))
+    code, _, err = cmd("--author", "Ada Example", "../escape")
+    check("cmd bad slug: exit 2, nothing committed, no note", code == 2 and err and count(store) == c2 and not notes(), (code, err))
+    code, _, err = cmd("--author", "Ada Example")
+    check("cmd no slug: exit 2", code == 2, (code, err))
+    wt("scripts/late", "# Late\n"); lock = store / ".git" / "index.lock"; lock.write_text("")
+    code, out, err = cmd("--author", "Ada Example", "scripts/late"); kept = [json.loads(p.read_text()) for p in notes()]
+    check("cmd failed commit: exit 1 with the error text, nothing committed, the retry note kept", code == 1 and (out + err).strip() and count(store) == c2
+          and len(kept) == 1 and kept[0]["slug"] == "scripts/late" and kept[0]["person"] == "Ada Example" and kept[0]["error"], (code, out, err, kept))
+    lock.unlink(); got = N.retry()
+    check("cmd failed commit: the publisher's next pass commits it and removes the note", got == 1 and count(store) == c2 + 1 and last(store)[0].startswith("Ada Example") and not notes(), (got, last(store)))
+with pages(False):
+    c3 = count(store); wt("scripts/off", "# Off\n"); code, out, err = cmd("--author", "Ada Example", "scripts/off")
+    check("cmd pages off: exit 0 with a line saying so, nothing committed, no note", code == 0 and "off" in out and count(store) == c3 and not notes(), (code, out, err))
+wt("scripts/off", None)
+r = subprocess.run([sys.executable, "-m", "stackshot.web.page_commit", "--author", "Nobody Known", "scripts/x"], cwd=STACK, capture_output=True, text=True)
+check("cmd entry point: `python -m stackshot.web.page_commit` exits 2 for an unknown author", r.returncode == 2 and "Nobody Known" in r.stderr, (r.returncode, r.stderr[-300:]))
+r = subprocess.run([sys.executable, "-m", "stackshot.web.page_commit", "--author", "Ada Example", "scripts/x"], cwd=STACK, capture_output=True, text=True)
+check("cmd entry point: pages off in the example config, exit 0 with the line", r.returncode == 0 and "off" in r.stdout, (r.returncode, r.stdout, r.stderr[-300:]))
 
 # the HTTP route: only the front door's signed identity is let in; the identity is the author
 from starlette.applications import Starlette
