@@ -106,6 +106,8 @@ async def item_answer(request: Request):
             except Exception: pass
         if scope and path != "/":      # a project's page in the shell: its address is `<path>?board=<boards>`, the one address (under() would make it the old `/<board>/projects/..`, which the page moves back and drops `sent` and `item` on the way)
             to = path + "?" + urlencode({"board": scope, **{k: v for k, v in q.items() if k != "scope"}}, safe=",") + frag
+        elif scope and path == "/" and _mb_enabled():      # the shell's own board view: back to `/` itself with the board kept as the chip (under() would make it the old `/<board>/`, which moves back to the view and drops `sent` and `item` on the way)
+            to = "/?" + urlencode(q) + frag
         else:
             to = under(path) + "?" + urlencode(q) + frag
     else:
@@ -114,7 +116,15 @@ async def item_answer(request: Request):
         return JSONResponse({"sent": code, **({"to": to} if to else {})}, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
     if to:
         return RedirectResponse(to, status_code=303, headers={"Cache-Control": "no-store"})
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    if _mb.enabled():      # an answer sent from no page of the shell (the item page's own form, a bookmarked one) returns to the shell, the item named in its notice and the board kept as the chip: one hop, not the old address's second
+        return RedirectResponse(_mb.item_at(_gh.href_id(gid), code), status_code=303, headers={"Cache-Control": "no-store"})
     return RedirectResponse(under(_gh.item_path(gid)) + "?" + urlencode({"sent": code}), status_code=303, headers={"Cache-Control": "no-store"})
+
+
+def _mb_enabled() -> bool:
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    return _mb.enabled()
 
 
 _ANSWER_TOKENS_MAX = 200
