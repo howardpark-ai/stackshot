@@ -104,6 +104,8 @@ def _machine_state(mine: list[dict[str, Any]], sw: dict[str, Any]) -> tuple[str,
         import datetime as dt
         since = " " + _e(_i18n.t("runners.m.since", at=dt.datetime.fromtimestamp(sw['since'], _cfg.tz()).strftime('%H:%M'))) if sw.get("since") else ""
         return f'<span class="offw">{_e(_i18n.t("runners.st.disabled"))}</span>{since}', "disabled", True
+    if sw.get("none"):                                   # [runners] switch = false: no CI switch here, so the line says only how many are busy
+        return (_e(_i18n.t("runners.m.busy", busy=busy, total=len(online))) if online else _e(_i18n.t("runners.m.no_online"))), "on", False
     on = f'<span class="on">{_e(_i18n.t("runners.m.on"))}</span>'
     return (f'{on} · {_e(_i18n.t("runners.m.busy", busy=busy, total=len(online)))}' if online else f'{on} · {_e(_i18n.t("runners.m.no_online"))}'), "on", False
 
@@ -132,6 +134,51 @@ def not_used_html(snap: dict[str, Any]) -> str:
     return ""
 
 
+def _when(t: float, now: float) -> str:
+    """A time in the board's zone: the clock time for today, with the date before it for an older one."""
+    import datetime as dt
+    d = dt.datetime.fromtimestamp(t, _cfg.tz())
+    fmt = "%H:%M" if d.date() == dt.datetime.fromtimestamp(now, _cfg.tz()).date() else "%m-%d %H:%M"
+    return f"{d.strftime(fmt)} {_cfg.tz_abbr()}"
+
+
+def route_html(snap: dict[str, Any], now: float) -> str:
+    """One line per repo that [runners] route_var is read for: where its heavy jobs run now (local or GitHub-hosted, with the variable's labels) and when the variable last changed. The first
+    line carries the "?" that says what the variable is. A variable that could not be read is the error line above, not a line here."""
+    out = []
+    for repo, r in (snap.get("route") or {}).items():
+        if not r.get("ok"):
+            continue
+        where = _i18n.t("runners.route.local" if r["local"] else "runners.route.hosted")
+        at = " · " + _i18n.t("runners.route.changed", at=_when(r["changed"], now)) if r.get("changed") else ""
+        tip = _xp.explain("runners-route", _i18n.t("runners.route.about", var=r["var"]), _i18n.t("runners.route.what")) if not out else ""
+        out.append(f'<p class="rroute {"loc" if r["local"] else "host"}"><span>{_e(_i18n.t("runners.route.line", repo=repo, where=where))} <span class="rlab">({_e(", ".join(r["value"]))})</span>{_e(at)}</span>{tip}</p>')
+    return "".join(out)
+
+
+def recent_html(snap: dict[str, Any]) -> str:
+    """The recent jobs: per repo, a row for the jobs that ran on local runners and one for those on GitHub-hosted ones (runners.py _read_recent): how many, the median and the longest queue
+    wait of those that started, and how many wait now. The heading carries the "?" that says what the numbers are."""
+    recs = {k: v for k, v in (snap.get("recent") or {}).items() if v.get("ok") and v.get("runs")}      # a repo with no run yet has nothing to split
+    if not recs:
+        return ""
+    many = len(recs) > 1
+    body = []
+    for repo, r in recs.items():
+        for side in ("local", "hosted"):
+            s = r[side]
+            name = _i18n.t("runners.recent." + side)
+            lab = f"{repo} · {name}" if many else name
+            cells = [str(s["jobs"]), _dur(s["median"]) if s["started"] else "–", _dur(s["longest"]) if s["started"] else "–",
+                     _i18n.t("runners.recent.waiting_cell", n=s["waiting"], dur=_dur(s["waiting_longest"])) if s["waiting"] else "0"]
+            body.append(f'<tr class="{side}"><th scope="row">{_e(lab)}</th>' + "".join(f"<td>{_e(c)}</td>" for c in cells) + "</tr>")
+    runs = max(r["runs"] for r in recs.values())
+    tip = _xp.explain("runners-recent", _i18n.t("runners.recent.about", n=runs), _i18n.t("runners.recent.heading"))
+    cols = "".join(f'<th scope="col">{_e(_i18n.t("runners.recent.col." + k))}</th>' for k in ("jobs", "median", "longest", "waiting"))
+    return (_xp.head(f'<h2>{_e(_i18n.t("runners.recent.heading"))}</h2>', tip)
+            + f'<table class="rrec"><thead><tr><th scope="col"><span class="sr">{_e(_i18n.t("runners.recent.col.where"))}</span></th>{cols}</tr></thead><tbody>{"".join(body)}</tbody></table>')
+
+
 def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None) -> str:
     """Everything the page swaps every 30 s: the as-of line, the errors, the count cards, the machines' table. `token` (server.py) makes a box's form token; None draws no button.
     Escapes everything it draws."""
@@ -146,8 +193,9 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     swm = snap.get("switch") or {}
     out = [asof_html(snap, now)]
     for key, msg in snap["errors"].items():
-        out.append(f'<p class="rerr" role="alert">{_e(msg) if key.startswith("org:") else _i18n.t("runners.gh_error", msg=_e(msg))}</p>')
+        out.append(f'<p class="rerr" role="alert">{_e(msg) if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=_e(msg))}</p>')
     out.append(_cards(tally(snap)))
+    out.append(route_html(snap, now) + recent_html(snap))
     failed = snap.get("failed") or []
     body = []
     for b in boxes:
@@ -169,7 +217,7 @@ def data(snap: dict[str, Any], now: float | None = None, token: Any = None) -> d
     rs = [{"name": x["name"], "repo": x["repo"], "box": x["box"], "state": x["state"], "reason": x["reason"], "kind": x["kind"], "disabled": bool(x.get("disabled")),
            "job": None if not x["job"] else {**x["job"], "elapsed_s": int(now - x["job"]["started"]) if x["job"]["started"] else None}} for x in snap["runners"]]
     sw = {b: ({"mode": s["mode"]} if s.get("ok") else {"mode": ""}) for b, s in (snap.get("switch") or {}).items()}
-    return {"ts": int(snap["ts"]), "stale": bool(snap.get("stale")), "refreshing": bool(snap.get("refreshing")), "pending": bool(snap.get("pending")), "errors": snap["errors"], "counts": tally(snap), "switch": sw, "runners": rs, "html": table_html(snap, now, token)}
+    return {"ts": int(snap["ts"]), "stale": bool(snap.get("stale")), "refreshing": bool(snap.get("refreshing")), "pending": bool(snap.get("pending")), "errors": snap["errors"], "counts": tally(snap), "switch": sw, "runners": rs, "route": snap.get("route") or {}, "recent": snap.get("recent") or {}, "html": table_html(snap, now, token)}
 
 
 _CSS = """
@@ -189,10 +237,13 @@ _CSS = """
 .rn.fault .rdot{background:var(--p1)}.rn.fault{color:var(--p1)}.rn.fault .rst,.rn.fault .rwhy{font-weight:700}
 .rst{color:var(--mut)}.rn.running .rst{color:var(--run)}.rn.idle .rst{color:var(--ok)}.rn.fault .rst{color:var(--p1)}
 .rtag{color:var(--mut);font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.rroute{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;margin:4px 0;font-size:14px;overflow-wrap:anywhere}.rroute.loc>span:first-child{color:var(--ok)}.rlab{color:var(--mut)}
+.rrec{width:100%;border-collapse:collapse;margin:0 0 12px;font-size:14px;font-variant-numeric:tabular-nums}.rrec th,.rrec td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+.rrec thead th{background:var(--card);font-size:12px;color:var(--mut);font-weight:600}.rrec tbody th{background:var(--card);font-weight:600;overflow-wrap:anywhere}
 tr.isoff td{opacity:.6}[data-stale]{opacity:.55}.rstale,.rstale-js{color:var(--warn);font-weight:600;margin:6px 0}.rstale-js{display:none}.rstale-js.on{display:block}
 .rwhy,.rjob,.rnone{color:var(--mut)}.rjob a{color:var(--acc)}.rnone{font-style:italic}.rerr{color:var(--p1);font-weight:600}.rasof{margin:2px 0 0}
 #rn-result{margin:8px 0 0;white-space:pre-line;min-height:0}#rn-result.ok{color:var(--ok);font-weight:600}#rn-result.err{color:var(--p1);font-weight:600}
-@media(max-width:600px){.rcards{grid-template-columns:repeat(3,minmax(0,1fr))}.rtab,.rtab thead,.rtab tbody,.rtab tr,.rtab th,.rtab td{display:block}.rtab thead,.rtab colgroup{display:none}
+@media(max-width:600px){.rrec th,.rrec td{padding:5px 6px;font-size:13px}.rcards{grid-template-columns:repeat(3,minmax(0,1fr))}.rtab,.rtab thead,.rtab tbody,.rtab tr,.rtab th,.rtab td{display:block}.rtab thead,.rtab colgroup{display:none}
 .rtab tbody th{border-bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.mstate{margin:0}.rtab tbody th form.mact{margin:0 0 0 auto}}
 """
 _JS = """<script>(function(){var box=document.getElementById('rn-body'),note=document.getElementById('rn-note'),res=document.getElementById('rn-result'),TZ=%s,last=+box.getAttribute('data-ts')||0,busy=false,quick=0,gone=false;

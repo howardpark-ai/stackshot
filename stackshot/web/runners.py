@@ -8,6 +8,9 @@ disabled or offline, and a Disable / Enable button on every fleet machine.
                       GitHub listing the runner offline although it was not disabled, for 5 minutes or more (a red mark and a red count card); a shorter gap is a runner restarting between
                       jobs (drawn "restarting" with the idle dot, no red, counted as idle). Since when it is offline is `off_since` on its row, kept with the snapshot and cleared when it is online again. The page fetches /runners.json every 30 s and swaps its table.
   GET /runners.json   {ts, errors, runners: [...], counts, html}: the same snapshot as data, and the table as HTML (the one rendering both use).
+  Also in the snapshot, each off until its key is set: `route` ([runners] route_var: the repo variable that says where the heavy jobs run, its value and updated_at) and `recent` ([runners]
+                      recent_runs: the hosted-versus-local split and queue wait of the jobs of each repo's latest runs), both kept recent_cache_s apart from the runners; a runner with no machine label
+                      is placed by its name's prefix before -<n>; [runners] switch = false drops the CI switch reads. A read the token may not make is one line naming the permission.
   POST /runners/switch   (server.py) the button: box + action (off = Disable, on = Enable) + the page's token → switch_box() below runs pool-mode.sh for that machine.
 
 Where the facts come from (read only; nothing here changes the pool except the button):
@@ -92,6 +95,10 @@ DEFAULTS: dict[str, Any] = {
     "build_s": 20,           # the whole rebuild (GitHub and ssh) is given this long
     "call_s": 8,             # one GitHub call at most this long (and never longer than what is left of build_s)
     "switch_script": "",     # the path of pool-mode.sh (a script you provide); "" = no Disable / Enable buttons, and the route refuses
+    "switch": True,          # false: this setup has no CI switch (pool-mode.sh): no machine's switch is read (no ssh, no files), no machine row says "switch not read", and an offline runner is a restart or a fault by its time offline alone
+    "route_var": "",         # the name of a repo variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"] or ["ubuntu-latest"]); "" = not read. Needs the token's repository permission "Variables: read"
+    "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
+    "recent_cache_s": 60,    # the route variable and the recent jobs are kept this long, apart from the runners (the page asks every 30 s; the variable and the runs change slower)
     "switch_timeout_s": 90,  # one button press (pool-mode.sh, with its ssh calls and its GitHub listing) is stopped after this long
 }
 MAX_RUNS = 30            # in-progress runs looked at for a busy runner's job
@@ -409,7 +416,8 @@ def _box_of(r: dict[str, Any]) -> str:
     if cands:
         pre = re.sub(r"(?:-light)?-\d+$", "", name)
         return pre if pre and pre != name else cands[0]
-    return "other"
+    pre = re.sub(r"(?:-light)?-\d+$", "", name)          # no label names a machine (ci-box-1 carries self-hosted, Linux, X64 and heavy only): the name's prefix before -<n> does, so a new machine needs no config
+    return pre if pre and pre != name else "other"
 
 
 # ----------------------------------------------------------------------------- the CI switch
@@ -610,7 +618,7 @@ def _why_offline(box: str, repo: str, name: str, sw: dict[str, Any], off_for: fl
         return "switch", f"stopped by the CI gate on {box}"
     if off_for is not None and off_for < OFFLINE_GRACE_S:
         return "restarting", f"offline for {_dur(off_for)}"
-    return "fault", "offline, and the CI switch did not disable it"
+    return "fault", "offline" if sw.get("none") else "offline, and the CI switch did not disable it"
 
 
 def _publish_s() -> float:
@@ -653,7 +661,9 @@ _NOTE_MAX = 800
 
 
 def switch_script() -> str:
-    """The configured pool-mode.sh path (~ expanded); "" when none is set."""
+    """The configured pool-mode.sh path (~ expanded); "" when none is set, or when [runners] switch is false (no CI switch: no button, and the route refuses)."""
+    if not conf("switch"):
+        return ""
     return os.path.expanduser(str(conf("switch_script") or "").strip())
 
 
@@ -746,6 +756,7 @@ def reset() -> None:
         _CACHE.clear()
         _OWNERS.clear()
         _OWNER_FAIL.clear()
+        _SIDE.clear()
         _PEEK["thread"] = None
         _SERVE["thread"] = None
         _SERVE["since"] = 0.0
@@ -777,6 +788,92 @@ def _at(c: dict[str, Any]) -> float:
 def _say(e: Exception) -> str:
     """What the page may say of a failure: our own RunnersError text, else only the kind of the exception."""
     return str(e) if isinstance(e, RunnersError) else f"unexpected answer ({e.__class__.__name__})"
+
+
+# ----------------------------------------------------------------------------- where the heavy jobs go, and how recent jobs fared
+# Both are read per repo, kept [runners] recent_cache_s apart from the runners (a failed read too), and each is off until its key is set (route_var, recent_runs).
+_SIDE: dict[tuple[str, str], tuple[float, Any]] = {}      # (kind, repo) → (when read, the answer); guarded by _LOCK
+
+
+def _side(kind: str, repo: str, read: Any) -> Any:
+    with _LOCK:
+        hit = _SIDE.get((kind, repo))
+    if hit and _now() - hit[0] < float(conf("recent_cache_s")):
+        return hit[1]
+    out = read()
+    with _LOCK:
+        _SIDE[(kind, repo)] = (_now(), out)
+    return out
+
+
+def _perm_error(repo: str, what: str, perm: str, e: Exception) -> str:
+    """The one plain line for a read that failed. 403/404 mean the token cannot see it: name the permission."""
+    if isinstance(e, RunnersError) and e.code in (403, 404):
+        return f"{repo}: cannot read {what}; the server's GitHub token lacks the repository permission \"{perm}\" (GitHub also answers this way when it is limiting the token, or when what was asked for does not exist)"
+    return f"{repo}: {what} could not be read ({_say(e)})"
+
+
+def _read_route(repo: str, dl: float) -> dict[str, Any]:
+    """{ok, value: [runs-on labels], local, changed} of the repo variable [runners] route_var, or {ok: False, error}. `local` is true when the labels name self-hosted runners."""
+    var = str(conf("route_var")).strip()
+    try:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,99}", var):
+            raise RunnersError("[runners] route_var is not a variable name")
+        d = _get(f"{_api(repo)}/actions/variables/{var}", min(float(conf("call_s")), _left(dl)))
+        raw = str(d.get("value") if isinstance(d, dict) else "")
+        try:
+            v = json.loads(raw)
+        except ValueError:
+            v = raw
+        labels = [str(x)[:60] for x in v][:8] if isinstance(v, list) else [str(v)[:60]]
+        return {"ok": True, "var": var, "value": labels, "local": any(x.lower() == "self-hosted" for x in labels), "changed": _epoch(d.get("updated_at")) if isinstance(d, dict) else 0.0}
+    except Exception as e:  # noqa: BLE001  — a line on the page, never a broken page
+        return {"ok": False, "error": _perm_error(repo, f"the variable {var}", "Variables: read", e)}
+
+
+def _median(xs: list[float]) -> float:
+    s = sorted(xs)
+    n = len(s)
+    return 0.0 if not n else s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+
+
+def _read_recent(repo: str, dl: float) -> dict[str, Any]:
+    """The jobs of the repo's latest [runners] recent_runs workflow runs, split into those that ran (or wait) on a self-hosted runner and those on a GitHub-hosted one: per side the
+    number of jobs, the median and the longest queue wait (job created → job started, over the jobs that started) and the jobs still waiting now with the longest wait. A job is local when its
+    labels carry self-hosted (its runner's name, when it has no labels: a hosted one reads "GitHub Actions N"). Skipped jobs, and jobs that ended without a runner, are not counted."""
+    n = max(1, min(int(conf("recent_runs")), 20))
+    try:
+        d = _get(f"{_api(repo)}/actions/runs?per_page={n}", min(float(conf("call_s")), _left(dl)))
+        side = {"local": {"waits": [], "waiting": []}, "hosted": {"waits": [], "waiting": []}}
+        now, since, runs = _now(), 0.0, 0
+        for run in ((d.get("workflow_runs") if isinstance(d, dict) else None) or [])[:n]:
+            if not isinstance(run, dict):
+                continue
+            jd = _get(f"{_api(repo)}/actions/runs/{run.get('id')}/jobs?filter=latest&per_page=100", min(float(conf("call_s")), _left(dl)))
+            runs += 1
+            for job in (jd.get("jobs") if isinstance(jd, dict) else None) or []:
+                if not isinstance(job, dict) or job.get("conclusion") == "skipped":
+                    continue
+                made, began, name = _epoch(job.get("created_at")), _epoch(job.get("started_at")), str(job.get("runner_name") or "")
+                done = job.get("status") == "completed"
+                if not made or (done and not name):
+                    continue
+                waits = job.get("status") in ("queued", "waiting", "pending") or (not done and not name)      # GitHub gives a queued job started_at = created_at and no runner: it has not started, whatever started_at says
+                labels = [str(x).lower() for x in (job.get("labels") or [])]
+                local = "self-hosted" in labels if labels else bool(name) and not name.startswith("GitHub Actions")
+                s = side["local" if local else "hosted"]
+                since = made if not since else min(since, made)
+                if began and not waits:
+                    s["waits"].append(max(0.0, began - made))
+                else:
+                    s["waiting"].append(max(0.0, now - made))
+        out: dict[str, Any] = {"ok": True, "runs": runs, "since": since}
+        for k, s in side.items():
+            out[k] = {"jobs": len(s["waits"]) + len(s["waiting"]), "median": _median(s["waits"]), "longest": max(s["waits"], default=0.0), "started": len(s["waits"]),
+                      "waiting": len(s["waiting"]), "waiting_longest": max(s["waiting"], default=0.0)}
+        return out
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": _perm_error(repo, "the recent jobs", "Actions: read", e)}
 
 
 def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -865,11 +962,25 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         else:
             x["disabled"] = stops and x["state"] == "idle"          # an idle runner of a disabled machine is about to go offline; a running one finishes its job first
             x["stopping"] = stops and x["state"] == "running"
-    return {"ts": _now(), "errors": errors, "failed": failed, "runners": runners, "switch": sw, "stale": False}
+    route: dict[str, Any] = {}
+    recent: dict[str, Any] = {}
+    for repo in _repos():                               # where the heavy jobs go and how recent jobs fared: lines above the table, never columns, and never a reason for the runners to fail
+        if str(conf("route_var")).strip():
+            route[repo] = _side("route", repo, lambda repo=repo: _read_route(repo, dl))
+            if not route[repo]["ok"]:
+                errors["route:" + repo] = route[repo]["error"]
+        if int(conf("recent_runs")) > 0:
+            recent[repo] = _side("recent", repo, lambda repo=repo: _read_recent(repo, dl))
+            if not recent[repo]["ok"]:
+                errors["recent:" + repo] = recent[repo]["error"]
+    return {"ts": _now(), "errors": errors, "failed": failed, "runners": runners, "switch": sw, "stale": False, "route": route, "recent": recent}
 
 
 def _read_switches(boxes: list[str], dl: float) -> dict[str, dict[str, Any]]:
     """The switch of each box, read in parallel (a slow ssh to one machine does not hold the others)."""
+    if not conf("switch"):                               # no CI switch in this setup: every machine reads "on", marked `none` so no line says a switch was read
+        return {b: {"ok": True, "mode": "on", "held": [], "gate": [], "since": 0.0, "none": True} for b in boxes}
+
     def one(b: str) -> dict[str, Any]:
         if b == "other":
             return {"ok": False, "why": "unread"}
@@ -972,7 +1083,7 @@ def _save(snap: dict[str, Any]) -> None:
     p = _file()
     if not PERSIST or p is None or (not snap.get("runners") and (snap.get("failed") or (snap.get("errors") or {}).get("all"))):
         return
-    data = {"version": 1, **{k: snap[k] for k in ("ts", "errors", "failed", "runners", "switch") if k in snap}}
+    data = {"version": 1, **{k: snap[k] for k in ("ts", "errors", "failed", "runners", "switch", "route", "recent") if k in snap}}
     try:
         import tempfile
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1021,7 +1132,8 @@ def restore() -> bool:
     with _LOCK:
         if _CACHE.get("snap"):
             return False
-        _CACHE["snap"] = {"ts": float(d["ts"]), "errors": d["errors"], "failed": d["failed"], "runners": d["runners"], "switch": d["switch"], "stale": False}
+        _CACHE["snap"] = {"ts": float(d["ts"]), "errors": d["errors"], "failed": d["failed"], "runners": d["runners"], "switch": d["switch"], "stale": False,
+                          **{k: d[k] for k in ("route", "recent") if isinstance(d.get(k), dict)}}
     return True
 
 
