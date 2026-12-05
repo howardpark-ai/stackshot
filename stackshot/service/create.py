@@ -324,6 +324,8 @@ def create_item(
     head_txt = fc.call(_gates.gate_draft_head_arg, draft_head, default=None)                      # the draft's header facts (draft_head.py), drawn above the box; never in the draft
     for why in _gates.draft_head_faults(head_txt, bool(draft_txt), links_txt or []):
         fc.add(why)
+    for why in _gates.draft_link_faults(draft_txt, "", links_txt or []):      # a link line in the draft: the link goes in links (draft_links.py)
+        fc.add(why)
     if anchors:
         fc.add("Refused: anchors belong to the project, not the item — create the item, then anchors(project=<its project>, add=[url…], items=[<its id>]) for a thread about this item, or without items for a project-wide one", text=True)
     owing = h.owing_note(owner) if not by else ""      # a script owes no page; a session's create is never refused or held for a page debt: the reply says it went through and the page is still owed

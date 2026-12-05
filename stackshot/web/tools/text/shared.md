@@ -285,6 +285,10 @@ The reference links of a decision (the Gmail draft, canvas, page or mockup to op
 draft text: the card shows these as clickable chips beside the ask, and the paste box holds only text to paste. links=[] (or "none") removes them; a write that does not pass links keeps the stored ones. A write that changes them while
 the item stands on his move counts as changing its question, as a change to the draft or the options does.
 
+## param DRAFT
+The text exactly as it is to be pasted. A link goes in `links`, never on a line of its own in the draft: a save that changes the draft is Refused when it holds a link line (a line that is a URL, a markdown link or a short "Label: https://...", with a bullet, number, bold or angle brackets around it allowed), and the refusal names `links`.
+A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last {{DRAFT_TAIL}} lines) unless the same URL is in links (scheme, www, query and fragment ignored) or is a Gmail address. A draft the write leaves unchanged is not judged, so an old card that holds a link line keeps saving.
+
 ## param DRAFT_HEAD
 The header facts of an email in `draft`: draft_head={"from": "...", "to": "...", "cc": "...", "subject": "...", "attachments": ["report.pdf"]}, at least one key; from, to, cc and subject one line of at most {{HEAD_LINE_MAX}}
 characters each, 1 to {{HEAD_ATT_MAX}} attachments. The card shows them above the paste box and Copy never takes them: the draft holds the body alone (no From, To, Cc, Subject or Attachments line in it). Needs a draft.
@@ -350,7 +354,7 @@ issue, pull request or commit link, or a link to the board, does not count). dra
 removes it; a create can store one before the step exists.
 An email's From, to, cc, subject and attachments go in draft_head, never into the draft text: the card draws them above the paste box and Copy takes the body alone. When the session sends the Gmail draft itself, set
 "in_gmail_draft": true with the Gmail draft in links, and the card draws the head and the link without a box that would only repeat the draft.
-Reference links for the decision (a Gmail draft, a canvas, a page): pass them as links=[{label, url}], never inside the draft text; the card shows them as clickable chips beside the ask. The paste box holds only text to paste.
+Reference links for the decision (a Gmail draft, a canvas, a page): pass them as links=[{label, url}], never inside the draft text; the card shows them as clickable chips beside the ask. The paste box holds only text to paste: a save that changes the draft is Refused when it holds a link on a line of its own (a bare URL or "Label: https://..."), naming links; a URL inside a sentence passes.
 A close, or an answer that takes the ask off his move, drops them.
 
 ## text BRIEF_FORM lead trail
