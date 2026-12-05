@@ -30,7 +30,7 @@ OLD = {   # the `paths:` of each deleted workflow, less its own file (and of `ac
     "canvas": {"stackshot/**", "tests/embedded_links_check.py", "tests/canvas_check.py", "tests/decision_block_check.py"} | COMMON,
     "explain": {"stackshot/web/**", "shared/**", "tests/explain_check.py"} | COMMON,
     "home_look": {"stackshot/web/**", "stackshot/core/**", "shared/**", "tests/home_look_check.py", "tests/dark_default_check.py", "tests/hcard_height_check.py"} | COMMON,
-    "link_chips": {"stackshot/web/**", "stackshot/model/ref_links.py", "shared/**", "tests/link_chips_check.py"} | COMMON,
+    "link_chips": {"stackshot/web/**", "stackshot/model/ref_links.py", "shared/**", "stackshot.example.toml.d/**", "tests/link_chips_check.py"} | COMMON,
     "main_user": {"stackshot/web/**", "stackshot/core/**", "stackshot/service/**", "shared/**", "tests/main_user_check.py"} | COMMON,
     "pending_buttons": {"stackshot/web/**", "stackshot/service/**", "shared/**", "tests/pending_buttons_check.py"} | COMMON,
 }
@@ -52,7 +52,7 @@ cases = {   # a changed path -> the checks that run
     "tests/canvas_check.py": {"canvas"}, "tests/embedded_links_check.py": {"canvas"}, "tests/decision_block_check.py": {"canvas"}, "tests/home_look_check.py": {"home_look"},
     "tests/dark_default_check.py": {"home_look"}, "tests/account_pages_check.py": {"account_pages"}, "tests/hcard_height_check.py": {"home_look"}, "tests/main_user_check.py": {"main_user"}, "tests/brief_check.py": {"brief"},
     "tests/explain_check.py": {"explain"}, "tests/all_boards_check.py": {"all_boards"}, "tests/answer_frame_check.py": {"answer_frame"}, "tests/pending_buttons_check.py": {"pending_buttons"}, "tests/link_chips_check.py": {"link_chips"},
-    "tests/_home_look.py": ALL, "tests/run-suite": ALL, "pyproject.toml": ALL, "uv.lock": ALL, "stackshot.example.toml": ALL,
+    "tests/_home_look.py": ALL, "tests/run-suite": ALL, "pyproject.toml": ALL, "uv.lock": ALL, "stackshot.example.toml": ALL, "stackshot.example.toml.d/010-instance.toml": {"link_chips"},
     "tests/sub/_x.py": set(), "tests/other_scenario.py": set(), "README.md": set(), "docs/board-ui.md": set(), "CONTRIBUTING.md": set(), ".github/workflows/tests.yml": set(),
     ".github/workflows/browser.yml": ALL, ".github/actions/browser-setup/action.yml": ALL, "tools/browser_plan.py": ALL,
 }

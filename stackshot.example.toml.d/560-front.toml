@@ -1,0 +1,97 @@
+[front]                                             # front agents (sessions the owner talks to). Live (read at use). Every key here is optional; with none of them set nothing changes
+agent = ""                                          # the one front agent that stands for a project whose page, top-level page and hub list none (a sub-page that lists its own front agent, or whose hub lists one, keeps that one): an item the server files there (a question, an item-open, a job alert) is kept by it, it is such a project's items' contact (and may be named as one),
+                                                    # and the fallback for its notices ends at it. An agent's name or a page key, counted only while a page lists it as a front agent. Empty (the default): nothing changes
+result_turn_agents = []                             # the front agents whose turn a result starts: a message (by name, or a router pass) from a session the agent handed work to starts the agent's turn whether or not the owner is there.
+                                                    # "Handed work to" = the agent wrote to that session within result_turn_hours (any message), or the message names an open item that the session moves now and the agent itself handed it (the item's hand-off record names the agent as the sender; being the creator or the contact proves nothing)
+                                                    # (until the item closes or is handed on). Not for an fyi, a script, the owner, a peer front agent or the agent itself. The line is stored with the kind `exempt`, so the pane's digest never files it as an fyi.
+                                                    # LOOP RISK: the agent's reply to the session is itself such a hand-over, so the session's next result starts the agent again, whose reply starts the session; result_turn_cap_per_hour (counted from the last 800 KB of the message log; two messages at the same moment can exceed it by a few) and fyi=true stop it.
+                                                    # Empty (the default): no agent is listed and a message to a front agent starts a turn only as before
+result_turn_hours = 24                              # how long after the agent's message to a session that session's message may start the agent's turn (a number above 0; anything else reads as 24)
+result_turn_cap_per_hour = 6                        # the most turns one session may start in one listed front agent in an hour; past it the message is held or handled as without the key, and a log line says so (a whole number from 0; 0 turns the case off; anything else reads as 6)
+to_background_senders = []                          # the front agents that send nothing to a front agent: their message to one (marked or not, fyi or not, by name or as "For <front agent>, ..." to a project page) goes to
+                                                    # that project's live background agent, with its marks and quoted words, and the router passes their messages to it too; with no live background agent, or one that cannot take it, it is held for the
+                                                    # front agent's next turn, and when it cannot be held either it goes as with the switch off. One that carries a decision or step for the owner and names no open item of the owner's is refused (put it on an
+                                                    # item first). Their reply says, in one line, when a hand-off names no open board item. Empty (the default): nothing changes
+
+# [frontdoor]                                       # the front door (python -m stackshot.frontdoor; docs/front-door.md): one MCP endpoint over several boards and a brain, behind a reverse proxy that sets
+#                                                   # the caller's identity header. A separate program: the board server does not read this table. Restart-only, except members_file, which is read at each request
+# listen_host = "127.0.0.1"                         # the address it listens on; keep the loopback address and let the proxy connect to it (anything else is named in the config notes). Restart-only
+# listen_port = 8020                                # a whole number from 1 to 65535 (anything else reads as 8020). Restart-only
+# identity_header = "x-forwarded-user"              # REQUIRED: the header the proxy sets from its sign-in check (never Authorization, Cookie or X-Api-Key). Restart-only
+# identity_secret_file = "~/.config/stackshot/frontdoor-identity.key"   # the secret the identity sent to a backend is signed with (private to the owner, mode 600; 16 characters or more). Restart-only
+# members_file = "~/.config/stackshot/frontdoor-members.json"           # REQUIRED: JSON {"alice": ["main", "side"], "bob": ["main", "brain"]}, member -> the names of the backends the member is on. Live (read at each request)
+# health_cache_seconds = 5                          # how long a backend's health answer is reused (a number from 0 to 3600; anything else reads as 5). Restart-only
+# backend_timeout_seconds = 10                    # how long one wait for a backend lasts (tool listing and instructions in total, the connection and handshake of a call, a health check in total but at most 5 s; a request that waits twice can cost about twice it); a backend that does not answer is skipped for that request (a number above 0 and up to 300; anything else reads as 10). Restart-only
+# preface = "..."                                   # the text the instructions of the front door begin with (a built-in one when unset). Restart-only
+# [[frontdoor.backends]]                            # one table per backend; REQUIRED, at least one; a wrong one is left out and named in the config notes. Restart-only
+# name = "main"                                     #   the board's id (a call's board argument takes its name, or this id): letters, digits, '.', '_' and '-'
+# kind = "board"                                    #   "board" (default) or "brain"
+# address = "north"                                 #   a board's only, where its one name is not its id (the first board: id main, name the owner's): its web address, label and board argument. Default: the id. A rename (board-addresses.json beside the members file) wins. Never a second name: `stackshot doctor` flags one
+# board = "main"                                    #   a brain's only: the board it belongs to (the value of a brain tool's board argument when several brains are configured; default: the name)
+# url = "http://127.0.0.1:8010/mcp"                 #   the backend's MCP endpoint
+# health_url = "http://127.0.0.1:8010/healthz"      #   an open route that answers 200 when it is up (default: /healthz on the url's host)
+# token_file = "~/.config/stackshot/frontdoor-main.token"   #   the front door's own bearer for this backend, OR instead of it:
+# oauth = { client_id_file = "...", client_secret_file = "...", scopes = ["read", "write"] }   #   OAuth client credentials (one credential per backend, never both)
+
+# [behind_frontdoor]                                # on a BOARD that sits behind the front door (docs/front-door.md, "A board behind the front door"); absent = the board as it always was. Each key works alone. Restart-only
+# identity_secret_file = "~/.config/stackshot/frontdoor-identity.key"   # the secret the front door signs the caller's identity with: the same value as [frontdoor] identity_secret_file (private to the owner, mode 600): set = a call to /mcp without a valid signed identity is refused with HTTP 403
+# identity_max_age_seconds = 300                    # how old a signed identity may be (a number from 1 to 3600; anything else reads as 300); raise it for tools that run longer than this
+# members_file = "~/.config/stackshot/frontdoor-members.json"   # the front door's members file: set = this board's members are the ones it lists for board_name, read at each call ([[members]] is then not read)
+# board_name = "main"                               # this board's name in the front door's [[frontdoor.backends]] (required with members_file)
+# brains = []                                      # the front door's brain backends (names): never shown as a board of the menu, the / list or the all-boards view; `stackshot board-create` writes it
+# verify_secret_file = "~/.config/stackshot/frontdoor-verify.key"   # the secret the sign-in service signs a token check with (private to the owner, mode 600): set = the board answers GET /frontdoor/verify for a request carrying that signed header and a bearer token (who the board's own sign-in says the token is for); unset = no such route. Works alone
+
+# [frontdoor_signin]                                # the sign-in service the proxy's forward_auth asks (python -m stackshot.frontdoor.signin; docs/front-door.md, "The sign-in service"). A separate program on 127.0.0.1. Restart-only
+# listen_port = 8021                                # a whole number from 1 to 65535 (anything else reads as 8021)
+# board_verify_url = "http://127.0.0.1:8010/frontdoor/verify"  # REQUIRED: the token check of a board that sets [behind_frontdoor] verify_secret_file
+# board_verify_urls = { south = "http://127.0.0.1:8011/frontdoor/verify" }  # optional: other boards' token checks, asked in this order for a token board_verify_url's board refuses (the same verify secret); default none
+# verify_secret_file = "~/.config/stackshot/frontdoor-verify.key"  # REQUIRED: the same value as that board's verify_secret_file (private to the owner, mode 600; 16 characters or more); read at each request
+# members_file = "~/.config/stackshot/frontdoor-members.json"  # default: the [frontdoor] members_file; read at each request
+# identity_secret_file = "~/.config/stackshot/frontdoor-identity.key"   # default: the [frontdoor] identity_secret_file. The service does not start when the verify secret is this file or value
+# timeout_seconds = 5                               # the longest wait for the board's whole answer (above 0, up to 60); after it the answer is 503
+# cache_seconds = 5                                 # how long a 200 of the board is reused for the same token (0 to 60; 0 = off)
+# accept_portal_token = false                       # true: the board's own machine token ([auth] portal_identity) is passed on as that person's sign-in. Off: 403. It belongs to
+#                                                   # one board, and as an identity at the front door it reaches every board that person is a member of
+
+# [registry_snapshot]                               # the last-good copy of the front door's members file and board-addresses file (docs/front-door.md, "The last-good copy of the registry"), kept in paths.state/registry-last-good/ by the processes that serve
+# max_age_seconds = 86400                           # how old the copy may be and still stand in for a file that is missing or unreadable (a number from 0; 0 = no copies). The sign-in service's /healthz is 503 when there is none or it is older
+
+# [registry_database]                               # the registry in Postgres (docs/front-door.md, "The registry database"): off by default, the registry files are read as before
+# read_from_database = false                        # true: sign-in and the board addresses read the database when it is reachable and loaded, then its last-good copy, then the files. The way back: false, restart the sign-in service
+# write_to_database = false                         # true: the writers (invite and remove, board-create's members, a first sign-in's record, board-rename, board-addresses --yes) write the database first and rewrite members.json and board-addresses.json from it; needs the database loaded (`stackshot registry import --write`). Set it together with read_from_database: exactly one on is an ERROR in the config notes
+# host = "/var/run/postgresql"                      # a socket folder or a host name (required with read_from_database)
+# port = 5432
+# dbname = "registry"
+# user = "registry"
+# password_file = "~/.config/stackshot/registry.password"   # a regular file only its owner can read (mode 600); the password is never in this file, a URL or a log
+# connect_timeout_seconds = 2                       # whole seconds, at least 1: also the server-side statement and lock timeout; twice it bounds one whole read, so a database that accepts the connection and stalls holds no sign-in longer
+# cache_seconds = 5                                 # a good read of the database stands for this long (one connection per window). A failed read stands for at least 30 s, whatever this is
+#                                                   # a table without a usable host or password_file is no database: logged once, naming the keys, and the files stand in. Keep both switches false until `stackshot registry import --write` has loaded the database
+
+# [frontdoor_splitter]                              # the splitter: a Caddy on 127.0.0.1 that takes the port the board listened on before it moved behind the front door (docs/front-door.md, "The splitter").
+#                                                   # `./install.sh units` renders its unit and Caddyfile; no script enables or starts it. Needs [frontdoor] and [frontdoor_signin]. Restart-only
+# listen_port = 8020                                # REQUIRED: the port the board's clients connect to. Never the board's own port (the server table's): with that, no splitter is installed or started
+# caddy = "/usr/bin/caddy"                          # the Caddy the unit runs: 2.11.8 or later
+
+# [invites]                                         # on the board the sign-in service asks ([behind_frontdoor] members_file, board_name and verify_secret_file; [auth] mode = "google"): its
+#                                                   # admins invite a person by Google address with the `invite` tool, and GET /join says how to connect (docs/front-door.md, "Inviting a
+#                                                   # person"). Absent: no tool, no page, no extra redirect URI. Restart-only. To invite through the front door the board
+#                                                   # also needs [behind_frontdoor] identity_secret_file
+# admins = ["alice"]                                # REQUIRED: the members (their names in the members file) who may invite and remove
+# mcp_url = "https://board.example.com/mcp"         # the address an app adds (default: [auth] base_url followed by /mcp)
+
+# [board_create]                                    # `stackshot board-create` (docs/front-door.md, "Creating a board"): where the new boards live and the database server their brains use. Read by that command only
+# boards_dir = "~/.config/stackshot/boards"         # one folder per board: its config, secrets, data repository and unit text (default as shown)
+# main_state = "~/stackshot/state"                  # for a board that has no folder for the main board in boards_dir: the main board's state folder, read for its roles-own.json only, so the merged roles.json lists the main board's agents too. A stale, missing or unreadable file adds nothing. Unset (default): no extra board is read
+# members_file = "~/.config/stackshot/frontdoor-members.json"   # the front door's members file the new board's members are written to (default: [frontdoor] members_file). It must exist
+# gbrain_program = "gbrain"                         # the gbrain program: it makes the board's read-and-write-only token (`gbrain auth create`) and is what the board's brain unit runs (default as shown; a name or a path)
+# [board_create.brain_server]                       # the boards' Postgres server; the command makes a login and a database per board there. Unset = the command prints its plan and makes nothing
+# host = "127.0.0.1"                                #   a host name, an address or a folder (a unix socket)
+# port = 5440                                       #   the server's port
+# admin_user = "postgres"                           #   a superuser of this server only (private to the owner): makes each board's login, database and vector extension, runs gbrain's setup, then hands the tables to the board's login
+# admin_password_file = "~/.config/stackshot/brain-admin.password"   #   private to the owner (mode 600); empty = the admin signs in with no password (a socket, a throwaway server)
+# psql = "psql"                                     #   the program the command talks to the server through
+# A board the command made has a [brain_db] table in its own config (not this file). Its daily spend cap, in dollars (KST day, Claude and Voyage added), is
+#   [brain_db]
+#   spend_cap_usd_per_day = 10                      # unset or not a number above zero = off, and off refuses the brain's model and embedding steps (docs/configuration-integrations.md, "Brain spend cap")
+

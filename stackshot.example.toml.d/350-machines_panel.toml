@@ -1,0 +1,17 @@
+[machines_panel]
+latest_lookups = true                               # false: never ask npm or GitHub for the latest versions; the cache as it is (a staging copy)
+
+[[machines_panel.packages]]                        # rows of the Machines panel, top to bottom
+name = "claude code"
+owner = ""                                          # the session with jurisdiction; the card links to it
+installed = "fleet"                                 # per machine, from the session and machine state the server keeps of its clients (machine.json `claude`)
+self_cmd = "~/.local/bin/claude --version"          # the publisher's own copy, read from the binary rather than its own fleet file
+latest = "npm:@anthropic-ai/claude-code"
+
+# [[machines_panel.packages]]                      # optional: gbrain per machine, a row on every machine whose puller finds gbrain (the host-only form is installed = "cmd:~/.bun/bin/gbrain --version" with machines = ["a"])
+# name = "gbrain"
+# installed = "fleet"
+# fact = "gbrain"                                   # the machine fact read (default "claude"); the puller reports gbrain's version when it is installed
+# self_cmd = "~/.bun/bin/gbrain --version"
+# latest = "github-release:<owner/repo>"
+

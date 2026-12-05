@@ -1,0 +1,45 @@
+[runners]                                           # the CI runners page, /runners (stackshot/web/runners.py): count cards, then every CI runner GitHub lists by machine: idle, running, disabled or offline,
+                                                    # with a Disable / Enable button per machine (switch_script below). Every key is optional; what is shown is the default: nothing names a person or a machine, so a fresh install lists no runners until `owner` and `repos` are set. The whole table is optional: no [runners] table, or an empty `repos`, = the board does not use runners (the page and the side panel's Runners section say so in one plain line; nothing is read). Read where used, so a reload applies
+owner = ""                                          # GitHub owner (login) of the repos; "" = none set: only the address of a repo with no ID below, and the fallback for links; where a repo's runners live (the repo, or its organization) is read from GitHub
+repos = []                                          # the repos whose runners are read (an instance lists its own, e.g. ["myrepo"]), with the server's GitHub login (ghsync.token): each repo's own runners, GET /repos/<owner>/<repo>/actions/runners,
+                                                    # and, when GitHub says the repo's owner is an organization, that organization's runners, GET /orgs/<org>/actions/runners (needs the token's
+                                                    # permission "Self-hosted runners: read" for the org, or classic admin:org read). Shared org runners get one column; the repos with runners of their own, a column each
+boxes = []                                         # the machine rows (e.g. ["box-a", "box-b"]), shown in the Machines panel's order; one the Machines panel does not list goes after those, in this order; a runner's machine is read from its labels (the one that is not self-hosted/Linux/X64…, nor heavy/light/pool), so a machine not listed here gets a row of its own, after these
+role_labels = []                                    # labels besides heavy, light and pool that name a role, not a machine
+owner_cache_s = 600                                 # a repo's owner (user or organization) is kept this long: a repo moved to another owner, or an org, is followed within this time
+cache_s = 25                                        # the whole snapshot is kept this long in the server: many viewers make one set of GitHub calls. One thread rebuilds it;
+                                                    # a request that comes meanwhile gets the previous snapshot at once (marked "not refreshed since …" only when the last rebuild failed or one has overrun)
+panel = true                                        # false: the board's side panel never reads GitHub on its own (it shows a snapshot the /runners page made, else "not read yet"). A test config that
+                                                    # starts a server sets false
+panel_refresh_s = 120                               # the board's side panel (Runners section) reads the last snapshot and starts a background rebuild only when it is older than this;
+                                                    # it never waits on GitHub or ssh. The /runners page keeps cache_s above for its own requests.
+                                                    # When such a rebuild ends with other numbers the server republishes the board (the debounced publish), at most once per this
+build_s = 20                                        # the whole rebuild (GitHub calls and the ssh reads) is given this long; past it a repo reads "out of time" and no more jobs are fetched
+call_s = 8                                          # one GitHub call at most this long (and never more than what is left of build_s)
+local_box = ""                                      # the box this server runs on (a name as in `boxes`): its CI switch is read from the files below; "" = none
+state_dir = "~/.config/build-pool"                  # where pool-mode.sh keeps its mode and hold files, on this box and (read over ssh) on every other box
+mode_file = ""                                      # one word, on | off (missing = on); "" = <state_dir>/mode
+hold_file = ""                                      # the repo names held, one or more (missing = none held); "" = <state_dir>/hold
+gate_file = "/var/lib/build-pool/halted"            # the runner units the local box's gate stopped (missing = none)
+ssh_enabled = true                                  # false: the other boxes' switch is never read; their rows say "switch not read"
+ssh_cache_s = 120                                   # an ssh read of a box's switch is kept this long (a failed one at most 60 s)
+ssh_timeout_s = 12                                  # the whole ssh call per box (BatchMode, ConnectTimeout 5 inside it). Every machine's switch is read this way, in parallel
+switch_script = ""                                  # the Disable / Enable button: the pool-mode.sh to run, as `bash <switch_script> off|on <box>` on this server (~ allowed). It turns a machine's CI switch off
+                                                    # (a running job finishes, then the machine takes no new job) or on, and ssh's to the other machines itself. "" = no buttons, and POST /runners/switch refuses
+switch_timeout_s = 90                               # one button press is given this long; past it the script is stopped and the page says so
+switch = true                                       # false: this setup has no CI switch (no pool-mode.sh): no machine's switch is read and no row says "switch not read"
+# token_file = ""                                  # a file (~ allowed) holding the token for every GitHub read of the page; "" = the board's own GitHub token. Set it when the organization's runners belong to another GitHub App installation than that token (a user-installation token answers 403 on an org's runners)
+route_var = ""                                      # a repository variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"]); its value and change time are shown. "" = not read. Needs the token's "Variables: read"
+recent_runs = 0                                     # how many of each repo's latest runs the Recent jobs table reads (hosted versus local jobs, queue wait); 0 = not read, at most 20 are read. Needs "Actions: read"
+recent_cache_s = 60                                 # the variable and the recent jobs are kept this long apart from the runners
+[runners.labels]                                    # the side panel's Runners section: a card per machine, a line per repo, `<label> <active>/<online>`. repo -> the short label the line shows
+                                                    # (a repo without an entry shows under its own name). Empty by default; an instance adds its own, e.g.
+# myrepo = "mine"
+[runners.ids]                                       # optional: repo name (as in `repos`) -> GitHub's numeric repository ID. A repo with an ID is read at /repositories/<id>/actions/... instead of
+                                                    # /repos/<owner>/<repo>/actions/..., which keeps working after the repo moves to another owner (the ID does not change; find it with
+                                                    # `gh api /repos/<owner>/<repo> --jq .id`). Empty by default: every repo is found by owner and name. Links to github.com use the run's own full_name, else `owner` above
+# myrepo = 123456789
+[runners.ssh_hosts]                               # box -> the ssh host that reaches the box's CI switch files (powershell for a Windows box, a shell for a Linux one). Empty by default: a fleet machine not listed here is reached as `ssh <name>`.
+                                                    # A box that `boxes` lists and this table names also gets the Disable / Enable button without being a fleet machine; pool-mode.sh itself reaches it as `ssh <box>`, so the host should be the box's own name
+# box-b = "box-b"
+

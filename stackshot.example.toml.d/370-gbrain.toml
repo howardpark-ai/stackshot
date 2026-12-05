@@ -1,0 +1,44 @@
+[gbrain]
+bin = "gbrain"                                      # the gbrain command line, a name on PATH or a path (~ allowed): only a [pages] flavor = "gbrain" instance uses it (stackshot/projects/rename_page.py, the router's timeline notes). Read at start of those tools
+mirror_url = "https://github.com/example/brain/blob/main/{key}.md"
+# home = ""                                         # GBRAIN_HOME for the default brain's gbrain CLI calls; unset = the CLI's own default (the environment is left as it is). With a [[brains]] entry (and flavor = "gbrain") it is required: with none the default brain's CLI calls are refused (the CLI would run on whichever brain its own home holds); home = "~" keeps the CLI's own default (GBRAIN_HOME is a parent folder, .gbrain is appended)
+# secret_file = "~/.config/stackshot/default-brain-secret.json"   # optional: the default brain's CLI is a thin client of a remote gbrain and needs its OAuth client secret. Same rules as a [[brains]] entry's secret_file below:
+#                                                   # a path to a JSON file with a "client_secret" key (or a plain one-line file), mode 600, read at each CLI call and set as GBRAIN_REMOTE_CLIENT_SECRET in that child's
+#                                                   # environment only. A thin client: set home to the folder that holds its config (GBRAIN_HOME is a parent folder, .gbrain is appended) and secret_file to its secret;
+#                                                   # such a CLI forwards get, put and timeline-add and refuses `gbrain call` (the page store falls back to the named commands). Unset = no secret is passed
+#                                                   # (the parent's own variable of that name never reaches the CLI either way). With a secret_file but no home the secret goes to the CLI's own default home.
+#                                                   # The path is read on the machine that runs the CLI: where the file does not exist every default-brain CLI call is refused ("refused: the default brain: secret_file <path> cannot be read: No such file or directory"),
+#                                                   # so when two machines read one config file, keep the secret file at the same path on both or set the key only in the config of the machine that has it.
+#                                                   # The plain-file form is taken literally (quotes included); the file must be a regular file of at most 64 KiB
+# shared = false                                    # true: other people's pages live in this brain too, so stackshot writes nothing of its board onto them (see [[brains]] shared)
+
+# [[brains]]: second notes brains that hold some projects' pages (stackshot/projects/brains.py). Optional: with no entry every page lives in the default brain
+# above ([paths] brain for reads, the gbrain CLI for writes), exactly as before. Each entry is reached the same two ways as the default one:
+# its own local git copy, read only for stackshot (another process keeps it synced; the fetch into a ref of its own under [paths] brain applies here too), and the gbrain CLI run with GBRAIN_HOME=<home>, the home
+# folder that holds that brain's own configuration and sign-in. Every page read (the registry, create's page check, the page hook, pages owed,
+# the audit's page call, page links) resolves the slug to its brain and reads that brain's copy; every page write runs the CLI with its home.
+# A slug belongs to the first entry that lists it in `slugs` (a page key, or a bare slug read in the first [pages] dir; its sub-pages come
+# with it) or whose `prefixes` it starts with (plain prefixes of the page key). Fail open: when an entry's copy is missing or stale, or its CLI
+# call fails, the board never blocks on it (a copy with no .git or no page counts as missing): create's page check and the page hook accept the item and log a warning naming the brain; pages owed
+# and the audit's page call skip that brain's pages for the run and say so once per outage; the registry keeps that brain's pages as it last read them.
+# A brain whose CLI is a thin client of a remote gbrain (it refuses `gbrain call`) needs no extra key: a read or a timeline line that `call` refuses is
+# retried as the named command (`gbrain get`, `gbrain timeline-add`), and a read that fails is reported with the CLI's own error, never as "no page".
+# [[brains]]
+# name = "second"                                   # a short name the warnings use ("default" is the brain above)
+# path = "~/brain-second"                           # its local git copy (read only)
+# home = "~/.gbrain-second"                         # GBRAIN_HOME for its writes; required for them: with none a CLI write for its slugs is refused (the CLI would write into the default brain)
+# secret_file = "~/.config/stackshot/second-brain.json"   # optional: a remote brain's CLI also needs its OAuth client secret. A path to a JSON file with a "client_secret" key (or a plain
+#                                                   # one-line file). Read at each CLI call for this brain and set as GBRAIN_REMOTE_CLIENT_SECRET in that child's environment only: never in the
+#                                                   # server's own, a log, a note or the client config. Keep it mode 600: a file group or others can read is refused (config.notes says so);
+#                                                   # an unreadable one, or one with no client_secret, refuses the brain's CLI calls with a note naming the path (fail open, as any outage)
+# mirror_url = "https://github.com/example/brain-second/blob/main/{key}.md"   # page links; "" = the file in its copy
+# slugs = ["projects/acme-labs"]                    # page keys (or bare slugs) whose pages live here, with their sub-pages
+# prefixes = ["projects/beta-"]                     # and/or page keys that start with one of these (end each in "-" or "/": "projects/beta" also takes "projects/betamax")
+# new_prefixes = ["projects/beta-"]                 # optional: a page key that starts with one of these and exists in no brain yet is created in THIS brain (end each in "-" or "/").
+#                                                   # A page that exists is routed as before; the first entry whose new_prefixes match wins
+# keep = ["beta-old"]                               # optional: a page key containing one of these fragments stays in the default brain, whatever new_prefixes says
+# stale_hours = 24                                  # its copy not synced (git fetch or a new commit) for this long counts as stale; 0 = never stale
+# shared = false                                    # true: the brain is shared with other people. stackshot then writes nothing of its board onto its pages: a page-store write for one of its slugs
+#                                                   # (a Current-state edit, a timeline line, a new page, the copy of a project's lines) is refused with a line that names this mark, and a page of it owes no
+#                                                   # page update to a session. Reads are unchanged. false (the default) = as before
+

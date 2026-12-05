@@ -1,0 +1,4 @@
+[subject]
+prefixes = ["[work] ", "[home] "]                   # tags an older title may still open with: hidden wherever a title is shown; none is asked for or added (an item's group is its project's)
+max_length = 80                                     # the longest subject a create or an update that sets one takes; a stored longer one is left alone
+

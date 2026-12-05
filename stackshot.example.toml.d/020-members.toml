@@ -1,0 +1,9 @@
+[[members]]                             # one table per person who uses the board, what `bin/stackshot setup` writes (docs/configuration.md, "Members"). Restart-only
+name = "the owner"                      # the name the board and its tools speak of ("<name>'s task board"); the first member is the board's person. A line of next that starts "<name>:" is this person's step. The start, a reload and `doctor` warn when none is set
+emails = ["you@example.com"]            # the Google addresses that sign in as this person: at least one, or nobody can sign in
+# aliases = ["MA"]                       # the other names a line of next may open with for this person, e.g. ["AE", "boss"]; `you` always is one and is not listed
+# github = ""                             # the GitHub login this person comments from (a comment by it is stored as theirs; a login belongs to one member); the first member's replaces [github] owner_login
+# slack_command = ""                      # an argv that posts this person's urgent For you rows to Slack, instead of [for_you] slack_command ("" = the shared command)
+# admin = true                         # this person runs the board and sees its Machines, Runners, Anchor hub and Audit (the routes behind them refuse everyone else); write it on one or more members, or leave it out and the first member is the admin
+# agents = []                           # the sessions that act as this person, e.g. ["mail-agent"] for one that sends as them: with several members its rows on Home say "acts for member-a"; every other agent is the board's
+

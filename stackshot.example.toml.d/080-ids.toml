@@ -1,0 +1,3 @@
+[ids]
+letter = "s"                                        # every new item is s<n>: one global sequence, allocated only by the server
+

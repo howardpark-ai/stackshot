@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/single_writer.py: a file one step writes is not edited by hand in a pull request.
 
-Some files are generated from a source (tests/tool_text.snapshot.json from the tool texts, docs/item-model.md and three more pages from the parts in docs/<name>/). Two PRs that change the source both rewrite the generated file and
+Some files are generated from a source (tests/tool_text.snapshot.json from the tool texts, docs/item-model.md and three more pages from the parts in docs/<name>/, stackshot.example.toml from the fragments in stackshot.example.toml.d/). Two PRs that change the source both rewrite the generated file and
 conflict on it, and a hand edit of it drifts from the source. `.github/single-writer-files` lists such files, one path per line (blank lines and lines starting
 with `#` are ignored). A file is listed only when GENERATORS below knows the command that tells whether it is what its generator writes.
 
@@ -23,12 +23,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LIST_REL = ".github/single-writer-files"
 SNAPSHOT = "tests/tool_text.snapshot.json"
+EXAMPLE_TOML = "stackshot.example.toml"   # TARGET in tools/example_toml_parts.py (a scenario checks they agree)
 DOCS_SPLIT = ("board-ui", "front-door", "item-model", "stall-and-ladder")   # SPLIT in tools/docs_parts.py (a scenario checks they agree)
 # path -> (the command whose exit 0 says the file is what its generator writes, the command that writes it). Run in the repository's root.
 GENERATORS: dict[str, tuple[list[str], str]] = {
     SNAPSHOT: (["python3", "tools/tool_text.py", "check"], "python3 tools/tool_text.py update"),
     # the docs written in parts (docs/<name>/NN-<slug>.md): the page at the old path is the parts joined
     **{f"docs/{n}.md": (["python3", "tools/docs_parts.py", "--check", n], "python3 tools/docs_parts.py") for n in DOCS_SPLIT},
+    # the example config written in fragments (stackshot.example.toml.d/NNN-<table>.toml): the file at the old path is the fragments joined
+    EXAMPLE_TOML: (["python3", "tools/example_toml_parts.py", "--check"], "python3 tools/example_toml_parts.py"),
 }
 
 

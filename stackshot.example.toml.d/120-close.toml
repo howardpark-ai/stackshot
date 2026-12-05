@@ -1,0 +1,3 @@
+[close]
+reason_max = 120                                    # the longest reason a close takes (complete, or update with status=completed); 0 = no limit. The server's own closes cut to it
+
