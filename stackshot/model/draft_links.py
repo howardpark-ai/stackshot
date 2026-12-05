@@ -18,7 +18,7 @@ _URL = r"<?(https?://[^\s<>]+)>?"
 _BARE = re.compile(rf"^{_URL}$", re.I)
 _LABELED = re.compile(rf"^[^\s:][^:\n]{{0,{LABEL_MAX - 1}}}:\s*{_URL}$", re.I)
 _MD = re.compile(r"^\[[^\]\n]+\]\((https?://[^)\s]+)\)$", re.I)
-_BULLET = re.compile(r"^(?:(?:[-*•>]+|\d{1,3}[.)])\s*)+")           # a bullet, a quote mark or a list number before the URL
+_BULLET = re.compile(r"^(?:(?:[-•>]+|\*+(?=\s)|\d{1,3}[.)])\s*)+")           # a bullet, a quote mark or a list number before the URL
 _WRAP = re.compile(r"^(\*\*|__)(.+)\1$")                               # a bold wrap around the whole line
 
 FORM = 'links=[{"label": "Gmail draft", "url": "https://mail.google.com/..."}]'
