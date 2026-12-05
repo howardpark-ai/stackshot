@@ -273,9 +273,11 @@ async def site_search(request: Request):
     from starlette.concurrency import run_in_threadpool
 
     rmod, smod, _ = _ui_mods()
+    from stackshot.web.routes import my_boards as _mb
+    chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
 
     def page() -> str:         # the filters (When, Kind, State, how many rows) come from the address too
-        return smod.results_html(rmod.Board(str(_store.STORE)), str(request.query_params.get("q") or ""), request.query_params)
+        return smod.results_html(rmod.Board(str(_store.STORE)), str(request.query_params.get("q") or ""), request.query_params, chips=chips)
     return HTMLResponse(await run_in_threadpool(page), headers={"Cache-Control": "no-store"})
 
 
@@ -320,7 +322,8 @@ async def projects_page(request: Request):
 
     from stackshot.web.ui import render as r2
 
-    return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).projects_html()), headers={"Cache-Control": "no-store"})
+    chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
+    return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).projects_html(chips=chips)), headers={"Cache-Control": "no-store"})
 
 
 async def _landed_change(request: Request, change):
