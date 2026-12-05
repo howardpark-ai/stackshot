@@ -1,4 +1,4 @@
-"""Canvas check (a browser; run by .github/workflows/canvas.yml, not in the suite loop). The routes, the headers and the store are tests/canvas_scenario.py; this is what only a browser shows: that
+"""Canvas check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The routes, the headers and the store are tests/canvas_scenario.py; this is what only a browser shows: that
 the headers and the frame's sandbox do keep a stored page apart from the board. It starts the server in-process over HTTPS on localhost with a temporary config and fixture data (no live store, no
 network beyond this machine), and a second server on another port, which is another origin. A browser signed in with the board's cookie then checks that:
 

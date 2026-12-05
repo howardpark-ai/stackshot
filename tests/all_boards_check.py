@@ -1,4 +1,4 @@
-"""All-boards page check (a browser; run by .github/workflows/all-boards.yml, not in the suite loop). The markup and the numbers of the page at `/` (web/all_boards_view.py, routes/my_boards.py) are pinned in
+"""All-boards page check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The markup and the numbers of the page at `/` (web/all_boards_view.py, routes/my_boards.py) are pinned in
 tests/all_boards_scenario.py; this is what only a browser shows. The rows are the real ones: this check draws them with the board's own renderer (web/home_rows.py) from made-up items in a temporary
 folder (no live store, no network), places them as boards the server does not serve (`all_boards_view.place`), and serves the page, and the two read routes the page's script asks (`/answer-tokens`, `/<board>/answer-tokens`)
 and the answer's post, from a loopback server of its own, which records every address it is asked. At 390 px (touch) and 1280 px, light and dark, it checks that:

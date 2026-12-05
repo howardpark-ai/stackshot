@@ -76,7 +76,7 @@ check("brief-queue runs on merge_group only, and runs brief_check and nothing el
       jobs["brief-queue"]["if"].strip().replace("${{", "").replace("}}", "").strip() == "github.event_name == 'merge_group'" and re.findall(r"tests/run-suite (\w+)", str(jobs["brief-queue"])) == ["brief_check"], jobs["brief-queue"].get("if"))
 for j in ("home-look", "light-checks"):
     check(f"{j} never runs on merge_group, and runs only when the plan asks for one of its checks",
-          "needs.plan.outputs" in str(jobs[j]["if"]) and jobs[j]["needs"] == "plan" and "merge_group" not in str(jobs[j]["if"]) and jobs["plan"]["if"].replace(" ", "") == "${{github.event_name!='merge_group'}}", (jobs[j].get("if"), jobs["plan"].get("if")))
+          "needs.plan.outputs" in str(jobs[j]["if"]) and jobs[j]["needs"] == "plan" and "github.event_name != 'merge_group'" in str(jobs[j]["if"]) and jobs["plan"]["if"].replace(" ", "") == "${{github.event_name!='merge_group'}}", (jobs[j].get("if"), jobs["plan"].get("if")))
 SUITES = {"home-look": ["home_look_check", "dark_default_check", "hcard_height_check"],
           "light-checks": ["all_boards_check", "answer_frame_check", "brief_check", "canvas_check", "embedded_links_check", "decision_block_check", "explain_check", "main_user_check", "pending_buttons_check"]}
 for j, want in SUITES.items():
@@ -99,7 +99,7 @@ check("home-look's screenshots are the HOME_LOOK_SHOTS folder it uploads", "HOME
 action = yaml.safe_load(pathlib.Path(STACK, ".github/actions/browser-setup/action.yml").read_text(encoding="utf-8")); atext = str(action)
 check("each check job (home-look, light-checks, brief-queue, one-check) checks out and then runs the one shared setup", all([s.get("uses") for s in jobs[j]["steps"][:3]].count("./.github/actions/browser-setup") == 1 and any("actions/checkout" in str(s.get("uses")) for s in jobs[j]["steps"][:3]) for j in ("home-look", "light-checks", "brief-queue", "one-check")))
 check("the setup caches Chromium (~/.cache/ms-playwright) under a key with the locked playwright version, and uv's own cache",
-      "~/.cache/ms-playwright" in atext and "actions/cache@" in atext and "playwright-version" in atext and "enable-cache" in atext and "uv.lock" in atext, atext[:600])
+      "~/.cache/ms-playwright" in atext and "actions/cache@" in atext and "steps.pw.outputs.version" in atext and "enable-cache" in atext and "uv.lock" in atext, atext[:600])
 check("the setup installs the browser only on a cache miss and always the OS packages", "install --with-deps chromium" in atext and "install-deps chromium" in atext and "cache-hit" in atext, atext[:600])
 check("the playwright version comes from the lock file, not a second copy", "uv.lock" in atext and "1.63" not in atext, atext[:300])
 
