@@ -3891,7 +3891,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         return out
     def step_nexts_html(self, r, draft=None, member=""):
         """The Your step block's list: his open steps (your_steps), drawn as the whole of the block (the one-line summary stays where space is short, the tab title and a Slack notice): one ordered list numbered
-        from 1, each step in full without its `<name>: ` opener, each command in backticks (a span with a space in it) or fenced block in a code block with a Copy button under its line. `draft` (a function from the
+        from 1, each step in full without its `<name>: ` opener, each command in backticks (a span that reads as a command: _is_span_command in step_commands) or fenced block in a code block with a Copy button under its line. `draft` (a function from the
         step's text to the drawn draft) puts the text to paste inside the step that uses it (draft_inside). They are the checklist's steps themselves, so a step checked leaves this list and
         shows checked in Next; Next still draws all of them. "" when he has none."""
         mine = self.your_steps(r, member)
@@ -3951,7 +3951,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         return (self.md_line(sb.text, r["gid"]) if sb.text else "") + draft + blk
     def step_parts_html(self, parts, gid, inside=None):
         """A step that is a numbered list or holds a fenced block (step_commands.parse), drawn part by part: a plain line as a paragraph (inline markdown, mentions linked), a run of numbered lines as one
-        ordered list (the first number kept), each item's text with the commands taken out of it (a span with a space in it, or a fenced block) into code blocks with a Copy button under that item, a fenced block
+        ordered list (the first number kept), each item's text with the commands taken out of it (a span that reads as a command, _is_span_command in step_commands, or a fenced block) into code blocks with a Copy button under that item, a fenced block
         outside any item as a block of its own. `inside` ({n: html}) puts a drawn block (the draft) at the end of the n-th line, counting the lines of every list and the plain lines from 0, and key -1 after the last part.
         Everything is escaped (the markdown subset takes no raw HTML; a command goes through esc)."""
         flat = [False]      # one Open shell link for the whole block outside a numbered list (its text lines and fenced blocks); a numbered step has one of its own, on its first box
