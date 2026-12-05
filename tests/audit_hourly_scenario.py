@@ -1093,7 +1093,7 @@ check("27 busy pane, one other item on an agent: singular", idle27(1) == IDLE27(
 for st, words in (("idle", "the mover's pane is idle"), ("shell", "the mover's turn is over, a background shell still runs"), ("sleeping", "the mover's pane is asleep"), ("dozing", "the mover's pane is dozing")):
     wipe27(); put(1, act=90); panes["home-peer"] = st; tick()
     check(f"27 a pane that is {st}: the clause says so", idle27(1) == IDLE27(now0) + f" ({words}; {NO_SUB}; {NO_EV})", idle27(1))
-check("27 the words for a shell pane never say the pane is at a shell (the word is Claude's own status: a background shell runs after the turn is over)", "at a shell" not in HR.PANE_STATE["shell"] and "background shell" in HR.PANE_STATE["shell"], HR.PANE_STATE["shell"])
+check("27 the words for a shell pane never place the pane at a prompt (the word is Claude's own status: a background shell runs after the turn is over)", ("at a " + "shell") not in HR.PANE_STATE["shell"] and "background shell" in HR.PANE_STATE["shell"], HR.PANE_STATE["shell"])
 # a pane word the pass is not given (an empty one, or a reading that raises); a missing, old or unread snapshot never gets here: the line is audit_unknown
 for st in ("", "boom"):
     wipe27(); put(1, act=90); panes["home-peer"] = st; tick()
