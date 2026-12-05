@@ -332,7 +332,7 @@ try:
         ALLB = ["main", "side", "lag", "bad", "nope", "gone", "ghost"]
         tile = tiles(page)[4]
         check("the fifth card is Closed: it counts the closes of every board and shows the new ones", MAIN["closed"] == 2 and cards(page)[4] == SUM[4] == 2 + 2 and 'class="hnew' in page, cards(page))
-        check("... and it opens the review page, never an in-page anchor: /closed with the boards of this page", not tile.startswith("#") and tile == "/closed?board=" + ",".join(ALLB) and "closed-list" not in page, tiles(page))
+        check("... and it opens the review page, never an in-page anchor: plain /closed, with no `board=` when the page shows all of the person's boards (one shell, no per-board address)", not tile.startswith("#") and tile == "/closed" and "board=" not in tile and "closed-list" not in page, tiles(page))
         check("the page has no Closed section: no closed rows, no list fold, no 'more on the Closed page' line", 'data-list="closed-list"' not in page and "main shipped" not in page and _i18n.t("boards.closed_more", n=1)[2:] not in page, main_s[:300])
         rv = req(tile, ADA)
         rp = rv.text
@@ -373,7 +373,7 @@ try:
         check("... and Undo (the same board's own /landed/unclear) puts it back", back.status_code == 200 and back.json() == {"ok": True, "changed": 1} and [(n, c_) for n, c_, _b in closed_sections(req(tile, ADA).text)[0]] == [("main", 1), ("side", 1)], (back.status_code, back.text[:200]))
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
         plain = c.post("/landed/clear", data={"keys": ""}, headers={"Origin": BOARD}, follow_redirects=False)
-        check("... a Clear form post with no script gets a 303 back to the shell's Closed page of this board, never a /<board>/ address", (plain.status_code, plain.headers.get("location")) == (303, "/closed?board=main"), (plain.status_code, plain.headers.get("location")))
+        check("... a Clear form post with no script gets a 303 back to the shell's plain /closed, never a /<board>/ address", (plain.status_code, plain.headers.get("location")) == (303, "/closed"), (plain.status_code, plain.headers.get("location")))
         DATA["side"] = _was
         _ab.clear(); _rows.clear()
         # a board with a long list of closes: the review shows every close of the last 14 days (no "Show N more" fold), and the address answers a page, never a 500
@@ -407,6 +407,10 @@ try:
             check("... a page past the last is the last, and a page that is no number is the first, never an error", "main older" in closed_sections(req("/closed?board=main&page=9", ADA).text)[1][0][2] and "main bulk 00" in closed_sections(req("/closed?board=main&page=x", ADA).text)[1][0][2] and req("/closed?board=main&page=0", ADA).status_code == 200)
             pm = req("/closed?board=main,side", ADA)
             check("... a combination does not page: main's section keeps its first 50 closes and its link to the board's own page, /closed?board=main, which is the paged page", 'href="/closed?board=main"' in pm.text and "main bulk 48" in pm.text and "main bulk 49" not in pm.text and 'class="lpager"' not in pm.text, pm.status_code)
+            dp1, dp2 = req("/closed", DEE), req("/closed?page=2", DEE)      # a person on one board: that board is all of theirs, so its pager stays on plain /closed
+            dn1, dn2 = re.findall(r'<nav class="lpager".*?</nav>', dp1.text, re.S), re.findall(r'<nav class="lpager".*?</nav>', dp2.text, re.S)
+            check("... for a person whose one board is all of theirs the pager stays plain: Older is /closed?page=2, Newer on page 2 is /closed, and no link or Clear target of the page carries `board=`", dp1.status_code == dp2.status_code == 200 and len(dn1) == len(dn2) == 1
+                  and 'rel="next" href="/closed?page=2#completed"' in dn1[0] and 'rel="prev" href="/closed#completed"' in dn2[0] and "board=" not in dn1[0] + dn2[0] and "main older" in dp2.text and tiles(dp1.text)[4] == "/closed", (dn1, dn2))
             P, sign = "/frontdoor/home-rows", lambda who: {_ident.HEADER: _ident.sign(SECRET.encode(), who)}
             two = c.get(P + "?page=2", headers=sign("ada")).json()
             check("... the board's own route takes the page too: `/frontdoor/home-rows?page=2` answers rows 51 to 54 of the closed list and says it is page 2", two["closed_page"] == 2 and len(two["lists"]["closed"]) == 4 and two["counts"]["closed"] == 54 and _rows.valid(two) and len(c.get(P, headers=sign("ada")).json()["lists"]["closed"]) == 50 and c.get(P + "?page=zz", headers=sign("ada")).json()["closed_page"] == 1, two.get("closed_page"))
@@ -415,9 +419,10 @@ try:
             # what the Clear form's 303 keeps of the page it came from
             from_ = lambda ref: c.post("/landed/clear", data={"keys": ""}, headers={"Origin": BOARD, **({"Referer": ref} if ref else {})}, follow_redirects=False).headers.get("location")
             c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
-            got303 = [from_(r) for r in (BOARD + "/closed?board=main,side", BOARD + "/closed?board=main&page=2", BOARD + "/closed?board=main&page=1", BOARD + "/closed?board=main&board=side", None, BOARD + "/?board=main,side", "https://evil.example/x?board=a,b", "https://evil.example/closed?board=a,b", BOARD + "/closed?board=", BOARD + "/closed?board=a%0d%0aX:1")]
-            check("... a Clear form's 303 returns to the page it came from with its query kept: /closed?board=main,side for a combination, page 2 of one board, and this board's own page when nothing says", got303[:5] == ["/closed?board=main,side", "/closed?board=main&page=2", "/closed?board=main", "/closed?board=main,side", "/closed?board=main"], got303)
-            check("... and the target is always /closed with names only: another page, a blank board list, a foreign address or a name with a line break never makes it anything else", got303[5:8] == ["/closed?board=main", "/closed?board=main", "/closed?board=a,b"] and got303[8] == "/closed?board=main" and all(g_.startswith("/closed?board=") and "\r" not in g_ and "\n" not in g_ for g_ in got303), got303)
+            got303 = [from_(r) for r in (BOARD + "/closed?board=main,side", BOARD + "/closed?board=main&page=2", BOARD + "/closed?board=main&page=1", BOARD + "/closed?board=main&board=side", None, BOARD + "/?board=main,side", "https://evil.example/x?board=a,b", "https://evil.example/closed?board=a,b", BOARD + "/closed?board=", BOARD + "/closed?board=a%0d%0aX:1", BOARD + "/closed?board=" + ",".join(ALLB), BOARD + "/closed?page=2", BOARD + "/closed?board=" + ",".join(ALLB) + "&page=3")]
+            check("... a Clear form's 303 returns to the page it came from with its query kept: /closed?board=main,side for a combination, page 2 of one board, and plain /closed when nothing says (`main,side` is a subset of this person's boards here, so it keeps its chips)", got303[:5] == ["/closed?board=main,side", "/closed?board=main&page=2", "/closed?board=main", "/closed?board=main,side", "/closed"], got303)
+            check("... and the target is always /closed with names only: another page, a blank board list, a foreign address or a name with a line break never makes it anything else", got303[5:8] == ["/closed", "/closed", "/closed?board=a,b"] and got303[8] == "/closed" and all(g_.startswith("/closed") and "\r" not in g_ and "\n" not in g_ for g_ in got303), got303)
+            check("... a Clear form's 303 from all of the person's boards drops the query, as the Closed card does: /closed (the boards named in full, or none) and /closed?page=N for a page", got303[10:] == ["/closed", "/closed?page=2", "/closed?page=3"], got303[10:])
             check("... the Closed page does not leak its address to another site: same-origin Referrer-Policy, where the other pages keep no-referrer", p1.headers.get("referrer-policy") == "same-origin" and req("/", ADA).headers.get("referrer-policy") == "no-referrer", p1.headers.get("referrer-policy"))
         finally:
             for f in bulk:
@@ -425,7 +430,7 @@ try:
             _ab.clear(); _rows.clear()
         blank = req("/closed?board=", ADA)
         k404 = lambda x: (x.status_code, x.text)
-        check("a blank `board=` names no board: the shell and the redirect rule agree (the board's own page answers, no Location), `board=,` names one that is none (the one 404)", blank.status_code == 200 and "location" not in blank.headers and req("/closed?board=&board=", ADA).status_code == 200 and k404(req("/closed?board=,", ADA)) == (404, "not found"), blank.status_code)
+        check("a blank `board=` names no board: the shell and the redirect rule agree (plain /closed, every board, no Location), `board=,` names one that is none (the one 404)", blank.status_code == 200 and "location" not in blank.headers and req("/closed?board=&board=", ADA).status_code == 200 and k404(req("/closed?board=,", ADA)) == (404, "not found"), blank.status_code)
         from stackshot.web import legacy_redirect as _lr
         check("... one rule for both: `names_boards` is false for no query, `board=` and `board=&board=`, true for `board=a`, `board=a,b` and `board=&board=a`", [_lr.names_boards(q) for q in ("", "board=", "board=&board=", "x=1", "board=a", "board=a,b", "board=&board=a")] == [False, False, False, False, True, True, True])
         DATA["side"] = _was
@@ -439,6 +444,49 @@ try:
         k404 = lambda x: (x.status_code, x.text)
         check("a board of someone else's, or none, is the one 404 here too; signed out the page is behind the sign-in", k404(req("/closed?board=main,hidden", ADA)) == (404, "not found") and k404(req("/closed?board=nonesuch,main", ADA)) == (404, "not found")
               and req("/closed?board=main,side").status_code in (302, 401, 403) and "side" not in req("/closed?board=main,side").text and req("/closed", None).status_code in (302, 401, 403), (req("/closed?board=main,side").status_code,))
+        # ---- one shell, no per-board address: plain /closed is every board of the person's; a chip or card moves the selection and never the view
+        from html import unescape as _unesc
+        from urllib.parse import parse_qs as _pq, urlsplit as _us
+        allc = req("/closed", ADA)
+        _ns_all, ds_all = closed_sections(allc.text)
+        check("plain /closed is every board of the person's: 200 with no Location, the closes of main and side, the boards that did not answer as grey sections, no `board=` in its Closed card", allc.status_code == 200 and "location" not in allc.headers
+              and {"main", "side"} <= {n for n, _c, _b in ds_all} and 'class="bsec off"' in allc.text and tiles(allc.text)[4] == "/closed", (allc.status_code, [n for n, _c, _b in ds_all], tiles(allc.text)))
+        sub = req("/closed?board=main,side", ADA)
+        check("a subset keeps its chips as `/` does (in the query): /closed?board=main,side shows those two boards only and its Closed card keeps them, /closed?board=main one", [n for n, _c, _b in closed_sections(sub.text)[1]] == ["main", "side"] and tiles(sub.text)[4] == "/closed?board=main,side" and tiles(req("/closed?board=main", ADA).text)[4] == "/closed?board=main"
+              and tiles(req("/?board=main,side", ADA).text)[4] == "/closed?board=main,side", (tiles(sub.text), [n for n, _c, _b in closed_sections(sub.text)[1]]))
+
+        def settle(addr, who):
+            """Follow an address through its redirects (at most four hops): (the final address, its response, the hops)."""
+            seen = []
+            for _ in range(4):
+                r = req(addr, who)
+                seen.append((addr, r.status_code))
+                if r.status_code not in (301, 302, 303, 307): return addr, r, seen
+                addr = r.headers["location"]
+            return addr, r, seen + ["loop"]
+
+        def walk_view(addr, who):
+            """Every link of the shell's view `addr` that moves within the shell (the chips, the Closed card): where it ends. A chip of a view must end on that view's own path with its selection (all: no query; a board: `?board=<name>`) and the Closed card on /closed;
+            nothing may end on another path, `/` least of all when the view is /closed. Returns the list of what is wrong."""
+            view = _us(addr).path
+            pg_ = req(addr, who)
+            bad = [] if pg_.status_code == 200 else [(addr, "status", pg_.status_code)]
+            for href, label in re.findall(r'<a class="bchip" href="([^"]*)"[^>]*>([^<]*)</a>', pg_.text):
+                end, r, hops = settle(_unesc(href), who)
+                q = _pq(_us(end).query).get("board", [])
+                want = [] if label == _i18n.t("boards.all") else [label]
+                if r.status_code != 200 or _us(end).path != view or ",".join(q).split(",") != (want or [""]): bad.append((addr, "chip", label, href, hops))
+            card = tiles(pg_.text)[4:5]
+            for href in card:
+                end, r, hops = settle(_unesc(href), who)
+                if r.status_code != 200 or _us(end).path != "/closed": bad.append((addr, "closed card", href, hops))
+            return bad
+        wv = {a: walk_view(a, ADA) for a in ("/", "/?board=main", "/?board=main,side", "/closed", "/closed?board=main", "/closed?board=main,side", "/closed?board=side&page=2")}
+        check("every chip and the Closed card of every shell view ends on that view's own path with the selection it names (the all chip of /closed is plain /closed, never `/`), from / and from /closed, all boards and a subset", all(not b for b in wv.values()), {a: b[:3] for a, b in wv.items() if b})
+        check("... the same for a person on one board (a chip and the card stay on their view)", not walk_view("/closed", DEE) and not walk_view("/", DEE) and not walk_view("/closed?board=main", DEE), (walk_view("/closed", DEE)[:2], walk_view("/", DEE)[:2]))
+        # the links inside the Closed page itself that move within it (a board's own page, Newer, Older, the grey sections' link) stay on /closed too
+        inside = [_unesc(h) for h in re.findall(r'<a [^>]*href="(/closed[^"#]*)', req("/closed?board=main,side", ADA).text + allc.text)]
+        check("... and every link of the Closed pages that names /closed answers a Closed page (no hop to `/`)", inside and all(settle(h, ADA)[1].status_code == 200 and _us(settle(h, ADA)[0]).path == "/closed" for h in inside), inside[:6])
         keys = re.findall(SUB, boards_html(page))
         check("the state sections carry the home page's own ids, which the cards open, and a sub-section's fold key is `home.<state id>.<board>`", [x[0] for x in st] == STATE_IDS and keys and all(a in STATE_IDS and b in ("main", "side") for a, b in keys), keys)
         # each row kind, drawn by the board
@@ -500,7 +548,7 @@ try:
         check("... its rows post to /side, and the cards count that board alone", all(a.startswith("/side/") for a in actions(page)) and actions(page) and cards(page) == [SIDE[k] for k in KEYS], (actions(page)[:2], cards(page)))
         for n in ("main", "lag", "ghost", "nope", "gone", "bad"):
             check(f"... and {n} is not named on their page", f"/{n}/" not in page and f'board-{n}' not in page and "/index.html" not in page and f">{n}<" not in page, n)
-        check("... the Closed card opens that board's own page at the edge", tiles(page)[4] == "/closed?board=side", tiles(page))
+        check("... the Closed card of a person on one board (all of theirs) is plain /closed", tiles(page)[4] == "/closed", tiles(page))
         check("... the chips row has all and their one board", re.findall(r'<a class="bchip" href="([^"]*)"', page) == ["/", "/?board=side"])
         _ab.clear()
         for n in STAND: HITS[n].clear()
@@ -508,7 +556,7 @@ try:
         page = r.text
         check("a person on this server's own board only: the states, rows flat, read in place, no outgoing request", [x[0] for x in states_of(page)] == STATE_IDS and not re.search(SUB, page) and "main#" in boards_html(page) and hits(*STAND) == 0, {n: HITS[n] for n in STAND})
         check("... one board, nothing to add up: no repeated count line under the cards, no `?` for totals, no empty row, and the header's title is the instance's", 'class="bhead"' not in page and 'data-xp="totals"' not in page and '<div class="bnote">' not in page and 'class="btag"' not in page and TITLE_RE.search(page) is not None, None)
-        check("... the Closed card of a person on one board opens that board's page in the shell", tiles(page)[4] == "/closed?board=main", tiles(page))
+        check("... the Closed card of a person on one board is plain /closed, the shell's one address", tiles(page)[4] == "/closed", tiles(page))
         check("... the cards are that board's, and the board's own header is kept as every page of the board has it", cards(page) == [DEE_C[k] for k in KEYS] and 'class="hcards"' in page and '<header class="top">' in page, cards(page))
         check("... its Your move row is dee's decision, drawn with its form", "decide the fifth thing" in page and 'action="/items/a5/answer"' in page, None)
 
@@ -898,8 +946,9 @@ try:
                 for label, pg_ in (("/", allp), ("/?board=side,main", two), ("/?board=main", one)):
                     check(f"{label}: one control, the chips: no ▾ menu at all (the Log out icon is the way out), no board row and no check mark, so the page shows one selection (the chips'), which the title names",
                           re.search(r'<nav class="bchips"', pg_) is not None and 'class="bmi cur"' not in pg_ and 'class="bmi" role="menuitem" href' not in pg_ and "&#10003;" not in pg_ and 'class="bmi' not in pg_ and pg_.count('id="logout-open"') == 1, label)
-                check("... the Closed card opens the review of those two boards, and a page of one board (/?board=main) the board's own", tiles(two)[4] == "/closed?board=main,side" and tiles(one)[4] == "/closed?board=main" and tiles(allp)[4].startswith("/closed?board=main,side,lag"), (tiles(two), tiles(one)))
+                check("... the Closed card of the all-boards page is plain /closed; a subset (two of the boards, or /?board=main) keeps its chips as `/` does", tiles(two)[4] == "/closed?board=main,side" and tiles(one)[4] == "/closed?board=main" and tiles(allp)[4] == "/closed", (tiles(two), tiles(one), tiles(allp)))
                 check("... the review page of the combination is served at the root, whatever the prefix: each board's close cleared at that board's own address", preq("/closed?board=main,side", ADA).status_code == 200 and re.findall(r'class="lclear" method="post"[^>]*action="([^"]*)"', preq("/closed?board=main,side", ADA).text) == ["/main/landed/clear", "/side/landed/clear"])
+                check("... the cards add up those two boards, and no other board is asked, drawn or sent a request", cards(two) == SUM and hits("lag", "bad", "nope", "quiet", "hidden") == 0 and "board-lag" not in two, (cards(two), {n: len(HITS[n]) for n in STAND}))
                 rd1 = preq("/main/closed", ADA)
                 check("... `/main/closed` is a 302 to /closed?board=main, and that address answers 200 with no Location, so the two never loop (the legacy redirect leaves it alone too)", (rd1.status_code, rd1.headers.get("location")) == (302, "/closed?board=main") and (lambda r: r.status_code == 200 and "location" not in r.headers)(preq("/closed?board=main", ADA)), (rd1.status_code, rd1.headers.get("location")))
                 check("... `/main/closed?board=main,side` keeps its combination on the way to the shell", (lambda r: (r.status_code, r.headers.get("location")))(preq("/main/closed?board=main,side", ADA)) == (302, "/closed?board=main,side"))
@@ -914,9 +963,8 @@ try:
                             return seen
                         path = r.headers["location"]
                     return seen + ["loop"]
-                check("... no address loops: /closed?board= and /main/closed?board= (a blank list names none) end at /closed?board=main in at most two hops, as /main/closed and /main/closed?board=main,side do; the shell's own address answers at once", walk("/closed?board=")[-1] == ("/closed?board=main", 200) and walk("/main/closed?board=")[-1] == ("/closed?board=main", 200) and walk("/main/closed")[-1] == ("/closed?board=main", 200) and walk("/main/closed?board=main,side")[-1] == ("/closed?board=main,side", 200) and walk("/closed?board=main") == [("/closed?board=main", 200)] and all("loop" not in w for w in (walk("/closed?board="), walk("/main/closed?board="))), [walk("/closed?board="), walk("/main/closed?board=")])
-                check("... a Clear form's 303 goes back to /closed?board=main, never to /main/closed, from the root address and from the board's", [(r.status_code, r.headers.get("location")) for r in clr] == [(303, "/closed?board=main")] * 2, [(r.status_code, r.headers.get("location")) for r in clr])
-                check("... the cards add up those two boards, and no other board is asked, drawn or sent a request", cards(two) == SUM and hits("lag", "bad", "nope", "quiet", "hidden") == 0 and "board-lag" not in two, (cards(two), {n: len(HITS[n]) for n in STAND}))
+                check("... no address loops: /closed?board= (a blank list names none: the plain shell address, answers at once) and /main/closed?board= end at /closed?board=main in at most two hops, as /main/closed and /main/closed?board=main,side do; the shell's own address answers at once", walk("/closed?board=")[-1] == ("/closed?board=", 200) and walk("/main/closed?board=")[-1] == ("/closed?board=main", 200) and walk("/main/closed")[-1] == ("/closed?board=main", 200) and walk("/main/closed?board=main,side")[-1] == ("/closed?board=main,side", 200) and walk("/closed?board=main") == [("/closed?board=main", 200)] and all("loop" not in w for w in (walk("/closed?board="), walk("/main/closed?board="))), [walk("/closed?board="), walk("/main/closed?board=")])
+                check("... a Clear form's 303 goes back to plain /closed (all boards), never to /main/closed, from the root address and from the board's", [(r.status_code, r.headers.get("location")) for r in clr] == [(303, "/closed")] * 2, [(r.status_code, r.headers.get("location")) for r in clr])
                 check("... each chip of the two is marked, `all` is not, and the links are the same plain ones", 'href="/?board=main" aria-current="true">main' in two and 'href="/?board=side" aria-current="true">side' in two and 'href="/" aria-current' not in two and 'href="/?board=lag" aria-current' not in two, links_of(two)[:4])
                 check("... a board's form posts to its own board: /side/ for side, /main/ for main, and no form of one under the other", all(a.startswith("/side/") for a in actions(part(two, "side"))) and all(a.startswith("/main/") for a in actions(part(two, "main"))) and actions(part(two, "side")) and actions(part(two, "main")))
                 check("... the same combination in another order, or a name twice, is the same page", boards_in(preq("/?board=main,side", ADA).text) == ["main", "side"] and boards_in(preq("/?board=main,side,main", ADA).text) == ["main", "side"])

@@ -46,12 +46,13 @@ def names_boards(query: str) -> bool:
     return any(parse_qs(query).get("board") or [])
 
 
-SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects"})      # the views that the `/` shell draws, each at its own root address with `?board=<name>` (web/routes/my_boards.py `own_view`)
+SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects"})      # the views that the `/` shell draws, each at its own root address with `?board=<name>` (web/routes/my_boards.py `own_view`); `/closed` also plain, for every board of the person's
 
 
 def shell_page(path: str, query: str) -> bool:
-    """True for `/closed`, `/audits`, `/runners` or `/projects` with `?board=...` on a server that offers the `/` shell (routes/my_boards.py): the shell's own address of the view, which stays at the root (the board's `/<name><path>` redirects to it, so it must never redirect back)."""
-    if path not in SHELL_VIEWS or not names_boards(query):
+    """True for `/closed` (plain: every board of the person's, or with `?board=...` a subset) and for `/audits`, `/runners` or `/projects` with `?board=...` on a server that offers the `/` shell (routes/my_boards.py): the shell's
+    own address of the view, which stays at the root (the board's `/<name><path>` redirects to it, so it must never redirect back). Only `/closed` stands without a board in its query."""
+    if path not in SHELL_VIEWS or (path != "/closed" and not names_boards(query)):
         return False
     from stackshot.web.routes import my_boards as _mb
     return _mb.enabled()
