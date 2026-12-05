@@ -144,6 +144,18 @@ _ASSIGN_RX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _SUBCMD_TOOLS = frozenset("git docker npm python python3 pip pip3 uv kubectl systemctl".split())      # a capitalised one of these with one lowercase word after it (`Git status`) is a command; `Python 3.12` and `Docker Desktop` are not
 
 
+_MAKE_NOT_TARGET = frozenset("a an the it its up sure sense room way this that them time progress changes use do do-over amends friends".split())      # `make sure`, `make it`: English, not a target
+_GO_SUBCOMMANDS = frozenset("build run test mod get vet fmt install generate clean list env version work tool".split())
+
+
+def tool_subcommand(low: str, rest: list[str]) -> bool:
+    """`make <target>` and `go <subcommand>`, in lowercase, with exactly one lowercase word after: a command (`make deploy`, `go build`); `make sure`, `go home` and `make it` are English. Both ways of reading
+    a span (_is_span_command, looks_like_command) use this one rule."""
+    if len(rest) != 1 or not (rest[0].isalpha() and rest[0].islower()):
+        return False
+    return (low == "make" and rest[0] not in _MAKE_NOT_TARGET) or (low == "go" and rest[0] in _GO_SUBCOMMANDS)
+
+
 def _path_tok(t: str) -> bool:
     return bool(_PATH_TOK_RX.search(t)) or ("." in t and bool(_DOTTED_PATH_RX.match(t)) and not _VERSION_RX.match(t))
 
@@ -152,7 +164,7 @@ def _is_span_command(span: str) -> bool:
     """A backticked span is a command when it has a space in it and one of these holds: it is a `! ` pane line; it has a flag (`-x`, `--long`, `/x`, `$var`, a `./` or `~/` path) after the first word;
     a `NAME=value` word (`Set FOO=bar`); a path token (a leading `/`, `./`, `~/`, a drive letter, a backslash, or name/parts with a dot such as `docs/readme.md`; a bare `/` between words, `and/or` and
     `Windows 10/11` are none); its first word is a cmdlet (a PowerShell verb, a dash and a noun: `ConvertTo-SecureString x`; `Sign-In` is not one); or its first word, in lowercase, is a known command name
-    (COMMAND_WORDS: `git status`). A first word that is also English (AMBIGUOUS: go, make, find, sort, ...) counts only with an argument-shaped token after it. A capitalised known name counts only when an
+    (COMMAND_WORDS: `git status`). A first word that is also English (AMBIGUOUS: go, make, find, sort, ...) counts only with an argument-shaped token after it, or, in lowercase, `make <target>` and `go <subcommand>` (tool_subcommand: `make deploy`, `go build`; `make sure` and `go home` are English). A capitalised known name counts only when an
     argument-shaped token follows (a flag, a path, a file such as `script.py`) or it is one of _SUBCMD_TOOLS with one lowercase word after it (`Python script.py`, `Git status` run; `Export data`,
     `Source code`, `Kill switch`, `Python 3.12`, `Docker Desktop` are labels, as step_commands.looks_like_command reads them). Anything else with a space (`Open Settings`, `read only`, a value to check) stays inline."""
     if " " not in span.strip():
@@ -173,7 +185,7 @@ def _is_span_command(span: str) -> bool:
         return True
     low = w.lower()
     if low in AMBIGUOUS:
-        return argshaped(rest)
+        return argshaped(rest) or (w == low and tool_subcommand(low, rest))
     if low in COMMAND_WORDS:
         if not w[:1].isupper():
             return True
@@ -308,7 +320,7 @@ def _first_is_command(toks: list[str], fenced: bool) -> bool:
     if _title_name(w):
         return flagshaped(toks[1:])
     if w.lower() in AMBIGUOUS:
-        return argshaped(toks[1:])
+        return argshaped(toks[1:]) or tool_subcommand(w, toks[1:])
     path = w.startswith(("./", "~/", "/", "../", ".\\"))
     if _CMDLET_RX.match(w) or w.startswith(("$", "&")) or re.match(r"^[A-Za-z]:\\", w):
         return multi or fenced
