@@ -108,7 +108,7 @@ g_ax1 = made(r)
 check("the moved page with no agents map: created, the note says so and names the fallback agent the page falls to (the scope's general one)",
       r.startswith("created") and tail(r) == f"(note: projects/example-three has no agents-map line for {EX3_ENG}. The page lists no front agent and no lead; the fallback agent is {MAIN}: ask it to list you or to take this work.)", tail(r))
 g_ax2 = made(mk(EX3_ENG, project="projects/example-three", subject="[home] a second example-three item"))
-g_ax3 = made(mk(EX3_DOCS, project="projects/example-three", mover=EX3_ENG, subject="[home] a third example-three item"))
+g_ax3 = made(mk(EX3_DOCS, project="projects/example-three", mover=EX3_ENG, next=f"{EX3_ENG}: build it\n{EX3_DOCS}: write the docs", subject="[home] a third example-three item"))
 g_x3_done = made(mk(EX3_DOCS, project="projects/example-three", subject="[home] a finished example-three item"))
 r = _wt_update.stackshot_update(item_id=g_late, sender=LATE, priority="p2")
 check("update by the off-map session: the reply ends with the note", tail(r).startswith(f"(note: projects/delta has no agents-map line for {LATE}."), tail(r))
@@ -152,7 +152,7 @@ L = lines(res)
 check("the moved page is caught as having no agents map (the earlier check) and as having sessions its map has no line for (this one)",
       ("projects/example-three", "no agents map") in L and ("projects/example-three", "session off the map") in L, sorted(L))
 f = L[("projects/example-three", "session off the map")]
-check("…the line names each session with the open items it created, moves or is the contact of: a completed item adds nothing", f["name"] == f"{EX3_ENG} (3 items), {EX3_DOCS} (1 item)", f)
+check("…the line names each session with the open items it moves or holds a step of (not the ones it only created): a completed item adds nothing", f["name"] == f"{EX3_ENG} (3 items), {EX3_DOCS} (1 item)", f)
 check("…and the text says what to do, under the audit's clip, with no separator in it", len(f["fix"]) <= 240 and " · " not in f["fix"] and "add its line" in f["fix"] and "-main" not in f["fix"], f["fix"])
 check("…it goes to the agent the page falls to, as the other lines do", f["to"] == MAIN and L[("projects/example-three", "no agents map")]["to"] == MAIN, (f["to"], L[("projects/example-three", "no agents map")]["to"]))
 fd = L.get(("projects/delta", "session off the map")) or {}
@@ -166,9 +166,20 @@ check("once the page lists the sessions the line clears (and so does the no-agen
 REG3 = {**REG, "projects/example-three": page(title="Example Three", name="Example Three", org="", agents={"home-example-three-main": "keeps it", EX3_ENG: "builds it"}, back_agents={EX3_ENG: "builds it"})}
 L3 = lines(PAR.read(REG3, sess(LIVE | {"home-example-three-main"}), None, time.time()))
 check("a map that lists one of the two sessions leaves a line for the other only", L3[("projects/example-three", "session off the map")]["name"] == f"{EX3_DOCS} (1 item)", L3.get(("projects/example-three", "session off the map")))
-many = [{"id": str(i), "status": "open", "updated": time.time(), "state_updated": time.time(), "metadata": {"project": "projects/example-three", "owner": f"home-example-three-{i}"}} for i in range(7)]
+many = [{"id": str(i), "status": "open", "updated": time.time(), "state_updated": time.time(), "metadata": {"project": "projects/example-three", "mover": f"home-example-three-{i}"}} for i in range(7)]
 fm = PAR.offmap(many, REG, ({f"home-example-three-{i}" for i in range(7)}, set()), {})
 check("a page with many such sessions has one line: four named, the rest counted", len(fm) == 1 and fm[0]["name"].count(" (1 item)") == 4 and fm[0]["name"].endswith(" and 3 more"), fm)
+
+# who counts as working on a project: the mover of an open item, or the holder of an open step; never the creator or the contact alone
+WHO = "home-delta-who"
+def it(**meta): return {"id": "1", "status": "open", "updated": time.time(), "state_updated": time.time(), "metadata": {"project": "projects/delta", **meta}}
+def flagged(item): return PAR.offmap([item], REG, ({WHO, MAIN}, set()), NAMES)
+check("a session that only created an open item (owner) raises no finding", flagged(it(owner=WHO, mover=MAIN, next=f"{MAIN}: build it")) == [], flagged(it(owner=WHO, mover=MAIN, next=f"{MAIN}: build it")))
+check("a session that is only the contact of an open item raises no finding", flagged(it(owner=MAIN, mover=MAIN, contact=WHO, next=f"{MAIN}: build it")) == [])
+check("the mover of an open item raises a finding", [x["name"] for x in flagged(it(owner=MAIN, mover=WHO, next=f"{WHO}: build it"))] == [f"{WHO} (1 item)"])
+check("the holder of an open step raises a finding, though it is not the mover", [x["name"] for x in flagged(it(owner=MAIN, mover=MAIN, next=f"{WHO}: build it"))] == [f"{WHO} (1 item)"])
+check("a session whose only step is done raises no finding", flagged(it(owner=MAIN, mover=MAIN, next=f"{MAIN}: build it", steps=[{"text": f"{WHO}: built", "status": "done", "by": WHO, "at": 1}])) == [])
+check("a session whose only step is dropped raises no finding", flagged(it(owner=MAIN, mover=MAIN, next=f"{MAIN}: build it", steps=[{"text": f"{WHO}: built", "status": "dropped", "by": MAIN, "at": 1}])) == [])
 
 # ---- 4. the same line through the audit's delivery
 env = AR.Env(roles={MAIN: {"role": "front"}, BUILD: {"role": "background"}}, registry=lambda: REG, sessions=sess(), fallback=lambda p: MAIN, builder=lambda p: BUILD)

@@ -15,7 +15,7 @@ What counts as a leftover (a page that is retired, done or moved is skipped; so 
                    open or touched in the last `projects.LISTED_DAYS` days (a sub-page's items count for the page above it): and with no lead (`anchors.background_lead`: a live background agent of the project). The configured one front is the contact of every project, so a missing front agent alone is no finding. The line is `no agents map` or
                    `no lead`, the name is the item count. A one-session project lists its one session as its one front agent: a name line is no agent. When the board items cannot be read it says so on stderr and makes none
 
-  session off the map   a live session that created, moves or is the contact of an open item of a project, while the page's agents map (the page, its parent, its hub) has no line for it, and it is listed on no page
+  session off the map   a live session that moves an open item of a project or holds an open step of one (its creator and its contact do not count), while the page's agents map (the page, its parent, its hub) has no line for it, and it is listed on no page
                    or is named for this project (`anchors.off_map`, the rule the write note uses too). One line for each project page: the name lists the sessions with their item counts. A session listed on another
                    project's map is a visitor and is not flagged. The check reads the session list, so it is made only when the session check is
 
@@ -45,6 +45,7 @@ from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.anchors import anchors as _anc  # noqa: E402
+from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.projects import projects as _prj  # noqa: E402
 
 CATEGORY = "page agent lines"
@@ -132,9 +133,18 @@ def agentless(key: str, e: dict[str, Any], reg: dict[str, dict[str, Any]], count
     return {"page": key, "line": LINE_NO_FRONT if gap["kind"] == "no-front-agent" else LINE_NO_AGENTS, "name": n, "fix": FIX_NO_AGENTS}
 
 
+def workers(meta: dict[str, Any]) -> set[str]:
+    """The sessions that work on an open item: its mover (`metadata.mover`) and the actor of each of its open steps (the name that opens a `next` line, `steps.opener`, read from the checklist `steps.view` gives:
+    a done or dropped step names no one, a bare sub-step belongs to the line above). The creator (`owner`) and the contact only asked for the item or follow it, so they are not in it."""
+    out = {str(meta.get("mover") or "").strip()}
+    for st in _steps.view(meta, keeper=str(meta.get("owner") or "")):
+        if st["status"] == _steps.OPEN and not _steps.is_bare(st["text"]):
+            out.add(_steps.opener(st["text"]).strip())
+    return out - {""}
+
+
 def offmap(items: Any, reg: dict[str, dict[str, Any]], sessions: Sessions, nm: dict[str, str] | None = None) -> list[dict[str, str]]:
-    """The `session off the map` findings: for each active `type: project` page, the live sessions (`sessions` = sala's (names, aliases)) that created (`metadata.owner`), move (`metadata.mover`) or are the contact
-    (`metadata.contact`) of an open item of the project and that `anchors.off_map` says its agents map has no line for. One finding for a page, the name = the sessions with their item counts (the first OFFMAP_SHOWN,
+    """The `session off the map` findings: for each active `type: project` page, the live sessions (`sessions` = sala's (names, aliases)) that move (`metadata.mover`) an open item of the project or hold an open step of it (`workers`; the item's creator and contact do not count) and that `anchors.off_map` says its agents map has no line for. One finding for a page, the name = the sessions with their item counts (the first OFFMAP_SHOWN,
     most items first, then a count of the rest), keyed by the page that holds the map (the hub's, for a page with a `hub:` line)."""
     names, aliases = sessions
     live = names | aliases
@@ -154,7 +164,7 @@ def offmap(items: Any, reg: dict[str, dict[str, Any]], sessions: Sessions, nm: d
             continue
         page = _anc.hub_of(root, reg)
         meta = t.get("metadata") if isinstance(t.get("metadata"), dict) else {}
-        for s in {str(meta.get(k) or "").strip() for k in ("owner", "mover", "contact")} - {""}:
+        for s in workers(meta):
             who = _anc.off_map(s, root, reg, nm, live)
             if who:
                 per.setdefault(page, {}).setdefault(who, set()).add(str(t.get("gid") or gid))
