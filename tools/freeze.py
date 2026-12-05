@@ -39,7 +39,8 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import move_item as _mi                               # noqa: E402  (board resolution and store reads, shared with the move tool; imports no server module)
+import move_item as _mi                               # noqa: E402  (board resolution and store reads, shared with the move tool; it imports stackshot.core.config, which fixes its config file at import)
+from stackshot.core import config as _cfg            # noqa: E402  (the config the server modules load: boot() holds it against the named board's)
 
 SUBJECT = "Freeze: "
 MARK = "freeze item (tools/freeze.py)"
@@ -51,12 +52,12 @@ class FreezeError(Exception):
 
 
 def boot(board: "_mi.Board") -> None:
-    """Point the server modules at the board's config. STACKSHOT_CONFIG is read when they are imported, so it is set first; a process that already imported them under another config is refused."""
-    want = str(board.config.resolve())
-    have = os.environ.get("STACKSHOT_CONFIG", "")
-    if "stackshot.core.config" in sys.modules and have and str(Path(have).resolve()) != want:
-        raise FreezeError(f"the server modules are already loaded under {have}, not {want}")
-    os.environ["STACKSHOT_CONFIG"] = want
+    """Refuse (FreezeError, exit 2, nothing written) unless the config the server modules loaded is the named board's. stackshot.core.config fixes its file at import (STACKSHOT_CONFIG, else the
+    default config), so a tool started on another config would classify one board and write the other. `main(reexec=True)` starts the tool again under the board's config before any write."""
+    want = Path(board.config).resolve()
+    have = Path(_cfg.PATH).resolve()
+    if have != want:
+        raise FreezeError(f"the server modules loaded {have}, not the config of board {board.name} ({want}): nothing was written; run the tool with STACKSHOT_CONFIG={want}")
     from stackshot.web import server                  # noqa: F401  (installs the hooks the write path reads)
 
 
@@ -102,6 +103,8 @@ def verdict(board: "_mi.Board", item: dict[str, Any]) -> str:
         return "already parked (a hold, a wake or an until)"
     if _states.stored(item) == "doing":
         return "in stored state doing"
+    if _wt.wake_value(meta):
+        return "carrying a hand-off wake (it would release at its own date, not at the thaw)"
     who = mod.mover or ""
     if not who or _members.is_member(who):
         return "awaiting the owner's decision" if who else "with no session as its mover"
@@ -153,37 +156,54 @@ def create(board: "_mi.Board", reason: str, items: list[str], sender: str, proje
     from stackshot.web.tools import create as _wt_create
     from stackshot.service import update as _update_svc
     desc = f"- Goal: hold {len(fit)} items until this one closes\n- This is a {MARK}: the items below wait after it\n- Items: {', '.join(fit)}\n- Done when {reason} is over; close it to wake them all"
-    reply = _wt_create._create(subject=SUBJECT + reason, description=desc, project=project_of(board, fit, project), owner=sender, needs=[mover], mover=mover,
-                               next=f"{mover}: keep the freeze open until {reason} is over, then close it")
+    proj = project_of(board, fit, project)              # before any write: items in more than one project need --project
+    try:
+        reply = _wt_create._create(subject=SUBJECT + reason, description=desc, project=proj, owner=sender, needs=[mover], mover=mover,
+                                   next=f"{mover}: keep the freeze open until {reason} is over, then close it")
+    except Exception as e:  # noqa: BLE001
+        print(f"refused: the freeze item was not created, nothing is frozen: {e}", file=out)
+        return 1
     m = re.search(r"created ([a-z]\d+)", reply or "")
     if not m:
         print(f"the freeze item was not created: {reply}", file=out)
         return 1
     fid = m.group(1)
     print(f"freeze item {fid}: {reply.strip().splitlines()[0] if reply else ''}", file=out)
-    bad = 0
+    done: list[str] = []
+    failed: list[str] = []
     for g in fit:
         try:
             _update_svc._update(g, sender=sender, after=[fid])
         except Exception as e:  # noqa: BLE001
             print(f"refused {g}: {e}", file=out)
-            bad += 1
+            failed.append(g)
             continue
         now = read(board, g) or {}
-        if fid not in (_mi.meta_of(now).get("after") or []) or not _held(board, now, fid):
-            print(f"not held {g}: the write was accepted but the item does not wait after {fid}", file=out)
-            bad += 1
-        else:
+        if _held(board, now, fid):
             print(f"frozen {g}", file=out)
-    print(f"{len(fit) - bad} frozen, {len(unfit)} skipped, {bad} failed; the server's 14-day backstop wakes them by that day if the freeze stays open", file=out)
+            done.append(g)
+        else:
+            meta = _mi.meta_of(now)
+            print(f"not held {g}: the write was accepted but the item does not wait after {fid} (stored wait kind {meta.get('wait_kind') or '-'}, until {meta.get('until') or '-'})", file=out)
+            failed.append(g)
+    print(f"{len(done)} frozen, {len(unfit)} skipped, {len(failed)} failed; the server's 14-day backstop wakes them by that day if the freeze stays open", file=out)
+    if failed:
+        print(f"partly frozen: freeze item {fid} holds {', '.join(done) or 'no item'}; failed: {', '.join(failed)}. Nothing is rolled back: completing {fid} thaws the frozen ones; look at the failed ones with `freeze status --board {board.name}` and their own state", file=out)
     print(f"thaw: {thaw_text(fid, reason)}", file=out)
-    return 1 if bad else 0
+    return 1 if failed else 0
 
 
 def _held(board: "_mi.Board", item: dict[str, Any], fid: str) -> bool:
+    """Read back from the store: the item is open and stores `after` the freeze item, which is open; its wait reads as one on an item, with the end day stored, and the model reads it as waiting."""
     from stackshot.model import model as _model
-    mod = _model.derive(item, time.time(), lambda it: [fid])
-    return item.get("status") == "open" and mod.state == _model.WAITING
+    from stackshot.waits import waiting as _wt
+    meta = _mi.meta_of(item)
+    if item.get("status") != "open" or (read(board, fid) or {}).get("status") != "open" or fid not in _wt.after_of(meta):
+        return False
+    if _wt.kind_of(meta) != "item" or not _wt.stored_until(meta):
+        return False
+    mod = _model.derive(item, time.time(), lambda it: [g for g in _wt.after_of(_mi.meta_of(it)) if (read(board, g) or {}).get("status") == "open"])
+    return mod.state == _model.WAITING
 
 
 def status(board: "_mi.Board", freeze: str = "", out: Any = None) -> int:
@@ -191,22 +211,30 @@ def status(board: "_mi.Board", freeze: str = "", out: Any = None) -> int:
     boot(board)
     files = _mi.item_files(board)
     items = {g: _mi.read_item(p) for g, p in files}
-    freezes = [g for g, it in items.items() if it and it.get("status") == "open" and str(it.get("subject") or "").startswith(SUBJECT) and MARK in str(it.get("description") or "")]
+    freezes = [g for g, it in items.items() if it and str(it.get("subject") or "").startswith(SUBJECT) and MARK in str(it.get("description") or "")]
     if freeze:
         freezes = [g for g in freezes if g == gid_of(board, freeze)]
-    if not freezes:
-        print(f"no open freeze item on board {board.name}", file=out)
-        return 0
+    stuck = shown = 0
     for f in freezes:
         waiters = [g for g, it in items.items() if it and it.get("status") == "open" and f in (_mi.meta_of(it).get("after") or [])]
-        print(f"{f}: {items[f]['subject']}  ({len(waiters)} waiting)", file=out)
+        closed = items[f].get("status") == "completed"
+        if closed and not waiters:
+            continue
+        shown += 1
+        if closed:
+            stuck += len(waiters)
+            print(f"{f}: {items[f]['subject']}  is closed, but {len(waiters)} item(s) still wait after it (the release did not reach them; each is released by its own end day, or by `update clear_after`)", file=out)
+        else:
+            print(f"{f}: {items[f]['subject']}  ({len(waiters)} waiting)", file=out)
         for g in waiters:
             meta = _mi.meta_of(items[g])
             print(f"  {g}: {items[g].get('subject')}  until {meta.get('until') or '-'}", file=out)
-    return 0
+    if not shown:
+        print(f"no open freeze item on board {board.name}", file=out)
+    return 1 if stuck else 0
 
 
-def main(argv: "list[str] | None" = None) -> int:
+def main(argv: "list[str] | None" = None, reexec: bool = False) -> int:
     ap = argparse.ArgumentParser(prog="freeze", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create", help="make a freeze item and hold the fit items behind it")
@@ -225,6 +253,10 @@ def main(argv: "list[str] | None" = None) -> int:
     a = ap.parse_args(argv)
     try:
         board = _mi.resolve_board(a.board, a.boards_dir)
+        if reexec and Path(board.config).resolve() != Path(_cfg.PATH).resolve() and not os.environ.get("FREEZE_REEXEC"):
+            os.environ["STACKSHOT_CONFIG"] = str(Path(board.config).resolve())      # the server modules read it at import: start again under the board's own config, before any write
+            os.environ["FREEZE_REEXEC"] = "1"
+            os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *(argv if argv is not None else sys.argv[1:])])
         if a.cmd == "create":
             return create(board, a.reason.strip(), a.items, a.sender, a.project, a.mover, a.skip_unfit)
         return status(board, a.freeze)
@@ -234,4 +266,4 @@ def main(argv: "list[str] | None" = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(reexec=True))
