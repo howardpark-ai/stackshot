@@ -148,10 +148,19 @@ def real_fetch(u: Unit) -> str:
     return str(body.get("running_commit") or "")
 
 
+COMMIT_RE = re.compile(r"[0-9a-fA-F]{4,64}")      # a commit read from a site is hex or it is nothing: it never reaches git, where a leading "-" would be an option
+
+
+def is_commit(s: object) -> bool:
+    return isinstance(s, str) and COMMIT_RE.fullmatch(s) is not None
+
+
 def real_ancestor(root: Path) -> Callable[[str, str], bool | None]:
     def f(a: str, b: str) -> bool | None:
+        if not (is_commit(a) and is_commit(b)):
+            return None
         try:
-            rc = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", a, b], capture_output=True, timeout=20).returncode
+            rc = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", "--end-of-options", a, b], capture_output=True, timeout=20).returncode
         except (OSError, subprocess.SubprocessError):
             return None
         return True if rc == 0 else False if rc == 1 else None
@@ -164,9 +173,11 @@ def real_restarts(root: Path) -> Callable[[str, str, str], bool | None]:
     cache: dict[tuple[str, str], frozenset[str] | None] = {}
 
     def flags(running: str, live: str) -> frozenset[str] | None:
+        if not (is_commit(running) and is_commit(live)):
+            return None
         if (running, live) not in cache:
             try:
-                d = subprocess.run(["git", "-C", str(root), "diff", "--name-only", running, live], capture_output=True, timeout=20)
+                d = subprocess.run(["git", "-C", str(root), "diff", "--name-only", "--end-of-options", running, live], capture_output=True, timeout=20)
                 r = subprocess.run(["bash", str(root / "deploy.sh"), "--restarts-for"], input=d.stdout, capture_output=True, timeout=20) if d.returncode == 0 else None
                 cache[(running, live)] = frozenset(r.stdout.decode("utf-8", "replace").split()) if r is not None and r.returncode == 0 else None
             except (OSError, subprocess.SubprocessError):

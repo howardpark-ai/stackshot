@@ -263,4 +263,14 @@ check("deploy.sh --restarts-for with no files prints nothing", out.returncode ==
 out = subprocess.run(["bash", str(dsh), "--restarts-for"], input=b"stackshot/web/i18n_catalog.json\n", capture_output=True, timeout=60)
 check("deploy.sh --restarts-for: the i18n catalog alone restarts the server, its minute runner and the units that follow the server (the loader reads it once at import)", out.returncode == 0 and out.stdout.decode().split() == ["server", "minute", "door", "signin"], out)
 
+# a commit is read from the site (running_commit): it is hex of 4 to 64 characters or it never reaches git, and it is never taken for an option
+(rt / "deploy.sh").write_bytes((pathlib.Path(STACK) / "deploy.sh").read_bytes())
+PWN = T / "pwn-uf"
+for bad in ("-x", f"--output={PWN}", "unknown", "abc", "a" * 65, "", "abc def", "abc\n"):
+    check(f"real rule: running {bad[:20]!r} is not a commit, restarts says None (git cannot say), not False", UF.real_restarts(rt)("stackshot.service", bad, c_test) is None)
+    check(f"real rule: {bad[:20]!r} as the live commit gives None", UF.real_restarts(rt)("stackshot.service", base, bad) is None)
+    check(f"real ancestor: {bad[:20]!r} on either side is None", UF.real_ancestor(rt)(bad, c_test) is None and UF.real_ancestor(rt)(base, bad) is None)
+check("a hostile commit never reaches git: the --output file was not written", not PWN.exists())
+check("real rule: valid short and full hex still answer", UF.real_restarts(rt)("stackshot.service", base[:7], c_code[:7]) is True and UF.real_ancestor(rt)(base, c_code) is True and UF.real_ancestor(rt)(c_code, base) is False)
+
 print(("ok" if not fails else "FAILED") + f": unit freshness scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
