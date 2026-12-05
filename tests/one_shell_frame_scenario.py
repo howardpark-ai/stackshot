@@ -147,7 +147,7 @@ app = server.mcp.http_app()
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
 COOKIE_BEA = _signin._ui_sign(json.dumps({"email": BEA, "exp": time.time() + 3600}))
 SHELL = "/?board=main&canvas=7"
-FRAME = {"sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe"}
+FRAME = {"sec-fetch-mode": "cors"}      # a script or a frame (not a page opened by a person): the plain 401
 NAV = {"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
 unesc = lambda s: s.replace("&amp;", "&")
 try:
