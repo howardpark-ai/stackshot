@@ -1069,6 +1069,10 @@ def _landing() -> str:
     """Where the logo goes: `/`, the page of every board the person is on, on a server that offers one (routes/my_boards.py enabled); else this board's own home."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return "/" if _mb.enabled() else under("/")
+def _view(path: str) -> str:
+    """The address of a view the side panel and the count cards link to (`/audits`, `/runners`, `/projects`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    return _mb.own_view(path) if _mb.enabled() else under(path)
 def _logout_ui() -> str:
     from stackshot.web.routes import my_boards as _mb      # at the call, as `_landing` does
     return _mb.logout_ui()
@@ -3262,7 +3266,7 @@ class Board:
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
                 f'<title>{esc(name)}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_PANEL_BODY}<div id="layout"><main id="top">' + self.page_header() +
-                f'<p class="pjback"><a href="{under("/projects")}">{_t("routing.back")}</a></p><h1>{esc(name)}</h1>' + (f'<p class="sub pjgroup">{esc(self.landed_scope(self.row_of(k) or k)[0])}</p>' if len(_prj.scopes()) > 1 and not self.label_scope(k) else "") + (f'<p class="sub"><a href="{esc(mirror)}" target="_blank" rel="noopener">{_t("routing.gbrain_page")}</a></p>' if mirror else "")
+                f'<p class="pjback"><a href="{_view("/projects")}">{_t("routing.back")}</a></p><h1>{esc(name)}</h1>' + (f'<p class="sub pjgroup">{esc(self.landed_scope(self.row_of(k) or k)[0])}</p>' if len(_prj.scopes()) > 1 and not self.label_scope(k) else "") + (f'<p class="sub"><a href="{esc(mirror)}" target="_blank" rel="noopener">{_t("routing.gbrain_page")}</a></p>' if mirror else "")
                 + f'<p class="sub">{_t("routing.sub", summary=esc(summary))}' + ("" if pilot else f' · {_t("routing.no_rulings")}')      # a page the router never rules says so; why is behind the "?"
                 + f' {_xp.explain("routing", _t("routing.help_pilot" if pilot else "routing.help_plain"), _t("routing.sec_notices"))}</p>'
                 + self.sent_notes_html() + (fold("plan", _t("routing.sec_plan"), n_plan, plan_body) if n_plan else "") + fold("items", _t("routing.sec_items"), n_items, items_body, more=(f' <span class="count dim">{_t("routing.verifying", n=n_ver)}</span>' if n_ver else "") + (f' <span class="count dim">{_t("routing.completed", n=n_done)}</span>' if n_done else ""))
@@ -3572,7 +3576,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         audit.py needs only config). Hidden only when the audit is not enabled; a status that cannot be read leaves the card hidden and empty for the script to fill."""
         z = _cfg.tz()
         head = f'<div id="audit" class="pc audit" data-tz="{esc(str(z))}"'
-        name = f'<b class="lbl mh"><a class="nm" href="{under("/audits")}">{esc(_t("panel.audit.name"))}</a><button type="button" id="audit-now"{{dis}}>{esc(_t("panel.audit.now"))}</button></b>'      # the card's name row: the link to the page, and the text link beside it (a real button, styled as a link in _RUN_CSS: no .b)
+        name = f'<b class="lbl mh"><a class="nm" href="{_view("/audits")}">{esc(_t("panel.audit.name"))}</a><button type="button" id="audit-now"{{dis}}>{esc(_t("panel.audit.now"))}</button></b>'      # the card's name row: the link to the page, and the text link beside it (a real button, styled as a link in _RUN_CSS: no .b)
         tail = ' <span class="a-msg" role="status" aria-live="polite"></span></div>'
         try:
             from stackshot.audit import audit as _audit
@@ -4273,6 +4277,12 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
         return _mb.own_closed() if _mb.enabled() else under("/closed")
 
+    @staticmethod
+    def _home_at() -> str:
+        """Where the four list cards of a page that is not home go: `/?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py), else this board's own `under("/")`; `#your-move` and so on follow."""
+        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+        return _mb._scope_href(_mb.own_name()) if _mb.enabled() else under("/")
+
     def home_counts(self, lists=None, off_home=False, totals=None, closed_href=""):
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):
         one card per count, the number over its label, each a link: Your move, On agent, Queued for release and Waiting to their lists, Closed to the Closed page (/closed, the Landed page renamed).
@@ -4285,7 +4295,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         `lists` is home_lists() (default: drawn here, so a page that is not home gets the same four counts home shows from the same code). `off_home=True` (every page but home): the four list cards link to home
         with that list open (`/#your-move` and so on: home opens the section a hash names, _FOLD_JS), where on home itself they are the bare `#your-move` that filters in place."""
         lists = self.home_lists() if lists is None and totals is None else lists
-        at = under("/") if off_home else ""
+        at = self._home_at() if off_home else ""
         def card(href, cls, label, n, tip="", short="", new=0):
             t = f' title="{esc(tip)}"' if tip else ""
             if short and label.startswith(short): label = f'{short}<span class="more">{label[len(short):]}</span>'      # the short form is the label's start: narrow, the rest is clipped away but stays for a screen reader
@@ -4660,7 +4670,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
             cards = []
             for c in _runners.counts(snap):
                 t = _runners.card_total(c)
-                cards.append(f'<a class="pc rc" href="{under("/runners")}" target="_blank" rel="noopener"><b class="rn">{esc(c["box"])}</b>'
+                cards.append(f'<a class="pc rc" href="{_view("/runners")}" target="_blank" rel="noopener"><b class="rn">{esc(c["box"])}</b>'
                              f'<span class="rv {t["cls"]}">{esc(t["text"])}</span><span class="go" aria-hidden="true">↗</span></a>')
             return _top_fold("runners", head, f'{note}<div class="rlist">{"".join(cards)}</div>', is_open=True)
         def projects_panel_html():
@@ -4676,7 +4686,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
                 ks = [k for k in keys if self.proj_scope(k) == sc]
                 n, nfin = len(ks), sum(1 for k in ks if self.finished(k))
                 tip = f' title="{esc(_t("panel.projects.tip", active=n - nfin, archived=nfin))}"' if nfin else ""
-                cards.append(f'<a class="pc rc" href="{under("/projects")}#{self.scope_anchor(sc)}"{tip}><b class="rn">{esc(sc)}</b>'
+                cards.append(f'<a class="pc rc" href="{_view("/projects")}#{self.scope_anchor(sc)}"{tip}><b class="rn">{esc(sc)}</b>'
                              f'<span class="rv">{esc(_t("panel.projects.one" if n == 1 else "panel.projects.many", n=n))}</span><span class="go" aria-hidden="true">→</span></a>')
             return _top_fold("projects-panel", head, f'<div class="rlist">{"".join(cards)}</div>', is_open=True)
         # one card per machine, its name inside as the card's first label, the cards stacked one to a row in the side
