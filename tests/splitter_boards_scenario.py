@@ -24,6 +24,7 @@ CADDYUNIT = "stackshot-splitter.Caddyfile"
 (T / "caddy").write_text('#!/bin/sh\n[ "$1" = version ] || exit 64\necho "v2.11.8 h1:abcdef="\n'); (T / "caddy").chmod(0o755)
 ENV = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}
 ENV["PATH"] = f"{T}/bin:" + os.environ.get("PATH", "")
+ENV["UV_PROJECT_ENVIRONMENT"] = str(T / "uv-env"); ENV.pop("VIRTUAL_ENV", None)      # install.sh's `uv run` installs the project into its environment: a private one, never the shared test environment other runs on this box use at the same time
 (T / "bin").mkdir()
 for n_ in ("sudo", "loginctl", "systemctl"):
     (T / "bin" / n_).write_text('#!/bin/sh\nexit 0\n'); (T / "bin" / n_).chmod(0o755)

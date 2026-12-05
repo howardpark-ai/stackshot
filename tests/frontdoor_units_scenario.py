@@ -51,6 +51,7 @@ CADDY = fake_caddy("caddy-new", "v2.11.8 h1:abcdef=")
 
 ENV = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}
 ENV.update({"PATH": f"{T}/bin:" + os.environ.get("PATH", ""), "STACKSHOT_SYSTEM_UNIT_DIR": str(T / "etc-systemd")})
+ENV["UV_PROJECT_ENVIRONMENT"] = str(T / "uv-env"); ENV.pop("VIRTUAL_ENV", None)      # install.sh's `uv run` installs the project into its environment: a private one, never the shared test environment other runs on this box use at the same time
 
 # ---------------------------------------------------------------- configs
 def conf(name, tables=(), server_port=18010, splitter_port=18020, door_port=18030, signin_port=18031, header="X-Forwarded-User", caddy=CADDY, path="/mcp", splitter_extra=""):

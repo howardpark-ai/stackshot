@@ -49,6 +49,7 @@ ENV = {**os.environ, "HOME": str(HOME), "STACKSHOT_URL": "http://127.0.0.1:9",  
 for k in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG", "STACKSHOT_URL", "STACKSHOT_FLEET_DIR", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
           "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"):
     ENV.pop(k, None)
+ENV["UV_PROJECT_ENVIRONMENT"] = str(T / "uv-env"); ENV.pop("VIRTUAL_ENV", None)      # install.sh's `uv run` installs the project into its environment: a private one, never the shared test environment other runs on this box use at the same time
 SS = os.path.join(STACK, "bin", "stackshot")
 DATA = T / "data"; CFG = HOME / ".config/stackshot/stackshot.toml"; SEC = HOME / ".config/stackshot"
 fails = []; ran = []
