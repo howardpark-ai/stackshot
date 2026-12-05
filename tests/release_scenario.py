@@ -98,7 +98,7 @@ RELEASED_ARGS = "released | --pr | https://github.com/example-owner/stackshot/pu
 check("clean (main's tests first): once it is live the server is asked to settle the PR's items, once, after the green report, naming the merge",
       len(s["released"]) == 1 and s["released"][0] == RELEASED_ARGS + MERGE
       and "items of PR #23: closed a1" in s["log"] and s["log"].index("done: ") < s["log"].index("items of PR #23"), (s["released"], s["log"]))
-check("clean: the items call goes through the server extra (uv run --project <checkout> --locked --extra server python client.py released), the python that has the registry database's driver, not the bare system python3",
+check("clean: the items call goes through the server extra (uv run with the checkout as project, locked, the server extra), the python that has the registry database's driver, not the bare system python3",
       len(s["uv"]) == 1 and s["uv"][0] == f"run --project {s['dir']}/box --locked --extra server python stackshot/fleet/client.py released --pr https://github.com/example-owner/stackshot/pull/23 --sha {MERGE}", s["uv"])
 check("clean: no branch call besides the one lookup (the branch is already gone)", len(refchecks(s)) == 1 and not deletes(s), s["gh"])
 s = scenario("clean-uv-fails", merge="ok", uv_fail="1")
