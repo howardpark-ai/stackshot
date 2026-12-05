@@ -21,8 +21,7 @@ import json
 import re
 import sys
 import time
-from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from fastmcp.exceptions import ToolError
 
@@ -71,6 +70,10 @@ from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _load, _shown_ids
+from stackshot.service import update_hooks as _update_hooks
+from stackshot.service.update_close import (CLOSE_DEFAULT_ARGS, CLOSE_REASON_DEFAULT, CLOSE_REASON_DROPPED, CLOSE_TEXT_DEFAULT, CLOSE_TEXT_DROPPED, SERVER_ARGS,  # noqa: F401  (re-exported: the names of update)
+                                            _arg_passed, _close_default, close_extra_args)
+from stackshot.service.update_hooks import Hooks, _hooks, install  # noqa: F401  (re-exported: the names of update)
 from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import handoff as _ho
 from stackshot.waits import server_fixes as _sf
@@ -98,162 +101,10 @@ _DROPPED_NOTE_LINK_MAX = 300    # a cut that would fall inside a link runs on to
 _FILING_ONLY = frozenset({"project", "subject", "priority", "owner_name", "observers", "tell_him", "contact", *_model.MODEL_FIELDS, "clear_goal", "clear_mover", "clear_then", "clear_wait"})
 
 
-@dataclass(frozen=True)
-class Hooks:
-    """What an update still reaches in server.py (the notices and helpers it shares with the create tool, the close and the telling, the per-write flags and a few constants), in the names they have there without the leading underscore;
-    web/wiring.py builds one and gives it to `install`. A gate raises `ToolError` itself; a flag is a function that reads (or, `close_was_set`, writes) the thread-local."""
-    after_open: Callable[..., Any]
-    anchor_wait_gate: Callable[..., Any]
-    ask_none: tuple[str, ...]      # the words that mean no ask, no observers, no check (server._ASK_NONE)
-    ask_owed: Callable[..., Any]
-    basis_put: Callable[..., Any]
-    basis_words: str                  # how the wait_basis gate names what a park waits on (owner_words._BASIS_WORDS)
-    cap_ok_drop: Callable[..., Any]
-    cap_ok_put: Callable[..., Any]
-    contact_alive: Callable[..., Any]
-    contact_fronts: Callable[..., Any]
-    contact_same: Callable[..., Any]
-    date_only_wait: Callable[..., Any]
-    date_parked: Callable[..., Any]
-    eff_state: Callable[..., Any]
-    evwait_gate: Callable[..., Any]
-    evwait_preread: Callable[..., Any]
-    fallback_wait_date: Callable[..., Any]
-    finishes_own_line: Callable[..., Any]
-    fmt: Callable[..., Any]
-    form_notes: Callable[..., Any]
-    gate_ask: Callable[..., Any]
-    gate_options: Callable[..., Any]
-    handoffs_in: Callable[..., Any]
-    hold_held_by: Callable[..., Any]
-    hold_set: Callable[..., Any]
-    is_held: Callable[..., Any]
-    lift_ask: Callable[..., Any]
-    machine_note: Callable[..., Any]
-    contact_main: Callable[..., Any]
-    model_apply: Callable[..., Any]
-    model_guards_on: Callable[..., Any]
-    model_of: Callable[..., Any]
-    nag: Callable[..., Any]
-    name_on_write: Callable[..., Any]
-    next_put: Callable[..., Any]
-    owed_mark: Callable[..., Any]
-    owner_quote_on: Callable[..., Any]
-    owner_state_mover: Callable[..., Any]
-    owner_then_default: Callable[..., Any]
-    then_stands: Callable[..., Any]
-    owner_want: Callable[..., Any]
-    parse_wake: Callable[..., Any]
-    publish: Callable[..., Any]
-    record_fixes: Callable[..., Any]
-    owing_note: Callable[..., Any]
-    release_after: Callable[..., Any]
-    render_hold_at: Callable[..., Any]     # web/render.py's hold_at, option_lines, same_ref and when_words (web/ sits above this module)
-    render_option_lines: Callable[..., Any]
-    render_same_ref: Callable[..., Any]
-    render_when_words: Callable[..., Any]
-    said_note: Callable[..., Any]
-    scoped_anchors: Callable[..., Any]
-    session_id: Callable[..., Any]
-    session_roster: Callable[..., Any]
-    state_apply: Callable[..., Any]
-    state_end: Callable[..., Any]
-    store_ref: Callable[..., Any]
-    switchover_on: Callable[..., Any]
-    update: Callable[..., Any]
-    wait_end_sent_back: Callable[..., Any]
-    wake_at: Callable[..., Any]
-    wake_event_set: Callable[[], None]     # wake the minute loop at once (runner.wake(): the event and the wake file) when a wake or a hold changed
-    wake_park_line: Callable[..., Any]
-    wake_step_note: Callable[..., Any]
-    wake_window_note: Callable[..., Any]
-    watch_on_write: Callable[..., Any]
-    writer_owes: Callable[..., Any]
-    zone: Callable[..., Any]               # the board's time zone as server.py holds it (ZONE, read when the reply is made): the confirm reply says when in it
-
-
-_hooks_: Hooks | None = None
-
-
-def install(hooks: Hooks) -> None:
-    """Give the update the gates and notices that are still server.py's (once, at its import)."""
-    global _hooks_
-    _hooks_ = hooks
-
-
-def _hooks() -> Hooks:
-    if _hooks_ is None:
-        raise RuntimeError("the update has no hooks installed (web/wiring.py installs them, called from web/server.py at its import)")
-    return _hooks_
-
-
-CLOSE_REASON_DEFAULT = "closed with every step done (set by the server)"
-CLOSE_TEXT_DEFAULT = "- every step is done (set by the server)"
-CLOSE_REASON_DROPPED = "closed with every step done or dropped (set by the server)"      # the same words when a step was dropped
-CLOSE_TEXT_DROPPED = "- every step is done or dropped (set by the server)"
-CLOSE_DEFAULT_ARGS = frozenset({"item_id", "sender", "status", "outcome", "reason", "outcome_text", "description", "superseded_by", "said", "done", "dropped"})      # the allow list of the server's default close: the close's own fields (description is the old name of outcome_text in a close), the owner's recorded words and the step marks. A close that passes any other argument, today's or one added later, gets no default: it is judged as it was before the default existed, so nothing a writer sent is ever thrown away
-SERVER_ARGS = frozenset({"fixes", "until_wait", "busy_note", "route_record"})      # the arguments of update_unlocked the tool layer or the server computes itself, never a caller's (route_record: a script route's step write, item_sync.py, which never closes; every other one is a parameter of the update tool)
-
-
-def _arg_passed(v: Any) -> bool:
-    """Does a call pass this argument: anything but None, False, 0 or a blank string (an empty list or dict is passed: it clears)."""
-    if v is None or v is False or (isinstance(v, int) and not isinstance(v, bool) and v == 0):
-        return False
-    return not (isinstance(v, str) and not v.strip())
-
-
-def close_extra_args(args: dict[str, Any]) -> list[str]:
-    """The arguments a close passes beside CLOSE_DEFAULT_ARGS (sorted; the server's own SERVER_ARGS aside): only with none may the server fill in a close's outcome."""
-    return sorted(k for k, v in args.items() if k not in CLOSE_DEFAULT_ARGS and k not in SERVER_ARGS and _arg_passed(v))
-
-
-def _close_default(gid: str, item_was: dict[str, Any], keeper: str, done: Any, dropped: Any, outcome: str, reason: str, outcome_text: str, superseded_by: str,
-                   extra: list[str], tool: bool = False) -> tuple[str, str, str, str, str, list[str]]:
-    """A close that leaves out its outcome, reason or outcome_text, on an item with no open step and at least one done (counting the steps this call marks), is accepted: the server
-    writes outcome done, the reason CLOSE_REASON_DEFAULT and the bullet CLOSE_TEXT_DEFAULT for the parts the caller left out (the parts it gave stay as given). → (outcome, reason, outcome_text,
-    the line that tells what the server wrote ("" when nothing was defaulted), why nothing could be ("" when the close is complete, or is not one this default reads),
-    the fields the server wrote (the item's mark, OUTCOME_SERVER_KEY)).
-    Two rules switch it off whole, and the close is then judged as it was before this default existed (gate_close's refusal, word for word): the call passes an argument outside
-    CLOSE_DEFAULT_ARGS (`extra`: close_extra_args), or the item as it stood waits on the owner in any form (gates.owner_waiting). A step the call marks done or dropped is an open one
-    (steps.resolve refuses any other), and an open step of his is a wait on him: only a session's own steps are closed past by a default.
-    An open step, no step at all, or a done check on the item that has not passed (one that has closes the item itself) leaves the close as the caller sent it too: the gate refuses it and says why.
-    `tool`: the complete tool's own close, which takes no marks: its refusal names only what it takes."""
-    if (outcome and reason and outcome_text) or superseded_by or outcome not in ("", "done"):
-        return outcome, reason, outcome_text, "", "", []
-    m = item_was.get("metadata") or {}
-    if extra or _gates.owner_waiting(m):
-        return outcome, reason, outcome_text, "", "", []      # an argument outside the allow list, or an item that waits on the owner: the close as sent, refused as before
-    try:
-        steps = _steps.view(m, keeper=keeper)
-        dropped_now = set(_steps.resolve(steps, dropped, "dropped"))
-        marked = {*_steps.resolve(steps, done, "done"), *dropped_now}
-    except _steps.StepError:
-        return outcome, reason, outcome_text, "", "", []      # the marks cannot be read: they are refused on their own, and no default is guessed past them
-    wrote = [n for n, v in (("outcome", outcome), ("reason", reason), ("outcome_text", outcome_text)) if not v]
-    them = "them" if len(wrote) > 1 else "it"
-    open_ix = [i + 1 for i, st in enumerate(steps) if st["status"] == _steps.OPEN and i not in marked]
-    many = len(open_ix) > 1
-    open_words = f"step{'s' if many else ''} {', '.join(str(i) for i in open_ix[:8])}{' and more' if len(open_ix) > 8 else ''} {'are' if many else 'is'} still open"
-    chk = " ".join(str(m.get("check") or "").split())
-    if chk:
-        return outcome, reason, outcome_text, "", (f"Nothing is written and the item stays open: the server fills in {', '.join(wrote)} only on a close that leaves nothing behind, and "
-                                                   + "; ".join([f"the item's done check ({_clip_line(chk, 60)}) has not passed", *([open_words] if open_ix else [])]) + f". Pass {', '.join(wrote)} yourself"), []
-    if open_ix:
-        return outcome, reason, outcome_text, "", (f"Nothing is written and the item stays open: {open_words}, so the server cannot fill in {', '.join(wrote)} "
-                                                   + (f"(it does that only when every step is done or dropped). Pass {', '.join(wrote)} yourself" if tool else
-                                                      f"(it does that only when every step is done or dropped). Mark {'them' if many else 'it'} in the same call (done=[...] or dropped=[...]) and leave out what you want filled, or pass {', '.join(wrote)} yourself")), []
-    if not steps:
-        return outcome, reason, outcome_text, "", ("Nothing is written and the item stays open: " + ("it has no steps and no outcome, so the server cannot fill in " if len(wrote) == 3 else "it has no steps, so the server cannot fill in ")
-                                                   + f"{', '.join(wrote)}. Pass {them} yourself" + ("" if tool else ", or add the steps and mark them")), []
-    done_now = set(_steps.resolve(steps, done, "done")) - dropped_now
-    if not done_now and not any(st["status"] == _steps.DONE for st in steps):
-        return outcome, reason, outcome_text, "", "", []      # every step dropped and none done: nothing was done to record as done, so the close is judged as before (gate_close's refusal)
-    any_dropped = any(st["status"] == _steps.DROPPED for st in steps) or bool(dropped_now)
-    reason_d, text_d = (CLOSE_REASON_DROPPED, CLOSE_TEXT_DROPPED) if any_dropped else (CLOSE_REASON_DEFAULT, CLOSE_TEXT_DEFAULT)      # a step dropped is no step done: the words say "done or dropped"
-    told = (f"{_gh.shown(gid)} closed as done with every step done or dropped; the call left out {', '.join(wrote)}, so the server wrote "
-            + "; ".join({"outcome": "outcome done", "reason": f"the reason \"{reason_d}\"", "outcome_text": f"the outcome bullet \"{text_d}\""}[n] for n in wrote)
-            + "; to give the real end state, reopen with status=open and a next line, then close again with outcome, reason and outcome_text")
-    return outcome or "done", reason or reason_d, outcome_text or text_d, told, "", wrote
+def __getattr__(name: str) -> Any:      # the holder of the hooks is update_hooks'; `update._hooks_` still reads it
+    if name == "_hooks_":
+        return _update_hooks._hooks_
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _wait_is_bare(m: dict[str, Any]) -> bool:

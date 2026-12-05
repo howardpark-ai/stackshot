@@ -128,7 +128,7 @@ check("3 the values captured are the six the tool text and the gates share (an e
 # ---------------------------------------------------------------- 4. telling
 telling_public = {n.name for n in parse("service/telling.py").body if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")} - {"install"}
 held = {}
-for rel in ("service/create.py", "service/gates.py", "service/update.py", "service/runner.py", "service/wake_hooks.py", "service/handoff_hooks.py", "service/stall_hooks.py", "service/checks_hooks.py", "service/passes_hooks.py", "service/save_hooks.py"):
+for rel in ("service/create.py", "service/gates.py", "service/update.py", "service/update_hooks.py", "service/runner.py", "service/wake_hooks.py", "service/handoff_hooks.py", "service/stall_hooks.py", "service/checks_hooks.py", "service/passes_hooks.py", "service/save_hooks.py"):
     for n in parse(rel).body:
         if isinstance(n, ast.ClassDef) and n.name == "Hooks":
             held[rel] = sorted(a.target.id for a in n.body if isinstance(a, ast.AnnAssign) and isinstance(a.target, ast.Name) and a.target.id in telling_public)

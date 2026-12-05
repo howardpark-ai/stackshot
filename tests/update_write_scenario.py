@@ -38,6 +38,7 @@ def check(name, cond, got=None):
 from fastmcp.exceptions import ToolError
 from stackshot.core import store as cstore
 from stackshot.service import gates, telling, update, writes
+from stackshot.service import update_hooks as update_hooks_mod
 from stackshot.service import foryou_events as fyev
 cstore.STORE = T / "store"
 
@@ -548,6 +549,12 @@ src = pathlib.Path(STACK, "stackshot/service/update.py").read_text(encoding="utf
 tree = ast.parse(src)
 imps = [n.module if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in (n.names if isinstance(n, ast.Import) else [n])]
 check("11 service/update.py imports nothing from web/", not [m for m in imps if m and m.startswith("stackshot.web")], [m for m in imps if m and m.startswith("stackshot.web")])
+for _mod in ("update_hooks", "update_close"):
+    _mimps = [n.module if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(ast.parse(pathlib.Path(STACK, f"stackshot/service/{_mod}.py").read_text(encoding="utf-8"))) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in (n.names if isinstance(n, ast.Import) else [n])]
+    _bad = [m for m in _mimps if m and (m.startswith("stackshot.web") or m == "stackshot.service.update" or m.startswith("stackshot.service.update."))]
+    check(f"11 service/{_mod}.py (moved out of update.py) imports nothing from web/ and never imports update", not _bad, _bad)
+check("11 update.py re-exports what moved, and the hooks holder is update_hooks' alone", all(hasattr(update, n) for n in ("Hooks", "install", "_hooks", "_arg_passed", "close_extra_args", "_close_default", "CLOSE_DEFAULT_ARGS", "SERVER_ARGS"))
+      and update._hooks_ is update_hooks_mod._hooks_ and "_hooks_" not in vars(update), None)
 srv = ast.parse(pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"))
 defs = {n.name for n in srv.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
 MOVED = ("_update_unlocked", "_update_locked", "_handover_by_hand", "_wait_is_bare", "_hands_on", "_retired_note", "_next_names_session", "_wait_refs",

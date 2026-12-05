@@ -806,7 +806,7 @@ try: left = _pdebts._owed_settle()
 finally: _pdebts._page_ts, p.ct_changed_since = _kept_pts, _kept_ct; _pdebts._owed_save({})
 check("owing: …and it settles as before, once the page's Current state has changed in the copy", "projects/gamma" not in left, left)
 # the retry-later sentence is gone: there is no write to retry
-src = "".join(open(os.path.join(STACK, f), encoding="utf-8").read() for f in ("stackshot/projects/pages.py", "stackshot/web/page_debts.py", "stackshot/service/update.py", "stackshot/service/create.py", "docs/page-rule-and-hooks.md"))
+src = "".join(open(os.path.join(STACK, f), encoding="utf-8").read() for f in ("stackshot/projects/pages.py", "stackshot/web/page_debts.py", "stackshot/service/update.py", "stackshot/service/update_close.py", "stackshot/service/update_hooks.py", "stackshot/service/create.py", "docs/page-rule-and-hooks.md"))
 check("owing: the retry-later sentence about the copy's lag is gone from the code and the doc, and nothing says a write is refused for a page debt",
       not hasattr(p, "PAGE_COPY_LAG") and "retry then" not in src and "not a broken mirror" not in src and "follows GitHub about every 5 minutes" not in src
       and "then retry this write" not in src and "you owe a project-page update" not in src and "refuses your next board write" not in src, [w for w in ("retry then", "not a broken mirror", "then retry this write", "you owe a project-page update") if w in src])
