@@ -13,7 +13,7 @@ from stackshot.waits import browser_wait as _browser_wait, wait_list_write as _w
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _off_map_note, _owner_param
-from stackshot.web.tools.text import _AFTER_PARAM, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _MODEL_PAGE, _MOVER_PARAM, _LINKS_PARAM, _OPTIONS_PARAM, _SAID_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text
+from stackshot.web.tools.text import _AFTER_PARAM, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _MODEL_PAGE, _MOVER_PARAM, _LINKS_PARAM, _DRAFT_HEAD_PARAM, _OPTIONS_PARAM, _SAID_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text
 
 _evwait_preread = None      # set by register: the server's own, looked up at each call
 _sender_not_owner = None      # set by register: the server's own, looked up at each call
@@ -72,6 +72,7 @@ def stackshot_create(
     sender: str = "",
     draft: str = "",
     links: _LINKS_PARAM = None,
+    draft_head: _DRAFT_HEAD_PARAM = None,
     brief: Annotated[str, Field(description=_T.param("brief"))] = "",
     step_proof: _STEP_PROOF_PARAM = None,
     wait_reason: Annotated[str, Field(description=_T.param("wait_reason"))] = "",
@@ -104,7 +105,7 @@ def stackshot_create(
         for phrase_ in _wlw.event_phrases(waits):      # …and those of every event line of a list
             _evwait_preread("event", phrase_)
         with _writes.session_write():
-            return _create(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, brief=brief, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test) + fix_note + gloss_note + note + _off_map_note(owner, project)
+            return _create(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, draft_head=draft_head, brief=brief, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test) + fix_note + gloss_note + note + _off_map_note(owner, project)
 
 
 def _create(
@@ -135,6 +136,7 @@ def _create(
     ask_by: str = "",
     draft: str = "",
     links: list[dict[str, str]] | str | None = None,
+    draft_head: dict[str, Any] | str | None = None,
     brief: str = "",
     step_proof: list[dict[str, Any]] | str | None = None,
     contact: str = "",
@@ -145,7 +147,7 @@ def _create(
     test: bool = False,
 ) -> str:
     """The create tool without its identity check (_who): the reply text of service/create.py's create_item."""
-    return _create_svc.create_item(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, brief=brief, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test)[1]
+    return _create_svc.create_item(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, draft_head=draft_head, brief=brief, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test)[1]
 
 
 def register(mcp, *, evwait_preread, sender_not_owner) -> None:

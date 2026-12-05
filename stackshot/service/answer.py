@@ -469,7 +469,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             _watch.end_wait(meta)           # a hold, its wake and any wait end with his step, as at the watcher's arrival (one list, watchers.LIVE_DROP; the owner's words for the wake go with it)
             _needs_store(meta, _canon_needs([x for x in _needs_of(meta) if x.lower() != "decision"]))      # a needs that named him would read the item as his call again
             if not _draft.his_open({**item, "metadata": meta}) and not _draft.to_send(item):
-                meta.pop("draft", None)     # no line of his stays open: the text he was to post is posted (a note that names a later time, one that leaves a line of his open, or a text a session may still send keeps it; draft.settle says whether it is offered)
+                meta.pop("draft_head", None); meta.pop("draft", None)     # no line of his stays open: the text he was to post is posted (a note that names a later time, one that leaves a line of his open, or a text a session may still send keeps it; draft.settle says whether it is offered)
             if then and not _members.is_member(then):
                 _handover._hand_to_mover(meta, then)      # mover = then and named first in needs, as the decision path does (else notice_to falls back to the page's keeper)
             if until:                       # a note that names a later time: on hold until then, as a park leaves it; his words are the ones behind the wake (they let it stand past the usual cap)

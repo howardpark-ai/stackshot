@@ -126,6 +126,10 @@ def _draft_text(meta: dict[str, Any] | None) -> str:
     return " ".join(v.split()) if isinstance(v, str) else ""
 
 
+def _head_of(meta: dict[str, Any] | None) -> dict[str, Any] | None:
+    return (meta or {}).get("draft_head") or None      # {} and an absent key are the same: no head
+
+
 def _links_of(meta: dict[str, Any] | None) -> list[Any] | None:
     return (meta or {}).get("links") or None      # [] and an absent key are the same: no links
 
@@ -137,6 +141,8 @@ def fields_changed(meta: dict[str, Any] | None, before_meta: dict[str, Any] | No
         out.append("draft")
     if ((meta or {}).get("options") or None) != ((before_meta or {}).get("options") or None):
         out.append("options")
+    if _head_of(meta) != _head_of(before_meta):
+        out.append("draft_head")
     if _links_of(meta) != _links_of(before_meta):
         out.append("links")
     return out
