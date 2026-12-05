@@ -41,6 +41,7 @@ jobs:
       home_look: ${{ steps.plan.outputs.home_look }}
       main_user: ${{ steps.plan.outputs.main_user }}
       pending_buttons: ${{ steps.plan.outputs.pending_buttons }}
+      account_pages: ${{ steps.plan.outputs.account_pages }}
     steps:
       - uses: actions/checkout@v4
       - name: the checks the changed paths reach
@@ -98,7 +99,7 @@ jobs:
   light-checks:
     # The other checks, each its own step of one job. Each runs when the plan asks for it, and after an earlier step failed, so the run shows every failure.
     needs: plan
-    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true') }}
+    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true' || needs.plan.outputs.account_pages == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -159,6 +160,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.pending_buttons == 'true' }}
         timeout-minutes: 15
         run: tests/run-suite pending_buttons_check
+      - name: the account pages, Runners and Audits (tests/account_pages_check.py; docs/board-ui.md), at 1280 and 390 px, light and dark
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.account_pages == 'true' }}
+        timeout-minutes: 15
+        env:
+          ACCOUNT_PAGES_SHOTS: ${{ runner.temp }}/browser-shots/account-pages
+        run: tests/run-suite account_pages_check
       - name: the screenshots
         if: always()
         uses: actions/upload-artifact@v4
