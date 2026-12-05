@@ -74,6 +74,7 @@ try:
                 fields["choice"] = html.unescape(re.findall(r'name="choice" value="([^"]*)"', block)[step[1]])
             elif step[0] == "type": fields["text"] = step[1]
             elif step[0] == "send": value = step[1]
+            elif step[0] == "lead": value = "answer"      # the Send button at the left of the composer posts the arrow's own act
         fields["act"] = value
         before = MU.stored(gid)
         st, body = call(action, fields, accept="application/json")

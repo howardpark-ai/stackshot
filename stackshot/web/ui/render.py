@@ -1470,8 +1470,12 @@ _SEND_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke
 def _step_done_chip(gid: str, disabled: bool = False) -> str:
     """The step form's Done chip: an accent-filled .b.done (the main button's solid --acc fill and --on-acc label) above the box at its left (_ABOX_CSS), for a step finished with nothing to say (it posts act=done, as before), and the click-open "?" that says what it does and where a note goes.
     It follows the box in the markup, so the box's Send is the form's first act button (Ctrl+Enter sends the note)."""
-    return (f'<div class="astepdone"><button type="submit" class="b done" name="act" value="done"{" disabled" if disabled else ""}>{esc(_t("home.step_done"))}</button>'
+    return (f'<div class="astepdone aside"><button type="submit" class="b done" name="act" value="done"{" disabled" if disabled else ""}>{esc(_t("home.step_done"))}</button>'
             + _xp.explain(f"step-done-{gid}", _t("home.step_done_hint"), _t("home.step_done")) + '</div>')
+def _decision_send_chip(disabled: bool = True) -> str:
+    """A decision form's Send button, at the left of the composer: the step form's Done chip in the same place and look (an accent-filled .b.done of normal height, centred on the composer's row). It posts act=answer, the arrow's own path: the picked card and the note as one answer;
+    it is greyed with the arrow until a card is picked or the note has text (the card script, _CARDS_JS), labeled home.send (the label the arrow carries for a screen reader)."""
+    return f'<div class="aside"><button type="submit" class="b done" name="act" value="answer"{" disabled" if disabled else ""}>{esc(_t("home.send"))}</button></div>'
 def _send_btn(act: str, extra: str = "") -> str:
     """The box's Send button: a submit button named act (value `act`) with the up arrow, labeled by home.send for a screen reader; `extra` is more attributes (disabled, data-needs-text)."""
     return f'<button type="submit" class="b main sendbtn" name="act" value="{act}" aria-label="{esc(_t("home.send"))}"{extra}>{_SEND_ICON}</button>'
@@ -1494,9 +1498,14 @@ form.hanswer .avh,form.ianswer .avh{position:absolute;width:1px;height:1px;margi
 form[data-step]{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end;column-gap:8px;container-type:inline-size}
 form[data-step]>*{grid-column:1/-1}
 form[data-step]>.abox{grid-column:2;grid-row:1}
-form[data-step]>.astepdone{grid-column:1;grid-row:1;display:flex;align-items:center;gap:4px;margin-top:8px;min-height:48px}
-form[data-step]>.astepdone>.b{min-height:48px;white-space:nowrap;flex:none}
-@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{grid-column:1/-1;grid-row:1;justify-self:start;min-height:0}form[data-step]>.astepdone>.b{min-height:0}}
+form[data-step]>.astepdone{grid-column:1;grid-row:1;align-self:stretch}
+/* the side button of a composer row (the step's chip, a decision's Send): a plain .b of normal height (32 px, 44 on a coarse pointer, as the copy button and the chips), centred on the row (the holder spans the box's height), its label never wrapping */
+.aside{display:flex;align-items:center;gap:4px;margin-top:8px;flex:none}
+.aside>.b{white-space:nowrap;flex:none}
+/* a decision form: [Send] [box] in one row (.alead) under the cards, the chip after the box in the markup (so the box's arrow stays the form's first act button) and drawn at its left, stacked the same way under 560 px as the step form's */
+form.hanswer{container-type:inline-size}
+.alead{display:flex;align-items:stretch;gap:8px}.alead>.abox{flex:1;min-width:0}.alead>.aside{order:-1}
+@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{grid-column:1/-1;grid-row:1;justify-self:start;align-self:start}form.hanswer .alead{flex-direction:column;gap:0}form.hanswer .alead>.aside{align-self:flex-start}}
 """.replace("__MVH__", str(_ABOX_MAX_VH))
 _MFILES_CSS = ".mfiles{margin-top:4px}.mfile{margin-right:10px;display:inline-block}.mimg img{display:block;max-height:160px;max-width:min(100%,320px);border:1px solid var(--line);border-radius:6px}"      # the files under a note in the History (Board.files_html)
 # The answer box's option cards (board answer box rebuilt on the root UI only, from the approved mockup v3). One card per option, a radio input styled as a card, so the form posts the same
@@ -1527,8 +1536,8 @@ _CARDS_JS = r"""<script>(function(){
 function pick(f){return f.querySelector('input[name=choice]:checked')}
 function step(f){var t=f.querySelector('textarea'),ok=(!!t&&t.value.trim()!=='')||f._nf>0;[].forEach.call(f.querySelectorAll('button[data-needs-text]:not([data-spent])'),function(b){b.disabled=!ok||!!f._up;if(b.hasAttribute('data-hint')){if(ok)b.removeAttribute('title');else b.title=b.getAttribute('data-hint')}});
 if(f._att)[].forEach.call(f.querySelectorAll('button[name=act]:not([data-needs-text]):not([data-spent])'),function(b){b.disabled=!!f._up})}
-function sync(f){if(!f||f.hasAttribute('aria-busy'))return;if(f.hasAttribute('data-step'))return step(f);var b=f.querySelector('button[name=act]'),t=f.querySelector('textarea'),ok=!!pick(f)||(!!t&&t.value.trim()!=='')||f._nf>0;
-if(b)b.disabled=!ok||!!f._up}
+function sync(f){if(!f||f.hasAttribute('aria-busy'))return;if(f.hasAttribute('data-step'))return step(f);var t=f.querySelector('textarea'),ok=!!pick(f)||(!!t&&t.value.trim()!=='')||f._nf>0;
+[].forEach.call(f.querySelectorAll('button[name=act]'),function(b){b.disabled=!ok||!!f._up})}
 function all(){[].forEach.call(document.querySelectorAll('form[data-cards],form[data-step]'),function(f){var p=pick(f);f._was=p?p.value:'';sync(f)})}
 document.addEventListener('click',function(e){var i=e.target;if(!i||!i.matches||!i.matches('form[data-cards] input[name=choice]'))return;var f=i.form;
 if(f._was===i.value){i.checked=false;f._was=''}else f._was=i.value;sync(f)},true);
@@ -4053,10 +4062,10 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         cards = _cards_html(opts, _named_only(r)) if opts else ""
         hint = esc(_t("home.note_optional" if cards else "home.write_answer"))
         send = _send_btn("answer", " disabled")
-        form = (f'<form class="hanswer" {"data-cards " if cards else ""}method="post" action="{esc(id_href(r["gid"]))}/answer" data-gid="{esc(r["gid"])}"><input type="hidden" name="token" value="{esc(token)}"><input type="hidden" name="back" value="">{_ref_field(r)}{cards}'
+        form = (f'<form class="hanswer" {"data-cards " if cards else ""}method="post" action="{esc(id_href(r["gid"]))}/answer" data-gid="{esc(r["gid"])}"><input type="hidden" name="token" value="{esc(token)}"><input type="hidden" name="back" value="">{_ref_field(r)}{cards}<div class="alead">'
                 + _abox(f'<textarea id="atext-{esc(r["gid"])}" name="text" rows="1" maxlength="4000" aria-label="{hint}"></textarea>',
                          f'<div class="abtns{"-send" if cards else ""}">{send}</div>') +
-                f'<p class="isent warn aerr" role="alert" hidden></p></form>')
+                _decision_send_chip() + '</div><p class="isent warn aerr" role="alert" hidden></p></form>')
         return form
     def ask_question(self, r):
         """The question of an open decision as a row words it (home_ask), None when the item carries none."""

@@ -1235,7 +1235,7 @@ with sync_playwright() as p:
     ctx.close()
     # ---- the composer: a home row's box and the item page's are ONE ROW in one bordered box: the textarea (grows by itself, no handle) and the square up-arrow Send at the right on the textarea's row ----
     ctx = br.new_context(viewport={"width": 360, "height": 800}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.evaluate(OPEN); pg.wait_for_timeout(200)
-    CMP = """(sel) => { const f = document.querySelector(sel), box = f.querySelector('.abox'), ta = f.querySelector('textarea'), bt = [...f.querySelectorAll('button[name=act]')], r = e => e.getBoundingClientRect(), br = r(box);
+    CMP = """(sel) => { const f = document.querySelector(sel), box = f.querySelector('.abox'), ta = f.querySelector('textarea'), bt = [...f.querySelectorAll('button.sendbtn')], r = e => e.getBoundingClientRect(), br = r(box);
       return {inside: bt.every(b => box.contains(b)), noHandle: !f.querySelector('.rsz'), border: getComputedStyle(box).borderTopWidth, taBorder: getComputedStyle(ta).borderTopWidth, grow: getComputedStyle(ta).fieldSizing,
               box: [br.left, br.right], btn: bt.map(b => [r(b).left, r(b).right, r(b).width, r(b).height]), page: document.documentElement.scrollWidth,
               one: bt.length > 0 && bt.every(b => r(b).left >= r(ta).right - 1 && r(b).top >= r(ta).top - 1 && r(b).bottom <= r(ta).bottom + 8 && Math.abs(r(b).bottom - r(ta).bottom) < 8) && r(ta).height < 40, noText: bt.every(b => b.textContent.trim() === '' && b.getAttribute('aria-label') === 'Send' && b.querySelector('svg path[d="M12 20V4M6 10l6-6 6 6"]'))}; }"""

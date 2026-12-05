@@ -340,8 +340,8 @@ _CARD = r'<label class="acard"><input type="radio" name="choice" value="([^"]+)"
 check("ask: one card per option, the recommended one first and marked, each with its line, in the item page's markup (radio name=choice)",
       [(v, rec != "", d) for v, _l, rec, d in re.findall(_CARD, f1)] == [("Ship it", True, "Ship Friday."), ("Hold it", False, "Wait a week.")], f1)
 check("ask: the cards, the note box and Send, posting to the item's answer route; the form is drawn from the first paint (not hidden), its Send disabled, with no token (the script fills it and enables Send), and the item page is linked by the row's title",
-      '<form class="hanswer" data-cards method="post" action="/items/a1/answer" data-gid="a1"><input type="hidden" name="token" value="">' in f1 and '<textarea id="atext-a1" name="text"' in f1 and 'class="b main sendbtn" name="act" value="answer" aria-label="Send" disabled>' + SEND_SVG + '</button>' in f1 and ">Send</button>" not in f1 and "Send as my answer" not in f1
-      and " hidden" not in f1.split(">", 1)[0] and f1.count("<button") == 1 and f1.count(" disabled>") == 1
+      '<form class="hanswer" data-cards method="post" action="/items/a1/answer" data-gid="a1"><input type="hidden" name="token" value="">' in f1 and '<textarea id="atext-a1" name="text"' in f1 and 'class="b main sendbtn" name="act" value="answer" aria-label="Send" disabled>' + SEND_SVG + '</button>' in f1 and "Send as my answer" not in f1
+      and " hidden" not in f1.split(">", 1)[0] and f1.count("<button") == 2 and f1.count(" disabled>") == 2
       and '<a class="ir-link" href="/items/a1"' in r1 and "token\" value=\"\"" in f1, f1)
 f3 = form(row_of(YM, 3))
 check("ask: an ask with no options has no Approve and no Decline; it gets Yes (recommended, first) and No, and the box with one Send, which posts act=answer",
@@ -356,6 +356,10 @@ check("ask: no Yes or No on a row with stored options (the owner's own or Approv
 check("ask: the decision row's box is the item page's composer: ONE row, the textarea (one line at rest) then the button row with the up-arrow Send inside the box, no drag handle, names and values unchanged",
       (m1 := re.search(r'<div class="abox"><textarea id="atext-a1" name="text" rows="1" maxlength="4000"[^>]*></textarea><div class="abtns-send"><button type="submit" class="b main sendbtn" name="act" value="answer" aria-label="Send" disabled>' + re.escape(SEND_SVG) + r'</button></div></div>', f1, re.S)) is not None
       and "rsz" not in f1 and "agrow" not in f1 and 'rows="2"' not in f1, f1)
+check("ask: the decision row has a Send button at the left of the composer, the step Done chip's place and look: a .b.done in an .aside after the box in the markup (the arrow stays the first act button), drawn at the left by the row's order, posting act=answer like the arrow, disabled with it; neither it nor the step's chip has the composer's height forced on it",
+      f1.count('<div class="alead">') == 1 and re.search(r'</div></div><div class="aside"><button type="submit" class="b done" name="act" value="answer" disabled>Send</button></div></div><p class="isent warn aerr"', f1) is not None
+      and re.findall(r'name="act" value="([a-z]+)"', f1) == ["answer", "answer"] and ".alead>.aside{order:-1}" in render._ABOX_CSS and ".aside>.b{white-space:nowrap" in render._ABOX_CSS and "min-height:48px" not in render._ABOX_CSS
+      and "form.hanswer .alead{flex-direction:column" in render._ABOX_CSS, f1)
 check("ask: the composer's style is the one row (flex, bottom aligned, the textarea flex 1, resize none, field-sizing), the page carries no drag handle's style or script",
       "display:flex;align-items:flex-end" in render._ABOX_CSS and "resize:none" in render._ABOX_CSS and "field-sizing:content" in render._ABOX_CSS and ".rsz" not in b._css() and "row-resize" not in b._css(), f1)
 check("in place: only a focused field or a typed value holds the swap (no drag handle is left in busy())",
@@ -590,7 +594,7 @@ check("step rows: plain words show as they read with no block", "Call the office
 check("step rows: the form has an optional note box with ONE arrow, Send (act=note, needs text, the first act button) and a Done chip after it in the markup (act=done), both disabled until the token, no comment button, no Send note, the token empty and `back` empty, nothing hidden",
       all(sform(S[n]).count('name="act"') == 2 and sform(S[n]).count('class="b done" name="act" value="done" disabled>Done</button>') == 1 and sform(S[n]).count('class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text disabled>' + SEND_SVG + '</button>') == 1
           and re.findall(r'name="act" value="([a-z]+)"', sform(S[n])) == ["note", "done"] and "Send note" not in sform(S[n]) and "class=\"b main\"" not in sform(S[n])
-          and sform(S[n]).index('class="abox"') < sform(S[n]).index('class="astepdone"') and sform(S[n]).index('class="astepdone"') > sform(S[n]).index("</textarea>")
+          and sform(S[n]).index('class="abox"') < sform(S[n]).index('class="astepdone aside"') and sform(S[n]).index('class="astepdone aside"') > sform(S[n]).index("</textarea>")
           and 'value="send"' not in sform(S[n]) and 'value="comment"' not in sform(S[n]) and "data-step" in sform(S[n]).split(">", 1)[0]
           and "placeholder" not in sform(S[n]) and 'aria-label="Note for the next mover (optional)"' in sform(S[n])
           and "Send with an empty box finishes the step" not in sform(S[n]) and "A note, or nothing to finish the step" not in sform(S[n])
