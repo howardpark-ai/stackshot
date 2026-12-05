@@ -385,6 +385,21 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("home answer: a send from /?board=side returns to that one board (`scope`, the sent marker never `board`), one from / with no chip returns to / with no board at all, and an off-site back gets no `to`",
           r1.json() == {"sent": "empty", "to": "/?sent=empty&item=a12&scope=side#task-a-12"} and r0.json() == {"sent": "empty", "to": "/?sent=empty&item=a12"}
           and "board=" not in r0.json()["to"] and post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": "https://evil.example/?board=side"}, headers={**SAME, "Accept": "application/json"}).json() == {"sent": "empty"}, (r1.text, r0.text))
+    # a project's page is at /projects/<p>?board=<boards> in the shell, so the row's `back` carries the query there too; the answer returns to that address in one redirect (never the old /<board>/projects/<p> form, which would drop `sent` and `item`)
+    pj = lambda back, **h: post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": back}, headers={**SAME, **h})
+    r_pp = pj("/projects/alpha?board=side"); r_pq = pj("/projects/alpha/sub?board=side,main#task-a-12"); r_pj = pj("/projects/alpha?board=side,main#task-a-12", Accept="application/json")
+    check("project answer: back = /projects/<p>?board=<b> is a 303 to /projects/<p>?board=<b>&sent=..&item=.., not to the item's page",
+          r_pp.status_code == 303 and r_pp.headers["location"] == "/projects/alpha?board=side&sent=empty&item=a12" and r_pp.headers.get("cache-control") == "no-store", (r_pp.status_code, r_pp.headers.get("location")))
+    check("project answer: a two-board combination and an anchor are kept, the comma as it is, the anchor last, on a sub-page too; the JSON ask gets the same address as `to`",
+          r_pq.headers["location"] == "/projects/alpha/sub?board=side,main&sent=empty&item=a12#task-a-12" and r_pj.json() == {"sent": "empty", "to": "/projects/alpha?board=side,main&sent=empty&item=a12#task-a-12"}, (r_pq.headers.get("location"), r_pj.text))
+    _bq = [pj(b, Accept="application/json").json().get("to") for b in ("/projects/alpha?board=A,B", "/projects/alpha?board=a%2Cb", "/projects/alpha?board=a,", "/projects/alpha?board=", "/projects/alpha?board=a&x=1", "/projects/alpha?foo=1", "/items/a12?board=a", "/items/a12?board=a,b#task-a-12", "/projects/..?board=a", "//evil.example/projects/alpha?board=a", "/foo?board=a")]
+    check("project answer: a bad query (an unnamed or malformed board, another query, ?board= on an item's page, a path out of the pages, another origin) is refused into the old fallback: no `to`, so the redirect goes to the item's page",
+          _bq == [None] * len(_bq) and pj("/projects/alpha?foo=1").headers["location"] == "/items/a12?sent=empty", _bq)
+    check("project answer: `sent` and `item` survive in every accepted Location, whose path is the project page's own and never the old /<board>/projects/.. form",
+          all(urlsplit(x).path.startswith("/projects/alpha") and parse_qs(urlsplit(x).query)["sent"] == ["empty"] and parse_qs(urlsplit(x).query)["item"] == ["a12"] and not x.startswith("/side/") and not x.startswith("/main/")
+              for x in (r_pp.headers["location"], r_pq.headers["location"], r_pj.json().get("to", ""))), (r_pp.headers["location"], r_pq.headers["location"]))
+    check("project answer: _answer_back_scoped takes the board query on / and /projects/.. alone", _rt_answers._answer_back_scoped("/projects/alpha?board=a,b#x") == (("/projects/alpha", "#x"), "a,b")
+          and _rt_answers._answer_back_scoped("/?board=a") == (("/", ""), "a") and _rt_answers._answer_back_scoped("/items/a1?board=a") == (None, "") and _rt_answers._answer_back_scoped("/projects/alpha") == (("/projects/alpha", ""), ""))
     check("home answer: _answer_back keeps (path, anchor) for a known page and None for the rest", _rt_answers._answer_back("/#task-a-5") == ("/", "#task-a-5") and _rt_answers._answer_back("/projects/alpha/sub") == ("/projects/alpha/sub", "")
           and _rt_answers._answer_back("/index.html") == ("/index.html", "") and _rt_answers._answer_back(None) is None and _rt_answers._answer_back("//x") is None)
     c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)

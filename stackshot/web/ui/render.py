@@ -1070,7 +1070,7 @@ def _landing() -> str:
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return "/" if _mb.enabled() else under("/")
 def _view(path: str) -> str:
-    """The address of a view the side panel and the count cards link to (`/audits`, `/runners`, `/projects`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
+    """The address of a view the side panel, the count cards and a project's name link to (`/audits`, `/runners`, `/projects`, `/<page key>`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return _mb.own_view(path) if _mb.enabled() else under(path)
 def _logout_ui() -> str:
@@ -1386,7 +1386,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&drag){e.pre
 # and keeps its label, and the card around the form (the home row, else the form) carries data-sending, which dims it. The POST asks for JSON ({sent}, and for a home row {to}, the page the redirect would open);
 # on success the page opens there, on any failure the card, the label and the typed text come back as they were and the .aerr line says why.
 _ANSWER_JS = r"""<script>(function(){if(!window.fetch||!window.URLSearchParams)return;
-function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
+function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')&&!/^\/projects\//.test(location.pathname)?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function btns(F,on){[].forEach.call(F.querySelectorAll('button'),function(b){b.disabled=!on})}
 document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;if(!F||!F.matches||!F.matches('form.ianswer,form.hanswer')||ev.defaultPrevented||s===undefined)return;ev.preventDefault();if(F.hasAttribute('aria-busy'))return;
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
@@ -1583,7 +1583,7 @@ var t=e.target;if(!t||!t.matches||!t.matches(Q))return;var f=t.form;if(!f)return
 if(!mod&&(e.shiftKey||e.altKey||touch()))return;
 e.preventDefault();if(e.repeat)return;var b=f.querySelector('button[name=act]');if(!b||b.disabled)return;if(f.requestSubmit)f.requestSubmit(b);else b.click()})})();</script>"""
 _HOME_JS = r"""(function(){var T={},SK='ss-home-scroll';
-function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
+function pageScope(k){var q=new URLSearchParams(location.search),v=(q.has('sent')&&!/^\/projects\//.test(location.pathname)?q.getAll('scope'):q.getAll('board')).join(',');return /^[a-z0-9,-]+$/.test(v)?k+v:''}
 function bs(f){var b=f.getAttribute('data-base');return b?[b,'answer-tokens'].join('/'):'@ROOT@/answer-tokens'}
 function kf(f){return bs(f)+'|'+f.getAttribute('data-gid')}
 function run(){var F=[].slice.call(document.querySelectorAll('form.hanswer[data-gid]'));if(!F.length)return;if(!window.fetch){F.forEach(function(f){f.hidden=true});return}
@@ -3047,8 +3047,8 @@ class Board:
         # ---- the sidebar: mover, owner and creator first, then project, then, priority, wake, anchors, the GitHub issue
         tk = proj_top(r) or pk                        # the project it shows is the top-level one; the link stays the page the item is filed on (pk), as the gbrain page link below does
         has_proj_page = (pk in self.proj or tk in self.proj) and bool(self.label_scope(tk))      # the Project field already names it through proj_label, scope and all, but only on a multi-scope instance (label_scope's own rule): the sidebar's own Group field below is left out then, so the group is read once, not twice; a single-scope instance has no scope on the Project row (label_scope hides it there too), so Group still carries it
-        if pk in self.proj: prj = f'<a href="{e(under("/" + pk))}">{e(self.proj_label(tk))}</a>'
-        elif tk in self.proj: prj = f'<a href="{e(under("/" + tk))}">{e(self.proj_label(tk))}</a>'      # the filed page has no row of its own: the project's page stands in
+        if pk in self.proj: prj = f'<a href="{e(_view("/" + pk))}">{e(self.proj_label(tk))}</a>'
+        elif tk in self.proj: prj = f'<a href="{e(_view("/" + tk))}">{e(self.proj_label(tk))}</a>'      # the filed page has no row of its own: the project's page stands in
         elif pk: prj = (f'<code>{e(tk)}</code> <span class="dim">·</span> ' if tk != pk else "") + f'<code>{e(pk)}</code> <span class="aflag">{_t("item.page_missing")}</span>'      # the flag sits beside the page that is missing, the one the item is filed on
         else: prj = f'<span class="dim">{_t("item.no_project")}</span>'
         if mirror: prj += f' <span class="dim">·</span> <a href="{e(mirror)}" target="_blank" rel="noopener">{_t("item.gbrain_page")}</a>'
@@ -4243,7 +4243,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         own sub-page badge and the who line name that); "" for an item with no project. Reads the registry the board already holds, no lookup of its own."""
         k = proj_top(r) or proj_key(r)
         if not k: return ""
-        return _ui.project_line(under("/" + (self.row_of(k) or k)), self.proj_label(k))
+        return _ui.project_line(_view("/" + (self.row_of(k) or k)), self.proj_label(k))
     def sent_notes_html(self):
         """The hidden element the home page's script (_HOME_JS) reads to show the notice of an answer sent from a row: the item page's own notices (one text per ?sent= code, the home wording where it has
         one) and the prefix an issue-numbered id is written with. The home page and the project page carry it, both draw answer forms in their rows; the notice shows after #counts, else after this element."""
@@ -4799,7 +4799,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
             for k in ks:
                 t = self.proj_title(k)
                 # the name opens the project's details page in a new tab; its items, its watch and its gbrain page are there
-                pl = f'<a href="{esc(under("/" + k))}" target="_blank" rel="noopener" title="{esc(t)}">{esc(t)}</a>'
+                pl = f'<a href="{esc(_view("/" + k))}" target="_blank" rel="noopener" title="{esc(t)}">{esc(t)}</a>'
                 declared, ags = self.project_agents(k)
                 cell = (f'<ul class="pagents">{"".join(agent_li(k, *x) for x in ags)}</ul>' if ags
                         else f'<span class="dim">{_t("projects.none_running" if declared else "projects.no_agent")}</span>')

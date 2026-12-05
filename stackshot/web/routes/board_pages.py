@@ -133,6 +133,8 @@ def _details_page(request: Request, key: str):
     g = _ui_guard(request)
     if g is not None:
         return g
+    if (shell := _my_boards.view_redirect(request, "/" + key)) is not None:      # `/<board>/<page key>` is `/<page key>?board=<board>` in the `/` shell
+        return shell
     try:
         return HTMLResponse(_ui_mods()[0].Board(str(_store.STORE)).routing_html(key), headers={"Cache-Control": "no-store"})
     except KeyError:
@@ -179,7 +181,7 @@ def _page_at(request: Request, name: str):
     key = _details_key(name)
     if key:                               # /<page key>: the project's details page; /<key>.html and /<key>/ → 301 to /<key>
         if name != key:
-            return RedirectResponse(under("/" + key), status_code=301)
+            return RedirectResponse(_my_boards.page_at(key), status_code=301)
         return _details_page(request, key)
     return None
 
