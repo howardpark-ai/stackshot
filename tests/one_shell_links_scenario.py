@@ -356,6 +356,14 @@ try:
             if titled:
                 check(f"{label}: the account title and the board chips are still there", 'class="site acct-n"' in pg and 'class="bchips"' in pg, re.findall(r'<(?:p class="site[^>]*|nav class="bchips")', pg))
 
+        # the pages that drew the board's own title (an item's brief, a project, the projects list, the search) draw the shell's header: the account title and the chips, no board-named title, the Log out button where it was
+        for label, path in (("item's brief page", "/main/items/a1/brief"), ("project", "/projects/alpha?board=main"), ("projects", "/projects?board=main"), ("search", "/search?q=item")):
+            pg = drawn(path).text
+            check(f"{label} ({path}): the shell's header, the account title and the board chips, with `main` marked, and no board's own title or tag",
+                  'class="site acct-n"' in pg and 'class="bchips"' in pg and 'aria-current="page">main</a>' in pg and '<p class="site">' not in pg and 'class="btag"' not in pg and "<h1 class=\"site\"" not in pg,
+                  re.findall(r'<(?:p|h1) class="site[^>]*|<nav class="bchips"', pg))
+            check(f"{label}: the Log out button stays once in the icon group, before the title", pg.count('id="logout-open"') == 1 and pg.find('id="logout-open"') < pg.find('class="site acct-n"'), pg.count('id="logout-open"'))
+
         # with the old addresses' redirects off ([web] legacy_redirects), the shell's addresses still answer, the old ones are the one 404
         from stackshot.core import config as _cfgmod
         real_lr = _cfgmod.web_legacy_redirects
@@ -366,6 +374,19 @@ try:
             check("... and an old root address such as /audits is the 404", req("/audits").status_code == 404, req("/audits").status_code)
         finally:
             _cfgmod.web_legacy_redirects = real_lr
+
+    # a board served at the root (no path prefix) has the item's own page at /items/<key> (nothing moves it to the shell's home): it draws the same header
+    _ui.PREFIX = ""
+    try:
+        with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c3:
+            c3.cookies.set(_signin._UI_COOKIE, COOKIE)
+            pg = c3.get("/items/a1", follow_redirects=False)
+            check("an item's own page (a board with no path prefix): a 200 page with the account title and the board chips, `main` marked, and no board's own title or tag",
+                  pg.status_code == 200 and 'class="site acct-n"' in pg.text and 'class="bchips"' in pg.text and 'aria-current="page">main</a>' in pg.text and '<p class="site">' not in pg.text and 'class="btag"' not in pg.text,
+                  (pg.status_code, re.findall(r'<(?:p|h1) class="site[^>]*|<nav class="bchips"', pg.text)))
+            check("... and the Log out button stays once in the icon group", pg.text.count('id="logout-open"') == 1, pg.text.count('id="logout-open"'))
+    finally:
+        _ui.PREFIX = "/main"
 
     # a server that offers no shell keeps its own addresses
     from stackshot.web.routes import my_boards as _mb
@@ -386,6 +407,10 @@ try:
                 pg = c2.get(path, follow_redirects=False)
                 check(f"with no shell, {path} still draws the board's site title and no dropdown or sign-out button", pg.status_code == 200 and '<header class="top">' in pg.text and re.search(r'<(?:p|h1) class="site', pg.text) is not None
                       and 'class="bsw"' not in pg.text and 'class="bmenu"' not in pg.text and 'id="logout-open"' not in pg.text, (path, pg.status_code, re.findall(r'<(?:p|h1) class="site[^>]*', pg.text)))
+            for label, path in (("item's brief page", "/main/items/a1/brief"), ("project", "/main/projects/alpha"), ("projects", "/main/projects"), ("search", "/main/search?q=item"), ("item", "/main/items/a1")):
+                pg = c2.get(path, follow_redirects=False)
+                check(f"with no shell, the {label} ({path}) keeps the board's own title and no chips, no account title", pg.status_code == 200 and re.search(r'<(?:p|h1) class="site"><a href="[^"]*"><img', pg.text) is not None
+                      and 'class="bchips"' not in pg.text and 'acct-n' not in pg.text and 'id="logout-open"' not in pg.text, (path, pg.status_code, re.findall(r'<(?:p|h1) class="site[^>]*', pg.text)))
             check("... and its Disable form posts to /main/runners/switch", 'action="/main/runners/switch"' in c2.get("/main/runners", follow_redirects=False).text)
             check("... and its audit script posts to /main/audit/now", "fetch('/main/audit/now'" in c2.get("/main/audits", follow_redirects=False).text)
             ri = c2.get("/main/items/a1", follow_redirects=False)
