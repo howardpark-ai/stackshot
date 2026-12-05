@@ -75,6 +75,7 @@
 # and fails when a run differs from what is written here.
 #
 # WHERE THE JOBS RUN. Every job of this file and of clean-text.yml runs on GitHub's hosted runners (`ubuntu-latest`), except the `measure` shards: they run on the runner the repository variable HEAVY_RUNNER names (a JSON list of labels, set by a timer while a self-hosted `heavy` runner is online), and on `ubuntu-latest` while it is unset or empty.
+# A merge-queue entry (`merge_group`) runs its `measure` shards on `ubuntu-latest` whatever HEAVY_RUNNER says: the queue's group runs must not wait behind pull_request runs on the local pool.
 # A step that makes sense only on a hosted runner (it installs what a machine set up by hand would already have) is gated on `runner.environment == 'github-hosted'`, which is true
 # exactly where the job runs on one. CONTRIBUTING.md, "Where CI runs", has the whole account.
 name: tests
@@ -236,7 +237,7 @@ jobs:
     strategy:
       fail-fast: false   # one failing shard must not cancel the others: the run's verdict names every failure at once
       matrix: ${{ fromJSON(needs.shards.outputs.matrix) }}   # {"shard":[0,…]}: a selection of fewer suites runs fewer shards, and a shard not planned is not started (a matrix leg cannot be skipped by an `if`)
-    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}   # the full run's shards (job id kept from when they measured: nothing is traced here now). The variable names a heavy self-hosted runner while one is online; unset or empty it is a hosted runner
+    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && '["ubuntu-latest"]' || vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}   # the full run's shards (job id kept from when they measured: nothing is traced here now). The variable names a heavy self-hosted runner while one is online; unset or empty it is a hosted runner
     timeout-minutes: 60   # a shard runs about 50 suites plainly in 8 to 10 minutes; a suite that hangs is stopped by its own limit (SUITE_T)
     env:
       SUITE_T: 900       # seconds a suite gets on a plain run (as in the suites job)

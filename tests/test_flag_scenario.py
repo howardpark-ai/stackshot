@@ -140,7 +140,7 @@ md2 = rmod.Board(str(T / "store")).markdown()
 check("3 board.md (both renderers) lists the normal items and no test item", all("normal decision" in m and "test decision" not in m and "test agent work" not in m for m in (md, md2)), (md[:300], md2[:300]))
 
 # ---- 4. For you and Landed
-rows = json.dumps(fy.payload(_gh.shown)["rows"])
+rows = json.dumps(fy.payload()["rows"])
 check("4 the For you list has the normal decision's row and none for the test decision", has(rows, ND) and not has(rows, TD), rows[:400])
 before = {r["gid"] for r in ld.records()}
 _wt_complete.stackshot_complete(NA, outcome="done", reason="proved", description="- Goal: The thing works and is in use", sender=BUILD)
@@ -149,7 +149,7 @@ landed = {r["gid"] for r in ld.records()} - before
 check("4 a close by an agent lands the normal item and not the test item", landed == {NA}, landed)
 fyev._FORYOU_LAST[0] = 0.0
 made_rows = fyev._foryou_tick(time.time())
-rows = json.dumps(fy.payload(_gh.shown)["rows"])
+rows = json.dumps(fy.payload()["rows"])
 check("4 the due-date pass made a due row for the normal decision and none for the test one", ND in made_rows and TD not in made_rows and QT not in made_rows, (made_rows, rows[:300]))
 
 # ---- 5. Slack

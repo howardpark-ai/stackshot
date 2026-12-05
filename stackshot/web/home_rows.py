@@ -3,20 +3,27 @@
 `read(viewer)` draws the four lists of the home page (Your move, On agent, Queued for release, Waiting) the way `ui/render.py` `Board.home_row` draws a row of the home page: the same card, with
 the decision cards, the note box and its Send, the Done chip and the item link. It returns the lists' counts (the lists' own lengths, never the length of the cut rows) and each list's first rows as
 markup, and the address prefix the markup was drawn with (`prefix`: the `[web] path_prefix` of this board, "" for none), which the page that places the rows needs to point their addresses at this
-board. The rows hold no token: the form is drawn hidden and the page's script asks the board's own `/answer-tokens` for it, as on the home page. The answer is kept for CACHE_SECONDS per viewer, so a
+board. The rows hold no token: the form is drawn hidden and the page's script asks the board's own `/answer-tokens` for it, as on the home page. The answer is kept for CACHE_SECONDS per viewer and language, so a
 burst of page loads draws the board once. Read only: nothing is written.
 
 `lists["landed"]` (the closes not cleared yet, the New section of the board's Closed page, each row with its own Clear form to this board's `/landed/clear`) and `lists["closed"]` (the last 14 days) are what the all-boards page's review of several boards (`/closed?board=a,b`) draws; a board of an older release sends no `landed` list, and the review links that board's own Closed page.
 
 `valid(d)` is what a reader checks before it puts a board's answer in its page: the version, the counts, and each row a string made only of the tags and attributes the board's own renderer writes (an allowlist scan, not a deny list), with every address a path on the same host.
+`checked(d, board)` is what the all-boards page uses: an answer whose whole shape is wrong is None (the board reads as unread), and a single row that fails its check is never hidden, it is drawn as plain text in its place (counts kept as the board sent them) and logged with its item.
 `parse(row)` reads one row into its tokens, the one reading both that check and the page that places a row (all_boards_view.place) use."""
 from __future__ import annotations
 
+import html
+import logging
 import re
 import threading
 import time
 from typing import Any, NamedTuple
 
+from stackshot.core import board_names as _bn
+from stackshot.github import ghsync as _gh
+
+log = logging.getLogger("stackshot.home_rows")
 ROWS_MAX = 200               # rows kept of one list; its count is the whole list's
 ROW_BYTES_MAX = 200_000      # one row's markup
 CACHE_SECONDS = 5.0
@@ -128,6 +135,17 @@ def _local(v: str) -> bool:
     return bool(_PATH.fullmatch(v)) and not _BAD_SEG.search(re.split(r"[?#]", v, 1)[0])
 
 
+def _own_host(v: str) -> bool:
+    """`v`, an https address, is on this server's own host ([instance] board_url): a link the board's renderer writes for its own pages is a same-tab link (web/render.py _a_html) and carries no target or rel."""
+    from urllib.parse import urlsplit
+    from stackshot.core import config as _cfg
+    try:
+        own = (urlsplit(str(_cfg.get("instance", "board_url") or "")).hostname or "").lower()
+        return bool(own) and (urlsplit(v).hostname or "").lower() == own
+    except ValueError:
+        return False
+
+
 def _start_ok(t: Start) -> bool:
     """One start tag's attributes: each listed, once, a flag bare and the rest with a value; an entity (`&`) only in free text; every address a path on this host, a `#fragment`, or on an <a> an http(s) link
     that opens a new tab with rel noopener, as the board writes it; the other values held to their pattern whole. A form names its action."""
@@ -142,14 +160,14 @@ def _start_ok(t: Start) -> bool:
         if "&" in v and k not in _TEXT_ATTRS:
             return False      # an entity in an address, an id, a class or any value the page reads: refused, never decoded and rewritten
         if k == "href":
-            if not (_local(v) or _FRAG.fullmatch(v) or (t.tag == "a" and _ABS.fullmatch(v) and at.get("target") == "_blank" and at.get("rel") in ("noopener", "noopener noreferrer"))):
+            if not (_local(v) or _FRAG.fullmatch(v) or (t.tag == "a" and _ABS.fullmatch(v) and (_own_host(v) or (at.get("target") == "_blank" and at.get("rel") in ("noopener", "noopener noreferrer"))))):
                 return False
         elif k in _BY_NAME and not _BY_NAME[k].fullmatch(v):
             return False
     return t.tag != "form" or "action" in at
 
 _lock = threading.Lock()
-_kept: dict[str, tuple[float, dict[str, Any]]] = {}
+_kept: dict[tuple[str, str, int], tuple[float, dict[str, Any]]] = {}      # (language, viewer, page) -> (when, rows)
 
 
 def viewer_of(address: str) -> str:
@@ -161,7 +179,12 @@ def viewer_of(address: str) -> str:
     return p.name if p is not None else ""
 
 
-def _draw(viewer: str) -> dict[str, Any]:
+def pages_of(n: int) -> int:
+    """The pages of CLOSED_ROWS that a list of `n` closed items makes (at least 1)."""
+    return max(1, -(-n // CLOSED_ROWS))
+
+
+def _draw(viewer: str, page: int = 1) -> dict[str, Any]:
     from stackshot.core import store as _store
     from stackshot.web import ui as _ui
     from stackshot.web.ui import render as R
@@ -172,22 +195,26 @@ def _draw(viewer: str) -> dict[str, Any]:
         out["counts"][name] = len(lists[name])
         out["lists"][name] = [board.home_row(r, mod, name) for r, mod in lists[name][:ROWS_MAX]]
     out["counts"][CLOSED] = len(board.done)
-    out["lists"][CLOSED] = [board.done_row(r, named=True) for r in board.done[:CLOSED_ROWS]]
+    page = min(max(page, 1), pages_of(len(board.done)))      # the page of the Last 14 days list asked for (`closed_page` in the answer says which one is drawn; a board of an older release sends none and draws the first)
+    out["closed_page"] = page
+    out["lists"][CLOSED] = [board.done_row(r, named=True) for r in board.done[(page - 1) * CLOSED_ROWS:page * CLOSED_ROWS]]
     out["new"] = board.landed_count()      # the closes of agents not cleared yet: the "N new" of the Closed card
     out["lists"][LANDED] = [board.landed_line(rec, r) for rec, r in board.landed_rows()[:ROWS_MAX]]      # the rows of the New section, newest first: the page that shows several boards' closed rows places them and posts each Clear to this board
     return out
 
 
-def read(viewer: str) -> dict[str, Any]:
-    """The rows for `viewer` ("" for the shared page), from the copy kept for CACHE_SECONDS or drawn now."""
+def read(viewer: str, page: int = 1) -> dict[str, Any]:
+    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages."""
+    from stackshot.web import i18n as _i18n
+    key = (_i18n.current(), viewer, page)
     now = time.monotonic()
     with _lock:
-        have = _kept.get(viewer)
+        have = _kept.get(key)
         if have and now - have[0] < CACHE_SECONDS:
             return have[1]
-    got = _draw(viewer)
+    got = _draw(viewer, page)
     with _lock:
-        _kept[viewer] = (time.monotonic(), got)
+        _kept[key] = (time.monotonic(), got)
         while len(_kept) > CACHE_MAX:
             _kept.pop(min(_kept, key=lambda k: _kept[k][0]))
     return got
@@ -198,29 +225,80 @@ def clear() -> None:
         _kept.clear()
 
 
-def valid(d: Any) -> bool:
-    """Whether `d` has the shape `read` gives: the version, a prefix that is empty or a path, a non-negative whole count for each list and at most that many rows of markup that carry no script."""
+def _whole(d: Any) -> list[tuple[str, list]] | None:
+    """The answer's lists as (name, rows) when its whole shape is right (the version, a prefix that is empty or a path, a non-negative whole count for each list and at most that many rows), else None.
+    The rows themselves are not looked at here: a row is held to its own check (`_row_ok`)."""
     try:
         if not isinstance(d, dict) or d.get("v") != VERSION:
-            return False
+            return None
         pre = d["prefix"]
         if not isinstance(pre, str) or (pre and not re.fullmatch(r"/[a-z0-9][a-z0-9-]*", pre)):
-            return False
+            return None
         if type(d["new"]) is not int or d["new"] < 0:
-            return False
+            return None
+        out = []
         for name in LISTS + (CLOSED,):
             n, rows = d["counts"][name], d["lists"][name]
             if type(n) is not int or n < 0 or not isinstance(rows, list) or len(rows) > min(n, ROWS_MAX):
-                return False
-            for r in rows:
-                if not isinstance(r, str) or len(r) > ROW_BYTES_MAX or parse(r) is None:
-                    return False
+                return None
+            out.append((name, rows))
         rows = d["lists"].get(LANDED, [])      # absent from a board of an older release: the page then links that board's own Closed page
         if not isinstance(rows, list) or len(rows) > min(d["new"], ROWS_MAX):
-            return False
-        for r in rows:
-            if not isinstance(r, str) or len(r) > ROW_BYTES_MAX or parse(r) is None:
-                return False
-        return True
+            return None
+        if LANDED in d["lists"]:
+            out.append((LANDED, rows))
+        return out
     except (KeyError, TypeError, AttributeError):
-        return False
+        return None
+
+
+def _row_ok(r: Any) -> bool:
+    return isinstance(r, str) and len(r) <= ROW_BYTES_MAX and parse(r) is not None
+
+
+def valid(d: Any) -> bool:
+    """Whether `d` has the shape `read` gives: the whole shape (`_whole`) and every row a row that carries no script (`_row_ok`)."""
+    w = _whole(d)
+    return w is not None and all(_row_ok(r) for _, rows in w for r in rows)
+
+
+_ITEM = re.compile(r'class="ir-id">#?(?:(?i:' + _bn.NAME + r')#)?([0-9]{1,12})<|href="(?:/[a-z0-9][a-z0-9-]*)?' + _gh.item_page(r"([0-9]{1,12})") + r'[/?#"]')
+_TAG = re.compile(r"<[^<>]*>")
+UNDRAWN = "hgoal undrawn"      # the class of the one-line row's words: the page that places the row writes them in its language (boards.row.undrawn), so no language is cached with the answer
+_NOTE = "this item could not be drawn, open it"      # stands in until then
+
+
+def _item_of(r: Any) -> str:
+    """The item number a row names, from its id chip or its item link, or "" (read from the start of the row only, and only digits)."""
+    m = _ITEM.search(r[:4000]) if isinstance(r, str) else None
+    return (m.group(1) or m.group(2)) if m else ""
+
+
+def _plain(r: Any, board: str, name: str) -> str:
+    """A row that failed its check, drawn so that it stays in its list: first the row itself with each link that fails turned into plain text (a bare `<a>`), then the row's whole text as escaped plain text,
+    then a one-line row that links the item. Whatever comes back passes `_row_ok`."""
+    item = _item_of(r)
+    log.warning("home row of board %s refused (list %s, item %s): shown as plain text", board, name, item or "unknown")
+    if isinstance(r, str) and len(r) <= ROW_BYTES_MAX:
+        bare = re.sub(r"<a(?: [^<>]*)?>", lambda m: m.group() if parse("<li>" + m.group() + "x</a></li>") is not None else "<a>", r)
+        if parse(bare) is not None:
+            return bare
+        text = " ".join(html.unescape(_TAG.sub(" ", r)).split())
+        text = _CTRL.sub("", text)[:2000]
+        row = f'<li class="irow hrow"><span class="hgoal">{html.escape(text)}</span></li>'
+        if text and parse(row) is not None:
+            return row
+    link = f'<a class="ir-link" href="{_gh.item_page(item)}"><span class="ir-id">#{item}</span> <span class="{UNDRAWN}">{_NOTE}</span></a>' if item else f'<span class="{UNDRAWN}">{_NOTE}</span>'
+    return f'<li class="irow hrow">{link}</li>'
+
+
+def checked(d: Any, board: str = "") -> dict[str, Any] | None:
+    """The answer of board `board` ready to place, or None when its whole shape is wrong (the board then reads as unread). A row that fails its check is never dropped, and the counts stay the board's own: it
+    is drawn by `_plain` in its place and logged with its item."""
+    w = _whole(d)
+    if w is None:
+        return None
+    lists = {}      # only the lists this reader knows: one more a board sends is not passed on unchecked
+    for name, rows in w:
+        lists[name] = [r if _row_ok(r) else _plain(r, board, name) for r in rows]
+    return {**d, "lists": lists}

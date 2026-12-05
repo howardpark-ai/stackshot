@@ -252,7 +252,7 @@ def _other(a):
     check("the command: exit 0 with the reason read from --body-file, exit 1 with no body (a missing file is an empty body)", r.returncode == 0 and "from a file" in r.stdout and r2.returncode == 1 and "stackshot/web/tools/get.py:_fmt" in r2.stdout, (r.returncode, r.stdout, r2.returncode, r2.stdout))
     wf = (pathlib.Path(STACK) / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     body_refs = [l for l in wf.splitlines() if "github.event.pull_request.body" in l and not l.lstrip().startswith("#")]
-    HEAVY_RUNS_ON = "${{ fromJSON(vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the one heavy job (`measure`) runs where the repository variable says, else hosted
+    HEAVY_RUNS_ON = "${{ fromJSON(github.event_name == 'merge_group' && '[\"ubuntu-latest\"]' || vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the one heavy job (`measure`) runs where the repository variable says, else hosted; a merge-queue entry is always hosted
     runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest, `measure` aside
     check("the workflow runs it on pull_request events only, on GitHub's hosted runners (ubuntu-latest), with the body in an environment variable and never in the shell text",
           "tools/tool_text.py touched" in wf and "github.event_name == 'pull_request'" in wf and len(runs_on) >= 2 and all(r.split("#")[0].strip() in ("runs-on: ubuntu-latest", "runs-on: " + HEAVY_RUNS_ON) for r in runs_on) and sum(r.startswith("runs-on: ${{") for r in runs_on) == 1

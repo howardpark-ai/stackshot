@@ -1138,6 +1138,44 @@ check("27 the same with a one-character third reason: joined to WHY_MAX it is ke
 # the idle hand-over's reason is unchanged and still hands the item on from a line that carries the clause
 check("27 the idle hand-over reads the line with the clause (kind and start of the words) and its own reason text is unchanged", [g for g, _r in HI.due_all({"a1": rd(1)}, now0 + 15 * MIN, lambda who, project: telling.front_keeper(who, project)[0])] == ["a1"] and HI.WHY == "no activity for an hour, nothing verified")
 
+# ---- 28. an item idle over an hour whose mover's subagents could not be read tells the MOVER, once per run of such lines
+clean_pane()
+for p_ in (T / "store/a").glob("*.json"): p_.unlink()
+def mover_tells(): return [x for x in sent if x[0] == "tell_woken" and "Idle over an hour" in x[1][2]]
+sent.clear()
+put(1, mover="home-peer2", act=90); put(2, mover="home-peer2", act=90)
+with _Err(): tick(subagents=boom_subs)
+told28 = mover_tells()
+check("28 an item idle 90 minutes with its mover's subagents unread tells the mover: one message for both items, to the mover, naming the items and saying it could not read the subagents",
+      len(told28) == 1 and told28[0][1][1] == U["home-peer2"] and told28[0][1][0] == "a1,a2" and "could not read what your subagents are running" in told28[0][1][2], told28)
+check("28 the run is marked told to the mover (mover_told on its newest line) and not as told to the lead (told stays off): the two alarms are separate",
+      all(HR.unread_run(mt(i), now0, "mover_told") == (1, True) and HR.unread_run(mt(i), now0, "told")[1] is False for i in (1, 2)), [lines(i) for i in (1, 2)])
+sent.clear()
+with _Err(): tick(at=now0 + 46 * MIN, subagents=boom_subs)
+check("28 the next line of the same run tells the mover nothing again", mover_tells() == [] and all(HR.unread_run(mt(i), now0 + 46 * MIN, "mover_told") == (2, True) for i in (1, 2)), (mover_tells(), [lines(i) for i in (1, 2)]))
+sent.clear()
+for i in (1, 2): put(i, mover="home-peer2", act=50)
+with _Err(): tick(subagents=boom_subs)
+check("28 an item idle only 50 minutes is not told (the line is owed, the hour is not past)", mover_tells() == [] and all(lines(i) and lines(i)[-1]["kind"] == "audit_unknown" for i in (1, 2)), (mover_tells(), [lines(i) for i in (1, 2)]))
+# a send that raises leaves the items unmarked, so the next tick tells the mover again
+_tell_ok = telling.tell_woken
+def _tell_boom(*a, **k): raise RuntimeError("push down")
+telling.tell_woken = _tell_boom
+sent.clear()
+try:
+    with _Err(): tick(subagents=boom_subs)
+finally:
+    telling.tell_woken = _tell_ok
+check("28 a send that raises marks no item as told to the mover", all(HR.unread_run(mt(i), now0, "mover_told")[1] is False for i in (1, 2)), [lines(i) for i in (1, 2)])
+sent.clear()
+with _Err(): tick(at=now0 + 46 * MIN, subagents=boom_subs)
+told28b = mover_tells()
+check("28 …and the next tick tells the mover of both items", len(told28b) == 1 and told28b[0][1][0] == "a1,a2" and all(HR.unread_run(mt(i), now0 + 46 * MIN, "mover_told")[1] is True for i in (1, 2)), (told28b, [lines(i) for i in (1, 2)]))
+for i in (1, 2): put(i, mover="home-peer2", act=90)
+sent.clear()
+tick(subagents=lambda who: [])
+check("28 subagents that read fine (none running) tell the mover nothing: an idle line, not an unread one", mover_tells() == [] and lines(1)[-1]["kind"] == "audit_idle", (mover_tells(), lines(1)))
+
 clean_pane()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

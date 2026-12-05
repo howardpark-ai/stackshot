@@ -2,17 +2,16 @@
 
 Covers: a close with his words on the item (a said entry, a quoted attribution) makes a row, with the router live and with it off, and
 records no router notice; the front agent owner is told by its own one marked line of a close by another session (not the
-owner's own write, not a muted item; one message per write, none twice) and of an item back with it alone, and of nothing else ("only when back with it": a builder's step is never pushed to it: not a needs leave while another session
+owner's own write; one message per write, none twice) and of an item back with it alone, and of nothing else ("only when back with it": a builder's step is never pushed to it: not a needs leave while another session
 stays in needs, not a work line marked done, for a front or a background owner; the hand-back line is sent once, when the last other
 session leaves); the writer's reply says it is a row; a
-close without his words on an item he does not watch makes no row (the old quiet line); a muted item makes no row; a Watch flag
-adds an item that is not watched; an item with his board answer is watched by default; needs=decision makes a decision row (also
+close without his words on an item he does not watch makes no row (the old quiet line); an item formerly Muted or Watched (a legacy `flags` entry in the file) behaves as Default; an item with his board answer is watched by default; needs=decision makes a decision row (also
 on an item with no words), which goes when he answers on the board (his own answer makes no row); a reopen and a failed check
 make a row; a due date within 24 h makes one row per due date, urgent and posted once to Slack (stubbed) only while the item is his move (needs=decision), a row without the post for an item an agent moves, one parked on a date, one waiting on an outside party and one held, which a later pass raises to urgent and posts once when the item turns to him (never twice, never after he marked it seen), and a due date
-long past, an unwatched item and a muted one make none; a failed release message makes NO row but is still delivered as a message to the project; a
+long past, an unwatched item makes none; a failed release message makes NO row but is still delivered as a message to the project; a
 for-you.json from before this (a release_failed row) loads without the stale row and the next write removes it; the board's For you section (newest first, link, time in the instance timezone, a seen form) is built but the board page hides it behind ui_render._SHOW_FOR_YOU (Sun Oct 25th 2026), an item
 page the Watch / Mute control; the watch and seen routes refuse a visitor who is not signed in, a wrong token and a foreign
-origin; seen clears a row, "all" clears every one; `client.py get for-you` returns the rows and the flags as JSON.
+origin; seen clears a row, "all" clears every one; `client.py get for-you` returns the rows as JSON.
 
     tests/run-suite for_you        → exit 0 / 1"""
 import contextlib, io, json, logging, os, pathlib, re, socket, subprocess, sys, tempfile, threading, time
@@ -140,12 +139,14 @@ check("the same key makes no second row", fy.add(key="k:1", kind="closed", gid="
 check("the file is a small JSON file written whole (no tmp file left beside it)", json.loads(fy.path().read_text()) and not list(fy.path().parent.glob("for-you.json.*")) and not list(fy.path().parent.glob("*.tmp")), list(fy.path().parent.iterdir()))
 fy.seen("all"); check("seen all clears every row", rows() == [])
 check("a seen row's key is remembered: the same event does not come back", fy.add(key="k:1", kind="closed", gid="a16", item="a16", project="p", what="again", url="") is None)
-fy.set_flag("a16", "mute"); fy.set_flag("a13", "watch")
-check("flags: mute and watch are stored, default removes", fy.flag("a16") == "mute" and fy.flag("a13") == "watch" and fy.flag("a14") == "", fy.flags())
-fy.set_flag("a16", "default"); fy.set_flag("a13", "default")
-check("…default removes the flag", fy.flags() == {} and fy.flag("a16") == "", fy.flags())
-try: fy.set_flag("a16", "loud"); check("an unknown mode is refused", False)
-except ValueError: check("an unknown mode is refused", True)
+def legacy_flag(gid, mode):
+    """The per-item Watch / Mute setting an older for-you.json holds (a `flags` entry), as the item page's buttons once wrote it. Nothing reads it now: the item behaves as Default."""
+    d = json.loads(fy.path().read_text()); d.setdefault("flags", {})[gid] = mode; fy.path().write_text(json.dumps(d))
+legacy_flag("a16", "mute"); legacy_flag("a13", "watch")
+check("a file with legacy flags still loads: its rows and keys are read, the flags are not", not hasattr(fy, "flag") and not hasattr(fy, "set_flag") and not hasattr(fy, "flags") and fy.rows() == [] and "flags" not in fy.payload(), fy.payload())
+fy.add(key="k:legacy", kind="closed", gid="a16", item="a16", project="p", what="legacy", url="")
+check("…and the next write leaves the legacy flags out of the file", "flags" not in json.loads(fy.path().read_text()), fy.path().read_text()[:200])
+fy.seen("all")
 
 # ---- 2. a close with his words: a row, never a front agent turn
 for live in (True,):      # the router rules every project since the "router off" pass is gone
@@ -169,15 +170,15 @@ out = cl(2); settle()
 check("close with none of his words on an item he does not watch: no row, the owner told at once as before (it is its own page's keeper; no keeper to tell instead)", not of("a2") and "For you list" not in out and "told at once that it was closed" in out, (of("a2"), out))
 out = cl(9); check("…same for another unwatched item", not of("a9"))
 settle(); p3_ = len(pushes())
-fy.set_flag("a3", "mute"); out = cl(3); settle()
-check("a muted item (his words on it, but he muted it): no row", not of("a3") and "For you list" not in out and "not told; the board shows it" in out, (of("a3"), out))
-check("…and no message to the owner either (a muted item is not told)", not [x for x in to_front(p3_) if "a3 " in x[1]] and "told at once" not in out, (pushes()[p3_:], out))
-fy.set_flag("a7", "watch"); out = cl(7); settle()
-check("a Watch flag adds an item with no words on it: a row", len(of("a7", "closed")) == 1, rows())
+legacy_flag("a3", "mute"); out = cl(3); settle()
+check("an item stored as Muted before (his words on it): it is Default now, so the close makes a row", len(of("a3", "closed")) == 1 and "is a row on his For you list" in out, (of("a3"), out))
+check("…and the owner is told at once, as for any Default item", [x for x in to_front(p3_) if "a3 " in x[1]] and "told at once" in out, (pushes()[p3_:], out))
+legacy_flag("a7", "watch"); out = cl(7); settle()
+check("an item stored as Watched before (no words on it): it is Default now, so the close makes no row", not of("a7"), rows())
 out = cl(5); check("an item with his board answer is watched by default: a row", len(of("a5", "closed")) == 1, rows())
 out = cl(4, reason='Oliver, Mon Jan 12th 2099: "no longer needed"', description=NEWD); check("a quoted attribution counts as his words: a row", len(of("a4", "closed")) == 1 and "For you list" in out, (of("a4"), out))
 out = cl(8, sender="osprey-main"); check("…the row is made whoever closes (a8 closed by its own front agent)", len(of("a8", "closed")) == 1, rows())
-check("every row came from a close above; nothing for the unwatched ones", sorted({r["gid"] for r in rows()}) == ["a1", "a4", "a5", "a7", "a8"], sorted({r["gid"] for r in rows()}))
+check("every row came from a close above; nothing for the unwatched ones", sorted({r["gid"] for r in rows()}) == ["a1", "a3", "a4", "a5", "a8"], sorted({r["gid"] for r in rows()}))
 
 # ---- 2b. the owner is told at once of a close by another session; of an item's steps only when it is back with it alone
 # ("only when it is back with the builder"): a builder's step handback and a work line marked done are never pushed
@@ -213,10 +214,10 @@ for live in (True,):      # the router rules every project since the "router off
     check(f"owner told, {mode}: the builder hands the item back to the owner alone: stackshot hands nothing to a front agent by itself, and the builder is the writer, so nobody is told; the reply says so and nothing is recorded or pushed",
           "nobody is told: a front agent is not handed an item on stackshot's own motion" in out and "told it is back with them alone" not in out and "told at once" not in out and not hb
           and not [x for x in pushes()[p0:] if "back with" in x[1]], (pushes()[p0:], out))
-    fy.set_flag(g(5), "mute"); p0 = len(pushes()); out = _update_svc._update(g(5), needs=["external"], next="Oliver: builder done", wait_event="the review", ask_by=ABY, sender="osprey-x"); settle()
-    check(f"{mode}: a muted item hands a step back, and nobody tells the owner", not to_owner(A, g(5), p0) and "told at once" not in out, (pushes()[p0:], out))
-    item(b + 9, needs=["osprey-x"]); fy.set_flag(g(9), "mute"); p0 = len(pushes()); out = cl(b + 9); settle()
-    check(f"…{mode}: nor does a muted item's close", not to_owner(A, g(9), p0) and "told at once" not in out, (pushes()[p0:], out))
+    legacy_flag(g(5), "mute"); p0 = len(pushes()); out = _update_svc._update(g(5), needs=["external"], next="Oliver: builder done", wait_event="the review", ask_by=ABY, sender="osprey-x"); settle()
+    check(f"{mode}: a formerly muted item behaves as Default: a step handed back tells the owner nothing", not to_owner(A, g(5), p0) and "told at once" not in out, (pushes()[p0:], out))
+    item(b + 9, needs=["osprey-x"]); legacy_flag(g(9), "mute"); p0 = len(pushes()); out = cl(b + 9); settle()
+    check(f"…{mode}: a formerly muted item's close tells the owner, as for Default", len(to_owner(A, g(9), p0)) == 1 and "told at once" in out, (pushes()[p0:], out))
     p0 = len(pushes()); out = cl(b + 7); settle()
     check(f"owner that is not a front agent, {mode}: a close by the builder is told as before, once, unmarked (the older notice; this change adds no second line)",
           len(to_owner(B, g(7), p0)) == 1 and "[for Oliver]" not in to_owner(B, g(7), p0)[0], (pushes()[p0:], out))
@@ -243,7 +244,7 @@ check("(d) a close by another session: the front agent owner still gets its one 
 # the done check's own close tells a front agent owner too
 CHK = "item_closed a99"
 item(92); item(93); item(94, owner="Oliver"); item(95, owner="an-outside-party"); item(96)
-fy.set_flag("a93", "mute")
+legacy_flag("a93", "mute")
 p0 = len(pushes()); checks_svc.check_close("a92", _service_store._load("a92"), CHK, time.time()); settle()
 check("done check: its close tells the front agent owner at once, one unmarked line, the same shape as a session's close with the check as the closer",
       len(to_owner(A, "a92", p0)) == 1 and to_owner(A, "a92", p0)[0].startswith("[stackshot] a92 home · item 92: closed by stackshot's done check: done (done check passed: ")
@@ -254,7 +255,7 @@ check("Oliver not there for the pane: a close tells the front agent owner nothin
       not to_owner(A, "a67", p0) and rd(67)["status"] == "completed"
       and [n for n in routing.read("projects/alpha")[n0:] if n.get("ruling") == "archived" and "a67" in str(n.get("label", "")) + str(n.get("text", ""))], (pushes()[p0:], routing.read("projects/alpha")[n0:], outh))
 p0 = len(pushes()); checks_svc.check_close("a93", _service_store._load("a93"), CHK, time.time()); settle()
-check("…a muted item: the owner is not told", not to_owner(A, "a93", p0), pushes()[p0:])
+check("…a formerly muted item: the owner is told, as for Default", len(to_owner(A, "a93", p0)) == 1, pushes()[p0:])
 p0 = len(pushes()); checks_svc.check_close("a94", _service_store._load("a94"), CHK, time.time()); checks_svc.check_close("a95", _service_store._load("a95"), CHK, time.time()); settle()
 check("…the owner Oliver, or a name that is no session: nobody is told of it", not to_owner(A, "a94", p0) and not to_owner(A, "a95", p0), pushes()[p0:])
 # the other small gaps: [board] tell_owner off, and an owner that is Oliver or no session, on a close and on a handed-back step
@@ -277,8 +278,8 @@ d10 = of("a10", "decision")
 check("needs=decision on an item with no words on it: a decision row with the question", len(d10) == 1 and d10[0]["what"] == "needs your decision: home · whether to ship", d10)
 check("…nothing is pushed to the front agent for it", not to_front(p0), pushes()[p0:])
 _update_svc._update("a11", needs=["decision"], ask=ASK, next="Oliver: wait", sender="osprey-x"); mute_before = len(rows())
-fy.set_flag("a12", "mute"); _update_svc._update("a12", needs=["decision"], ask=ASK, next="Oliver: wait", sender="osprey-x")
-check("…a muted item with a decision asked makes no row", not of("a12"), of("a12"))
+legacy_flag("a12", "mute"); _update_svc._update("a12", needs=["decision"], ask=ASK, next="Oliver: wait", sender="osprey-x")
+check("…a formerly muted item with a decision asked makes its row, as for Default", len(of("a12")) == 1, of("a12"))
 _update_svc._update("a10", needs=[], next="osprey-x: back on the owner", sender="osprey-x")
 check("the decision leaves the item's needs another way (a session cleared it): its row goes", not of("a10", "decision"), of("a10"))
 d11 = of("a11", "decision"); check("a11's decision row is there", len(d11) == 1)
@@ -305,7 +306,7 @@ due_item(37, 0, said=SAID, mover="Oliver", until=ABY)               # parked on 
 due_item(38, 0, said=SAID, needs=["external"], mover="Oliver", party="the vendor", chase=ABY)      # waits on an outside party
 due_item(39, 0, said=SAID)                                          # an agent's move now; turns to him below
 due_item(40, 0, said=SAID)                                          # an agent's move now; he marks its row seen, then it turns to him
-fy.set_flag("a32", "mute")
+legacy_flag("a32", "mute")
 end30 = _wt.due_epoch(d_soon)
 slack.clear(); fyev._FORYOU_LAST[0] = 0.0
 pub0 = pub[0]
@@ -313,14 +314,14 @@ made = fyev._foryou_tick(end30 - 10 * 3600); fyslack._foryou_slack_wait()      #
 due = lambda g: of(g, "due")
 check("the board is republished (the debounced _publish) after a due-date pass that made rows", made and pub[0] == pub0 + 1, (made, pub0, pub))
 check("a due date ending in 10 h on a watched item: one urgent due row", made.count("a30") == 1 and len(due("a30")) == 1 and due("a30")[0]["urgent"] and due("a30")[0]["what"].startswith("due "), (made, due("a30")))
-check("…an unwatched item with a due date makes none, nor a muted one", not due("a31") and not due("a32"), rows())
+check("…an unwatched item with a due date makes none; a formerly muted one makes its row as Default", not due("a31") and len(due("a32")) == 1, rows())
 check("…a due date 10 days off and one 10 days past make none (the first pass after a deploy must not raise every old overdue item)", not due("a33") and not due("a34"))
 check("…an item with his board answer and a near due date is watched: a row", len(due("a35")) == 1)
 check("an item an agent moves, one parked on a date and one waiting on an outside party each get their due row on the list, not urgent, and no post",
       all(len(due(g)) == 1 and not due(g)[0]["urgent"] and not due(g)[0]["slacked"] and due(g)[0]["what"].startswith("due ") for g in ("a36", "a37", "a38", "a39", "a40")) and {"a36", "a37", "a38"} <= set(made), (made, rows()))
-check("…each urgent row was posted to Slack once, with the text and the link", len(slack) == 2 and all(s.startswith("[stackshot] For you (urgent): ") and "/items/" in s for s in slack) and all(r["slacked"] for r in (due("a30")[0], due("a35")[0])), (slack, due("a30")))
+check("…each urgent row was posted to Slack once, with the text and the link (a formerly muted a32 included)", len(slack) == 3 and all(s.startswith("[stackshot] For you (urgent): ") and "/items/" in s for s in slack) and all(r["slacked"] for r in (due("a30")[0], due("a32")[0], due("a35")[0])), (slack, due("a30")))
 fyev._FORYOU_LAST[0] = 0.0; made2 = fyev._foryou_tick(end30 - 10 * 3600 + 3600); fyslack._foryou_slack_wait()
-check("the next pass makes no second row and posts nothing again", made2 == [] and len(due("a30")) == 1 and len(slack) == 2, (made2, slack))
+check("the next pass makes no second row and posts nothing again", made2 == [] and len(due("a30")) == 1 and len(slack) == 3, (made2, slack))
 fyev._FORYOU_LAST[0] = 0.0; made3 = fyev._foryou_tick(end30 + 3600)
 check("an hour after the due date's end the same due date still has its one row (a due date makes one row, overdue or not)", made3 == [] and len(due("a30")) == 1)
 check("a pass within five minutes of the last does nothing", fyev._foryou_tick(end30 - 10 * 3600) == [])
@@ -342,8 +343,8 @@ item(39, said=SAID, due=d_soon, mover="osprey-x"); fyev._FORYOU_LAST[0] = 0.0; m
 check("an urgent row stays as it is when the item leaves his move: urgent, posted, not posted again", made7 == [] and due("a39")[0]["urgent"] and due("a39")[0]["slacked"] and len(slack) == 1, (made7, due("a39"), slack))
 item(39, said=SAID, due=d_soon, **DECISION); fyev._FORYOU_LAST[0] = 0.0; made8 = fyev._foryou_tick(end30 - 10 * 3600 + 18000); fyslack._foryou_slack_wait()
 check("…and when it turns to him again the row is not raised a second time", made8 == [] and len(slack) == 1 and len(due("a39")) == 1, (made8, slack))
-fy.set_flag("a36", "mute"); item(36, said=SAID, due=d_soon, **DECISION); fyev._FORYOU_LAST[0] = 0.0; made9 = fyev._foryou_tick(end30 - 10 * 3600 + 21600); fyslack._foryou_slack_wait()
-check("a muted item that turns to his move is not raised: no post", made9 == [] and not due("a36")[0]["urgent"] and len(slack) == 1, (made9, due("a36"), slack))
+legacy_flag("a36", "mute"); item(36, said=SAID, due=d_soon, **DECISION); fyev._FORYOU_LAST[0] = 0.0; made9 = fyev._foryou_tick(end30 - 10 * 3600 + 21600); fyslack._foryou_slack_wait()
+check("a formerly muted item that turns to his move is raised and posted once, as for Default", made9 == ["a36"] and due("a36")[0]["urgent"] and len(slack) == 2, (made9, due("a36"), slack))
 
 # ---- 6. a failed release makes no row: the message still goes on to the project
 slack.clear(); n_before = len(rows()); pub1 = pub[0]
@@ -422,27 +423,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         c.cookies.clear()
         if cookie: c.cookies.set(_signin._UI_COOKIE, cookie)
         return c.get(path)
-    wtok = lambda g: _rt_answers._watch_token(EMAIL, g)
     atok = lambda g: _web_answers._answer_token(EMAIL, g)
-    g_in, g_out = page("/items/a51"), page("/items/a51", cookie=None)
-    check("the item page, signed in, carries the For you control: Watch, Mute and Default, with this item's token",
-          g_in.status_code == 200 and 'class="iwatch"' in g_in.text and 'action="/items/a51/watch"' in g_in.text and f'value="{wtok("a51")}"' in g_in.text
-          and all(f'value="{m}"' in g_in.text for m in ("watch", "mute", "default")), g_in.status_code)
-    check("…not signed in: no control", 'class="iwatch"' not in g_out.text, g_out.status_code)
-    before = fy.flags()
-    r_anon = post("/items/a51/watch", {"token": wtok("a51"), "mode": "mute"}, cookie=None)
-    r_tok = post("/items/a51/watch", {"token": wtok("a52"), "mode": "mute"})
-    r_none = post("/items/a51/watch", {"mode": "mute"})
-    r_evil = post("/items/a51/watch", {"token": wtok("a51"), "mode": "mute"}, headers={"Origin": "https://evil.example.net"})
-    r_ans = post("/items/a51/watch", {"token": atok("a51"), "mode": "mute"})
-    check("the watch route refuses (403) a visitor not signed in, another item's token, no token, another origin and the answer form's token; nothing changes",
-          [r.status_code for r in (r_anon, r_tok, r_none, r_evil, r_ans)] == [403] * 5 and fy.flags() == before, [r.status_code for r in (r_anon, r_tok, r_none, r_evil, r_ans)])
-    check("an unknown item is 404; a bad mode is 400", post("/items/a49/watch", {"token": wtok("a17"), "mode": "mute"}).status_code == 404 and post("/items/a51/watch", {"token": wtok("a51"), "mode": "loud"}).status_code == 400)
-    r_ok = post("/items/a51/watch", {"token": wtok("a51"), "mode": "mute"})
-    check("Mute from the item page: 303 back to the item, the flag stored", r_ok.status_code == 303 and r_ok.headers["location"] == "/items/a51" and fy.flag("a51") == "mute", (r_ok.status_code, r_ok.headers.get("location")))
-    check("…the page now shows it muted, with its button disabled", "Muted" in page("/items/a51").text and re.search(r'<button[^>]*value="mute"[^>]*disabled', page("/items/a51").text) is not None)
-    post("/items/a51/watch", {"token": wtok("a51"), "mode": "watch"}); check("Watch stores watch", fy.flag("a51") == "watch")
-    post("/items/a51/watch", {"token": wtok("a51"), "mode": "default"}); check("Default removes the flag", fy.flag("a51") == "")
+    g_in = page("/items/a51")
+    check("the item page has no For you block: no Watch, Mute or Default control, no state line", g_in.status_code == 200 and "iwatch" not in g_in.text and "/watch" not in g_in.text and ">Muted<" not in g_in.text and ">Watched<" not in g_in.text, [(t, g_in.text[max(0, g_in.text.find(t) - 60):g_in.text.find(t) + 60]) for t in ("iwatch", "/watch", ">Muted<", ">Watched<") if t in g_in.text])
+    check("the item watch route is gone: a signed-in POST is 404/405 and stores nothing", post("/items/a51/watch", {"mode": "mute"}).status_code in (404, 405) and not hasattr(fy, "flags"))
     # the seen route
     fy.seen("all")
     ra = fy.add(key="seen:a", kind="closed", gid="a50", item="a50", project="p", what="one", url="")
@@ -465,12 +449,12 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("his answer on the board takes the item's decision row off the list and makes no row of its own", r_ans.status_code == 303 and not of("a52") and len(rows()) == n_rows - 1 and of("a53", "decision"), (r_ans.status_code, rows()))
     # the client API
     tok = open(__import__("stackshot.fleet.client", fromlist=["_"]).mint(socket.gethostname())).read().strip(); H = {"Authorization": "Bearer " + tok}
-    fy.set_flag("a51", "mute")
+    legacy_flag("a51", "mute")
     rr_ = c.get("/client/for-you", headers=H); rn_ = c.get("/client/for-you")
     js = rr_.json() if rr_.status_code == 200 else {}
-    check("GET /client/for-you needs the machine token, then returns JSON: rows (newest first) and the flags by shown id", rn_.status_code == 401 and rr_.status_code == 200
+    check("GET /client/for-you needs the machine token, then returns JSON: rows (newest first), and no flags", rn_.status_code == 401 and rr_.status_code == 200
           and js.get("rows") and js["rows"][0]["item"] == "a53" and set(js["rows"][0]) >= {"id", "kind", "item", "project", "what", "url", "urgent", "ts", "when", "slacked"}
-          and js["flags"] == fy.flags() and js["flags"].get("a51") == "mute" and js["flags"].get("a7") == "watch" and "generated" in js, (rr_.status_code, rr_.text[:400]))
+          and "flags" not in js and "generated" in js, (rr_.status_code, rr_.text[:400]))
     check("…each row's `when` is an ISO time in the instance timezone (+04:00)", all(r["when"].endswith(f"+{ZONE_HOURS:02d}:00") for r in js.get("rows", [])), js.get("rows"))
     import urllib.request, urllib.error; from stackshot.fleet import client
     class _Resp:
@@ -487,7 +471,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     so, se = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se): rc = client.main(["client.py", "get", "for-you"])
     out_js = json.loads(so.getvalue()) if so.getvalue().strip() else {}
-    check("client.py get for-you prints that JSON and exits 0", rc == 0 and out_js.get("flags") == fy.flags() and [r["id"] for r in out_js.get("rows", [])] == [r["id"] for r in js["rows"]] and se.getvalue() == "", (rc, so.getvalue()[:300], se.getvalue()))
+    check("client.py get for-you prints that JSON and exits 0", rc == 0 and "flags" not in out_js and [r["id"] for r in out_js.get("rows", [])] == [r["id"] for r in js["rows"]] and se.getvalue() == "", (rc, so.getvalue()[:300], se.getvalue()))
     # ---- the web server's two machine-token routes (sala's home-term: the token, no cookie, no page token): seen and watch
     host = socket.gethostname()
     PASS_TOK, _pass_machine = _form_pass.issue("fleet-web")                                         # the form's caller: a pass of a key labelled fleet-web, and nothing else
@@ -495,7 +479,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     H_other = {"Authorization": "Bearer " + open(client.mint("other-box")).read().strip()}         # a second machine's token, not a key
     ROW_KEYS = {"id", "kind", "item", "project", "what", "url", "urgent", "ts", "when", "slacked"}
     def rpost(path, body, hd=HP): return c.post(path, json=body, headers=hd)
-    def state(): return (json.dumps(fy.rows(), sort_keys=True), json.dumps(fy.flags(), sort_keys=True))
+    def state(): return json.dumps(fy.rows(), sort_keys=True)
     def get_fy(): return c.get("/client/for-you", headers=H).json()
     def quiet(fn, *a, **k):
         e = io.StringIO()
@@ -505,23 +489,20 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     ids = [fy.add(key=f"web:{n}", kind="closed", gid="a50", item="a50", project="projects/alpha", what=f"web row {n}", url="")["id"] for n in (1, 2, 3, 4)]
     # no token, a wrong token
     s0, p0 = state(), pub[0]
-    anon = [c.post(p, json=b) for p, b in (("/client/for-you/seen", {"id": ids[0], "sender": "fleet-web"}), ("/client/items/a51/watch", {"state": "mute", "sender": "fleet-web"}))]
-    bad_tok = [c.post(p, json=b, headers={"Authorization": "Bearer " + "x" * 40}) for p, b in (("/client/for-you/seen", {"id": ids[0], "sender": "fleet-web"}), ("/client/items/a51/watch", {"state": "mute", "sender": "fleet-web"}))]
-    check("web routes: no token or an unknown token is 401 on both; nothing changes", [r.status_code for r in anon + bad_tok] == [401] * 4 and state() == s0, [r.status_code for r in anon + bad_tok])
+    anon = [c.post(p, json=b) for p, b in (("/client/for-you/seen", {"id": ids[0], "sender": "fleet-web"}),)]
+    bad_tok = [c.post(p, json=b, headers={"Authorization": "Bearer " + "x" * 40}) for p, b in (("/client/for-you/seen", {"id": ids[0], "sender": "fleet-web"}),)]
+    check("web routes: no token or an unknown token is 401; nothing changes", [r.status_code for r in anon + bad_tok] == [401] * 2 and state() == s0, [r.status_code for r in anon + bad_tok])
     # who may call: a wrong sender with the key's pass, the right sender with a machine token that is not a key, either one on an unknown item/row (the refusal comes first)
     calls = [("/client/for-you/seen", {"id": ids[0], "sender": "osprey-x"}, HP), ("/client/for-you/seen", {"id": "all", "sender": "fleet-web"}, H_other),
              ("/client/for-you/seen", {"id": 99999, "sender": "home-web"}, HP),
-             ("/client/items/a51/watch", {"state": "mute", "sender": "osprey-x"}, HP), ("/client/items/a51/watch", {"state": "mute", "sender": "fleet-web"}, H_other),
-             ("/client/items/a49/watch", {"state": "mute", "sender": "FLEET-WEB"}, HP),
-             ("/client/for-you/seen", {"id": "all", "sender": "fleet-web"}, H), ("/client/items/a51/watch", {"state": "mute", "sender": "fleet-web"}, H)]
+             ("/client/for-you/seen", {"id": "all", "sender": "fleet-web"}, H)]
     res = [rpost(*a) for a in calls]
-    check("web routes: a wrong sender (with the key's pass) and the right sender with a machine token that is not a key are 403 with a reason, on both routes, before any 404; nothing changes",
-          [r.status_code for r in res] == [403] * 8 and all("web form" in r.json().get("error", "") and "pass of an approved key" in r.json()["error"] for r in res) and state() == s0 and pub[0] == p0,
+    check("web routes: a wrong sender (with the key's pass) and the right sender with a machine token that is not a key are 403 with a reason, before any 404; nothing changes",
+          [r.status_code for r in res] == [403] * 4 and all("web form" in r.json().get("error", "") and "pass of an approved key" in r.json()["error"] for r in res) and state() == s0 and pub[0] == p0,
           [(r.status_code, r.text[:120]) for r in res])
     check("web routes: a sender that is missing, not a string or not one line is 400; a body that is not a JSON object is 400",
           [rpost("/client/for-you/seen", b).status_code for b in ({"id": ids[0]}, {"id": ids[0], "sender": 5}, {"id": ids[0], "sender": ""}, {"id": ids[0], "sender": "a\nb"})] == [400] * 4
-          and rpost("/client/items/a51/watch", {"state": "mute"}).status_code == 400
-          and c.post("/client/for-you/seen", content=b"[1]", headers=HP).status_code == 400 and c.post("/client/items/a51/watch", content=b"not json", headers=HP).status_code == 400
+          and c.post("/client/for-you/seen", content=b"[1]", headers=HP).status_code == 400
           and state() == s0)
     # seen: a bad body is 400, an unknown row 404
     bad_ids = [{"sender": "fleet-web"}] + [{"id": v, "sender": "fleet-web"} for v in ("x1", "", 0, -3, True, 1.5, None, [1], "ALL", "3")]
@@ -547,31 +528,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("…logged with the sender and published", "fleet-web" in log_all and pub[0] == p1 + 1, (log_all, pub[0] - p1))
     p2 = pub[0]; r_all2 = rpost("/client/for-you/seen", {"id": "all", "sender": "fleet-web"})
     check("\"all\" on an empty list is 200 with nothing marked (and nothing to publish)", r_all2.status_code == 200 and r_all2.json() == {"ok": True, "seen": [], "rows": []} and pub[0] == p2, r_all2.text)
-    # watch: an item as shown (board#N), by its number, and by its store id
-    (T / "store/g").mkdir(exist_ok=True); shutil_copy = (T / "store/a/51.json").read_text(); (T / "store/g/9160.json").write_text(shutil_copy.replace('"id": "51"', '"id": "9160"'))
-    fy.set_flag("a51", "mute"); fy.set_flag("a7", "watch"); w0 = dict(fy.flags())
-    p3 = pub[0]
-    (r_w, log_w) = quiet(rpost, "/client/items/board%239160/watch", {"state": "watch", "sender": "fleet-web"})
-    jw = r_w.json()
-    check("watch: board#<a> (percent-encoded in the path) → 200 {ok, item: \"board#<a>\", state: \"watch\", flags: the whole map by shown id}",
-          r_w.status_code == 200 and set(jw) == {"ok", "item", "state", "flags"} and jw["ok"] is True and jw["item"] == f"board#{BID_A}" and jw["state"] == "watch"
-          and jw["flags"] == {**fy.payload(_gh.shown)["flags"]} and jw["flags"].get(f"board#{BID_A}") == "watch" and jw["flags"].get("a51") == "mute" and jw["flags"].get("a7") == "watch",
-          (r_w.status_code, r_w.text[:300]))
-    check("…the flag is stored under the store id, is visible in GET /client/for-you, and the change is logged with the sender and published",
-          fy.flag("g9160") == "watch" and get_fy()["flags"] == jw["flags"] and "fleet-web" in log_w and f"board#{BID_A}" in log_w and pub[0] == p3 + 1, (fy.flags(), log_w, pub[0] - p3))
-    r_w2 = rpost("/client/items/9160/watch", {"state": "mute", "sender": "fleet-web"})
-    check("watch: a bare number reads as board#N; mute replaces the flag", r_w2.status_code == 200 and r_w2.json()["item"] == f"board#{BID_A}" and r_w2.json()["state"] == "mute" and fy.flag("g9160") == "mute" and get_fy()["flags"].get(f"board#{BID_A}") == "mute", r_w2.text[:300])
-    r_w3 = rpost("/client/items/a51/watch", {"state": "default", "sender": "fleet-web"})
-    check("watch: an older store id works; default removes the flag, and the map no longer has it",
-          r_w3.status_code == 200 and r_w3.json()["item"] == "a51" and r_w3.json()["state"] == "default" and "a51" not in r_w3.json()["flags"] and fy.flag("a51") == ""
-          and "a51" not in get_fy()["flags"] and get_fy()["flags"].get("a7") == "watch", r_w3.text[:300])
-    s1 = state(); p4 = pub[0]
-    unknown = [rpost(f"/client/items/{k}/watch", {"state": "mute", "sender": "fleet-web"}).status_code for k in ("a17", "board%23999999", "9161", "zzz", "board%23abc")]
-    check("watch: an unknown item (a store id, board#N, a number, a word, a bad board id) is 404; nothing changes, nothing published", unknown == [404] * 5 and state() == s1 and pub[0] == p4, unknown)
-    bad_states = [{"sender": "fleet-web"}] + [{"state": v, "sender": "fleet-web"} for v in ("loud", "", "WATCH", 5, None, ["mute"])]
-    check("watch: a missing or bad state (loud, empty, upper case, a number, null, a list) is 400; nothing changes",
-          [rpost("/client/items/a51/watch", b).status_code for b in bad_states] == [400] * len(bad_states) and state() == s1 and pub[0] == p4)
-    check("watch: a bad state on an unknown item is 400 (the body is read first), not 404", rpost("/client/items/a49/watch", {"state": "loud", "sender": "fleet-web"}).status_code == 400)
+    check("the machine-token watch route is gone: 404 or 405, the flag payload field is gone", rpost("/client/items/a51/watch", {"state": "mute", "sender": "fleet-web"}).status_code in (404, 405) and "flags" not in get_fy())
     # the client.py verbs, through the same app: the writes carry the key's pass, as the fleet tool's web server sends it
     os.environ["STACKSHOT_CLIENT_PASS"] = PASS_TOK
     so, se = io.StringIO(), io.StringIO()
@@ -579,24 +536,21 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se): rc = client.main(["client.py", "post", "for-you-seen", "--id", str(rows_cli[0]), "--sender", "fleet-web"])
     j_cli = json.loads(so.getvalue()) if so.getvalue().strip() else {}
     check("client.py post for-you-seen --id N --sender L prints the server's JSON and exits 0", rc == 0 and j_cli.get("seen") == [rows_cli[0]] and [r["id"] for r in j_cli.get("rows", [])] == [rows_cli[1]], (rc, so.getvalue()[:300], se.getvalue()[:300]))
-    so, se = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se): rc = client.main(["client.py", "post", "watch", "--item", f"board#{BID_A}", "--state", "watch", "--sender", "fleet-web"])
-    j_cli = json.loads(so.getvalue()) if so.getvalue().strip() else {}
-    check("client.py post watch --item board#N --state S --sender L prints the server's JSON and exits 0", rc == 0 and j_cli.get("item") == f"board#{BID_A}" and j_cli.get("state") == "watch" and fy.flag("g9160") == "watch" and j_cli.get("flags", {}).get(f"board#{BID_A}") == "watch", (rc, so.getvalue()[:300], se.getvalue()[:300]))
     outs = []
-    for argv in (["post", "for-you-seen", "--id", "7", "--sender", "osprey-x"], ["post", "watch", "--item", f"board#{BID_A}", "--state", "mute", "--sender", "osprey-x"],
-                 ["post", "for-you-seen", "--id", "9999", "--sender", "fleet-web"], ["post", "watch", "--item", f"board#{BID_B}", "--state", "mute", "--sender", "fleet-web"],
-                 ["post", "for-you-seen", "--id", "x", "--sender", "fleet-web"], ["post", "for-you-seen", "--sender", "fleet-web"], ["post", "watch", "--item", f"board#{BID_A}", "--sender", "fleet-web"]):
+    for argv in (["post", "for-you-seen", "--id", "7", "--sender", "osprey-x"],
+                 ["post", "for-you-seen", "--id", "9999", "--sender", "fleet-web"],
+                 ["post", "for-you-seen", "--id", "x", "--sender", "fleet-web"], ["post", "for-you-seen", "--sender", "fleet-web"]):
         so, se = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se): rc = client.main(["client.py", *argv])
         outs.append((rc, so.getvalue(), se.getvalue()))
-    check("client.py: a 403, a 404, a bad id and a missing option each exit 1 with the reason on stderr and nothing on stdout; the flag was not changed by the refused call",
-          all(o[0] == 1 and o[1] == "" and o[2] for o in outs) and "pass of an approved key" in outs[0][2] and "pass of an approved key" in outs[1][2] and "404" in outs[2][2] and "404" in outs[3][2] and fy.flag("g9160") == "watch", outs)
+    check("client.py: a 403, a 404, a bad id and a missing option each exit 1 with the reason on stderr and nothing on stdout",
+          all(o[0] == 1 and o[1] == "" and o[2] for o in outs) and "pass of an approved key" in outs[0][2] and "404" in outs[1][2], outs)
+    check("client.py post watch is gone: the verb is refused and exits non-zero", (lambda r: r != 0)(client.main(["client.py", "post", "watch", "--item", "a51", "--state", "mute", "--sender", "fleet-web"])))
     # put everything back for the sections that follow
-    (T / "store/g/9160.json").unlink(); fy.set_flag("g9160", "default"); fy.set_flag("a51", "mute"); fy.seen("all")
+    fy.seen("all")
     for r in keep_rows: fy.add(key=r["key"] + ":restored", kind=r["kind"], gid=r["gid"], item=r["item"], project=r["project"], what=r["what"], url=r["url"], urgent=r["urgent"], ts=r["ts"])
     os.environ.pop("STACKSHOT_CLIENT_PASS", None)
-check("the server's own read gives the same", client_reads_svc._client_get("for-you", {})[0] == 200 and json.loads(client_reads_svc._client_get("for-you", {})[2])["flags"] == fy.flags())
+check("the server's own read gives the same", client_reads_svc._client_get("for-you", {})[0] == 200 and "flags" not in json.loads(client_reads_svc._client_get("for-you", {})[2]))
 
 # ---- 9. a Slack post that failed is tried again on the next pass, then marked; at most three tries; only young rows; only with a Slack path
 fy.seen("all")
@@ -679,8 +633,8 @@ err11 = io.StringIO()
 with contextlib.redirect_stderr(err11):
     rs = fy.rows()
 bad = sorted(fp.parent.glob("for-you.json.bad-*"))
-check("a truncated file: no crash, an empty list, no flags (nothing to keep them from), the old file kept as for-you.json.bad-<epoch>, and a log line",
-      rs == [] and fy.flags() == {} and len(bad) == 1 and bad[0].read_text().startswith('{"rows": [{"id": 4021') and "does not parse" in err11.getvalue() and bad[0].name in err11.getvalue(), (rs, bad, err11.getvalue()))
+check("a truncated file: no crash, an empty list, the old file kept as for-you.json.bad-<epoch>, and a log line",
+      rs == [] and len(bad) == 1 and bad[0].read_text().startswith('{"rows": [{"id": 4021') and "does not parse" in err11.getvalue() and bad[0].name in err11.getvalue(), (rs, bad, err11.getvalue()))
 r_ = fy.add(key="c:1", kind="closed", what="after the move")
 check("…ids go on from the highest id still readable in the bad file (4021 → 4022), and the fresh file is written at once", r_["id"] == 4022 and json.loads(fp.read_text())["seq"] == 4022, (r_, fp.read_text()[:200]))
 fp.write_text("not json at all", encoding="utf-8"); t_ = int(time.time())
@@ -695,7 +649,7 @@ check("the surfaces survive a corrupt file: the board section, the client read a
       and fy.add(key="c:3", kind="closed", what="still works") is not None)
 
 # ---- 12. a close with his words whose row could not be written still reaches the owner, the old way, and the reply says so
-cfg(live=True); fy.set_flag("a62", "watch")
+cfg(live=True); legacy_flag("a62", "watch")
 orig_save = fy._save
 def disk_full(d): raise OSError(28, "No space left on device")
 t12 = len(told); err12 = io.StringIO()
@@ -725,12 +679,12 @@ fp.write_text(json.dumps({"rows": [
     {"id": 41, "key": "release:abc:1", "ts": now0 - 2600, "kind": "release_failed", "gid": "", "item": "", "project": "projects/example", "what": "[release] PR #27 FAILED at the build", "url": "", "urgent": True, "slacked": 1.0, "slack_tries": 1},
     {"id": 40, "key": "a1:closed:1", "ts": now0 - 5000, "kind": "closed", "gid": "a1", "item": "a1", "project": "projects/alpha", "what": "closed by x: old row", "url": "", "urgent": False, "slacked": 0, "slack_tries": 0}],
     "flags": {"a9": "mute"}, "keys": {"release:abc:1": now0 - 2600, "a1:closed:1": now0 - 5000}, "seq": 41}), encoding="utf-8")
-rs14 = fy.rows(); pl14 = fy.payload(_gh.shown)
+rs14 = fy.rows(); pl14 = fy.payload()
 check("an old file with a release_failed row: the row is not in rows() or the payload, the other row is",
       [r["id"] for r in rs14] == [40] and [r["id"] for r in pl14["rows"]] == [40] and pl14["rows"][0]["what"] == "closed by x: old row", (rs14, pl14))
 html14 = ui_render.Board(str(T / "store")).for_you_html()
 check("…the board's section draws the old row and not the stale one, and the client read serves it", "old row" in html14 and "PR #27" not in html14 and client_reads_svc._client_get("for-you", {})[0] == 200, html14)
-check("…the flags and keys are untouched by the drop", fy.flags() == {"a9": "mute"} and fy.has_key("release:abc:1") and fy.has_key("a1:closed:1"), fy.flags())
+check("…the keys are untouched by the drop", fy.has_key("release:abc:1") and fy.has_key("a1:closed:1"))
 r14 = fy.add(key="n:1", kind="closed", gid="a1", item="a1", project="p", what="new")
 on_disk = json.loads(fp.read_text())
 check("the next save removes the stale row from the file and the ids go on from the highest one, the dropped row's included (41 → 42)",

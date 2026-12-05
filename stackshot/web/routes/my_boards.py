@@ -4,7 +4,7 @@
 holds is read by web/all_boards.py, only for boards the file lists for the person), one board or several (it never jumps to a board), none is one sentence and no board name. A board that reads no members file, and one whose browser sign-in is left to the edge (`[auth] ui_open`), answers `/` with its home, as ever.
 The one renderer draws the page for any scope, always at `/`: every board of the person's, `/?board=a` one board, `/?board=a,b` a combination. A chip filters in place and never changes the path; this server's own bare address `/<name>` (also `/<name>/`, the mark BoardAddress puts on the request) is a redirect to `/?board=<name>`, after its sign-in and membership check, and the board's other addresses under `/<name>/` are as before. A board the person is not on and a board there is none of get the same 404 as BoardAddress gives (`not_found`).
 A page that shows boards keeps itself current (web/landing_live.py): it polls its own address and swaps what changed in place, or shows the home's "newer board" notice while the home's busy guard holds.
-The Closed card of these pages opens the review (`closed_href`): one board's own Closed page, or for several `GET /closed?board=a,b` (`closed_review`, the Closed page's New and Last 14 days sections with each board nested in them). `GET /boards` is an alias that sends the browser to `/`.
+The Closed card of these pages opens the review (`closed_href`): `GET /closed?board=a` for one board, `GET /closed?board=a,b` for several (`closed_review`, the Closed page's New and Last 14 days sections with each board nested in them). `GET /boards` is an alias that sends the browser to `/`.
 
 Which server answers: the board server at the root address, the one whose sign-in cookie the browser holds. The front door's app never sees a browser (the proxy sends it only /mcp, with an identity
 header made from a bearer token), so the caller is known from the board's own session, and the boards are those the front door's members file lists for that sign-in address
@@ -29,6 +29,7 @@ from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
 from stackshot.web import landing_live as _live
+from stackshot.web import legacy_redirect as _legacy
 from stackshot.web import ui as _ui
 from stackshot.web.ui import brief_assets as _brief, explain as _xp
 from stackshot.web.auth import signin as _signin
@@ -60,31 +61,60 @@ def signout_row() -> str:
             f'<span class="bmn">{html.escape(_i18n.t("boards.signout"))}</span></button></form>')
 
 
-ACCT = "\x00acct\x00"      # where the header and the tab title put the signed-in person's address: the page is drawn once for everyone, `with_account` fills it per request
+ACCT = "\x00acct\x00"      # where the header and the tab title put the signed-in person's name: the page is drawn once for everyone, `with_account` fills it per request
+
+
+def acct_slot() -> str:
+    """The title's name slot as the page is drawn: `ACCT`, the neutral word in the page's language (what shows when no name is known for the person), `ACCT`. `with_account` swaps the whole slot."""
+    return ACCT + html.escape(_i18n.t("boards.account"), quote=True) + ACCT
 
 
 def account_title(src: str) -> str:
-    """The landing page's header title, '' when this server offers no sign-in: the logo (a link to `/`) and the title `stackshot:<primary email>`, which is also the Log out menu's trigger. No board name and no
-    other address is in it; the address is `ACCT` until `with_account` puts the person's in."""
+    """The landing page's header title, '' when this server offers no sign-in: the logo and `stackshot: <display name>` in one link to `/` (the all-boards home), in the title's own colour like the title of every other
+    page. It is not a menu or a button; the way out is the icon button beside the theme and panel buttons (`logout_ui`). No board name and no address is in it; the name is the slot until `with_account` puts the person's in."""
     if not enabled():
         return ""
-    return (f'<p class="site"><a href="/" aria-label="stackshot"><img class="logo" src="{html.escape(src, quote=True)}" alt="" aria-hidden="true"></a></p>'
-            f'<details class="bsw acct"><summary class="bsw-b acct-n">stackshot:<span class="acct-e">{ACCT}</span></summary>'
-            f'<div class="bmenu" role="menu" aria-label="{html.escape(_i18n.t("boards.account"), quote=True)}">' + signout_row() + '</div></details>' + _SWITCHER_JS)
+    return (f'<p class="site acct-n"><a href="/"><img class="logo" src="{html.escape(src, quote=True)}" alt="" aria-hidden="true">'
+            f'stackshot: <span class="acct-e">{acct_slot()}</span></a></p>')
 
 
-def primary_email(who: str) -> str:
-    """The one address a person is shown by: the first of the member's `emails` (the member record's own order), else the address they signed in with, '' when nobody is signed in."""
-    from stackshot.core import members as _members
-    if not who:
+_LOGOUT_ICON = ('<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+                '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>')
+_LOGOUT_JS = ("<script>(function(){if(window.__lgd)return;window.__lgd=1;function dlg(){return document.getElementById('logout-dialog')}"
+              "document.addEventListener('click',function(e){var t=e.target,d=dlg();if(!d||!t||!t.closest)return;"
+              "if(t.closest('#logout-open')){if(d.showModal&&!d.open)d.showModal();return}"
+              "if(t.closest('#logout-cancel')){d.close();return}"
+              "if(t===d)d.close()})})();</script>")
+
+
+def logout_ui() -> str:
+    """The Log out icon button (for the icon group beside the panel and theme buttons: the same `b ico` button, a tooltip and an aria-label) and the confirm dialog it opens; '' when this server offers no sign-in.
+    The dialog is a native modal `<dialog>`: Escape closes it, a click on its backdrop (the dialog element itself; its content is the inner box) and Cancel close it. The sign-out is a GET of `LOGOUT`, as the old
+    menu entry was (the page refuses any other way in), made by the form of the confirm button alone: nothing else in the page is bound to it."""
+    if not enabled():
         return ""
-    p = _members.person_of_email(who)
-    return _door_members.primary_email_of(who) or (p.emails[0] if p is not None and p.emails else who)
+    e = lambda k: html.escape(_i18n.t(k), quote=True)
+    return (f'<button type="button" class="b ico lbtn" id="logout-open" aria-label="{e("boards.signout")}" title="{e("boards.signout")}" aria-haspopup="dialog">{_LOGOUT_ICON}</button>'
+            f'<dialog id="logout-dialog" class="lgd" aria-labelledby="logout-q"><div class="lgd-b"><p id="logout-q" class="lgd-q">{e("boards.logout.ask")}</p>'
+            f'<div class="lgd-r"><button type="button" class="b" id="logout-cancel">{e("boards.logout.cancel")}</button>'
+            f'<form class="lgd-f" method="get" action="{LOGOUT}"><button type="submit" class="b main" id="logout-confirm">{e("boards.signout")}</button></form></div></div></dialog>' + _LOGOUT_JS)
+
+
+def account_name(who: str) -> str:
+    """The name the signed-in person `who` (a sign-in address) is shown by: '' when the file knows none (the caller's slot then shows its neutral word). Never an address: the member's `display_name`, else the
+    member's key when that is a name; a name that holds an `@` is dropped."""
+    return _door_members.display_name_of(who) if who else ""
+
+
+_SLOT = re.compile(re.escape(ACCT) + "(.*?)" + re.escape(ACCT), re.S)
 
 
 def with_account(page: str, who: str) -> str:
-    """`page` with `ACCT` (the header's title and the tab's) replaced by the primary address of the signed-in person `who`, escaped; nobody signed in leaves it empty."""
-    return page.replace(ACCT, html.escape(primary_email(who), quote=True)) if ACCT in page else page
+    """`page` with each name slot (the header's title and the tab's) replaced by the name of the signed-in person `who`, escaped, or by the slot's own neutral word when no name is known; nobody signed in leaves the neutral word."""
+    if ACCT not in page:
+        return page
+    name = html.escape(account_name(who), quote=True)
+    return _SLOT.sub(lambda m: name or m.group(1), page)
 
 
 def switcher(title: str, rows: bool = True) -> str:
@@ -148,13 +178,41 @@ def _scope_href(name: str) -> str:
 
 
 def closed_of(name: str) -> str:
-    """Where a board's own Closed page is, the review where its new closes are cleared: this server's board under its prefix (`/closed`, `/<name>/closed` once `[web] path_prefix` names it), another board at `/<name>/closed`, the address the edge gives it."""
-    return _ui.under("/closed") if _own(name) else "/" + name + "/closed"
+    """Where a board's Closed page is: the `/` shell's own, `/closed?board=<name>`, for this server's board and every other alike (the board's own `/<name>/closed` is a redirect here, `closed_redirect`)."""
+    return "/closed?board=" + quote(name, safe="")
 
 
 def closed_href(names: list[str]) -> str:
-    """Where the Closed card of a page that shows the boards `names` goes: one board's own Closed page, several the review of the combination (`/closed?board=a,b`, `closed_review`). Never an in-page anchor."""
-    return closed_of(names[0]) if len(names) == 1 else "/closed?board=" + ",".join(quote(n, safe="") for n in names)
+    """Where the Closed card of a page that shows the boards `names` goes: `/closed?board=a` for one, `/closed?board=a,b` for several (`closed_review`), the chip's current selection. Never an in-page anchor."""
+    return "/closed?board=" + ",".join(quote(n, safe="") for n in names)
+
+
+def own_closed() -> str:
+    """This server's board's Closed page in the shell, for a page that has no chip to ask (a board page's Closed card, the 303 after a Clear)."""
+    return closed_of(_door_members.own_address() or _door.settings().board)
+
+
+def closed_redirect(request: Request) -> Response:
+    """The answer to `GET /<board>/closed` (the mark BoardAddress puts on the request) on a server that offers the shell: a 302 to `/closed?board=<board>`, or to `/closed` with the query it came with when that
+    names boards (`/<board>/closed?board=a,b`). The target carries no mark, so it never comes back here."""
+    q = request.url.query
+    return RedirectResponse("/closed?" + q if _legacy.names_boards(q) else own_closed(), status_code=302, headers=_HEADERS)
+
+
+def closed_back(request: Request) -> str:
+    """Where the 303 after a Clear goes: the Closed page the form was posted from (the browser's Referer, which the Closed page sends to its own origin only), kept with its boards and its page, `/closed?board=a,b` or
+    `/closed?board=a&page=2`; this server's board's own Closed page when the request carries no such page. Built here from the names and the page number alone, so it always starts with `/closed`."""
+    from urllib.parse import parse_qs, urlsplit
+    try:
+        ref = urlsplit(request.headers.get("referer") or "")
+        q = parse_qs(ref.query)
+    except ValueError:
+        return own_closed()
+    names = [n for v in q.get("board", []) for n in v.split(",") if n]
+    if ref.path != "/closed" or not names:
+        return own_closed()
+    page = (q.get("page") or [""])[0]
+    return closed_href(names) + (f"&page={page}" if page.isdecimal() and len(page) < 9 and page != "1" else "")
 
 
 def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list | None = None, scope: tuple[str, ...] = (), closed: bool = False) -> str:
@@ -164,7 +222,7 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     `scope` names the boards the page shows (none: every board of the person's)."""
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.closed.title" if closed else "boards.title"))      # `closed`: the review of a combination (closed_review), the same page with a body of its own
-    tab = f"stackshot:{ACCT}" if member and enabled() and reads and boards else title      # the tab reads like the header: `stackshot:<primary email>` (with_account fills it)
+    tab = f"stackshot: {acct_slot()}" if member and enabled() and reads and boards else title      # the tab reads like the header: `stackshot: <display name>` (with_account fills it)
     named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
     head, board = _head(tab, brief=bool(reads and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)
@@ -265,7 +323,7 @@ async def root(request: Request) -> Response:
 async def closed_review(request: Request) -> Response:
     """`GET /closed?board=a,b` (routes/ui_api.py landed_page sends it here when the query names boards): the Closed card's page for a combination: the Closed page's New and Last 14 days sections with a sub-section per named board in each
     (all_boards_view.closed_body), a Clear form per close, Clear all per board and Undo, each posting to the board the close belongs to (this server's own `/landed/clear`, another board's `/<name>/landed/clear` at the edge).
-    One board is a redirect to its own page, a name that is no board of the person's the one 404 `root` gives, and a person who is signed out gets what `root` gives."""
+    One board is the same page with one section per list, a name that is no board of the person's the one 404 `root` gives, and a person who is signed out gets what `root` gives."""
     who = _signin._ui_signed_address(request)
     if not who or not _door_members.listed(who):
         if not _signin._ui_is_navigation(request):
@@ -275,11 +333,10 @@ async def closed_review(request: Request) -> Response:
     scope = asked(request, boards)
     if not scope:
         return not_found()
-    if len(scope) == 1:
-        return RedirectResponse(closed_of(scope[0]), status_code=302, headers=_HEADERS)
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
-    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope))
-    return HTMLResponse(page(boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True), headers=_HEADERS)
+    at = request.query_params.get("page", "")      # one board's Last 14 days rows are paged (`?board=a&page=2`, home_rows.CLOSED_ROWS to a page); a combination shows each board's first
+    reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope), int(at) if len(scope) == 1 and at.isdecimal() and len(at) < 9 else 1)
+    return HTMLResponse(page(boards, member=bool(_signin._ui_email(request)), reads=reads, scope=scope, closed=True), headers={**_HEADERS, "Referrer-Policy": "same-origin"})      # same-origin: the Clear forms' 303 returns to this page and its query (`closed_back`)
 
 
 async def my_boards(request: Request) -> Response:

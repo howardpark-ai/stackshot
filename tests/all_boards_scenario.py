@@ -107,8 +107,8 @@ item(6, "[work] main step", 5 * H, state="your-step", step="ada: run the deploy 
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 logging.disable(logging.INFO)
-TITLE_RE = re.compile(r'<title>stackshot:[^<@\s]+@[^<\s]+</title>')
-ACCT_RE = re.compile(r'acct-n">stackshot:<span class="acct-e">[^<@\s]+@[^<\s]+</span></summary>')
+TITLE_RE = re.compile(r'<title>stackshot: [^<@]+</title>')
+ACCT_RE = re.compile(r'<p class="site acct-n"><a href="/"><img class="logo"[^>]*>stackshot: <span class="acct-e">[^<@]+</span></a></p>')
 fails, ran = [], []
 
 
@@ -308,7 +308,7 @@ try:
               links == [("/", "all")] + [(f"/?board={n}", n) for n in ("main", "side", "lag", "bad", "nope", "gone", "ghost")] and 'href="/" aria-current="page">all' in chips and chips.count("aria-current") == 1, chips[:500])
         links_only = re.sub(r'<span class="xp".*?</span></span>', "", chips, flags=re.S)
         check("the chips row is not a form, and its one button is the `?` of the totals", "<button" not in links_only and "<form" not in chips and "data-" not in links_only and chips.count("<button") == 1 and 'data-xp="totals"' in chips)
-        check("the stackshot logo links to /", re.search(r'<a href="/" aria-label="stackshot"><img class="logo"', page) is not None, re.findall(r'<a href="[^"]*"[^>]*><img class="logo"', page))
+        check("the stackshot logo links to /", re.search(r'<a href="/"><img class="logo"', page) is not None, re.findall(r'<a href="[^"]*"[^>]*><img class="logo"', page))
         order = boards_in(page)
         check("the boards the page names are the file's, in its order (a board with rows in some state, and each grey one)", order == ["main", "side", "lag", "bad", "nope", "gone", "ghost"], order)
         main_s, side_s = part(page, "main"), part(page, "side")
@@ -350,13 +350,13 @@ try:
         check("... Clear all is each board's own, inside its sub-section: it carries that board's keys only and posts to that board", re.findall(r'class="lmark" method="post" action="([^"]*)"><input type="hidden" name="keys" value="([^"]*)">', NB["main"]) == [("/landed/clear", mk[0])] and re.findall(r'class="lmark" method="post" action="([^"]*)"><input type="hidden" name="keys" value="([^"]*)">', NB["side"]) == [("/side/landed/clear", sk[0])] and rp.count('class="lmark"') == 2, rp.count('class="lmark"'))
         check("... no answering board is a link-only entry: no `Open this board's Closed page` line and no board section of its own for main or side, and nothing of a board the person is not on", _i18n.t("boards.closed.open") not in NB["main"] + NB["side"] + DB["main"] + DB["side"] and not re.search(r'<section id="board-(main|side)"', rp) and "board-hidden" not in rp and "/hidden/" not in rp, None)
         check("... the page carries the Closed page's script (Clear, Clear all and Undo in place), and a rows script for the rows' own controls", "form.lclear,form.lundo,form.lmark" in rp and "/landed/unclear" in rp, None)
-        check("... a board that did not answer is grey with its reason and still a link to its own Closed page", 'class="bsec off"' in section(rp, "lag") and 'href="/lag/closed"' in section(rp, "lag") and 'href="/gone/closed"' in section(rp, "gone") and 'href="/bad/closed"' in section(rp, "bad") and "board-lag" in rp and "lag" not in NB and "lag" not in DB, section(rp, "lag")[:300])
+        check("... a board that did not answer is grey with its reason and still a link to its own Closed page", 'class="bsec off"' in section(rp, "lag") and 'href="/closed?board=lag"' in section(rp, "lag") and 'href="/closed?board=gone"' in section(rp, "gone") and 'href="/closed?board=bad"' in section(rp, "bad") and "board-lag" in rp and "lag" not in NB and "lag" not in DB, section(rp, "lag")[:300])
         # a board of an older release sends no New rows: its New close is a link to its own page, never a Clear that cannot work
         _was = DATA["side"]
         DATA["side"] = lambda: {k: v for k, v in _was().items() if k != "lists"} | {"lists": {k: v for k, v in _was()["lists"].items() if k != "landed"}}
         _ab.clear(); _rows.clear()
         old_ns, _old_ds = closed_sections(req(tile, ADA).text)
-        check("... a board that sends no New rows (an older release) keeps its count and a link to its own Closed page, and no Clear form is drawn for it", [(n, c) for n, c, _b in old_ns] == [("main", 1), ("side", 1)] and 'href="/side/closed"' in dict((n, b) for n, _c, b in old_ns)["side"] and "/side/landed/clear" not in req(tile, ADA).text, old_ns[1][2][:300])
+        check("... a board that sends no New rows (an older release) keeps its count and a link to its own Closed page, and no Clear form is drawn for it", [(n, c) for n, c, _b in old_ns] == [("main", 1), ("side", 1)] and 'href="/closed?board=side"' in dict((n, b) for n, _c, b in old_ns)["side"] and "/side/landed/clear" not in req(tile, ADA).text, old_ns[1][2][:300])
         DATA["side"] = _was
         _ab.clear(); _rows.clear()
         # this server's own board: its Clear form works from this page, and Undo puts the close back
@@ -371,6 +371,9 @@ try:
         back = post("/landed/unclear", mk[0])
         _ab.clear(); _rows.clear()
         check("... and Undo (the same board's own /landed/unclear) puts it back", back.status_code == 200 and back.json() == {"ok": True, "changed": 1} and [(n, c_) for n, c_, _b in closed_sections(req(tile, ADA).text)[0]] == [("main", 1), ("side", 1)], (back.status_code, back.text[:200]))
+        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
+        plain = c.post("/landed/clear", data={"keys": ""}, headers={"Origin": BOARD}, follow_redirects=False)
+        check("... a Clear form post with no script gets a 303 back to the shell's Closed page of this board, never a /<board>/ address", (plain.status_code, plain.headers.get("location")) == (303, "/closed?board=main"), (plain.status_code, plain.headers.get("location")))
         DATA["side"] = _was
         _ab.clear(); _rows.clear()
         # a board with a long list of closes: the review shows every close of the last 14 days (no "Show N more" fold), and the address answers a page, never a 500
@@ -383,7 +386,48 @@ try:
             lp = req(addr, ADA)
             _lns, lds = closed_sections(lp.text)
             check(f"the review of two boards ({addr}) answers 200 with the closes of both: main's two and all 14 of side's, in no fold", lp.status_code == 200 and dict((n, c_) for n, c_, _b in lds) == {"main": 2, "side": 14} and "main shipped" in lp.text and lp.text.count("side shipped") + lp.text.count("side older") >= 14 and 'details class="more"' not in lp.text, (addr, lp.status_code, [(n, c_) for n, c_, _b in lds]))
-        check("one board and an unknown board answer a page too: a redirect to the board's own page, the one 404", req("/closed?board=main", ADA).status_code == 302 and req("/closed?board=side", ADA).status_code == 302 and req("/closed?board=nonesuch", ADA).status_code == 404, None)
+        one_main, one_side = req("/closed?board=main", ADA), req("/closed?board=side", ADA)
+        check("one board and an unknown board answer a page too: the shell's own Closed page of that board with no redirect, the one 404", one_main.status_code == 200 and one_side.status_code == 200 and "location" not in one_main.headers and "location" not in one_side.headers
+              and [n for n, _c, _b in closed_sections(one_main.text)[0]] == ["main"] and [n for n, _c, _b in closed_sections(one_side.text)[0]] == ["side"] and req("/closed?board=nonesuch", ADA).status_code == 404, (one_main.status_code, one_side.status_code))
+        # a board with more closes than one page holds (`_rows.CLOSED_ROWS` = 50): the shell's page of that board pages its Last 14 days rows, and each link leads to the rows it names
+        bulk = [T / f"store/a/{40 + i}.json" for i in range(52)]
+        try:
+            for i, f in enumerate(bulk):
+                f.write_text(json.dumps({"id": str(40 + i), "subject": f"[work] main bulk {i:02d}", "description": "- A fixture item.", "status": "completed", "updated": now - 3 * D - i * 60, "state_updated": now - 3 * D - i * 60,
+                                         "confirmed": now - 3 * D - i * 60, "metadata": {"owner": BUILD_S, "project": "projects/alpha", "outcome": "done", "reason": "a bulk close", "needs": []}}))
+            _ab.clear(); _rows.clear()
+            p1, p2 = req("/closed?board=main", ADA), req("/closed?board=main&page=2", ADA)
+            _n1, d1 = closed_sections(p1.text)
+            _n2, d2 = closed_sections(p2.text)
+            nav1, nav2 = re.findall(r'<nav class="lpager".*?</nav>', p1.text, re.S), re.findall(r'<nav class="lpager".*?</nav>', p2.text, re.S)
+            check("a board with 54 closes: page 1 of its shell page holds the newest 50 (the shipped one, bulk 00 to 48), not the older ones, with the count of all 54", p1.status_code == 200 and d1 and d1[0][:2] == ("main", 54) and "main shipped" in p1.text and "main bulk 48" in p1.text and "main bulk 49" not in p1.text and "main older" not in p1.text, (p1.status_code, [d[:2] for d in d1]))
+            check("... its Older link goes to /closed?board=main&page=2 and Newer is plain text; following it, page 2 holds the four older closes (bulk 49 to 51 and the one from six days ago) and none of page 1's", len(nav1) == 1 and 'rel="next" href="/closed?board=main&amp;page=2#completed"' in nav1[0] and 'rel="prev"' not in nav1[0] and p2.status_code == 200
+                  and d2 and all(f"main bulk {i}" in d2[0][2] for i in (49, 50, 51)) and "main older" in d2[0][2] and "main shipped" not in d2[0][2] and "main bulk 48" not in d2[0][2], (p2.status_code, re.findall(r"main (?:bulk \d+|older|shipped)", d2[0][2] if d2 else "")))      # the New section above is not paged: it holds the shipped close on every page
+            check("... page 2's Newer goes back to /closed?board=main (page 1), Older is plain text, and the page says which page it is", len(nav2) == 1 and 'rel="prev" href="/closed?board=main#completed"' in nav2[0] and 'rel="next"' not in nav2[0] and _i18n.t("closed.page_of", page=2, pages=2) in nav2[0], nav2)
+            check("... a page past the last is the last, and a page that is no number is the first, never an error", "main older" in closed_sections(req("/closed?board=main&page=9", ADA).text)[1][0][2] and "main bulk 00" in closed_sections(req("/closed?board=main&page=x", ADA).text)[1][0][2] and req("/closed?board=main&page=0", ADA).status_code == 200)
+            pm = req("/closed?board=main,side", ADA)
+            check("... a combination does not page: main's section keeps its first 50 closes and its link to the board's own page, /closed?board=main, which is the paged page", 'href="/closed?board=main"' in pm.text and "main bulk 48" in pm.text and "main bulk 49" not in pm.text and 'class="lpager"' not in pm.text, pm.status_code)
+            P, sign = "/frontdoor/home-rows", lambda who: {_ident.HEADER: _ident.sign(SECRET.encode(), who)}
+            two = c.get(P + "?page=2", headers=sign("ada")).json()
+            check("... the board's own route takes the page too: `/frontdoor/home-rows?page=2` answers rows 51 to 54 of the closed list and says it is page 2", two["closed_page"] == 2 and len(two["lists"]["closed"]) == 4 and two["counts"]["closed"] == 54 and _rows.valid(two) and len(c.get(P, headers=sign("ada")).json()["lists"]["closed"]) == 50 and c.get(P + "?page=zz", headers=sign("ada")).json()["closed_page"] == 1, two.get("closed_page"))
+            old = req("/closed?board=side&page=2", ADA)
+            check("... another board of an older release (its answer has no `closed_page`, whatever page was asked) draws its first rows and no pager, never a link to a page it would not draw", old.status_code == 200 and 'class="lpager"' not in old.text and "side shipped" in old.text, old.status_code)
+            # what the Clear form's 303 keeps of the page it came from
+            from_ = lambda ref: c.post("/landed/clear", data={"keys": ""}, headers={"Origin": BOARD, **({"Referer": ref} if ref else {})}, follow_redirects=False).headers.get("location")
+            c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
+            got303 = [from_(r) for r in (BOARD + "/closed?board=main,side", BOARD + "/closed?board=main&page=2", BOARD + "/closed?board=main&page=1", BOARD + "/closed?board=main&board=side", None, BOARD + "/?board=main,side", "https://evil.example/x?board=a,b", "https://evil.example/closed?board=a,b", BOARD + "/closed?board=", BOARD + "/closed?board=a%0d%0aX:1")]
+            check("... a Clear form's 303 returns to the page it came from with its query kept: /closed?board=main,side for a combination, page 2 of one board, and this board's own page when nothing says", got303[:5] == ["/closed?board=main,side", "/closed?board=main&page=2", "/closed?board=main", "/closed?board=main,side", "/closed?board=main"], got303)
+            check("... and the target is always /closed with names only: another page, a blank board list, a foreign address or a name with a line break never makes it anything else", got303[5:8] == ["/closed?board=main", "/closed?board=main", "/closed?board=a,b"] and got303[8] == "/closed?board=main" and all(g_.startswith("/closed?board=") and "\r" not in g_ and "\n" not in g_ for g_ in got303), got303)
+            check("... the Closed page does not leak its address to another site: same-origin Referrer-Policy, where the other pages keep no-referrer", p1.headers.get("referrer-policy") == "same-origin" and req("/", ADA).headers.get("referrer-policy") == "no-referrer", p1.headers.get("referrer-policy"))
+        finally:
+            for f in bulk:
+                f.unlink(missing_ok=True)
+            _ab.clear(); _rows.clear()
+        blank = req("/closed?board=", ADA)
+        k404 = lambda x: (x.status_code, x.text)
+        check("a blank `board=` names no board: the shell and the redirect rule agree (the board's own page answers, no Location), `board=,` names one that is none (the one 404)", blank.status_code == 200 and "location" not in blank.headers and req("/closed?board=&board=", ADA).status_code == 200 and k404(req("/closed?board=,", ADA)) == (404, "not found"), blank.status_code)
+        from stackshot.web import legacy_redirect as _lr
+        check("... one rule for both: `names_boards` is false for no query, `board=` and `board=&board=`, true for `board=a`, `board=a,b` and `board=&board=a`", [_lr.names_boards(q) for q in ("", "board=", "board=&board=", "x=1", "board=a", "board=a,b", "board=&board=a")] == [False, False, False, False, True, True, True])
         DATA["side"] = _was
         _ab.clear(); _rows.clear()
         req("/", ADA)      # the boards' answers are kept again, as the checks below find them
@@ -391,7 +435,7 @@ try:
         check("this board's own review page stays: New with a Clear form per close and Clear all, and the Last 14 days", own.status_code == 200 and 'class="lclear"' in own.text and 'action="/landed/clear"' in own.text and 'class="lmark"' in own.text and "main shipped" in own.text and 'id="completed"' in own.text, own.status_code)
         mv = req("/closed?board=side,main", ADA)
         check("the old addresses keep working: /closed, /landed (a redirect that keeps its query), and a combination in any order", req("/landed", ADA).status_code == 301 and req("/landed", ADA).headers["location"] == "/closed" and req("/landed?board=side,main", ADA).headers["location"] == "/closed?board=side,main" and mv.status_code == 200 and [n for n, _c, _b in closed_sections(mv.text)[0]] == ["main", "side"], (mv.status_code,))
-        check("one board in ?board= is that board's own page: this server's is /closed, another's /<name>/closed", req("/closed?board=main", ADA).headers.get("location") == "/closed" and req("/closed?board=side", ADA).headers.get("location") == "/side/closed", (req("/closed?board=side", ADA).status_code,))
+        check("one board in ?board= stays in the shell: no Location for this server's board or another's, never an address under /<name>/", all("location" not in req(f"/closed?board={b}", ADA).headers for b in ("main", "side")), None)
         k404 = lambda x: (x.status_code, x.text)
         check("a board of someone else's, or none, is the one 404 here too; signed out the page is behind the sign-in", k404(req("/closed?board=main,hidden", ADA)) == (404, "not found") and k404(req("/closed?board=nonesuch,main", ADA)) == (404, "not found")
               and req("/closed?board=main,side").status_code in (302, 401, 403) and "side" not in req("/closed?board=main,side").text and req("/closed", None).status_code in (302, 401, 403), (req("/closed?board=main,side").status_code,))
@@ -456,7 +500,7 @@ try:
         check("... its rows post to /side, and the cards count that board alone", all(a.startswith("/side/") for a in actions(page)) and actions(page) and cards(page) == [SIDE[k] for k in KEYS], (actions(page)[:2], cards(page)))
         for n in ("main", "lag", "ghost", "nope", "gone", "bad"):
             check(f"... and {n} is not named on their page", f"/{n}/" not in page and f'board-{n}' not in page and "/index.html" not in page and f">{n}<" not in page, n)
-        check("... the Closed card opens that board's own page at the edge", tiles(page)[4] == "/side/closed", tiles(page))
+        check("... the Closed card opens that board's own page at the edge", tiles(page)[4] == "/closed?board=side", tiles(page))
         check("... the chips row has all and their one board", re.findall(r'<a class="bchip" href="([^"]*)"', page) == ["/", "/?board=side"])
         _ab.clear()
         for n in STAND: HITS[n].clear()
@@ -464,7 +508,7 @@ try:
         page = r.text
         check("a person on this server's own board only: the states, rows flat, read in place, no outgoing request", [x[0] for x in states_of(page)] == STATE_IDS and not re.search(SUB, page) and "main#" in boards_html(page) and hits(*STAND) == 0, {n: HITS[n] for n in STAND})
         check("... one board, nothing to add up: no repeated count line under the cards, no `?` for totals, no empty row, and the header's title is the instance's", 'class="bhead"' not in page and 'data-xp="totals"' not in page and '<div class="bnote">' not in page and 'class="btag"' not in page and TITLE_RE.search(page) is not None, None)
-        check("... the Closed card of a person on one board opens that board's page", tiles(page)[4] == "/closed", tiles(page))
+        check("... the Closed card of a person on one board opens that board's page in the shell", tiles(page)[4] == "/closed?board=main", tiles(page))
         check("... the cards are that board's, and the board's own header is kept as every page of the board has it", cards(page) == [DEE_C[k] for k in KEYS] and 'class="hcards"' in page and '<header class="top">' in page, cards(page))
         check("... its Your move row is dee's decision, drawn with its form", "decide the fifth thing" in page and 'action="/items/a5/answer"' in page, None)
 
@@ -521,6 +565,57 @@ try:
               _rows.valid({**one, "lists": {**one["lists"], "waiting": ["<li>ok</li>"]}}) and not _rows.valid({**got, "v": 1}) and not _rows.valid({**good, "lists": {**good["lists"], "waiting": ["<li>x</li>"]}})
               and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ["<li><script>1</script></li>"]}}) and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ['<li onclick="x()">x</li>']}})
               and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ['<li><a href=" JavaScript:x()">x</a></li>']}}) and not _rows.valid({**one, "prefix": "http://x"}) and not _rows.valid("x") and not _rows.valid(None))
+        # one row that fails its check is never hidden: it stays in its list as plain text, the counts stay the board's own, and the refusal is logged with its item
+        class _Cap(logging.Handler):
+            def __init__(self): super().__init__(); self.lines = []
+            def emit(self, rec): self.lines.append(rec.getMessage())
+        _cap = _Cap(); _hl = logging.getLogger("stackshot.home_rows"); _hl.addHandler(_cap)
+        try:
+            ok_a = '<li class="irow hrow"><a class="ir-link" href="/items/3"><span class="ir-id">#3</span> <span class="hgoal">first</span></a></li>'
+            ok_b = '<li class="irow hrow"><a class="ir-link" href="/items/9"><span class="ir-id">#9</span> <span class="hgoal">last</span></a></li>'
+            off = '<li class="irow hrow"><a class="ir-link" href="/items/7"><span class="ir-id">#7</span> <span class="hgoal">decide <a href="https://other.example/x" target="_self">this</a> now</span></a></li>'
+            mix = {**good, "counts": {**good["counts"], "your-move": 3}, "lists": {**good["lists"], "your-move": [ok_a, off, ok_b]}}
+            got_c = _rows.checked(mix, "side")
+            ym = got_c["lists"]["your-move"] if got_c else []
+            check("a row with an other-host link fails the strict check, but the answer is taken: the row stays in its place, the good rows are unchanged, the counts are the board's own",
+                  not _rows.valid(mix) and got_c is not None and len(ym) == 3 and ym[0] == ok_a and ym[2] == ok_b and got_c["counts"] == mix["counts"] and got_c["new"] == mix["new"], ym)
+            check("... the refused row reads as plain text (the link is gone, its words and item number stay) and passes the check", _rows.valid(got_c) and "other.example" not in ym[1] and "decide" in ym[1] and "this" in ym[1] and "#7" in ym[1], ym[1])
+            check("... and the refusal is logged once with the board, the list and the item id", len(_cap.lines) == 1 and "side" in _cap.lines[0] and "your-move" in _cap.lines[0] and "item 7" in _cap.lines[0], _cap.lines)
+            hostile = '<li><script>alert(1)</script><a href=" JavaScript:x()">q & "z" <b>w</b></a><a class="ir-link" href="/items/12">go</a></li>'
+            got_h = _rows.checked({**one, "lists": {**one["lists"], "waiting": [hostile]}}, "side")
+            hr = got_h["lists"]["waiting"][0] if got_h else ""
+            check("a row that cannot be kept as it is falls back to its escaped text, with no tag of the row and no script, in its section, counted", got_h is not None and got_h["counts"] == one["counts"] and _rows.valid(got_h) and "<script" not in hr and "<a" not in hr and "<b>" not in hr and "alert(1)" in hr and "&amp;" in hr, hr)
+            _cap.lines.clear()
+            odd = _rows.checked({**one, "lists": {**one["lists"], "waiting": [5]}}, "side")
+            check("a row that is not even text is a one-line row that says it could not be drawn, kept in its section, and logged with an unknown item", odd is not None and _rows.valid(odd) and "could not be drawn" in odd["lists"]["waiting"][0] and odd["counts"] == one["counts"] and "item unknown" in _cap.lines[0], (odd, _cap.lines))
+            big = '<li><a class="ir-link" href="/items/21">x</a>' + "y" * (_rows.ROW_BYTES_MAX + 1) + "</li>"
+            got_b = _rows.checked({**one, "lists": {**one["lists"], "waiting": [big]}}, "side")
+            br = got_b["lists"]["waiting"][0] if got_b else ""
+            check("an oversize row is a one-line row that links the item", got_b is not None and _rows.valid(got_b) and 'href="/items/21"' in br and "could not be drawn" in br and len(br) < 400, br[:300])
+            check("the placed fallback rows still name their board and keep their words", "decide" in _view.place(ym[1], "zz", "", True) and 'href="/zz/items/7"' in _view.place(br.replace("21", "7"), "zz", "", True), _view.place(ym[1], "zz", "", True))
+            check("an answer whose whole shape is wrong is still None (unread): a wrong version, a count smaller than its rows, a prefix off the board, a missing list, not a dict",
+                  _rows.checked({**mix, "v": 1}) is None and _rows.checked({**mix, "counts": {**mix["counts"], "your-move": 1}}) is None and _rows.checked({**mix, "prefix": "http://x"}) is None
+                  and _rows.checked({**mix, "lists": {k: v for k, v in mix["lists"].items() if k != "waiting"}}) is None and _rows.checked("x") is None and _rows.checked(None) is None)
+            more = {**mix, "new": 4, "counts": {**mix["counts"], "your-move": 5, "waiting": 9}, "lists": {**mix["lists"], "landed": [ok_a]}}
+            got_m = _rows.checked(more, "side")
+            check("the counts and `new` come back exactly as sent when they are above the rows kept (never made from the rows), a refused row among them", got_m is not None and got_m["counts"] == more["counts"] and got_m["new"] == 4 and len(got_m["lists"]["your-move"]) == 3 and got_m["lists"]["landed"] == [ok_a], got_m and (got_m["counts"], got_m["new"]))
+            check("a list the reader does not know is not passed on", _rows.checked({**mix, "lists": {**mix["lists"], "extra": ["<script>x</script>"]}}, "side")["lists"].keys() == mix["lists"].keys(), None)
+            check("the one-line row is itself a row the reader takes, and place writes its words in the page's language (a catalog key), after the board's id", _rows.parse(br) is not None and _rows.parse(odd["lists"]["waiting"][0]) is not None
+                  and _i18n.t("boards.row.undrawn") in _view.place(br, "zz", "", True) and "zz#21" in _view.place(br, "zz", "", True) and _rows.UNDRAWN in br, _view.place(br, "zz", "", True))
+            # the board's answer through the stand-in board and the real read: one refused row keeps the board readable
+            _was_side = DATA["side"]
+            try:
+                DATA["side"] = lambda: mix
+                _ab.clear(); _rows.clear()
+                _mem = _ab._members.member_key_of(ADA)
+                got_r = asyncio.run(_ab._one("side", "side", ADA, _mem, _ab._door.settings().board))
+                check("a board whose answer holds one refused row is read as ok through the real read, with its 3 Your move rows and its counts as sent",
+                      got_r.state == _ab.OK and got_r.data is not None and len(got_r.data["lists"]["your-move"]) == 3 and got_r.data["counts"]["your-move"] == 3 and got_r.data["lists"]["your-move"][0] == ok_a, (got_r.state, got_r.data and got_r.data["counts"]))
+            finally:
+                DATA["side"] = _was_side
+                _ab.clear(); _rows.clear()
+        finally:
+            _hl.removeHandler(_cap)
         # a board's markup is placed, never trusted whole
         placed = _view.place('<li><a class="ir-link" href="/items/7"><span class="ir-id">#7</span></a><form class="hanswer" method="post" action="/items/7/answer"><textarea id="atext-7"></textarea></form><a href="#task-7">x</a></li>', "zz", "", True)
         check("place: a foreign row's item link, form and anchors name its board, with unique ids", 'href="/zz/items/7"' in placed and 'action="/zz/items/7/answer"' in placed and 'id="zz--atext-7"' in placed and 'href="#zz--task-7"' in placed and "zz#7" in placed and 'data-base="/zz"' in placed, placed)
@@ -573,6 +668,19 @@ try:
         check("the shape check holds a row to the one written form of a start tag: upper or mixed case, a tab, newline, return, form feed, two spaces, `<form/`, a single-quoted or bare value, in any tag or attribute name, are refused", not took, took[:3])
         ext = '<li><a href="https://example.com/x" target="_blank" rel="noopener">x</a></li>'
         check("... a link off this host is taken only with target _blank and rel noopener", _rows.valid(_row(ext)) and not _rows.valid(_row(ext.replace(' rel="noopener"', ""))) and not _rows.valid(_row(ext.replace(' target="_blank"', ""))) and not _rows.valid(_row(ext.replace('"noopener"', '"opener"'))), None)
+        own_a = f'<li><a href="{BOARD}/side/projects/p/page">mockup</a></li>'      # the renderer writes a link to this host as a same-tab link, with no target or rel
+        check("... a link to this server's own host is taken in the same-tab form the renderer writes, and a link to another host in that form is not", _rows.valid(_row(own_a)) and not _rows.valid(_row(own_a.replace(BOARD, "https://example.com"))) and not _rows.valid(_row(own_a.replace(BOARD, "https://board.example.invalid.evil.example"))), None)
+        look = [own_a.replace(BOARD, "https://evil" + BOARD[len("https://"):]), own_a.replace(BOARD, BOARD + "@evil.example"), own_a.replace(BOARD, "https://" + BOARD[len("https://"):] + ".evil.example"), own_a.replace(BOARD, "https://evil.example/" + BOARD)]
+        check("... a look-alike of the own host (evil and the host as one name, the host with userinfo before an evil host, the host as a prefix of another name, the host in another host's path) is refused",
+              _rows.valid(_row(own_a)) and not any(_rows.valid(_row(x)) for x in look), [x for x in look if _rows.valid(_row(x))])
+        check("... an own-host http:// link is taken as a same-tab link, as the page renderer writes it", _rows.valid(_row(own_a.replace("https://", "http://", 1))), None)
+        from stackshot.core import config as _cfgm
+        _was = _cfgm.CFG["instance"].get("board_url")
+        try:
+            _cfgm.CFG["instance"]["board_url"] = ""
+            check("... with no [instance] board_url set the own-host form takes nothing", not _rows.valid(_row(own_a)) and not _rows.valid(_row(own_a.replace("https://", "http://", 1))), None)
+        finally:
+            _cfgm.CFG["instance"]["board_url"] = _was
         corpus = [x for x in refused + hostile + [form, ext] if _rows.valid(_row(x))]
         check("an entity in free text (a title) is still taken, and one in an address or a name is not", _rows.valid(_row('<li><span title="a &amp; b">x &amp; y</span></li>')) and not _rows.valid(_row('<li><a href="&#47;items/7">x</a></li>')), None)
         from html.parser import HTMLParser as _HP
@@ -755,7 +863,7 @@ try:
                 r = preq("/?board=main", ADA)
                 one = r.text
                 check("/?board=main is the landing page filtered to this board, in place: 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
-                check("... the header's title is `stackshot:<email>`, no board name: no tag, no repeated heading line, no empty row under the chips", ACCT_RE.search(one) is not None and TITLE_RE.search(one) is not None
+                check("... the header title is `stackshot: <name>`, no board name: no tag, no repeated heading line, no empty row under the chips", ACCT_RE.search(one) is not None and TITLE_RE.search(one) is not None
                       and 'class="btag"' not in one and 'class="bhead"' not in one and '<div class="bnote">' not in one and 'data-xp="totals"' not in one and '<h1 class="sr">main</h1>' in one, re.findall(r"<title>.*?</title>|<p class=\"site\">.*?</p>", one))
                 check("... one section, this board's, drawn by the same renderer: its rows, decision cards, note box, Done chip", [x[0] for x in states_of(one)] == STATE_IDS and not re.search(SUB, one) and "main#" in boards_html(one) and 'class="hanswer" data-cards' in one and 'name="act" value="done"' in one and 'class="abox"' in one, re.findall(r'<section id="([^"]*)"', one))
                 check("... the cards count this board alone", cards(one) == [MAIN[k] for k in KEYS], cards(one))
@@ -771,20 +879,36 @@ try:
                 r = preq("/", ADA); allp = r.text
                 tips = re.search(r'<nav class="bchips".*?</nav>', preq("/", ADA).text, re.S).group(0)
                 check("/ with several boards: the one `?` that explains the totals sits in the chips row (a click opens it, Esc closes it), and no empty row of its own is drawn", tips.count('data-xp="totals"') == 1 and tips.count("<button") == 1 and 'aria-expanded="false"' in tips and '<div class="bnote">' not in preq("/", ADA).text and preq("/", ADA).text.count('class="bhead"') >= 2)
-                check("/ is the same page for every board: `stackshot:<email>` as its title, no tag, every board's section, the chips as plain links to /<board>",
+                check("/ is the same page for every board: `stackshot: <email>` as its title, no tag, every board's section, the chips as plain links to /<board>",
                       TITLE_RE.search(allp) is not None and 'class="btag"' not in allp and ACCT_RE.search(allp) is not None and boards_in(allp)[:2] == ["main", "side"]
                       and links_of(allp)[:3] == [("/", "all"), ("/?board=main", "main"), ("/?board=side", "side")] and 'href="/" aria-current="page">all' in allp, links_of(allp)[:3])
                 # a combination
                 for n in STAND: HITS[n].clear()
                 _ab.clear()
                 r = preq("/?board=side,main", ADA); two = r.text
-                check("?board=a,b is a combination: those boards only, in the file's order, `stackshot:<email>`, no tag", r.status_code == 200 and boards_in(two) == ["main", "side"] and TITLE_RE.search(two) is not None and 'class="btag"' not in two, re.findall(r'<section id="([^"]*)"', two))
+                check("?board=a,b is a combination: those boards only, in the file's order, `stackshot: <email>`, no tag", r.status_code == 200 and boards_in(two) == ["main", "side"] and TITLE_RE.search(two) is not None and 'class="btag"' not in two, re.findall(r'<section id="([^"]*)"', two))
                 check("... the header's title is the same for a combination, with no board name in it", ACCT_RE.search(two) is not None and '<h1 class="sr">main, side</h1>' in two, re.findall(r'<p class="site">.*?</p>', two))
                 for label, pg_ in (("/", allp), ("/?board=side,main", two), ("/?board=main", one)):
-                    check(f"{label}: one control, the chips: the ▾ menu draws no board row and no check mark, so the page shows one selection (the chips'), which the title names",
-                          re.search(r'<nav class="bchips"', pg_) is not None and 'class="bmi cur"' not in pg_ and 'class="bmi" role="menuitem" href' not in pg_ and "&#10003;" not in pg_ and pg_.count('class="bmi out"') == 1, label)
-                check("... the Closed card opens the review of those two boards, and a page of one board (/?board=main) the board's own", tiles(two)[4] == "/closed?board=main,side" and tiles(one)[4] == "/main/closed" and tiles(allp)[4].startswith("/closed?board=main,side,lag"), (tiles(two), tiles(one)))
-                check("... the review page of the combination is served under the board's prefix too: each board's close cleared at that board's own address", preq("/main/closed?board=main,side", ADA).status_code == 200 and re.findall(r'class="lclear" method="post"[^>]*action="([^"]*)"', preq("/main/closed?board=main,side", ADA).text) == ["/main/landed/clear", "/side/landed/clear"])
+                    check(f"{label}: one control, the chips: no ▾ menu at all (the Log out icon is the way out), no board row and no check mark, so the page shows one selection (the chips'), which the title names",
+                          re.search(r'<nav class="bchips"', pg_) is not None and 'class="bmi cur"' not in pg_ and 'class="bmi" role="menuitem" href' not in pg_ and "&#10003;" not in pg_ and 'class="bmi' not in pg_ and pg_.count('id="logout-open"') == 1, label)
+                check("... the Closed card opens the review of those two boards, and a page of one board (/?board=main) the board's own", tiles(two)[4] == "/closed?board=main,side" and tiles(one)[4] == "/closed?board=main" and tiles(allp)[4].startswith("/closed?board=main,side,lag"), (tiles(two), tiles(one)))
+                check("... the review page of the combination is served at the root, whatever the prefix: each board's close cleared at that board's own address", preq("/closed?board=main,side", ADA).status_code == 200 and re.findall(r'class="lclear" method="post"[^>]*action="([^"]*)"', preq("/closed?board=main,side", ADA).text) == ["/main/landed/clear", "/side/landed/clear"])
+                rd1 = preq("/main/closed", ADA)
+                check("... `/main/closed` is a 302 to /closed?board=main, and that address answers 200 with no Location, so the two never loop (the legacy redirect leaves it alone too)", (rd1.status_code, rd1.headers.get("location")) == (302, "/closed?board=main") and (lambda r: r.status_code == 200 and "location" not in r.headers)(preq("/closed?board=main", ADA)), (rd1.status_code, rd1.headers.get("location")))
+                check("... `/main/closed?board=main,side` keeps its combination on the way to the shell", (lambda r: (r.status_code, r.headers.get("location")))(preq("/main/closed?board=main,side", ADA)) == (302, "/closed?board=main,side"))
+                pc.cookies.clear(); pc.cookies.set(_signin._UI_COOKIE, COOKIE[ADA])
+                clr = [pc.post(p, data={"keys": ""}, headers={"Origin": BOARD}, follow_redirects=False) for p in ("/landed/clear", "/main/landed/clear")]
+                def walk(path, hops=6):
+                    seen = []
+                    for _ in range(hops):
+                        r = preq(path, ADA)
+                        seen.append((path, r.status_code))
+                        if r.status_code not in (301, 302):
+                            return seen
+                        path = r.headers["location"]
+                    return seen + ["loop"]
+                check("... no address loops: /closed?board= and /main/closed?board= (a blank list names none) end at /closed?board=main in at most two hops, as /main/closed and /main/closed?board=main,side do; the shell's own address answers at once", walk("/closed?board=")[-1] == ("/closed?board=main", 200) and walk("/main/closed?board=")[-1] == ("/closed?board=main", 200) and walk("/main/closed")[-1] == ("/closed?board=main", 200) and walk("/main/closed?board=main,side")[-1] == ("/closed?board=main,side", 200) and walk("/closed?board=main") == [("/closed?board=main", 200)] and all("loop" not in w for w in (walk("/closed?board="), walk("/main/closed?board="))), [walk("/closed?board="), walk("/main/closed?board=")])
+                check("... a Clear form's 303 goes back to /closed?board=main, never to /main/closed, from the root address and from the board's", [(r.status_code, r.headers.get("location")) for r in clr] == [(303, "/closed?board=main")] * 2, [(r.status_code, r.headers.get("location")) for r in clr])
                 check("... the cards add up those two boards, and no other board is asked, drawn or sent a request", cards(two) == SUM and hits("lag", "bad", "nope", "quiet", "hidden") == 0 and "board-lag" not in two, (cards(two), {n: len(HITS[n]) for n in STAND}))
                 check("... each chip of the two is marked, `all` is not, and the links are the same plain ones", 'href="/?board=main" aria-current="true">main' in two and 'href="/?board=side" aria-current="true">side' in two and 'href="/" aria-current' not in two and 'href="/?board=lag" aria-current' not in two, links_of(two)[:4])
                 check("... a board's form posts to its own board: /side/ for side, /main/ for main, and no form of one under the other", all(a.startswith("/side/") for a in actions(part(two, "side"))) and all(a.startswith("/main/") for a in actions(part(two, "main"))) and actions(part(two, "side")) and actions(part(two, "main")))
@@ -818,7 +942,7 @@ try:
                 check("a person on another board gets that 404 at /main and /main/ too, the same as at a board there is none of", keep(preq("/main", BEA)) == keep(none) and keep(preq("/main/", BEA)) == keep(none))
                 check("a person who is not signed in is sent to sign in at /main, as at any other board's address", preq("/main", None, headers={"sec-fetch-mode": "navigate"}).status_code == 302 and preq("/main", None, headers={"sec-fetch-mode": "navigate"}).headers["location"].startswith("/ui/login?next="))
                 # every existing address under the board stays
-                for path in ("/main/items/a2", "/main/closed", "/main/index.html"):
+                for path in ("/main/items/a2", "/main/index.html"):
                     r = preq(path, ADA)
                     check(f"{path} is still served as it was (200, or the board's own redirect for /index.html)", r.status_code in (200, 302) and (path != "/main/index.html" or r.headers["location"] == "/main/"), (path, r.status_code))
         finally:

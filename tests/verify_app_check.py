@@ -330,7 +330,7 @@ def doctor(app):
     tools = app.tools()
     app.check(f"doctor: the MCP endpoint lists {', '.join(sorted(TOOLS))}", TOOLS <= tools, sorted(TOOLS - tools))
     signed, unsigned = app.page("/items/a1"), app.page("/items/a1", signed=False)
-    got = (signed[0], bool(signed[1].form("iwatch")), unsigned[0], bool(unsigned[1].form("iwatch")))
+    got = (signed[0], bool(signed[1].form("ianswer")), unsigned[0], bool(unsigned[1].form("ianswer")))
     app.check("doctor: the instance takes this run's sign-in (a signed-in viewer's forms are on the seeded item's page, a signed-out one's are not)", got == (200, True, 200, False), got)
     n = len(app.guard.refused)
     try:

@@ -408,7 +408,7 @@ def board_check_mode() -> str:
 # puller (puller.sessions) skips a registry record that lives in such a directory, so the call is never a client session.
 ROUTER_CWD_PREFIX = "stackshot-router-"
 
-from stackshot.core.config_audit import AUDIT_BUILDER, agent_state_shared_path, AUDIT_SENDER, audit_agent, audit_at, audit_balance, audit_balance_minutes, audit_builder, audit_busy_tell, audit_busy_tell_hours, audit_enabled, audit_front_step_move_hours, audit_hand_idle, audit_hourly_line, audit_lane, audit_main, audit_max_calls, audit_max_minutes, audit_mode, audit_model, audit_mover_tell, audit_orphan_handover, audit_pattern_review, audit_project, audit_remind_hours, audit_summary_to, audit_threshold, audit_wait_end, audit_wait_end_settle_minutes, is_audit_sender  # noqa: E402,F401
+from stackshot.core.config_audit import AUDIT_BUILDER, agent_state_shared_path, AUDIT_SENDER, audit_agent, audit_at, audit_hourly, audit_registry_on, audit_times, audit_balance, audit_balance_minutes, audit_builder, audit_busy_tell, audit_busy_tell_hours, audit_enabled, audit_front_step_move_hours, audit_hand_idle, audit_hourly_line, audit_lane, audit_main, audit_max_calls, audit_max_minutes, audit_mode, audit_model, audit_mover_tell, audit_orphan_handover, audit_pattern_review, audit_project, audit_remind_hours, audit_summary_to, audit_threshold, audit_wait_end, audit_wait_end_settle_minutes, is_audit_sender  # noqa: E402,F401
 
 
 def background_agent_enabled() -> bool:
@@ -508,6 +508,13 @@ def release_suitemap_warm() -> list[str]:
         return shlex.split(str(get("release", "suitemap_warm_cmd") or ""))
     except ValueError:
         return []
+
+
+def release_running_from() -> str:
+    """[release] running_from: an absolute folder path where this instance reads the running releases (the pr-<n> entries release_running.py writes), instead of <state>/releases/running. For a board that runs
+    beside the main one with no deploy_ssh of its own: release.sh tells only the main instance, so this board points at the folder that one writes. "" (the default) = <state>/releases/running. Only the reader follows it."""
+    v = get("release", "running_from")
+    return v.strip() if isinstance(v, str) else ""
 
 
 def release_deploy_ssh() -> str:
