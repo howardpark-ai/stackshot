@@ -46,6 +46,7 @@ toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'sessio
 ENV = {**os.environ, "PATH": f"{tmp}/bin:" + os.environ.get("PATH", "")}
 for k in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG"): ENV.pop(k, None)
 ENV["UV_PROJECT_ENVIRONMENT"] = f"{tmp}/uv-env"; ENV.pop("VIRTUAL_ENV", None)      # install.sh's `uv run` installs the project into its environment: a private one, never the shared test environment other runs on this box use at the same time
+ENV["UV_CACHE_DIR"] = f"{tmp}/uv-cache"      # one uv cache for every call: the calls below each set their own HOME, and a cache that moves with HOME makes uv rebuild and reinstall the project on a call and print "Uninstalled/Installed 1 package" into the output a check reads
 fails = []; ran = []
 def check(name, cond, got=None):
     ran.append(name)
