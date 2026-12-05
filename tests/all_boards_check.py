@@ -162,6 +162,12 @@ GEOM = r"""() => { const vw = document.documentElement.clientWidth, out = [];
   const cards = document.querySelector('nav.hcards'), chips = document.querySelector('nav.bchips'), first = document.querySelector('#boards>section');
   const after = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
   return {vw, sw: document.documentElement.scrollWidth, outside: out, order: after(cards, chips) && after(chips, first) || (!!cards && after(cards, first)), bg: getComputedStyle(document.body).backgroundColor}; }"""
+# The Closed review's section cards. FOLD_SET folds the section `sid` the way the page stores it (`stackshot.fold.<data-fold>` = '0') and asks, through PAD_INIT, for a 1600px spacer above the
+# sections on `/`, so the section is off screen at load; FOLD_CLEAR undoes both. SECTION reads the page's address and the section's state and box (in view: its box meets the window).
+FOLD_SET = r"""(sid) => { const d = document.getElementById(sid).querySelector(':scope>details.fold'); localStorage.setItem('stackshot.fold.' + d.getAttribute('data-fold'), '0'); localStorage.setItem('ss.test.pad', '1') }"""
+FOLD_CLEAR = r"""() => { for (const k of Object.keys(localStorage)) if (k.startsWith('stackshot.fold.') || k === 'ss.test.pad') localStorage.removeItem(k) }"""
+PAD_INIT = r"""document.addEventListener('DOMContentLoaded', () => { try { if (location.pathname === '/' && localStorage.getItem('ss.test.pad')) { const b = document.getElementById('boards'), d = document.createElement('div'); d.style.height = '1600px'; b.parentNode.insertBefore(d, b) } } catch (e) {} })"""
+SECTION = r"""(sid) => { const s = document.getElementById(sid), r = s && s.getBoundingClientRect(), d = s && s.querySelector(':scope>details.fold'); return {path: location.pathname, search: location.search, hash: location.hash, found: !!s, open: !!(d && d.open), inView: !!r && r.top < innerHeight && r.bottom > 0, top: r ? Math.round(r.top) : null, bottom: r ? Math.round(r.bottom) : null, vh: innerHeight} }"""
 SIDE = r"""() => { const s = document.querySelector('details.fold[data-fold="home.agents-at-work.side"]'), more = s.querySelectorAll('details.more');
   return {more: more.length, summaries: [...more].map(m => m.querySelector('summary').textContent.trim()), shown: [...document.querySelectorAll('details.fold[data-fold$=".side"]')].map(d => d.querySelectorAll(':scope > ul > li.irow').length)}; }"""
 # the nesting: every state and board heading, folded and open. The reference is the markup the home page draws for a state (ui/render.py state_fold) and for a scope group (ui/groups.py fold_block), put in the same page.
@@ -200,7 +206,7 @@ with sync_playwright() as p:
     for scheme in ("light", "dark"):
         for width, phone in ((390, True), (1280, False)):
             tag = f"{width} px, {scheme}"
-            ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page(); errs = []
+            ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page(); errs = []; pg.add_init_script(PAD_INIT)
             pg.on("pageerror", lambda e, errs=errs: errs.append(str(e))); ASKED.clear(); pg.goto(URL); pg.wait_for_timeout(500)
             g = pg.evaluate(GEOM)
             check(f"{tag}: the page does not scroll sideways", g["sw"] <= g["vw"] + 0.5, (g["sw"], g["vw"]))
@@ -405,11 +411,17 @@ with sync_playwright() as p:
                 # the Closed review's four section cards go to `/` at their section (the board subset kept in the query as `/` keeps it), the Closed card stays on /closed
                 for start, home_search in (("", ""), ("?board=main,side", "?board=main,side")):
                     for i, sid in enumerate(("your-move", "agents-at-work", "queued-release", "waiting-list")):
+                        # the section starts folded (its own fold key, as the page stores it) and, with a spacer drawn above the sections on `/`, off screen: only the tap can open it and bring it into view
+                        pg.goto(URL); pg.wait_for_timeout(200)
+                        pg.evaluate(FOLD_SET, sid)
+                        pg.goto(URL + start); pg.wait_for_timeout(300)
+                        before = pg.evaluate(SECTION, sid)
                         pg.goto(URL + "closed" + start); pg.wait_for_timeout(300)
                         with pg.expect_navigation(): pg.locator("nav.hcards a.hcard").nth(i).click()
-                        pg.wait_for_timeout(300)
-                        land = pg.evaluate("(sid) => { const s = document.getElementById(sid), r = s && s.getBoundingClientRect(), d = s && s.querySelector(':scope>details.fold'); return {path: location.pathname, search: location.search, hash: location.hash, found: !!s, open: !!(d && d.open), inView: !!r && r.top < innerHeight && r.bottom > 0} }", sid)
-                        check(f"{tag}: on `/closed{start}` the card {i + 1} lands on `/{home_search}` with the section `{sid}` open and in view", land["path"] == "/" and land["search"] == home_search and land["hash"] == "#" + sid and land["found"] and land["open"] and land["inView"], land)
+                        pg.wait_for_timeout(800)      # the tap's scroll settles
+                        land = pg.evaluate(SECTION, sid)
+                        pg.evaluate(FOLD_CLEAR)
+                        check(f"{tag}: on `/closed{start}` the card {i + 1} lands on `/{home_search}` with the section `{sid}`, folded and off screen before the tap, open and in view after", before["found"] and not before["open"] and not before["inView"] and land["path"] == "/" and land["search"] == home_search and land["hash"] == "#" + sid and land["found"] and land["open"] and land["inView"], {"before": before, "after": land})
                     pg.goto(URL + "closed" + start); pg.wait_for_timeout(300)
                     with pg.expect_navigation(): pg.locator("nav.hcards a.hcard").nth(4).click()
                     check(f"{tag}: on `/closed{start}` the Closed card stays on /closed", pg.evaluate("() => location.pathname + location.search") == "/closed" + home_search, pg.evaluate("() => location.href"))
