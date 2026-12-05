@@ -2919,8 +2919,8 @@ class Board:
     def item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "") -> str:
         """The item page, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language); the routes read this signature (board_pages), so it is spelled out."""
         with _ww.in_language(self.words_language(gid)):
-            return self._item_html(gid, answer=answer, contact=contact, parts=parts)
-    def _item_html(self, gid, answer=None, contact=None, parts=None) -> str:
+            return self._item_html(gid, answer=answer, contact=contact, parts=parts, chips=chips)
+    def _item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "") -> str:
         """An item's own page at /items/<gid>, on the item model (the layout is GitHub's: a main column beside a right-hand sidebar, one
         column under 768px). The goal as the title (the subject when it has none; the id first, muted, beside the item's GitHub issue link), then in the main column: one state line in
         words (alive · since; waiting on · watched by · until · then; done · date · outcome; the mover and the `then` are the sidebar's Mover and Then rows) on its own (the History keeps every change),
