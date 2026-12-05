@@ -112,6 +112,8 @@ notice_cmd = ""                                     # the command that tells the
 [release]                                           # release.sh
 report_to = "projects/example"                      # the page key (or session name) release.sh sends the report of each release to (green or red, the PR, the commit, what was restarted), and names in the line
                                                     # it prints when a release starts. The default is the stand-in page of the example config: point it at a page of your own, for example "projects/example-reports"
+item_mover = "release"                              # release.sh files one board item (client.py post item-open, on the report_to page) when its live check of the public site fails; this is who moves it. A project page that lists
+                                                    # background agents needs one of their names here; a front-only project takes any name. A refused item is a warning in the log and the report, never a failed release
 codex_review = true                                 # release.sh starts `salamander codex-review <repo> <pr>` for each single-PR release (a group release starts none): a read-only review of the PR by another model, posted as a PR comment, in a user unit of its own, never waited for.
                                                     # false = not started: this is the switch for a queued release and for `release.sh N`. The environment variable SALA_CODEX_REVIEW=off (also false, no, 0, in any case,
                                                     # surrounding whitespace ignored) works only in a direct `release.sh --run <pr>` call: a unit started by `release.sh N` or the queue has none of the calling shell's variables.

@@ -45,7 +45,15 @@
 #                                 the deploy lane only (THE DEPLOY PAUSE below): the queue goes on and merges. A plain `release.sh N` that fails pauses no queue, and neither does a main run that could not be read. A queued release picks what the sessions need from its PR's files, as any release does.
 #   ./release.sh queue --list     the queued PRs in order, each running, waiting or started but not running, whether the queue is paused (queue.paused) and why, and whether deploys are paused (deploy.paused) and why
 #   ./release.sh queue --drop N   take PR N out of the queue (a release already started is not stopped, and a PR already in GitHub's merge queue stays there: the CLI cannot remove it)
-#   ./release.sh queue --resume   after a pause of the queue (queue.paused: main's run failed), once main is fixed: the queue goes on (waiting PRs start up to the cap, and a queued release that was started but is no longer running starts again). It resumes queue.paused ONLY: a deploy pause stands (and the command says so)
+#   ./release.sh queue --resume   after a pause of the queue (queue.paused: main's run failed, or the live check of the public site failed HARD after a deploy: the pause's words say which), once main or the site is fixed: the queue goes on (waiting PRs start up to the cap, and a queued release that was started but is no longer running starts again). It resumes queue.paused ONLY: a deploy pause stands (and the command says so)
+#                                 THE LIVE CHECK: after every release (a single PR or a group) is deployed and main's run on it passed (4c, 4d), `python3 tools/live_check.py --url <scheme://host[:port] of [instance] board_url, its path prefix dropped> --expect-sha <the live commit>
+#                                 [--auth-base <[auth] base_url>] [--ui-open when [auth] ui_open] --retry-seconds 90` fetches the public site signed out, outside the deploy lock (live_check_after, live_check_act). Exit 0 (PASS): one log
+#                                 line `live_check: PASS`. Exit 1 (HARD: the site is down or sick, a 5xx, the wrong commit): the release queue is paused, whoever started the release (queue.paused; `release.sh queue --list` shows why; `./release.sh queue --resume`
+#                                 goes on once the site is dealt with; a pause that stood already keeps its words), ONE board item is filed with the failing lines (client.py post item-open, marker live_check:hard-<digest of the
+#                                 failing lines>: the same failure files no second item while the first is open; [release] item_mover names who moves it, default "release"), and the [release] report line carries the by-hand rollback command.
+#                                 NOTHING ROLLS BACK BY ITSELF. Exit 2 (SOFT: the site is up, a sign-in page or a static file is not as expected): the board item and the report line, no pause. Exit 64, any other code, a timeout
+#                                 (RELEASE_LIVE_CHECK_TIMEOUT, 240 s) or a check that cannot run, and a host whose config has no public address ([instance] board_url unset or a reserved example name): a warning in the log and in the report,
+#                                 no pause, no item. The check never fails the release. RELEASE_LIVE_CHECK=off switches it off.
 #   ./release.sh deploy --resume  after a deploy pause (deploy.paused: a deploy failed after its merge and was rolled back), once it is dealt with: deploys go on. The pause also clears by itself when a later deploy of a green commit succeeds. It touches nothing of the release queue
 #                                 THE DEPLOY PAUSE: a deploy that fails after the merge (deploy.sh failed or refused, or deploy_ssh's checkout could not follow) writes <paths.state>/releases/deploy.paused and never queue.paused. Before the failing release lets go of the deploy lock it goes back (DEPLOY_ROLLBACK=1) to the
 #                                 last-good commit (the live commit before the deploy when the record is not in its history) when deploy.sh moved the checkout, and resets nothing when deploy.sh refused and left it where it was; the report says "rolled back to <sha>". A release that is waiting for the lock or for main's tests when a deploy pause
@@ -114,7 +122,7 @@
 #                                 When the gate is closed (a failed or unreadable run since the last good commit, as after a rollback, until a pass on a newer commit records itself) the release waits for main's tests before it deploys (4d), the reason in the log.
 #                                 A release the queue started that finds the queue paused when it gets the deploy lock (a rollback paused it while the release waited: a late member of the merge group) does not deploy: it fails "queue paused", merged and not deployed, and leaves the queue; the next release's deploy carries it. A release that finds deploy.paused written or changed since its merge when it gets the lock (or after main's tests) fails "deploy paused" the same way, whoever started it (THE DEPLOY PAUSE, with `deploy --resume`);
 #                                 4c. ./deploy.sh pinned to the merge commit (DEPLOY_TO; units, restarts, /healthz), the lock let go, the session pick (its recycle or notice) and the one report (green) follow the deploy, "main's full run follows"; then main's run for the merge
-#                                 commit is waited for (main_green post: a run on it or on a later commit that contains it, see "Main's tests" below), outside the lock. Just before deploy.sh runs (production changes at its fast-forward, and the restarts and healthz take up to 180 s) a pending-verify
+#                                 commit is waited for (main_green post: a run on it or on a later commit that contains it, see "Main's tests" below), outside the lock; then the live check of the public site (THE LIVE CHECK above). Just before deploy.sh runs (production changes at its fast-forward, and the restarts and healthz take up to 180 s) a pending-verify
 #                                 record (commit, PR, time) goes under <paths.state>/releases/pending-verify/, its flock held by this process; a failed deploy clears it with its red report, and it is removed when the watch concludes. A release that is killed in between leaves it with the
 #                                 lock free, and the next release to start (before anything else) reads that commit's main run once: pass -> last-good; fail -> the rollback and red report a live watch would make, for that PR (the record stays unless
 #                                 the rollback reached a verdict: a lock timeout keeps it); still pending, only cancelled runs, or no run found / GitHub unreadable (never a verdict) -> kept, and the gate stays closed until it is read (after two hours: unknown, a red report).
@@ -1831,9 +1839,9 @@ mq_plain() {   # stdin to stdout: the words a waiter on a release log looks for 
 }
 
 # THE RELEASE QUEUE. Several PRs have to reach GitHub's merge queue together to be tested together, and each release then waits for the merge queue, the deploy lock and main's full run. `release.sh queue N [N...]` records PR numbers
-# in order in $QUEUE, and starts the plain `release.sh <pr>` (its own unit) of every waiting one at once, START_MAX (4) running at a time: a PR counts as running from its start until its release is deployed, and a PR
-# stays in $QUEUE until then (a killed release is still listed, and --resume starts it again). $QUEUE.started names the PRs whose release the queue started. Each release that reaches "deployed", the point after which it only
-# waits on main's run, leaves the queue and starts the next waiting PRs up to the cap. A release that fails BEFORE its merge (checks failed, a conflict, a closed PR, removed from the merge queue, a lock not had) is reported as ever and skipped: it leaves the
+# in order in $QUEUE, and starts the plain `release.sh <pr>` (its own unit) of every waiting one at once, START_MAX (4) running at a time: a single PR counts as running from its start until GitHub has merged it (a group, until it is deployed), and a PR
+# stays in $QUEUE until then (a killed release is still listed, and --resume starts it again). $QUEUE.started names the PRs whose release the queue started. A single release leaves the queue at its merge (q_handoff merged:
+# the deploy never holds a slot), a group at "deployed" (qg_handoff deployed), the point after which it only waits on main's run; the next waiting PRs start up to the cap. A release that fails BEFORE its merge (checks failed, a conflict, a closed PR, removed from the merge queue, a lock not had) is reported as ever and skipped: it leaves the
 # queue and starts the next one at its failure, so the queue goes on. A release the queue started that fails AFTER its merge (main's run failed: merged and not deployed, or rolled back after a deploy at the merge; a deploy that failed;
 # the deploy lock not had for the deploy) PAUSES the queue ($QUEUE.paused): no new release starts, a release the queue had started already but not enqueued stops before its enqueue ("queue paused") and stays first in the queue (a PR
 # already in GitHub's merge queue is not stopped: the CLI cannot remove it, and its release goes on to the deploy gate), the riders a rollback took out stay merged on main (named in the report and the log, not queued again),
@@ -1906,7 +1914,7 @@ q_start_next_on() {   # under the lock, mode on (THE TWO MERGE QUEUES): the rele
         q_log "could not start $([ "${#gq[@]}" -ge 2 ] && echo "the group led by ")PR #$lead ($1): $(echo "$out" | tail -1)"; say "release queue: could not start the release led by PR #$lead ($(echo "$out" | tail -1)); PR #$lead skipped"
     done
 }
-q_start_next() {   # under the lock: the release of every waiting PR (not started yet), in order, until START_MAX queued releases are running. A PR stays in the queue file until it is deployed. One that cannot be
+q_start_next() {   # under the lock: the release of every waiting PR (not started yet), in order, until START_MAX queued releases are running. A single PR stays in the queue file until its merge, a group's PRs until the group is deployed. One that cannot be
     trace "fn q_start_next"
                    # started is logged and taken out. $1 = who asks (for the log)
     local n out live=0 started=0 s; local -a gone=()
@@ -2017,6 +2025,109 @@ q_paused_stop() {   # in run(), before the PR is enqueued: a pause stops a relea
     q_fail=held
     fail "queue paused" "the release queue is paused ($(head -1 "$QUEUE.paused")): this release was started by the queue before the pause and nothing was merged; it is first in the queue again, release.sh queue --resume starts it once main is fixed"
 }
+# --- the live check after a release (begin; tests/release_livecheck_scenario.py reads this block) ---
+# After a release is deployed (and, where main's run is waited for after the deploy, main's run passed), tools/live_check.py fetches the public site signed out and the release acts on its exit code, outside the deploy lock.
+# 0 PASS: one log line. 1 HARD (site down, a 5xx, wrong commit): the release queue is paused (queue.paused, release.sh queue --resume), one board item, the report names the by-hand rollback; nothing rolls back by itself.
+# 2 SOFT: one board item and the report line, no pause. 64, any other code, a timeout or a check that cannot run: a warning in the log and the report, no pause, no item. Never fails the release.
+LIVE_CHECK_RETRY="${RELEASE_LIVE_CHECK_RETRY:-90}"       # live_check.py --retry-seconds: a server that is still starting must not fail the check
+LIVE_CHECK_TIMEOUT="${RELEASE_LIVE_CHECK_TIMEOUT:-240}"   # seconds the whole check may take (its retry window and one attempt of 28 s, with room): past it the check counts as not run
+lc_origin() {   # $1 = a URL: prints scheme://host[:port] of an http(s) URL (userinfo, path, query and fragment dropped; an IPv6 host keeps its brackets), nothing when it is not one.
+                # The check probes health and static files at the host root; the board prefix of [instance] board_url (https://host/prefix) is a signed-in route, so /prefix/healthz answers a sign-in redirect and would read as HARD
+    python3 -I -c 'import sys, urllib.parse as p
+try:
+    u = p.urlsplit(sys.argv[1].strip()); h = u.hostname; n = u.port
+except ValueError:
+    sys.exit(0)
+if u.scheme in ("http", "https") and h:
+    print(u.scheme + "://" + ("[" + h + "]" if ":" in h else h) + (":%d" % n if n else ""))' "${1:-}" 2>/dev/null
+}
+live_check_byhand() {   # $1 = the commit the release deployed, $2 = the commit to go back to (empty: the last-good record). The words rollback() prints for the by-hand rollback
+    trace "fn live_check_byhand"
+    local good dep="${1:-}" to="${2:-}"; read_good || true
+    [ -n "$to" ] || to="$good"
+    [ -z "$to" ] || [ -z "$dep" ] || case "$dep" in "$to"*) to="" ;; esac   # the record is the commit this release deployed: going back to it moves nothing
+    echo "by hand, in $HERE: flock $LOCK_FILE env DEPLOY_ROLLBACK=1 DEPLOY_TO=${to:-<the commit before ${dep:0:7}; none is recorded in $LAST_GOOD>} ./deploy.sh (deploy.sh refuses a rollback unless the lock is held)"
+}
+lc_pause_file() {   # under the queue's lock: $1 = the words. The pause of an earlier failure keeps its own words
+    trace "fn lc_pause_file"
+    if [ -f "$QUEUE.paused" ]; then q_log "live check HARD while the queue was paused already ($(head -1 "$QUEUE.paused")): its pause stands"; return 0; fi
+    printf '%s\n' "$1" > "$QUEUE.paused.$$" && mv -f "$QUEUE.paused.$$" "$QUEUE.paused" || { rm -f "$QUEUE.paused.$$"; say "could not write the queue pause $QUEUE.paused"; return 1; }
+    q_log "paused: $1"
+}
+live_check_item() {   # $1 = hard | soft, $2 = label, $3 = commit, $4 = url, $5 = the failing lines (newlines). One board item through the client's item-open route: the marker holds a digest of the failing lines,
+                      # so a repeat of the same failure while the item is open files nothing (the route answers the same item). Prints one log line; sets lc_item_note when nothing was filed
+    trace "fn live_check_item"
+    local kind="$1" label="$2" sha="$3" url="$4" fails="$5" mv key out l pline="The release queue is paused; nothing was rolled back. Resume: ./release.sh queue --resume"
+    [ "${lc_paused:-1}" = 1 ] || pline="The release queue was NOT paused (its lock was busy); nothing was rolled back. Pause it by hand: write the words into $QUEUE.paused"
+    local -a args=()
+    mv="$(python3 stackshot/core/config.py get release.item_mover 2>/dev/null)"; mv="${mv:-release}"
+    key="$(printf '%s' "$fails" | sha1sum | cut -c1-8)"
+    args+=(--line "Live check $(echo "$kind" | tr a-z A-Z) on $url after $label at ${sha:0:7}")
+    while IFS= read -r l; do [ -z "$l" ] || args+=(--line "${l:0:112}"); done < <(printf '%s\n' "$fails" | head -3)
+    if [ "$kind" = hard ]; then args+=(--line "$pline"); else args+=(--line "A soft failure: the site is up, the queue is not paused"); fi
+    lc_item_note=""
+    if out="$(python3 stackshot/fleet/client.py post item-open "live_check:$kind-$key" --project "$REPORT_TO" --subject "Fix the live site: a $kind live check failed after a release" \
+             --mover "$mv" --step "$mv: look at the failing checks, fix the site or roll back by hand" --sender release "${args[@]}" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then
+        say "live check: board item $(echo "$out" | tail -1 | cut -c1-80) (marker live_check:$kind-$key; the same failure files no second one while it is open)"
+    else
+        say "WARNING: live check: the board item was not filed: $(echo "$out" | tail -1 | cut -c1-200)"; lc_item_note="; the board item was NOT filed ($(echo "$out" | tail -1 | cut -c1-120))"
+    fi
+}
+live_check_act() {   # $1 = exit code, $2 = output, $3 = label (PR #N), $4 = checked commit, $5 = url, $6 = the log, $7 = deployed commit, $8 = rollback target (may be empty). What the exit code means: see above
+    trace "fn live_check_act"
+    local rc="$1" out="$2" label="$3" sha="$4" url="$5" lg="$6" dep="${7:-}" back="${8:-}" last fails flat byhand why pnote prc=0
+    last="$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)"
+    fails="$(printf '%s\n' "$out" | grep '^FAIL ' | sort -s -k2,2 | cut -c1-200)"; flat="$(printf '%s\n' "$fails" | cut -c1-110 | head -3 | paste -sd'|' - | sed 's/|/ | /g')"
+    lc_item_note=""; lc_paused=1; pnote=""
+    case "$rc:$last" in
+        "0:live_check: PASS") say "live_check: PASS ($url at ${sha:0:7})" ;;
+        "1:live_check: HARD")
+            byhand="$(live_check_byhand "$dep" "$back")"
+            say "live_check: HARD ($url at ${sha:0:7}): $flat"
+            q_locked lc_pause_file "live check HARD on $url after $label at ${sha:0:7}, $(date -u +%FT%TZ): ${flat:-no failing line read}; nothing was rolled back; once the site is dealt with: ./release.sh queue --resume" || prc=$?
+            if [ "$prc" = 0 ]; then say "release queue: paused by the live check: no new release starts; release.sh queue --resume once the site is dealt with"
+            else
+                lc_paused=0
+                say "WARNING: release queue: the pause could NOT be written (queue lock busy or $QUEUE.paused not writable, exit $prc): the queue is NOT paused; the release goes on"
+                pnote="The release queue is NOT paused: the pause could not be written (queue lock busy); write the words into $QUEUE.paused by hand to stop new releases (./release.sh queue --resume removes it)"
+            fi
+            live_check_item hard "$label" "$sha" "$url" "$fails"
+            tell "[release] $label: the live check of $url FAILED HARD at ${sha:0:7}: ${flat:-no failing line read}. ${pnote:-The release queue is paused (queue.paused): no new release starts; ./release.sh queue --resume once the site is dealt with}. Nothing was rolled back; roll back $byhand$lc_item_note · log $lg" ;;
+        "2:live_check: SOFT")
+            say "live_check: SOFT ($url at ${sha:0:7}): $flat"
+            live_check_item soft "$label" "$sha" "$url" "$fails"
+            tell "[release] $label: the live check of $url found a soft failure at ${sha:0:7}: ${flat:-no failing line read}. The queue is not paused; a board item is filed$lc_item_note · log $lg" ;;
+        *)  case "$rc" in 64) why="usage error (exit 64): $(echo "$last" | cut -c1-160)" ;; 124) why="timed out after ${LIVE_CHECK_TIMEOUT}s" ;; 127) why="tools/live_check.py cannot be run: $(echo "$last" | cut -c1-160)" ;; *) why="exit $rc, last line '$(echo "$last" | cut -c1-120)'" ;; esac
+            say "WARNING: live_check: not done, $why (no pause, no item)"
+            tell "[release] $label: WARNING the live check of $url did not run to a result ($why); the site was not checked after the deploy; no pause, no item · log $lg" ;;
+    esac
+}
+live_check_after() {   # $1 = label (PR #N), $2 = the commit the release deployed (or found live), $3 = the log, $4 = the commit to go back to by hand (may be empty). Never fails the release
+    trace "fn live_check_after"
+    [ "${RELEASE_LIVE_CHECK:-on}" = off ] && return 0   # switched off by the operator (the release tests, whose stubs know no public site): no check, no line, no report
+    local label="$1" dep="$2" lg="$3" back="${4:-}" url raw auth uiopen head out rc host; local -a args=()
+    raw="$(python3 stackshot/core/config.py get instance.board_url 2>/dev/null | tail -1)"; url="$(lc_origin "$raw")"   # the host root only: see lc_origin
+    host="${url#*://}"; case "$host" in "["*) host="${host%%]*}"; host="${host#[}" ;; *) host="${host%%:*}" ;; esac; url="${url:-$raw}"
+    case "$host" in ''|example.com|*.example.com|example.org|*.example.org|example.net|*.example.net)
+        say "WARNING: live_check: skipped, [instance] board_url is ${url:-not set} (no public address): the site was not checked after the deploy"
+        tell "[release] $label: WARNING the live check was skipped: this host's config has no public address ([instance] board_url is ${url:-not set}), so the site was not checked after the deploy · log $lg"
+        return 0 ;;
+    esac
+    head="$(git rev-parse HEAD 2>/dev/null)"
+    if [ -z "$head" ] || ! git merge-base --is-ancestor "$dep" "$head" 2>/dev/null; then
+        say "WARNING: live_check: skipped, the live checkout (${head:0:7}) no longer contains ${dep:0:7} (rolled back or reset since): the site was not checked"
+        tell "[release] $label: WARNING the live check was skipped: the live checkout no longer contains ${dep:0:7} (rolled back or reset since the deploy) · log $lg"
+        return 0
+    fi
+    args=(--url "$url" --expect-sha "$head" --retry-seconds "$LIVE_CHECK_RETRY")   # the checkout's tip: a later release may have deployed past this one since, and then that commit is what must answer
+    auth="$(python3 stackshot/core/config.py get auth.base_url 2>/dev/null | tail -1)"; [ -z "$auth" ] || args+=(--auth-base "$auth")
+    uiopen="$(python3 stackshot/core/config.py get auth.ui_open 2>/dev/null | tail -1)"; [ "$uiopen" != true ] || args+=(--ui-open)
+    say "live_check: $url expects ${head:0:7}"
+    rc=0; out="$(timeout "$LIVE_CHECK_TIMEOUT" python3 -I tools/live_check.py "${args[@]}" 2>&1 9>&- 8>&- 7>&- 6>&-)" || rc=$?
+    live_check_act "$rc" "$out" "$label" "$head" "$url" "$lg" "$dep" "$back"
+    return 0
+}
+# --- the live check after a release (end) ---
 queue_cmd() {   # release.sh queue N [N...] | --list | --drop N | --resume
     trace "fn queue_cmd"
     local n s st
@@ -2549,7 +2660,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         tell "[release] PR #$m $([ $live_now = 1 ] && echo "merged and already live" || echo "merged and deployed") — ${title:-PR #$m} — main at $sha, restarted: $restarted, healthz ok; merged by the merge queue in one group with $(mn)$pre_note$fast_note$audit_note$pk_note$rc_note · log $LOGDIR/pr-$m.log" "${green[@]}"
     done
     qg_handoff deployed   # deployed: the group's PRs leave the queue file (those the queue could not merge stay, first) and the next waiting ones start
-    if [ $fast = 0 ]; then for m in "${merged_prs[@]}"; do released "$m" "$M"; done; return $gfailed; fi   # deployed only after main's tests passed on the merge: it is live now
+    if [ $fast = 0 ]; then for m in "${merged_prs[@]}"; do released "$m" "$M"; done; live_check_after "$live_pr" "$M" "$glog" "${good:-}"; return $gfailed; fi   # deployed only after main's tests passed on the merge: it is live now
     # after a deploy at the merge: main's full run for that commit, outside the lock; a pass is a log line, a failure rolls back (rollback() reports the lead and each rider it took out)
     if main_green post "$verified"; then
         pending_clear
@@ -2559,6 +2670,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         fi
         [ -z "$audit_note" ] || tell "[release] $live_pr deployed at ${verified:0:7}${audit_note} · log $glog"
         for m in "${merged_prs[@]}"; do released "$m" "$verified"; done
+        live_check_after "$live_pr" "$verified" "$glog" "${good:-}"
         return $gfailed
     fi
     case "$mg_kind" in
@@ -2858,7 +2970,7 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
     local what="merged and deployed"; [ $live_now = 0 ] || what="merged and already live"
     tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted"), healthz ok$merge_note$fast_note$audit_note$pk_note$rc_note · log $log" "${green[@]}"
     q_handoff deployed   # deployed: from here this release only waits on main's run (4c) or is done (4d), so the next waiting PRs start now
-    [ $fast = 1 ] || { released "$pr" "${mergeoid:-$verified}"; return 0; }   # 4d deployed only after main's tests passed on the merge: it is live now
+    [ $fast = 1 ] || { released "$pr" "${mergeoid:-$verified}"; live_check_after "PR #$pr" "${mergeoid:-$verified}" "$log" "${prev_good:-}"; return 0; }   # 4d deployed only after main's tests passed on the merge: it is live now
     # after a deploy at the merge: main's full run for that commit, outside the lock. A pass is a log line (the report went out with the deploy);
     # what else the run found goes to the keeper; a failure rolls back; a run that could not be read in time rolls nothing back
     if main_green post "$verified"; then
@@ -2869,6 +2981,7 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
         fi
         [ -z "$audit_note" ] || tell "[release] PR #$pr deployed at ${verified:0:7}${audit_note} · log $log"
         released "$pr" "$verified"   # main's tests passed on the live merge: the items built for the PR are settled
+        live_check_after "PR #$pr" "$verified" "$log" "${prev_good:-}"
         return 0
     fi
     case "$mg_kind" in

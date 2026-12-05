@@ -22,7 +22,7 @@ def without_coverage(env): return {k: v for k, v in env.items() if not k.startsw
 # Nor the caller's own settings of what the scenarios decide for themselves (a scenario that wants one passes it through `extra`): SALA_CONFIG, XDG_STATE_HOME and every SALA_CODEX_* variable
 # (SALA_CODEX_REVIEW=off in the shell that runs the suite would switch the review off in every scenario; the rest are what the review's unit is handed, and a scenario asserts exactly which).
 def without_caller_sala(env): return {k: v for k, v in env.items() if k not in ("SALA_CONFIG", "XDG_STATE_HOME") and not k.startswith("SALA_CODEX_")}
-def _env0(): return without_caller_sala(without_coverage(os.environ))   # a function so a check can take it again with the variables set (a plain run has none at import)
+def _env0(): return {**without_caller_sala(without_coverage(os.environ)), "RELEASE_LIVE_CHECK": "off"}   # the live check of the public site (tests/release_livecheck_scenario.py) is off in every other scenario: its stubs know no site, and it would add a report   # a function so a check can take it again with the variables set (a plain run has none at import)
 ENV0 = _env0()
 NOTLIVE = "ba5e0000000000000000000000000000000000ba"   # RT_LIVE for an old-path release that fails on main: a checkout at a commit older than the merge (the git stub says "in it" for HEAD when RT_LIVE is unset)
 def check(name, cond, got=None):
