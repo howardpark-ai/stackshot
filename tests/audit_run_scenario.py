@@ -1531,7 +1531,7 @@ check("the rubric answers yes only for a Goal with no finished outcome (an activ
 check("a subject written as a state, a symptom, a question, a cause or a bare topic is no finding by itself when the Goal names a finished outcome: the check judges the Goal",
       "is no finding by itself when the Goal names a finished outcome: this check judges the Goal" in yes_part and "instead of a task" not in para, yes_part)
 check("the rubric answers no when the Goal names a finished outcome whatever the subject's form, for wording or detail only, or when it cannot tell",
-      no_part.startswith(" when the Goal names a finished outcome and the subject points at the same work, whatever the subject's form") and "when the only difference is wording or detail, or when you cannot tell" in no_part, no_part)
+      no_part.startswith(" the Goal names a finished outcome and the subject points at the same work, whatever the subject's form") and "when the only difference is wording or detail, or when you cannot tell" in no_part, no_part)
 tail = RUBRIC_TEXT.split("\nAnswer format\n", 1)[1]
 check("the answer format lines are unchanged: one JSON object with finding, check, reason and fix, and the five rules",
       '{"finding": "yes" | "no", "check": "<one of the candidate checks, the one the finding is under; empty when no>", "reason": "<one line of evidence, under 200 characters, naming the step, field or date it rests on>", "fix": "<one line: what would fix it, under 160 characters>"}' in tail
