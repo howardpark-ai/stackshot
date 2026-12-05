@@ -248,6 +248,35 @@ def item_redirect(request: Request, key: str) -> Response | None:
     return RedirectResponse(item_at(key, sent if _SENT.fullmatch(sent) else ""), status_code=302, headers=_HEADERS)
 
 
+def canvas_at(number: int | str, version: str | None = None) -> str:
+    """Where this server's board's canvas `number` (or its version `version`, an id the canvas store made: digits, `T`, `.`, `Z`) is in the shell: `/?board=<name>&canvas=<n>` (`&v=<id>`), the board url-encoded. The page itself is
+    still only the frame's address, the canvas's raw path under the board's name (`canvas_view`)."""
+    return f"/?board={quote(own_name(), safe='')}&canvas={number}" + (f"&v={version}" if version else "")
+
+
+def canvas_redirect(request: Request, number: int | str, version: str | None = None) -> Response | None:
+    """The answer of a canvas's shell address `/<board>/canvas/<n>` (or `/versions/<id>`) on a server that offers the `/` shell: a 302 to `canvas_at`, one hop, to a page that carries no mark and so never comes back. None where the
+    page is drawn: no shell, or an address that is not the board's own. Called only for a canvas the store has, so a canvas there is none of is the same 404 as before; the raw page, its revision, the JSON and every POST are other
+    routes (or refused first) and are never moved."""
+    if not enabled() or not request.scope.get("board_own_address"):
+        return None
+    return RedirectResponse(canvas_at(number, version), status_code=302, headers=_HEADERS)
+
+
+def canvas_view(request: Request, scope: tuple[str, ...]) -> Response:
+    """`GET /?board=<name>&canvas=<n>[&v=<id>]`, for a person the sign-in and the board list have let in: the canvas's bar and its one sandboxed frame (ui/canvas.py `shell` with `in_shell`), the same page the old shell address
+    drew, at the `/` shell. The page's bytes are never here: the frame's address is the canvas's raw path under the board's name, which keeps its own headers (web/canvas_guard.py). This server's own board alone; any other name,
+    no board named, and a canvas or version the store lacks are the one 404 `root` gives."""
+    from stackshot.web.routes import canvas as _routes_canvas
+    from stackshot.web.ui import canvas as _ui_canvas
+    if scope != (own_name(),):
+        return not_found()
+    got = _routes_canvas.lookup(request.query_params.get("canvas") or "", request.query_params.get("v") or None)
+    if got is None:
+        return not_found()
+    return HTMLResponse(_ui_canvas.shell(got[0], got[1], in_shell=True), headers=_HEADERS)
+
+
 def view_redirect(request: Request, path: str) -> Response | None:
     """The answer of a board view (`/audits`, `/runners`, `/projects`, a project page `/<page key>`) that is not the page itself, on a server that offers the shell; None where the page is drawn. `GET /<board><path>` (the mark BoardAddress puts on the
     request) is a 302 to `<path>?board=<board>`, which carries no mark, so it never comes back; `<path>?board=<name>` is this server's board's own view alone, so a name that is not this board's is the one 404 `root`
@@ -391,6 +420,8 @@ async def root(request: Request) -> Response:
     scope = asked(request, boards)
     if scope is None:
         return not_found()
+    if "canvas" in request.query_params and "sent" not in request.query_params:      # a canvas opened in the shell: its bar and its one frame, no list of boards
+        return canvas_view(request, scope)
     ids = {n: i for i, n in (_door_members.board_ids_of(who) or ())}
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
     return HTMLResponse(page(boards, member=member, reads=reads, scope=scope), headers=_HEADERS)
