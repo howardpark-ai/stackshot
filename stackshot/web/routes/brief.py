@@ -17,6 +17,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_KEY, _item_gid
 from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_guard
+from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.routes.board_pages import _answer_box
 from stackshot.web.ui import under
 
@@ -24,11 +25,11 @@ from stackshot.web.ui import under
 _contact_label = None      # the server's own, set by register(); no head draws the owner now, kept so the wiring stays as it was
 
 
-def _draw(gid: str, box: dict | None, bare: bool = False) -> str:
+def _draw(gid: str, box: dict | None, bare: bool = False, chips: str = "") -> str:
     """The page, or with `bare` its article alone (what the panel reads: the board's header and side panel are drawn for every other reader and thrown away by it). KeyError for an id the store does not hold."""
     from stackshot.web.ui import brief, render
     board = render.Board(str(_store.STORE))
-    return brief.article(board, gid, box)[0] if bare else brief.page(board, gid, box)
+    return brief.article(board, gid, box)[0] if bare else brief.page(board, gid, box, chips=chips)
 
 
 async def item_brief(request: Request) -> Response:
@@ -46,7 +47,7 @@ async def item_brief(request: Request) -> Response:
     box = _answer_box(request, _signin._ui_email(request), gid)
     try:
         bare = request.headers.get("sec-fetch-dest") == "empty"      # a script's fetch (the home panel); a page load, a frame or a client that says nothing gets the whole page
-        page = await run_in_threadpool(_draw, gid, box, bare)
+        page = await run_in_threadpool(_draw, gid, box, bare, _my_boards.admin_chips(request))
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})

@@ -119,7 +119,7 @@ def _item_page(request: Request, gid: str):
     box = _answer_box(request, email, gid)
     try:
         board = rmod.Board(str(_store.STORE))
-        kw: dict[str, Any] = {}
+        kw: dict[str, Any] = {"chips": _my_boards.admin_chips(request)}      # the `/` shell's header (account title and chips), '' where there is no shell
         if "contact" in inspect.signature(board.item_html).parameters:     # chosen by the renderer, not the URL prefix: the one that draws the side column's first row takes the derived contact (an open item's live one)
             try:
                 kw["contact"] = _contact_label(_load(gid))
@@ -139,7 +139,7 @@ def _details_page(request: Request, key: str):
     if (shell := _my_boards.view_redirect(request, "/" + key)) is not None:      # `/<board>/<page key>` is `/<page key>?board=<board>` in the `/` shell
         return shell
     try:
-        page = _ui_mods()[0].Board(str(_store.STORE)).routing_html(key)
+        page = _ui_mods()[0].Board(str(_store.STORE)).routing_html(key, chips=_my_boards.admin_chips(request))
     except KeyError:
         return PlainTextResponse("no such project", status_code=404)
     if _my_boards.enabled() and _legacy.names_boards(request.url.query):      # in the shell (`/<page key>?board=<name>`): its items open in the shell too

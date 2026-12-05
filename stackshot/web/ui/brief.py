@@ -165,7 +165,7 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
     return f'<article class="bitem"{attrs}>{help_}{head}<div class="bbody">{sent}{top}{middle}</div></article>', title
 
 
-def page(board: Any, gid: str, answer: dict[str, Any] | None) -> str:
+def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "") -> str:
     """The brief as a page of its own, under the board's header (whose title is the way home) and beside the summary panel. KeyError for an unknown id."""
     drawn, title = article(board, gid, answer, heading="h1")
     r = board.item(gid)
@@ -175,6 +175,6 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None) -> str:
             f'<title>{esc(_r.rid(r))} · {esc(title)}</title><link rel="icon" href="{_r.icon_href("favicon.svg")}" type="image/svg+xml">'
             + (f'<link rel="stylesheet" href="{esc(font)}">' if font else "")
             + _r._THEME_HEAD + _r._FOLD_HEAD + _r._APP_HEAD + f'<style>{board._css()}</style></head>'
-            + _r._PANEL_BODY + '<div id="layout"><main class="briefpage" id="top">' + board.page_header()
+            + _r._PANEL_BODY + '<div id="layout"><main class="briefpage" id="top">' + board.page_header(chips=chips)
             + f'<div id="brief-page">{drawn}</div></main>' + board.panel_tail() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
             + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_assets.JS}</script></body></html>')

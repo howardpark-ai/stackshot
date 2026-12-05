@@ -296,7 +296,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     for label, path in (("home", "/index.html"), ("an item page", "/items/a1"), ("a project page", "/projects/alpha")):
         r = req("GET", path, ADA)
         check(f"{label} answers a member and carries no board dropdown", r.status_code == 200 and mylinks(r.text) == 0 and 'class="bsw"' not in r.text and 'class="bmenu"' not in r.text, (r.status_code, r.text.count("bsw")))
-        check(f"{label}: its header keeps the site title and the Log out button, with no explaining text beside them", r.text.find('id="logout-open"') < r.text.find("</header>") and 'class="myb"' not in r.text and "boards.menu" not in r.text and re.search(r'<(?:p|h1) class="site">', r.text) is not None)
+        check(f"{label}: its header keeps the site title and the Log out button, with no explaining text beside them", r.text.find('id="logout-open"') < r.text.find("</header>") and 'class="myb"' not in r.text and "boards.menu" not in r.text
+              and re.search(r'<(?:p|h1) class="site(?: acct-n)?">' if label == "home" else r'<p class="site acct-n">', r.text) is not None)      # an item's and a project's page draw the shell's header, the account title with the chips (the board's own title is the home's alone)
     for who, why in ((ADA, "two boards"), (DEE, "one board")):
         for path in ("/index.html", "/items/a1"):
             r = req("GET", path, who)
