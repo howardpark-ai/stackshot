@@ -1,5 +1,5 @@
 # The browser checks, in one workflow: every check that needs a Chromium download, run once the pull request changes what it covers.
-# They replace the eight workflows that each did the checkout, uv and the browser install on a runner of their own (all-boards, answer-frame, brief, canvas, explain, home-look, main-user, pending-buttons).
+# They replace the nine workflows that each did the checkout, uv and the browser install on a runner of their own (all-boards, answer-frame, brief, canvas, explain, home-look, link-chips, main-user, pending-buttons).
 # A browser shows what the scenario suites cannot (layout, stacking, colors, touch, frame-ancestors, the sandbox), and tests.yml's suites install none.
 # DEVIATION from "every check runs in tests.yml", with its reason: these need a browser download, so they run on their own and only when what they cover can have changed.
 #
@@ -39,6 +39,7 @@ jobs:
       canvas: ${{ steps.plan.outputs.canvas }}
       explain: ${{ steps.plan.outputs.explain }}
       home_look: ${{ steps.plan.outputs.home_look }}
+      link_chips: ${{ steps.plan.outputs.link_chips }}
       main_user: ${{ steps.plan.outputs.main_user }}
       pending_buttons: ${{ steps.plan.outputs.pending_buttons }}
       account_pages: ${{ steps.plan.outputs.account_pages }}
@@ -99,7 +100,7 @@ jobs:
   light-checks:
     # The other checks, each its own step of one job. Each runs when the plan asks for it, and after an earlier step failed, so the run shows every failure.
     needs: plan
-    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true' || needs.plan.outputs.account_pages == 'true') }}
+    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.link_chips == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true' || needs.plan.outputs.account_pages == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -150,6 +151,12 @@ jobs:
         env:
           EXPLAIN_SHOTS: ${{ runner.temp }}/browser-shots/explain
         run: tests/run-suite explain_check
+      - name: the reference-link chips of a decision (tests/link_chips_check.py), on the home row, the item page and the side panel, at 390 and 1280 px, light and dark
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.link_chips == 'true' }}
+        timeout-minutes: 15
+        env:
+          LINK_CHIPS_SHOTS: ${{ runner.temp }}/browser-shots/link-chips
+        run: tests/run-suite link_chips_check
       - name: the board's main user (tests/main_user_check.py; docs/main-user-check.md)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.main_user == 'true' }}
         timeout-minutes: 20

@@ -84,9 +84,17 @@ from playwright.sync_api import sync_playwright
 
 from stackshot.web import i18n
 from stackshot.service import landed as _ldsvc
-REC = """(sel) => { window.__rec = []; window.__stop = false; const t0 = performance.now();
-  const f = () => { const b = document.querySelector(sel); if (b && b.offsetParent !== null) { const r = b.getBoundingClientRect(); window.__rec.push([Math.round(performance.now() - t0), r.width, b.textContent.trim()]) } if (!window.__stop) requestAnimationFrame(f) };
+REC = """(arg) => { const sel = typeof arg === 'string' ? arg : arg.sel, pin = typeof arg !== 'string' && !!arg.pin;
+  if (window.__run) window.__run.stop = true;
+  const run = window.__run = {stop: false, rec: [], frames: 0, hidden: 0, html: '', n: document.querySelectorAll(sel).length}; window.__rec = run.rec;
+  const el = pin ? document.querySelector(sel) : null; const t0 = performance.now();
+  const f = () => { if (run.stop) return; run.frames++;
+    const b = pin ? el : document.querySelector(sel);
+    if (b) run.html = b.outerHTML.slice(0, 140);
+    if (b && b.isConnected && b.offsetParent !== null) { const r = b.getBoundingClientRect(); run.rec.push([Math.round(performance.now() - t0), r.width, b.textContent.trim()]) } else run.hidden++;
+    requestAnimationFrame(f) };
   requestAnimationFrame(f) }"""
+# one recorder is one run: it keeps its own stop flag and its own list, so a recorder started before an older one drew its last frame cannot feed it (the old loop ends on its own flag), and what it watched is kept for a failure to name
 PRESSES = """(sel) => { window.__presses = 0; document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest(sel)) window.__presses++ }, true) }"""
 def labels(rec):
     out = []
@@ -94,8 +102,15 @@ def labels(rec):
         if not out or out[-1] != lab: out.append(lab)
     return out
 def widths(rec): return sorted({round(w, 2) for _t, w, _l in rec})
+STOP = "() => { window.__run.stop = true; return window.__run.rec }"
+META = {}
 def stop(pg):
-    pg.evaluate("window.__stop = true"); return pg.evaluate("window.__rec")
+    rec = pg.evaluate(STOP)
+    META.update(pg.evaluate("() => { const r = window.__run; return {matches: r.n, frames: r.frames, hidden_frames: r.hidden, element: r.html} }")); return rec
+def who(): return dict(META)       # what the last recorder watched: how many elements matched, the frames it saw hidden, the element's start
+def frames(pg, n=3):
+    """n animation frames have drawn: a wait on the page's own clock, not a time"""
+    pg.evaluate("n => new Promise(done => { let i = 0; const f = () => (++i >= n ? done() : requestAnimationFrame(f)); requestAnimationFrame(f) })", n)
 
 class Hold:
     """a route that keeps each matching request without answering it, and never blocks the page: the test reads the page while the reply is outstanding, then calls release()"""
@@ -103,22 +118,24 @@ class Hold:
         self.pg, self.pattern, self.calls, self.held = pg, pattern, [], []
         pg.route(pattern, lambda route: (self.calls.append(route.request.url), self.held.append(route)))
     def arrived(self, n=1):
-        for _ in range(100):
+        for _ in range(300):
             if len(self.held) >= n: return True
             self.pg.wait_for_timeout(50)
         return False
-    def release(self, fail=False):
+    def release(self, settled=None, arg=None, fail=False):
+        """answer the held requests, wait until the page has handled the reply (the JS condition `settled` holds), then let a few more frames be recorded"""
         for r in self.held:
             if fail: r.fulfill(status=500, content_type="text/plain", body="the board is busy")
             else: r.continue_()
-        self.held.clear(); self.pg.wait_for_timeout(500)       # the reply is handled and a few more frames are recorded
+        self.held.clear()
+        if settled is not None: self.pg.wait_for_function(settled, arg=arg, timeout=15000); frames(self.pg, 4)
     def done(self): self.pg.unroute(self.pattern)
 
 def press_again(pg, sel):
     """a second and a third press while the request is out: one a real click that must land on the button, one a script click"""
     try: pg.click(sel, force=True, timeout=1500)
     except Exception: pass                              # a button the page has already turned off takes no click; the press count below says which landed
-    pg.evaluate("sel => { const b = document.querySelector(sel); if (b) b.click() }", sel); pg.wait_for_timeout(250)
+    pg.evaluate("sel => { const b = document.querySelector(sel); if (b) b.click() }", sel); frames(pg, 4)
 
 def reland():
     for f in (T / "state").glob("landed.json*"): f.unlink()
@@ -133,72 +150,97 @@ try:
             ctx = br.new_context(viewport={"width": 1100, "height": 900}); ctx.add_cookies([COOKIE]); return ctx, ctx.new_page()
 
         # ---- the check's own power: the same measurement run on a button that does widen and rename itself must see it
-        ctx, pg = tab(); pg.set_content("<button id=m style='padding:0 10px'>Clear</button>"); pg.evaluate(REC, "#m")
-        pg.evaluate("setTimeout(() => { const b = document.getElementById('m'); b.textContent = 'Clearing…'; b.style.paddingRight = '40px' }, 120)"); pg.wait_for_timeout(400)
+        ctx, pg = tab(); pg.set_content("<button id=m style='padding:0 10px'>Clear</button>"); pg.evaluate(REC, "#m"); frames(pg, 3)
+        pg.evaluate("() => { const b = document.getElementById('m'); b.textContent = 'Clearing…'; b.style.paddingRight = '40px' }"); frames(pg, 4)
         rec = stop(pg)
         check("self-test: a button that swaps its word and grows is seen by the measurement (two labels, more than one width)", labels(rec) == ["Clear", "Clearing…"] and len(widths(rec)) > 1, (labels(rec), widths(rec)))
-        pg.set_content("<button id=m style='padding:0 10px'>Clear</button>"); pg.evaluate(REC, "#m"); pg.wait_for_timeout(250); rec = stop(pg)
+        pg.set_content("<button id=m style='padding:0 10px'>Clear</button>"); pg.evaluate(REC, "#m"); frames(pg, 12); rec = stop(pg)
         check("self-test: a button left alone reads as one label at one width", labels(rec) == ["Clear"] and len(widths(rec)) == 1, (labels(rec), widths(rec)))
+        # a recorder started right after another was stopped (no frame between) must not inherit the old one's element: the Clear-all step once read the row button of the step before it
+        pg.set_content("<button id=a>A</button><button id=b>B</button>")
+        pg.evaluate(f"() => {{ const rec = {REC}, stp = {STOP}; rec('#a'); stp(); rec('#b') }}"); frames(pg, 4); rec = stop(pg)
+        check("self-test: a recorder started right after another one was stopped records its own element only", labels(rec) == ["B"], (labels(rec), len(rec)))
+        pg.set_content("<button id=a>A</button><button id=b hidden>B</button>"); pg.evaluate(REC, {"sel": "#b", "pin": True}); frames(pg, 3); rec = stop(pg)
+        check("self-test: the recorder keeps what it watched: a hidden button records no frame, and the element and its hidden frames are named", rec == [] and who()["hidden_frames"] > 0 and "hidden" in who()["element"] and who()["matches"] == 1, (rec, who()))
         pg.set_content("<button id=m>Clear</button>"); pg.evaluate(PRESSES, "#m"); pg.click("#m"); pg.evaluate("document.getElementById('m').click()")
         check("self-test: the press counter sees a real click and a script click", pg.evaluate("window.__presses") == 2, pg.evaluate("window.__presses"))
         ctx.close()
 
         # ---- the Closed page: Clear, Undo, Clear all (the reply is held until the test has read the page)
+        # a state is waited for as the page shows it (a row cleared, its Undo drawn, its pending mark on), never by a time; the reply is done when no pending mark is left
+        NO_PENDING = "() => !document.querySelector('[data-pending]')"
+        ROW_PENDING = "([sel, cleared]) => { const r = document.querySelector(sel); return !!r && r.classList.contains('lcleared') === cleared && !!r.querySelector(cleared ? 'form.lundo button' : 'form.lclear button') && r.hasAttribute('data-pending') }"
+        ROW_DONE = "([sel, cleared]) => { const r = document.querySelector(sel); return !!r && r.classList.contains('lcleared') === cleared && !!r.querySelector(cleared ? 'form.lundo button' : 'form.lclear button') && !document.querySelector('[data-pending]') }"
         reland(); ctx, pg = tab(); pg.goto(BASE + "/closed")
         keys = pg.eval_on_selector_all("li.lrow[data-key]", "els => els.map(e => e.getAttribute('data-key'))")
         check("closed: the three closes are listed", len(keys) == 3, keys)
         k0 = keys[0]; ROW = f'li.lrow[data-key="{k0}"]'; SEL = ROW + " .ir-act button"
-        H = Hold(pg, "**/landed/clear"); pg.evaluate(PRESSES, SEL); pg.evaluate(REC, SEL); pg.click(SEL)
-        sent = H.arrived(); pg.wait_for_timeout(150)
+        H = Hold(pg, "**/landed/clear"); pg.evaluate(PRESSES, SEL); pg.evaluate(REC, SEL); frames(pg, 2); pg.click(SEL)
+        sent = H.arrived(); pg.wait_for_function(ROW_PENDING, arg=[ROW, True], timeout=10000); frames(pg, 3)
         early = pg.evaluate("sel => document.querySelector(sel).classList.contains('lcleared')", ROW)
         mid = pg.evaluate("window.__rec"); press_again(pg, SEL)
         pressed = pg.evaluate("window.__presses")
         check("clear (slow reply): the request is out and unanswered while the page is read", sent and len(H.held) == 1, (sent, len(H.held)))
         check("clear (slow reply): the row dims at once, before the reply", early is True, early)
         check("clear (slow reply): the label is already Undo, at the one width, while the reply is outstanding", labels(mid) == ["Clear", "Undo"] and len(widths(mid)) == 1, (labels(mid), widths(mid)))
-        H.release(); rec = stop(pg)
-        check("clear (slow reply): the label goes Clear to Undo, nothing between", labels(rec) == ["Clear", "Undo"], labels(rec))
-        check("clear (slow reply): the width never changes", len(widths(rec)) == 1, widths(rec))
+        H.release(ROW_DONE, [ROW, True]); rec = stop(pg)
+        check("clear (slow reply): the label goes Clear to Undo, nothing between", labels(rec) == ["Clear", "Undo"], (labels(rec), who()))
+        check("clear (slow reply): the width never changes", len(widths(rec)) == 1, (widths(rec), who()))
         check("clear (slow reply): the button was pressed three times while the request was out, and one request went", pressed == 3 and len(H.calls) == 1, (pressed, H.calls))
         H.done()
-        H = Hold(pg, "**/landed/unclear"); pg.evaluate(REC, SEL); pg.click(SEL); H.arrived(); pg.wait_for_timeout(150); mid = pg.evaluate("window.__rec")
+        H = Hold(pg, "**/landed/unclear"); pg.evaluate(REC, SEL); frames(pg, 2); pg.click(SEL)
+        sent = H.arrived(); pg.wait_for_function(ROW_PENDING, arg=[ROW, False], timeout=10000); frames(pg, 3); mid = pg.evaluate("window.__rec")
+        check("undo (slow reply): the request is out", sent, (sent, len(H.held)))
         check("undo (slow reply): the label is already Clear while the reply is outstanding", labels(mid) == ["Undo", "Clear"], labels(mid))
-        H.release(); rec = stop(pg)
-        check("undo (slow reply): the label goes Undo to Clear, nothing between, at one width", labels(rec) == ["Undo", "Clear"] and len(widths(rec)) == 1, (labels(rec), widths(rec)))
+        H.release(ROW_DONE, [ROW, False]); rec = stop(pg)
+        check("undo (slow reply): the label goes Undo to Clear, nothing between, at one width", labels(rec) == ["Undo", "Clear"] and len(widths(rec)) == 1, (labels(rec), widths(rec), who()))
         H.done()
         # a failure: the row, the label and the width come back, and the short error shows
         reland(); pg.goto(BASE + "/closed")
         k0 = pg.eval_on_selector_all("li.lrow[data-key]", "els => els.map(e => e.getAttribute('data-key'))")[0]      # a close's key carries the time it was recorded, so a land again makes new keys
         ROW = f'li.lrow[data-key="{k0}"]'; SEL = ROW + " .ir-act button"; w0 = pg.eval_on_selector(SEL, "b => b.getBoundingClientRect().width")
-        H = Hold(pg, "**/landed/clear"); pg.evaluate(REC, SEL); pg.click(SEL); H.arrived(); pg.wait_for_timeout(150); H.release(fail=True); rec = stop(pg)
+        H = Hold(pg, "**/landed/clear"); pg.evaluate(REC, SEL); frames(pg, 2); pg.click(SEL)
+        sent = H.arrived(); pg.wait_for_function(ROW_PENDING, arg=[ROW, True], timeout=10000); frames(pg, 3)
+        check("clear (failure): the request is out", sent, (sent, len(H.held)))
+        H.release("([sel]) => !document.querySelector('[data-pending]') && !!document.querySelector('.lerr') && !document.querySelector(sel).classList.contains('lcleared')", [ROW], fail=True); rec = stop(pg)
         cleared = pg.evaluate("sel => document.querySelector(sel).classList.contains('lcleared')", ROW)
         err = pg.text_content(".lerr") if pg.query_selector(".lerr") else None
-        check("clear (failure): Clear, then Undo, then Clear again, at the one width", labels(rec) == ["Clear", "Undo", "Clear"] and widths(rec) == [round(w0, 2)], (labels(rec), widths(rec), w0))
+        check("clear (failure): Clear, then Undo, then Clear again, at the one width", labels(rec) == ["Clear", "Undo", "Clear"] and widths(rec) == [round(w0, 2)], (labels(rec), widths(rec), w0, who()))
         check("clear (failure): the row is back and the short error shows", cleared is False and err == i18n.EN["js.closed.failed"], (cleared, err))
         H.done()
-        # Clear all: the rows swap at once and the button keeps its label while it shows
+        # Clear all: the rows swap at once and the button keeps its label while it shows. The recorder is pinned to the one Clear all button (the page has one), so it can read no other element.
         ALL = "form.lmark button"; lab = pg.text_content(ALL).strip(); H = Hold(pg, "**/landed/clear")
-        pg.evaluate(REC, ALL); pg.click(ALL); H.arrived(); pg.wait_for_timeout(150)
+        pg.evaluate(REC, {"sel": ALL, "pin": True}); frames(pg, 2); pg.click(ALL)
+        sent = H.arrived()
+        pg.wait_for_function("() => { const rows = [...document.querySelectorAll('li.lrow')]; return rows.length === 3 && rows.every(r => r.classList.contains('lcleared') && !!r.querySelector('form.lundo button') && r.hasAttribute('data-pending')) }", timeout=10000)
+        frames(pg, 3)
         n = pg.evaluate("document.querySelectorAll('li.lrow.lcleared').length"); mid = pg.evaluate("window.__rec")
-        check("clear all (slow reply): every row is cleared at once, while the reply is outstanding", n == 3 and len(H.held) == 1, (n, len(H.held)))
-        H.release(); rec = stop(pg)
-        check("clear all (slow reply): the button never shows another word or width", set(labels(rec)) <= {lab} and len(widths(rec)) == 1, (labels(rec), widths(rec)))
+        check("clear all (slow reply): every row is cleared at once, while the reply is outstanding", sent and n == 3 and len(H.held) == 1, (sent, n, len(H.held)))
+        H.release("() => !document.querySelector('[data-pending]') && [...document.querySelectorAll('li.lrow')].every(r => !!r.querySelector('form.lundo button'))"); rec = stop(pg)
+        check("clear all (slow reply): one Clear all button was watched, and the recorder saw it", who()["matches"] == 1 and len(rec) > 0, (who(), len(rec)))
+        check("clear all (slow reply): the button never shows another word or width", labels(rec) == [lab] and len(widths(rec)) == 1, (labels(rec), widths(rec), who()))
         H.done(); ctx.close()
 
         # ---- the item page: Send
         ctx, pg = tab(); pg.goto(BASE + "/items/a1"); SEND = 'button[name="act"][value="answer"]'
+        BUSY = "sel => { const b = document.querySelector(sel); return b.disabled && b.getAttribute('aria-busy') === 'true' }"
         lab = pg.text_content(SEND).strip(); w0 = pg.eval_on_selector(SEND, "b => b.getBoundingClientRect().width")
         pg.click('label.acard:has(input[value="Ship"])')
-        H = Hold(pg, "**/items/a1/answer"); pg.evaluate(REC, SEND); pg.click(SEND); H.arrived(); pg.wait_for_timeout(150); H.release(fail=True); rec = stop(pg); e = pg.query_selector(".aerr")
-        check("send (failure): the label never changes and the width holds through the pending window and after", labels(rec) == [lab] and widths(rec) == [round(w0, 2)], (labels(rec), widths(rec), w0))
+        H = Hold(pg, "**/items/a1/answer"); pg.evaluate(REC, {"sel": SEND, "pin": True}); frames(pg, 2); pg.click(SEND)
+        sent = H.arrived(); pg.wait_for_function(BUSY, arg=SEND, timeout=10000); frames(pg, 3)
+        check("send (failure): the request is out", sent, (sent, len(H.held)))
+        H.release("sel => { const e = document.querySelector('.aerr'); return !!e && e.offsetParent !== null && !document.querySelector(sel).disabled }", SEND, fail=True); rec = stop(pg); e = pg.query_selector(".aerr")
+        check("send (failure): the label never changes and the width holds through the pending window and after", labels(rec) == [lab] and widths(rec) == [round(w0, 2)], (labels(rec), widths(rec), w0, who()))
         check("send (failure): the error line shows and the form can send again", e is not None and e.is_visible() and not pg.is_disabled(SEND), None)
         H.done()
-        H = Hold(pg, "**/items/a1/answer"); pg.evaluate(PRESSES, SEND); pg.evaluate(REC, SEND); pg.click(SEND); H.arrived(); pg.wait_for_timeout(300)
+        H = Hold(pg, "**/items/a1/answer"); pg.evaluate(PRESSES, SEND); pg.evaluate(REC, {"sel": SEND, "pin": True}); frames(pg, 2); pg.click(SEND)
+        sent = H.arrived(); pg.wait_for_function(BUSY, arg=SEND, timeout=10000); frames(pg, 4)
         mid = pg.evaluate("window.__rec"); press_again(pg, SEND); pressed = pg.evaluate("window.__presses")
+        check("send (slow reply): the request is out", sent, (sent, len(H.held)))
         check("send (slow reply): the label and the width hold while it is pending", labels(mid) == [lab] and widths(mid) == [round(w0, 2)], (labels(mid), widths(mid)))
         off = pg.evaluate("sel => { const b = document.querySelector(sel); return [b.disabled, b.getAttribute('aria-busy')] }", SEND)
         check("send (slow reply): the button is off and busy while the request is out (a press on it reaches nothing), and one request went", off == [True, "true"] and pressed == 1 and len(H.calls) == 1, (off, pressed, H.calls))
-        H.release(); pg.wait_for_url(BASE + "/items/a1?sent=decision")
+        H.release(None); pg.wait_for_url(BASE + "/items/a1?sent=decision")
         ctx.close(); br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)

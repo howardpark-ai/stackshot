@@ -1,5 +1,5 @@
 """Scenario test for the browser checks' one workflow (.github/workflows/browser.yml) and the plan it runs (tools/browser_plan.py): that every
-check the eight old workflows ran is still run, on exactly the paths its old filter had, that a merge-queue entry runs brief and nothing else of them,
+check the nine old workflows ran is still run, on exactly the paths its old filter had, that a merge-queue entry runs brief and nothing else of them,
 that a manual run runs every check, that the gate reports always, and that no old workflow file or name is left behind. The workflow file is read as YAML;
 the plan tool is run on file lists. No browser runs here (the checks themselves run in CI).
 
@@ -30,10 +30,11 @@ OLD = {   # the `paths:` of each deleted workflow, less its own file (and of `ac
     "canvas": {"stackshot/**", "tests/embedded_links_check.py", "tests/canvas_check.py", "tests/decision_block_check.py"} | COMMON,
     "explain": {"stackshot/web/**", "shared/**", "tests/explain_check.py"} | COMMON,
     "home_look": {"stackshot/web/**", "stackshot/core/**", "shared/**", "tests/home_look_check.py", "tests/dark_default_check.py", "tests/hcard_height_check.py"} | COMMON,
+    "link_chips": {"stackshot/web/**", "stackshot/model/ref_links.py", "shared/**", "stackshot.example.toml.d/**", "tests/link_chips_check.py"} | COMMON,
     "main_user": {"stackshot/web/**", "stackshot/core/**", "stackshot/service/**", "shared/**", "tests/main_user_check.py"} | COMMON,
     "pending_buttons": {"stackshot/web/**", "stackshot/service/**", "shared/**", "tests/pending_buttons_check.py"} | COMMON,
 }
-check("the plan has the eight old workflows' checks and no other", set(bp.FILTERS) == set(OLD), sorted(bp.FILTERS))
+check("the plan has the nine old workflows' checks and no other", set(bp.FILTERS) == set(OLD), sorted(bp.FILTERS))
 check("each check's filter is its old workflow's paths, entry for entry", all(set(bp.FILTERS[n]) == OLD[n] for n in OLD), {n: sorted(set(bp.FILTERS[n]) ^ OLD[n]) for n in OLD if set(bp.FILTERS[n]) != OLD[n]})
 
 def planned(event, files=(), check_name=""):
@@ -45,13 +46,13 @@ def on_for(files):
     return {n for n, v in got.items() if v} if rc == 0 else err
 ALL = set(OLD)
 cases = {   # a changed path -> the checks that run
-    "stackshot/web/ui/brief.py": ALL, "stackshot/core/x.py": {"answer_frame", "brief", "canvas", "home_look", "main_user"},
+    "stackshot/web/ui/brief.py": ALL, "stackshot/core/x.py": {"answer_frame", "brief", "canvas", "home_look", "main_user"}, "stackshot/model/ref_links.py": {"answer_frame", "brief", "canvas", "link_chips"},
     "stackshot/service/x.py": {"answer_frame", "brief", "canvas", "main_user", "pending_buttons"}, "stackshot/other/x.py": {"answer_frame", "brief", "canvas"},
-    "shared/x.js": {"all_boards", "explain", "home_look", "main_user", "pending_buttons"},
+    "shared/x.js": {"all_boards", "explain", "home_look", "link_chips", "main_user", "pending_buttons"},
     "tests/canvas_check.py": {"canvas"}, "tests/embedded_links_check.py": {"canvas"}, "tests/decision_block_check.py": {"canvas"}, "tests/home_look_check.py": {"home_look"},
     "tests/dark_default_check.py": {"home_look"}, "tests/account_pages_check.py": {"account_pages"}, "tests/hcard_height_check.py": {"home_look"}, "tests/main_user_check.py": {"main_user"}, "tests/brief_check.py": {"brief"},
-    "tests/explain_check.py": {"explain"}, "tests/all_boards_check.py": {"all_boards"}, "tests/answer_frame_check.py": {"answer_frame"}, "tests/pending_buttons_check.py": {"pending_buttons"},
-    "tests/_home_look.py": ALL, "tests/run-suite": ALL, "pyproject.toml": ALL, "uv.lock": ALL, "stackshot.example.toml": ALL,
+    "tests/explain_check.py": {"explain"}, "tests/all_boards_check.py": {"all_boards"}, "tests/answer_frame_check.py": {"answer_frame"}, "tests/pending_buttons_check.py": {"pending_buttons"}, "tests/link_chips_check.py": {"link_chips"},
+    "tests/_home_look.py": ALL, "tests/run-suite": ALL, "pyproject.toml": ALL, "uv.lock": ALL, "stackshot.example.toml": ALL, "stackshot.example.toml.d/010-instance.toml": {"link_chips"},
     "tests/sub/_x.py": set(), "tests/other_scenario.py": set(), "README.md": set(), "docs/board-ui.md": set(), "CONTRIBUTING.md": set(), ".github/workflows/tests.yml": set(),
     ".github/workflows/browser.yml": ALL, ".github/actions/browser-setup/action.yml": ALL, "tools/browser_plan.py": ALL,
 }
@@ -79,20 +80,20 @@ for j in ("home-look", "light-checks"):
     check(f"{j} never runs on merge_group, and runs only when the plan asks for one of its checks",
           "needs.plan.outputs" in str(jobs[j]["if"]) and jobs[j]["needs"] == "plan" and "github.event_name != 'merge_group'" in str(jobs[j]["if"]) and jobs["plan"]["if"].replace(" ", "") == "${{github.event_name!='merge_group'}}", (jobs[j].get("if"), jobs["plan"].get("if")))
 SUITES = {"home-look": ["home_look_check", "dark_default_check", "hcard_height_check"],
-          "light-checks": ["all_boards_check", "answer_frame_check", "brief_check", "canvas_check", "embedded_links_check", "decision_block_check", "explain_check", "main_user_check", "pending_buttons_check", "account_pages_check"]}
+          "light-checks": ["all_boards_check", "answer_frame_check", "brief_check", "canvas_check", "embedded_links_check", "decision_block_check", "explain_check", "link_chips_check", "main_user_check", "pending_buttons_check", "account_pages_check"]}
 for j, want in SUITES.items():
     check(f"{j} runs its checks by tests/run-suite, each as its own step", sorted(re.findall(r"tests/run-suite (\w+)", str(jobs[j]))) == sorted(want), re.findall(r"tests/run-suite (\w+)", str(jobs[j])))
 home_steps = [s for s in jobs["home-look"]["steps"] if "tests/run-suite" in str(s.get("run", ""))]
 light_steps = [s for s in jobs["light-checks"]["steps"] if "tests/run-suite" in str(s.get("run", ""))]
 check("a check step of light-checks runs after an earlier one failed (not cancelled), so one failure hides no other, and only when the plan asks for it",
-      all("!cancelled()" in str(s.get("if", "")) and "needs.plan.outputs." in str(s.get("if", "")) for s in light_steps) and len(light_steps) == 10, [s.get("if") for s in light_steps])
+      all("!cancelled()" in str(s.get("if", "")) and "needs.plan.outputs." in str(s.get("if", "")) for s in light_steps) and len(light_steps) == 11, [s.get("if") for s in light_steps])
 check("a check step of home-look likewise", all("!cancelled()" in str(s.get("if", "")) for s in home_steps) and len(home_steps) == 3, [s.get("if") for s in home_steps])
 check("each check keeps its old time budget: 15 minutes a check, 20 for main_user, as step timeouts",
       all(s["timeout-minutes"] == (20 if "main_user_check" in s["run"] else 15) for s in home_steps + light_steps), [(s["run"], s.get("timeout-minutes")) for s in home_steps + light_steps])
 check("each job's own timeout holds its checks' budgets", jobs["home-look"]["timeout-minutes"] >= 45 and jobs["light-checks"]["timeout-minutes"] >= 110 and jobs["brief-queue"]["timeout-minutes"] >= 15, {j: jobs[j].get("timeout-minutes") for j in jobs})
 uploads = {j: [s for s in jobs[j]["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact")] for j in ("home-look", "light-checks", "brief-queue")}
 check("each job that draws screenshots uploads them even after a failure, and a run with none uploads nothing", all(len(u) == 1 and u[0]["if"] == "always()" and u[0]["with"]["if-no-files-found"] == "ignore" for u in uploads.values()), uploads)
-for env_name in ("ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS"):
+for env_name in ("ALL_BOARDS_SHOTS", "ANSWER_FRAME_SHOTS", "BRIEF_SHOTS", "CANVAS_SHOTS", "EXPLAIN_SHOTS", "LINK_CHIPS_SHOTS", "MAIN_USER_SHOTS", "ACCOUNT_PAGES_SHOTS"):
     check(f"{env_name} is a folder under the uploaded one in light-checks", f"'{env_name}'" in str(jobs["light-checks"]["steps"]) and "browser-shots" in str(jobs["light-checks"]["steps"]), env_name)
 check("home-look's screenshots are the HOME_LOOK_SHOTS folder it uploads", "HOME_LOOK_SHOTS" in str(jobs["home-look"]) and "home-look-shots" in str(jobs["home-look"]))
 
@@ -111,8 +112,8 @@ check("browser-gate fails on a failed or a cancelled job and passes a skipped on
 check("browser-gate is not given a runner it needs a checkout for", not any("actions/checkout" in str(s.get("uses")) for s in gate["steps"]))
 
 # ================================================================= 6. nothing of the old workflows is left
-OLD_FILES = ["all-boards", "answer-frame", "brief", "canvas", "explain", "home-look", "main-user", "pending-buttons"]
-check("the eight old workflow files are gone", not any((WF_DIR / f"{n}.yml").exists() for n in OLD_FILES), [n for n in OLD_FILES if (WF_DIR / f"{n}.yml").exists()])
+OLD_FILES = ["all-boards", "answer-frame", "brief", "canvas", "explain", "home-look", "link-chips", "main-user", "pending-buttons"]
+check("the nine old workflow files are gone", not any((WF_DIR / f"{n}.yml").exists() for n in OLD_FILES), [n for n in OLD_FILES if (WF_DIR / f"{n}.yml").exists()])
 tracked = subprocess.run(["git", "-C", STACK, "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0")
 pat = re.compile(r"(?:workflows/|\b)(?:" + "|".join(OLD_FILES) + r")\.yml")
 mine = {"tests/browser_workflow_scenario.py", ".github/workflows/browser.yml", "tools/browser_plan.py"}   # these two say what they replace
