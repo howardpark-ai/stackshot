@@ -397,7 +397,7 @@
         },
         "draft": {
           "default": "",
-          "description": "The text exactly as it is to be pasted. A link goes in `links`, never on a line of its own in the draft: a save that changes the draft is Refused when it holds a link line (a line that is a URL, a markdown link or a short \"Label: https://...\"), and the refusal names `links`. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last 6 lines) unless the same URL is in links or is a Gmail address. A draft the write leaves unchanged is not judged, so an old card that holds a link line keeps saving.",
+          "description": "The text exactly as it is to be pasted. A link goes in `links`, never on a line of its own in the draft: a save that changes the draft is Refused when it holds a link line (a line that is a URL, a markdown link or a short \"Label: https://...\", with a bullet, number, bold or angle brackets around it allowed), and the refusal names `links`. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last 6 lines) unless the same URL is in links (scheme, www, query and fragment ignored) or is a Gmail address. A draft the write leaves unchanged is not judged, so an old card that holds a link line keeps saving.",
           "required": false,
           "type": "string"
         },
@@ -980,7 +980,7 @@
         },
         "draft": {
           "default": "",
-          "description": "The text exactly as it is to be pasted. A link goes in `links`, never on a line of its own in the draft: a save that changes the draft is Refused when it holds a link line (a line that is a URL, a markdown link or a short \"Label: https://...\"), and the refusal names `links`. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last 6 lines) unless the same URL is in links or is a Gmail address. A draft the write leaves unchanged is not judged, so an old card that holds a link line keeps saving.",
+          "description": "The text exactly as it is to be pasted. A link goes in `links`, never on a line of its own in the draft: a save that changes the draft is Refused when it holds a link line (a line that is a URL, a markdown link or a short \"Label: https://...\", with a bullet, number, bold or angle brackets around it allowed), and the refusal names `links`. A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last 6 lines) unless the same URL is in links (scheme, www, query and fragment ignored) or is a Gmail address. A draft the write leaves unchanged is not judged, so an old card that holds a link line keeps saving.",
           "required": false,
           "type": "string"
         },

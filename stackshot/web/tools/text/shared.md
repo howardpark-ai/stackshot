@@ -286,8 +286,8 @@ draft text: the card shows these as clickable chips beside the ask, and the past
 the item stands on his move counts as changing its question, as a change to the draft or the options does.
 
 ## param DRAFT
-The text exactly as it is to be pasted. A link goes in `links`, never on a line of its own in the draft: a save that changes the draft is Refused when it holds a link line (a line that is a URL, a markdown link or a short "Label: https://..."), and the refusal names `links`.
-A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last {{DRAFT_TAIL}} lines) unless the same URL is in links or is a Gmail address. A draft the write leaves unchanged is not judged, so an old card that holds a link line keeps saving.
+The text exactly as it is to be pasted. A link goes in `links`, never on a line of its own in the draft: a save that changes the draft is Refused when it holds a link line (a line that is a URL, a markdown link or a short "Label: https://...", with a bullet, number, bold or angle brackets around it allowed), and the refusal names `links`.
+A URL inside a sentence is fine, and so is a website line in the signature at the end of the text (the last {{DRAFT_TAIL}} lines) unless the same URL is in links (scheme, www, query and fragment ignored) or is a Gmail address. A draft the write leaves unchanged is not judged, so an old card that holds a link line keeps saving.
 
 ## param DRAFT_HEAD
 The header facts of an email in `draft`: draft_head={"from": "...", "to": "...", "cc": "...", "subject": "...", "attachments": ["report.pdf"]}, at least one key; from, to, cc and subject one line of at most {{HEAD_LINE_MAX}}

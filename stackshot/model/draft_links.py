@@ -10,8 +10,7 @@ item's `links` or is a Gmail address (a reference link, never paste text: the Gm
 from __future__ import annotations
 
 import re
-
-from stackshot.model import draft_head as _draft_head
+from urllib.parse import urlsplit
 
 TAIL = 6                                                 # the last this many non-blank lines are a signature's
 LABEL_MAX = 40                                           # a label before the URL: short, one line, no colon of its own
@@ -19,18 +18,38 @@ _URL = r"<?(https?://[^\s<>]+)>?"
 _BARE = re.compile(rf"^{_URL}$", re.I)
 _LABELED = re.compile(rf"^[^\s:][^:\n]{{0,{LABEL_MAX - 1}}}:\s*{_URL}$", re.I)
 _MD = re.compile(r"^\[[^\]\n]+\]\((https?://[^)\s]+)\)$", re.I)
-_BULLET = re.compile(r"^(?:[-*•>]+\s*)+")
+_BULLET = re.compile(r"^(?:(?:[-*•>]+|\d{1,3}[.)])\s*)+")           # a bullet, a quote mark or a list number before the URL
+_WRAP = re.compile(r"^(\*\*|__)(.+)\1$")                               # a bold wrap around the whole line
 
 FORM = 'links=[{"label": "Gmail draft", "url": "https://mail.google.com/..."}]'
 
 
 def _norm(url: str) -> str:
-    return url.strip().rstrip("/.,;").lower()
+    """A comparison key for a URL (never written back): scheme, `www.`, query, fragment, case and trailing punctuation do not tell two URLs apart."""
+    u = re.sub(r"^[a-z][a-z0-9+.-]*://", "", url.strip().lower())
+    u = re.split(r"[?#]", u, maxsplit=1)[0]
+    u = re.sub(r"^www\.", "", u)
+    return u.rstrip("/.,;")
+
+
+def _is_gmail(url: str) -> bool:
+    """A Gmail address as the draft check sees it: http or https, a trailing dot after the host, and the www.google.com/mail form too (draft_head.is_gmail stays https-only)."""
+    try:
+        p = urlsplit(url.strip())
+    except ValueError:
+        return False
+    host = (p.hostname or "").lower().rstrip(".")
+    if p.scheme.lower() not in ("http", "https"):
+        return False
+    return host == "mail.google.com" or (host == "www.google.com" and (p.path == "/mail" or p.path.startswith("/mail/")))
 
 
 def link_url(line: str) -> str:
     """The URL a line is made of, whole ("" when the line is prose, or holds no link)."""
-    s = _BULLET.sub("", line.strip()).strip()
+    s = line.strip()
+    for _ in range(2):                                   # a wrap, then a marker, then a wrap again ("- **https://…**")
+        w = _WRAP.match(s)
+        s = w.group(2).strip() if w else _BULLET.sub("", s).strip()
     for rx in (_BARE, _MD, _LABELED):
         m = rx.match(s)
         if m:
@@ -48,7 +67,7 @@ def link_lines(text: str, links: list[dict[str, str]] | None = None) -> list[str
         if not url:
             continue
         in_tail = i >= len(lines) - TAIL
-        if not in_tail or _norm(url) in known or _draft_head.is_gmail(url):
+        if not in_tail or _norm(url) in known or _is_gmail(url):
             out.append(ln)
     return out
 
