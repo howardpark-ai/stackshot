@@ -52,6 +52,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Callable
 
+from stackshot.audit import agent_state as _as
 from stackshot.audit import audit_checks as _ac
 from stackshot.audit import hourly_log as _log
 from stackshot.audit import silence as _silence
@@ -74,6 +75,7 @@ LIVE_ONLY = " (live state only, nothing recorded on the item)"
 IDLE = "idle, nothing verified"      # an idle line starts with it, whatever clause follows (`WHY_MAX`): every reader that matches the line by its start keeps working
 WHY_MAX = 160            # the reasons of the clause after `IDLE`, joined with "; ", in characters (without the surrounding " (" and ")", so the whole clause can reach WHY_MAX + 3): whole reasons are dropped from its end past this, so a line stays well inside the log's own clip (hourly_log.CLIP)
 PANE_STATE = {"idle": "the mover's pane is idle", "shell": "the mover's turn is over, a background shell still runs", "sleeping": "the mover's pane is asleep"}      # a pane that is not in a turn, by the state the snapshot gives
+CLAUDE_GONE = "claude exited at a shell prompt; sala's bare-pane revive restarts it within about 6 minutes"      # the unknown line's words when the sender found no live pane of the mover's session (`agent_state.NO_PANE`: the pane runs a shell, claude is gone); a pane whose claude lives with its turn over is the pane word `shell` (PANE_STATE), not this
 PANE_UNREAD = "the mover's pane state was not given"      # an idle line reaches it only when a fresh snapshot lists the mover and gives no pane word, or no pane reading was given to the pass: a missing, old (agent_state.MAX_AGE_S) or unread snapshot makes the line `audit_unknown`, never idle (audit_ticks._mover_subagents)
 NO_SUBAGENT = "no subagent is running for the mover"
 SUBAGENT_ELSEWHERE = "its running subagents are tied to other items"
@@ -280,7 +282,7 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
         return {"text": text(now, what, recorded), "verified": what, "recorded": recorded, "kind": KIND_OK, "mover": mover}
     why = ""
     if not readable:
-        why = "the mover's subagents could not be read"
+        why = CLAUDE_GONE if _as.NO_PANE in unread else "the mover's subagents could not be read"
     elif any(not t for t in ties):
         why = "a subagent of the mover is running, not tied to an item"
     if why:      # unknown, not idle: nothing is verified and nothing is stamped, but the item is not marked idle either (audit/hand_idle.py reads `audit_idle` alone), so it is not handed on over a subagent that may be building it
