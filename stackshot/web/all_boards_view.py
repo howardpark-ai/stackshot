@@ -28,7 +28,7 @@ from stackshot.web.ui import explain as _xp
 from stackshot.web.ui import kit as _kit
 
 
-CSS = """
+HEADER_CSS = """
 nav.bchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-flex;align-items:center;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
 nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
 header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
@@ -36,6 +36,9 @@ header.top .hbar:has(.acct-n){padding-right:calc(32px + 3 * var(--ico))}header.t
 dialog.lgd{box-sizing:border-box;width:min(320px,calc(100vw - 32px));margin:auto;padding:0;border:1px solid var(--mut);border-radius:10px;background:var(--bg);color:var(--fg);box-shadow:0 6px 18px rgba(0,0,0,.35)}dialog.lgd::backdrop{background:rgba(0,0,0,.5)}
 dialog.lgd .lgd-b{padding:20px 20px 16px}dialog.lgd .lgd-q{margin:0 0 16px;font-size:16px;font-weight:600;line-height:1.4}dialog.lgd .lgd-r{display:flex;justify-content:flex-end;gap:8px}dialog.lgd .lgd-f{margin:0}@media(pointer:coarse){dialog.lgd .b{min-height:44px}}
 header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}
+"""
+
+CSS = """
 section.bsec{margin:0 0 8px}
 section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:12px 0 6px;padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line)}
 section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow-wrap:anywhere}section.bsec>.bhead .xp{margin-left:-6px}

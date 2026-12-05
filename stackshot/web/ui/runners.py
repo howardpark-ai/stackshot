@@ -266,8 +266,8 @@ if(box.hasAttribute('data-refreshing'))setTimeout(load,2000);
 setInterval(function(){if(!document.hidden)load()},30000);document.addEventListener('visibilitychange',function(){if(!document.hidden)load()})})();</script>"""
 
 
-def page_html(board: Any, snap: dict[str, Any], token: Any = None, chips: str = "") -> str:
-    """The CI runners page in the board's chrome (as the search page draws it): the home title bar and side panel, the count cards and table, the refresh script. `chips` (the `/` shell's row of board links, my_boards.admin_chips) makes the header the shell's: the account title and the chips."""
+def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
+    """The CI runners page in the board's chrome (as the search page draws it): the home title bar and side panel, the count cards and table, the refresh script. No board chips: it is an admin page, drawn with the board's own header."""
     from stackshot.web.ui import render as R
     font_css = str(_cfg.get("instance", "font_css") or "")
     title = _i18n.t("runners.title", site=board.title)
@@ -278,7 +278,7 @@ def page_html(board: Any, snap: dict[str, Any], token: Any = None, chips: str = 
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_e(title)}</title>'
             f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{_e(font_css)}">' if font_css else "")
-            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_CSS}</style></head>{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header(chips=chips)}'
+            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_CSS}</style></head>{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header()}'
             f'{heading}'
             f'<p id="rn-note" class="rstale-js" role="status"></p><p id="rn-result" role="status" aria-live="polite"></p>'
             f'<div id="rn-body" data-ts="{int(snap["ts"])}"{" data-stale=\"1\"" if snap.get("stale") else ""}{" data-refreshing=\"1\"" if snap.get("refreshing") or snap.get("pending") else ""}>{table_html(snap, token=token)}</div></main>' + board.panel_tail()
