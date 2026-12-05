@@ -71,7 +71,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 LIB = pathlib.Path(STACK, "shared", "colortool.js").read_text(encoding="utf-8")
-SRCT = {p: pathlib.Path(STACK, p).read_text(encoding="utf-8") for p in ("stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py", "deploy.sh")}
+SRCT = {p: pathlib.Path(STACK, p).read_text(encoding="utf-8") for p in ("stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py", "stackshot/web/ui/render_css.py", "deploy.sh")}
 m_css = re.search(r"var CSS = \[(.*?)\]\.join\('\\n'\);", LIB, re.S)
 CSS_LIB = "\n".join(re.findall(r"'((?:[^'\\]|\\.)*)'", m_css.group(1))) if m_css else ""
 
@@ -302,7 +302,7 @@ if res:
     check("the derived surfaces follow the background by the stated rule: Cards 4% and Lines and the input fill 10% of the body text over it, and only when the background is set",
           "r.card = s.card || (s.bg ? mix(r.fg, r.bg, 4) : S.card); r.line = s.line || (s.bg ? mix(r.fg, r.bg, 10) : S.line);" in LIB and "r.ifill = s.bg ? mix(r.fg, r.bg, 10) : S.ifill;" in LIB and tk["--ifill"] == "#2b2b2f", None)
     check("the tints follow the text orange as the shipped ones follow --orange: --selbg 8% and --t-you-bg 12% over the card", "set('--selbg','color-mix(in srgb,var(--orange-text) 8%,var(--card))')" in ct.ON_APPLY
-          and "set('--t-you-bg','color-mix(in srgb,var(--orange-text) 12%,var(--card))')" in ct.ON_APPLY and "--selbg:color-mix(in srgb,var(--orange) 8%,var(--card))" in SRCT["stackshot/web/ui/render.py"]
+          and "set('--t-you-bg','color-mix(in srgb,var(--orange-text) 12%,var(--card))')" in ct.ON_APPLY and "--selbg:color-mix(in srgb,var(--orange) 8%,var(--card))" in SRCT["stackshot/web/ui/render_css.py"]
           and "--t-you-bg:color-mix(in srgb,var(--orange) 12%,var(--card))" in kit.CSS, None)
     body_css = css + render._BTN_CSS + open(os.path.join(STACK, "stackshot/web/ui/render.py"), encoding="utf-8").read() + kit.CSS
     sol_css = {".b.main": r"\.b\.main\{background:var\(--acc\)", ".adot": r"\.adot::after\{[^}]*background:var\(--acc\)", "#panel-drop": r"#panel-drop\{[^}]*background:var\(--acc\)", "ul.hist li.ev-answer": r"ul\.hist li\.ev-answer::before\{background:var\(--call\)"}
