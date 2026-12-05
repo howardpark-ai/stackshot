@@ -7,7 +7,7 @@ The reply box (the paperclip, the chips of what is attached, the uploads) is sal
 
 The copy may differ from sala only in the blocks the record names under `own`: the pin note at the top of each file, and one reworded comment in `attach.js`. Each block is stored with the text on both sides, so the check can take it out again and get back sala's exact text.
 
-The box's layout (`_ABOX_CSS` in `stackshot/web/ui/render.py`) and the page's glue and colors (`stackshot/web/ui/attach.py`) are stackshot's own code, written for its own markup to look like sala's composer. They are not a copy, so they are not pinned; the record lists them under `stackshot_own` so that nothing is skipped by silence.
+The box's layout (`_ABOX_CSS` in `stackshot/web/ui/render_css.py`) and the page's glue and colors (`stackshot/web/ui/attach.py`) are stackshot's own code, written for its own markup to look like sala's composer. They are not a copy, so they are not pinned; the record lists them under `stackshot_own` so that nothing is skipped by silence.
 
 ## Updating the copy
 
