@@ -5,6 +5,7 @@ for each. A defect the owner would meet on the home fails here before it merges.
   the home       answers a page, no script error, no error line (`.aerr`) shown, no closed section (no section or fold named closed, no heading of the Closed word)
   each action    of tests/_main_user.py ACTIONS (pick a card, type a note, Send, Done, Copy): the form's buttons can be pressed, the server answers the send with a 200 and `{sent}`, no error line shows, no script error, and the item's
                  record in the store is different afterwards (the result is read from the store, not only from the page)
+  an old canvas link (`/<board>/canvas/<n>`) lands on `/?board=..&canvas=..`: one frame, sandboxed with scripts only, at the raw address, the page's text shown inside it, no sideways scroll, no script error
   the Closed card  is a link, says the Closed word in Korean, opens the review page (a 200 with a main), with no script error
 
 A failure prints `FAIL <rendering>: <what>`. The other board's rows (`sidekick`, a stand-in server's copy of the same rows) are drawn but not pressed: its forms post to an address the edge routes to another server. The page's network

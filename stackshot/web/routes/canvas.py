@@ -1,6 +1,6 @@
 """canvas.py (web/routes): the read routes of a canvas (docs/canvas.md).
 
-    /canvas/<n>                       the shell on the current page
+    /canvas/<n>                       the shell on the current page (on a server that offers the `/` shell, one 302 to `/?board=<board>&canvas=<n>`, routes/my_boards.py `canvas_redirect`; the same bar and frame are drawn there)
     /canvas/<n>/versions/<id>         the shell on one version
     /canvas/<n>/revision              the id of the current page's revision (the hash of its bytes) as plain text, what an open shell asks to learn that a newer one exists
     …/raw after either                the page itself, what the shell's frame loads: the stored bytes, with a default link color and the shared tooltip added where the page needs them (service/canvas_page.py), and a decision block made live in the newest canvas of an item drawn in the panel or item page (`fit=1&decide=1`, service/decision_block.py)

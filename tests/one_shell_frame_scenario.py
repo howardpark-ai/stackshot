@@ -147,6 +147,7 @@ app = server.mcp.http_app()
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
 COOKIE_BEA = _signin._ui_sign(json.dumps({"email": BEA, "exp": time.time() + 3600}))
 SHELL = "/?board=main&canvas=7"
+FRAME = {"sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe"}
 NAV = {"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
 unesc = lambda s: s.replace("&amp;", "&")
 try:
@@ -189,7 +190,7 @@ try:
         check("... which carries neither the canvas page policy nor the canvas shell policy, and no sandbox directive", csp not in (_guard.PAGE_CSP, _guard.SHELL_CSP) and "sandbox" not in csp and "default-src 'none'" not in csp, csp)
         check("... and no allow-same-origin anywhere in the page or its headers", "allow-same-origin" not in v.text and "allow-same-origin" not in str(dict(v.headers)))
         check("... nothing of the stored page is written into it", WORD not in v.text and "<script>1</script>" not in v.text)
-        check("... it sets no cookie and is never cached", "set-cookie" not in v.headers and v.headers.get("cache-control") == "no-store", dict(v.headers))
+        check("... it is never cached (as a page of the board it renews the sign-in like every other; only the raw page sets none)", v.headers.get("cache-control") == "no-store", dict(v.headers))
         check("... the bar names the canvas by number and title", "Release plan" in v.text and "7" in v.text)
         links = [unesc(a) for a in re.findall(r'<a\b[^>]*\bhref="([^"]*)"', v.text)]
         check("every link of the bar is the shell's address: the board, the item, each version", "/?board=main" in links and "/?board=main&item=a1" in links and f"{SHELL}&v={V1}" in links, links)
@@ -212,7 +213,7 @@ try:
         check("a POST at the old address is not redirected (405 as ever)", r.status_code == 405 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
         r = req("/main/canvas/7/raw", method="POST")
         check("a POST at the raw address is not redirected", r.status_code == 405 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
-        r = req("/main/canvas/7/raw", None)
+        r = req("/main/canvas/7/raw", None, headers=FRAME)
         check("the raw address signed out is the plain 401 it was, no sign-in hop", r.status_code == 401 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
         r = req("/main/canvas/7", None, headers=NAV)
         check("the old address signed out in a browser is the sign-in", r.status_code == 302 and r.headers.get("location", "").startswith("/ui/login"), (r.status_code, r.headers.get("location")))
@@ -239,7 +240,7 @@ try:
         check("a signed-in person who is not on the board gets the one 404 at both addresses", (old.status_code, old.text) == (404, "not found") and (new.status_code, new.text) == (404, "not found") and WORD not in new.text and "Release plan" not in new.text, (old.status_code, new.status_code, new.text[:80]))
         r = req(SHELL, None, headers=NAV)
         check("signed out in a browser, the shell view is the sign-in", r.status_code == 302 and r.headers.get("location", "").startswith("/ui/login"), (r.status_code, r.headers.get("location")))
-        r = req(SHELL, None)
+        r = req(SHELL, None, headers={"sec-fetch-mode": "cors"})
         check("signed out and not a browser, the shell view is a 401 that holds nothing of the canvas", r.status_code == 401 and "Release plan" not in r.text, (r.status_code, r.text[:80]))
 
         # the link under an item's canvas in its brief, drawn by the shell's server, opens the shell view
