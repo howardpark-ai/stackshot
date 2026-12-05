@@ -79,7 +79,7 @@ def bare_home(path: str, query: str) -> str | None:
     """Where an old root page address that names no board goes on a server that offers the `/` shell: `/` (every board), `/closed` (with its query) for `/landed`; None where the shell is off, the query names a board (the
     old move under the prefix keeps it) or the path is a data subpath. A redirect never picks the board the server holds: the person chooses it at `/`."""
     from stackshot.web.routes import my_boards as _mb
-    if not _mb.enabled() or names_boards(query) or "board" in query or _DATA & set(path.split("/")):
+    if not _mb.enabled() or names_boards(query) or _DATA & set(path.split("/")):
         return None
     return "/closed" + ("?" + query if query else "") if path == "/landed" else "/"
 
