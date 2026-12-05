@@ -381,6 +381,17 @@ with sync_playwright() as p:
                 pg.goto(URL); pg.wait_for_timeout(200)
                 with pg.expect_navigation(): pg.locator("nav.hcards a.hcard").nth(4).click()
                 check(f"{tag}: tapping the Closed card on `/` lands on plain /closed", pg.evaluate("() => location.pathname + location.search") == "/closed", pg.evaluate("() => location.href"))
+                # the Closed review's four section cards go to `/` at their section (the board subset kept in the query as `/` keeps it), the Closed card stays on /closed
+                for start, home_search in (("", ""), ("?board=main,side", "?board=main,side")):
+                    for i, sid in enumerate(("your-move", "agents-at-work", "queued-release", "waiting-list")):
+                        pg.goto(URL + "closed" + start); pg.wait_for_timeout(300)
+                        with pg.expect_navigation(): pg.locator("nav.hcards a.hcard").nth(i).click()
+                        pg.wait_for_timeout(300)
+                        land = pg.evaluate("(sid) => { const s = document.getElementById(sid), r = s && s.getBoundingClientRect(), d = s && s.querySelector(':scope>details.fold'); return {path: location.pathname, search: location.search, hash: location.hash, found: !!s, open: !!(d && d.open), inView: !!r && r.top < innerHeight && r.bottom > 0} }", sid)
+                        check(f"{tag}: on `/closed{start}` the card {i + 1} lands on `/{home_search}` with the section `{sid}` open and in view", land["path"] == "/" and land["search"] == home_search and land["hash"] == "#" + sid and land["found"] and land["open"] and land["inView"], land)
+                    pg.goto(URL + "closed" + start); pg.wait_for_timeout(300)
+                    with pg.expect_navigation(): pg.locator("nav.hcards a.hcard").nth(4).click()
+                    check(f"{tag}: on `/closed{start}` the Closed card stays on /closed", pg.evaluate("() => location.pathname + location.search") == "/closed" + home_search, pg.evaluate("() => location.href"))
                 for view in ("", "closed"):
                     for start in ("", "?board=main", "?board=main,side"):
                         pg.goto(URL + view + start); pg.wait_for_timeout(200)
