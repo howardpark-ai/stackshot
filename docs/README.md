@@ -77,7 +77,7 @@ The full install walk-through is [INSTALL.md](../INSTALL.md). How a change is ma
 
 ## Pages written in parts
 
-Four pages that many changes edit are written in parts, one file per bullet or section, and the page at its own path is generated from them (`python3 tools/docs_parts.py`, listed in `.github/single-writer-files`). A part is `docs/<name>/NN-<slug>.md`, `00-header.md` holds the title and the intro, and the page is the parts in file-name order. Change a part, run the command, commit both ([CONTRIBUTING.md](../CONTRIBUTING.md#files-one-step-writes)).
+Four pages that many changes edit are written in parts, one file per bullet or section, and the page at its own path is generated from them (`python3 tools/docs_parts.py`, listed in `.github/single-writer-files`). A part is `docs/<name>/NN-<slug>.md`, `00-header.md` (`000-header.md` in `front-door/`, whose numbers are in steps of 10) holds the title and the intro, and the page is the parts in file-name order. A new part takes a free number between its two neighbours (`125` between `120` and `130`, or `05a` after `05`), never the next number: two pull requests that both take the next one collide, and `tools/docs_parts.py` refuses two parts of one number. Change a part, run the command, commit both ([CONTRIBUTING.md](../CONTRIBUTING.md#files-one-step-writes)).
 
 - [The front door](front-door.md): the parts are in [`front-door/`](front-door/).
 - [The board pages](board-ui.md): the parts are in [`board-ui/`](board-ui/).

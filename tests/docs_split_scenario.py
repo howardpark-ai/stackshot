@@ -59,12 +59,12 @@ for n in names:
     check(f"{n}: the parts joined are the page", joined == committed)
     check(f"{n}: the folder holds only part files", sorted(os.listdir(os.path.join(DOCS, n))) == parts, os.listdir(os.path.join(DOCS, n)))
     check(f"{n}: the page holds non-ASCII text that is valid UTF-8", bool(re.search(rb"[\x80-\xff]", committed)) and committed.decode("utf-8") is not None)
-    check(f"{n}: a part is named NN-slug.md, in order, the first is 00-header.md", parts[:1] == ["00-header.md"] and all(re.fullmatch(r"\d\d[a-z]?-[a-z0-9]+(-[a-z0-9]+)*\.md", f) for f in parts), parts)
+    check(f"{n}: a part is named NN-slug.md (2 or 3 digits, one width), in order, the first is the header, number 0", re.fullmatch(r"0+-header\.md", parts[0]) is not None and all(re.fullmatch(r"\d{2,3}[a-z]?-[a-z0-9]+(-[a-z0-9]+)*\.md", f) for f in parts) and len({len(f.split("-", 1)[0].rstrip("abcdefghijklmnopqrstuvwxyz")) for f in parts}) == 1, parts)
     check(f"{n}: no two parts share a number", len({f.split("-", 1)[0] for f in parts}) == len(parts), parts)
     for f in parts:
         b = read(f"docs/{n}/{f}"); t = b.decode("utf-8"); us = units(t, n in HEADED)
         check(f"{n}/{f}: not empty, ends with a newline", bool(b.strip()) and b.endswith(b"\n"))
-        if f == "00-header.md":
+        if f == parts[0]:
             check(f"{n}/{f}: the H1 and the intro, no unit", t.startswith("# ") and len([u for u in units(t, True) if u[1].startswith("# ")]) == 1
                   and (len(units(t, True)) == 1 if n in HEADED else not units(t, False)), us)
         elif n in HEADED:
@@ -94,6 +94,26 @@ check("an empty part is refused", b is None and "empty" in e, (b, e))
 mkpart("02-c.md", b"**C** no newline")
 b, e = build_mini()
 check("a part with no final newline is refused", b is None and "newline" in e, (b, e))
+mkpart("02-c.md", b"**C** last.\n")
+mkpart("015-x.md", b"**X** wide.\n")
+b, e = build_mini()
+check("a number of another width than the rest is refused", b is None and "width" in e, (b, e))
+os.remove(os.path.join(mini, "docs", "item-model", "015-x.md"))
+mkpart("02-d.md", b"**D** twin.\n")
+b, e = build_mini()
+check("two parts with one number are refused and the message names both", b is None and "02-c.md" in e and "02-d.md" in e and "share the number 02" in e, (b, e))
+os.remove(os.path.join(mini, "docs", "item-model", "02-d.md"))
+mkpart("2-d.md", b"**D** short.\n"); mkpart("02-Bad_Slug.md", b"**D** bad.\n")
+b, e = build_mini()
+check("a name that is not NN-slug.md is refused", b is None and "not a part name" in e and "2-d.md" in e and "02-Bad_Slug.md" in e, (b, e))
+os.remove(os.path.join(mini, "docs", "item-model", "2-d.md")); os.remove(os.path.join(mini, "docs", "item-model", "02-Bad_Slug.md"))
+# a three-digit doc in steps of 10: a part between two others takes a free number, two such parts with different free numbers do not collide
+os.makedirs(os.path.join(mini, "docs", "wide"))
+for nm, t in (("000-header.md", b"# W\n\n"), ("010-a.md", b"**A**\n"), ("020-b.md", b"**B**\n"), ("015-m.md", b"**M**\n"), ("025-n.md", b"**N**\n")):
+    open(os.path.join(mini, "docs", "wide", nm), "wb").write(t)
+try: wb = dp.build("wide", __import__("pathlib").Path(mini) / "docs")
+except SystemExit as e: wb = str(e)
+check("three-digit parts: a part at 015 and one at 025 are allowed and sort in place", wb == b"# W\n\n**A**\n**M**\n**B**\n**N**\n", wb)
 check("a doc that is not split is refused", run("nothing")[0] == 2)
 # the real tool in a throwaway copy of the layout: a part changed, then a page edited by hand
 cp = os.path.join(tmp, "cp"); os.makedirs(os.path.join(cp, "tools")); os.makedirs(os.path.join(cp, "docs", "item-model"))
