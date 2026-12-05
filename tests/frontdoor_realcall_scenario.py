@@ -91,7 +91,10 @@ def clean_env():
     return {k: v for k, v in os.environ.items() if not k.startswith(("STACKSHOT_", "BOARD_MCP_", "XDG_", "COVERAGE_")) and not k.lower().endswith("_proxy") or k in ("STACKSHOT_XLOCK_STRICT", "COVERAGE_PROCESS_START", "COVERAGE_FILE")}
 
 (T / "home").mkdir(); (T / "tmp").mkdir()
-def own_env(**more): return {**clean_env(), "PYTHONPATH": STACK, "HOME": str(T / "home"), "TMPDIR": str(T / "tmp"), **more}
+def own_env(**more):
+    env = {**clean_env(), "PYTHONPATH": STACK, "HOME": str(T / "home"), "TMPDIR": str(T / "tmp"), "UV_PROJECT_ENVIRONMENT": str(T / "uv-env"), **more}      # install.sh's `uv run` installs the project into its environment: a private one, never the shared test environment other runs on this box use at the same time
+    env.pop("VIRTUAL_ENV", None)
+    return env
 
 
 class Server(http.server.ThreadingHTTPServer):

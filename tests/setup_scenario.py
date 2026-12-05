@@ -49,6 +49,7 @@ ENV = {**os.environ, "HOME": str(HOME), "STACKSHOT_URL": "http://127.0.0.1:9",  
 for k in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG", "STACKSHOT_URL", "STACKSHOT_FLEET_DIR", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
           "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"):
     ENV.pop(k, None)
+ENV["UV_PROJECT_ENVIRONMENT"] = str(T / "uv-env"); ENV.pop("VIRTUAL_ENV", None)      # install.sh's `uv run` installs the project into its environment: a private one, never the shared test environment other runs on this box use at the same time
 SS = os.path.join(STACK, "bin", "stackshot")
 DATA = T / "data"; CFG = HOME / ".config/stackshot/stackshot.toml"; SEC = HOME / ".config/stackshot"
 fails = []; ran = []
@@ -581,5 +582,6 @@ check("doctor says the server port belongs to someone else rather than reporting
 
 shutil.rmtree(tmp, ignore_errors=True)
 check("hermetic: nothing here read the host's sala session registry (CI runs on a box that has one)", "sessions_registry" not in sys.modules)
+check("install.sh runs its `uv run` in a private uv environment under the scratch folder, never the shared test one", ENV.get("UV_PROJECT_ENVIRONMENT", "").startswith(str(T) + os.sep), ENV.get("UV_PROJECT_ENVIRONMENT"))
 print(("ok" if not fails else "FAILED") + f": setup scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
 sys.exit(1 if fails else 0)
