@@ -197,6 +197,11 @@ and that is narrow on purpose:
     any file of the tree at the base commit, the example included (no code, suite, script or document can read, patch or grep it, and every
     count a suite asserts on a name stays what it was); every key the table already holds is a whole word of a file of the base tree outside the
     example (a table of data, such as [runners.ssh_hosts], is not a table of settings: code that names none of its keys reads what it holds);
+    the table is read as a whole by no .py file of the tree (read_whole: a string constant that is the name of the table or of one above it and is no
+    key access; stackshot/web/routes/client_api.py returns the whole [page_gate] in the client config, and tests/client_scenario.py compares it, so a key
+    added at its end broke the `client` suite): `**cfg[t]`, `.items()`, `dict(cfg[t])`, `t = cfg[t]`, a loop, a return, an `==` and a name kept in a tuple or a
+    variable are whole; `cfg[t][k]`, `get(t, "k")`, `k in cfg[t]`, a test's `CFG[t] = {...}` and `CFG.pop(t)` are not. The check goes by the name, so a name
+    built at run time and a walk over every table (config.py's _flat, which a reload diffs) are not seen;
     and each comment line the change adds is plain prose, or prose with no `=` after a word, no bracket or brace and no name of the constants
     (a commented-out sample or a note that names a table never qualifies). The old items are all still there, as they were. → the direct readers
     A value changed in a table no suite patches is NOT in the rule: what a fixture suite reads from the base config is its behaviour (a threshold
@@ -3448,6 +3453,82 @@ def patched_by_tests(rev):
     return _TREE["tests", rev]
 
 
+KEY_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def name_use(n, par):
+    """how a string constant `n` that is a name of a table is used in a parsed file (`par`: child -> parent): "key" (one key of the table is read, or the table's
+    presence tested: cfg[t][k], cfg[t].get(k), get(t, "k"), "k" in cfg[t], `if cfg.get(t):`, however `or {}` wraps it), "none" (no read: a key of a dict literal, a
+    comparison with the word, a docstring, `CFG[t] = {...}`, `CFG.pop(t)` as a statement) or "whole" (anything else: the table, all of it, goes somewhere: `**cfg[t]`,
+    `.items()`, `dict(cfg[t])`, `t = cfg[t]`, a return, an `==` with a dict, a loop, or the word kept as a plain constant (a tuple of names, a variable) that is
+    no key access)"""
+    p = par.get(n)
+    if isinstance(p, (ast.Expr, ast.Compare)) or (isinstance(p, ast.Dict) and n in p.keys):
+        return "none"
+    if isinstance(p, ast.Subscript) and p.slice is n:
+        if isinstance(p.ctx, (ast.Store, ast.Del)):
+            return "none"
+        e = p
+    elif isinstance(p, ast.Call) and p.args and p.args[0] is n:
+        k = p.args[1] if len(p.args) > 1 else None
+        if isinstance(k, ast.Constant) and isinstance(k.value, str) and KEY_WORD.fullmatch(k.value):
+            return "key"
+        if isinstance(par.get(p), ast.Expr) and isinstance(p.func, ast.Attribute) and p.func.attr in ("pop", "setdefault"):
+            return "none"
+        e = p
+    else:
+        return "whole"
+    q = par.get(e)
+    while isinstance(q, ast.BoolOp) or (isinstance(q, ast.IfExp) and e is not q.test):      # `cfg.get(t) or {}`: the value goes on
+        e, q = q, par.get(q)
+    if isinstance(q, ast.Subscript) and q.value is e:
+        return "key"
+    if isinstance(q, ast.Attribute) and q.value is e:
+        return "key" if q.attr in ("get", "pop", "setdefault") and isinstance(par.get(q), ast.Call) and par[q].func is q else "whole"
+    if isinstance(q, ast.Compare):
+        ops = [q.left, *q.comparators]
+        for i, op in enumerate(q.ops):
+            if (ops[i] is e and not isinstance(op, (ast.Is, ast.IsNot))) or (ops[i + 1] is e and not isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot))):
+                return "whole"
+        return "key"
+    if (isinstance(q, (ast.If, ast.While, ast.IfExp, ast.Assert)) and q.test is e) or (isinstance(q, ast.UnaryOp) and isinstance(q.op, ast.Not)):
+        return "key"
+    return "whole"
+
+
+def read_whole(rev, table):
+    """True when the tree at rev may read `table` (a dotted path) AS A WHOLE, so a key added to it reaches code that names no key: a .py file (the tests, tools and the
+    package alike; not the suitemap suite and tool, which are direct readers) that holds a string constant equal to the name of the table or of a table above it, used
+    in a way that is not a key access (see name_use). Found by name, so a table read through a name built at run time is not seen (the code of the tree spells
+    its tables). Also True when that cannot be told (a file that does not parse, a failed search)."""
+    key = ("whole", rev, table)
+    if key not in _TREE:
+        names, hit = set(table.split(".")), False
+        for name in sorted(names):
+            r = subprocess.run(["git", "-C", ROOT, "grep", "-l", "-E", "-e", "[\"']" + re.escape(name) + "[\"']", rev, "--", "*.py", ":(exclude)tests/suitemap.py", ":(exclude)tests/suitemap_scenario.py"],
+                               capture_output=True, text=True)
+            if r.returncode > 1:
+                hit = True
+                break
+            for line in r.stdout.split("\n"):
+                if not line:
+                    continue
+                src = show(rev, line[len(rev) + 1:])
+                try:
+                    tree = ast.parse(src)
+                except (SyntaxError, ValueError, TypeError):      # TypeError: the file could not be read (None)
+                    hit = True
+                    break
+                par = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+                if any(isinstance(n, ast.Constant) and n.value in names and name_use(n, par) == "whole" for n in ast.walk(tree)):
+                    hit = True
+                    break
+            if hit:
+                break
+        _TREE[key] = hit
+    return _TREE[key]
+
+
 def key_plan(a, b, oi, ni, nt, names):
     """the added keys a change adds ({dotted path}) when it only ADDS keys of the kind a fixture suite cannot meet, else None. A key is such when: every
     old item is still there, as it was; the key is a scalar or an array (no table, no inline table, no array of tables) and sits in a table that exists
@@ -3455,7 +3536,7 @@ def key_plan(a, b, oi, ni, nt, names):
     b names in a pattern or a string, nor a parent or child of one); the name of the key is no key or table of the example (old), none of the constants,
     and no word of any file of the tree at a (so no code, test, script or document could read, patch or grep it); and every key the table already
     holds is a word of a file of the tree at a outside the example (a table of data, such as `[runners.ssh_hosts]`, is not a table of settings, and a
-    key added to it is read by code that names none of its keys)"""
+    key added to it is read by code that names none of its keys), and no file of the tree reads the table as a whole (read_whole)"""
     if oi - ni:
         return None
     added = ni - oi
@@ -3484,7 +3565,7 @@ def key_plan(a, b, oi, ni, nt, names):
         if key in seen or tree_has(a, key):
             return None
         sibs = [p.rpartition(".")[2] for p, sv in oi if p.rpartition(".")[0] == table and sv != "{}"]
-        if not sibs or not all(tree_has(a, s, example=False) for s in sibs):
+        if not sibs or not all(tree_has(a, s, example=False) for s in sibs) or read_whole(a, table):
             return None
         plan.add(path)
     return plan
