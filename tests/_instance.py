@@ -93,6 +93,7 @@ FLAG_SETTINGS = {
     "owner": {"members": {"name": '"Oliver"'}},
     "login": {"github": {"owner_login": '"example-owner"'}},
     "gbrain": {"pages": {"flavor": '"gbrain"'}},
+    "old_keys": {"instance": {"owner": '""', "owner_aliases": "[]"}, "auth": {"allowed_emails": "[]"}},      # as_old_keys() sets these (apply() has no flag for them): the tables are patched
 }
 # Tables whose header line a suite's pattern anchors on (`(?m)^(\[audit\][^\n]*\n)enabled = false`): a key added right under the header would break it.
 PINNED_TABLES = ("audit", "anchor_hub")
