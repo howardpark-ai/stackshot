@@ -394,8 +394,8 @@ async def site_runners(request: Request):
     if g is not None:
         return g
     from stackshot.web.routes import my_boards as _mb
-    if (shell := _mb.view_redirect(request, "/runners")) is not None:      # `/<board>/runners` is `/runners?board=<board>` in the `/` shell
-        return shell
+    if (plain := _mb.account_redirect(request, "/runners")) is not None:      # an account page: `/<board>/runners` and `/runners?board=<name>` are plain `/runners`, no board picked
+        return plain
     from starlette.concurrency import run_in_threadpool
     token = _runners_token_maker(request)
 
@@ -489,8 +489,8 @@ async def audits_page(request: Request):
     if g is not None:
         return g
     from stackshot.web.routes import my_boards as _mb
-    if (shell := _mb.view_redirect(request, "/audits")) is not None:      # `/<board>/audits` is `/audits?board=<board>` in the `/` shell
-        return shell
+    if (plain := _mb.account_redirect(request, "/audits")) is not None:      # an account page: `/<board>/audits` and `/audits?board=<name>` are plain `/audits`, no board picked
+        return plain
     from starlette.concurrency import run_in_threadpool
 
     from stackshot.web.ui import render as r2

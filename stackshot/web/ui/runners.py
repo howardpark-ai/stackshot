@@ -267,18 +267,19 @@ setInterval(function(){if(!document.hidden)load()},30000);document.addEventListe
 
 
 def page_html(board: Any, snap: dict[str, Any], token: Any = None) -> str:
-    """The CI runners page in the board's chrome (as the search page draws it): the home title bar and side panel, the count cards and table, the refresh script. No board chips: it is an admin page, drawn with the board's own header."""
+    """The CI runners page in the board's chrome (as the search page draws it): the side panel, the table and the refresh script, under the account's header (title, no board's count cards, no chips: it is an account page that belongs to no board;
+    a server with no shell keeps the board's own header)."""
     from stackshot.web.ui import render as R
     font_css = str(_cfg.get("instance", "font_css") or "")
-    title = _i18n.t("runners.title", site=board.title)
+    title = _e(_i18n.t("runners.title", site="\x01")).replace("\x01", board.account_site())      # the site slot is filled after the escape: account_site is escaped already
     heading = f'<h1>{_e(_i18n.t("runners.heading"))}</h1>'
     if not not_used_html(snap):      # a board with no runners has the one line of the body and nothing to explain
         about = _i18n.t("runners.sub", org=_org_phrase(snap)) + " " + _i18n.t("runners.checks")
         heading = _xp.head(heading, _xp.explain("runners", about, _i18n.t("runners.heading")))
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_e(title)}</title>'
+            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
             f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{_e(font_css)}">' if font_css else "")
-            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_CSS}</style></head>{R._PANEL_BODY}<div id="layout"><main id="top">{board.page_header()}'
+            + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_CSS}</style></head>{R._PANEL_BODY}<div id="layout"><main id="top">{board.account_header()}'
             f'{heading}'
             f'<p id="rn-note" class="rstale-js" role="status"></p><p id="rn-result" role="status" aria-live="polite"></p>'
             f'<div id="rn-body" data-ts="{int(snap["ts"])}"{" data-stale=\"1\"" if snap.get("stale") else ""}{" data-refreshing=\"1\"" if snap.get("refreshing") or snap.get("pending") else ""}>{table_html(snap, token=token)}</div></main>' + board.panel_tail()
