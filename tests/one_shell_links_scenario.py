@@ -238,12 +238,12 @@ try:
         for old in ("/main/projects/alpha", "/main/projects/alpha?board=main"):
             r = req(old)
             check(f"{old} is a 302 to {PG}", r.status_code == 302 and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
-        hop = req(PG)
+        hop = req(req("/main/projects/alpha").headers.get("location", ""))      # the old address followed, not PG asked a second time
         check("... which opens the same page as the old address (the old link followed ends on the same bytes) and moves no further", hop.status_code == 200 and "location" not in hop.headers and hop.text == pp.text)
         check("an old link written whole, as a gbrain page holds it (the board's address and the project's page key), opens that page", (lambda r: r.status_code == 302 and req(r.headers["location"]).text == pp.text)(req(BOARD + "/main/projects/alpha")))
         for old in ("/main/projects/alpha.html", "/main/projects/alpha/", "/main/routing/projects/alpha.html"):
             r = req(old)
-            check(f"{old} is one hop to {PG}", r.status_code in (301, 302) and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
+            check(f"{old} is one hop to {PG}", r.status_code == 301 and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
         r = req("/projects/alpha")
         check("/projects/alpha with no board named is the old root address: a 302 to /main/projects/alpha, which ends at the shell's address", r.status_code == 302 and r.headers.get("location") == "/main/projects/alpha", (r.status_code, r.headers.get("location")))
         r = req("/projects/nope?board=main")
