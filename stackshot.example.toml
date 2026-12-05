@@ -57,6 +57,11 @@ copy_project_lines = true                           # the copy of a project's re
                                                     # `shared` never gets the copy, whatever this says. false does not stop the creation of a page for a new project (`create --make-page` still makes it from the template on a brain not marked `shared`, with no copied
                                                     # line written onto it). Turn it off once nothing outside stackshot reads the page lines
 
+# mirror_source = ""                                # OPTIONAL: a folder of pages that no git runs in (gbrain's managed content folder) is kept as a git mirror by `stackshot pages-mirror` (docs/pages-mirror.md): this is the
+#                                                   # folder, mirror_checkout the git checkout (its push remote set) the files are copied into, committed and pushed from. Either empty = off, and no timer is installed
+# mirror_checkout = ""                              # (with both set, `./install.sh units` installs stackshot-pages-mirror.timer: a run every 5 minutes)
+# mirror_branch = "main"                            # the branch the mirror commits to and pushes
+
 # [hosts]                                           # OPTIONAL: a setting that names a machine (a host) may name its ROLE instead, written `host:<role>` (letters, digits, `-`, `_`, `.`), so a machine that moves between boxes changes one record, not
                                                     # this file. These keys say how a role is looked up (stackshot/core/config.py; docs/configuration.md, "Host words"). Live. Unset = a `host:<role>` word stays as written and fails where it is used
 # lookup = "/usr/local/bin/where-is {role}"         # a command, run WITHOUT a shell: split into words, each `~`-expanded, `{role}` replaced inside the word. It prints the host on its first line (one word of letters, digits and . _ @ -; at most 4096 bytes are read); anything else, or a non-zero exit, is a failure
@@ -240,7 +245,7 @@ lane = ""                                           # mode "script": a sala lane
 pattern_review = "off"                              # mode "script": the pattern review, the last stage of each model run: it reads the findings the audits made since the review before it, groups the repeats by kind,
                                                     # agent and project, and makes ONE model call (on the lane and model above, inside max_minutes, and keeping one of the max_calls) that drafts one guardrail per
                                                     # pattern (a hook, a mod, a tool's text, a rulebook line, or a new audit or an edit to one). "shadow" = the drafts only go onto the run record and the
-                                                    # summary line; nothing is sent, opened or edited. "off" (the default) = no review, no call, no findings log (set "shadow" to turn it on). A pattern drafted in the last 7 days is not drafted again; at most 5 a run
+                                                    # summary line; nothing is sent, opened or edited. "off" (the default) = no review, no call (the findings log the Audits page counts from is still written; set "shadow" to turn the review on). A pattern drafted in the last 7 days is not drafted again; at most 5 a run
 
 [registry_audit]                                    # the project registry check of the daily audit (stackshot/tools/registry_report.py, `stackshot/audit/audit.py registry`): what is wrong with the project record and the pages it points at
 send = false                                        # false (the default): the findings go on the run record and `stackshot/audit/audit.py registry` prints them; nobody is messaged. true: each run also sends every agent

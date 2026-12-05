@@ -962,13 +962,18 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
     if len(names) < 2:
         _balance_log_once("", "few", now, f"balance: only {len(names)} builder{'' if len(names) == 1 else 's'} read, so nothing can move")
     behind = _hi.balance_queue(items, now, minutes * 60.0, front)
-    rows = _hi.balance_all(items, now, minutes, front, behind, same, anchored, is_builder)
+    def snap_of() -> Any:      # the fleet's last agent-state push (the shared file), read once for the pass and only when a rule needs it: none is {}, which reads every agent unknown; a file that cannot be read raises
+        if "snap" not in cells:
+            cells["snap"] = _hooks().audit_mod("agent_state").snapshot() or {}
+        return cells["snap"]
+    state_of = status or (lambda who: _state_word(who, now, snap_of()))      # "busy" / "idle" / "" (unknown, never idle): what the congested rule reads of a mover, and a builder's freedom
+    rows = _hi.balance_all(items, now, minutes, front, behind, same, anchored, is_builder, state_of)
     due_ids = {g for g, _r in rows}
     for gid in sorted(items, key=_hi._ac._num):      # why a candidate that is not due stays, once an hour per reason
         if gid in due_ids:
             continue
         try:
-            row, why = _hi.balance_look(items, gid, now, minutes, front, behind, same, anchored, is_builder)
+            row, why = _hi.balance_look(items, gid, now, minutes, front, behind, same, anchored, is_builder, state_of)
             if row is None and why:
                 mover = _hi._ac._item_view(items, gid)[3]
                 _balance_log_once(gid, "why:" + why, now, f"balance: {gid} stays with {mover}: {why}")
@@ -986,8 +991,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
         return []
     if status is None or dead is None:
         idx = _sr._sessions_index()
-        snap = _hooks().audit_mod("agent_state").snapshot() or {}      # the fleet's last agent-state push, read once for the pass: none is {}, which reads every agent unknown
-        status = status or (lambda who: _state_word(who, now, snap))
+        status = status or state_of
         dead = dead or (lambda who: _handoff.handoff_pane(who, idx))
     load = _hi.load_counts(_hi.busy_movers(items, now), same)
     moved: list[str] = []
@@ -1010,7 +1014,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             if row["capped"]:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
-                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, same, anchored, is_builder)
+                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, same, anchored, is_builder, state_of)
                     if cur is None or not cur["capped"] or not same(cur["mover"], row["mover"]):
                         continue
                     meta = item.setdefault("metadata", {})
@@ -1021,17 +1025,24 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                     told.setdefault(main, []).append((gid, f"{lead}: it was moved {_hi.BALANCE_LIFETIME} times to balance the builders and is still not started, so the balancer leaves it with {_sr._session_label(row['mover'])} to the ladders"))
                 print(f"balance: {gid} at its lifetime cap", file=sys.stderr, flush=True)
                 continue
-            to = _hi.pick_least(builders[project], load, status, dead, same, row["mover"], row["tried"], front, project)
-            if to and not _hi.balance_ok(row["kind"], _hi.load_of(load, to, same), _hi.load_of(load, row["mover"], same)):
+            if row["kind"] == "congested":      # a free builder only (no open item, a pane, idle by the snapshot): none free, the item stays and the pass looks again next minute
+                to, skipped = _hi.pick_free_why(builders[project], load, status, dead, same, row["mover"], row["tried"], front, project)
+                if not to:
+                    _balance_log_once(gid, "congested", now, f"balance: {gid} stays with {row['mover']}: it holds {len(row['held'])} started items, but no builder is free" + (f" ({', '.join(skipped)})" if skipped else ""))
+                    continue
+            else:
+                to = _hi.pick_least(builders[project], load, status, dead, same, row["mover"], row["tried"], front, project)
+            if to and row["kind"] != "congested" and not _hi.balance_ok(row["kind"], _hi.load_of(load, to, same), _hi.load_of(load, row["mover"], same)):
                 _balance_log_once(gid, "load", now, f"balance: {gid} stays with {row['mover']}: no builder has few enough open items")      # silent otherwise: a spread that is as good as it can be is no news
             elif to:
                 def still(item: dict[str, Any], st: "_ho.Step") -> bool:      # under the item lock, on the fresh read: still due and still with the mover it was found with; the record goes on the metadata the move saves
-                    cur = _hi.balance_due({**items, st.gid: item}, st.gid, now, minutes, front, behind, same, anchored, is_builder)
+                    cur = _hi.balance_due({**items, st.gid: item}, st.gid, now, minutes, front, behind, same, anchored, is_builder, state_of)
                     if cur is None or cur["capped"] or not same(cur["mover"], st.frm):
                         return False
                     _hi.mark_balanced(item.setdefault("metadata", {}), now, st.frm, st.to)
                     return True
-                st = _ho.Step("move", gid, _hi.balance_why(row["kind"], minutes) + f" (it was with {_sr._session_label(row['mover'])})", row["mover"], to, via="orphan")
+                why = _hi.congested_why(row["held"], skipped, _gh.shown) if row["kind"] == "congested" else _hi.balance_why(row["kind"], minutes)
+                st = _ho.Step("move", gid, why + f" (it was with {_sr._session_label(row['mover'])})", row["mover"], to, via="orphan")
                 try:
                     ok = bool(_handoff.handoff_exec([st], now, verify=False, recheck=still))
                 except Exception as e:  # noqa: BLE001  — a send after the save failed: the move itself was made when the item carries this pass's record
@@ -1048,7 +1059,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             else:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
-                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, same, anchored, is_builder)
+                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, same, anchored, is_builder, state_of)
                     if cur is None or cur["capped"] or cur["told_none"] or not same(cur["mover"], row["mover"]):
                         continue
                     meta = item.setdefault("metadata", {})

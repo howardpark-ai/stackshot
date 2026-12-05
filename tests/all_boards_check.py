@@ -66,6 +66,14 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
 
 
+def posted(n, secs=5):
+    """wait until the server has recorded n posts (up to `secs` seconds); the checks that follow say what is missing"""
+    for _ in range(int(secs * 20)):
+        if len([a for a in ASKED if a[0] == "POST"]) >= n: return True
+        time.sleep(0.05)
+    return False
+
+
 def board_rows(name, agents=0, waiting=0):
     """The rows this board draws, as another board's server would draw them (its own words in them); `agents` and `waiting`: that many rows of the kind, a long list."""
     d = json.loads(json.dumps(_rows.read("")).replace("main ", name + " "))
@@ -114,8 +122,11 @@ class H1(http.server.BaseHTTPRequestHandler):
         m = re.fullmatch(r"(?:/(side))?/items/(a\d+)/brief", path)
         if m:      # the panel's fetch of an item's brief: the article of the board the address names, drawn with that board's own root-relative addresses
             ASKED.append(("GET", self.path)); b = m.group(1) or "main"
-            return self._send(200, f'<article class="bitem" data-fp="{b}-{m.group(2)}"><div class="bbody"><h1 id="brief-title">{b} item {m.group(2)}</h1>'
-                                   f'<a class="inlink" href="/items/{m.group(2)}/files">files</a><form class="plain" method="post" action="/items/{m.group(2)}/answer"></form></div></article>', "text/html; charset=utf-8")
+            # the read that follows a send (?sent=<code>) is what the board draws: the notice of the recorded answer, and the answer's box again when the item still asks (here: any item of side; main's step is finished by its Done)
+            sent = '<div class="bsent" data-ok="1"><p class="isent ok">Sent</p></div>' if "sent=" in self.path else ""
+            asks = '<form class="ianswer" method="post" action="/items/%s/answer"></form>' % m.group(2) if sent and b == "side" else ""
+            return self._send(200, f'<article class="bitem" data-fp="{b}-{m.group(2)}"><div class="bbody">{sent}<h1 id="brief-title">{b} item {m.group(2)}</h1>'
+                                   f'<a class="inlink" href="/items/{m.group(2)}/files">files</a><form class="plain" method="post" action="/items/{m.group(2)}/answer"></form>{asks}</div></article>', "text/html; charset=utf-8")
         if self.path == "/?board=main":
             return self._send(200, page_one, "text/html; charset=utf-8")
         if path == "/":
@@ -271,20 +282,48 @@ with sync_playwright() as p:
             pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", fsel)
             pg.fill(fsel + " textarea", "a note for side"); pg.wait_for_timeout(100)
             check(f"{tag}: the Send of a row of another board takes the typed note", pg.evaluate("(s) => !document.querySelector(s + ' button.sendbtn').disabled", fsel))
-            pg.click(fsel + " button.sendbtn", force=True); pg.wait_for_timeout(700)
+            before = pg.evaluate("() => { window.__same = 1; return [location.href, Math.round(window.scrollY)] }")
+            rid = pg.evaluate("(s) => document.querySelector(s).closest('li').id", fsel)      # the row that is answered, by its id
+            ROWLINES = "(i) => { const r = document.getElementById(i); return r ? [r.querySelectorAll('.bsentline').length, r.classList.contains('sent'), !!r.querySelector('form.hanswer') && !r.querySelector('form.hanswer').hidden] : null }"
+            pg.click(fsel + " button.sendbtn", force=True)
+            posted(1)
+            try: pg.wait_for_function("(i) => { const r = document.getElementById(i); return !!r && r.querySelectorAll('.bsentline').length === 1 }", arg=rid, timeout=5000)
+            except Exception: pass      # the check below says what is missing
+            try: pg.wait_for_function("(s) => { const i = document.querySelector(s + ' input[name=token]'), f = document.querySelector(s); return !!i && !!i.value && !f.hidden }", arg=fsel, timeout=5000)      # the row drawn again gets its token like any row
+            except Exception: pass
             posts = [a for a in ASKED if a[0] == "POST"]
             check(f"{tag}: the note is posted once, to /side/items/<id>/answer and no other address, with the note and the board's token", len(posts) == 1 and re.fullmatch(r"/side/items/a\d+/answer", posts[0][1]) and "a+note+for+side" in posts[0][2] and "token=tok-a" in posts[0][2], posts)
-            note = pg.evaluate("() => { const a = document.querySelector('a.isentl'); return a ? [a.getAttribute('href'), a.textContent] : null }")
-            check(f"{tag}: the page returns with the notice naming the board's item and linking it at /side/items/<id>", bool(note) and re.fullmatch(r"/side/items/a\d+", note[0]) and note[1].startswith("side#a"), (note, pg.url, pg.evaluate("() => (document.querySelector('p.isent') || {}).outerHTML || (document.getElementById('sent-notes') ? 'notes-present' : 'no-notes')")))
+            after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1, !!document.querySelector('a.isentl')]"); line = pg.evaluate(ROWLINES, rid)
+            check(f"{tag}: the answer is marked on the row, in place: same address and scroll, the document not reloaded, no ?sent= landing and no notice at the top",
+                  bool(rid) and after[:3] == before + [True] and after[3] is False and "sent=" not in after[0], (rid, before, after))
+            check(f"{tag}: the read after the send (the stub's, a crafted answer that still draws the item's box; the real server's case is brief_check's sc_inplace_again) says the item still asks, so its row has exactly one Sent line, is not dimmed, and its form is live", line == [1, False, True], (rid, line))
+            # a second send from that row goes out, and the row still has one Sent line
+            pg.evaluate("(i) => { window.__line = document.getElementById(i).querySelector('.bsentline') }", rid)
+            pg.fill(fsel + " textarea", "a second note for side"); pg.wait_for_timeout(100)
+            pg.click(fsel + " button.sendbtn", force=True)
+            posted(2)
+            try: pg.wait_for_function("(i) => { const l = document.getElementById(i).querySelector('.bsentline'); return !!l && l !== window.__line }", arg=rid, timeout=5000)
+            except Exception: pass
+            posts = [a for a in ASKED if a[0] == "POST"]; line = pg.evaluate(ROWLINES, rid)
+            redrawn = pg.evaluate("(i) => { const l = document.getElementById(i).querySelector('.bsentline'); return !!l && l !== window.__line }", rid)      # the line is the one the second send drew, not the first one left in place
+            check(f"{tag}: a second send from the row posts the second note to the same address, the page still where it was, one Sent line on the row",
+                  len(posts) == 2 and posts[1][1] == posts[0][1] and "a+second+note+for+side" in posts[1][2] and line == [1, False, True] and redrawn
+                  and pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]") == before + [True], (posts, line, redrawn))
             # the step's Done chip of this board posts to this board
             ASKED.clear()
             pg.goto(URL); pg.wait_for_timeout(500)
             dsel = 'details[data-fold$=".main"] form.hstep button[value=done]'
             pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", dsel)
-            pg.click(dsel, force=True); pg.wait_for_timeout(700)
+            pg.evaluate("() => { window.__same = 1 }"); y0 = pg.evaluate("() => Math.round(window.scrollY)")
+            did = pg.evaluate("(s) => document.querySelector(s).closest('li').id", dsel)
+            pg.click(dsel, force=True); posted(1)
+            try: pg.wait_for_function("(i) => { const r = document.getElementById(i); return !!r && r.querySelectorAll('.bsentline').length === 1 }", arg=did, timeout=5000)
+            except Exception: pass
+            check(f"{tag}: the Done chip leaves the page where it was (same address, scroll and document)", pg.evaluate("() => [location.pathname, location.search, window.__same === 1]") == ["/", "", True] and pg.evaluate("() => Math.round(window.scrollY)") == y0, pg.url)
+            check(f"{tag}: the Done chip's row says Sent (one Sent line, dimmed as answered)", bool(did) and (pg.evaluate(ROWLINES, did) or [])[:2] == [1, True], (did, pg.evaluate(ROWLINES, did)))
             posts = [a for a in ASKED if a[0] == "POST"]
             check(f"{tag}: the Done chip of this board's step posts act=done to /items/<id>/answer", len(posts) == 1 and re.fullmatch(r"/items/a\d+/answer", posts[0][1]) and "act=done" in posts[0][2], posts)
-            # the side panel: an item's title on any row, another board's too, opens it on this page (the Done chip's post left the page for /items/<id>?sent=done, which this server does not draw: back to the page)
+            # the side panel: an item's title on any row, another board's too, opens it on this page (the Done chip's post leaves the page where it is; the load below starts from a fresh page all the same)
             pg.goto(URL); pg.wait_for_timeout(500)
             pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
             pr = pg.evaluate(PAIR)

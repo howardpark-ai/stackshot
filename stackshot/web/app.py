@@ -306,6 +306,8 @@ class BoardAddress:
         from stackshot.web import legacy_redirect as _lr
         if scope.get("method") not in ("GET", "HEAD") or not _lr.is_page(str(scope.get("path") or "")):
             return False
+        if _lr.shell_page(str(scope.get("path") or ""), bytes(scope.get("query_string") or b"").decode("latin-1")):      # the shell's own address of a view is no old address: it is served, with the switch on or off
+            return False
         if not _lr.enabled():
             await self._not_found(scope, receive, send)
             return True
@@ -328,6 +330,21 @@ class BoardAddress:
         await resp(scope, receive, send)
         return True
 
+    async def _shell_view(self, scope: dict[str, Any], receive: Any, send: Any) -> bool:
+        """True when this answered a shell view (`/audits?board=...`, `/runners?...`, `/projects?...`, web/legacy_redirect.py `shell_page`) asked by a person signed in who is no member of this board: the one 404 that
+        `/<name>/audits` gives them (`_unknown_board`), so the shell's address shows a non-member nothing the board's own address does not. A member, a board with no sign-in of its own, and a person not signed in
+        (the route's own sign-in answer) go on to the route."""
+        from starlette.requests import Request
+        from stackshot.web import legacy_redirect as _lr
+        path = str(scope.get("path") or "")
+        if path == "/closed" or not _lr.shell_page(path, bytes(scope.get("query_string") or b"").decode("latin-1")):      # /closed asks the person's boards itself (my_boards.closed_review)
+            return False
+        request = Request(scope)
+        if _signin._ui_open() or _signin._auth_mode() == "off" or not _signin._ui_signed_in(request) or _signin._ui_email(request):
+            return False
+        await self._unknown_board(scope, receive, send, request)
+        return True
+
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
@@ -335,6 +352,8 @@ class BoardAddress:
         where, rest = self._address(scope)
         if where == "root":
             if await self._legacy(scope, receive, send):
+                return
+            if await self._shell_view(scope, receive, send):
                 return
             await self.app(scope, receive, send)
             return

@@ -40,15 +40,18 @@ def is_page(path: str) -> bool:
 
 
 def names_boards(query: str) -> bool:
-    """Whether a `/closed` query names a board: some `board=` value that is not blank. The one rule of the shell's Closed address, asked by `shell_closed` (what stays at the root) and by `closed_redirect` /
+    """Whether a `/closed` query names a board: some `board=` value that is not blank. The one rule of the shell's Closed address, asked by `shell_page` (what stays at the root) and by `closed_redirect` /
     `landed_page` (what the shell serves), so they cannot disagree: a blank `board=` names none."""
     from urllib.parse import parse_qs
     return any(parse_qs(query).get("board") or [])
 
 
-def shell_closed(path: str, query: str) -> bool:
-    """True for `/closed?board=...` on a server that offers the `/` shell (routes/my_boards.py): the shell's own Closed address, which stays at the root (the board's `/<name>/closed` redirects to it, so it must never redirect back)."""
-    if path != "/closed" or not names_boards(query):
+SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects"})      # the views that the `/` shell draws, each at its own root address with `?board=<name>` (web/routes/my_boards.py `own_view`)
+
+
+def shell_page(path: str, query: str) -> bool:
+    """True for `/closed`, `/audits`, `/runners` or `/projects` with `?board=...` on a server that offers the `/` shell (routes/my_boards.py): the shell's own address of the view, which stays at the root (the board's `/<name><path>` redirects to it, so it must never redirect back)."""
+    if path not in SHELL_VIEWS or not names_boards(query):
         return False
     from stackshot.web.routes import my_boards as _mb
     return _mb.enabled()
@@ -64,7 +67,7 @@ def moved(prefix: str, address: str) -> str | None:
     if not prefix or not enabled():
         return None
     path = address.split("?", 1)[0].split("#", 1)[0]
-    if not is_page(path) or shell_closed(path, address.partition("?")[2].split("#", 1)[0]):
+    if not is_page(path) or shell_page(path, address.partition("?")[2].split("#", 1)[0]):
         return None
     return prefix + "/" + address[len("/index.html"):] if path == "/index.html" else prefix + address      # the old home goes straight to the clean address `<prefix>/`
 
@@ -78,7 +81,7 @@ def target(scope: dict[str, Any], prefix: str) -> str | None:
     if path.startswith("//") or not is_page(path) or not raw.startswith("/") or not raw.isascii() or not raw.isprintable() or " " in raw:
         return None
     query = bytes(scope.get("query_string") or b"").decode("latin-1")
-    if shell_closed(path, query):
+    if shell_page(path, query):
         return None
     if path == "/index.html":      # the old home goes straight to the clean address `<prefix>/`, one hop (BoardAddress sends `<prefix>/index.html` there too)
         return prefix + "/" + ("?" + query if query else "")

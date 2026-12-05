@@ -86,7 +86,7 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
     toks = _rows.parse(markup)
     if toks is None:
         return ""
-    out, rid = [], False
+    out, rid, undrawn = [], False, False
     for t in toks:
         if rid:      # the text after <span class="ir-id">: the id, which reads <name>#<n>
             rid = False
@@ -94,6 +94,11 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
                 out.append(with_board(name, t))
                 continue
             out.append(_e(name) + "#")
+        if undrawn:      # the words of the one-line row home_rows draws for a row it cannot keep: in this page's language
+            undrawn = False
+            if isinstance(t, str):
+                out.append(_e(_t("boards.row.undrawn")))
+                continue
         if isinstance(t, str):
             out.append(t)
         elif isinstance(t, _rows.End):
@@ -101,6 +106,7 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
         else:
             out.append(_start(t, name, prefix))
             rid = t.tag == "span" and t.attrs == (("class", "ir-id"),)
+            undrawn = t.tag == "span" and t.attrs == (("class", _rows.UNDRAWN),)
     return "".join(out)
 
 

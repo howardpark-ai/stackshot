@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass, field
 
 from stackshot.registry import connect as _connect
+from stackshot.registry.store import entry_of
 
 log = logging.getLogger("stackshot.registry")
 
@@ -26,7 +27,7 @@ Pairs = list[tuple[str, dict]]
 @dataclass(frozen=True)
 class Read:
     state: str                                   # "database" | "not-loaded" | "down"
-    members: Pairs = field(default_factory=list)  # (member, {"boards": [...], "aliases": [...], "emails": [...]}) in the file's order
+    members: Pairs = field(default_factory=list)  # (member, entry) in the file's order, an entry shaped as `store.entry_of` shapes it (boards, then aliases and emails when not empty, then the member's other keys from `members.extra`)
     addresses: dict[str, str] = field(default_factory=dict)
 
 
@@ -48,15 +49,15 @@ def _load(conn) -> Read:
         row = conn.execute("SELECT loaded FROM registry_state WHERE id = 1").fetchone()
         if row is None or row[0] is not True:
             return Read("not-loaded")
-        members = conn.execute("SELECT id, name FROM members ORDER BY ord").fetchall()
+        members = conn.execute("SELECT id, name, extra FROM members ORDER BY ord").fetchall()
         if not members:
             return Read("not-loaded")       # a loaded flag over no member is a mistake, never a reason to lock everyone out
-        lists: dict[int, dict[str, list[str]]] = {i: {"boards": [], "aliases": [], "emails": []} for i, _n in members}
+        lists: dict[int, dict[str, list[str]]] = {i: {"boards": [], "aliases": [], "emails": []} for i, _n, _x in members}
         for key, table, col in (("boards", "member_boards", "board"), ("aliases", "member_aliases", "alias"), ("emails", "member_emails", "email")):
             for mid, val in conn.execute(f"SELECT member_id, {col} FROM {table} ORDER BY member_id, ord").fetchall():
                 lists[mid][key].append(val)
         addresses = {b: a for b, a in conn.execute("SELECT board, address FROM board_addresses").fetchall()}
-        return Read("database", [(n, lists[i]) for i, n in members], addresses)
+        return Read("database", [(n, entry_of(lists[i]["boards"], lists[i]["aliases"], lists[i]["emails"], dict(x or {}))) for i, n, x in members], addresses)
 
 
 def _bounded(s: _connect.Settings) -> Read:

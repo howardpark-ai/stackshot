@@ -4,7 +4,8 @@ config and fixture data (no live store, no network), signs a browser in with the
   - a card picked with a note typed reaches the item with both (the stored answer holds the choice and the text), with two options and with three (lettered);
   - a live refresh of the home page between the pick and Send leaves the picked card and the note where they are;
   - a refresh that is already on its way when the card is picked (and whose page differs in its frame, as after a deploy) does not reload the page under the pick;
-  - Ctrl+Enter in the box sends the pick too.
+  - Ctrl+Enter in the box sends the pick too;
+  - a send from a home row leaves the page where it is (no navigation: the row says Sent in place); the item page's own send still lands on the item.
 
     tests/run-suite decision_pick_check     → exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
@@ -97,9 +98,11 @@ def state(pg, i):
     return pg.evaluate("""(f) => { const q = document.querySelector(f); const c = q && q.querySelector('input[name=choice]:checked');
         return q && {choice: c && c.value, text: q.querySelector('textarea').value, dis: q.querySelector('button[name=act]').disabled}; }""", ROW.format(i))
 def poll(pg): pg.wait_for_timeout(2200); pg.evaluate("window.dispatchEvent(new Event('focus'))"); pg.wait_for_timeout(1500)
-def sent(pg, sel):
-    with pg.expect_navigation(timeout=8000): pg.click(sel)
-    pg.wait_for_timeout(300)
+def sent(pg, sel, i):
+    """A home row's send: no navigation; the row says Sent where it stands, and the address and the document are what they were."""
+    u0 = pg.url; pg.evaluate("() => { window.__same = 1 }")
+    pg.click(sel); pg.wait_for_selector(f"li#task-a-{i} .bsentline", timeout=8000); pg.wait_for_timeout(300)
+    check(f"row a{i}: the send leaves the page where it was (same address, document not reloaded)", pg.url == u0 and pg.evaluate("() => window.__same === 1"), pg.url)
 try:
     with sync_playwright() as p:
         try: br = p.chromium.launch()
@@ -109,31 +112,33 @@ try:
 
         # 1 home, two options: a card and a note, Send
         home(pg, 1); pick(pg, 1, "Wait", "isn't a daily audit enough here?")
-        sent(pg, ROW.format(1) + " button[name=act]")
+        sent(pg, ROW.format(1) + " button[name=act]", 1)
         a = last(1); check("home, two options: the card and the note are both stored", a.get("choice") == "Wait" and a.get("text") == "isn't a daily audit enough here?", a)
 
         # 2 home, three options (lettered)
         home(pg, 2); pick(pg, 2, "Drop", "a note on the pick")
-        sent(pg, ROW.format(2) + " button[name=act]")
+        sent(pg, ROW.format(2) + " button[name=act]", 2)
         a = last(2); check("home, three options: the card and the note are both stored", a.get("choice") == "Drop" and a.get("letter") == "C" and a.get("text") == "a note on the pick", a)
 
         # 3 a live refresh between the pick and Send
         home(pg, 3); pick(pg, 3, "Wait", "typed before the refresh")
         redraw(lambda: item(20, needs=["decision"], ask=ASK, options=OPTS2)); poll(pg)
         s = state(pg, 3); check("a refresh between the pick and Send keeps the card, the note and an enabled Send", s and s["choice"] == "Wait" and s["text"] == "typed before the refresh" and s["dis"] is False, s)
-        sent(pg, ROW.format(3) + " button[name=act]")
+        sent(pg, ROW.format(3) + " button[name=act]", 3)
         a = last(3); check("after that refresh the card and the note are both stored", a.get("choice") == "Wait" and a.get("text") == "typed before the refresh", a)
 
         # 4 a refresh before the pick (the section is swapped in place), then the pick, the note and Send
         home(pg, 4); redraw(lambda: item(21, needs=["decision"], ask=ASK, options=OPTS2)); poll(pg)
         pg.wait_for_selector("li#task-a-21 form.hanswer[data-cards]:not([hidden])", timeout=8000)
         pick(pg, 4, "Ship", "picked after the refresh")
-        sent(pg, ROW.format(4) + " button[name=act]")
+        sent(pg, ROW.format(4) + " button[name=act]", 4)
         a = last(4); check("a refresh before the pick: the card and the note are both stored", a.get("choice") == "Ship" and a.get("letter") == "A" and a.get("text") == "picked after the refresh", a)
 
         # 5 Ctrl+Enter in the box
         home(pg, 5); pick(pg, 5, "Ship", "sent by the keyboard")
-        with pg.expect_navigation(timeout=8000): pg.press("#atext-a5", "Control+Enter")
+        pg.evaluate("() => { window.__same = 1 }"); u5 = pg.url
+        pg.press("#atext-a5", "Control+Enter"); pg.wait_for_selector("li#task-a-5 .bsentline", timeout=8000); pg.wait_for_timeout(300)
+        check("Ctrl+Enter leaves the page where it was", pg.url == u5 and pg.evaluate("() => window.__same === 1"), pg.url)
         a = last(5); check("Ctrl+Enter sends the card with the note", a.get("choice") == "Ship" and a.get("text") == "sent by the keyboard", a)
 
         # 6 a refresh already under way (and a frame that differs, as after a deploy) when the card is picked: no reload under the pick

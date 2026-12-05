@@ -45,12 +45,13 @@ toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'sessio
 (T / "bin").mkdir(); (T / "bin/sudo").write_text(f'#!/bin/sh\ntouch {tmp}/sudo-called\necho "$*" >> {tmp}/sudo.log\nexit 1\n'); (T / "bin/sudo").chmod(0o755)
 ENV = {**os.environ, "PATH": f"{tmp}/bin:" + os.environ.get("PATH", "")}
 for k in ("STACKSHOT_CONFIG", "BOARD_MCP_CONFIG"): ENV.pop(k, None)
+ENV["UV_PROJECT_ENVIRONMENT"] = f"{tmp}/uv-env"; ENV.pop("VIRTUAL_ENV", None)      # install.sh's `uv run` installs the project into its environment: a private one, never the shared test environment other runs on this box use at the same time
 fails = []; ran = []
 def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:500]}" if got is not None else ""))
 
-def conf(name, account_id="", enabled="false", scope=None, client=None, audit=None, at=None, tz=None, project=None, runner=None, push=None):
+def conf(name, account_id="", enabled="false", scope=None, client=None, audit=None, at=None, tz=None, project=None, runner=None, push=None, mirror=None):
     t, n1 = re.subn(r'(?m)^account_id = "[^"]*"', f'account_id = "{account_id}"', toml)
     t, n2 = re.subn(r'(?m)^(\[anchor_hub\][^\n]*\n)enabled = (true|false)', rf'\g<1>enabled = {enabled}', t)
     assert n1 == 1 and n2 == 1, (n1, n2)
@@ -65,6 +66,9 @@ def conf(name, account_id="", enabled="false", scope=None, client=None, audit=No
         t, n = re.subn(r'(?m)^process = "[^"]*"', lambda m: f'process = "{runner}"', t); assert n == 1   # the example has one key of that name
     if push is not None:                     # [standby_copy] push_to
         t, n = re.subn(r'(?m)^push_to = "[^"]*"', f'push_to = "{push}"', t); assert n == 1
+    if mirror is not None:                   # [pages] mirror_source and mirror_checkout: a pair of values, "" = left empty
+        for key, val in zip(("mirror_source", "mirror_checkout"), mirror):
+            t, n = re.subn(rf'(?m)^# {key} = ""', f'{key} = "{val}"', t); assert n == 1
     if project is not None:
         t, n = re.subn(r'(?m)^project = "[^"]*"', f'project = "{project}"', t); assert n == 1
     if tz is not None:
@@ -412,6 +416,31 @@ check("units, push_to empty with none installed: skipped, no disable call", rc =
 rc, out, calls = units(conf("push-u-blank.toml", push="   "), env=PH)
 check("units, push_to only blanks counts as empty", rc == 0 and not any((pdir / n).exists() for n in PUSHU), (calls, out[-300:]))
 check("the push pair: sudo never called", not (T / "sudo-called").exists())
+
+# ---- the pages mirror's timer pair: only with [pages] mirror_source and mirror_checkout both set; a key emptied again → a pair installed earlier is disabled and removed, its service never started or restarted
+MIRRORU = ["stackshot-pages-mirror.service", "stackshot-pages-mirror.timer"]
+rc, units_, out = render(conf("mirror-off.toml"))
+check("mirror keys empty (the example's default): no mirror units rendered", rc == 0 and not set(MIRRORU) & set(units_), units_)
+rc, units_, out = render(conf("mirror-half.toml", mirror=("/srv/pages", "")))
+check("only mirror_source set: no mirror units", rc == 0 and not set(MIRRORU) & set(units_), units_)
+mcfg = conf("mirror-on.toml", mirror=("/srv/pages", "/srv/mirror"))
+rc, units_, out = render(mcfg)
+check("both mirror keys set: the pair joins", rc == 0 and set(MIRRORU) <= set(units_), units_)
+for n in MIRRORU:
+    rc, one, _ = render_out(mcfg, n)
+    check(f"{n} is the plain substitution of its template", rc == 0 and one == reference(n, os.path.realpath(mcfg)), one[:300])
+MH = {**UENV, "HOME": str(T / "uhome-mirror")}; mdir = T / "uhome-mirror/.config/systemd/user"
+rc, out, calls = units(mcfg, env=MH)
+check("units, both mirror keys set: both files installed, the timer enabled and started, the service never started",
+      rc == 0 and all((mdir / n).is_file() for n in MIRRORU) and "--user enable --now --quiet stackshot-pages-mirror.timer" in calls
+      and not any("stackshot-pages-mirror.service" in c for c in calls), (calls, out[-500:]))
+rc, out, calls = units(conf("mirror-u-off.toml", mirror=("/srv/pages", "")), env=MH)
+check("units, a mirror key emptied: the timer disabled, both files removed, said once",
+      rc == 0 and "--user disable --now --quiet stackshot-pages-mirror.timer" in calls and not any((mdir / n).exists() for n in MIRRORU)
+      and "disabled and removed ([pages] mirror_source or mirror_checkout is empty)" in out, (calls, out[-500:]))
+rc, out, calls = units(conf("mirror-u-off.toml", mirror=("/srv/pages", "")), env=MH)
+check("units, the keys empty with none installed: skipped, no disable call", rc == 0 and "stackshot-pages-mirror.service: skipped" in out
+      and not any("stackshot-pages-mirror" in c for c in calls), (calls, out[-500:]))
 
 # ---- the memo-box files' clean-up pair: on every box that is not a read-only standby, removed from one
 MH = {**UENV, "HOME": str(T / "uhome-memo")}; mdir_ = T / "uhome-memo/.config/systemd/user"

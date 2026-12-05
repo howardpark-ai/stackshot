@@ -564,6 +564,57 @@ try:
               _rows.valid({**one, "lists": {**one["lists"], "waiting": ["<li>ok</li>"]}}) and not _rows.valid({**got, "v": 1}) and not _rows.valid({**good, "lists": {**good["lists"], "waiting": ["<li>x</li>"]}})
               and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ["<li><script>1</script></li>"]}}) and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ['<li onclick="x()">x</li>']}})
               and not _rows.valid({**one, "lists": {**one["lists"], "waiting": ['<li><a href=" JavaScript:x()">x</a></li>']}}) and not _rows.valid({**one, "prefix": "http://x"}) and not _rows.valid("x") and not _rows.valid(None))
+        # one row that fails its check is never hidden: it stays in its list as plain text, the counts stay the board's own, and the refusal is logged with its item
+        class _Cap(logging.Handler):
+            def __init__(self): super().__init__(); self.lines = []
+            def emit(self, rec): self.lines.append(rec.getMessage())
+        _cap = _Cap(); _hl = logging.getLogger("stackshot.home_rows"); _hl.addHandler(_cap)
+        try:
+            ok_a = '<li class="irow hrow"><a class="ir-link" href="/items/3"><span class="ir-id">#3</span> <span class="hgoal">first</span></a></li>'
+            ok_b = '<li class="irow hrow"><a class="ir-link" href="/items/9"><span class="ir-id">#9</span> <span class="hgoal">last</span></a></li>'
+            off = '<li class="irow hrow"><a class="ir-link" href="/items/7"><span class="ir-id">#7</span> <span class="hgoal">decide <a href="https://other.example/x" target="_self">this</a> now</span></a></li>'
+            mix = {**good, "counts": {**good["counts"], "your-move": 3}, "lists": {**good["lists"], "your-move": [ok_a, off, ok_b]}}
+            got_c = _rows.checked(mix, "side")
+            ym = got_c["lists"]["your-move"] if got_c else []
+            check("a row with an other-host link fails the strict check, but the answer is taken: the row stays in its place, the good rows are unchanged, the counts are the board's own",
+                  not _rows.valid(mix) and got_c is not None and len(ym) == 3 and ym[0] == ok_a and ym[2] == ok_b and got_c["counts"] == mix["counts"] and got_c["new"] == mix["new"], ym)
+            check("... the refused row reads as plain text (the link is gone, its words and item number stay) and passes the check", _rows.valid(got_c) and "other.example" not in ym[1] and "decide" in ym[1] and "this" in ym[1] and "#7" in ym[1], ym[1])
+            check("... and the refusal is logged once with the board, the list and the item id", len(_cap.lines) == 1 and "side" in _cap.lines[0] and "your-move" in _cap.lines[0] and "item 7" in _cap.lines[0], _cap.lines)
+            hostile = '<li><script>alert(1)</script><a href=" JavaScript:x()">q & "z" <b>w</b></a><a class="ir-link" href="/items/12">go</a></li>'
+            got_h = _rows.checked({**one, "lists": {**one["lists"], "waiting": [hostile]}}, "side")
+            hr = got_h["lists"]["waiting"][0] if got_h else ""
+            check("a row that cannot be kept as it is falls back to its escaped text, with no tag of the row and no script, in its section, counted", got_h is not None and got_h["counts"] == one["counts"] and _rows.valid(got_h) and "<script" not in hr and "<a" not in hr and "<b>" not in hr and "alert(1)" in hr and "&amp;" in hr, hr)
+            _cap.lines.clear()
+            odd = _rows.checked({**one, "lists": {**one["lists"], "waiting": [5]}}, "side")
+            check("a row that is not even text is a one-line row that says it could not be drawn, kept in its section, and logged with an unknown item", odd is not None and _rows.valid(odd) and "could not be drawn" in odd["lists"]["waiting"][0] and odd["counts"] == one["counts"] and "item unknown" in _cap.lines[0], (odd, _cap.lines))
+            big = '<li><a class="ir-link" href="/items/21">x</a>' + "y" * (_rows.ROW_BYTES_MAX + 1) + "</li>"
+            got_b = _rows.checked({**one, "lists": {**one["lists"], "waiting": [big]}}, "side")
+            br = got_b["lists"]["waiting"][0] if got_b else ""
+            check("an oversize row is a one-line row that links the item", got_b is not None and _rows.valid(got_b) and 'href="/items/21"' in br and "could not be drawn" in br and len(br) < 400, br[:300])
+            check("the placed fallback rows still name their board and keep their words", "decide" in _view.place(ym[1], "zz", "", True) and 'href="/zz/items/7"' in _view.place(br.replace("21", "7"), "zz", "", True), _view.place(ym[1], "zz", "", True))
+            check("an answer whose whole shape is wrong is still None (unread): a wrong version, a count smaller than its rows, a prefix off the board, a missing list, not a dict",
+                  _rows.checked({**mix, "v": 1}) is None and _rows.checked({**mix, "counts": {**mix["counts"], "your-move": 1}}) is None and _rows.checked({**mix, "prefix": "http://x"}) is None
+                  and _rows.checked({**mix, "lists": {k: v for k, v in mix["lists"].items() if k != "waiting"}}) is None and _rows.checked("x") is None and _rows.checked(None) is None)
+            more = {**mix, "new": 4, "counts": {**mix["counts"], "your-move": 5, "waiting": 9}, "lists": {**mix["lists"], "landed": [ok_a]}}
+            got_m = _rows.checked(more, "side")
+            check("the counts and `new` come back exactly as sent when they are above the rows kept (never made from the rows), a refused row among them", got_m is not None and got_m["counts"] == more["counts"] and got_m["new"] == 4 and len(got_m["lists"]["your-move"]) == 3 and got_m["lists"]["landed"] == [ok_a], got_m and (got_m["counts"], got_m["new"]))
+            check("a list the reader does not know is not passed on", _rows.checked({**mix, "lists": {**mix["lists"], "extra": ["<script>x</script>"]}}, "side")["lists"].keys() == mix["lists"].keys(), None)
+            check("the one-line row is itself a row the reader takes, and place writes its words in the page's language (a catalog key), after the board's id", _rows.parse(br) is not None and _rows.parse(odd["lists"]["waiting"][0]) is not None
+                  and _i18n.t("boards.row.undrawn") in _view.place(br, "zz", "", True) and "zz#21" in _view.place(br, "zz", "", True) and _rows.UNDRAWN in br, _view.place(br, "zz", "", True))
+            # the board's answer through the stand-in board and the real read: one refused row keeps the board readable
+            _was_side = DATA["side"]
+            try:
+                DATA["side"] = lambda: mix
+                _ab.clear(); _rows.clear()
+                _mem = _ab._members.member_key_of(ADA)
+                got_r = asyncio.run(_ab._one("side", "side", ADA, _mem, _ab._door.settings().board))
+                check("a board whose answer holds one refused row is read as ok through the real read, with its 3 Your move rows and its counts as sent",
+                      got_r.state == _ab.OK and got_r.data is not None and len(got_r.data["lists"]["your-move"]) == 3 and got_r.data["counts"]["your-move"] == 3 and got_r.data["lists"]["your-move"][0] == ok_a, (got_r.state, got_r.data and got_r.data["counts"]))
+            finally:
+                DATA["side"] = _was_side
+                _ab.clear(); _rows.clear()
+        finally:
+            _hl.removeHandler(_cap)
         # a board's markup is placed, never trusted whole
         placed = _view.place('<li><a class="ir-link" href="/items/7"><span class="ir-id">#7</span></a><form class="hanswer" method="post" action="/items/7/answer"><textarea id="atext-7"></textarea></form><a href="#task-7">x</a></li>', "zz", "", True)
         check("place: a foreign row's item link, form and anchors name its board, with unique ids", 'href="/zz/items/7"' in placed and 'action="/zz/items/7/answer"' in placed and 'id="zz--atext-7"' in placed and 'href="#zz--task-7"' in placed and "zz#7" in placed and 'data-base="/zz"' in placed, placed)
@@ -616,6 +667,19 @@ try:
         check("the shape check holds a row to the one written form of a start tag: upper or mixed case, a tab, newline, return, form feed, two spaces, `<form/`, a single-quoted or bare value, in any tag or attribute name, are refused", not took, took[:3])
         ext = '<li><a href="https://example.com/x" target="_blank" rel="noopener">x</a></li>'
         check("... a link off this host is taken only with target _blank and rel noopener", _rows.valid(_row(ext)) and not _rows.valid(_row(ext.replace(' rel="noopener"', ""))) and not _rows.valid(_row(ext.replace(' target="_blank"', ""))) and not _rows.valid(_row(ext.replace('"noopener"', '"opener"'))), None)
+        own_a = f'<li><a href="{BOARD}/side/projects/p/page">mockup</a></li>'      # the renderer writes a link to this host as a same-tab link, with no target or rel
+        check("... a link to this server's own host is taken in the same-tab form the renderer writes, and a link to another host in that form is not", _rows.valid(_row(own_a)) and not _rows.valid(_row(own_a.replace(BOARD, "https://example.com"))) and not _rows.valid(_row(own_a.replace(BOARD, "https://board.example.invalid.evil.example"))), None)
+        look = [own_a.replace(BOARD, "https://evil" + BOARD[len("https://"):]), own_a.replace(BOARD, BOARD + "@evil.example"), own_a.replace(BOARD, "https://" + BOARD[len("https://"):] + ".evil.example"), own_a.replace(BOARD, "https://evil.example/" + BOARD)]
+        check("... a look-alike of the own host (evil and the host as one name, the host with userinfo before an evil host, the host as a prefix of another name, the host in another host's path) is refused",
+              _rows.valid(_row(own_a)) and not any(_rows.valid(_row(x)) for x in look), [x for x in look if _rows.valid(_row(x))])
+        check("... an own-host http:// link is taken as a same-tab link, as the page renderer writes it", _rows.valid(_row(own_a.replace("https://", "http://", 1))), None)
+        from stackshot.core import config as _cfgm
+        _was = _cfgm.CFG["instance"].get("board_url")
+        try:
+            _cfgm.CFG["instance"]["board_url"] = ""
+            check("... with no [instance] board_url set the own-host form takes nothing", not _rows.valid(_row(own_a)) and not _rows.valid(_row(own_a.replace("https://", "http://", 1))), None)
+        finally:
+            _cfgm.CFG["instance"]["board_url"] = _was
         corpus = [x for x in refused + hostile + [form, ext] if _rows.valid(_row(x))]
         check("an entity in free text (a title) is still taken, and one in an address or a name is not", _rows.valid(_row('<li><span title="a &amp; b">x &amp; y</span></li>')) and not _rows.valid(_row('<li><a href="&#47;items/7">x</a></li>')), None)
         from html.parser import HTMLParser as _HP
@@ -810,6 +874,13 @@ try:
                 check("... its item links and posts stay under /main/: an item at /main/items/<id>, a form posting to /main/items/<id>/answer, no data-base, nothing under another board",
                       'href="/main/items/a2"' in one and [a for a in actions(one) if "/items/" in a] and all(re.fullmatch(r"/main/items/a\d+/answer", a) for a in actions(one) if "/items/" in a) and 'data-base="/' not in one and not re.search(r'(?:href|action)="/(?:side|lag|bad|nope|gone|ghost)/items', one), actions(one)[:4])
                 check("... an answer from it comes back to this page (the row script returns to location.pathname, and the combination it was showing)", "bb&&m2?location.pathname" in one and "pageScope(" in one and "answer-tokens" in one)
+                from stackshot.web.ui import render as _R
+                _js = _R._ANSWER_JS; _sub = _js[_js.index("fetch(F.action"):]
+                _hook = _sub.index("ssBrief.row(F,j.sent))return"); _repl = _sub.index("location.replace(to)")
+                check("... a row's answer is handed to the brief's script before any navigation: the in-place hook comes ahead of the one location.replace, is taken for every form.hanswer whenever the page has ssBrief.row, and the reload stays only behind it (a page without the brief script)",
+                      _hook < _repl and "if(F.matches('form.hanswer')&&window.ssBrief&&ssBrief.row){" in _sub[:_hook] and _sub.count("location.replace(") == 1 and "ssBrief.row" in one and "row:function(f,code)" in one, (_hook, _repl))
+                _row = one[one.index("row:function(f,code)"):one.index("takes:function(a)")]
+                check("... ssBrief.row takes every row in place: it answers true both for a row whose link names no item it reads (dimmed as Sent) and for one it does (never `return false`), so the reload cannot run on a page that has the script", "return false" not in _row and _row.count("return true") == 2 and "rowDim(li" in _row, _row[:300])
                 # the page of `/`, the same renderer
                 r = preq("/", ADA); allp = r.text
                 tips = re.search(r'<nav class="bchips".*?</nav>', preq("/", ADA).text, re.S).group(0)
