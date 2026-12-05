@@ -94,8 +94,12 @@ def labels(rec):
         if not out or out[-1] != lab: out.append(lab)
     return out
 def widths(rec): return sorted({round(w, 2) for _t, w, _l in rec})
+STOP = "() => { window.__stop = true; return window.__rec }"
 def stop(pg):
-    pg.evaluate("window.__stop = true"); return pg.evaluate("window.__rec")
+    return pg.evaluate(STOP)
+def frames(pg, n=3):
+    """n animation frames have drawn: a wait on the page's own clock, not a time"""
+    pg.evaluate("n => new Promise(done => { let i = 0; const f = () => (++i >= n ? done() : requestAnimationFrame(f)); requestAnimationFrame(f) })", n)
 
 class Hold:
     """a route that keeps each matching request without answering it, and never blocks the page: the test reads the page while the reply is outstanding, then calls release()"""
@@ -139,6 +143,10 @@ try:
         check("self-test: a button that swaps its word and grows is seen by the measurement (two labels, more than one width)", labels(rec) == ["Clear", "Clearing…"] and len(widths(rec)) > 1, (labels(rec), widths(rec)))
         pg.set_content("<button id=m style='padding:0 10px'>Clear</button>"); pg.evaluate(REC, "#m"); pg.wait_for_timeout(250); rec = stop(pg)
         check("self-test: a button left alone reads as one label at one width", labels(rec) == ["Clear"] and len(widths(rec)) == 1, (labels(rec), widths(rec)))
+        # a recorder started right after another was stopped (no frame between) must not inherit the old one's element: the Clear-all step once read the row button of the step before it
+        pg.set_content("<button id=a>A</button><button id=b>B</button>")
+        pg.evaluate(f"() => {{ const rec = {REC}, stp = {STOP}; rec('#a'); stp(); rec('#b') }}"); frames(pg, 4); rec = stop(pg)
+        check("self-test: a recorder started right after another one was stopped records its own element only", labels(rec) == ["B"], (labels(rec), len(rec)))
         pg.set_content("<button id=m>Clear</button>"); pg.evaluate(PRESSES, "#m"); pg.click("#m"); pg.evaluate("document.getElementById('m').click()")
         check("self-test: the press counter sees a real click and a script click", pg.evaluate("window.__presses") == 2, pg.evaluate("window.__presses"))
         ctx.close()
