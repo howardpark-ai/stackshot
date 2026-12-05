@@ -316,7 +316,8 @@ def desktop(br, errors):
     # a draft on an item whose row has no box, while the whole page wants a reload
     home(pg, clean=True); open_(pg, 10); pg.fill("#brief textarea", "a comment under way"); away(pg)
     pg.evaluate("() => { window.sameDocument = true; document.querySelector('meta[name=\"stackshot-shell\"]').content = 'another-frame' }")
-    rewrite(11, next="something else now"); poll(pg); pg.wait_for_timeout(2500)
+    rewrite(11, next="something else now"); poll(pg)
+    pg.wait_for_function("() => { const c = document.getElementById('conn'); return !!c && !c.hidden && c.classList.contains('new') }", timeout=15000)      # the refresh ran and left the draft alone: the page says a newer one waits (render.py _LIVE_JS, newer = true), not a time passing
     check("the live refresh does not reload the page over a draft in the panel", pg.evaluate("() => window.sameDocument === true") and state(pg)["note"] == "a comment under way", state(pg))
     pg.fill("#brief textarea", ""); away(pg); rewrite(11, next="and again"); poll(pg, "() => window.sameDocument === undefined")
     pg.wait_for_function("() => window.sameDocument === undefined", timeout=10000)
