@@ -168,6 +168,34 @@ rc, out, err = lc(BASE, DOCS)
 TOOL = REAL_TOOL
 check("--repo with the freshness rule unloadable: HARD, exit 1, check 1 says the rule could not be loaded, no traceback", rc == 1 and failed(out, 1) and "freshness rule could not be loaded" in out and "Traceback" not in err, (rc, out, err))
 
+# ------------------------------------------------------------------ 2c. hardening: a running_commit is read from the site, so it is never an option for git; --repo needs --expect-sha; one sys.path entry
+PWN = T / "pwn"
+for bad in ("-x", f"--output={PWN}", "unknown", "abc", "abcdefg1", "a" * 65):
+    rc, out, err = lc(bad, DOCS)
+    check(f"--repo, running_commit {bad[:20]!r}: HARD, check 1 says it is not a commit, no traceback", rc == 1 and failed(out, 1) and "not a commit" in lines_of(out)[0] and "Traceback" not in err, (rc, out, err))
+check("--repo, a hostile running_commit never reaches git: the --output file was not written", not PWN.exists())
+rc, out, err = lc("-x", DOCS, repo=T / "nowhere")
+check("--repo that is no checkout and a hostile running_commit: still 'not a commit', before git is asked", rc == 1 and "not a commit" in lines_of(out)[0], (rc, out, err))
+rc, out, err = lc(BASE, DOCS, "--json")
+check("--repo, a valid short running_commit (4 to 64 hex) still reaches the freshness rule", rc == 0 and "restarts" in out, (rc, out, err))
+
+rc, out, err = with_fake(None, "--repo", str(REPO), "--auth-base", "https://auth.example.test")
+check("--repo without --expect-sha: exit 0 as before, one line says it is ignored", rc == 0 and sum("--repo" in l and "--expect-sha" in l for l in out.splitlines()) == 1 and len(lines_of(out)) == 7, (rc, out, err))
+rc, out, err = with_fake(None, "--repo", str(REPO), "--json", "--auth-base", "https://auth.example.test")
+try: doc = json.loads(out)
+except ValueError: doc = None
+check("--repo without --expect-sha with --json: stdout stays one JSON object, the note goes to stderr", rc == 0 and isinstance(doc, dict) and doc.get("result") == "PASS" and err.count("--expect-sha") == 1, (rc, out[:200], err))
+rc, out, err = with_fake(None, "--expect-sha", SHA, "--repo", str(REPO), "--auth-base", "https://auth.example.test")
+check("--repo with --expect-sha: no ignored-note", rc == 0 and "ignored" not in out + err, (rc, out, err))
+check("the docstring says --repo without --expect-sha is ignored", "--repo without --expect-sha is ignored" in TOOL.read_text())
+
+import importlib.util
+spec = importlib.util.spec_from_file_location("live_check_under_test", TOOL); LCM = importlib.util.module_from_spec(spec); spec.loader.exec_module(LCM)
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(TOOL)))
+sys.path[:] = [p for p in sys.path if p != ROOT]
+LCM.judge_commit(str(REPO), BASE, DOCS); LCM.judge_commit(str(REPO), BASE, DOCS)
+check("two judge_commit calls (two retries) leave one sys.path entry for the project root", sys.path.count(ROOT) == 1, sys.path.count(ROOT))
+
 # a port nobody listens on
 import socket
 s = socket.socket(); s.bind(("127.0.0.1", 0)); dead = s.getsockname()[1]; s.close()
