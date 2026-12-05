@@ -482,6 +482,10 @@ ssh_timeout_s = 12                                  # the whole ssh call per box
 switch_script = ""                                  # the Disable / Enable button: the pool-mode.sh to run, as `bash <switch_script> off|on <box>` on this server (~ allowed). It turns a machine's CI switch off
                                                     # (a running job finishes, then the machine takes no new job) or on, and ssh's to the other machines itself. "" = no buttons, and POST /runners/switch refuses
 switch_timeout_s = 90                               # one button press is given this long; past it the script is stopped and the page says so
+switch = true                                       # false: this setup has no CI switch (no pool-mode.sh): no machine's switch is read and no row says "switch not read"
+route_var = ""                                      # a repository variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"]); its value and change time are shown. "" = not read. Needs the token's "Variables: read"
+recent_runs = 0                                     # how many of each repo's latest runs the Recent jobs table reads (hosted versus local jobs, queue wait); 0 = not read, at most 20 are read. Needs "Actions: read"
+recent_cache_s = 60                                 # the variable and the recent jobs are kept this long apart from the runners
 [runners.labels]                                    # the side panel's Runners section: a card per machine, a line per repo, `<label> <active>/<online>`. repo -> the short label the line shows
                                                     # (a repo without an entry shows under its own name). Empty by default; an instance adds its own, e.g.
 # myrepo = "mine"

@@ -368,7 +368,7 @@ with TestClient(server.mcp.http_app()) as c:
     settle()
     check("GET /runners.json: JSON, not cached, from the cached snapshot (no new GitHub call)", r2.status_code == 200 and r2.headers["content-type"].startswith("application/json")
           and r2.headers.get("cache-control") == "no-store" and len(CALLS) == n, (r2.status_code, len(CALLS), n))
-    check("…its shape: ts, stale, errors, a runner list with state, job and reason, and the table as html", set(d) == {"ts", "stale", "refreshing", "pending", "errors", "counts", "switch", "runners", "html"} and len(d["runners"]) == 10
+    check("…its shape: ts, stale, errors, a runner list with state, job and reason, and the table as html", set(d) == {"ts", "stale", "refreshing", "pending", "errors", "counts", "switch", "runners", "route", "recent", "html"} and len(d["runners"]) == 10
           and {x["state"] for x in d["runners"]} == {"idle", "running", "offline"} and d["html"].startswith('<p class="sub rasof"') and "<table" in d["html"], d.keys())
     run = next(x for x in d["runners"] if x["name"] == "box-a-salamander-2")
     check("…a running runner carries its job (repo, PR, elapsed seconds), an offline one its reason", run["job"]["pr"] == 17 and run["job"]["elapsed_s"] == 300
@@ -1019,10 +1019,10 @@ check("…macOS / Windows / ARM64 labels are GitHub's, not machines", box("mac-1
 check("…a name that carries a known machine wins over a stale label for another (box-c-stackshot-2 labelled box-a)", box("box-c-stackshot-2", *GH, "box-a") == "box-c")
 check("…no label and no known machine in the name: 'other'", box("mystery", *GH) == "other" and box("mystery") == "other")
 check("…[runners] role_labels adds role tags of its own", (R._cfg.CFG["runners"].__setitem__("role_labels", ["gpu"]), box("zz-1", *GH, "gpu", "newbox"))[1] == "newbox" and R._cfg.CFG["runners"].pop("role_labels") == ["gpu"])
-world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET + [orn(40, "home-new-1", "home-new", labels=("self-hosted", "Linux", "X64", "pool", "heavy", "home-new")), orn(41, "weird-1", "x", labels=("self-hosted",))]})
+world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET + [orn(40, "home-new-1", "home-new", labels=("self-hosted", "Linux", "X64", "pool", "heavy", "home-new")), orn(41, "weirdo", "x", labels=("self-hosted",))]})
 snap = R.snapshot(); html = R2.table_html(snap, T0)
 check("a runner whose machine label is new: its machine gets a row after the configured ones, 'other' last for the runner nothing places",
-      list(rows_of2(html)) == ["box-a", "box-b", "box-c", "home-new", "other"] and by(snap)["home-new-1"]["box"] == "home-new" and by(snap)["weird-1"]["box"] == "other", list(rows_of2(html)))
+      list(rows_of2(html)) == ["box-a", "box-b", "box-c", "home-new", "other"] and by(snap)["home-new-1"]["box"] == "home-new" and by(snap)["weirdo"]["box"] == "other", list(rows_of2(html)))
 check("…the panel gets the card too", list(card_lines((R.reset(), R._CACHE.__setitem__("snap", snap))[0] or runners_section(board_html()))) == ["box-a", "box-b", "box-c", "home-new", "other"])
 
 # 10g. the owner is cached, and an owner change is picked up
@@ -1525,7 +1525,7 @@ check("persistence is off until the server turns it on: no file is written", not
 try:
     fresh(); R.PERSIST = True; R.snapshot(); f = T / "state" / R.SNAP_FILE
     check("with persistence on, a build writes the file (owner-only) with the figures only: no flags", f.exists() and (f.stat().st_mode & 0o077) == 0
-          and set(json.loads(f.read_text())) == {"version", "ts", "errors", "failed", "runners", "switch"}, f.exists() and sorted(json.loads(f.read_text())))
+          and set(json.loads(f.read_text())) == {"version", "ts", "errors", "failed", "runners", "switch", "route", "recent"}, f.exists() and sorted(json.loads(f.read_text())))
     check("…no temp file is left beside it", [p.name for p in f.parent.iterdir() if p.name != R.SNAP_FILE and p.name.startswith(".runners-")] == [])
     R.reset(); CALLS.clear()                                  # a restart: nothing cached
     check("after a restart restore() takes the file back", R.restore() is True and R.peek() is not None and R.peek()["ts"] == T0)
@@ -1897,6 +1897,101 @@ finally:
     if CFG_RUNNERS_15 is None: R._cfg.CFG.pop("runners", None)
     else: R._cfg.CFG["runners"] = CFG_RUNNERS_15
     R.AUTOSTART = False; clean_state(); fresh()
+
+
+# ---- 16. the view against a CI of org runners with no machine label: ci-box-style names, no switch, the routing variable and the recent jobs (recorded shapes of GitHub's answers, no token)
+SAVE16 = (dict(R._cfg.CFG.get("runners") or {}), JOBS.get(22))
+LABELS16 = ("self-hosted", "Linux", "X64", "heavy")
+ORG16 = [orn(51, "ci-box-1", "", busy=True, labels=LABELS16), orn(52, "ci-box-2", "", labels=LABELS16), orn(53, "ci-box-3", "", online=False, labels=LABELS16)]
+def jb(i, labels, made, began, runner, status="completed", concl="success"):
+    return {"id": i, "status": status, "conclusion": concl if status == "completed" else None, "runner_name": runner, "labels": labels, "created_at": iso(T0 - made),
+            "started_at": iso(T0 - began) if began is not None else None}
+RUNS16 = {"stackshot": [{"id": 31}, {"id": 32}], "salamander": []}
+JOBS.update({31: [jb(1, ["self-hosted", "heavy"], 600, 540, "ci-box-2"), jb(2, ["ubuntu-latest"], 600, 598, "GitHub Actions 5"), jb(3, ["ubuntu-latest"], 600, 599, "", concl="skipped")],
+             32: [jb(4, ["self-hosted", "heavy"], 300, 300, "", status="queued"), jb(7, ["self-hosted", "heavy"], 450, 450, "", status="queued"),      # GitHub's real shape of a queued job (read from a live run): started_at equals created_at, runner_name is empty
+                  jb(5, ["ubuntu-latest"], 100, 90, "GitHub Actions 7"), jb(6, ["self-hosted", "heavy"], 200, 80, "ci-box-1")]})
+JOBS[22] = [{"id": 221, "status": "in_progress", "runner_name": "ci-box-1", "started_at": iso(T0 - 5)}]
+VAR = {"stackshot": {"name": "HEAVY_RUNNER", "value": '["self-hosted","heavy"]', "created_at": iso(T0 - 5000), "updated_at": iso(T0 - 900)}}
+G16 = []
+def gh16(path, timeout=8):
+    m = re.fullmatch(r"/repos/example-owner/(\w+)/actions/variables/HEAVY_RUNNER", path)
+    if m:
+        G16.append(path)
+        if m.group(1) not in VAR: raise RunnersError("GitHub answered 403 for /repos/example-owner/%s/actions/variables/HEAVY_RUNNER" % m.group(1), 403)
+        return VAR[m.group(1)]
+    m = re.fullmatch(r"/repos/example-owner/(\w+)/actions/runs\?per_page=\d+", path)
+    if m: G16.append(path); return {"workflow_runs": RUNS16[m.group(1)]}
+    if re.fullmatch(r"/repos/example-owner/\w+/actions/runs/(31|32)/jobs\?filter=latest&per_page=100", path): G16.append(path)
+    return world_get(path, timeout)
+try:
+    R._cfg.CFG["runners"].update({"switch": False, "route_var": "HEAVY_RUNNER", "recent_runs": 2, "recent_cache_s": 60, "ssh_enabled": False, "local_box": "", "boxes": []})
+    world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": ORG16}); R._get = gh16; G16.clear()
+    snap = R.snapshot(force=True); x = by(snap); h = R2.table_html(snap, CLOCK[0])
+    check("16: runners with no machine label are grouped by the prefix of their name (ci-box-1 to 3 on one machine 'ci-box'), read from the org with no name in code",
+          [(n, v["box"]) for n, v in sorted(x.items())] == [("ci-box-1", "ci-box"), ("ci-box-2", "ci-box"), ("ci-box-3", "ci-box")] and set(rows_of2(h)) == {"ci-box"}, [(n, v["box"]) for n, v in x.items()])
+    check("16: ci-box-1 is running, ci-box-2 idle, ci-box-3 offline; the running one shows its PR (stackshot #7, linked)",
+          (x["ci-box-1"]["state"], x["ci-box-2"]["state"], x["ci-box-3"]["state"]) == ("running", "idle", "offline") and x["ci-box-1"]["job"]["pr"] == 7
+          and '/pull/7"' in h and "stackshot #7" in words(h), (x["ci-box-1"]["job"], h[:300]))
+    check("16: with [runners] switch = false no line says a switch was not read, and the machine line is the busy count only",
+          "switch not read" not in h and "no ssh" not in h and "1 of 3 busy" in words(rows_of2(h)["ci-box"]) and "on · " not in words(rows_of2(h)["ci-box"]) and SSH == [], words(rows_of2(h)["ci-box"])[:200])
+    check("16: routing: the variable's value is read and shown with its change time, local runners named",
+          snap["route"]["stackshot"]["local"] is True and snap["route"]["stackshot"]["value"] == ["self-hosted", "heavy"] and "stackshot: heavy jobs run on local runners" in words(h) and "(self-hosted, heavy)" in words(h)
+          and "changed" in words(h), words(h)[:400])
+    check("16: a variable the token cannot read is one plain line naming the permission (Variables: read), not a 'GitHub error:' line and not a broken page",
+          'Variables: read' in snap["errors"]["route:salamander"] and "salamander: cannot read the variable HEAVY_RUNNER" in words(h) and "GitHub error: salamander: cannot" not in words(h), snap["errors"])
+    rc = snap["recent"]["stackshot"]
+    check("16: recent jobs: 4 local (2 started, median 90 s, longest 120 s, 2 queued: they wait, longest 450 s: a queued job with started_at = created_at is not a 0 s start) and 2 hosted (median 6 s, longest 10 s); the skipped job is not counted",
+          (rc["runs"], rc["local"]["jobs"], rc["local"]["started"], rc["local"]["median"], rc["local"]["longest"], rc["local"]["waiting"], rc["local"]["waiting_longest"]) == (2, 4, 2, 90.0, 120.0, 2, 450.0)
+          and (rc["hosted"]["jobs"], rc["hosted"]["median"], rc["hosted"]["longest"], rc["hosted"]["waiting"]) == (2, 6.0, 10.0, 0), rc)
+    rows16 = {m.group(1): re.findall(r"<td>(.*?)</td>", m.group(2)) for m in re.finditer(r'<tr class="\w+"><th scope="row">([^<]+)</th>(.*?)</tr>', h)}
+    check("16: the page draws the split: Local 4 jobs, 1m, 2m, '2 (longest 7m)'; Hosted 2 jobs, 6s, 10s, 0",
+          rows16 == {"Local": ["4", "1m", "2m", "2 (longest 7m)"], "Hosted": ["2", "6s", "10s", "0"]}, rows16)
+    check("16: the recent jobs' explainer sits behind the click-to-open '?' (a button and a tooltip popup), never as bare text", 'class="xp-b"' in h and 'role="tooltip"' in h and h.count('data-xp="runners-recent"') == 1 and h.count('data-xp="runners-route"') == 1)
+    R._CACHE["snap"] = snap; n_before = len(G16) + len(WCALLS)
+    pg = R2.page_html(ui_render.Board(str(T / "store")), snap)
+    sec = runners_section(board_html()); R2.table_html(snap, CLOCK[0]); R2.data(snap, CLOCK[0]); R.peek()
+    check("16: viewing the page, the panel and the JSON makes no GitHub call, with route_var and recent_runs on", len(G16) + len(WCALLS) == n_before, (n_before, len(G16) + len(WCALLS)))
+    check("16: the panel's Runners section on the / page says where the heavy jobs run and has one card, ci-box", "stackshot: heavy jobs run on local runners" in words(sec) and list(card_lines(sec)) == ["ci-box"] and "recent" not in sec.lower(), words(sec)[:300])
+    check("16: the page and its JSON carry the route and the recent split", "Recent jobs" in pg and R2.data(snap, CLOCK[0])["recent"]["stackshot"]["local"]["jobs"] == 4 and R2.data(snap, CLOCK[0])["route"]["stackshot"]["ok"])
+    # cost: the route variable and the recent jobs are kept recent_cache_s (60 s) apart from the runners, which are read every cache_s (25 s)
+    first = list(G16); check("16: one rebuild reads the variable once per repo (2), the run list once per repo (2) and each run's jobs once (2)",
+          sum("/variables/" in p for p in first) == 2 and sum(p.endswith("per_page=2") for p in first) == 2 and sum("/jobs?" in p for p in first) == 2, first)
+    G16.clear(); CLOCK[0] = T0 + 30; R.snapshot(force=True)
+    check("16: 30 s later a rebuild re-reads neither the variable nor the recent jobs (kept 60 s)", not [p for p in G16 if "/variables/" in p or "per_page=2" in p or "/runs/3" in p], G16)
+    G16.clear(); CLOCK[0] = T0 + 70; R.snapshot(force=True)
+    check("16: after 60 s they are read again", sum("/variables/" in p for p in G16) == 2, G16)
+    # the saved snapshot keeps the route and the recent jobs: a restart draws them at once
+    R.PERSIST = True; R.reset(); R._get = gh16; snap = R.snapshot(force=True); R.reset(); got = R.restore(); back = R._CACHE.get("snap") or {}
+    check("16: a restart takes the route line and the recent split back from the snapshot file", got and back.get("route", {}).get("stackshot", {}).get("local") is True and back.get("recent", {}).get("stackshot", {}).get("local", {}).get("jobs") == 4, back.keys())
+    clean_state()
+    # the Disable / Enable buttons obey switch = false even with a switch script set
+    R._cfg.CFG["runners"]["switch_script"] = str(T / "never-run.sh")
+    check("16: [runners] switch = false: no switch script, no buttons, a press runs nothing (even with switch_script set)", R.switch_enabled() is False and R.switch_script() == "" and R.switch_box("ci-box", "off")[0] is False
+          and 'class="mact"' not in R2.table_html(snap, CLOCK[0], token=lambda b: "t"))
+    R._cfg.CFG["runners"]["switch"] = True
+    check("16: …and with switch = true the same script is on", R.switch_enabled() is True)
+    R._cfg.CFG["runners"]["switch"] = False; R._cfg.CFG["runners"].pop("switch_script")
+    # an offline runner with no switch: restarting first, then a fault that says only "offline"
+    R.reset(); R._get = gh16; x0 = by(R.snapshot(force=True)); x1 = by(aged())
+    check("16: no switch: an offline runner reads 'offline for …' while restarting and plain 'offline' once it is a fault (no CI switch is named)",
+          x0["ci-box-3"]["kind"] == "restarting" and x0["ci-box-3"]["reason"].startswith("offline for ") and (x1["ci-box-3"]["kind"], x1["ci-box-3"]["reason"]) == ("fault", "offline"), (x0["ci-box-3"], x1["ci-box-3"]))
+    # a token that cannot read the repo's runs: the recent jobs say which permission is missing; the runners still show
+    R.reset(); G16.clear(); CLOCK[0] = T0
+    def gh16_noruns(path, timeout=8):
+        if re.fullmatch(r"/repos/example-owner/\w+/actions/runs\?per_page=\d+", path): raise RunnersError("GitHub answered 403 for x", 403)
+        return gh16(path, timeout)
+    R._get = gh16_noruns; snap = R.snapshot(force=True); h = R2.table_html(snap, CLOCK[0])
+    check("16: no 'Actions: read' for the token: a plain line says so, the runners are still listed",
+          "Actions: read" in snap["errors"]["recent:stackshot"] and len(snap["runners"]) == 3 and "Recent jobs" not in h and "ci-box-1" in h, snap["errors"])
+    # off by default: with neither key set nothing more is read
+    R._cfg.CFG["runners"].update({"route_var": "", "recent_runs": 0}); R.reset(); G16.clear(); R._get = gh16
+    snap = R.snapshot(force=True)
+    check("16: with route_var empty and recent_runs 0 (the defaults) no variable or run list is read and the page has neither block",
+          not [p for p in G16 if "/variables/" in p or "per_page=2" in p] and snap["route"] == {} and snap["recent"] == {} and "rroute" not in R2.table_html(snap, CLOCK[0]) and "Recent jobs" not in R2.table_html(snap, CLOCK[0]), G16)
+finally:
+    R._cfg.CFG["runners"].clear(); R._cfg.CFG["runners"].update(SAVE16[0]); JOBS[22] = SAVE16[1]
+    for k in (31, 32): JOBS.pop(k, None)
+    R._get = fake_get; fresh(); clean_state()
 
 
 print(("ok" if not fails else "FAILED") + f": runners scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))

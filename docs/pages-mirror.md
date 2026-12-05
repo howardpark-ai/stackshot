@@ -18,7 +18,7 @@ Both `mirror_source` and `mirror_checkout` must be set. With either empty the co
 
 1. Takes a lock (`pages-mirror.lock` inside the checkout's git folder). A run that finds it held exits 0 and says nothing.
 2. Refuses (exit 1, one line on standard error, nothing changed) when the source folder is missing or has no file, or the checkout is not a git checkout on the mirror branch.
-3. Copies the source into the checkout. Every regular file is copied except anything under a `.git` folder and files named `.gbrain-managed`. A file is written only when its bytes differ. A file in the checkout (outside `.git`) that the source lacks is removed.
+3. Copies the source into the checkout. Every regular file is copied except anything under a `.git` folder and files named `.gbrain-managed` or `.gbrain-owner.json` (gbrain's ownership marker, which holds a token and local paths and must never reach a pushed repository). A file is written only when its bytes differ. A file in the checkout (outside `.git`) that the source lacks is removed, and so is a copy of `.gbrain-owner.json`, tracked or not.
 4. With nothing for git to see, prints `pages mirror: no change` and exits 0. No commit is made.
 5. Otherwise runs `git add -A`, commits `pages mirror: N files changed` with the checkout's own identity (the command sets none), and pushes the branch to the branch's upstream remote (the checkout's only remote when none is set).
 6. Prints `pages mirror: pushed <short sha>, N files changed`.

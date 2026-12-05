@@ -81,12 +81,12 @@ STATE = """() => { const q = (s) => document.querySelector(s), v = (f) => !!f &&
   const st = q('li#task-a-2 form.hstep'), dc = q('li#task-a-1 form[data-cards]');
   return {step: st && {shown: v(st), dis: st.querySelector('button[value=done]').disabled, note: st.querySelector('button[value=note]').disabled}, dec: dc && {shown: v(dc), dis: dc.querySelector('button[name=act]').disabled}}; }"""
 BOX = """() => { const t = document.getElementById('astep-a2'), r = t.getBoundingClientRect(), f = t.form, b = f.querySelector('button[value=note]').getBoundingClientRect(), fr = f.getBoundingClientRect(), cap = 0.4 * window.innerHeight;
-  return {h: r.height, top: r.top, formTop: fr.top, gap: b.bottom - r.bottom, over: t.scrollHeight > t.clientHeight, rows: t.rows, grip: !!f.querySelector('.rsz'), cap: cap}; }"""
+  return {h: r.height, top: r.top, formTop: fr.top, gap: b.bottom - r.bottom, over: t.scrollHeight > t.clientHeight, rows: t.rows, grip: !!f.querySelector('.rsz'), cap: cap, sh: t.scrollHeight, ch: t.clientHeight, sty: t.getAttribute('style'), fs: getComputedStyle(t).fieldSizing, lh: getComputedStyle(t).lineHeight, pad: getComputedStyle(t).paddingTop, fonts: document.fonts.status}; }"""
 def grow_checks(pg, how):
     """The step row's note box, one row as sala's composer: one line high at rest (22px line, 4px above and below: 30px), a line more for each typed line up to 40% of the window's height, then it scrolls inside; one line again once cleared or after the form resets (a send);
     the form's top, the box's top and the arrow's offset from the text's bottom edge stay put while it changes height."""
-    pg.wait_for_selector("#astep-a2", state="visible"); pg.wait_for_timeout(100)
-    r0 = pg.evaluate(BOX)
+    pg.wait_for_selector("#astep-a2", state="visible"); pg.fill("#astep-a2", ""); pg.wait_for_timeout(100)      # at rest = empty: the checks before this one leave two lines of spaces in the box
+    r0 =pg.evaluate(BOX)
     check(f"{how}: step note box has rows=1, no resize grip, and rests one line high (30px)", r0["rows"] == 1 and not r0["grip"] and abs(r0["h"] - 30) <= 1, r0)
     pg.fill("#astep-a2", "one"); pg.wait_for_timeout(100); r1 = pg.evaluate(BOX)
     check(f"{how}: one typed line keeps it one line high", abs(r1["h"] - r0["h"]) <= 1, r1)
