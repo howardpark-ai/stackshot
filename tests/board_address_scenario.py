@@ -91,7 +91,6 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import ui as _uipkg
 from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
-from stackshot.web.routes.answers import _watch_token
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
@@ -139,7 +138,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         r = req("GET", under("/"), ADA)
         check("ro: the home at the prefix is served, with the banner", r.status_code == 200 and "ro-banner" in r.text, r.status_code)
         for label, path, data in (("answer", "/items/a1/answer", {"token": _answer_token(ADA, "a1"), "choice": "Ship it", "text": "", "back": ""}),
-                                  ("watch", "/items/a2/watch", {"token": _watch_token(ADA, "a2"), "watch": "1"}), ("for-you", "/for-you/seen", {"id": "all"})):
+                                  ("for-you", "/for-you/seen", {"id": "all"})):
             r = req("POST", under(path), ADA, data=data, headers={"Origin": BOARD})
             check(f"ro: a {label} post at the prefix is refused with the sentence", r.status_code == 503 and _ro.REFUSAL in r.text, (r.status_code, r.text[:200]))
         r = req("GET", under("/runners"), ADA)
@@ -230,10 +229,10 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     for p in MEMBER_GETS:
         r = req("GET", under(p) if p != "/" else under("/"), ADA)
         seen[p] = [r.status_code, r.headers.get("location", ""), inventory(r.text) if r.headers.get("content-type", "").startswith("text/html") else [], r.headers.get("content-type", "")]
-    tok1, tokw = _answer_token(ADA, "a1"), _watch_token(ADA, "a2")
+    tok1 = _answer_token(ADA, "a1")
     wr = {}
     for label, path, data in (("answer", "/items/a1/answer", {"token": tok1, "choice": "Ship it", "text": "", "back": ""}), ("answer back", "/items/a3/answer", {"token": _answer_token(ADA, "a3"), "text": "a note", "back": under("/projects/alpha") + "#x"}),
-                              ("watch", "/items/a2/watch", {"token": tokw, "watch": "1"}), ("for-you", "/for-you/seen", {"id": "all"}), ("prefs", "/prefs/lang", None)):
+                              ("for-you", "/for-you/seen", {"id": "all"}), ("prefs", "/prefs/lang", None)):
         r = req("POST", under(path), ADA, data=data, headers={"Origin": BOARD}) if data is not None else req("POST", under(path), ADA, json={"lang": "en"}, headers={"Origin": BOARD})
         wr[label] = [r.status_code, r.headers.get("location", "")]
     if MODE == "plain":

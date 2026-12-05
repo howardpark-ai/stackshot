@@ -379,6 +379,12 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     rx = [post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": b}, headers={**SAME, "Accept": "application/json"}).json().get("to") for b in ("/?board=a,b&x=1", "/items/a12?board=a", "//evil.example/?board=a", "/?board=a%2Cb", "/?board=a,B")]
     check("home answer: a send from /?board=a,b returns to that combination (`scope`), and a back with any other query, a combination on another page or an address of another origin is dropped",
           rs.status_code == 200 and rs.json() == {"sent": "empty", "to": "/?sent=empty&item=a12&scope=side%2Cmain#task-a-12"} and rx == [None] * 5, (rs.text, rx))
+    # (a guard on the server half only: the server already built these addresses before the row script stopped using them, so these pass on the old code; the client half is asserted in all_boards_scenario and brief_check)
+    r1 = post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": "/?board=side#task-a-12"}, headers={**SAME, "Accept": "application/json"})
+    r0 = post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": "/"}, headers={**SAME, "Accept": "application/json"})
+    check("home answer: a send from /?board=side returns to that one board (`scope`, the sent marker never `board`), one from / with no chip returns to / with no board at all, and an off-site back gets no `to`",
+          r1.json() == {"sent": "empty", "to": "/?sent=empty&item=a12&scope=side#task-a-12"} and r0.json() == {"sent": "empty", "to": "/?sent=empty&item=a12"}
+          and "board=" not in r0.json()["to"] and post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": "https://evil.example/?board=side"}, headers={**SAME, "Accept": "application/json"}).json() == {"sent": "empty"}, (r1.text, r0.text))
     check("home answer: _answer_back keeps (path, anchor) for a known page and None for the rest", _rt_answers._answer_back("/#task-a-5") == ("/", "#task-a-5") and _rt_answers._answer_back("/projects/alpha/sub") == ("/projects/alpha/sub", "")
           and _rt_answers._answer_back("/index.html") == ("/index.html", "") and _rt_answers._answer_back(None) is None and _rt_answers._answer_back("//x") is None)
     c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)

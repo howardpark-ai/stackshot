@@ -1,7 +1,7 @@
 """Home send keeps the folds (a manual check like home_step_send_check.py: it needs the browser, which CI's runner has not; the same page scripts run in node, against a fake
 document, in fold_memory_scenario.py, which CI does run). Starts the server in-process on 127.0.0.1 with a temporary config and fixture data (no live store, no network), signs a
 browser in with the board's cookie and loads the home page in Chromium. It folds a main-column section, a project group and a side-panel section, and opens a section that renders
-closed; then, from a home row, it sends a Done, a Send note and an answer (a card and Send), one after the other. After each send's 303 landing (/?sent=...) and again after the next
+closed; then, from a home row, it sends a Done, a Send note and an answer (a card and Send), one after the other. After each send (the row says Sent where it stands: the page is not reloaded and its address does not change) and again after the next
 live swap, every fold on the page is as the viewer left it, and the stored choices are the same. A second tab of the same browser, loaded before any fold was touched and so still
 showing the defaults, takes a live swap too (before the sends and after each one): it must leave the stored choices as the first tab set them. (That second tab is the case that failed:
 a swapped-in fold that arrives open fires a toggle the listener recorded as a choice.)
@@ -133,12 +133,14 @@ try:
             check(f"{label}: the stale tab's live swap leaves the stored choices of the four folds as the viewer set them", sw and all(st.get(k) == stored0.get(k) for k in FOUR), (sw, show(st), show(stored0)))
         stale_tab("before any send")
 
-        def landing(kind, act):
-            with pg.expect_navigation(url=re.compile(r"[?&]sent="), timeout=15000): act()
-            pg.wait_for_selector("p.isent", timeout=8000); pg.wait_for_timeout(400)
+        def landing(kind, act, row):
+            pg.evaluate("() => { window.__same = 1 }"); u0 = pg.url
+            act()
+            pg.wait_for_selector(f"{row} .bsentline", timeout=15000); pg.wait_for_timeout(400)
+            check(f"{kind}: the page stayed where it was (same address, no reload)", pg.url == u0 and "sent=" not in pg.url and pg.evaluate("() => window.__same === 1"), pg.url)
             on = pg.evaluate(FOLDS); st = pg.evaluate(STORED)
             bad = {k: (base[k], on[k]) for k in base if k in on and base[k] != on[k]}
-            check(f"{kind}: every fold is as it was after the 303 landing", not bad, bad)
+            check(f"{kind}: every fold is as it was after the send", not bad, bad)
             check(f"{kind}: the stored choices of the four folds are unchanged after the landing", all(st.get(k) == stored0.get(k) for k in FOUR), (show(st), show(stored0)))
             swapped = swap_in(pg)
             on2 = pg.evaluate(FOLDS); st2 = pg.evaluate(STORED)
@@ -146,11 +148,11 @@ try:
             check(f"{kind}: every fold is as it was after the next live swap", swapped and not bad2, (swapped, bad2))
             check(f"{kind}: the stored choices are unchanged after the swap", all(st2.get(k) == stored0.get(k) for k in FOUR), (show(st2), show(stored0)))
             stale_tab(kind)
-        landing("Done", lambda: pg.click("li#task-a-1 form.hstep button[value=done]"))
+        landing("Done", lambda: pg.click("li#task-a-1 form.hstep button[value=done]"), "li#task-a-1")
         pg.fill("#astep-a2", "a note"); pg.wait_for_timeout(100)
-        landing("Send note", lambda: pg.click("li#task-a-2 form.hstep button[value=note]"))
+        landing("Send note", lambda: pg.click("li#task-a-2 form.hstep button[value=note]"), "li#task-a-2")
         pg.click("li#task-a-3 form[data-cards] .acard"); pg.wait_for_timeout(100)
-        landing("answer", lambda: pg.click("li#task-a-3 form[data-cards] button[name=act]"))
+        landing("answer", lambda: pg.click("li#task-a-3 form[data-cards] button[name=act]"), "li#task-a-3")
         ctx.close(); br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)

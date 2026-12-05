@@ -252,10 +252,14 @@ def _other(a):
     check("the command: exit 0 with the reason read from --body-file, exit 1 with no body (a missing file is an empty body)", r.returncode == 0 and "from a file" in r.stdout and r2.returncode == 1 and "stackshot/web/tools/get.py:_fmt" in r2.stdout, (r.returncode, r.stdout, r2.returncode, r2.stdout))
     wf = (pathlib.Path(STACK) / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     body_refs = [l for l in wf.splitlines() if "github.event.pull_request.body" in l and not l.lstrip().startswith("#")]
-    HEAVY_RUNS_ON = "${{ fromJSON(vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the one heavy job (`measure`) runs where the repository variable says, else hosted
+    MERGE = "github.event_name == 'merge_group' && '[\"ubuntu-latest\"]' || "   # a merge-queue entry is always hosted
+    FORK = "github.event.pull_request.head.repo.fork && '[\"ubuntu-latest\"]' || "   # a fork's pull request is always hosted
+    HEAVY_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the heavy job (`measure`) runs where the repository variable says, else hosted
+    LIGHT_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"   # the light jobs likewise
+    LIGHT_JOBS = ("shards", "tool-text", "single-writer")
     runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest, `measure` aside
     check("the workflow runs it on pull_request events only, on GitHub's hosted runners (ubuntu-latest), with the body in an environment variable and never in the shell text",
-          "tools/tool_text.py touched" in wf and "github.event_name == 'pull_request'" in wf and len(runs_on) >= 2 and all(r.split("#")[0].strip() in ("runs-on: ubuntu-latest", "runs-on: " + HEAVY_RUNS_ON) for r in runs_on) and sum(r.startswith("runs-on: ${{") for r in runs_on) == 1
+          "tools/tool_text.py touched" in wf and "github.event_name == 'pull_request'" in wf and len(runs_on) >= 2 and all(r.split("#")[0].strip() in ("runs-on: ubuntu-latest", "runs-on: " + HEAVY_RUNS_ON, "runs-on: " + LIGHT_RUNS_ON) for r in runs_on) and sum(r.startswith("runs-on: ${{") for r in runs_on) == 1 + len(LIGHT_JOBS)
           and len(body_refs) >= 1 and all(r.strip().startswith("PR_BODY:") for r in body_refs), (runs_on, body_refs))
     # Every job of the three workflows runs on ubuntu-latest, tests.yml's `measure` aside (its runner is the repository variable HEAVY_RUNNER, hosted while that is unset).
     import yaml
@@ -263,8 +267,8 @@ def _other(a):
     for f in ("tests.yml", "clean-text.yml", "suitemap-refresh.yml"):
         text = (pathlib.Path(STACK) / ".github/workflows" / f).read_text(encoding="utf-8"); y = yaml.safe_load(text)
         sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items()]
-    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER, else ubuntu-latest)",
-          all(r == ("ubuntu-latest" if (f, n) != ("tests.yml", "measure") else HEAVY_RUNS_ON) for f, rs in sw.items() for n, r in rs)
+    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER) and its light jobs (LIGHT_RUNNER), each else ubuntu-latest and always ubuntu-latest for a merge-queue entry and for a fork's pull request",
+          all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
           and sum(len(rs) for rs in sw.values()) == 11, sw)   # tests.yml: proof (main's read of the queue's run), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
 
     # ================================================================= 5. the generated what-changed line

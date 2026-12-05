@@ -224,7 +224,7 @@ with TestClient(app, base_url=BOARD) as c:
             resp = c.request(m, url, data={"token": "x", "choice": "Ship"}, headers={"Origin": BOARD})
             if not (resp.status_code == 503 and REFUSAL in resp.text): bad.append((m, path, resp.status_code, resp.text[:80]))
     check("every custom route answers POST, PUT, PATCH and DELETE 503 with the one sentence (never 405, never its handler)", not bad, bad[:5])
-    for path in ("/items/a1/answer", "/items/a1/watch", "/for-you/seen", "/landed/clear", "/landed/unclear", "/landed/seen", "/client/for-you/seen", "/client/items/a1/watch", "/audit/now"):
+    for path in ("/items/a1/answer", "/for-you/seen", "/landed/clear", "/landed/unclear", "/landed/seen", "/client/for-you/seen", "/audit/now"):
         resp = c.post(path, data={"token": "x"}, headers={"Origin": BOARD})
         check(f"POST {path}: 503 with the one sentence", resp.status_code == 503 and REFUSAL in resp.text, (resp.status_code, resp.text[:120]))
     resp = c.get("/audit/now")

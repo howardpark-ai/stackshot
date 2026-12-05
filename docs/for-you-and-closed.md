@@ -1,6 +1,6 @@
 # The For you list and the Closed page
 
-What this page covers: the list of notices for the owner, Watch and Mute, the Slack post for an urgent row, the machine-token routes of the web form, and the Landed list that is now the Closed page. Back to the [README](../README.md).
+What this page covers: the list of notices for the owner, the Slack post for an urgent row, the machine-token route of the web form, and the Landed list that is now the Closed page. Back to the [README](../README.md).
 
 **The For you list** (its rules in `stackshot/notify/foryou.py`, its file in `stackshot/service/foryou.py`). A notice that is for the owner himself is a row in a list, never a turn
 of a front agent. Rows live in `<state>/for-you.json` (a small JSON file, written whole and swapped in with `os.replace`), newest first, at most 200;
@@ -9,18 +9,16 @@ move to `needs: decision`, failed check (`wait_failed`) or a due date within 24 
 sends to `[release] report_to` (default `projects/example`) goes to the builder only, and the owner hears of it through the item the release serves. A row of a kind that is no longer listed (the old `release_failed`) is dropped when the file is read. A row is made when the state change is saved (`writes.save` in `service/writes.py` → `_foryou_on_save`, in `stackshot/service/foryou_events.py`, with its rules in `stackshot/notify/foryou_rows.py`), so a session's
 write, the server's own pass and the done check all count; his own answer on the board makes no row, and takes the item's decision row off the list.
 **Watched by default:** an item with a `said` entry, a quoted attribution or a board answer of his on it, and an item that waits on his decision.
-**Watch / Mute** is per item, set on the item's page (a button each, behind the board's sign-in, the page's token and the board's own origin) and stored
-in the same file; Mute stops rows for that item, Watch adds an unwatched one, Default removes the flag. The router's automatic `[for <owner>]` passes of
+There is no per-item Watch / Mute: every item is watched by the rule above (the item page's "For you" block and the `flags` map were removed; a `flags` key left in an old `for-you.json` is ignored on read and gone at the next write). The router's automatic `[for <owner>]` passes of
 a close are gone with this (the `close-words` rule now only rules an old notice merged); a message a session sends on purpose with `[for <owner>]` is
 not touched. **Slack:** stackshot has no Slack posting path of its own (anchor-hub only receives Slack), so an urgent row calls
 `_for_you_slack_post` (stackshot/service/foryou_slack.py, with its words in `stackshot/notify/slack.py`), which runs `[for_you] slack_command` (or the row's member's own `[[members]] slack_command`, when it has one; a row of a member other than the first stores that member's name) (an argv, the row's text on its standard input; empty = no Slack, the row only);
 a row is posted once (`slacked`). The post runs on a worker thread of its own, in a session of its own, and a command that outlives `_FORYOU_SLACK_TIMEOUT` (30 s, in stackshot/service/foryou_slack.py) is killed with its whole process group. A failed post is logged and tried again by the due-date pass, at most 3 tries in all (`slack_tries` on the row) and only while the row is under 24 h old. A `for-you.json` that does not parse is moved aside to `for-you.json.bad-<epoch>` and the list starts empty (ids go on from the highest one still readable, else from the clock). If a close with his words cannot be written as a row, the old `[for <owner>]` notice goes to the front owner and the writer's reply says so. The board page carries a "For you" section (item link, what happened, when in the instance timezone, a "seen" button, "mark all seen");
-`stackshot/fleet/client.py get for-you` prints `{"generated", "rows": [{id, kind, item, project, what, url, urgent, ts, when, slacked}], "flags": {item: "watch" | "mute"}}` as JSON.
+`stackshot/fleet/client.py get for-you` prints `{"generated", "rows": [{id, kind, item, project, what, url, urgent, ts, when, slacked}]}` as JSON.
 
-**For the fleet tool's web server**, which holds the machine token and has no board cookie or page token, the same two writes are machine-token routes:
-`POST /client/for-you/seen` (mark a row, or all, seen) and `POST /client/items/{key}/watch` (Watch / Mute / Default; `stackshot/fleet/client.py post for-you-seen`
-and `stackshot/fleet/client.py post watch`). They are the New session form's caller only (a live pass of an approved caller key whose label covers `sender`, `form_pass_ok` in `stackshot/service/caller_pass.py`; a machine token that is not a key is refused; see [A caller's own key](client-contract.md#a-callers-own-key)). Any other caller gets 403 with the reason: a session
-that holds the machine token must not be able to mute his items or clear his list. Each change is logged to stderr with the sender and publishes the board.
+**For the fleet tool's web server**, which holds the machine token and has no board cookie or page token, the same write is a machine-token route:
+`POST /client/for-you/seen` (mark a row, or all, seen; `stackshot/fleet/client.py post for-you-seen`). It is the New session form's caller only (a live pass of an approved caller key whose label covers `sender`, `form_pass_ok` in `stackshot/service/caller_pass.py`; a machine token that is not a key is refused; see [A caller's own key](client-contract.md#a-callers-own-key)). Any other caller gets 403 with the reason: a session
+that holds the machine token must not be able to clear his list. Each change is logged to stderr with the sender and publishes the board.
 (The label is the caller's own word, as for the form's other calls: the key is what the pass proves.)
 
 **The Landed list** (its rules in `stackshot/notify/landed.py`, its file in `stackshot/service/landed.py`; kept until he clears it). An item an agent finishes and closes reached him only when his words

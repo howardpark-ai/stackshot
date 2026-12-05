@@ -314,6 +314,9 @@ async def projects_page(request: Request):
     g = _ui_guard(request)
     if g is not None:
         return g
+    from stackshot.web.routes import my_boards as _mb
+    if (shell := _mb.view_redirect(request, "/projects")) is not None:      # `/<board>/projects` is `/projects?board=<board>` in the `/` shell
+        return shell
     from starlette.concurrency import run_in_threadpool
 
     from stackshot.web.ui import render as r2
@@ -367,7 +370,7 @@ async def landed_seen(request: Request):
 
 
 def _runners_switch_token(email: str, box: str) -> str:
-    """The Disable / Enable form's token on the CI runners page: an HMAC over the signed-in address and the machine, as _watch_token, under its own label."""
+    """The Disable / Enable form's token on the CI runners page: an HMAC over the signed-in address and the machine, as _answer_token, under its own label."""
     import hashlib, hmac
     return hmac.new(_ui_key(), f"runners-switch\x00{email}\x00{box}".encode(), hashlib.sha256).hexdigest()
 
@@ -388,6 +391,9 @@ async def site_runners(request: Request):
     g = _admin.guard(request)
     if g is not None:
         return g
+    from stackshot.web.routes import my_boards as _mb
+    if (shell := _mb.view_redirect(request, "/runners")) is not None:      # `/<board>/runners` is `/runners?board=<board>` in the `/` shell
+        return shell
     from starlette.concurrency import run_in_threadpool
     token = _runners_token_maker(request)
 
@@ -479,6 +485,9 @@ async def audits_page(request: Request):
     g = _admin.guard(request)
     if g is not None:
         return g
+    from stackshot.web.routes import my_boards as _mb
+    if (shell := _mb.view_redirect(request, "/audits")) is not None:      # `/<board>/audits` is `/audits?board=<board>` in the `/` shell
+        return shell
     from starlette.concurrency import run_in_threadpool
 
     from stackshot.web.ui import render as r2

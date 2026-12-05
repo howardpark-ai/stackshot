@@ -29,7 +29,9 @@ CSS = """
 nav.bchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-flex;align-items:center;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
 nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
 header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
-header.top .bsw.acct{flex:0 1 auto;min-width:0}header.top .acct-n{border:0;padding:4px 6px;margin-left:-6px;font-size:18px;font-weight:700;line-height:1.3;color:var(--acc);overflow-wrap:anywhere}header.top .acct-n:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+header.top .hbar:has(.acct-n){padding-right:calc(32px + 3 * var(--ico))}header.top .acct-n{overflow-wrap:anywhere}header.top .acct-n,header.top .acct-n a{color:var(--fg)}
+dialog.lgd{box-sizing:border-box;width:min(320px,calc(100vw - 32px));margin:auto;padding:0;border:1px solid var(--mut);border-radius:10px;background:var(--bg);color:var(--fg);box-shadow:0 6px 18px rgba(0,0,0,.35)}dialog.lgd::backdrop{background:rgba(0,0,0,.5)}
+dialog.lgd .lgd-b{padding:20px 20px 16px}dialog.lgd .lgd-q{margin:0 0 16px;font-size:16px;font-weight:600;line-height:1.4}dialog.lgd .lgd-r{display:flex;justify-content:flex-end;gap:8px}dialog.lgd .lgd-f{margin:0}@media(pointer:coarse){dialog.lgd .b{min-height:44px}}
 header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}
 section.bsec{margin:0 0 8px}
 section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:12px 0 6px;padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line)}
@@ -84,7 +86,7 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
     toks = _rows.parse(markup)
     if toks is None:
         return ""
-    out, rid = [], False
+    out, rid, undrawn = [], False, False
     for t in toks:
         if rid:      # the text after <span class="ir-id">: the id, which reads <name>#<n>
             rid = False
@@ -92,6 +94,11 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
                 out.append(with_board(name, t))
                 continue
             out.append(_e(name) + "#")
+        if undrawn:      # the words of the one-line row home_rows draws for a row it cannot keep: in this page's language
+            undrawn = False
+            if isinstance(t, str):
+                out.append(_e(_t("boards.row.undrawn")))
+                continue
         if isinstance(t, str):
             out.append(t)
         elif isinstance(t, _rows.End):
@@ -99,6 +106,7 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
         else:
             out.append(_start(t, name, prefix))
             rid = t.tag == "span" and t.attrs == (("class", "ir-id"),)
+            undrawn = t.tag == "span" and t.attrs == (("class", _rows.UNDRAWN),)
     return "".join(out)
 
 

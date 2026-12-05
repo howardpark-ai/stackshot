@@ -1105,7 +1105,7 @@ pbx = pl / "box"
 STUB_CONFIG = ('import os, sys\n'      # what deploy.sh asks config.py: the port (a script), runner_process() (an import, read from RT_RUNNER: "unit" when unset, an error for "boom" = a config that cannot be read) and state() (the runner's files, RT_STATE)
                'from pathlib import Path\n'
                'def runner_process():\n    v = os.environ.get("RT_RUNNER") or "unit"\n    if v == "boom": raise RuntimeError("the config cannot be read")\n    return v\n'
-               'def state(*parts): return Path(os.environ["RT_STATE"], *parts)\n'
+               'def state(*parts):\n    c = os.environ.get("STACKSHOT_CONFIG")\n    if c and not Path(c).is_file(): raise RuntimeError("the config cannot be read")      # a config that is named but missing: no state, as the real one\n    return Path(os.environ["RT_STATE"], *parts)\n'
                'if sys.argv[1:] == ["get", "server.port"]:\n'      # a board's own config (STACKSHOT_CONFIG names a file with a `port = N` line) answers its port, the main one "1"
                '    f = os.environ.get("STACKSHOT_CONFIG", "")\n    print(Path(f).read_text().split("port =")[1].split()[0] if f and Path(f).is_file() else "1")\n')
 STUB_SCOPE = 'server_ctl() { echo "server_ctl $*" >> "${RT_LOG:-/dev/null}"; }\nxdg_repair() { :; }\nstandby() { [ "${RT_STANDBY:-}" = 1 ]; }\n'      # units/scope.sh without systemd: the server's control logs, and a standby is RT_STANDBY=1
@@ -1113,11 +1113,16 @@ def stub_tree(b, template):
     """The files of a throwaway checkout that deploy.sh reads: its own deploy.sh, a config.py stub, the runner's file module (the real one: the heartbeat check reads what the runner writes through it) and a scope.sh and install.sh stub.
     `template`: the minute unit's template is in the tree (a commit from after the unit was added) or not (from before)."""
     shutil.copy(os.path.join(STACK, "deploy.sh"), b / "deploy.sh"); (b / "units").mkdir(exist_ok=True); (b / "stackshot/core").mkdir(parents=True, exist_ok=True); (b / "stackshot/core/config.py").write_text(STUB_CONFIG)
+    for pk in ("stackshot", "stackshot/core"): (b / pk / "__init__.py").write_text("")      # a regular package, so a real stackshot installed in the python on PATH (an editable install) never wins over the stub: deploy.sh runs from this folder, which comes first on sys.path
     for m in ("runner_files", "filecache", "readonly", "readonly_backstop", "readonly_standby"): shutil.copy(os.path.join(STACK, f"stackshot/core/{m}.py"), b / f"stackshot/core/{m}.py")
     (b / "units/scope.sh").write_text(STUB_SCOPE)
     (b / "install.sh").write_text('#!/bin/sh\necho "install.sh $*" >> "${RT_LOG:-/dev/null}"\nif [ "$1" = minute-off ]; then [ -n "${RT_OFF_FAILS:-}" ] && exit 1; rm -f "$HOME/.config/systemd/user/stackshot-minute.service"; fi\nexit 0\n'); (b / "install.sh").chmod(0o755)
     if template: (b / "units/stackshot-minute.service.in").write_text("[Unit]\n")
 stub_tree(pbx, template=False)
+fk = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-fakeinstall-")); dirs.append(fk)      # a regular stackshot package elsewhere on PYTHONPATH, as an editable install in the python on PATH is
+(fk / "stackshot/core").mkdir(parents=True); (fk / "stackshot/__init__.py").write_text(""); (fk / "stackshot/core/__init__.py").write_text(""); (fk / "stackshot/core/config.py").write_text("def runner_process(): return 'installed'\n")
+pr = subprocess.run(["python3", "-c", "from stackshot.core import config as c; print(c.runner_process())"], cwd=pbx, env={**genv, "PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(fk), "RT_RUNNER": ""}, capture_output=True, text=True, timeout=60)
+check("the stub tree is a regular package: deploy.sh's own probe of runner_process() reads the stub's answer, not that of a regular stackshot installed elsewhere on the path", pr.stdout.strip() == "unit", (pr.stdout, pr.stderr))
 g("add", "-A", cwd=pbx); g("commit", "-qm", "older base: before the minute unit", cwd=pbx); pold = g("rev-parse", "HEAD", cwd=pbx)
 (pbx / "units/stackshot-minute.service.in").write_text("[Unit]\n")
 g("add", "-A", cwd=pbx); g("commit", "-qm", "base", cwd=pbx); pbase = g("rev-parse", "HEAD", cwd=pbx)
@@ -1191,12 +1196,12 @@ rc, units_, got, out = plan_units("units/stackshot-minute.service.in", home=HOME
 check("deploy.sh --dry-run of a rollback of the minute unit's own file: it alone", rc == 0 and units_ == [M_], (rc, got, out[-300:]))
 
 OLD_DEPLOY = '#!/bin/sh\n# a deploy.sh from before the minute unit: it knows the rollback hand-off (DEPLOY_ROLLED_BACK_FROM) and nothing of the unit\necho "old deploy.sh ran from=${DEPLOY_ROLLED_BACK_FROM:-none}" >> "$RT_LOG"\n[ -z "${RT_OLD_FAILS:-}" ] || exit 1\nexit 0\n'
-def real_deploy(files, home, rollback=False, tripped=False, runner="", standby=False, predates=False, active="active", beat="fresh", off_fails=False, wait=None, mainpid=4242, beatpid=None, old_fails=False, timeout=120, refused="", boards=(), board_fail="", curl_fail=""):
+def real_deploy(files, home, rollback=False, tripped=False, runner="", standby=False, predates=False, active="active", beat="fresh", off_fails=False, wait=None, mainpid=4242, beatpid=None, old_fails=False, timeout=120, refused="", boards=(), board_fail="", curl_fail="", minutes=()):
     """The real deploy.sh, run for real (not --dry-run) in a throwaway checkout, with systemctl, the server's control, install.sh, uv and curl stubs that log to one file → (rc, stdout, the log's lines).
     The home is a copy (the stub install.sh removes the minute unit's file there, as the real one does). `predates`: the rollback's target has no template of the minute unit and an older deploy.sh (a stub that only logs).
     The systemctl stub answers is-active for the minute unit with `active` ("active", "inactive", "failed"), its MainPID with `mainpid`, and writes its heartbeat (status.json under RT_STATE/minute) at its restart as `beat` says: "fresh", "none" or
     "stale" (an hour old), as the process `beatpid` (the MainPID by default). `boards`: per-board units the stub lists, (name, state, port, own_config): the unit `stackshot-board-<name>.service` in `state` ("active" or "inactive"), whose config says `port = <port>` and which its unit
-    names in its Environment (own_config) or leaves to the default place under ~/.config/stackshot/boards; `board_fail`: space-separated units whose restart fails; `curl_fail`: a port whose /healthz never answers. `old_fails`: the older deploy.sh of a `predates` rollback exits 1. A run that is not over in `timeout` seconds is stopped and returns rc -999 (a failed check, not a hung suite)."""
+    names in its Environment (own_config) or leaves to the default place under ~/.config/stackshot/boards; `minutes`: board names whose hand-made per-board runner unit `stackshot-minute-<name>.service` the stub lists as active; `board_fail`: space-separated units (server or runner) whose restart fails; `curl_fail`: a port whose /healthz never answers. `old_fails`: the older deploy.sh of a `predates` rollback exits 1. A run that is not over in `timeout` seconds is stopped and returns rc -999 (a failed check, not a hung suite)."""
     d = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-mdeploy-")); dirs.append(d)
     g("init", "-q", "--bare", "-b", "main", str(d / "origin.git")); g("clone", "-q", str(d / "origin.git"), str(d / "box")); b = d / "box"
     stub_tree(b, template=not predates)
@@ -1216,7 +1221,8 @@ def real_deploy(files, home, rollback=False, tripped=False, runner="", standby=F
     systemctl = ('echo "systemctl $*" >> "$RT_LOG"\n'
                  'case "$*" in\n'
                  '  *reset-failed*stackshot-minute*) if [ -e "$RT_TRIP" ]; then rm -f "$RT_TRIP"; else echo "Unit stackshot-minute.service not loaded." >&2; exit 1; fi ;;\n'
-                 '  *restart*stackshot-minute*) [ -e "$RT_TRIP" ] && { echo "Start request repeated too quickly." >&2; exit 1; }\n'
+                 '  *restart*stackshot-minute*) for a; do u=$a; done; case " $RT_BOARD_FAIL " in *" $u "*) echo "Job failed." >&2; exit 1 ;; esac\n'
+                 '     [ -e "$RT_TRIP" ] && { echo "Start request repeated too quickly." >&2; exit 1; }\n'
                  '     mkdir -p "$RT_STATE/minute"; case "$RT_BEAT" in\n'
                  '       fresh) python3 -c \'import json, os, sys, time; open(sys.argv[1], "w").write(json.dumps({"pid": int(os.environ["RT_BEATPID"]), "heartbeat": time.time(), "ticks": []}))\' "$RT_STATE/minute/status.json" ;;\n'
                  '       stale) python3 -c \'import json, os, sys, time; open(sys.argv[1], "w").write(json.dumps({"pid": int(os.environ["RT_BEATPID"]), "heartbeat": time.time() - 3600, "ticks": []}))\' "$RT_STATE/minute/status.json" ;;\n'
@@ -1234,7 +1240,7 @@ def real_deploy(files, home, rollback=False, tripped=False, runner="", standby=F
     env = {**genv, "PATH": f"{d}/bin:" + os.environ.get("PATH", ""), "HOME": str(h), "RT_LOG": str(d / "log"), "RT_TRIP": str(d / "tripped"), "RT_RUNNER": runner, "RT_STANDBY": "1" if standby else "",
            "RT_STATE": str(d / "state"), "RT_ACTIVE": active, "RT_BEAT": beat, "RT_OFF_FAILS": "1" if off_fails else "", "DEPLOY_MINUTE_WAIT": str(wait if wait is not None else 20),
            "RT_MAINPID": str(mainpid), "RT_BEATPID": str(mainpid if beatpid is None else beatpid), "RT_OLD_FAILS": "1" if old_fails else "", "RT_REFUSED": refused,
-           "RT_BOARDS": " ".join(f"stackshot-board-{n_}.service:{st_}" for n_, st_, _, _ in boards), "RT_BOARD_FAIL": board_fail, "RT_CURL_FAIL": curl_fail, "DEPLOY_BOARD_WAIT": "2"}
+           "RT_BOARDS": " ".join([f"stackshot-board-{n_}.service:{st_}" for n_, st_, _, _ in boards] + [f"stackshot-minute-{m_}.service:active" for m_ in minutes]), "RT_BOARD_FAIL": board_fail, "RT_CURL_FAIL": curl_fail, "DEPLOY_BOARD_WAIT": "2"}
     cmd = ["bash", str(b / "deploy.sh")]
     if rollback: env.update(DEPLOY_ROLLBACK="1", DEPLOY_TO=base, DEPLOY_LOCK_FILE=str(d / "deploy.lock")); cmd = ["flock", str(d / "deploy.lock")] + cmd
     rc_, text_ = run_alarm(cmd, timeout, cwd=b, env=env)
@@ -1250,7 +1256,7 @@ check("deploy.sh reinstalls the units with --force-host and never a bare `instal
       "install.sh units --force-host" in log and "install.sh units" not in log, log)
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE)
 check("deploy.sh, no minute unit installed, the same change: the server restarted, nothing asked about the minute unit, nothing said about it", rc == 0 and "server_ctl restart stackshot.service" in log
-      and not any("minute" in l for l in log) and "stackshot-minute" not in out, (rc, log, out[-300:]))
+      and not any("minute" in l and "list-units" not in l for l in log) and "stackshot-minute" not in out, (rc, log, out[-300:]))
 # the per-board server units (stackshot-board-<name>.service): restarted with the server when systemd lists them active, each one's /healthz waited for at the port of its own config
 BS, BT = "stackshot-board-second.service", "stackshot-board-trial.service"
 B2, BT_ = ("second", "active", 8101, True), ("trial", "active", 8102, False)      # second names its config in its unit; trial's is at the default place
@@ -1275,6 +1281,29 @@ check("deploy.sh, a board unit whose restart fails: one WARNING line as the fron
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, boards=(B2, BT_), curl_fail="8101")
 check("deploy.sh, a restarted board whose /healthz never answers: the deploy fails (exit 1) naming the unit and the port, and the other board is still checked",
       rc == 1 and f"{BS}: /healthz did not answer on port 8101 within 2 s" in out and f"{BT}: healthz ok" in out and "a board's health check failed after the deploy" in out, (rc, log, out[-500:]))
+# a board's own minute runner (stackshot-minute-<board>.service, made by hand beside install.sh): in the plan and restarted (reset-failed first) after the board servers, a heartbeat waited for, a failure a WARNING only
+MD = "stackshot-minute-second.service"
+rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(B2, BT_), minutes=("second",))
+check("deploy.sh, an active per-board minute unit, a code change: in the plan, reset-failed then restarted after the board servers, said once, its heartbeat seen after the boards' /healthz, the main runner restarted as before",
+      rc == 0 and any(l.startswith("restarts:") and MD in l.split() and M_ in l.split() for l in out.splitlines()) and 0 <= at(log, f"systemctl --user restart {BT}") < at(log, f"systemctl --user reset-failed {MD}") < at(log, f"systemctl --user restart {MD}")
+      and out.count(f"  restarted {MD}\n") == 1 and out.count(f"restarted {M_}") == 1 and f"{MD}: running (heartbeat seen)" in out and 0 <= out.find(f"{BT}: healthz ok") < out.find(f"{MD}: running") and f"WARNING: {MD}" not in out, (rc, log, out[-600:]))
+rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, minutes=("second",), board_fail=MD)
+check("deploy.sh, a per-board minute unit whose restart fails: one WARNING line naming it, no restart said, the deploy exits 0",
+      rc == 0 and out.count(f"WARNING: {MD} could not be restarted: systemctl --user status {MD}") == 1 and f"restarted {MD}" not in out and "healthz ok at" in out, (rc, log, out[-500:]))
+rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, minutes=("second",), beat="none", wait=0)
+check("deploy.sh, a per-board minute unit that shows no heartbeat: one WARNING line naming it, the deploy exits 0", rc == 0 and out.count(f"WARNING: {MD} is active and shows no runner heartbeat") == 1 and f"restarted {MD}" in out, (rc, log, out[-500:]))
+# the fallback: a hand-made minute unit that names no STACKSHOT_CONFIG reads its board's config (the board unit's own, else the board folder's default place); the stub's state() fails for a config that is named but missing
+MT = "stackshot-minute-trial.service"
+rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(BT_,), minutes=("trial",))
+check("deploy.sh, a per-board minute unit with no STACKSHOT_CONFIG whose board's config is at the default place, heartbeat written: the heartbeat is read through that config, no WARNING",
+      rc == 0 and f"{MT}: running (heartbeat seen)" in out and f"WARNING: {MT}" not in out, (rc, log, out[-500:]))
+rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(BT_,), minutes=("trial",), beat="none", wait=0)
+check("deploy.sh, the same unit and config but no heartbeat: the one WARNING line naming the unit and that no heartbeat record was seen",
+      rc == 0 and out.count(f"WARNING: {MT} is active and shows no runner heartbeat") == 1 and "no heartbeat record" in out, (rc, log, out[-500:]))
+rc, out, log, gone = real_deploy(("docs/readme.md",), HOME_MIN, minutes=("second",))
+check("deploy.sh, a docs-only change with a per-board minute unit: not restarted, not asked about", rc == 0 and not any("stackshot-minute-" in l or "list-units" in l for l in log) and "restarted" not in out, (rc, log, out[-300:]))
+rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(B2,))
+check("deploy.sh, no per-board minute unit on the host: nothing restarted, checked or printed for one, the deploy is as before", rc == 0 and not any("stackshot-minute-" in l and "list-units" not in l for l in log) and "stackshot-minute-" not in out and f"restarted {M_}" in out, (rc, log, out[-400:]))
 REFUSED = "publish: refused on box-a, which is not the server host: [release] deploy_ssh says the server runs on 192.0.2.7. Nothing was fetched, written, committed or pushed"
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, refused=REFUSED)
 warns = [l for l in out.splitlines() if "republish" in l]
@@ -1287,7 +1316,7 @@ rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, rollbac
 check("deploy.sh rollback (both steps), minute unit installed: the good tree's own deploy.sh restarts the server and then the minute unit, and checks health", rc == 0 and out.count("rolling back") == 2
       and 0 <= at(log, "server_ctl restart stackshot.service") < at(log, f"systemctl --user restart {M_}") and "healthz ok" in out, (rc, log, out[-400:]))
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, rollback=True)
-check("deploy.sh rollback, no minute unit installed: the server only", rc == 0 and "server_ctl restart stackshot.service" in log and not any("minute" in l for l in log), (rc, log, out[-300:]))
+check("deploy.sh rollback, no minute unit installed: the server only", rc == 0 and "server_ctl restart stackshot.service" in log and not any("minute" in l and "list-units" not in l for l in log), (rc, log, out[-300:]))
 
 # the start limit: once it has tripped, systemd refuses a restart ("Start request repeated too quickly") until reset-failed has cleared the count, and the deploy runs under set -e
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, tripped=True)
@@ -1341,7 +1370,7 @@ check("deploy.sh --dry-run, unit installed, the box is a read-only standby: the 
 rc, units_, got, out = plan_units("docs/notes.md", home=HOME_MIN, standby=True)
 check("deploy.sh --dry-run, a docs-only change on a standby at unit: nothing restarts (the standby has no runner to replace)", rc == 0 and units_ == [] and "note:" not in out, (rc, got, out[-300:]))
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, standby=True)
-check("deploy.sh, unit installed on a standby: the server restarted, the minute unit neither reset nor restarted nor looked at", rc == 0 and "server_ctl restart stackshot.service" in log and not any("minute" in l and l.startswith("systemctl") for l in log), (rc, log, out[-300:]))
+check("deploy.sh, unit installed on a standby: the server restarted, the minute unit neither reset nor restarted nor looked at", rc == 0 and "server_ctl restart stackshot.service" in log and not any("minute" in l and "list-units" not in l and l.startswith("systemctl") for l in log), (rc, log, out[-300:]))
 
 # a config that cannot be read counts as "unit": install.sh decides, and deploy.sh keeps the runner it has (a restart is harmless, a missing one is not)
 rc, units_, got, out = plan_units("stackshot/web/minute.py", home=HOME_MIN, runner="boom")
@@ -1363,7 +1392,7 @@ check("...control: a rollback to a commit that has the unit takes no such step a
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, rollback=True, predates=True)
 check("deploy.sh rollback to a commit from before the unit, unit installed: install.sh minute-off runs FIRST, then the older commit's own deploy.sh (which restarts the server and knows no unit); the unit file is gone, and the new deploy.sh never restarts or looks at it",
       rc == 0 and 0 <= at(log, "install.sh minute-off") < next((i for i, l in enumerate(log) if l.startswith("old deploy.sh ran from=")), -1) and not gone
-      and not any(l.startswith("systemctl") and "minute" in l for l in log) and "removal this deploy runs first" in out, (rc, log, out[-500:]))
+      and not any(l.startswith("systemctl") and "minute" in l and "list-units" not in l for l in log) and "removal this deploy runs first" in out, (rc, log, out[-500:]))
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, rollback=True, predates=True, off_fails=True)
 box, base_sha = real_deploy.last
 check("...a minute-off that fails stops the rollback with the checkout untouched: nonzero exit, the reason on stderr, the older deploy.sh never run, the unit file still there (a runner still exists), HEAD still the newer commit",

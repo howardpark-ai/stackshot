@@ -183,7 +183,7 @@ ROW_PUT_AWAY = """(s) => { const li = document.querySelector(s); if (!li) return
 
 def row_put_away(pg, i):
     """(whether, the row now) once the row of a sent item has no box to send it twice, waiting up to 10 s. Two rows are right: the one the panel marked (class `sent`, a Sent line, the box hidden),
-    and the one the lists' own refresh drew from the board after the answer (the item no longer asks, so no box and no mark). Which of the two is on the page when this reads depends on the timing
+    and the one the lists' own refresh drew from the board after the answer (the item no longer asks, so no box, and the page puts one Sent line back, dimmed). Which of the two is on the page when this reads depends on the timing
     of that refresh, so neither is asserted alone; a box that is still there and shown, or a mark with no Sent line, is what fails."""
     try:
         pg.wait_for_function(ROW_PUT_AWAY, arg=row(i), timeout=10000)
@@ -596,10 +596,87 @@ def sc_double(pg, say):
     rowheld[0].abort()
     # a row's own send, to its end: the page it comes back as ends that draft
     home(pg); tokened(pg, c)
-    with pg.expect_navigation():
-        pg.evaluate(ROW_SEND, row(c))
-    pg.wait_for_selector("p.isent"); kept = pg.evaluate(STORED)
+    where = pg.evaluate("() => [location.href, Math.round(window.scrollY)]"); pg.evaluate("() => { window.__same = 1 }")
+    pg.evaluate(ROW_SEND, row(c))
+    pg.wait_for_selector(row(c) + ".sent"); kept = pg.evaluate(STORED)
     say("a row's own send records once and leaves no draft of it", len(answers(c)) == 1 and f'"a{c}"' not in kept, (answers(c), kept))
+    say("…and the page stays where it was: same address and scroll, the document not reloaded, the row marked sent in place",
+        pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]") == where + [True], (where, pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same]")))
+
+
+ROW_WATCH = """(s) => { window.__rowlog = []; const t0 = performance.now(); let last = '';
+    new MutationObserver(() => { const r = document.querySelector(s), f = r && r.querySelector('form.hanswer');
+        const v = r ? [r.querySelectorAll('.bsentline').length, r.classList.contains('sent'), !!f, !!f && f.hidden].join() : 'no row';
+        if (v !== last) { last = v; window.__rowlog.push([Math.round(performance.now() - t0), v]) } }).observe(document.body, {childList: true, subtree: true, attributes: true}) }"""      # [ms after the send, "Sent lines, dimmed, has a form, form hidden"] at each change of the row
+
+STEP_ITEM = dict(ask=None, opts=None, state="your-step", step="run the one line `true`", needs=["home-here"])
+TRIGGERS = {      # what a person does on the row, each one the form's own submit
+    "option pick": lambda pg, n: pg.evaluate(ROW_SEND, row(n)),
+    "comment": lambda pg, n, t="why is this the one to ship?": (rowtype(pg, n, t), pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[name=act]')) }", row(n))),
+    "Done": lambda pg, n: pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[value=done]')) }", row(n)),
+    "step note": lambda pg, n, t="a note, the step stays open": (rowtype(pg, n, t), pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[value=note]')) }", row(n))),
+}
+
+
+def inplace(pg, say, kind, url, width):
+    """a row's send keeps the page where it was: the same address (path and query), scroll and document, nothing navigated, the row says Sent. `url` is the page the row is on (a chip's `/?board=main` is read by the page
+    script the same way on this one-board server: the query rides in the address and must come out of the send unchanged)."""
+    n = fresh(**(STEP_ITEM if kind in ("Done", "step note") else {})); tag = f"{kind} at {width}px on {url}"
+    pg.set_viewport_size({"width": width, "height": 844 if width < 800 else 800})
+    pg.goto(BOARD + "/"); pg.evaluate("() => sessionStorage.clear()"); pg.goto(BOARD + url); pg.wait_for_selector(f"{row(n)} a.ir-link", state="attached"); tokened(pg, n)
+    pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", row(n)); pg.wait_for_timeout(200)
+    before = pg.evaluate("() => { window.__same = 1; return [location.href, Math.round(window.scrollY)] }")
+    bodies = []; pg.on("request", lambda q: bodies.append(q.post_data or "") if q.method == "POST" and q.url.endswith(f"/items/a{n}/answer") else None)
+    pg.evaluate(ROW_WATCH, row(n))      # what the row went through after the send, for the message of a check that fails
+    TRIGGERS[kind](pg, n)
+    ok = soon(pg, "(s) => !!document.querySelector(s + ' .bsentline')", row(n)); pg.wait_for_timeout(300)
+    after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]")
+    say(f"{tag}: the row says Sent in place and the page stays where it was (same address and query, same scroll, same document)", ok and after == before + [True] and "sent=" not in after[0],
+        (before, after, pg.evaluate("() => window.__rowlog")))
+    if kind in ("comment", "step note", "Done"):      # words typed with no pick are the decision (act=answer), a step note or a Done ends the step: the server takes the ask or the step off, the item asks no more, so the row is dimmed as Sent and its form put away (the `rowAgain` dim branch)
+        say(f"{tag}: the item asks no more, so the row is dimmed as Sent, its form put away, with one Sent line", soon(pg, "(s) => { const l = document.querySelector(s); const f = l && l.querySelector('form.hanswer'); return !!l && l.classList.contains('sent') && (!f || f.hidden) && l.querySelectorAll('.bsentline').length === 1 }", row(n)),
+            pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 300)", row(n)))
+
+
+NEW_ASK = "Decide: whether to hold the release for a week · Recommend: hold · Stakes: the fix is not tested yet · By: no date"
+NEW_OPTS = [{"label": "Hold", "line": "Hold the release a week", "recommended": True}, {"label": "Go", "line": "Release it now", "recommended": False}]
+
+
+def sc_inplace_again(pg, say):
+    """a send that REALLY leaves the item asking: the question changed after the page drew the row, so his pick with a note is kept as a comment (`stalenote`) and the ask stands, now with other options. The row is
+    drawn again from the page (`rowAgain`) and takes a second send, which the server records as the decision; the page stays where it was throughout."""
+    n = fresh(); tag = "a pick on a question that changed"
+    pg.set_viewport_size({"width": 1280, "height": 800})
+    pg.goto(BOARD + "/"); pg.evaluate("() => sessionStorage.clear()"); pg.goto(BOARD + "/"); pg.wait_for_selector(f"{row(n)} a.ir-link", state="attached"); tokened(pg, n)
+    pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", row(n)); pg.wait_for_timeout(200)
+    before = pg.evaluate("() => { window.__same = 1; return [location.href, Math.round(window.scrollY)] }")
+    bodies = []; pg.on("request", lambda q: bodies.append(q.post_data or "") if q.method == "POST" and q.url.endswith(f"/items/a{n}/answer") else None)
+    pg.evaluate("(s) => document.querySelector(s + ' form.hanswer input[name=choice]').click()", row(n)); rowtype(pg, n, "my note on the old question")      # picked and typed: the lists' refresh leaves the row alone while it holds a draft
+    rewrite(n, ask=NEW_ASK, options=NEW_OPTS)
+    pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.requestSubmit(f.querySelector('button[name=act]')) }", row(n))
+    soon(pg, "(s) => !!document.querySelector(s + ' .bsentline')", row(n)); pg.wait_for_timeout(500)
+    meta = rd(n)["metadata"]; kinds = [a.get("kind") for a in meta.get("answers") or []]
+    say(f"{tag}: the note is kept as a comment and the item still asks", kinds == ["comment"] and "decision" in (meta.get("needs") or []) and meta.get("ask") == NEW_ASK, (kinds, meta))
+    live = soon(pg, "(s) => { const l = document.querySelector(s), f = l && l.querySelector('form.hanswer'); return !!f && !f.hidden && !!f.querySelector('input[name=choice][value=Go]') && !l.classList.contains('sent') }", row(n))
+    say(f"{tag}: the row is drawn again with the new question's options and a live form, and one Sent line", live and pg.evaluate("(s) => document.querySelectorAll(s + ' .bsentline').length", row(n)) == 1,
+        pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 400)", row(n)))
+    tokened(pg, n)
+    pg.evaluate("(s) => { const f = document.querySelector(s + ' form.hanswer'); f.querySelector('input[name=choice][value=Go]').click(); f.requestSubmit(f.querySelector('button[name=act]')) }", row(n))
+    done = soon(pg, "(s) => { const r = document.querySelector(s), f = r && r.querySelector('form.hanswer'), l = r ? r.querySelectorAll('.bsentline') : []; return !!r && r.classList.contains('sent') && (!f || f.hidden) && l.length === 1 && l[0].textContent.trim() !== '' }", row(n)); pg.wait_for_timeout(300)      # the outcome: the row dimmed with its one Sent line (the page script keeps that node and rewrites its text, so a new node is not the signal; the row was live and undimmed before this send)
+    after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]"); got = answers(n)
+    say(f"{tag}: a second send from the drawn-again row is recorded as the decision, the row is dimmed with one Sent line, and the page stays where it was",
+        done and len(bodies) == 2 and len(got) == 1 and got[0].get("choice") == "Go" and pg.evaluate("(s) => document.querySelectorAll(s + ' .bsentline').length", row(n)) == 1 and after == before + [True] and "sent=" not in after[0],
+        (bodies, got, before, after, pg.evaluate("(s) => (document.querySelector(s) || {}).outerHTML.slice(0, 400)", row(n))))
+
+
+def sc_inplace_pick(pg, say): inplace(pg, say, "option pick", "/", 1280)
+def sc_inplace_comment(pg, say): inplace(pg, say, "comment", "/", 1280)
+def sc_inplace_done(pg, say): inplace(pg, say, "Done", "/", 1280)
+def sc_inplace_note(pg, say): inplace(pg, say, "step note", "/", 1280)
+def sc_inplace_chip(pg, say):
+    for kind in ("option pick", "Done"): inplace(pg, say, kind, "/?board=main", 1280)
+def sc_inplace_phone(pg, say):
+    for kind in ("option pick", "Done", "step note"): inplace(pg, say, kind, "/", 390)
 
 
 def sc_replied(pg, say):
@@ -616,6 +693,28 @@ def sc_replied(pg, say):
     pg.evaluate(ROW_SEND, row(b)); pg.wait_for_timeout(500)
     pg.unroute(f"**/items/a{b}/answer"); home(pg)
     say("a send that got no answer, then a reload, still says it may not have been recorded", "under way" in pg.inner_text(row(b)), pg.inner_text(row(b)))
+
+
+def sc_left(pg, say):
+    """a decision answered by its option leaves no in-flight marker, from the panel as from the row; a stored marker says it was left mid-send only while it is a few minutes old, and Dismiss removes it from the storage"""
+    a, b = fresh(), fresh()
+    home(pg, clean=True); tokened(pg, a)
+    pg.focus(f"{row(a)} a.ir-link"); pg.keyboard.press("Enter"); loaded(pg, a)      # by key, as the checks above do
+    pg.evaluate("() => { const f = document.querySelector('#brief form.ianswer'); [...f.querySelectorAll('.acard')].find(c => c.textContent.includes('Drop')).querySelector('input[name=choice]').click(); f.requestSubmit(f.querySelector('button[name=act]')) }")
+    soon(pg, "() => !!document.querySelector('#brief .bsent')")
+    kept = pg.evaluate(STORED)
+    say("an option answered in the panel leaves no in-flight marker", len(answers(a)) == 1 and '"s":' not in kept, (answers(a), kept))
+    home(pg)
+    say("…and the page opened again does not say it was left mid-send", "under way" not in pg.inner_text(row(a)), pg.inner_text(row(a)))
+    seed = "([k, t]) => sessionStorage.setItem('ss-brief-drafts', JSON.stringify({[k]: {s: t, c: 'Drop'}}))"
+    pg.evaluate("() => sessionStorage.setItem('ss-brief-drafts', JSON.stringify({a12: {x: 'Drop'}}))"); home(pg)
+    say("a pick set aside for an item that asks nothing now is not told as unsent, and leaves the storage", "no longer asks" not in pg.inner_text(row(12)) and "Drop" not in pg.evaluate(STORED), (pg.inner_text(row(12)), pg.evaluate(STORED)))
+    pg.evaluate(seed, [f"a{b}", 1]); home(pg)
+    say("a stored marker with no time (an old build's) or an old one does not say it was left mid-send", "under way" not in pg.inner_text(row(b)), pg.inner_text(row(b)))
+    pg.evaluate(seed, [f"a{b}", int(time.time() * 1000) - 60000]); home(pg)
+    say("a stored marker of a minute ago still does", "under way" in pg.inner_text(row(b)), pg.inner_text(row(b)))
+    pg.evaluate("(s) => document.querySelector(s + ' .bdismiss').click()", row(b))
+    say("Dismiss takes the line out of the storage too", '"e"' not in pg.evaluate(STORED) and "under way" not in pg.inner_text(row(b)), pg.evaluate(STORED))
 
 
 def sc_apart(pg, say):
@@ -806,25 +905,25 @@ def sc_next_folded(pg, say):
 
 
 def sc_row_redrawn(pg, say):
-    """the lists' refresh lands right after a send and draws the row anew, as it does at random in the check above: the row then has no box and no mark, and that is right"""
+    """the lists' refresh lands right after a send and draws the row anew, as it does at random in the check above: the row then has no box and keeps one Sent line (dimmed, class `sent`): the page puts the line back on a row the board no longer asks a question of"""
     n = fresh(); home(pg); open_(pg, n); pg.click("#brief .acard:has-text('Drop')")
     meta = "() => +((document.querySelector('meta[name=\"stackshot-rendered\"]') || {}).content || 0)"
     seen = pg.evaluate(meta)    # the stamp the page holds at the send
     pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent .bnext")
-    unmarked = f"() => {{ const l = document.querySelector({json.dumps(row(n))}); return !l || !l.classList.contains('sent') }}"
+    drawn = f"() => {{ const l = document.querySelector({json.dumps(row(n))}); return !!l && !l.querySelector('form.hanswer') && l.querySelectorAll('.bsentline').length === 1 }}"
     # The page swaps the lists only for a render stamp later than the one it holds (the server draws the board again right after the write, with a later stamp even within the same second)
     # and only while nothing is focused, picked or typed. A focus before that leaves the marked row as it is, so the focus waits for the stamp, and the fields are let go first.
-    # The page's own refresh may land first and draw the row anew, taking the newest stamp: an unmarked row passes as well as a stamp later than the one seen at the send.
-    newer = f"""async (seen) => {{ if (await ({unmarked})()) return true;
+    # The page's own refresh may land first and draw the row anew, taking the newest stamp: a row drawn anew (no box, one Sent line) passes as well as a stamp later than the one seen at the send.
+    newer = f"""async (seen) => {{ if (await ({drawn})()) return true;
         try {{ const r = await fetch('/render-stamp', {{cache: 'no-store', credentials: 'same-origin'}}); return (await r.json()).ts > seen }} catch (e) {{ return false }} }}"""
     stamped = until(pg, newer, seen)
     stamp_now = "async () => { try { return (await (await fetch('/render-stamp', {cache: 'no-store', credentials: 'same-origin'})).json()).ts } catch (e) { return String(e) } }"
     server = pg.evaluate(stamp_now)
     pg.evaluate("() => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur() }")
     say("the server draws a newer board after the send, for the lists to take", stamped, f"stamp seen at the send {seen}, server stamp {server}, page stamp now {pg.evaluate(meta)}, row {rowstate(pg, n)}")
-    poll(pg, unmarked)      # the focus brings the refresh now, not at the page's own pace
-    redrawn = soon(pg, unmarked)
-    say("the lists' refresh after a send draws the row anew, with no mark of the panel's", redrawn, {"page stamp": pg.evaluate(meta), "server stamp": pg.evaluate(stamp_now), **rowstate(pg, n)})
+    poll(pg, drawn)      # the focus brings the refresh now, not at the page's own pace
+    redrawn = soon(pg, drawn)
+    say("the lists' refresh after a send draws the row anew, with no box and one Sent line", redrawn, {"page stamp": pg.evaluate(meta), "server stamp": pg.evaluate(stamp_now), **rowstate(pg, n)})
     ok, r = row_put_away(pg, n)
     say("…and the row then has no box to send it twice", ok and not r.get("form"), r)
 
@@ -914,10 +1013,12 @@ def sc_resize_phone(pg, say):
     pg.set_viewport_size({"width": 800, "height": 800}); say("at 800 px it is there", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") != "none")
 
 
-SCENARIOS = (sc_resize, sc_resize_phone, sc_double, sc_replied, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
+SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_again, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
     ("the server's reply does not end a row's in-flight marker", "if(D[k])delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),
+    ("a pick for an item that asks nothing is still told", "if(d&&d.x&&!rowForm(li)){delete d.x;save()}", "", sc_left, "a pick set aside for an item that asks nothing now is not told as unsent, and leaves the storage"),
+    ("an old marker still says the send was left", "if(now-d.s<300000)d.e=", "d.e=", sc_left, "a stored marker with no time (an old build's) or an old one does not say it was left mid-send"),
     ("the panel's width is not cut to the range", "clamp:function(n){return Math.min(W.max(),Math.max(W.min,n))}", "clamp:function(n){return n}", sc_resize, "a drag to the far left stops at the widest: the smaller of 900 px and 70% of the window"),
     ("the panel's width is not kept", "localStorage.setItem(W.key,String(n))", "0", sc_resize, "a reload keeps the width"),
     ("the handle shows on a phone", "@media(max-width:799.98px){#brief-resize{display:none}", "@media(max-width:799.98px){", sc_resize_phone, "at 390 px the handle is hidden, not just inert"),

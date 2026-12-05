@@ -11,7 +11,7 @@ What a user can do with stackshot, and how to drive it. Read this index, then th
 ## Driving conventions
 
 - Each journey creates the items it needs and does not rely on another journey having run.
-- Reach pages by route and forms by their class (`form.ianswer`, `form.iwatch`) and field names, not by position.
+- Reach pages by route and forms by their class (`form.ianswer`) and field names, not by position.
 - Make new items with `sample(...)` for subject and description: the store refuses an item whose subject and first bullet do not open with a finished outcome.
 - Run every command from the checkout root, through `tests/run-suite`.
 
@@ -31,4 +31,4 @@ An H1 title, one paragraph on what the user sees, then exactly four H2 sections 
 - [Answer a decision](./answer-decision.md): a person answers an item's question from its page (journey `answer`).
 - [Board pages and reads](./board-pages.md): the pages and the read tools on the seeded data (journey `pages`).
 
-Not mapped yet: watch and mute, the For you list, the home page's inline answer forms, audits, runners, the search tool, the front door and members' sign-in (they have scenario suites in `tests/`).
+Not mapped yet: the For you list, the home page's inline answer forms, audits, runners, the search tool, the front door and members' sign-in (they have scenario suites in `tests/`).

@@ -160,7 +160,11 @@ def audit_set(**kw):
     try: yield
     finally: _cfg.CFG["audit"].clear(); _cfg.CFG["audit"].update(had)
 with audit_set(enabled=True): drawn["audits, audit on"] = board().audits_html(); drawn["home, audit on"] = board().html()      # the home page drawn now: "/" serves the copy drawn before
-with audit_set(enabled=True, pattern_review="off"): drawn["audits, log off"] = board().audits_html()
+from stackshot.audit import audit_overview as _ov_log
+_kept = _ov_log.log_kept; _ov_log.log_kept = lambda: False      # the log is written whatever the pattern review says: the "log off" display is only for a log that cannot be written
+try:
+    with audit_set(enabled=True): drawn["audits, log off"] = board().audits_html()
+finally: _ov_log.log_kept = _kept
 queued = MODEL.Model(MODEL.WAITING, "", False, "", False, "", False, "", MODEL.Wait(kind="item", kind_explicit=False, after=("a1",), mover="alpha-main", mover_explicit=False, due=False, queued=True))      # derived, never stored (model/queued.py)
 drawn["item, queued"] = board().wait_html({"gid": "a5", "metadata": {}}, queued, "", None, "alpha-main", str)
 POP = re.compile(r'<span class="xp-pop" id="xp-([^"]*)"[^>]*>([^<]*)</span>')

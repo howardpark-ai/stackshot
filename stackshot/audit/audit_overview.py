@@ -13,7 +13,7 @@ each group found in the last 24 hours, from the data the audits already write; i
 
 Where the numbers come from:
   * the findings log, `<paths.state>/audit/findings-log.jsonl` (audit_run.log_findings): one row per appearance of a finding, with its time, the pass that made it (`source`), its kind and its item.
-    It is kept while `[audit] pattern_review` is not "off", for 14 days. With the review off no log is written, so no group has a count: every found is None and the page says so.
+    It is kept for 14 days, whatever `[audit] pattern_review` says (a file append, no model call): the review reads it, but its mode does not decide whether it is written.
   * the run records, `<paths.state>/audit/run-*.json` (audit.runs): when a run started and took, how many items it read, its findings and its model calls.
   * the runner's record (service/runner.py status, passed in): when each tick last ran. Absent when the page is drawn without a server (a test), and the page then leaves "last" out.
 
@@ -124,8 +124,9 @@ def catalog() -> list[dict[str, Any]]:
 
 
 def log_kept() -> bool:
-    """Whether the findings log is being written: `[audit] pattern_review` is not "off"."""
-    return _cfg.audit_pattern_review() != "off"
+    """Whether the findings log is being written: always. The log is a plain file append (audit_run.log_findings), written whatever `[audit] pattern_review` says; this stays the one place the page asks, for a board
+    whose log could not be written."""
+    return True
 
 
 def read_findings(since: float, until: float | None = None) -> list[dict[str, Any]]:

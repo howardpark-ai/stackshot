@@ -2491,12 +2491,11 @@ _LOG.write_text("\n".join(json.dumps(r) for r in (
     {"at": _now.timestamp() - 90000, "source": "filing", "id": f"board#{4}", "kind": "stuck-elsewhere", "agent": "a", "project": "projects/x", "detail": "older than a day"})) + "\n")
 check("audit on, findings in the log: counted per group in the last 24 hours (the older one left out), a nonzero number marked 'hit', the groups with no log still a dash",
       _aw(ui_render.Board(f"{tmp}/store", now=_now).html()) == _HD + _CARD({"silence": 1, "filing": 2}) + '</span>' + _BTN, _aw(ui_render.Board(f"{tmp}/store", now=_now).html()))
-_pr_was = render._cfg.CFG["audit"].get("pattern_review"); render._cfg.CFG["audit"]["pattern_review"] = "off"
-check("audit on, the findings log off: every group a dash and the note says the log is off (a count of nothing is never a zero)",
+_ov_kept = _ov.log_kept; _ov.log_kept = lambda: False      # the log is written whatever the pattern review says: the "off" card is only for a log that cannot be written
+check("audit on, the findings log cannot be written: every group a dash and the note says the log is off (a count of nothing is never a zero)",
       _aw(ui_render.Board(f"{tmp}/store", now=_now).html()) == _HD + _CH + "".join(f'<span class="lbl">{g["name"]}</span><span class="val a-n">{len(g["audits"])}</span><span class="val a-n">\u2013</span>' for g in _ov.GROUPS)
       + '<span class="a-cn">\u2013 the findings log is off</span></span>' + _BTN, _aw(ui_render.Board(f"{tmp}/store", now=_now).html()))
-if _pr_was is None: render._cfg.CFG["audit"].pop("pattern_review", None)
-else: render._cfg.CFG["audit"]["pattern_review"] = _pr_was
+_ov.log_kept = _ov_kept
 _LOG.unlink()
 (_AD / "run-2026-02-23.json").write_text(json.dumps({"started": _at(5, 12, 40), "finished": None, "findings": []}))
 check("audit on, a run in progress: 'Audit running since 12:40…' above the shortlist, the button disabled",

@@ -4,12 +4,12 @@ record beside them (`landing`, `close_record`) and the due-date look (`due_state
 A notice for the owner is a row in the For you list (foryou.py: the board's section, `client.py get for-you` for the fleet tool's web server), never a front agent's turn. A row is made for a WATCHED
 item's state change he should see: a close, a reopen, a move to needs=decision, a done check that can never pass, and a due date within 24 h (the due-date look). A failed release makes no row
 (_client_post `message`). Watched by default: an item with his words on it (a `said` entry, a board or GitHub answer, a quote in the text; there is no separate creator field, and an item he asked for
-carries his words) and an item that needs his decision. His own setting on the item's page wins: Mute stops its rows, Watch adds an item that is not watched. The rows are made where the change is saved
+carries his words) and an item that needs his decision. The rows are made where the change is saved
 (`writes.save` compares the file before and after, so every path that changes an item counts: a session's write, the server's own pass, his board answer), never where a session's message is sent: a message
 a session sends on purpose with [for <owner>] (a decision or a go-ahead asked for) is not touched. A decision row goes when the decision leaves the item's needs (answered, or closed). The urgent rows (a due
 date within 24 h of an item that is his move) are also posted once to Slack (service/foryou_slack.py, with the queue and the worker thread that post it).
 
-This module reads no store, no clock, no session and no page: the flag, the session's name, the page's ask parser and the words for a date come in as arguments, and the file, the saves and the pass that
+This module reads no store, no clock, no session and no page: the session's name, the page's ask parser and the words for a date come in as arguments, and the file, the saves and the pass that
 make the rows are service/foryou_events.py's."""
 from __future__ import annotations
 
@@ -29,14 +29,10 @@ DUE_S = 24 * 3600.0  # "within 24 h": a due date whose end is at most this far a
 WHAT = 300           # characters of a row's line
 
 
-def watched(mode: str, item: dict[str, Any]) -> tuple[bool, str]:
-    """Is this item one he watches, and why: his own flag `mode` ("mute", "watch" or "") first, then the defaults. → (watched, the reason in words)."""
+def watched(item: dict[str, Any]) -> tuple[bool, str]:
+    """Is this item one he watches, and why. → (watched, the reason in words)."""
     if _cstore.is_test(item):
-        return False, "a test item"      # first: not even his watch flag brings a proof's item onto his list
-    if mode == "mute":
-        return False, "muted by him"
-    if mode == "watch":
-        return True, "watched by him"
+        return False, "a test item"      # first: a proof's item never reaches his list
     meta = item.get("metadata") or {}
     if item.get("status") == "open" and _waits_decision(meta):
         return True, "it needs his decision"

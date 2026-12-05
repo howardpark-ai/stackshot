@@ -74,7 +74,9 @@
 # a newer entry never cancels an older one. The plan reads the newest saved map (the refresh's, from main's cache) for the times it balances by. The ruleset's check_response_timeout_minutes is how long an entry may take: a full run must fit in it. tests/suitemap_scenario.py evaluates the `if:` of every job and every step for each event
 # and fails when a run differs from what is written here.
 #
-# WHERE THE JOBS RUN. Every job of this file and of clean-text.yml runs on GitHub's hosted runners (`ubuntu-latest`), except the `measure` shards: they run on the runner the repository variable HEAVY_RUNNER names (a JSON list of labels, set by a timer while a self-hosted `heavy` runner is online), and on `ubuntu-latest` while it is unset or empty.
+# WHERE THE JOBS RUN. Every job of this file and of clean-text.yml runs on GitHub's hosted runners (`ubuntu-latest`), except: the `measure` shards, which run on the runner the repository variable HEAVY_RUNNER names (a JSON list of labels, set by a timer while a self-hosted `heavy` runner is online), and the light jobs (`shards`, `tool-text`, `single-writer`), which run on the runner LIGHT_RUNNER names; both on `ubuntu-latest` while the variable is unset or empty, and for a fork's pull request whatever it says (a fork's code never runs on our machines).
+# A merge-queue entry (`merge_group`) runs every job on `ubuntu-latest`, `shards` and `measure` included, whatever HEAVY_RUNNER and LIGHT_RUNNER say: the queue's group runs must not wait behind pull_request runs on the local pool.
+# `proof` and `suites` stay hosted: `suites` is the merge queue's required check, and `proof` reads the run list with `gh`.
 # A step that makes sense only on a hosted runner (it installs what a machine set up by hand would already have) is gated on `runner.environment == 'github-hosted'`, which is true
 # exactly where the job runs on one. CONTRIBUTING.md, "Where CI runs", has the whole account.
 name: tests
@@ -162,7 +164,7 @@ jobs:
     needs: proof
     if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || github.event_name == 'pull_request') }}   # an entry, a push to main the queue did not prove, or a pull request (it makes the selection and decides whether the shards run); `!cancelled()` because `proof` is skipped on an entry and a skipped need would skip this job
     name: main shard plan
-    runs-on: ubuntu-latest   # it only reads a map and lists suites
+    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && '["ubuntu-latest"]' || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # it only reads a map and lists suites; the light runner while LIGHT_RUNNER names one, hosted otherwise and for a fork's pull request
     timeout-minutes: 15
     outputs:
       shard0: ${{ steps.plan.outputs.shard0 }}
@@ -236,7 +238,7 @@ jobs:
     strategy:
       fail-fast: false   # one failing shard must not cancel the others: the run's verdict names every failure at once
       matrix: ${{ fromJSON(needs.shards.outputs.matrix) }}   # {"shard":[0,…]}: a selection of fewer suites runs fewer shards, and a shard not planned is not started (a matrix leg cannot be skipped by an `if`)
-    runs-on: ${{ fromJSON(vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}   # the full run's shards (job id kept from when they measured: nothing is traced here now). The variable names a heavy self-hosted runner while one is online; unset or empty it is a hosted runner
+    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && '["ubuntu-latest"]' || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}   # the full run's shards (job id kept from when they measured: nothing is traced here now). The variable names a heavy self-hosted runner while one is online; unset or empty it is a hosted runner
     timeout-minutes: 60   # a shard runs about 50 suites plainly in 8 to 10 minutes; a suite that hangs is stopped by its own limit (SUITE_T)
     env:
       SUITE_T: 900       # seconds a suite gets on a plain run (as in the suites job)
@@ -403,7 +405,7 @@ jobs:
   # of the push that started the run.
   tool-text:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && '["ubuntu-latest"]' || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     permissions:
       contents: read        # the checkout
@@ -438,7 +440,7 @@ jobs:
   # that lands; a listed file the PR does not touch is not looked at. A listed file with no generator is a configuration error, so only generated files go on the list.
   single-writer:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && '["ubuntu-latest"]' || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 15
     permissions:
       contents: read        # the checkout
