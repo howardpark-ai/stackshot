@@ -207,6 +207,12 @@ def desktop(br, errors):
     got = (pg.eval_on_selector_all(".xt-pop", "l => l.length"), state(pg))
     check("a tap on a row's time opens its explanation, not the panel", got[0] == 1 and not got[1]["open"], got)
     pg.keyboard.press("Escape"); pg.mouse.move(5, 5)
+    age = f"{row(2)} .ir-age[data-ts]"      # the age says what it counts, and the 30 s redraw keeps those words (an age stamp with a label must not lose it)
+    drawn = pg.eval_on_selector(age, "e => [e.textContent, e.getAttribute('data-l')]")
+    check("a row's age is drawn with the words that say what it counts, and names them for the page script", bool(drawn[1]) and re.fullmatch(r"(your move for|on agent for|in the release queue for|waiting for) \S+", drawn[0]) is not None, drawn)
+    pg.evaluate("(s) => document.querySelector(s).setAttribute('data-ts', String(Math.floor(Date.now() / 1000) - 3 * 3600 - 20))", age)
+    pg.wait_for_function("(s) => /for 3h$/.test(document.querySelector(s).textContent)", arg=age, timeout=45000)      # the page's own tick, every 30 s
+    check("the redrawn age keeps its words and counts from its time", pg.eval_on_selector(age, "e => e.textContent") == drawn[0].rsplit(" for ", 1)[0] + " for 3h", pg.eval_on_selector(age, "e => e.textContent"))
     order = pg.eval_on_selector_all("li.irow.hrow a.ir-link", "l => l.filter(a => a.getClientRects().length).map(a => a.getAttribute('href'))")
     shot(pg, "desktop-home")
     top = "(s) => document.querySelector(s).getBoundingClientRect().top"
