@@ -13,6 +13,9 @@ Covers:
   * the shell's addresses answer: `/audits?board=<board>`, `/runners?board=<board>`, `/projects?board=<board>` are 200 pages with no redirect, a name that is not this board's is the one 404;
   * the old addresses move in: `/<board>/audits`, `/runners`, `/projects` are one 302 to the shell's address, which does not move again (no loop), and the root `/audits` with no board named still
     answers as ever;
+  * a project's page is `/projects/<p>?board=<board>` (a project by key, `/<page key>?board=<board>`, the same): a 200 page of the shell with no redirect, a board that is not this one's the one 404, a
+    person not on the board the one 404 `/<board>/projects/<p>` gives; every link to it on the shell's pages is that address, and the old `/<board>/projects/<p>` (and `/<board>/<page key>`, its `.html` and
+    trailing-slash forms, `/<board>/routing/<key>.html`) is one hop to it, which opens the same page and moves no further; a POST, an item's page and its brief are not moved;
   * a server that offers no shell (no members file) keeps its own addresses, `/<board>/audits` and so on.
 
     tests/run-suite one_shell_links        → exit 0 / 1"""
@@ -124,7 +127,6 @@ _runners.card_total = lambda c: {"cls": "", "text": "0/1"}
 
 LATER = {
     "item": (re.compile(r"^/main/items/"), "an item's page and its answer, watch and brief addresses (stage: item pages)"),
-    "project page": (re.compile(r"^/main/projects/"), "a project's own page, the link on a row and in a list (stage: projects and project pages)"),
     "search": (re.compile(r"^/main/search(?:[?#]|$)"), "the search box and its results (stage: search)"),
     "clear": (re.compile(r"^/main/landed/"), "the Closed page's Clear, Clear all and Undo forms, which post to the board that owns the close (stage: Closed forms)"),
 }
@@ -172,7 +174,7 @@ try:
             return c.get(path, follow_redirects=False, **kw)
 
         _ab.clear(); _rows.clear()
-        PAGES = ("/", "/?board=main", "/closed?board=main")
+        PAGES = ("/", "/?board=main", "/closed?board=main", "/projects/alpha?board=main")
         seen = {}
         for path in PAGES:
             r = req(path)
@@ -225,10 +227,39 @@ try:
             cards = re.findall(r'<a class="hcard[^"]*" href="([^"]*)"', pg)
             check(f"{v}?board=main: its count cards go to the shell's home and Closed page, never /main/", cards and all(a.startswith(("/?board=main", "/closed?board=main")) for a in cards), cards)
 
-        # the project page's back link, and every kind of LATER is still drawn on some page of the shell (a stale entry fails)
-        pp = req("/main/projects/alpha")
+        # a project's page: the shell's address, the old addresses one hop in
+        PG = "/projects/alpha?board=main"
+        pp = req(PG)
         back = re.findall(r'<p class="pjback"><a href="([^"]*)"', pp.text)
         check("a project page's back link is /projects?board=main", pp.status_code == 200 and back == ["/projects?board=main"], (pp.status_code, back))
+        check(f"{PG} is the page itself: 200 html, no redirect, the project's name", pp.status_code == 200 and "location" not in pp.headers and pp.headers["content-type"].startswith("text/html") and "<h1>Alpha</h1>" in pp.text, (pp.status_code, pp.headers.get("location")))
+        home_links = {a for a in addresses(seen["/?board=main"]) if "projects/alpha" in a}
+        check("a row's project link on the shell's list is the project page in the shell", home_links == {PG} or home_links == {PG.replace("&", "&amp;")}, home_links)
+        for old in ("/main/projects/alpha", "/main/projects/alpha?board=main"):
+            r = req(old)
+            check(f"{old} is a 302 to {PG}", r.status_code == 302 and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
+        hop = req(PG)
+        check("... which opens the same page as the old address (the old link followed ends on the same bytes) and moves no further", hop.status_code == 200 and "location" not in hop.headers and hop.text == pp.text)
+        check("an old link written whole, as a gbrain page holds it (the board's address and the project's page key), opens that page", (lambda r: r.status_code == 302 and req(r.headers["location"]).text == pp.text)(req(BOARD + "/main/projects/alpha")))
+        for old in ("/main/projects/alpha.html", "/main/projects/alpha/", "/main/routing/projects/alpha.html"):
+            r = req(old)
+            check(f"{old} is one hop to {PG}", r.status_code in (301, 302) and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
+        r = req("/projects/alpha")
+        check("/projects/alpha with no board named is the old root address: a 302 to /main/projects/alpha, which ends at the shell's address", r.status_code == 302 and r.headers.get("location") == "/main/projects/alpha", (r.status_code, r.headers.get("location")))
+        r = req("/projects/nope?board=main")
+        check("a project there is none of is the 404 at the shell's address, and the old address is a hop to it", (r.status_code, r.text) == (404, "no such project") and req("/main/projects/nope").headers.get("location") == "/projects/nope?board=main", (r.status_code, r.text[:60]))
+        for q in ("nonesuch", "main,nonesuch"):
+            r = req(f"/projects/alpha?board={q}")
+            check(f"/projects/alpha?board={q} is the one 404", (r.status_code, r.text) == (404, "not found"), (r.status_code, r.text[:60]))
+        old, new = as_bea("/main/projects/alpha"), as_bea(PG)
+        check("a signed-in person who is not on this board gets the one 404 at the project page's shell address, byte for byte what /main/projects/alpha gives them", (old.status_code, old.text) == (404, "not found") and (new.status_code, new.text, new.headers.get("content-type")) == (old.status_code, old.text, old.headers.get("content-type")) and "Alpha" not in new.text, (old.status_code, new.status_code, new.text[:100]))
+        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
+        r = c.post("/main/projects/alpha", follow_redirects=False)
+        check("a POST at the old project address is not moved", r.status_code != 302 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
+        r = req("/main/items/a1")
+        check("an item's page is not moved by this stage (still its own address, no project redirect)", r.status_code == 200 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
+        r = req("/main/projects")
+        check("/main/projects is still the one hop to /projects?board=main", r.status_code == 302 and r.headers.get("location") == "/projects?board=main", (r.status_code, r.headers.get("location")))
         kinds = set()
         for page in seen.values():
             kinds |= set(strays(page)[1])
@@ -239,7 +270,7 @@ try:
         real_lr = _cfgmod.web_legacy_redirects
         _cfgmod.web_legacy_redirects = lambda: False
         try:
-            for v in ("/audits", "/runners", "/projects", "/closed"):
+            for v in ("/audits", "/runners", "/projects", "/closed", "/projects/alpha"):
                 check(f"with legacy_redirects off, {v}?board=main answers 200", req(f"{v}?board=main").status_code == 200, req(f"{v}?board=main").status_code)
             check("... and an old root address such as /audits is the 404", req("/audits").status_code == 404, req("/audits").status_code)
         finally:
@@ -256,6 +287,7 @@ try:
             check("with no shell, /main/audits is the page itself and the sidebar's link is /main/audits", r.status_code == 200 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
             home = c2.get("/main/", follow_redirects=False)
             check("... and the board's own home links /main/audits", home.status_code == 200 and 'href="/main/audits"' in home.text and "/audits?board=" not in home.text, (home.status_code, re.findall(r'href="[^"]*audits[^"]*"', home.text)[:4]))
+            check("... and a project page is /main/projects/alpha, its link on the home too, with no board in the address", c2.get("/main/projects/alpha", follow_redirects=False).status_code == 200 and 'href="/main/projects/alpha"' in home.text and "projects/alpha?board=" not in home.text, re.findall(r'href="[^"]*projects/alpha[^"]*"', home.text)[:4])
     finally:
         _mb.enabled = real
 finally:
