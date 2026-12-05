@@ -429,6 +429,8 @@ case "$*" in
   *) exit 0 ;;
 esac
 '''
+UV = ('#!/bin/sh\necho "$*" >> "$RT_DIR/uv.log"\n[ -z "${RT_UV_FAIL:-}" ] || { echo "error: uv failed" >&2; exit 1; }\n'   # uv run --project X --locked --extra server python ARGS: logged, then ARGS run by the system python3 (a scenario has no server extra to sync)
+      '[ "$1" = run ] || exit 2\nshift; while [ "$1" != python ]; do shift; done; shift\nexec python3 "$@"\n')
 SLEEP = '#!/bin/sh\necho "$*" >> "$RT_DIR/sleep.log"\n'
 # the clock the release reads (date +%s): a fixed start plus every sleep it asked for plus what each look at main's runs cost (RT_POLL_COST), so the waits are read off a clock the test controls
 DATE = ('#!/bin/sh\nif [ "$1" = "+%s" ]; then\n  [ -f "$RT_DIR/clock-base" ] || /usr/bin/date +%s > "$RT_DIR/clock-base"\n'
@@ -708,7 +710,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     for pkg in ("stackshot", "stackshot/core", "stackshot/fleet"):   # release.sh runs the checkout's modules by their package paths: stand-ins for two of them
         (box / pkg).mkdir(parents=True, exist_ok=True); (box / pkg / "__init__.py").write_text("")
     for p, body, x in (*(() if real else ((box / "stackshot/core/config.py", CONFIG, False),)), (box / "stackshot/fleet/client.py", CLIENT, False), (box / "deploy.sh", DEPLOY, True),
-                       (d / "bin/gh", GH_SH, True), (d / "bin/gh.py", GH, False), (d / "bin/git", GIT, True), (d / "bin/sleep", SLEEP, True), (d / "bin/sala", SALA, True), (d / "bin/notify", NOTIFY, True), (d / "bin/date", DATE, True), *(() if nosal else ((d / "bin/salamander", SALAMANDER_SH, True), (d / "bin/salamander.py", SALAMANDER, False)))):
+                       (d / "bin/gh", GH_SH, True), (d / "bin/gh.py", GH, False), (d / "bin/git", GIT, True), (d / "bin/sleep", SLEEP, True), (d / "bin/uv", UV, True), (d / "bin/sala", SALA, True), (d / "bin/notify", NOTIFY, True), (d / "bin/date", DATE, True), *(() if nosal else ((d / "bin/salamander", SALAMANDER_SH, True), (d / "bin/salamander.py", SALAMANDER, False)))):
         p.write_text(body); x and p.chmod(0o755)
     if real:
         for rel in REAL_CONFIG_FILES: shutil.copy(os.path.join(STACK, rel), box / rel)
@@ -791,7 +793,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     rd = lambda f: (d / f).read_text() if (d / f).exists() else ""
     POLLS.append((name, len(rd("sleep.log").split())))
     return {"rc": r.returncode, "out": r.stdout + r.stderr, "gh": rd("gh.log"), "sal": rd("salamander.log").splitlines(), "sleeps": rd("sleep.log").split(),
-            "released": rd("released.log").splitlines(), "msg": rd("messages.log"), "deployed": (d / "deployed").exists(), "log": rd(f"releases/pr-{pr}.log"), "dir": d,
+            "released": rd("released.log").splitlines(), "uv": rd("uv.log").splitlines(), "msg": rd("messages.log"), "deployed": (d / "deployed").exists(), "log": rd(f"releases/pr-{pr}.log"), "dir": d,
             "lock_during": rd("lock_during").strip(), "fd9": rd("fd9").strip(), "merge_fd9": rd("merge_fd9").strip(),
             "client_fd9": rd("client_fd9").split(), 
 "deploy_to": rd("deploy_to").strip(), "gq_reads": int(rd("gqreads").strip() or 0), "gq_reason_reads": len(rd("gq_reason_reads")), "gq_args": rd("gq_args").splitlines(), "enqueue_args": rd("enqueue_args").splitlines(), "wrong_calls": rd("wrong_calls").splitlines(), "mq_reads": len(rd("mq_reads")),
