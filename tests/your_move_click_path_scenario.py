@@ -82,7 +82,7 @@ try:
 
     from stackshot.model import step_commands as sc
     from stackshot.web import home
-    for span in ("Set FOO=bar", "ConvertTo-SecureString x", "Dir C:\\x", "Python script.py", "Git status", "git status", "sala op reauth box-a", "ls -la", "Get-ChildItem .\\x", "x --flag", "FOO=bar run now", "! ls x"):
+    for span in ("Set FOO=bar", "ConvertTo-SecureString x", "Dir C:\\x", "Python script.py", "Git status", "git status", "sala op reauth box-a", "ls -la", "Get-ChildItem .\\x", "x --flag", "FOO=bar git status", "! ls x"):
         check(f"_is_span_command: {span!r} is a command", sc._is_span_command(span), span)
         check(f"copyables: {span!r} gets a Copy block", home.copyables(f"Run `{span}` now")[1] == [span.strip()], home.copyables(f"Run `{span}` now"))
     for span in ("Settings", "Open Settings", "Read only", "read only", "Repository contents", "Docker Desktop", "Su Kim", "Date/Time", "Open GitHub", "a b", "Go to settings", "Make a copy", "Sort by date", "Find and replace", "read and/or write"):

@@ -260,7 +260,9 @@ LABELS_5C = ("Export data", "Source code", "Kill switch", "Ping me", "Docker Des
              "free up 5.5 GB", "sort by Date/Time", "make 4.0", "top 3.12", "free trial 5.5", "Make sure", "Go home", "make sure", "go home", "make sense", "go back", "Make deploy", "Go build",
              "Settings", "Open Settings", "Read only", "read only", "Yes / No", "Wi-Fi / Network", "Windows 10/11", "Sign-In page", "Pop-Up window", "Settings / Privacy", "Repository contents")
 CMDS_5C = ("Docker run -it x", "Git pull --rebase", "Export -x data", "Ping /n 3 host", "Kill $pid now", "Source ./env.sh", "Cat ~/notes.txt", "sort -u Date/Time", "sort by notes.txt", "free 5.5 -m", "make deploy", "make test", "go build", "go test", "make all",
-           "Git status", "Python script.py", "Set FOO=bar", "Dir C:\\x", "ConvertTo-SecureString x", "Open docs/readme.md", "Show /etc/hosts", "Sort data.csv", "Go main.go", "FOO=bar run now", "x --flag")
+           "Git status", "Python script.py", "Set FOO=bar", "Dir C:\\x", "ConvertTo-SecureString x", "Open docs/readme.md", "Show /etc/hosts", "Sort data.csv", "Go main.go", "FOO=bar git status")
+check("5c agree: the home's span reads a lowercase tool of its own with a flag as a command (it always has); the guards leave it to the where-it-runs checks",
+      SC._is_span_command("x --flag") and SC._is_span_command("fetch --tags") and not SC.looks_like_command("x --flag") and not SC.looks_like_command("fetch --tags"), None)
 for lbl in LABELS_5C:
     check(f"5c agree: `{lbl}` is a label to the home's span rule and to the step's check alike", not SC._is_span_command(lbl) and not SC.looks_like_command(lbl), (SC._is_span_command(lbl), SC.looks_like_command(lbl)))
 for c in CMDS_5C:

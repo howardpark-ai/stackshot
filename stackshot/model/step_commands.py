@@ -136,15 +136,15 @@ def parse(text: Any) -> list[Part]:
 _SEP_ONLY = re.compile(r"^[\s,;:.&+/-]*(?:\b(?:and|then|or)\b[\s,;:.&+/-]*)*$", re.I)
 
 
-_PS_VERBS = "Get Set New Remove Add Invoke ConvertTo ConvertFrom Select Where Start Stop Test Write Read Out Import Export Copy Move Clear Enable Disable Install Update Find Format Measure Sort Join Split Resolve Register Unregister Restart Wait Compare Show Hide".split()
+_PS_VERBS = "Get Set New Remove Add Invoke ConvertTo ConvertFrom Select Where Start Stop Test Write Read Out Import Export Copy Move Clear Enable Disable Install Update Find Format Measure Sort Join Split Resolve Register Unregister Restart Wait Compare Show Hide Enter Exit Push Rename Reset Restore Suspend Resume Connect Disconnect Receive Grant Revoke Debug".split()
 _PS_NAME_RX = re.compile(r"^(?:" + "|".join(_PS_VERBS) + r")-[A-Z][A-Za-z]+$")      # a cmdlet: a PowerShell verb, a dash, a noun (Get-Item, ConvertTo-SecureString); Sign-In and Pop-Up are no cmdlet
-_PATH_TOK_RX = re.compile(r"^(?:/[^\s/]|\.{1,2}/|~/|[A-Za-z]:[\\/]|\.\\)|\\")      # a path: a leading /, ./, ../, ~/, a drive letter, or a backslash in it; a lone `/` between words is none
+_PATH_TOK_RX = re.compile(r"^(?:/[^\s/]{2}|\.{1,2}/|~/|[A-Za-z]:[\\/]|\.\\)|\\")      # a path: a leading /, ./, ../, ~/, a drive letter, or a backslash in it; a lone `/` between words is none
 _DOTTED_PATH_RX = re.compile(r"^[\w.-]+(?:/[\w.-]+)+$")                         # name/parts that include a dot or an extension (docs/readme.md); Windows 10/11 and and/or are not
-_ASSIGN_RX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_ASSIGN_RX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=[^\s<>]")      # NAME=value with a real value: not `Description=`, not `FORCE=<six hex>`
 _SUBCMD_TOOLS = frozenset("git docker npm python python3 pip pip3 uv kubectl systemctl".split())      # a capitalised one of these with one lowercase word after it (`Git status`) is a command; `Python 3.12` and `Docker Desktop` are not
 
 
-_MAKE_NOT_TARGET = frozenset("a an the it its up sure sense room way this that them time progress changes use do do-over amends friends".split())      # `make sure`, `make it`: English, not a target
+_MAKE_NOT_TARGET = frozenset("a an the it its up sure sense room way this that them time progress changes use do amends friends".split())      # `make sure`, `make it`: English, not a target
 _GO_SUBCOMMANDS = frozenset("build run test mod get vet fmt install generate clean list env version work tool".split())
 
 
@@ -160,37 +160,50 @@ def _path_tok(t: str) -> bool:
     return bool(_PATH_TOK_RX.search(t)) or ("." in t and bool(_DOTTED_PATH_RX.match(t)) and not _VERSION_RX.match(t))
 
 
-def _is_span_command(span: str) -> bool:
-    """A backticked span is a command when it has a space in it and one of these holds: it is a `! ` pane line; it has a flag (`-x`, `--long`, `/x`, `$var`, a `./` or `~/` path) after the first word;
-    a `NAME=value` word (`Set FOO=bar`); a path token (a leading `/`, `./`, `~/`, a drive letter, a backslash, or name/parts with a dot such as `docs/readme.md`; a bare `/` between words, `and/or` and
-    `Windows 10/11` are none); its first word is a cmdlet (a PowerShell verb, a dash and a noun: `ConvertTo-SecureString x`; `Sign-In` is not one); or its first word, in lowercase, is a known command name
-    (COMMAND_WORDS: `git status`). A first word that is also English (AMBIGUOUS: go, make, find, sort, ...) counts only with an argument-shaped token after it, or, in lowercase, `make <target>` and `go <subcommand>` (tool_subcommand: `make deploy`, `go build`; `make sure` and `go home` are English). A capitalised known name counts only when an
-    argument-shaped token follows (a flag, a path, a file such as `script.py`) or it is one of _SUBCMD_TOOLS with one lowercase word after it (`Python script.py`, `Git status` run; `Export data`,
-    `Source code`, `Kill switch`, `Python 3.12`, `Docker Desktop` are labels, as step_commands.looks_like_command reads them). Anything else with a space (`Open Settings`, `read only`, a value to check) stays inline."""
-    if " " not in span.strip():
-        return False
-    if is_pane_line(span):
-        return True
-    raw = span.split()
-    toks = _words(span)
+def _file_tok(t: str) -> bool:
+    return bool(re.match(r"^[\w-]+\.[A-Za-z0-9]{1,5}$", t)) and not _VERSION_RX.match(t)      # script.py, data.csv: a file, not 3.12
+
+
+def _reads_as_command(toks: list[str], fenced: bool = False, lenient: bool = False) -> bool:
+    """The one rule that says whether the words (a prompt and an environment prefix already off) are a shell command or a label, for the span a row draws (_is_span_command) and for the step and description
+    guards (looks_like_command), so the two cannot read one span two ways. A command: a flag (-x, --long, /x, $var, a ./ or ~/ path) or a `NAME=value` word after the first word; a path token (a leading
+    /xx, ./, ../, ~/, a drive letter, a backslash, or name/parts with a dot such as docs/readme.md: not a bare `/` between words, and/or or Windows 10/11; not after an all-capital word such as GET, POST or FAIL); a cmdlet first word
+    (a PowerShell verb, a dash, a noun: ConvertTo-SecureString; Sign-In and Pop-Up are not) or one that starts with $ or &; a known command name in lowercase; a capitalised known name with a flag, a file
+    (script.py) or, for one of _SUBCMD_TOOLS, one lowercase word after it (`Git status`, not `Export data`, `Python 3.12` or `Docker Desktop`); a word that is also English (AMBIGUOUS: go, make, find,
+    sort, ...) only with an argument-shaped token after it, or, in lowercase, make <target> and go <subcommand>. Anything else (Open Settings, read only, a value to check, a lone word in a sentence) is a
+    label. `fenced`: a line of a fenced block, where a lone word counts. `lenient` (the home row's span, which has always drawn a lowercase tool of its own with a flag as a command, never the guards): a
+    lowercase first word that no list knows still counts with a flag, an assignment or a path after it; the guards leave such a word to the checks of where the command runs."""
     if not toks:
         return False
-    rest = toks[1:]
-    if len(raw) > len(toks) or flagshaped(rest) or any(_ASSIGN_RX.match(t) for t in rest):
-        return True      # a leading NAME=value (an environment prefix), a flag, an assignment
-    if any(_path_tok(t) for t in toks):
-        return True
-    w = toks[0]
-    if _PS_NAME_RX.match(w) or w.startswith(("$", "&")):
-        return True
+    w, rest = toks[0], toks[1:]
+    multi = bool(rest)
     low = w.lower()
+    shaped = (lenient or w[:1].isupper() or low in COMMAND_WORDS or low in AMBIGUOUS or w.startswith(("./", "~/", "/", "../", ".\\")) or _PS_NAME_RX.match(w) or w.startswith(("$", "&")))
+    if shaped and (flagshaped(rest) or any(_ASSIGN_RX.match(t) for t in rest)):
+        return True
+    if (multi or fenced) and (w.startswith(("./", "~/", "/", "../", ".\\")) or re.match(r"^[A-Za-z]:\\", w)):
+        return True      # a path with arguments after it, or alone in a fenced block
+    if shaped and multi and not w.isupper() and any(_path_tok(t) for t in (toks if lenient else rest)):
+        return True      # a path token among the arguments (the home's span also reads a dotted first word, docs/x.py run, as one)
+    if (multi or fenced) and (_PS_NAME_RX.match(w) or w.startswith(("$", "&"))):
+        return True
     if low in AMBIGUOUS:
         return argshaped(rest) or (w == low and tool_subcommand(low, rest))
     if low in COMMAND_WORDS:
         if not w[:1].isupper():
-            return True
-        return argshaped(rest) or (low in _SUBCMD_TOOLS and len(rest) == 1 and rest[0].isalpha() and rest[0].islower())
+            return multi or fenced
+        return any(_file_tok(t) for t in rest) or (low in _SUBCMD_TOOLS and len(rest) == 1 and rest[0].isalpha() and rest[0].islower())
     return False
+
+
+def _is_span_command(span: str) -> bool:
+    """A backticked span is a command when it has a space in it and _reads_as_command (the one rule, shared with looks_like_command) says so, or it is a `! ` pane line. A label such as `Open Settings`,
+    `Export data`, `Yes / No` or `read only`, a value to check, and a lone word stay inline."""
+    if " " not in span.strip():
+        return False
+    s = _PROMPT.sub("", span.strip(), count=1).split()
+    env_cmd = len(s) > len(_words(span)) > 0 and bool(_ENV_RX.match(s[0])) and "<" not in s[0]      # `FOO=bar run it`: an environment prefix with a real value, then the command
+    return is_pane_line(span) or env_cmd or _reads_as_command(_words(span), lenient=True)
 
 
 def split_spans(text: str) -> tuple[str, list[str]]:
@@ -314,19 +327,7 @@ def _title_name(w: str) -> bool:
 
 
 def _first_is_command(toks: list[str], fenced: bool) -> bool:
-    if not toks:
-        return False
-    w, multi = toks[0], len(toks) > 1
-    if _title_name(w):
-        return flagshaped(toks[1:])
-    if w.lower() in AMBIGUOUS:
-        return argshaped(toks[1:]) or tool_subcommand(w, toks[1:])
-    path = w.startswith(("./", "~/", "/", "../", ".\\"))
-    if _CMDLET_RX.match(w) or w.startswith(("$", "&")) or re.match(r"^[A-Za-z]:\\", w):
-        return multi or fenced
-    if w.lower() in COMMAND_WORDS:
-        return multi or fenced
-    return path and (multi or fenced)
+    return _reads_as_command(toks, fenced)
 
 
 def looks_like_command(span: str, fenced: bool = False) -> bool:
