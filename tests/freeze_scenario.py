@@ -272,7 +272,7 @@ for root in (NB, DECOY):
     for n in ("projects.json", "next-id", "anchors.json"): (root / "store" / n).write_text((T / "store" / n).read_text())
     (root / "RULES.md").write_text((T / "RULES.md").read_text())
 (NB / "stackshot.toml").write_text(mk_toml(str(NB)), encoding="utf-8")
-decoy_toml = mk_toml(str(DECOY)); assert "[board_create]" not in decoy_toml
+decoy_toml = mk_toml(str(DECOY)); assert not re.search(r"(?m)^\[board_create\]", decoy_toml)
 (DECOY / "stackshot.toml").write_text(decoy_toml + f'\n[board_create]\nboards_dir = "{BD}"\n', encoding="utf-8")          # a default config that knows where the named boards live
 (HOME2 / ".config/stackshot").mkdir(parents=True)
 (HOME2 / ".config/stackshot/stackshot.toml").write_text((DECOY / "stackshot.toml").read_text(), encoding="utf-8")
@@ -289,7 +289,7 @@ f = (re.search(r"freeze item ([a-z]\d+)", out) or [None, ""])[1]
 check("name: a board named (not a path) with --boards-dir is written, the default board is not", code == 0 and f and rdn(70)["metadata"].get("after") == [f] and guard(), (code, out))
 code, out = sub("status", "--board", "named", "--boards-dir", str(BD))
 check("name: ...status by name with --boards-dir reads the same board (the folder survives the start again)", code == 0 and f in out and "a70:" in out, (code, out))
-check("name: ...and the freeze item is in that board's store only", (NB / f"store/a/{f[1:]}.json").is_file() and not (DECOY / f"store/a/{f[1:]}.json").exists())
+check("name: ...and the freeze item is in that board's store only", any(p.name == f[1:] + ".json" for p in (NB / "store").rglob("*.json")) and not any(p.name == f[1:] + ".json" for p in (DECOY / "store").rglob("*.json")))
 code, out = sub(*args(["a71"], "named"), home=HOME2)
 f2 = (re.search(r"freeze item ([a-z]\d+)", out) or [None, ""])[1]
 check("name: a board named with no --boards-dir, found through the default config's boards_dir, is written (the name is looked up once, not again under the board's own config)", code == 0 and f2 and rdn(71)["metadata"].get("after") == [f2] and untouched((DECOY, DECOY_BEFORE), (HOME, HOME_BEFORE)), (code, out))

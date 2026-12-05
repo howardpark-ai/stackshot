@@ -9,11 +9,13 @@ release_after): the same close that releases one waiter releases them all. An `a
 
 The recipe is narrow on purpose. The server holds an item behind `after` only when the item is alive and its mover is a session. These are refused, by name and state, and left as they
 were (nothing is rewritten to make them fit):
-  * not alive (completed, or already a moved stub);
+  * missing, or not alive (completed, or already a moved stub);
   * awaiting the owner's decision (a decision need, an ask, the owner as the mover);
   * already parked (a hold, a wake or an `until`), or already waiting after another item;
   * in stored state `doing`;
-  * on an external wait (a relay, an anchor, an event or a list of waits).
+  * on an external wait (a relay, an anchor, an event or a list of waits): the watchers end it, and the tool checks nothing about it;
+  * carrying a hand-off wake, or an end in any other field (`ask_by` on a wait that is no relay, the legacy `chase` or `end`): the server makes no 14-day end for it;
+  * with no session as its mover.
 `create` with any such item changes nothing and exits 1, unless `--skip-unfit`: then the fit items freeze, and the run prints each item left out and why. A fit item is read back after
 the write: one the server did not hold is reported and exits 1.
 
@@ -29,6 +31,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -83,6 +86,7 @@ def verdict(board: "_mi.Board", item: dict[str, Any]) -> str:
     from stackshot.model import model as _model
     from stackshot.model import states as _states
     from stackshot.model import needs as _needs
+    from stackshot.service import gates as _gates
     from stackshot.waits import waiting as _wt
     meta = _mi.meta_of(item)
 
@@ -105,6 +109,9 @@ def verdict(board: "_mi.Board", item: dict[str, Any]) -> str:
         return "in stored state doing"
     if _wt.wake_value(meta):
         return "carrying a hand-off wake (it would release at its own date, not at the thaw)"
+    if _gates.holds_end(meta):
+        fields = [k for k in ("until", "wake", "ask_by", *_states.DATE_FIELDS) if _model.clean(meta.get(k))]
+        return f"holding an end of its own ({', '.join(fields)}): the server makes no 14-day end for it"     # the server's own test (gates.holds_end), so the tool and the server never differ on it
     who = mod.mover or ""
     if not who or _members.is_member(who):
         return "awaiting the owner's decision" if who else "with no session as its mover"
@@ -136,11 +143,13 @@ def project_of(board: "_mi.Board", gids: list[str], given: str) -> str:
 
 def thaw_text(gid: str, reason: str) -> str:
     text = f"- thawed: {reason} is over"
-    return f'stackshot_complete item_id={gid} sender=<session> outcome=done reason="thawed" outcome_text="{text}"'
+    return f'stackshot_complete item_id={gid} sender=<session> outcome=done reason="thawed" outcome_text={shlex.quote(text)}'
 
 
 def create(board: "_mi.Board", reason: str, items: list[str], sender: str, project: str = "", mover: str = "", skip_unfit: bool = False, out: Any = None) -> int:
     out = out or sys.stdout
+    if re.search(r"[\r\n]", reason):
+        raise FreezeError("the reason holds a newline: give it on one line (it is the freeze item's subject and part of the thaw line)")
     boot(board)
     gids = [gid_of(board, x) for x in items]
     fit, unfit = sort_items(board, gids)
@@ -234,6 +243,16 @@ def status(board: "_mi.Board", freeze: str = "", out: Any = None) -> int:
     return 1 if stuck else 0
 
 
+def _argv_of(a: argparse.Namespace) -> list[str]:
+    """The parsed arguments as a command line again."""
+    v = ["--board", a.board]
+    if a.boards_dir:
+        v += ["--boards-dir", a.boards_dir]
+    if a.cmd == "status":
+        return ["status", *v, *(["--freeze", a.freeze] if a.freeze else [])]
+    return ["create", *v, "--reason", a.reason, "--items", *a.items, "--sender", a.sender, "--mover", a.mover, "--project", a.project, *(["--skip-unfit"] if a.skip_unfit else [])]
+
+
 def main(argv: "list[str] | None" = None, reexec: bool = False) -> int:
     ap = argparse.ArgumentParser(prog="freeze", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -253,10 +272,19 @@ def main(argv: "list[str] | None" = None, reexec: bool = False) -> int:
     a = ap.parse_args(argv)
     try:
         board = _mi.resolve_board(a.board, a.boards_dir)
-        if reexec and Path(board.config).resolve() != Path(_cfg.PATH).resolve() and not os.environ.get("FREEZE_REEXEC"):
-            os.environ["STACKSHOT_CONFIG"] = str(Path(board.config).resolve())      # the server modules read it at import: start again under the board's own config, before any write
+        cfg = Path(board.config).resolve()
+        if reexec and cfg != Path(_cfg.PATH).resolve() and not os.environ.get("FREEZE_REEXEC"):
+            # the name is resolved this once: the new process gets the config path, so it never looks the name up again under the board's own config (which may know no boards folder)
+            a.board, a.boards_dir = str(cfg), ""
+            had = os.environ.get("STACKSHOT_CONFIG")
+            os.environ["STACKSHOT_CONFIG"] = str(cfg)      # the server modules read it at import: start again under the board's own config, before any write
             os.environ["FREEZE_REEXEC"] = "1"
-            os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *(argv if argv is not None else sys.argv[1:])])
+            try:
+                os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *_argv_of(a)])
+            except OSError as e:
+                os.environ.pop("FREEZE_REEXEC", None)
+                (os.environ.__setitem__("STACKSHOT_CONFIG", had) if had is not None else os.environ.pop("STACKSHOT_CONFIG", None))
+                raise FreezeError(f"cannot start again under the config of board {board.name} ({cfg}): {e}; nothing was written") from e
         if a.cmd == "create":
             return create(board, a.reason.strip(), a.items, a.sender, a.project, a.mover, a.skip_unfit)
         return status(board, a.freeze)
