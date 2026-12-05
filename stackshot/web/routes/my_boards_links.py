@@ -10,7 +10,7 @@ import re
 from urllib.parse import quote
 
 from starlette.requests import Request
-from starlette.responses import RedirectResponse, Response
+from starlette.responses import PlainTextResponse, RedirectResponse, Response
 
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
@@ -120,8 +120,33 @@ def closed_of_in(every: list[str] | tuple[str, ...]):
 
 
 def own_name() -> str:
-    """This server's board's name as the `/` shell writes it (`?board=<name>`)."""
+    """This server's board's name as the `/` shell writes it (`?board=<name>`). Read only in this module (tests/no_board_picked_scenario.py lints it): a route takes the board a request named from `resolve_board`, and the link builders
+    below run only for a page drawn for a request that named the board."""
     return _door_members.own_address() or _door.settings().board
+
+
+def named_boards(request: Request) -> set[str]:
+    """The names a request's `?board=` carries (`a,b` and a repeated `board=` alike); blank values name none."""
+    return {n for v in request.query_params.getlist("board") for n in v.split(",") if n}
+
+
+def resolve_board(request: Request) -> str:
+    """The one place a request becomes a board: this server's board's name when the request named it, by its address (`/<board>/...`, the mark BoardAddress puts on the request) or by `?board=<name>` alone; "" for a request
+    that named no board, or another board than this one's. Nothing else picks: no default, no first of a list, no board remembered from an earlier visit. A page that needs a board and gets "" shows every board (`needs_board`)."""
+    if request.scope.get("board_own_address"):
+        return own_name()
+    return own_name() if named_boards(request) == {own_name()} else ""
+
+
+def needs_board(request: Request) -> Response | None:
+    """The answer of a page that draws one board's view, for a request that did not name the board by its address, on a server that offers the shell; None where the page is drawn: no shell, or the request names this board (by its
+    address, which the page moves to the shell itself, or by `?board=`). A request that names no board is a 302 to `/`, every board, never to one of them; a name that is not this board's is the one 404 `root` gives."""
+    if not enabled() or request.scope.get("board_own_address"):
+        return None
+    named = named_boards(request)
+    if not named:
+        return RedirectResponse(ROOT, status_code=302, headers=_HEADERS)
+    return None if named == {own_name()} else PlainTextResponse("not found", status_code=404)
 
 
 def own_closed() -> str:
@@ -137,9 +162,11 @@ def own_view(path: str) -> str:
     return path + "?board=" + quote(own_name(), safe="")
 
 
-def page_at(key: str) -> str:
-    """Where this server's board's project page `key` (`projects/x`) is: `/<key>?board=<name>` in the shell, else under the board's prefix."""
-    return own_view("/" + key) if enabled() else _ui.under("/" + key)
+def page_at(request: Request, key: str) -> str:
+    """Where project page `key` (`projects/x`) is for a request: `/<key>?board=<name>` in the shell when the request named the board, plain `/` (every board) when it did not, else under the board's prefix."""
+    if not enabled():
+        return _ui.under("/" + key)
+    return own_view("/" + key) if resolve_board(request) else ROOT
 
 
 _SENT = re.compile(r"[A-Za-z0-9_-]{1,40}")      # an answer's notice code (`decision`, `done`, ...)
@@ -152,16 +179,37 @@ def item_at(key: str, sent: str = "") -> str:
     return f"/?sent={quote(sent, safe='')}&item={quote(key, safe='')}&scope={n}" if sent else f"/?board={n}&item={quote(key, safe='')}"
 
 
-def item_page_at(key: str) -> str:
-    """Where this server's board's item page `key` is: its address in the shell where it is offered, else under the board's prefix."""
-    return item_at(key) if enabled() else _ui.under(_gh.item_page(key))
+def sent_at(request: Request, key: str, sent: str) -> str:
+    """Where an answer sent from no page of the shell returns to: the item's notice in the shell with the board kept as the chip (`item_at`) when the request named the board, else `/?sent=<code>&item=<key>`: every board, none kept."""
+    if resolve_board(request):
+        return item_at(key, sent)
+    return f"/?sent={quote(sent, safe='')}&item={quote(key, safe='')}"
+
+
+def item_page_at(request: Request, key: str) -> str:
+    """Where item page `key` is for a request: its address in the shell where it is offered and the request named the board, plain `/` (every board) where it did not, else under the board's prefix."""
+    if not enabled():
+        return _ui.under(_gh.item_page(key))
+    return item_at(key) if resolve_board(request) else ROOT
+
+
+def is_own_scope(scope) -> bool:
+    """True for a page whose scope is exactly this server's board (`/?board=<name>`): the one page of the shell that may draw one board's search and Projects."""
+    return tuple(scope) == (own_name(),)
+
+
+def own_home() -> str:
+    """This board's page in the shell, `/?board=<name>`, for a page drawn for a request that named the board."""
+    return _scope_href(own_name())
 
 
 def item_redirect(request: Request, key: str) -> Response | None:
     """The answer of an item's page `/<board>/items/<key>` on a server that offers the shell: a 302 to `item_at` (its `?sent=<code>`, an answer's notice, kept), one hop, to a page that carries no mark and so never comes back. None where
     the page is drawn: no shell, or an address that is not the board's own (`/items/<key>` at the root). Only a GET gets here; the item's `/brief`, `/answer-frame` and every POST are other routes and are never moved."""
-    if not enabled() or not request.scope.get("board_own_address"):
+    if not enabled():
         return None
+    if not request.scope.get("board_own_address"):
+        return needs_board(request)      # `/items/<key>` at the root: drawn for `?board=<name>`, else every board
     sent = request.query_params.get("sent") or ""
     return RedirectResponse(item_at(key, sent if _SENT.fullmatch(sent) else ""), status_code=302, headers=_HEADERS)
 
@@ -176,6 +224,8 @@ def canvas_redirect(request: Request, number: int | str, version: str | None = N
     """The answer of a canvas's shell address `/<board>/canvas/<n>` (or `/versions/<id>`) on a server that offers the `/` shell: a 302 to `canvas_at`, one hop, to a page that carries no mark and so never comes back. None where the
     page is drawn: no shell, or an address that is not the board's own. Called only for a canvas the store has, so a canvas there is none of is the same 404 as before; the raw page, its revision, the JSON and every POST are other
     routes (or refused first) and are never moved."""
-    if not enabled() or not request.scope.get("board_own_address"):
+    if not enabled():
         return None
+    if not request.scope.get("board_own_address"):
+        return needs_board(request)
     return RedirectResponse(canvas_at(number, version), status_code=302, headers=_HEADERS)

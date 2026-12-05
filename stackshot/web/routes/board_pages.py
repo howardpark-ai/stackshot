@@ -144,7 +144,7 @@ def _details_page(request: Request, key: str):
         return PlainTextResponse("no such project", status_code=404)
     if _my_boards.enabled() and _legacy.names_boards(request.url.query):      # in the shell (`/<page key>?board=<name>`): its items open in the shell too
         from stackshot.web import all_boards_view as _view, ui as _ui
-        page = _view.item_links(page, _my_boards.own_name(), _ui.PREFIX)
+        page = _view.item_links(page, _my_boards.resolve_board(request), _ui.PREFIX)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
@@ -183,12 +183,12 @@ def _page_at(request: Request, name: str):
         at = _gh.href_id(gid)             # where the page lives: the id, an issue-numbered one at its number (/items/g<n> redirects to /items/<n>),
                                           # a temporary one at board-tmp-<machine>-<n> (/items/l<n> redirects there)
         if m.group(2) or at != raw:
-            return RedirectResponse(_my_boards.item_page_at(at), status_code=301)
+            return RedirectResponse(_my_boards.item_page_at(request, at), status_code=301)
         return _item_page(request, gid)
     key = _details_key(name)
     if key:                               # /<page key>: the project's details page; /<key>.html and /<key>/ → 301 to /<key>
         if name != key:
-            return RedirectResponse(_my_boards.page_at(key), status_code=301)
+            return RedirectResponse(_my_boards.page_at(request, key), status_code=301)
         return _details_page(request, key)
     return None
 
@@ -327,6 +327,8 @@ async def board_home(request: Request):
     g = _ui_guard(request)
     if g is not None:
         return g
+    if (every := _my_boards.needs_board(request)) is not None:      # `/index.html` at the root names no board: with the `/` shell it is every board, never this one's home
+        return every
     from starlette.concurrency import run_in_threadpool
     page = await run_in_threadpool(_board_home)
     if page is None:

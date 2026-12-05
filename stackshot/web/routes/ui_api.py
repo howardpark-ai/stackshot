@@ -274,6 +274,8 @@ async def site_search(request: Request):
 
     rmod, smod, _ = _ui_mods()
     from stackshot.web.routes import my_boards as _mb
+    if (every := _mb.needs_board(request)) is not None:      # `/search` at the root names no board: with the `/` shell it goes to every board, never this one's search
+        return every
     chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
 
     def page() -> str:         # the filters (When, Kind, State, how many rows) come from the address too
@@ -285,7 +287,9 @@ async def landed_moved(request: Request):
     """The Landed page is now the Closed page, at /closed: an old address (a bookmark, a link from a message) goes there with its query (?page=N) kept. A permanent redirect, never cached ("no-store"), so a later move needs no
     cache purge. Not behind the sign-in: it says nothing but where the page is, and the page itself asks."""
     q = request.url.query
-    return RedirectResponse(under("/closed") + (f"?{q}" if q else ""), status_code=301, headers={"Cache-Control": "no-store"})
+    from stackshot.web.routes import my_boards as _mb
+    to = "/closed" if _mb.enabled() and not request.scope.get("board_own_address") else under("/closed")      # a bare `/landed` names no board: `/closed` (every board), never this board's
+    return RedirectResponse(to + (f"?{q}" if q else ""), status_code=301, headers={"Cache-Control": "no-store"})
 
 
 async def landed_page(request: Request):
@@ -458,7 +462,7 @@ async def site_routing(request: Request):
     if not key:
         return PlainTextResponse("not found", status_code=404)
     from stackshot.web.routes import my_boards as _mb
-    return RedirectResponse(_mb.page_at(key), status_code=301)
+    return RedirectResponse(_mb.page_at(request, key), status_code=301)
 
 
 # The daily board audit: the board's "Audit now" button and its "last audit ran" line. Both sit

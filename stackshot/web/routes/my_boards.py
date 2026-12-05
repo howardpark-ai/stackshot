@@ -39,6 +39,7 @@ from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved 
     account_name, _SLOT, with_account, _scope_href, closed_of, closed_href,
     home_href, closed_of_in, own_name, own_closed, own_view, page_at,
     _SENT, item_at, item_page_at, item_redirect, canvas_at, canvas_redirect,
+    named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope,
 )
 
 
@@ -65,7 +66,7 @@ def canvas_view(request: Request, scope: tuple[str, ...]) -> Response:
     no board named, and a canvas or version the store lacks are the one 404 `root` gives."""
     from stackshot.web.routes import canvas as _routes_canvas
     from stackshot.web.ui import canvas as _ui_canvas
-    if scope != (own_name(),):
+    if scope != (resolve_board(request),):
         return not_found()
     got = _routes_canvas.lookup(request.query_params.get("canvas") or "", request.query_params.get("v") or None)
     if got is None:
@@ -76,15 +77,12 @@ def canvas_view(request: Request, scope: tuple[str, ...]) -> Response:
 def view_redirect(request: Request, path: str) -> Response | None:
     """The answer of a board view (`/projects`, a project page `/<page key>`; `/audits` and `/runners` are account views, see `account_redirect`) that is not the page itself, on a server that offers the shell; None where the page is drawn. `GET /<board><path>` (the mark BoardAddress puts on the
     request) is a 302 to `<path>?board=<board>`, which carries no mark, so it never comes back; `<path>?board=<name>` is this server's board's own view alone, so a name that is not this board's is the one 404 `root`
-    gives. With no `board=` the page is drawn as ever."""
+    gives. With no `board=` the request named no board and none is picked: a 302 to `/`, every board (`needs_board`)."""
     if not enabled():
         return None
     if request.scope.get("board_own_address"):
         return RedirectResponse(own_view(path), status_code=302, headers=_HEADERS)
-    q = request.url.query
-    if _legacy.names_boards(q) and {n for v in request.query_params.getlist("board") for n in v.split(",") if n} != {own_name()}:
-        return not_found()
-    return None
+    return needs_board(request)
 
 
 def account_redirect(request: Request, path: str) -> Response | None:
@@ -104,12 +102,13 @@ def admin_chips(request: Request) -> str:
     boards = (_door_members.boards_of(who) or ()) if who else ()
     if not boards:
         return ""
-    return _view.chips([n for n, _t in boards], _scope_href, (own_name(),))
+    named = resolve_board(request)      # the chip marked is the board the request named, none for a request that named none
+    return _view.chips([n for n, _t in boards], _scope_href, (named,) if named else ())
 
 
 def closed_redirect(request: Request) -> Response:
     """The answer to `GET /<board>/closed` (the mark BoardAddress puts on the request) on a server that offers the shell: a 302 to `/closed?board=<board>`, or to `/closed` with the query it came with when that
-    names boards (`/<board>/closed?board=a,b`). The target carries no mark, so it never comes back here."""
+    names boards (`/<board>/closed?board=a,b`). The target carries no mark, so it never comes back here. Only the board's own address gets here (`/closed` at the root is every board)."""
     q = request.url.query
     return RedirectResponse("/closed?" + q if _legacy.names_boards(q) else own_closed(), status_code=302, headers=_HEADERS)
 
@@ -145,6 +144,7 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
     named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
     head, board = _head(tab, brief=bool(reads and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)
+    board.no_board = not is_own_scope(scope)      # a page that names not exactly this board draws no search over, and no Projects of, one board
     top = ""
     tail = live = conn = panel = ""
     cards = chips = ""

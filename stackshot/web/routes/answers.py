@@ -118,7 +118,7 @@ async def item_answer(request: Request):
         return RedirectResponse(to, status_code=303, headers={"Cache-Control": "no-store"})
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     if _mb.enabled():      # an answer sent from no page of the shell (the item page's own form, a bookmarked one) returns to the shell, the item named in its notice and the board kept as the chip: one hop, not the old address's second
-        return RedirectResponse(_mb.item_at(_gh.href_id(gid), code), status_code=303, headers={"Cache-Control": "no-store"})
+        return RedirectResponse(_mb.sent_at(request, _gh.href_id(gid), code), status_code=303, headers={"Cache-Control": "no-store"})
     return RedirectResponse(under(_gh.item_path(gid)) + "?" + urlencode({"sent": code}), status_code=303, headers={"Cache-Control": "no-store"})
 
 
