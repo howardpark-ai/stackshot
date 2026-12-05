@@ -188,18 +188,37 @@ and that is narrow on purpose:
     takes the header line and the one after it as one text); a comment or a blank line put there is a change. So is a change at, or directly
     after, the first line of the file (stackshot/cli.py anchors `\\A(# stackshot\\.example\\.toml)` on it for the configs it writes; the
     test is wider than that line on purpose, the safe side).
-Anything else selects the direct readers AND the fixture readers (the behaviour before this rule): any change to a code line, a trailing
-comment or the whitespace before it included; any key, table, inline table or array-of-tables row added, removed or moved; a value
-changed; an uncommented sample; a comment that is not plain. What a fixture suite breaks on depends on where a line lands and on text
-a suite patches (`re.subn(...); assert n == 1`, a bare str.replace, a regex anchored on a header), and no rule short of "the code is
-untouched" has held up against the edits reviewers tried, so none is attempted. A text that does not parse (old or new) → all; the link
+  * KEYS ADDED (rule A3, Sat Dec 5th 2026): the change adds single-line keys (a scalar or an array: no table, inline table, dotted or quoted key) to
+    existing tables and nothing else but blank lines and comments, and for every key: its table is not patched (no name of the constants above or
+    parent or child of one, `old_keys` of FLAG_SETTINGS being what as_old_keys() sets; no table a file of tests/ at the target names as a header in a
+    regex (`\\[name\\]`) or, on a line that calls re.*, .replace, .sub, .split, .partition, .index or .find, as `[name]\\n` or "[name]", nor a parent or
+    child of one: a suite that patches the text of a table says it so); the key is not the line right under a header (a pattern takes a header and the
+    next line as one text) nor above the first table; its name is no key or table of the example (old), no name of the constants and no whole word of
+    any file of the tree at the base commit, the example included (no code, suite, script or document can read, patch or grep it, and every
+    count a suite asserts on a name stays what it was); every key the table already holds is a whole word of a file of the base tree outside the
+    example (a table of data, such as [runners.ssh_hosts], is not a table of settings: code that names none of its keys reads what it holds);
+    the table is read as a whole by no .py file of the tree (read_whole: a string constant that is the name of the table or of one above it and is no
+    key access; stackshot/web/routes/client_api.py returns the whole [page_gate] in the client config, and tests/client_scenario.py compares it, so a key
+    added at its end broke the `client` suite): `**cfg[t]`, `.items()`, `dict(cfg[t])`, `t = cfg[t]`, a loop, a return, an `==` and a name kept in a tuple or a
+    variable are whole; `cfg[t][k]`, `get(t, "k")`, `k in cfg[t]`, a test's `CFG[t] = {...}` and `CFG.pop(t)` are not. The check goes by the name, so a name
+    built at run time and a walk over every table (config.py's _flat, which a reload diffs) are not seen;
+    and each comment line the change adds is plain prose, or prose with no `=` after a word, no bracket or brace and no name of the constants
+    (a commented-out sample or a note that names a table never qualifies). The old items are all still there, as they were. → the direct readers
+    A value changed in a table no suite patches is NOT in the rule: what a fixture suite reads from the base config is its behaviour (a threshold
+    its code reads, a switch), not its text, and no text check shows that none of 266 suites depends on it (the map holds no config read).
+Anything else selects the direct readers AND the fixture readers (the behaviour before these rules): any change to a code line, a trailing
+comment or the whitespace before it included; any table, inline table or array-of-tables row added, a key removed or moved or renamed, a key
+added anywhere the rule above refuses; a value changed; an uncommented sample; a comment that is not plain. What a fixture suite breaks on depends
+on where a line lands and on text a suite patches (`re.subn(...); assert n == 1`, a bare str.replace, a regex anchored on a header), and no rule
+short of "the code is untouched" or the two above has held up against the edits reviewers tried, so none other is attempted. A text that does not parse (old or new) → all; the link
 itself changes → all (rule 2 above). The names come from ONE place, the constants of tests/_instance.py at the target commit, read by
 ast.literal_eval (no import of repo code); the scenario of this tool runs apply() and fails when it changes a name the constants do not
 list, which holds for a name in a hardcoded `_set` or append of apply() (a name dropped from a constant and from apply() together is not
 caught). A _instance.py that cannot be read this way makes every change to the example count as a change of code.
-SUITEMAP_EXAMPLE_RULE=A1 (A2 by default; any other value is an error, checked when a command starts) leaves no cheap case: every change
-to the example, a comment included, selects the fixture readers too (the old behaviour of the file), for the day a comment edit is found
-to break a fixture suite: no code change, set it in tests.yml's selection step. Until main's next measured run records the link for the
+SUITEMAP_EXAMPLE_RULE=A3 (the default; any other value than A1 and A2 is an error, checked when a command starts); A2 is the rule before the
+keys case (blank lines and plain comments only: the way back when an added key is found to break a fixture suite); A1 leaves no cheap case:
+every change to the example, a comment included, selects the fixture readers too (the old behaviour of the file), for the day a comment edit
+is found to break a fixture suite: no code change, set it in tests.yml's selection step. Until main's next measured run records the link for the
 fixture suites, the map lists the real path for every suite that opened it, so the old behaviour (every suite that read the file) holds by
 itself. `audit` applies the same rule on both maps.
 
@@ -432,10 +451,11 @@ INSTANCE = "tests/_instance.py"   # where the names the fixture suites' config b
 
 
 def example_rule():
-    """A2 (default): a change of blank lines and plain comments only selects the direct readers; A1: every change to the example selects the fixture readers too"""
-    v = os.environ.get("SUITEMAP_EXAMPLE_RULE", "A2").strip().upper()
-    if v not in ("A1", "A2"):
-        raise SystemExit(f"suitemap: SUITEMAP_EXAMPLE_RULE={os.environ.get('SUITEMAP_EXAMPLE_RULE')!r} is not a rule: the allowed values are A1 and A2")
+    """A3 (default): a change of blank lines and plain comments, or keys added to a table no fixture suite patches (see *The example config*), selects the
+    direct readers alone; A2: blank lines and plain comments only; A1: every change to the example selects the fixture readers too"""
+    v = os.environ.get("SUITEMAP_EXAMPLE_RULE", "A3").strip().upper()
+    if v not in ("A1", "A2", "A3"):
+        raise SystemExit(f"suitemap: SUITEMAP_EXAMPLE_RULE={os.environ.get('SUITEMAP_EXAMPLE_RULE')!r} is not a rule: the allowed values are A1, A2 and A3")
     return v
 
 
@@ -3359,7 +3379,7 @@ def plain_comment(line, words):
     return not (set(re.findall(r"[a-z]+", low)) & words) and not any(w in low for w in words if len(w) >= 4)
 
 
-def layout_only(ot, nt, pinned, words):
+def layout_only(ot, nt, pinned, words, keys=None):
     """True when the two texts differ only in whole blank lines and plain whole-line comments (outside a multi-line string) or in the blanks at the end of
     a whole-line comment or a blank line, the lines from a pinned table's header to its first code line are as they were, and no change starts at, or directly
     after, the first line (stackshot/cli.py anchors `\\A(# stackshot\\.example\\.toml)` on it; the test is wider than that line on purpose). Every other line is equal and
@@ -3388,16 +3408,216 @@ def layout_only(ot, nt, pinned, words):
             continue
         if i1 <= 1:      # a hunk that starts at old line 0 or 1: above the first line, or the first line itself
             return False
-        for raw, free, lo, hi in ((oraw, ofree, i1, i2), (nraw, nfree, j1, j2)):
-            if any(n not in free or not plain_comment(raw[n], words) for n in range(lo, hi)):
+        if any(n not in free or not plain_comment(raw[n], words) for raw, free, lo, hi in ((oraw, ofree, i1, i2), (nraw, nfree, j1, j2)) for n in range(lo, hi)):
+            if keys is None or tag != "insert" or not keys.hunk(oraw, oc, nraw, nc, nfree, i1, j1, j2):
                 return False
-    return True
+    return keys is None or keys.done()
+
+
+HEADER_LINE = re.compile(r"\s*\[.*\]\s*$")
+TABLE_HEADER = re.compile(r"\[\s*([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*\]")
+KEY_LINE = re.compile(r"([A-Za-z0-9_-]+) = (\S.*)")
+NOT_PROSE = re.compile(r"[A-Za-z0-9_-]\s*=|[\[\]{}]")      # a word and an =, the shape of a key a pattern replaces; or a bracket
+# how a suite names a table in a pattern or a string it patches the config text by: `\[name\]` (a regex, dots escaped or not: any line), and `[name]\n` or
+# `"[name]"` (a line that calls re.*, .replace, .sub, .subn, .split, .partition, .index or .find: a suite that WRITES a config says `[name]\n` too)
+HEADER_REGEX = re.compile(r"\\\[(?:\\\[)?\s*([A-Za-z0-9_.\\-]+?)\s*\\\]")
+HEADER_TEXT = re.compile(r"""(?:["']|^|\s)\[\[?([A-Za-z0-9_.-]+)\]\]?(?:\\n|["'])""")
+PATCH_CALL = re.compile(r"\bre\.[a-z]+\(|\.(?:replace|sub|subn|split|partition|index|find)\(")
+_TREE = {}
+
+
+def tree_has(rev, word, example=True):
+    """True when `word` is a whole word of a file of the tree at rev (the example config left out unless `example`), and when that cannot be told"""
+    key = (rev, word, example)
+    if key not in _TREE:
+        spec = ["--", ".", *([] if example else [":(exclude)stackshot.example.toml"])]
+        r = subprocess.run(["git", "-C", ROOT, "grep", "-q", "-w", "-F", "-e", word, rev, *spec], capture_output=True, text=True)
+        _TREE[key] = r.returncode != 1
+    return _TREE[key]
+
+
+def patched_by_tests(rev):
+    """the set of table names a file of tests/ at rev writes as a header in a pattern or a string it patches text by (see HEADER_REGEX; the plain
+    `[release] PR #1 merged` of a message, and a config a suite writes, are none), None when the files cannot be searched"""
+    if ("tests", rev) not in _TREE:
+        pats = [a for p in (r"\\\[", r"\[\[?[A-Za-z0-9_.-]+\]\]?(\\n|[\"'])") for a in ("-e", p)]
+        r = subprocess.run(["git", "-C", ROOT, "grep", "-h", "-E", *pats, rev, "--", "tests"], capture_output=True, text=True)
+        names = None
+        if r.returncode <= 1:
+            names = set()
+            for ln in r.stdout.split("\n"):
+                names |= {m.group(1).replace("\\", "") for m in HEADER_REGEX.finditer(ln)}
+                if PATCH_CALL.search(ln):
+                    names |= {m.group(1) for m in HEADER_TEXT.finditer(ln)}
+        _TREE["tests", rev] = names
+    return _TREE["tests", rev]
+
+
+KEY_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def name_use(n, par):
+    """how a string constant `n` that is a name of a table is used in a parsed file (`par`: child -> parent): "key" (one key of the table is read, or the table's
+    presence tested: cfg[t][k], cfg[t].get(k), get(t, "k"), "k" in cfg[t], `if cfg.get(t):`, however `or {}` wraps it), "none" (no read: a key of a dict literal, a
+    comparison with the word, a docstring, `CFG[t] = {...}`, `CFG.pop(t)` as a statement) or "whole" (anything else: the table, all of it, goes somewhere: `**cfg[t]`,
+    `.items()`, `dict(cfg[t])`, `t = cfg[t]`, a return, an `==` with a dict, a loop, or the word kept as a plain constant (a tuple of names, a variable) that is
+    no key access)"""
+    p = par.get(n)
+    if isinstance(p, (ast.Expr, ast.Compare)) or (isinstance(p, ast.Dict) and n in p.keys):
+        return "none"
+    if isinstance(p, ast.Subscript) and p.slice is n:
+        if isinstance(p.ctx, (ast.Store, ast.Del)):
+            return "none"
+        e = p
+    elif isinstance(p, ast.Call) and p.args and p.args[0] is n:
+        k = p.args[1] if len(p.args) > 1 else None
+        if isinstance(k, ast.Constant) and isinstance(k.value, str) and KEY_WORD.fullmatch(k.value):
+            return "key"
+        if isinstance(par.get(p), ast.Expr) and isinstance(p.func, ast.Attribute) and p.func.attr in ("pop", "setdefault"):
+            return "none"
+        e = p
+    else:
+        return "whole"
+    q = par.get(e)
+    while isinstance(q, ast.BoolOp) or (isinstance(q, ast.IfExp) and e is not q.test):      # `cfg.get(t) or {}`: the value goes on
+        e, q = q, par.get(q)
+    if isinstance(q, ast.Subscript) and q.value is e:
+        return "key"
+    if isinstance(q, ast.Attribute) and q.value is e:
+        return "key" if q.attr in ("get", "pop", "setdefault") and isinstance(par.get(q), ast.Call) and par[q].func is q else "whole"
+    if isinstance(q, ast.Compare):
+        ops = [q.left, *q.comparators]
+        for i, op in enumerate(q.ops):
+            if (ops[i] is e and not isinstance(op, (ast.Is, ast.IsNot))) or (ops[i + 1] is e and not isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot))):
+                return "whole"
+        return "key"
+    if (isinstance(q, (ast.If, ast.While, ast.IfExp, ast.Assert)) and q.test is e) or (isinstance(q, ast.UnaryOp) and isinstance(q.op, ast.Not)):
+        return "key"
+    return "whole"
+
+
+def read_whole(rev, table):
+    """True when the tree at rev may read `table` (a dotted path) AS A WHOLE, so a key added to it reaches code that names no key: a .py file (the tests, tools and the
+    package alike; not the suitemap suite and tool, which are direct readers) that holds a string constant equal to the name of the table or of a table above it, used
+    in a way that is not a key access (see name_use). Found by name, so a table read through a name built at run time is not seen (the code of the tree spells
+    its tables). Also True when that cannot be told (a file that does not parse, a failed search)."""
+    key = ("whole", rev, table)
+    if key not in _TREE:
+        names, hit = set(table.split(".")), False
+        for name in sorted(names):
+            r = subprocess.run(["git", "-C", ROOT, "grep", "-l", "-E", "-e", "[\"']" + re.escape(name) + "[\"']", rev, "--", "*.py", ":(exclude)tests/suitemap.py", ":(exclude)tests/suitemap_scenario.py"],
+                               capture_output=True, text=True)
+            if r.returncode > 1:
+                hit = True
+                break
+            for line in r.stdout.split("\n"):
+                if not line:
+                    continue
+                src = show(rev, line[len(rev) + 1:])
+                try:
+                    tree = ast.parse(src)
+                except (SyntaxError, ValueError, TypeError):      # TypeError: the file could not be read (None)
+                    hit = True
+                    break
+                par = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+                if any(isinstance(n, ast.Constant) and n.value in names and name_use(n, par) == "whole" for n in ast.walk(tree)):
+                    hit = True
+                    break
+            if hit:
+                break
+        _TREE[key] = hit
+    return _TREE[key]
+
+
+def key_plan(a, b, oi, ni, nt, names):
+    """the added keys a change adds ({dotted path}) when it only ADDS keys of the kind a fixture suite cannot meet, else None. A key is such when: every
+    old item is still there, as it was; the key is a scalar or an array (no table, no inline table, no array of tables) and sits in a table that exists
+    in the old text and is not patched (not a name of the constants of tests/_instance.py, nor a parent or child of one; not a table a file of tests/ at
+    b names in a pattern or a string, nor a parent or child of one); the name of the key is no key or table of the example (old), none of the constants,
+    and no word of any file of the tree at a (so no code, test, script or document could read, patch or grep it); and every key the table already
+    holds is a word of a file of the tree at a outside the example (a table of data, such as `[runners.ssh_hosts]`, is not a table of settings, and a
+    key added to it is read by code that names none of its keys), and no file of the tree reads the table as a whole (read_whole)"""
+    if oi - ni:
+        return None
+    added = ni - oi
+    flagged = patched_by_tests(b)
+    try:
+        data = tomllib.loads(nt)
+    except (tomllib.TOMLDecodeError, ValueError, TypeError):
+        return None
+    if not added or flagged is None:
+        return None
+    patched = set(names[0]) | set(names[1]) | flagged
+    seen = {s for p, _ in oi for s in p.split(".")} | {s for p in patched for s in p.split(".")}
+    plan = set()
+    for path, val in added:
+        table, _, key = path.rpartition(".")
+        if not table or val == "{}" or (table, "{}") not in oi or not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+            return None
+        if any(table == x or x.startswith(table + ".") or table.startswith(x + ".") for x in patched if x):
+            return None
+        node = data
+        for part in table.split("."):
+            node = node.get(part) if isinstance(node, dict) else None
+        v = node.get(key) if isinstance(node, dict) else None
+        if v is None or isinstance(v, dict) or (isinstance(v, list) and any(isinstance(x, dict) for x in v)):
+            return None
+        if key in seen or tree_has(a, key):
+            return None
+        sibs = [p.rpartition(".")[2] for p, sv in oi if p.rpartition(".")[0] == table and sv != "{}"]
+        if not sibs or not all(tree_has(a, s, example=False) for s in sibs) or read_whole(a, table):
+            return None
+        plan.add(path)
+    return plan
+
+
+class KeyAdds:
+    """the hunks of keys that layout_only() takes besides blank lines and plain comments (see key_plan): each is an insertion of whole lines, right
+    after a line of the old text that is no table header, into the table that is open there, made of `key = value` lines of one line each (no
+    indent, none dotted or quoted) for the keys of the plan, blank lines, and comment lines: plain ones, or ones of prose (NOT_PROSE: no `=` after a word, no bracket or brace) that hold no
+    name the constants of tests/_instance.py patch, and a trailing comment of the same kind on a key line. Every key of the plan is added by a hunk."""
+
+    def __init__(self, plan, words, patched):
+        self.plan, self.words, self.seen = plan, words, set()
+        names = {s for p in patched for s in p.split(".") if s}
+        self.names = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True))) + r")(?![A-Za-z0-9_])", re.I) if names else None
+
+    def prose(self, text):
+        return not NOT_PROSE.search(text) and not (self.names and self.names.search(text))
+
+    def hunk(self, oraw, oc, nraw, nc, nfree, i1, j1, j2):
+        if i1 < 2 or HEADER_LINE.match(next((c for n, c in oc if n == i1 - 1), "")):
+            return False       # a key right under a header: a pattern may take the header and the next line as one text
+        code = dict(nc)
+        table = None
+        for n, c in nc:
+            if n >= j1:
+                break
+            table = TABLE_HEADER.fullmatch(c.strip()) if HEADER_LINE.match(c) else table
+        if table is None:
+            return False
+        for n in range(j1, j2):
+            line = nraw[n]
+            if n in nfree:
+                if line.strip() and not plain_comment(line, self.words) and not self.prose(line.strip().lstrip("#")):
+                    return False
+                continue
+            m = KEY_LINE.fullmatch(code[n])
+            tail = line[len(code[n]):].strip()
+            path = f"{table.group(1)}.{m.group(1)}" if m else None
+            if path not in self.plan or path in self.seen or (tail and not (tail.startswith("#") and self.prose(tail.lstrip("#")))):
+                return False
+            self.seen.add(path)
+        return True
+
+    def done(self):
+        return self.seen == self.plan
 
 
 def data_change(a, b, old, new):
-    """how the data file changed between a and b: 'same' (blank lines and plain comments only: see layout_only), 'changed' (anything else,
-    the file added, deleted or renamed included), or None (a text that does not parse: the caller selects everything). Only 'same' is
-    cheap; anything that does not classify is 'changed'."""
+    """how the data file changed between a and b: 'same' (blank lines and plain comments only: see layout_only), 'added' (rule A3: that, and keys
+    added to a table no fixture suite patches: see key_plan), 'changed' (anything else, the file added, deleted or renamed included), or None (a
+    text that does not parse: the caller selects everything). Only 'same' and 'added' are cheap; anything that does not classify is 'changed'."""
     if not (old and new):
         return "changed"
     ot, nt = show(a, old), show(b, new)
@@ -3409,7 +3629,14 @@ def data_change(a, b, old, new):
     names = instance_names(b)
     if names is None:
         return "changed"
-    return "same" if layout_only(ot, nt, names[1], name_words(names[0], oi | ni)) else "changed"
+    words = name_words(names[0], oi | ni)
+    if layout_only(ot, nt, names[1], words):
+        return "same"
+    if example_rule() == "A3":
+        plan = key_plan(a, b, oi, ni, nt, names)
+        if plan and layout_only(ot, nt, names[1], words, KeyAdds(plan, words, set(names[0]) | set(names[1]))):
+            return "added"
+    return "changed"
 
 
 def selection(m, a, b, pathspec=(), skip_b=False):
@@ -3527,7 +3754,8 @@ def selection(m, a, b, pathspec=(), skip_b=False):
                     return "all", why + [(f, "does not parse, in the old text or the new: every suite")]
                 if kind == "changed" or example_rule() == "A1":
                     probe.append(DATA[dp])
-                note = ("blank lines and plain comments only: its direct readers" + (" and the fixture readers (rule A1)" if example_rule() == "A1" else "") if kind == "same" else
+                note = ((("blank lines and plain comments only" if kind == "same" else "keys added to a table no fixture suite patches (rule A3)") + ": its direct readers"
+                         + (" and the fixture readers (rule A1)" if example_rule() == "A1" else "")) if kind in ("same", "added") else
                         "a code line, a setting, a name or a comment that names one changed: its direct readers and the fixture readers") + "; "
             for s, e in S.items():
                 if any(p in e.get("files", ()) for p in probe):

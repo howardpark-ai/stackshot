@@ -1131,9 +1131,9 @@ A1 = {"SUITEMAP_EXAMPLE_RULE": "A1"}
 r = tool("list", env={"SUITEMAP_EXAMPLE_RULE": "A-1"})
 check("example config: a bad SUITEMAP_EXAMPLE_RULE is refused at the start of any command, `list` included (the check in main(), not only where a rule reads it)",
       r.returncode != 0 and "A1" in r.stderr and "A2" in r.stderr and r.stdout.strip() == "", (r.returncode, r.stdout, r.stderr[-300:]))
-for bad in ("A-1", "a3", "off"):
+for bad in ("A-1", "a4", "off"):
     r = tool("select", "--map", str(MAP2), "--to", "HEAD", env={"SUITEMAP_ROOT": str(R), "SUITEMAP_EXAMPLE_RULE": bad})
-    check(f"example config: SUITEMAP_EXAMPLE_RULE={bad} is an error that names A1 and A2, not a silent A2", r.returncode != 0 and "A1" in r.stderr and "A2" in r.stderr and r.stdout.strip() == "", (r.returncode, r.stdout, r.stderr[-300:]))
+    check(f"example config: SUITEMAP_EXAMPLE_RULE={bad} is an error that names A1, A2 and A3, not a silent default", r.returncode != 0 and "A1" in r.stderr and "A2" in r.stderr and "A3" in r.stderr and r.stdout.strip() == "", (r.returncode, r.stdout, r.stderr[-300:]))
 r = tool("select", "--map", str(MAP2), "--to", "HEAD", env={"SUITEMAP_ROOT": str(R), "SUITEMAP_EXAMPLE_RULE": " a1 "})
 check("example config: the switch is read without case or spaces (a1)", r.returncode == 0, (r.returncode, r.stderr[-300:]))
 out, err = ex_sel(lambda: ex_sub("[runners]\n", PLAIN + "\n[runners]\n"), "plain comment, A1", env=A1)
@@ -1244,6 +1244,189 @@ for name, edit in (("E1 a plain comment line right under [audit]", lambda: after
                    ("F4 the sample # live = true uncommented", lambda: uncomment("live = true"))):
     out, err = real_sel(edit, name)
     check(f"real example: {name} selects the fixture readers", out.split() == FIX, (out, err))
+# ---- rule A3: a key ADDED to a table no fixture suite patches selects the direct readers alone (a synthetic repo: the names it reads are made up)
+R = T / "repo3b"; R.mkdir()
+git("init", "-q", "-b", "main")
+EX3 = '''
+    # the example config
+    [model]
+    guards = true
+    digest = 5
+
+    [tide]
+    level = 3
+    span = 9            # a comment
+
+    # Plain words between two tables.
+    [wharf]
+    berth = 1
+
+    [wharf.deck]
+    plank = 2
+
+    [crew]
+    "ann" = 1
+
+    [auth]
+    dom = 1
+
+    [page_gate]
+    keeper_currency = "keepers"
+
+    [spread]
+    sp_one = 1
+
+    [bound]
+    bd_one = 1
+
+    [dumped]
+    dp_one = 1
+
+    [looped]
+    lp_one = 1
+
+    [viewed]
+    vw_one = 1
+
+    [strays]
+    st_one = 1
+
+    [equal]
+    eq_one = 1
+
+    [narrow]
+    nr_one = 1
+    nr_two = 2
+    nr_three = 3
+    nr_four = 4
+
+    [flags]
+    flags = [1]
+'''
+write("stackshot.example.toml", EX3)
+write("stackshot/tide.py", "level = 1\nspan = 2\nflags = 3\nberth = 4\nplank = 5\ndom = 6\n")
+# readers of a table AS A WHOLE (what a key added to it reaches without any suite naming the key), and of keys one by one (what A3 may still narrow)
+write("stackshot/reader.py", '''
+    import json
+    def client(cfg, _cfg):        # the whole [page_gate] goes to the client (stackshot/web/routes/client_api.py)
+        return {"page_gate": {str(k): v for k, v in (_cfg.get("page_gate") or {}).items()}, "k": "keeper_currency"}
+    def spread(cfg): return {"x": 1, **cfg["spread"], "k": "sp_one"}
+    def bound(cfg):
+        t = cfg["bound"]
+        return [k for k in t], "bd_one"
+    def dumped(cfg): return json.dumps(cfg["dumped"]), "dp_one"
+    def looped(cfg):
+        for k in cfg["looped"]: print(k)
+        return "lp_one"
+    def viewed(cfg): return list(cfg["viewed"].values()), "vw_one"
+    STRAY = ("strays", ("st_one",))
+    def narrow(cfg, _cfg):
+        return cfg["narrow"]["nr_one"], cfg.get("narrow", {}).get("nr_two"), "nr_three" in cfg["narrow"], _cfg.get("narrow", "nr_four")
+''')
+write("tests/other_scenario.py", '''
+    def check(cfg, CFG):
+        assert cfg["equal"] == {"eq_one": 1}      # a test that compares a table as a whole
+        CFG["narrow"] = {"nr_one": 5}             # a test that REPLACES a table reads nothing of the example
+        CFG.pop("narrow")
+''')
+write("docs/words.md", "a docs line that says lighthouse\n")
+for s in ("direct", "fx1", "fx2"): write(f"tests/{s}_scenario.py", "print('x')\n")
+write("tests/fx1_scenario.py", "import re\ntoml = re.sub(r'(?m)^(\\[wharf\\]\\n)berth = 1', r'\\g<1>berth = 2', toml)\n")
+os.symlink("../stackshot.example.toml", R / "tests/example_base.toml"); harness_stub(R)
+shutil.copy(os.path.join(SCR, "_instance.py"), R / "tests" / "_instance.py")
+base3b = commit("base of the A3 cases")
+m3b = fmap("tests/example_base.toml"); m3b["commit"] = base3b
+MAP3B = T / "map3b.json"; MAP3B.write_text(json.dumps(m3b))
+def ak_sel(edit, msg, env=None):
+    git("checkout", "-q", "-B", f"k{len(ran)}", base3b)
+    edit()
+    head = commit(msg)
+    r = tool("select", "--map", str(MAP3B), "--to", head, env={"SUITEMAP_ROOT": str(R), **(env or {})})
+    return r.stdout.strip(), r.stderr
+def ak_sub(a, b): sub("stackshot.example.toml", a, b)
+def ak_end(extra): write("stackshot.example.toml", textwrap.dedent(EX3).lstrip("\n") + extra)
+D = ["direct"]
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n"), "key at the end of a table")
+check("A3: a new key at the end of an unpatched table selects the direct readers alone", out.split() == D and "key" in err, (out, err))
+out, err = ak_sel(lambda: ak_sub("level = 3\n", "level = 3\nfresh_key = 1  # a trailing note with 2 digits and 'quotes'\n"), "key in the middle, with a trailing comment")
+check("A3: a new key between two keys, with a trailing comment: the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = [\"a\", \"b\"]\nfresh_two = \"x\"\n"), "two keys, a list")
+check("A3: two new keys (one a list) in one table: the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n# The note of the key fresh_key,\n# in two lines with a 7 and a don't.\n"), "key with its own comment")
+check("A3: a new key with comment lines of its own (digits, quotes, its own name; no =, [, ] or name of a patched setting): the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n\n# Another plain line.\n"), "key, blank and plain comment")
+check("A3: a new key together with a blank line and a plain comment: the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_end("fresh_key = 2\n"), "key at the end of the file")
+check("A3: a new key at the end of the file lands in the last table ([flags], no patch): the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("level = 3\n", "level = 3\nfresh_key = 1\n") or ak_sub("berth = 1\n", "berth = 1\n# Plain words.\n"), "key and a comment elsewhere")
+check("A3: a new key and a plain comment in another place: the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n"), "key, A2", env={"SUITEMAP_EXAMPLE_RULE": "A2"})
+check("A3 (switch A2): the same key selects the fixture readers (the rule before A3)", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n"), "key, A1", env={"SUITEMAP_EXAMPLE_RULE": "A1"})
+check("A3 (switch A1): the same key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n"), "key, a3", env={"SUITEMAP_EXAMPLE_RULE": " a3 "})
+check("A3: the switch value A3 (any case, blanks around) is the default", out.split() == D, (out, err))
+# what stays wide
+out, err = ak_sel(lambda: ak_sub("level = 3\n", "level = 4\n"), "value edit, unpatched table")
+check("A3: a value edited in an unpatched table selects the fixture readers (behaviour of a suite that reads the base config, not its text, is not provable)", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("digest = 5", "digest = 6"), "value edit, patched table")
+check("A3: a value edited in a patched table ([model]) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("digest = 5\n", "digest = 5\nfresh_key = 1\n"), "key in a patched table")
+check("A3: a new key in a table the constants of tests/_instance.py patch ([model]) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("berth = 1\n", "berth = 1\nfresh_key = 1\n"), "key in a table a suite's pattern names")
+check("A3: a new key in a table a suite's own pattern names ([wharf], tests/fx1_scenario.py) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("plank = 2\n", "plank = 2\nfresh_key = 1\n"), "key under a child of a patched table")
+check("A3: a new key in the child table of one a suite's pattern names ([wharf.deck]) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("[tide]\n", "[tide]\nfresh_key = 1\n"), "key under the header")
+check("A3: a new key right under a header selects the fixture readers (a pattern may take the header and the next line)", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\n\n[fresh_table]\nfresh_key = 1\n"), "new table")
+check("A3: a new table selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", ""), "key deleted")
+check("A3: a deleted key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "reach = 9\n"), "key renamed")
+check("A3: a renamed key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nberth = 1\n"), "key named like one elsewhere")
+check("A3: a new key named like one the example holds elsewhere selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nlighthouse = 1\n"), "key named like a word of the tree")
+check("A3: a new key whose name is a word the tree already holds (docs/words.md) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub('"ann" = 1\n', '"ann" = 1\nfresh_key = 1\n'), "key in a table of data")
+check("A3: a new key in a table whose keys no code of the tree names (a table of data, [crew]) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("dom = 1\n", "dom = 1\nfresh_key = 1\n"), "key in a table as_old_keys() patches")
+check("A3: a new key in a table that as_old_keys() of tests/_instance.py writes to ([auth]; old_keys of FLAG_SETTINGS) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = [\n    1,\n]\n"), "multi-line value")
+check("A3: a new key with a multi-line value selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = {a = 1}\n"), "inline table")
+check("A3: a new key whose value is an inline table selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh.key = 1\n"), "dotted key")
+check("A3: a new dotted key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1 # a note with = in it\n"), "= in a trailing comment")
+check("A3: a new key whose trailing comment holds an = selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", 'span = 9            # a comment\nfresh_key = 1\n# fresh_two = ""\n'), "commented-out sample")
+check("A3: a commented-out sample next to the new key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n# see [tide] and [model]\n"), "bracket in a comment")
+check("A3: a comment with a bracketed name next to the new key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n# the aliases of it\n"), "patched name in a comment")
+check("A3: a comment next to the new key that holds a name the constants patch (aliases) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n") or ak_sub('"ann" = 1\n', '"ann" = 1\nfresh_other = 1\n'), "one fine key and one in a table of data")
+check("A3: one fine key and one in a table of data: the fixture readers", out.split() == FIX, (out, err))
+# a table the code or a test reads AS A WHOLE: a key added to it reaches a fixture suite though no suite names the key (stackshot/web/routes/client_api.py returns the whole [page_gate]
+# in the client config, and tests/client_scenario.py compares it to a dict: with a key added at its end the `client` suite failed while A3 picked the direct readers alone)
+for tbl, last, how in (("page_gate", 'keeper_currency = "keepers"\n', "the whole table in an answer: (cfg.get(t) or {}).items()"), ("spread", "sp_one = 1\n", "**cfg[t]"),
+                       ("bound", "bd_one = 1\n", "t = cfg[t], then for k in t"), ("dumped", "dp_one = 1\n", "json.dumps(cfg[t])"), ("looped", "lp_one = 1\n", "for k in cfg[t]"),
+                       ("viewed", "vw_one = 1\n", "cfg[t].values()"), ("strays", "st_one = 1\n", "the name as a constant that is no key access (a tuple of names)"),
+                       ("equal", "eq_one = 1\n", "a test that compares cfg[t] to a dict")):
+    out, err = ak_sel(lambda: ak_sub(last, last + "fresh_key = 1\n"), f"key in a whole-read table {tbl}")
+    check(f"A3: a new key in [{tbl}], which the tree reads as a whole ({how}), selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("st_one = 1\n", "st_one = 1\nfresh_key = 1\n") or ak_sub("lp_one = 1\n", "lp_one = 1\n\n# Plain words.\n"), "key in a whole-read table and a plain comment")
+check("A3: a whole-read table and a plain comment elsewhere: the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("nr_four = 4\n", "nr_four = 4\nfresh_key = 1\n"), "key in a table read key by key")
+check("A3: a new key in a table the tree reads only key by key (cfg[t][k], cfg.get(t, {}).get(k), k in cfg[t], get(t, k)) and a test only replaces or drops (CFG[t] = {...}, CFG.pop(t)): the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("level = 3\n", "level = 4\nfresh_key = 1\n"), "key and a value edit")
+check("A3: a new key together with a value edit selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("# the example config\n", "# the example config\nfresh_key = 1\n"), "key above every table")
+check("A3: a key at the top of the file (no table) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n") or ak_sub("# the example config\n", "# the example config  \n"), "key and a blank on the first line")
+check("A3: a new key together with a change of the first line selects the fixture readers", out.split() == FIX, (out, err))
 R = R_MAIN
 # [main]
 # what apply() touches, run for real: every setting it sets and every table it appends is a name the selection knows (the names come from the constants
