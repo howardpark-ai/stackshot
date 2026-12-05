@@ -18,7 +18,7 @@ Covers:
     trailing-slash forms, `/<board>/routing/<key>.html`) is one hop to it, which opens the same page and moves no further; a POST is not moved;
   * an item's page is `/?board=<board>&item=<key>`: `/<board>/items/<key>` is one 302 to it (`?sent=` kept as `/?sent=..&item=..&scope=<board>`), which answers 200 and moves no further; the brief, the answer
     frame and the watch address are not redirected, a POST at the old address is not, and every link to an item the pages of the shell draw is the shell's address;
-  * the Runners and Audits pages are drawn in the shell: the account title and the board chips (no board title, no ▾ menu), the Disable/Enable form, the runners JSON and the audit buttons at root addresses
+  * the Runners and Audits pages are drawn in the shell with no board chips (they are admin pages, nothing to pick; no ▾ menu), the Disable/Enable form, the runners JSON and the audit buttons at root addresses
     (the POSTs and JSON answer there, not moved), and a server with no shell draws them with the board's own header and `/<board>/...` addresses;
   * a server that offers no shell (no members file) keeps its own addresses, `/<board>/audits` and so on;
   * the board dropdown is gone: no page of the shell (home, one board, Closed, Audits, Runners, a project, projects, search, an item's brief) holds `bsw`, `bmenu` or a menu row anywhere (markup, rules, script),
@@ -239,14 +239,17 @@ try:
             cards = re.findall(r'<a class="hcard[^"]*" href="([^"]*)"', pg)
             check(f"{v}?board=main: its count cards go to the shell's home and Closed page, never /main/", cards and all(a.startswith(("/?board=main", "/closed?board=main")) for a in cards), cards)
 
-        # the two admin pages are drawn in the shell: the account title and the chips, no board's title or ▾ menu, and every address they write is a root one
+        # every page of the shell that keeps the chips carries the CSS that draws them (a chip row with no rule is one run of unstyled text)
+        for path in ("/?board=main", "/closed?board=main", "/projects?board=main", "/projects/alpha?board=main", "/?board=main&item=a1", "/search?q=alpha"):
+            pg = req(path).text
+            check(f"{path} keeps the board chips, and carries the rule that draws them (nav.bchips a.bchip) and the account title's", 'class="bchips"' in pg and "nav.bchips a.bchip{" in pg and "header.top .acct-n" in pg, (req(path).status_code, 'class="bchips"' in pg, "nav.bchips a.bchip{" in pg))
+        # the two admin pages are drawn in the shell without board chips (nothing there to pick), and every address they write is a root one
         for v in ("/runners", "/audits"):
             pg = req(f"{v}?board=main").text
             bad, _allowed = strays(pg)
             check(f"{v}?board=main carries no href, action or address of a board's own path outside LATER", not bad, sorted(set(bad))[:12])
-            check(f"{v}?board=main has the account title and the board chips, and no board's own title or ▾ menu", 'class="site acct-n"' in pg and 'class="bchips"' in pg and 'aria-current="page">main</a>' in pg
-                  and 'class="bsw"' not in pg and '<p class="site">' not in pg and 'class="bmenu"' not in pg, re.findall(r'<(?:p class="site[^>]*|details class="bsw"|nav class="bchips")', pg))
-            check(f"{v}?board=main: its chips keep the home view and its panel links Audits, Runners and Projects in the shell", 'href="/?board=main"' in pg and all(f'href="{a}' in pg for a in ("/audits?board=main", "/runners?board=main", "/projects?board=main#")), re.findall(r'href="[^"]*board=main[^"]*"', pg)[:8])
+            check(f"{v}?board=main is an admin page: no board chips (no nav, no chip link), no board's own title menu or ▾", 'bchips' not in pg and 'bchip"' not in pg and 'class="bsw"' not in pg and 'class="bmenu"' not in pg, re.findall(r'<[^>]*bchip[^>]*>', pg)[:3])
+            check(f"{v}?board=main still links Audits, Runners and Projects in the shell (the panel)", all(f'href="{a}' in pg for a in ("/audits?board=main", "/runners?board=main", "/projects?board=main#")), re.findall(r'href="[^"]*board=main[^"]*"', pg)[:8])
             check(f"{v}?board=main writes no /main/... address in its scripts either (the panel audit card, the runners refresh)", not re.findall(r"/main/(?:audit|runners)", pg), re.findall(r"/main/(?:audit|runners)[^'\"]*", pg)[:6])
         rn = req("/runners?board=main").text
         check("the Runners page's Disable button posts to /runners/switch at the root, and its refresh fetches /runners.json at the root", 'action="/runners/switch"' in rn and "/runners.json" in rn and "/main/runners" not in rn, re.findall(r'action="[^"]*"', rn))
