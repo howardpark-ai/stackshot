@@ -342,7 +342,7 @@ CENSUS = {
     **{("stackshot/" + f, o): NORM for f, o in (
         ("model/ids.py", "_item_gid"), ("model/ids.py", "_norm_id"), ("model/model_guards.py", "add"), ("projects/pages.py", "tid_of"),
         ("router/router_live.py", "_item_refs_loose"), ("router/router_live.py", "_item_refs_plain"), ("service/agent_names.py", "_item_refs"), ("service/asks.py", "_ask_lookup"),
-        ("service/canvas_write.py", "_checked"), ("service/canvas_write.py", "_item_of"), ("service/update.py", "_wait_refs"), ("waits/wait_end.py", "_item_refs"),
+        ("service/canvas_write.py", "_checked"), ("service/canvas_write.py", "_item_of"), ("service/update_waits.py", "_wait_refs"), ("waits/wait_end.py", "_item_refs"),
         ("waits/wait_loop.py", "waits_on"), ("web/client_item.py", "payload"), ("web/tools/get.py", "_next_names_lines"))},
     **{("stackshot/" + f, o): GRAMMAR for f, o in (
         ("model/field_gates.py", "_NOT_WORDS"), ("model/migration.py", "resolve"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"))},
