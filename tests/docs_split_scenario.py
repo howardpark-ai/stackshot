@@ -2,7 +2,7 @@
 """Scenario test for the docs written in parts (tools/docs_parts.py): docs/<name>/NN-<slug>.md are the source, docs/<name>.md is generated from them.
 
 Covers: the pages regenerated into a scratch folder are byte for byte the committed pages, and `--check` passes; the parts joined in file-name order are the page;
-every part has a numbered name, is not empty and ends with a newline, `00-header.md` exists and holds the H1 and no unit, and every other part holds exactly one
+every part has a numbered name, is not empty and ends with a newline, the header part (`00-header.md`, or `000-header.md` in a three-digit doc) exists and holds the H1 and no unit, and every other part holds exactly one
 top-level unit (one bullet or bold paragraph of a list page, one heading of a headed page, found outside code fences); the tool refuses an empty part, a part with no
 final newline and a name it does not build; a part changed makes `--check` fail and a page edited by hand makes it fail; text with Korean letters and other non-ASCII
 characters goes through a split doc unchanged (bytes in, the same bytes out); `tests/_docs.py` reads each page once and never a part; every `](path#anchor)` link of
@@ -103,6 +103,10 @@ mkpart("02-d.md", b"**D** twin.\n")
 b, e = build_mini()
 check("two parts with one number are refused and the message names both", b is None and "02-c.md" in e and "02-d.md" in e and "share the number 02" in e, (b, e))
 os.remove(os.path.join(mini, "docs", "item-model", "02-d.md"))
+os.rename(os.path.join(mini, "docs", "item-model", "00-header.md"), os.path.join(mini, "docs", "item-model", "00-intro.md"))
+b, e = build_mini()
+check("a doc with no header part is refused", b is None and "no header part" in e, (b, e))
+os.rename(os.path.join(mini, "docs", "item-model", "00-intro.md"), os.path.join(mini, "docs", "item-model", "00-header.md"))
 mkpart("2-d.md", b"**D** short.\n"); mkpart("02-Bad_Slug.md", b"**D** bad.\n")
 b, e = build_mini()
 check("a name that is not NN-slug.md is refused", b is None and "not a part name" in e and "2-d.md" in e and "02-Bad_Slug.md" in e, (b, e))
