@@ -1,6 +1,6 @@
 """Scenario test for the refusals of a call whose arguments are the wrong shape (middleware _ArgShape) - fixture data, no live store, no network, no server socket.
 
-A refusal says the shape the tool takes in plain words, not a bare type error. Covers: next sent as a list (create and update), the items of the anchors tool sent as numbers, and a keyword the tool does not
+A refusal says the shape the tool takes in plain words, not a bare type error. Covers: next sent as an empty list or a list of non-strings (refused), next sent as a list of strings (joined with newlines, the reply says so; create and update), the items of the anchors tool sent as numbers, and a keyword the tool does not
 take (get with `answer`): each is refused with the shape named, nothing is written, and the right call goes through.
 
     tests/run-suite arg_shape        -> exit 0 / 1"""
@@ -77,14 +77,24 @@ def refused(name, res, *want):
     err, text = res
     check(name, err and "Refused" in text and all(w in text for w in want), text)
 
-item(1, needs=[BACK], mover=BACK)
+item(1, needs=[BACK], mover=BACK); item(2, needs=[BACK], mover=BACK)
 
 # ================================================================ refusals
 def shape(name, res, *want):
     err, text = res
     check(name, err and text.startswith("Refused") and all(w in text for w in want) and "validation error" not in text.lower(), text)
-shape("next as a list on update", upd(1, next=["home-front: a", "home-front: b"]), "next is one string", "newline", "not a list")
-shape("next as a list on create", call("create", sender="home-front", subject="[home] x", description=DESC, project="projects/alpha", next=["home-front: a"]), "next is one string", "newline")
+shape("next as an empty list on update", upd(1, next=[]), "next is one string", "newline", "not a list")
+shape("next as a list with a non-string on update", upd(1, next=["home-front: a", 2]), "next is one string", "newline", "not a list")
+shape("next as a list with a non-string on create", call("create", sender="home-front", subject="[home] x", description=DESC, project="projects/alpha", next=[["home-front: a"]]), "next is one string", "newline")
+check("nothing was written by a refused list", mt(1)["next"] == "team-back: do the thing", mt(1))
+NOTE = "next takes one string, one step per line; the list was joined"
+err, text = call("update", item_id="a2", sender="team-back", next=["team-back: a", "team-back: b"])
+check("next as a list of strings on update goes through with the note in the reply", not err and text.count(NOTE) == 1 and text.rstrip().endswith(")"), text)
+check("the list was stored as the joined string", "team-back: a\nteam-back: b" in mt(2)["next"], mt(2)["next"])
+err, text = call("update", item_id="a2", sender="team-back", next="team-back: a\nteam-back: b")
+check("next as one string has no note", NOTE not in text, text)
+err, text = call("create", sender="home-front", subject="[home] x", description="- Goal: A thing is done\n- It lives here\n- Done when done", project="projects/alpha", next=["team-back: a"])
+check("next as a list of strings on create goes through with the note", not err and text.startswith("created") and NOTE in text, text)
 shape("anchors items as numbers", call("anchors", project="projects/alpha", add=["https://example.com/x"], items=[1, 2]), "items must be a list of strings", '"123"')
 shape("anchors items as one number", call("anchors", project="projects/alpha", add=["https://example.com/x"], items=7), "items must be a list of strings")
 shape("get with an unknown keyword", call("get", item_id="a1", answer="yes"), "get takes no 'answer'", "only: item_id")
