@@ -1,6 +1,6 @@
 """ref_links.py — the reference links of a decision: the Gmail draft, canvas, page or mockup the owner opens before he decides (a pure module, no config and no store).
 
-An item can carry `metadata.links`: 1 to MAX_LINKS pairs {label, url}. The item page, the home row and the brief draw them as chips beside the ask line (ui/render.py `ref_links`), in one place and one
+An item can carry `metadata.links`: 1 to MAX_LINKS pairs {label, url}. The item page, the home row and the brief draw them as chips beside the ask line (ui/render_state.py `ref_links`), in one place and one
 style. They never go inside the draft, which holds only the text to paste. An absent key means none; an item without it is drawn as it always was.
 
 A label is 1 to LABEL_MAX characters on one line; a url is https, has no whitespace and is at most URL_MAX characters. A second link with the same url is dropped (the first stands).

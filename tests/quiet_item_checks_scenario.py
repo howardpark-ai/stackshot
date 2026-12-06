@@ -189,7 +189,7 @@ def part_quiet_item_checks():
     check("4 the fixture board has on-agent items (the oracle is not empty)", len(should) >= 5, should)
     check("4 every item the board shows on an agent reads on agent, and nothing else does", read4 == set(should), (sorted(read4 ^ set(should)),))
     HOME_ROWS = {g: d for g, d in board.items() if d.get("status") == "open"}
-    def board_mod(r): return MD.view(r, MD.derive(r, now, after_open=after_of, anchored=lambda it: False), now, after_of)      # the home page's own reading (ui/render.py mod_of)
+    def board_mod(r): return MD.view(r, MD.derive(r, now, after_open=after_of, anchored=lambda it: False), now, after_of)      # the home page's own reading (ui/render_home.py mod_of)
     lists = HOME.classify([dict(d, _gid=g) for g, d in HOME_ROWS.items()], board_mod)
     in_list = {which: {r["_gid"] for r, _m in pairs} for which, pairs in lists.items()}
     check("4 shown_waiting is the board's Waiting list: every open item of the board, no more and no less", {g for g, d in HOME_ROWS.items() if MD.shown_waiting(d, now, after_of)} == in_list[HOME.WAITING], (in_list[HOME.WAITING],))

@@ -422,7 +422,7 @@ def part_until_migrate():
     check("10 the undo answers moved the same way and leaves the other writer's change", d_["results"][0]["action"] == "moved" and mt(86).get("until") == day(3) and mt(86).get("noted_by_a_writer_without_the_lock") == 2, d_["results"][0]["action"])
 
     # ---- 11. the two History renderers print the same date for a backstop
-    src = {f: pathlib.Path(os.path.join(STACK, f)).read_text() for f in ("stackshot/web/render.py", "stackshot/web/ui/render.py")}
+    src = {f: pathlib.Path(os.path.join(STACK, f)).read_text() for f in ("stackshot/web/render.py", "stackshot/web/ui/render_item.py")}
     lines = {f: [l.strip() for l in t.splitlines() if "backstop" in l and "ev.append" in l] for f, t in src.items()}
     check("11 both renderers print the backstop and wake lines from wait_date_of (an old-form relay's ask_by logs the same line in both)", all(len(v) == 1 and v[0].startswith("w = wait_date_of(v);") for v in lines.values()) and
           all(any(l.strip().startswith("w = wait_date_of(v);") and ("wake_set" in l or "wake {" in l) for l in t.splitlines()) for t in src.values()), lines)

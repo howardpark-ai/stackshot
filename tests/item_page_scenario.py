@@ -1,4 +1,4 @@
-"""Scenario test for the item page on the item model (itempage.py, ui/render.py Board.item_html) — fixture data, no live store, no network, no server.
+"""Scenario test for the item page on the item model (itempage.py, ui/render_item.py Board.item_html) — fixture data, no live store, no network, no server.
 
 The page says an item in the model's terms:
   * the id and the subject as the title, the goal under it (none when there is no goal);

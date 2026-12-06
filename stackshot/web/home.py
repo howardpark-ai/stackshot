@@ -148,7 +148,7 @@ def since(item: dict[str, Any], mod: "_model.Model", same: Callable[[Any, Any], 
 
 def end_of(mod: "_model.Model") -> str | None:
     """The stored date (YYYY-MM-DD, or with THH:MM) a wait ends on: a time wait's wake (or a verifying item's end date), a relay's ask-by day, an item or anchor wait's backstop; None when it has none
-    or the stored text is no date. The one reader of a wait's end: the Waiting sort (end_epoch) and the end date a Waiting row shows (ui/render.py home_row) both read it, so they cannot disagree."""
+    or the stored text is no date. The one reader of a wait's end: the Waiting sort (end_epoch) and the end date a Waiting row shows (ui/render_home.py home_row) both read it, so they cannot disagree."""
     w = mod.wait
     if not w:
         return None

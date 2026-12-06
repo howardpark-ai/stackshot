@@ -71,7 +71,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 LIB = pathlib.Path(STACK, "shared", "colortool.js").read_text(encoding="utf-8")
-SRCT = {p: pathlib.Path(STACK, p).read_text(encoding="utf-8") for p in ("stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_css.py", "stackshot/web/ui/render_js.py", "deploy.sh")}
+SRCT = {p: pathlib.Path(STACK, p).read_text(encoding="utf-8") for p in ("stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/render_css.py", "stackshot/web/ui/render_js.py", "deploy.sh")}
 m_css = re.search(r"var CSS = \[(.*?)\]\.join\('\\n'\);", LIB, re.S)
 CSS_LIB = "\n".join(re.findall(r"'((?:[^'\\]|\\.)*)'", m_css.group(1))) if m_css else ""
 
@@ -304,7 +304,7 @@ if res:
     check("the tints follow the text orange as the shipped ones follow --orange: --selbg 8% and --t-you-bg 12% over the card", "set('--selbg','color-mix(in srgb,var(--orange-text) 8%,var(--card))')" in ct.ON_APPLY
           and "set('--t-you-bg','color-mix(in srgb,var(--orange-text) 12%,var(--card))')" in ct.ON_APPLY and "--selbg:color-mix(in srgb,var(--orange) 8%,var(--card))" in SRCT["stackshot/web/ui/render_css.py"]
           and "--t-you-bg:color-mix(in srgb,var(--orange) 12%,var(--card))" in kit.CSS, None)
-    body_css = css + render._BTN_CSS + open(os.path.join(STACK, "stackshot/web/ui/render.py"), encoding="utf-8").read() + kit.CSS
+    body_css = css + render._BTN_CSS + open(os.path.join(STACK, "stackshot/web/ui/render.py"), encoding="utf-8").read() + SRCT["stackshot/web/ui/render_brief.py"] + kit.CSS
     sol_css = {".b.main": r"\.b\.main\{background:var\(--acc\)", ".adot": r"\.adot::after\{[^}]*background:var\(--acc\)", "#panel-drop": r"#panel-drop\{[^}]*background:var\(--acc\)", "ul.hist li.ev-answer": r"ul\.hist li\.ev-answer::before\{background:var\(--call\)"}
     check("the solid fills the style re-points are fills in the shipped stylesheet: the main button, the live dot, the panel-order drop line and the answer dot of the history", set(sol_css) == set(ct.SOLID_RULES) and all(re.search(p, body_css) for p in sol_css.values()), [k for k, p in sol_css.items() if not re.search(p, body_css)])
     check("the style re-points them under html.ct-on only, each to --orange-solid (label --on-solid), and a lighter label hovers toward black (html.ct-wl .b.main)", "html.ct-on .b.main,html.ct-on .adot,html.ct-on #panel-drop{--acc:var(--orange-solid);--on-acc:var(--on-solid)}" in ct.CSS
@@ -492,7 +492,7 @@ if res:
 check("the stylesheet of the library was read (it is a joined array of strings in the file)", len(CSS_LIB) > 3000 and ".ct-pop{" in CSS_LIB and ".ct-btn{" in CSS_LIB, len(CSS_LIB))
 pop_rule = re.search(r"\.ct-pop\{([^}]*)\}", CSS_LIB).group(1)
 check("the panel is fixed in the page (placed from the button's rectangle by the script), above the reload and Back to top buttons (their z-index is 10), at most the screen tall and scrolling inside itself (overscroll contained), and 366 px wide at most, 16 px less than the screen",
-      "position:fixed" in pop_rule and int(re.search(r"z-index:(\d+)", pop_rule).group(1)) > 10 and "z-index:10;" in SRCT["stackshot/web/ui/render.py"].split("#totop,.fab{")[1].split("}")[0] + ";" and "max-height:calc(100dvh - 16px)" in pop_rule and "overflow-y:auto" in pop_rule and "overscroll-behavior:contain" in pop_rule
+      "position:fixed" in pop_rule and int(re.search(r"z-index:(\d+)", pop_rule).group(1)) > 10 and "z-index:10;" in SRCT["stackshot/web/ui/render_brief.py"].split("#totop,.fab{")[1].split("}")[0] + ";" and "max-height:calc(100dvh - 16px)" in pop_rule and "overflow-y:auto" in pop_rule and "overscroll-behavior:contain" in pop_rule
       and "width:min(366px,calc(100vw - 16px))" in pop_rule and "document.body.appendChild(pop)" in LIB, pop_rule)
 check("the panel is placed upward from the button (bottom set from the button's top, top auto), downward only when there is no room above, and placed again on resize and on any scroll",
       "pop.style.top = 'auto'; pop.style.bottom = (vh - rc.top + 8) + 'px'" in LIB and "if (above < 160 && below > above)" in LIB and "window.addEventListener('resize', place)" in LIB and "window.addEventListener('scroll', place, true)" in LIB)
@@ -504,7 +504,7 @@ check("the button is a bare circle of the live page color (upper left half) and 
 check("every field group is its own box with a heading in the side panel's section style (uppercase, 12 px, 600, letter-spacing .06em) but in the link color (--ct-link, set on the panel from the live text-and-links field; --fg when unset), with its fields indented under it (.ct-rows); the presets and the saved combinations share one box (#ct-dock, two sections)",
       ".ct-box{" in CSS_LIB and ".ct-gh{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ct-link,var(--fg))}" in CSS_LIB and ".ct-rows{margin:0 0 0 14px}" in CSS_LIB
       and "pop.style.setProperty('--ct-link', r.link)" in LIB and "el('div', { className: 'ct-box', id: 'ct-dock' }, secs)" in LIB and "id: 'ct-g-presets', text: 'Presets'" in LIB
-      and re.search(r"#panel section h2,#panel section h2\.hdr\{font-size:12px;font-weight:600;letter-spacing:\.06em;text-transform:uppercase;color:var\(--fg\)", SRCT["stackshot/web/ui/render.py"]) is not None
+      and re.search(r"#panel section h2,#panel section h2\.hdr\{font-size:12px;font-weight:600;letter-spacing:\.06em;text-transform:uppercase;color:var\(--fg\)", SRCT["stackshot/web/ui/render_brief.py"]) is not None
       and "previewBox = box('ct-g-preview', 'Preview', [prev])" in LIB and "box('ct-g-' + g.toLowerCase().replace(/ /g, '-'), g, [el('div', { className: 'ct-rows' }, kids)])" in LIB and "id: 'ct-g-saved'" in LIB, None)
 check("a saved-list answer (the read, a save, a delete, and each of their errors) is drawn inside keepEnd, which decides whether the panel is at its end when the answer arrives (not when the request left) and scrolls to the end again only then",
       "function atEnd() { return pop.scrollTop + pop.clientHeight >= pop.scrollHeight - 2; }" in LIB and "function keepEnd(fn) { var stick = atEnd(); fn(); if (stick) toEnd(); }" in LIB and LIB.count("keepEnd(function") == 6 and "stick" not in LIB.split("function list()")[1].split("function useNow")[0]

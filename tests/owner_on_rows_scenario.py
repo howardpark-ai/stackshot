@@ -1,4 +1,4 @@
-"""Scenario test for the owner's name staying out of every card header (Board.project_line in ui/render.py; the line above a row's title, `.ir-proj`, in ui/kit.py; the brief's head in ui/brief.py) — fixture data, no live store, no network, no server.
+"""Scenario test for the owner's name staying out of every card header (Board.project_line in ui/render_home.py; the line above a row's title, `.ir-proj`, in ui/kit.py; the brief's head in ui/brief.py) — fixture data, no live store, no network, no server.
 
 A card header names the project alone. The owner (the item's contact, the session the item page's side column shows as Owner) is data, kept in that side column, and never drawn in a header.
 

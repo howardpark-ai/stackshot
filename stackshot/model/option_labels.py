@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 
-MIN_LETTERED = 3      # the number of options from which a card carries a letter badge (ui/render.py _cards_html)
+MIN_LETTERED = 3      # the number of options from which a card carries a letter badge (ui/render_parts.py _cards_html)
 
 
 def _lead(letter: str) -> "re.Pattern[str]":

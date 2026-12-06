@@ -1,5 +1,5 @@
 """Scenario test for the admin of a board: who sees the side panel's Machines, Runners, Anchor hub and Audit sections, and who may read or start what feeds them (core/members.py `admins`,
-web/auth/admin.py, web/ui/render.py panel_blocks) — made-up members, a temp folder, the routes through Starlette's test client, no network.
+web/auth/admin.py, web/ui/render_panel.py panel_blocks) — made-up members, a temp folder, the routes through Starlette's test client, no network.
 
 Covers:
   * who the admin is: the first member when no member is written `admin = true`, else the members written so (several allowed), by address and by the viewer name a page is drawn for; a one-member board's

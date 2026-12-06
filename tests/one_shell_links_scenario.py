@@ -1,4 +1,4 @@
-"""Scenario test for the links of the `/` shell (stackshot/web/routes/my_boards.py, web/legacy_redirect.py, web/ui/render.py `_view`, `_home_at`, `_closed_at`) — one made-up board whose server names it in
+"""Scenario test for the links of the `/` shell (stackshot/web/routes/my_boards.py, web/legacy_redirect.py, web/ui/render_chrome.py `_view`, web/ui/render_home.py `_home_at`, `_closed_at`) — one made-up board whose server names it in
 its address (`[web] path_prefix`, the prefix is `/main`), its one member, a temp folder, the routes through Starlette's test client, no live store, no network.
 
 The plan is one shell for every view (the board is the chip, `?board=`, never the path). This suite is the gate on it: it draws the pages of `/` (the list, one board, the Closed page, with and without

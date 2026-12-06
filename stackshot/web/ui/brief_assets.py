@@ -1,7 +1,7 @@
 """brief_assets.py — the style and the script of the item brief (ui/brief.py), and the panel the home page opens it in.
 
 The brief is a short view of one item: what it asks, enough to decide, and the answer box. The home page shows it in a panel (on the right from 800 px wide, a bottom sheet below that);
-/items/<key>/brief shows it as a page of its own. The renderer (ui/render.py) puts CSS in every page's style, PANEL and JS on the home page.
+/items/<key>/brief shows it as a page of its own. The renderer (ui/render_brief.py) puts CSS in every page's style, PANEL and JS on the home page.
 """
 from __future__ import annotations
 
