@@ -132,6 +132,9 @@ check("a tool that is missing fails as could not run", rc == 1 and line(out, "re
 branch("fix/base"); commit()
 rc, out = run("--base", "origin/nothing")
 check("no base: nothing is checked and the command fails", rc == 1 and "nothing was checked" in out, (rc, out))
+check("no base, outside a runner: no hint about the runner's copy", "--git history" not in out, out)
+rc, out = run("--base", "origin/nothing", DIO_RUN="1")
+check("no base under a runner: the line names the runner form that keeps git history", rc == 1 and "dio-run --timeout 1800 --git history -- tools/prepush --suites" in out, (rc, out))
 rc, out = run("--suites", "--hook")
 check("--suites with --hook is wrong usage", rc == 2, (rc, out))
 
@@ -185,7 +188,7 @@ for how, env in (("the environment", {"STACKSHOT_NO_TEST_HOSTS": f"other-box, {H
     if not env: (T / "xdg/stackshot").mkdir(parents=True); (T / "xdg/stackshot/no-test-hosts").write_text(f"# the hosts\nother-box\n{HOST}  # this one\n")
     rc, out = fresh("--suites", **env, **VIA)
     check(f"--suites on a machine named in {how}, outside a runner, is refused with the dio-run command on one line, and nothing ran",
-          rc == 2 and "dio-run --timeout 1800 -- tools/prepush --suites" in out and len(out.strip().splitlines()) == 1 and calls() == [], (rc, calls(), out))
+          rc == 2 and "dio-run --timeout 1800 --git history -- tools/prepush --suites" in out and len(out.strip().splitlines()) == 1 and calls() == [], (rc, calls(), out))
     rc, out = fresh("--suites", DIO_RUN="1", **env, **VIA)
     check(f"on a machine named in {how}, under dio-run, the suites run in place", rc == 0 and calls()[1:] == INPLACE, (rc, calls(), out))
     rc, out = fresh(**env, **VIA)
