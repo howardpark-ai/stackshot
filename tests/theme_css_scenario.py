@@ -2,7 +2,7 @@
 
 Covers:
   * the page's stylesheet (Board._css) carries theme.css's text, once, and defines no theme token a second time;
-  * ui/render.py, service/canvas_page.py and shared/colortool.js hold no color literal (hex, an rgb or hsl function, a named color in a color property) outside theme.css, but the ones on a short allow list,
+  * every ui/render*.py module (all the render modules, found by glob at run time), service/canvas_page.py and shared/colortool.js hold no color literal (hex, an rgb or hsl function, a named color in a color property) outside theme.css, but the ones on a short allow list,
     each with its reason; an allow entry that no longer matches a literal fails too (the list cannot go stale);
   * theme.value() reads a token, and the canvas page (service/canvas_page.py) is served with the same values it was served with before the colors moved;
   * shared/colortool.js, a verbatim shared source that another app pins and that cannot read a page's variables, keeps its dark neutrals as constants: they must equal theme.css's dark tokens.
@@ -72,8 +72,21 @@ ALLOW = {
         "#4a90d9": "the example hex in the panel's 'six digits' hint, a sample of the format",
         "rgba(0,0,0,.45)": "the panel's own shadow, in the tool's stylesheet that the page injects (the tool runs on pages that have no theme.css)",
     },
+    # The render modules were scanned as one file before the split; these literals sat unseen in render_css.py and render_js.py once it moved.
+    "stackshot/web/ui/render_css.py": {
+        "#f1f0ec": "--keybg in the card stylesheet, the key-cap fill of the light page: a token of the cards' own sheet, not defined in theme.css",
+        "#2a2a2d": "--keybg of the dark page, the same card-sheet token (set for the OS dark scheme and for data-theme=dark)",
+        "rgba(0,0,0,.22)": "the shadow of the floating panel, a drop shadow that reads the same on both pages",
+        "#ad4608": "named in a comment only, the light value of theme.css's --orange",
+        "#f0a06a": "named in a comment only, the dark value of theme.css's --orange",
+    },
+    "stackshot/web/ui/render_js.py": {
+        "#fafaf8": "the light theme-color meta of the page head: equals theme.css's light --bg (a meta tag cannot read a page variable)",
+        "#161617": "the dark theme-color meta of the page head: equals theme.css's dark --bg (a meta tag cannot read a page variable)",
+    },
 }
-FILES = ["stackshot/web/ui/render.py", "stackshot/service/canvas_page.py", "shared/colortool.js"]
+FILES = sorted(p.relative_to(STACK).as_posix() for p in pathlib.Path(STACK, "stackshot/web/ui").glob("render*.py")) + ["stackshot/service/canvas_page.py", "shared/colortool.js"]
+check("the scan list holds the render modules (render.py and render_css.py among them)", {"stackshot/web/ui/render.py", "stackshot/web/ui/render_css.py"} <= set(FILES), FILES)
 NAMES = "white|black|red|green|blue|gray|grey|silver|yellow|purple|pink|brown|navy|teal|cyan|magenta|lime|maroon|olive|aqua|fuchsia|gold|indigo|violet"
 NAMED = re.compile(r"(?:^|[\s\"'{;(])(?:color|background(?:-color)?|border(?:-[a-z]+)?(?:-color)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow)\s*:[^;}\"']*?\b(" + NAMES + r")\b", re.I)
 for rel in FILES:
