@@ -69,7 +69,7 @@ _RID = re.compile(r'(<span class="ir-id">)([^<]*)')
 
 
 def with_board(name: str, text: str) -> str:
-    """An item id as this page writes it, `<name>#<n>`, the board's name once: the row's text is `#<n>` while the board has no name of its own, `<name>#<n>` once it has (render.py shown), or a bare id."""
+    """An item id as this page writes it, `<name>#<n>`, the board's name once: the row's text is `#<n>` while the board has no name of its own, `<name>#<n>` once it has (ui/render_state.py shown), or a bare id."""
     rest = text[len(name) + 1:] if text.startswith(name + "#") else text.removeprefix("#")
     return _e(name) + "#" + rest
 _SHARED = re.compile(r"/(?:(?:favicon\.(?:svg|ico)|manifest\.webmanifest|apple-touch-icon\.png|icon-(?:192|512|maskable-512)\.png|robots\.txt)|fonts/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)(?:[?#]|$)")      # the files every board serves at the root address, each by its whole path (web/auth/signin.py _UI_PUBLIC); a row names none of them today. A bare word first segment (/favicon/x, /icons/items/1) can be a board's name, so it is never one of them

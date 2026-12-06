@@ -115,8 +115,8 @@ MEASURE = """() => {
               cut: sp.scrollWidth > sp.clientWidth + 0.5, short: more ? more.getBoundingClientRect().width <= 1 : null,
               inNum: !!a.querySelector('b i'), cw: r.width - 2 * parseFloat(getComputedStyle(a).borderLeftWidth) - 2 * parseFloat(getComputedStyle(a).paddingLeft), badge: bd ? {text: bd.textContent, word: em.width > 1, left: br.left, right: br.right, top: br.top, bottom: br.bottom, cut: br.right > r.right - 1 || br.left < r.left || br.top < r.top || br.bottom > r.bottom || em.width <= 1, color: getComputedStyle(bd).color, border: getComputedStyle(bd).borderTopWidth, lblRight: tn ? lr.getBoundingClientRect().right : null, lblTop: tn ? lr.getBoundingClientRect().top : null, lblBottom: tn ? lr.getBoundingClientRect().bottom : null, numRight: b.right, numTop: b.top, numBottom: b.bottom} : null}; })};
 }"""
-SHORT_PX = 680     # the column width (the cards' nav) under which the card says "Queued": the same number as the container query in ui/render.py
-WORD_PX = (79, 85, 92, 98)  # the card's content width up to which the count "3 new" moves up beside the number, by the count's digits (one, two, three, four or more): the same numbers as the container queries in ui/render.py
+SHORT_PX = 680     # the column width (the cards' nav) under which the card says "Queued": the same number as the container query in ui/render_brief.py (Board._css)
+WORD_PX = (79, 85, 92, 98)  # the card's content width up to which the count "3 new" moves up beside the number, by the count's digits (one, two, three, four or more): the same numbers as the container queries in ui/render_chrome.py (_hnew_css)
 def png_px(path, pts):
     """The (r, g, b) of the screenshot's pixels at pts [(x, y)] (an 8-bit PNG as Chromium writes it; no image library on the box)."""
     d = open(path, "rb").read(); pos = 8; idat = b""
@@ -252,7 +252,7 @@ try:
             pg.goto(BOARD + "/landed?page=2"); settle(pg, 300)
             check(f"{tag}: the old /landed?page=2 address ends on /closed?page=2", pg.evaluate("location.pathname + location.search") == "/closed?page=2" and pg.evaluate("document.querySelector('h1').textContent") == "Closed", pg.url)
             ctx.close()
-    # the same window, panel open and closed: the cards keep the size and the wording they have with the panel pinned (the closed panel's column is capped to the pinned one's, ui/render.py)
+    # the same window, panel open and closed: the cards keep the size and the wording they have with the panel pinned (the closed panel's column is capped to the pinned one's, ui/render_brief.py Board._css)
     for w_ in (1280, 800):
         o_, c_ = seen[f"new {w_} light panel open"], seen[f"new {w_} light panel closed"]
         check(f"{w_} px: same window: the column, every card's width and the third card's wording are the same with the panel open and closed",

@@ -1,4 +1,4 @@
-"""Scenario test for the color tool: the shared source shared/colortool.js, stackshot's side of it (ui/colortool.py, hooked into ui/render.py's _APP_HEAD and _FAB_PAIR, with the mount in the side panel) and the pages
+"""Scenario test for the color tool: the shared source shared/colortool.js, stackshot's side of it (ui/colortool.py, hooked into ui/render_js.py's _APP_HEAD and ui/render_chrome.py's _FAB_PAIR, with the mount in the side panel) and the pages
 rendered straight from the Board, no server, no network, no browser (the library runs in node over a stub page where node is installed; the button and the panel in a browser are tests/phone_width_check.py's).
 
 The tool lets the person who uses the board try a whole dark color combination: 14 fields (page background, cards, lines, body text, muted text, text and links, button outlines, solid fills, text on solid fills, disabled fill and text,

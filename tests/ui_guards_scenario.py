@@ -20,7 +20,7 @@ checks. Covers:
 
 Part `button_set` - the button set:
 
-Scenario test for the button set (ui/render.py's _BTN_CSS and the classes the pages draw, ui/search.py's submit button) — fixture data, the pages rendered straight from render.Board, no server, no network, no browser.
+Scenario test for the button set (ui/render_css.py's _BTN_CSS and the classes the pages draw, ui/search.py's submit button) — fixture data, the pages rendered straight from render.Board, no server, no network, no browser.
 
 Covers:
   * every button of every page is a `.b` with no look or size class (the old Primary .pri, Standard .std, Quiet .qt, recommended .rec and the sizes .sm and .xs are gone), in two levels: the secondary
@@ -36,7 +36,7 @@ Covers:
 
 Part `rows_background` - the background of the item lists:
 
-Scenario test for the background of the item lists (ui/kit.py's ul.ir-rows and li.irow, ui/render.py's ul.fy-list and li.fy-row, ui/search.py's hits) — the stylesheet read straight from render.Board, no server, no network.
+Scenario test for the background of the item lists (ui/kit.py's ul.ir-rows and li.irow, ui/render_brief.py's ul.fy-list and li.fy-row, ui/search.py's hits) — the stylesheet read straight from render.Board, no server, no network.
 
 A row of Your move, On agent, Queued for release, Waiting, Closed, a project's items and the search hits is a card: the card color (--card) with the board's quiet border (--line) and a 3px left edge in the list's color (the owner's
 pick on the row format), the cards of a list in a column with a gap. The lists of the hidden For you page keep the older shape: one group on the page color (--bg) outlined in --ibd (the input outline, 3:1 on the page), rows ruled apart.
@@ -51,7 +51,7 @@ Covers:
 
 Part `orange` - the board's one orange:
 
-Scenario test for the board's one orange (ui/render.py's --orange token and what reads it; ui/kit.py's --t-you) — the source scanned, the pages rendered straight from render.Board, no server, no network.
+Scenario test for the board's one orange (core/theme.css's --orange token and what reads it; ui/kit.py's --t-you) — the source scanned, the pages rendered straight from render.Board, no server, no network.
 
 The board has ONE orange: #ad4608 on the light theme, #f0a06a on the dark one. --acc (links, focus rings, the picked card, the main button), --call (the "Your move" card's border, the "your call" markers) and
 --t-you (the "Your move" chip) are that token; --t-you-bg and --selbg are tints of it (a color-mix over the card), never hex of their own. This suite fails on any other orange.
@@ -539,7 +539,7 @@ def part_orange():
     TINT_PCT = {"--t-you-bg": 12, "--selbg": 8}               # the tints: this % of --orange over --card
     STATUS_BLUE = {"light": {"--run": "#2f6fdd", "--t-agent": "#1f5bc4"}, "dark": {"--run": "#7fb0ff", "--t-agent": "#7fb0ff"}}
     # The amber of the status colours (waiting and due warnings, the P2 yellow, the read-only page's banner). They stay as they are: they sit at hue 41 to 49, outside the band, which the checks
-    # below assert, so a drift of an amber toward the orange is caught as well. (readonly.py's #c98a00, #3a2d00 and #fff6df; ui/kit.py's --amber; ui/render.py's --warn and --yellow.)
+    # below assert, so a drift of an amber toward the orange is caught as well. (readonly.py's #c98a00, #3a2d00 and #fff6df; ui/kit.py's --amber; core/theme.css's --warn and --yellow.)
     AMBER_TOKENS = ("--warn", "--amber", "--yellow")
     # THE ORANGE BAND, picked after listing what exists (run with ORANGE_LIST=1): the old oranges sat at hue 21.4 to 28.4 (#a34a14, #b3541e, #f0a06a and their tints #fbe9df #fbf0e8 #3a2619 #2b2118); the amber of the
     # status colours at 41.2 to 49.2; the reds at 0; every gray of the page at saturation 0.18 or less. So the band is wider than "orange" on purpose, to catch a faint tint as well as a strong colour:

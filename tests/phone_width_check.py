@@ -502,7 +502,7 @@ with sync_playwright() as p:
       if (c.textContent.split('\\n').length < 6) o.push('lines lost');
       const k = document.querySelector('li.hrow .cmd pre code'); if (k && !/mono/i.test(getComputedStyle(k).fontFamily)) o.push('a command block is not monospace: ' + getComputedStyle(k).fontFamily);
       return o; }"""
-    NEW_WORD_PX = 79          # the card's content width up to which the Closed card's one-digit count "5 new" moves up beside the number (the label line is too narrow for it): the number of the container query in ui/render.py (ui_kit_scenario checks it)
+    NEW_WORD_PX = 79          # the card's content width up to which the Closed card's one-digit count "5 new" moves up beside the number (the label line is too narrow for it): the number of the container query in ui/render_chrome.py _hnew_css (ui_kit_scenario checks it)
     CARDS_JS = """[...document.querySelectorAll('#counts a.hcard')].map(a => { const r = a.getBoundingClientRect(), bb = a.querySelector('b'), b = bb.getBoundingClientRect(), sp = a.querySelector('span'), spr = sp.getBoundingClientRect(), nw = a.querySelector('i.hnew'),
         nr = nw ? nw.getBoundingClientRect() : null, em = nw ? nw.querySelector('em').getBoundingClientRect() : null, tn = [...sp.childNodes].find(x => x.nodeType === 3), lr = document.createRange(); if (tn) lr.selectNodeContents(tn);
         const label = [...sp.childNodes].filter(x => !(x.nodeType === 1 && x.matches('i.hnew'))).map(x => x.textContent).join('').trim(), cs = nw ? getComputedStyle(nw) : null, cw = r.width - 2 * parseFloat(getComputedStyle(a).borderLeftWidth) - 2 * parseFloat(getComputedStyle(a).paddingLeft);
@@ -1538,7 +1538,7 @@ with sync_playwright() as p:
                 if HSHOTS and scheme == "light" and w in (390, 1280) and nm in ("item", "Projects"):
                     pg.screenshot(path=os.path.join(HSHOTS, f"header-{re.sub(chr(32), '-', nm.lower())}-{w}.png"), full_page=True)
                 ctx.close()
-    # ---- the buttons of the board's pages: one light look (ui/render.py _BTN_CSS) ----
+    # ---- the buttons of the board's pages: one light look (ui/render_css.py _BTN_CSS) ----
     ui_runners.switch_enabled = lambda: True; ui_runners.switch_boxes = lambda: {"box-a", "box-b", "box-c"}      # the Disable / Enable forms are drawn (a pool-mode.sh is configured on the host); the page is handed its tokens
     _sw = {"box-a": {"ok": True, "mode": "on"}, "box-b": {"ok": True, "mode": "off", "since": time.time() - 600}, "box-c": {"ok": False, "why": "unread"}}
     _BA = {"action": "/items/a60/answer", "token": "T", "sent": ""}

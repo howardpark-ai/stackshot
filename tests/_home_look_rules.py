@@ -346,7 +346,7 @@ def accent_fills(chips: list[dict], scheme: str) -> list[str]:
             out.append(f"[accent-fill] {who}: a color that cannot be read: bg={ch['bg']!r} fg={ch['fg']!r} ground={ch['ground']!r}")
             continue
         if ch.get("disabled") and scheme == "dark":
-            continue    # by design the dark theme paints a disabled button a flat grey (--dis-bg, render.py); the light theme keeps a disabled chip orange at half strength, which the rule still holds
+            continue    # by design the dark theme paints a disabled button a flat grey (--dis-bg, core/theme.css and ui/render_css.py); the light theme keeps a disabled chip orange at half strength, which the rule still holds
         if bg[3] < 0.95:
             out.append(f"[accent-fill] {who}: the fill {ch['bg']} is clear or thin (alpha {bg[3]:.2f}): the chip lost its fill")
             continue

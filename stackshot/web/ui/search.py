@@ -99,7 +99,7 @@ def box(q: str = "", in_place: bool = False) -> str:
     """The search box, a plain GET form to /search: what every page's header draws (its style is in CSS, which Board._css carries).
     The form opens its results in a new tab (target="_blank", rel="noopener"), so the page the search started from stays as it was; no script is involved, so Enter and the button both do it.
     `in_place=True` is the Search page's own header box: there the results replace the page, so tabs do not pile up (the filters under it are a plain in-place form too).
-    An installed app window has no tabs: head's script (render.py _APP_HEAD) sends a same-origin target="_blank" form's results to the window itself, as it does a link's."""
+    An installed app window has no tabs: head's script (ui/render_js.py _APP_HEAD) sends a same-origin target="_blank" form's results to the window itself, as it does a link's."""
     tab = "" if in_place else ' target="_blank" rel="noopener"'
     hint, short = esc(_i18n.t("home.search.hint")), esc(_i18n.t("home.search.hint_short"))      # the words are the string table's (English: HINT, HINT_SHORT)
     return (f'<form class="sbox" action="{under("/search")}" method="get" role="search"{tab}><input type="search" name="q" value="{esc(str(q or "")[:MAX_Q])}" '

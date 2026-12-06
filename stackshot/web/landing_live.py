@@ -4,7 +4,7 @@ The page is drawn per request from the boards the person is on, so there is no r
 chips and the body, with the per-render age texts taken out as the board home's block fingerprints do, `ui/render_parts.py _blk_fp`); the script fetches the page's own address (uncached, with the
 person's own sign-in, so the answer is what a reload would show: only boards they are on, and the same 404 for any other) every 60 s while the tab is visible and when it comes back (focus,
 visibility, online, a page restored from the back-forward cache), and compares the fingerprint of the answer with its own. A different one swaps the changed parts in place; while the guard of the
-board home (`ui/render.py _BUSY_JS`: a popover open, a field focused, text selected, an answer form holding a picked card or a typed note) holds, or a fold is open in a part, it shows the home's
+board home (`ui/render_js.py _BUSY_JS`: a popover open, a field focused, text selected, an answer form holding a picked card or a typed note) holds, or a fold is open in a part, it shows the home's
 "newer board" banner instead. Signed out (a 401) shows the home's "signed out" banner and stops polling; any other failure shows its "can't reach" banner and retries every 15 s. A page whose shape
 differs (a board added or taken off) reloads once, then shows the banner if the reload lands on the same fingerprint."""
 from __future__ import annotations

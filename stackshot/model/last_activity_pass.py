@@ -57,7 +57,7 @@ def _num(v: Any) -> float:
 
 
 def vtime(v: dict[str, Any]) -> float:
-    """A stored version's own time: the later of its `updated` and `confirmed` clocks (the History's rule, render.py _vtime), 0.0 when it has neither."""
+    """A stored version's own time: the later of its `updated` and `confirmed` clocks (the History's rule, _vtime in web/render.py and ui/render_state.py), 0.0 when it has neither."""
     return max(_num(v.get("updated")), _num(v.get("confirmed")))
 
 

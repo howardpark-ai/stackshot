@@ -1,4 +1,4 @@
-"""Scenario test for bare web addresses in item text (ui/render.py) — fixture data, no live store, no network.
+"""Scenario test for bare web addresses in item text (ui/render_text.py) — fixture data, no live store, no network.
 
 An address written without https:// (a host, with or without a path) is a link wherever item text is drawn: a one-line text (linkify,
 the ask, the options), a Next line (md_inline) and a description or History entry (md_block), on the item page and the home page. Covers: a bare host, host and

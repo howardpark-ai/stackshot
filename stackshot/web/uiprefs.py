@@ -15,7 +15,7 @@ What is stored, in one small JSON file in the state dir (<state>/ui-prefs.json),
 A file that does not parse (or is not a JSON object) is moved aside to ui-prefs.json.bad-<epoch> and the settings start empty; nothing in it is worth
 more than the person's next drag. A file that cannot be read at all (any error but "no such file") is a different matter: it may hold other people's orders, so a
 save raises (OSError) rather than start empty and write over it, and a read answers the defaults (the default order, open) and writes nothing. Stdlib only; the server writes through
-set_panel_order / reset_panel_order / set_panel_open and the page renderer (ui/render.py) reads through panel_order and panel_open (the server's page wrapper reads both in one go, panel_prefs).
+set_panel_order / reset_panel_order / set_panel_open and the page renderer (ui/render_chrome.py apply_panel_order and apply_panel_open) draws what the server reads through panel_order and panel_open (the server's page wrapper reads both in one go, panel_prefs).
 Each setting leaves the other and the person's other keys as they are, and a person left with no setting has no entry.
 
 Reading a saved order, `normalize`: names this version does not know and repeated names are dropped; a section the saved list leaves out (one added

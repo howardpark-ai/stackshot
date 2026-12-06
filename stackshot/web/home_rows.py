@@ -31,7 +31,7 @@ CACHE_MAX = 64
 CLOSED = "closed"            # the fifth list: what the board closed in the last 14 days (the Closed card); not an actionable list, so not in LISTS
 CLOSED_ROWS = 50             # its rows kept; its count is the whole list's
 LANDED = "landed"            # the sixth list, in `lists` only: the closes not cleared yet (the New section of the board's Closed page), each with its own Clear form; its count is `new`. A board of an older release sends none
-LISTS = ("your-move", "agents", "release", "waiting")      # the home page's four lists (web/home.py YOUR_MOVE, AGENTS, ui/render.py RELEASE_LIST, web/home.py WAITING)
+LISTS = ("your-move", "agents", "release", "waiting")      # the home page's four lists (web/home.py YOUR_MOVE, AGENTS, ui/render_state.py RELEASE_LIST, web/home.py WAITING)
 VERSION = 2
 # What a row may hold: the tags and attributes the board's own home rows emit (ui/render_home.py home_row, ui/kit.py row, the decision cards, the note box, the step block, the Done chip, the item link) and nothing else.
 # A row is checked, not cleaned: one thing outside this list refuses the whole row (and so the board's answer), so the page never holds markup that a browser could read differently from this scan.

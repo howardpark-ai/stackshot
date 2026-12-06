@@ -1,4 +1,4 @@
-"""Scenario test for the home page on the item model (home.py and Board.home_* in ui/render.py; the board item step 3, part 1; the design: gbrain
+"""Scenario test for the home page on the item model (home.py and Board.home_* in ui/render_home.py; the board item step 3, part 1; the design: gbrain
 docs/design, section 8, and its build plan, step 3) — fixture data, no live store, no network, no server.
 
 Every open item is in exactly one of the home page's lists, from model.derive (the stored model fields, else today's fields): Your move (alive, Oliver the mover, oldest first), On agent

@@ -1,5 +1,5 @@
-"""anchor_scope.py: which anchors count for an item. The one reader, shared by the server, the board's markdown and brief (render.py), the web pages
-(ui/render.py), the model guards, the migration pass and tools/board_report.py.
+"""anchor_scope.py: which anchors count for an item. The one reader, shared by the server, the board's markdown and brief (web/render.py), the web pages
+(ui/render_*.py), the model guards, the migration pass and tools/board_report.py.
 
 An anchor is held by one project's page (anchors.json: {"<page key>": [{"url", "items": [ids] | None, "added", "by"}, …]}), and that page keeps it:
 the keeper who is asked about it, the receivers anchor-hub binds, the Anchors list of that page. What an anchor is ABOUT is another matter: its

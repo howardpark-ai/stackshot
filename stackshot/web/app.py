@@ -93,7 +93,7 @@ def _request_viewer(request) -> str:
 
 
 def _panel_ordered(request, resp):
-    """A page's HTML answer with the side panel as the signed-in person left it: its sections in their saved order (ui/render.py apply_panel_order) and the panel closed when they closed
+    """A page's HTML answer with the side panel as the signed-in person left it: its sections in their saved order (ui/render_chrome.py apply_panel_order) and the panel closed when they closed
     it (apply_panel_open), and in their language (apply_lang: <html lang>, the page scripts' words, the fixed buttons); any other answer, a visitor not signed in and a person who never moved a
     section, closed the panel or picked a language get it as it is. The page is drawn in the default order with the panel open (the home is one kept draw per language), so both are put in on
     the way out and are in the first paint. A page that cannot be read or changed is served as it was, never refused for it."""
