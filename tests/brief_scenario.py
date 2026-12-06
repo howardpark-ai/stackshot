@@ -827,6 +827,16 @@ def part_item_brief():
           and not BT.stale({"status": "open", "metadata": {"step": "b"}}, {"status": "open", "metadata": {"step": "a"}}, False))
     check("7 stale(): his next line changed counts as the step changed", BT.stale({"status": "open", "metadata": {"next": f"{own}: new line", "brief": "x"}}, {"status": "open", "metadata": {"next": f"{own}: old line", "brief": "x"}}, False))
 
+    # ================================================================ 8. the create path: its gate faults are still raised as refusals, and a language note is a note
+    refused("8 create: a session create that main refuses (a decision with no brief) is still refused", lambda: sess(lambda: screate(subject="[home] still refused with no brief", needs=["decision"], ask=ASK)), "Refused:", "needs a brief")
+    try:
+        sess(lambda: screate(subject="[home] two faults at once", needs=["decision"], ask=ASK, next="a line that names nobody and says nothing of a step")); msg8 = "not refused"
+    except Exception as e:
+        msg8 = str(e)
+    check("8 create: two faults in one create are refused together, the brief among them", msg8.startswith("Refused") and "needs a brief" in msg8 and msg8.count("Refused") >= 1 and msg8 != "not refused", msg8[:500])
+    out = sess(lambda: screate(subject="[home] mixed languages on a create", mover="team-back", next=f"{_cfg.owner()}: {STEP_EN}", brief=BRIEF_KO))
+    check("8 create: an English step of his over a Korean brief is filed, and the reply carries the language note", out.startswith("created") and "his next line is English" in out and "the brief is Korean" in out and "nothing was refused" in out, out[-500:])
+
     return ran, fails
 
 PARTS = {"brief": (part_brief, "brief"), "item_brief": (part_item_brief, "item brief")}
