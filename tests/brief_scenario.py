@@ -845,7 +845,7 @@ def part_item_brief():
     nx13 = rd(key(s13))["metadata"].get("next", "")
     check("9 setup: the item holds two next lines of his and a brief", nx13.count(f"{own}:") == 2 and rd(key(s13))["metadata"].get("brief") == BRIEF, nx13)
     r = sess(lambda: upd(s13, done=[1]))
-    check("9 done=[1] with two lines of his: not refused, the brief kept (no step text changed)", r.startswith("updated") and rd(key(s13))["metadata"].get("brief") == BRIEF, (r[-300:], rd(key(s13))["metadata"].get("next")))
+    check("9 done=[1] on the mover's line beside two lines of his: not refused, the brief kept (no step text changed)", r.startswith("updated") and rd(key(s13))["metadata"].get("brief") == BRIEF, (r[-300:], nx13, rd(key(s13))["metadata"].get("next")))
     s14 = made(create(subject="[home] two lines of his reworded", mover="team-back", next="team-back: do it"))
     upd(s14, step=STEP_EN, brief=BRIEF)
     upd(s14, next=f"{own}: second thing to check on the run page")
