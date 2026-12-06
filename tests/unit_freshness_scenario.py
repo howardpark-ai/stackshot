@@ -262,6 +262,8 @@ out = subprocess.run(["bash", str(dsh), "--restarts-for"], input=b"", capture_ou
 check("deploy.sh --restarts-for with no files prints nothing", out.returncode == 0 and out.stdout == b"", out)
 out = subprocess.run(["bash", str(dsh), "--restarts-for"], input=b"stackshot/web/i18n_catalog.json\n", capture_output=True, timeout=60)
 check("deploy.sh --restarts-for: the i18n catalog alone restarts the server, its minute runner and the units that follow the server (the loader reads it once at import)", out.returncode == 0 and out.stdout.decode().split() == ["server", "minute", "door", "signin"], out)
+out = subprocess.run(["bash", str(dsh), "--restarts-for"], input=b"stackshot/core/theme.css\n", capture_output=True, timeout=60)
+check("deploy.sh --restarts-for: the colors file alone restarts the server, its minute runner and the units that follow the server (core/theme.py reads it once at import)", out.returncode == 0 and out.stdout.decode().split() == ["server", "minute", "door", "signin"], out)
 
 # a commit is read from the site (running_commit): it is hex of 4 to 64 characters or it never reaches git, and it is never taken for an option
 (rt / "deploy.sh").write_bytes((pathlib.Path(STACK) / "deploy.sh").read_bytes())

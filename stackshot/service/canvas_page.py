@@ -22,11 +22,12 @@ from html.parser import HTMLParser
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _link_starts
 from stackshot.service import decision_block as _decision
+from stackshot.core import theme as _theme   # the page colors, read from core/theme.css
 
 FIRST_PART = 2000          # characters of the page, comments, styles and scripts out, in which the item link must be
 SCREEN_CHARS = 1200        # about one phone screen of text
-LINK_COLOR = "#2f72de"     # contrast 4.58 on white and 4.58 on black: readable on a light page and on black
-LINK_LIGHT = "#8ab4f8"     # for a page that sets a dark background of its own (contrast 8.9 on #121212, 7.9 on #1e1e1e)
+LINK_COLOR = _theme.value("canvas-link")           # contrast 4.58 on white and 4.58 on black: readable on a light page and on black (the colors are in core/theme.css)
+LINK_LIGHT = _theme.value("canvas-link-light")     # for a page that sets a dark background of its own (contrast 8.9 on a near-black of 121212, 7.9 on 1e1e1e)
 
 _HIDDEN = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style)\b.*?(?:</\1\s*>|\Z)|<head\b[^>]*>.*?</head\s*>", re.S | re.I)
 _BLOCKS = frozenset(("address", "article", "aside", "blockquote", "body", "br", "caption", "dd", "details", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4",
@@ -200,7 +201,7 @@ def _best(bg: tuple[int, int, int] | None) -> str:
 
 def link_style(page: str, body_style: str = "", adaptive: bool = False) -> str:
     """The style element that gives a page its default link color: one color for the page's own background, and for a dark scheme the page sets in a media query, the one for that. `adaptive`: the page
-    sets no background and is drawn in the board's scheme, so on a dark one (the browser's own dark surface, near #121212, where the default reads at 4.1) it gets the light color too."""
+    sets no background and is drawn in the board's scheme, so on a dark one (the browser's own dark surface, near-black, where the default reads at 4.1) it gets the light color too."""
     css = _plain_css(page) + (f"\nbody{{{body_style}}}" if body_style else "")
     dark = _DARK_MEDIA.findall(css)
     base = _background(_AT_BLOCK.sub("", css))
@@ -374,7 +375,7 @@ def _theme_style(theme: str, light_only: bool = False) -> str:
     """The base stylesheet every page is served with: the page's color scheme is the board's theme (both when none is given), so a page with no colors of its own is drawn dark in a dark board. A page that is
     `light_only` is drawn light in either theme, on a white surface it paints itself (the frame may be transparent). `:where` gives it no weight: any rule of the page's own wins."""
     if light_only:
-        return "<style data-canvas-theme>:where(html){color-scheme:light;background-color:#fff}</style>"
+        return f"<style data-canvas-theme>:where(html){{color-scheme:light;background-color:{_theme.value('canvas-paper')}}}</style>"
     return f"<style data-canvas-theme>:where(html){{color-scheme:{theme if theme in THEMES else 'light dark'}}}</style>"
 
 
@@ -388,7 +389,8 @@ def _follow(page: str, theme: str) -> str:
 # ---- what a page is served with
 _STYLE_TIP = ("<style data-canvas-tip>:where([data-tip]){cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px}"
               "[data-canvas-tip-bubble]{position:absolute;z-index:2147483647;box-sizing:border-box;max-width:min(22em,calc(100vw - 16px));padding:8px 10px;border-radius:6px;"
-              "background:#222;color:#fff;font:14px/1.4 system-ui,sans-serif;text-align:left;white-space:pre-wrap;box-shadow:0 2px 10px rgba(0,0,0,.4)}</style>")
+              "background:" + _theme.value("canvas-tip-bg") + ";color:" + _theme.value("canvas-tip-fg") + ";font:14px/1.4 system-ui,sans-serif;text-align:left;white-space:pre-wrap;"
+              "box-shadow:0 2px 10px " + _theme.value("canvas-tip-shadow") + "}</style>")
 _SCRIPT_TIP = """<script data-canvas-tip>
 (function(){
 var tip=null,src=null;
