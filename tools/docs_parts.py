@@ -40,7 +40,7 @@ PART_NAME = re.compile(r"(\d{2,3})([a-z]?)-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
 
 
 def check_names(name: str, docs: Path = DOCS) -> None:
-    """Refuse a doc whose part names are not NN-slug.md of one width, or whose parts share a number (see this file's docstring for the rule)."""
+    """Refuse a doc whose part names are not NN-slug.md of one width, that has no header part, or whose parts share a number (see this file's docstring for the rule)."""
     files = [p.name for p in part_files(name, docs)]
     bad = [f for f in files if not PART_NAME.fullmatch(f)]
     if bad:
@@ -48,6 +48,8 @@ def check_names(name: str, docs: Path = DOCS) -> None:
     widths = {len(PART_NAME.fullmatch(f).group(1)) for f in files}
     if len(widths) > 1:
         raise SystemExit(f"docs_parts: docs/{name}/: the numbers are not all of one width (2 or 3 digits): {', '.join(files)}")
+    if not any(re.fullmatch(r"0+-header\.md", f) for f in files):
+        raise SystemExit(f"docs_parts: docs/{name}/: no header part (number 0: 00-header.md, or 000-header.md in a three-digit doc)")
     seen: dict[str, str] = {}
     for f in files:
         num = f.split("-", 1)[0]
