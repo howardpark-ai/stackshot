@@ -106,7 +106,7 @@ def _gate_mockup(meta: dict[str, Any], description: str) -> None:
         if hit:
             raise ToolError(f"Refused: this needs=decision item links a mockup ({hit}) in its {where} but not in its ask. "
                             f"Put {_MOCKUP_ASK} in the ask's Decide part, so {_mgates.asked_word(meta)} opens the design from the question he answers: "
-                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_rmod.ASK_MAX} chars, the link counted).")
+                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_rmod.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
 
 
 # ----------------------------------------------------------------------------- a decision's link is a short decision page

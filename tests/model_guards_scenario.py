@@ -833,7 +833,7 @@ refused_nw("7 second mover: …but decision plus another project's background ag
 
 # a time wait with no words: the refusal of a near date gives the bare dated wait to send instead, and that call goes through the tool
 item(960, needs=[BACK])
-refused_nw("7 time wait: a near date with wait_kind=time and no words is refused with the call to send instead", 960, lambda: upu(960, wait_kind="time", until=day(3)), "with no reason", 'this call without wait_kind and wait_basis, with wait_reason="<what you check then>"')
+refused_nw("7 time wait: a near date with wait_kind=time and no words is refused with the call to send instead", 960, lambda: upu(960, wait_kind="time", until=day(3)), "with no reason", f'this call without wait_kind and wait_basis, with a bare until and a wait_reason: until="{day(3)}", wait_reason="<what you check then>"')
 upu(960, until=day(3), wait_reason="the build still runs until that day")
 check("7 time wait: …the same call without wait_kind, with wait_reason, goes through", W.stored_until(mt(960)) == day(3) and not mt(960).get("wait_kind"), mt(960))
 item(961, needs=[BACK], until=day(2), next="team-back: one\nteam-back: two")

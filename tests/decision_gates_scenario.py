@@ -961,6 +961,7 @@ def part_decision_mockup():
     except Exception as ex: e = str(ex)
     check("1 create: the refusal reads like the others: one sentence of why, then the fix with the ask's form", e.startswith("Refused: this needs=decision item links a mockup") and "Decide: <what to decide> [mockup](<the mockup link>) · Recommend:" in e
           and "Oliver opens the design from the question he answers" in e, e)
+    check("1 create: …and says the link's address counts toward the ask's character limit, the limit read from the code", "the link's address counts toward that limit" in e and f"\u2264 {__import__('stackshot.web.render', fromlist=['ASK_MAX']).ASK_MAX} chars" in e, e)
     out = mk(description=DESC_ART, ask=ASK_ART)
     gid = (re.match(r"created (\w\d+)", out) or [0, ""])[1]
     check("1 create: a decision whose ask carries the link is accepted", bool(gid) and ART in rd(gid)["metadata"].get("ask", ""), out[:300])

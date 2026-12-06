@@ -14,7 +14,7 @@ then and any wait, and a closed item shows no hand-off. Never delete items. The 
 the project anchors that were scoped to this item and now have no open item left, for the project's builder, else the
 front agent, to keep (project-wide) or drop — nothing is removed by a completion. sender = your own session (name or
 cse_… id) when you close an item you do not own; a session named in the item's needs always passes sender=<itself>, so
-that the mover is told of the close. {{SENDER_MIRROR_STRIPPED}}
+that the mover is told of the close. {{SENDER_MIRROR_STRIPPED}} An argument this tool does not take is refused with its list; a near miss gets "did you mean": id is item_id.
 
 ## description confirm
 Mark an item still true, as it stands: confirm(item_id="<board name>#N", sender="my-x") and it reads fresh again. An active
