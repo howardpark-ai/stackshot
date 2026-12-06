@@ -17,6 +17,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model import brief_text as _brief_text
 from stackshot.model import draft as _draft
 from stackshot.model import member_gates as _mgates
 from stackshot.model import field_gates as _fg
@@ -28,6 +29,7 @@ from stackshot.model.bullet_text import RX_MD_LINK, RX_NAKED_URL, _clip_line, go
 from stackshot.model.needs import _needs_of, _needs_sessions
 from stackshot.service import proofs as _proofs
 from stackshot.service import telling as _telling
+from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.update_hooks import _hooks
 from stackshot.waits import handoff as _ho
@@ -251,6 +253,15 @@ def _answered_since_note(gid: str, item: dict[str, Any], sender: str) -> str:
         return f"\n(note: {by} {verb} {_gh.shown(gid)} {where} at {at} {_cfg.tz_abbr()}{': ' + words if words else ''}. You have not written to the item since {'that' if shared else 'his answer'}, so what you hold of it may be out of date: read it again before you rely on it)"
     except Exception as e:  # noqa: BLE001  — the write goes on; a note that fails is a stderr line
         print(f"update: {gid} answer note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
+
+
+def _language_mix_note(item: dict[str, Any], was: dict[str, Any], sender: str) -> str:
+    """The reply line of a session's write whose step, his next lines and brief are not in one language (brief_text.language_note): a note, never a refusal; a failed note is a stderr line."""
+    try:
+        return _brief_text.language_note(item, was) if _writes.session_next() and not sender.strip().startswith("a script on ") else ""
+    except Exception as e:  # noqa: BLE001  — the write is saved and published
+        print(f"update: language mix note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
 
 

@@ -17,7 +17,8 @@ exits 75 (its host is unreachable, the suite never ran) the machine's own test l
 suite, if one is configured. Already under a runner (it sets DIO_RUN, GWEN_RUN or STACKSHOT_TEST_LAUNCHED), or with no dio-run on PATH, the
 suites run in place. A machine that runs no tests names itself in the environment variable STACKSHOT_NO_TEST_HOSTS (host names) or in
 the file `stackshot/no-test-hosts` of the config folder (one per line): there a plain `tools/prepush --suites` is refused with exit 2 and a
-line naming the way out, `dio-run --timeout 1800 -- tools/prepush --suites ...`.
+line naming the way out, `dio-run --timeout 1800 --git history -- tools/prepush --suites ...`. The runner needs `--git history`: its
+default copy has no git history, and prepush needs the fork point of origin/main and HEAD (it stops there with a line that says so).
 
 An extra check of your own: set STACKSHOT_PREPUSH_EXTRA to a shell command (empty by default). It runs from the checkout's root
 after the quick checks (not with --hook), with PREPUSH_BASE (the fork point), PREPUSH_BODY_FILE and PREPUSH_TITLE (empty when not
@@ -34,6 +35,7 @@ RUNNER = "dio-run"
 UNREACHABLE = 75                       # the runner's exit when its host could not be reached and the command never ran
 RUNNING_UNDER = ("DIO_RUN", "GWEN_RUN", "STACKSHOT_TEST_LAUNCHED")   # set in the environment of a command a runner or the launcher started
 HISTORY_SUITES = ("suitemap",)         # the suites that read the checkout's git history: the runner's copy keeps it (`--git history`)
+HISTORY_HINT = "; under a runner the copy needs its git history: `dio-run --timeout 1800 --git history -- tools/prepush --suites ...`"
 RUN = "uv run --locked --only-group tests python tests/suitemap.py run -T 600"
 
 
@@ -121,7 +123,7 @@ def refusal():
     host = socket.gethostname()
     if under_runner() or host not in no_test_hosts():
         return None
-    return f"prepush: --suites runs no suite on {host}: type it under the runner: `{RUNNER} --timeout 1800 -- tools/prepush --suites ...`"
+    return f"prepush: --suites runs no suite on {host}: type it under the runner: `{RUNNER} --timeout 1800 --git history -- tools/prepush --suites ...`"
 
 
 def run_suite(name):
@@ -178,7 +180,7 @@ def main(argv=None):
 
     base = git("merge-base", a.base, "HEAD")
     if not base:
-        print(f"FAIL base: could not run: no merge base of {a.base} and HEAD (fetch it, or pass --base)\nprepush: nothing was checked")
+        print(f"FAIL base: could not run: no merge base of {a.base} and HEAD (fetch it, or pass --base){HISTORY_HINT if under_runner() else ''}\nprepush: nothing was checked")
         return 1
     branch = git("symbolic-ref", "--quiet", "--short", "HEAD")
     behind = git("rev-list", "--count", f"HEAD..{a.base}")
