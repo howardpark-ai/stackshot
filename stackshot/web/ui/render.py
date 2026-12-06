@@ -656,25 +656,26 @@ def _update_word(latest):
     """A machine row's update notice: `→ <latest version>`, and nothing at all while the latest version is not known (no arrow pointing nowhere)."""
     v = str(latest or "").strip()
     return "" if v in ("", "?") else "→ " + esc(v)
-def _cmd_block(text, link=True, label=None):
+def _cmd_block(text, link=True, label=None, context=""):
     """A command to copy (a step's command or fenced block): its text escaped in a code block, with a Copy button beside it. The one place a command box is drawn. With [steps] owner_shell set, a line
     above the box names where the command runs ("Runs on <machine>", "In PowerShell"); in sala's Shell (owner_shell = "sala-shell") with a valid [steps] shell_url, an "Open shell" link to that page in a new tab
-    sits on the line too, when `link` is true (a step with several commands passes it for its first box only). A box with no place to name and no link is the plain box."""
+    sits on the line too, when `link` is true (a step with several commands passes it for its first box only). `context` is the text around the command: with sala-shell, `Type at <host>:` in it makes the line "Type at <host>" and draws
+    no link (the command is typed at that machine's own console, not in the Shell). A box with no place to name and no link is the plain box."""
     label = _t("home.copy_clipboard") if label is None else label
-    place, in_shell = _sc.runs_on(text)
+    place, in_shell = _sc.runs_on(text, context)
     url = _cfg.shell_url() if in_shell and link else ""
     head = ""
     if place or url:
         head = ('<div class="cplace">' + (f'<span>{esc(place)}</span>' if place else "")
                 + (f'<a class="cshell" href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(_t("home.open_shell"))}</a>' if url else "") + '</div>')
     return head + f'<div class="cmd"><pre><code>{esc(text)}</code></pre><button type="button" class="b copy" aria-label="{esc(label)}">{esc(_t("js.copy"))}</button></div>'
-def _cmd_blocks(cmds, seen=None, **kw):
+def _cmd_blocks(cmds, seen=None, context="", **kw):
     """The boxes of several commands, with the Open shell link on the first box that can carry one: `seen` is a one-item list that says a link is already drawn in the same step (or in the same block of steps), and is
     kept across calls. A box that cannot carry a link (a bare link, a `! ` line) leaves it for the next."""
     seen = [False] if seen is None else seen
     out = []
     for c in cmds:
-        blk = _cmd_block(c, link=not seen[0], **kw)
+        blk = _cmd_block(c, link=not seen[0], context=context, **kw)
         if 'class="cshell"' in blk: seen[0] = True
         out.append(blk)
     return "".join(out)
@@ -1518,7 +1519,7 @@ class Board:
         n = iter(range(1, len(cmds) + 1))
         line = _LINK_OR_CODE.sub(lambda m: m.group(0) if not is_cmd(m) else
                                  (_t("home.cmd_below") if len(cmds) == 1 else _t("home.cmd_n_below", n=next(n))), x)
-        return fmt(line, own) + _cmd_blocks([c.strip() for c in cmds], label=_t("home.copy_the", label=_t("home.command")))
+        return fmt(line, own) + _cmd_blocks([c.strip() for c in cmds], context=x, label=_t("home.copy_the", label=_t("home.command")))
     def due_badge(self, r):
         d = due_of(r)
         if not d: return ""
@@ -3164,7 +3165,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         """The immediate next step as the row shows it, inline markdown with its mentions linked; for a step only the owner takes, its command in a block of its own with a copy
         button (a link in it stays in the line), as the item page's Next draws it."""
         text, blocks = _home.copyables(step)
-        return self.md_line(text, gid) + _cmd_blocks(blocks)
+        return self.md_line(text, gid) + _cmd_blocks(blocks, context=text)
     def decision_rows(self, ref, *a, **k):
         """The method it wraps, `_decision_rows`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
         with _ww.in_language(self.words_language(ref)):
@@ -3330,7 +3331,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
             cmds += [p.text] if p.kind == "cmd" else _sc.split_spans(p.text)[1] if p.kind == "text" else [c for it in p.items for x in it.all() for c in _sc.split_spans(x.text)[1] + x.fences]
         draft = "" if (not d or any(_draft.clean(c) == _draft.clean(d) for c in cmds)) else self.draft_html(r, self.draft_label(sb.text or "", (r["metadata"] or {}).get("step")), home)
         if sb.parts is not None: return self.step_parts_html(sb.parts, r["gid"]) + draft
-        blk = _cmd_blocks(sb.blocks)
+        blk = _cmd_blocks(sb.blocks, context=sb.text or "")
         return (self.md_line(sb.text, r["gid"]) if sb.text else "") + draft + blk
     def step_parts_html(self, parts, gid, inside=None):
         """A step that is a numbered list or holds a fenced block (step_commands.parse), drawn part by part: a plain line as a paragraph (inline markdown, mentions linked), a run of numbered lines as one
@@ -3338,22 +3339,23 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         outside any item as a block of its own. `inside` ({n: html}) puts a drawn block (the draft) at the end of the n-th line, counting the lines of every list and the plain lines from 0, and key -1 after the last part.
         Everything is escaped (the markdown subset takes no raw HTML; a command goes through esc)."""
         flat = [False]      # one Open shell link for the whole block outside a numbered list (its text lines and fenced blocks); a numbered step has one of its own, on its first box
-        inside = inside or {}; n = -1
+        inside = inside or {}; n = -1; prev = ""      # prev: the last plain line, the context of a fenced block that follows it
         out = []
         for p in parts:
             if p.kind == "cmd":
-                out.append(_cmd_blocks([p.text], flat))
+                out.append(_cmd_blocks([p.text], flat, context=prev))
             elif p.kind == "text":
                 text, cmds = _sc.split_spans(p.text)
                 n += 1
-                out.append((f'<p class="sp">{self.md_line(text, gid)}</p>' if text else "") + _cmd_blocks(cmds, flat) + inside.get(n, ""))
+                prev = text
+                out.append((f'<p class="sp">{self.md_line(text, gid)}</p>' if text else "") + _cmd_blocks(cmds, flat, context=text) + inside.get(n, ""))
             else:
                 lis = []
                 for it in p.items:
                     n += 1
                     text, cmds = _sc.split_spans(it.text)
                     link = [False]      # one Open shell link for the item and its sub-items together
-                    own = f"{self.md_line(text, gid) if text else ''}{_cmd_blocks(cmds + it.fences, link)}"
+                    own = f"{self.md_line(text, gid) if text else ''}{_cmd_blocks(cmds + it.fences, link, context=text)}"
                     lis.append(f"<li>{own}{self.step_subs_html(it.subs, gid, link)}{inside.get(n, '')}</li>")
                 out.append(f'<ol class="stepol"{f' start="{p.start}"' if p.start != 1 else ""}>' + "".join(lis) + "</ol>")
         return "".join(out) + inside.get(-1, "")
@@ -3363,7 +3365,7 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
         out = []
         for x in subs:
             text, cmds = _sc.split_spans(x.text)
-            out.append(f"<li>{self.md_line(text, gid) if text else ''}{_cmd_blocks(cmds + x.fences, link)}</li>")
+            out.append(f"<li>{self.md_line(text, gid) if text else ''}{_cmd_blocks(cmds + x.fences, link, context=text)}</li>")
         return f'<ul class="stepsub">{"".join(out)}</ul>' if out else ""
     def draft_label(self, *texts):
         """What the text to paste is called: "Email text to paste" when the words of the step it sits under speak of an email (email, e-mail, or the Korean words for it), else "Message to paste". Never "Draft". A word that only

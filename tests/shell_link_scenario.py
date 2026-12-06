@@ -73,6 +73,9 @@ item(17, "Oliver:\n```\nssh -i \"~/my key h ls\n```\nhome-agent: check it")     
 item(18, "Oliver:\n```\nFOO=\"a b\" ssh h ls\n```\nhome-agent: check it")                                                               # an env prefix with a quoted value
 item(19, "Oliver:\n```\nhttps://x.example.com/y\n```\n```\nuv run a.py --x\n```\nhome-agent: check it")                                          # a bare link box, then a command
 item(20, "Oliver:\n```\n! sala x\n```\n```\nuv run a.py --x\n```\nhome-agent: check it")                                                          # a pane line box, then a command
+item(21, "Oliver: Type at other-host: `claude auth login` and read the output\nhome-agent: check it")                                   # the console form: typed at that machine's own console
+item(22, "home-agent: check it", step="1. Type at other-host: `claude auth login`\n2. run `uv run b.py --y`")                                    # a numbered list: the first step is typed at the console, the second in the Shell
+item(23, "Oliver: run `claude auth login` and read the output\nhome-agent: check it")                                                       # no cue: the bash_host
 (T / "store/next-id").write_text("30"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
@@ -307,6 +310,15 @@ try:
           places(block(16)) == [] and "Runs on" not in block(16) and links(block(16)) == [LINK], block(16))
     check("3b an unclosed quote: no machine label (not key, not the bash_host), the link stays", places(block(17)) == [] and links(block(17)) == [LINK] and "Runs on" not in block(17), block(17))
     check("3b an env prefix with a quoted value: the host is read", places(block(18)) == ["example-host → h"] and places(row(18)) == ["example-host → h"], (block(18), row(18)[:600]))
+
+    # ---- 3c. the console form: `Type at <host>:` before the command
+    check("3c a next line with `Type at <host>:`: the box says Type at <host> and has no shell link, on the page and on the home row",
+          places(block(21)) == ["Type at other-host"] and links(block(21)) == [] and places(row(21)) == ["Type at other-host"] and links(row(21)) == [] and "Runs on" not in block(21), (block(21), row(21)[:600]))
+    check("3c a numbered step with the cue: no link on it, the next step's box keeps its own link", places(block(22)) == ["Type at other-host", "Runs on example-host"] and len(links(block(22))) == 1 and block(22).index("Type at other-host") < block(22).index("Open shell"), block(22))
+    check("3c the same command with no cue: the bash_host and the shell link", places(block(23)) == ["Runs on example-host"] and links(block(23)) == [LINK], block(23))
+    conf("powershell", shell_url=URL)
+    check("3c powershell: the cue changes nothing (no console form there)", places(block(21)) == ["In PowerShell"], block(21))
+    conf("sala-shell", shell_url=URL)
 
     # ---- 8. how many links
     check("8 three numbered steps with a command each: 3 links, one on each step's first box", len(links(block(6))) == 3 and len(places(block(6))) == 3

@@ -793,9 +793,16 @@ for mode_ in ("powershell", ""):
     finally:
         STEPS["owner_shell"] = WAS15["owner_shell"]
 # ================================================================ 16. sala-shell: a step that names another machine, and a command that is no ssh hop to it
-# The Shell runs bash on the bash_host, so `claude auth login` typed there signs in on the bash_host, not on the machine the prose names. [steps] hosts lists the machines the prose may name (unset = no refusal).
+# The Shell runs bash on the bash_host, so `claude auth login` typed there signs in on the bash_host, not on the machine the prose names. The machines the prose may name are those of the machine list a fleet manager posts
+# (<state>/machines-list.json, read by core/machine_names.py); no list = no refusal. The other way out of the refusal: `Type at <host>:` before the command (typed at that machine's own console).
 WAS16 = dict(STEPS)
-STEPS["owner_shell"] = "sala-shell"; STEPS["bash_host"] = "host-a"; STEPS["hosts"] = ["host-a", "host-c", "host-b", "host-d"]
+LIST16 = T / "state" / "machines-list.json"
+def list16(*names):
+    LIST16.write_text(json.dumps({"schema": 1, "written": 1.0, "received": 1.0, "posted_by": "x", "not_read": [], "machines": [
+        {"name": n, "hostname": h, "retired": r} for n, h, r in names]}), encoding="utf-8")
+STEPS["owner_shell"] = "sala-shell"; STEPS["bash_host"] = "host-a"
+check("16 no machine list: no refusal, whatever the step names", SC.command_problem("On host-b run `claude auth login` and say done") == "" and SC.fleet_machines() == [], SC.fleet_machines())
+list16(("host-a", "host-a", False), ("host-c", None, False), ("host-b", "host-b", False), ("host-d", "", False), ("host-old", "host-old", True), ("main", "main", False))
 try:
     w16 = SC.command_problem("On host-b run `claude auth login` and say done")
     check("16 refused: a non-ssh command in a step that names another machine, naming the field, the command, the machine and the hop form",
@@ -814,19 +821,34 @@ try:
     check("16 pass: two machines named, a command hops to one of them: not refused", SC.command_problem("Sign in on host-b, then check host-c: run `ssh -t host-b 'claude auth login'` and say done") == "",
           SC.command_problem("Sign in on host-b, then check host-c: run `ssh -t host-b 'claude auth login'` and say done"))
     check("16 pass: a windows-only command is the old refusal, not this one", "PowerShell or Windows" in SC.command_problem("On host-b run `Get-Process -Name claude`"), SC.command_problem("On host-b run `Get-Process -Name claude`"))
+    check("16 refused: a Korean particle glued to the name still names the machine", SC.command_problem("host-b\uc5d0\uc11c `claude auth login` \uc2e4\ud589").startswith("step: "), SC.command_problem("host-b\uc5d0\uc11c `claude auth login` \uc2e4\ud589"))
+    check("16 pass: a command that itself names the machine (scp, rsync) addresses it", SC.command_problem("Copy it to host-b: `scp a.txt host-b:/tmp/`") == "", SC.command_problem("Copy it to host-b: `scp a.txt host-b:/tmp/`"))
     check("16 pass: the machine at the end of a sentence still matches", SC.command_problem("Sign in on host-b. Run `claude auth login`").startswith("step: "), SC.command_problem("Sign in on host-b. Run `claude auth login`"))
-    STEPS.pop("hosts")
-    check("16 pass: [steps] hosts unset: no refusal, whatever the step names", SC.command_problem("On host-b run `claude auth login` and say done") == "", SC.command_problem("On host-b run `claude auth login` and say done"))
-    STEPS["hosts"] = []
-    check("16 pass: [steps] hosts empty: no refusal", SC.command_problem("On host-b run `claude auth login` and say done") == "")
-    # end to end: update refuses it, the hop writes through
-    STEPS["hosts"] = ["host-a", "host-b"]
+    check("16 the machines: the bash host, a retired machine and a plain word are not in the names; a machine with no hostname keeps its name",
+          sorted(n for g in SC.fleet_machines() for n in g) == ["host-b", "host-c", "host-d"], SC.fleet_machines())
+    check("16 pass: a retired machine and a plain word of the list are not named", SC.command_problem("On host-old run `claude auth login`") == "" and SC.command_problem("On main run `claude auth login`") == "")
+    w16 = SC.command_problem("On host-b run `claude auth login` and say done")
+    check("16 refused: the line names both fixes, the ssh hop and the console form", "ssh -t host-b 'claude auth login'" in w16 and "`Type at host-b:`" in w16 and "\n" not in w16, w16)
+    check("16 console: `Type at <host>:` before the command is accepted, in a step and in a next line, in any case",
+          SC.command_problem("Type at host-b: `claude auth login`") == "" and SC.command_problem("Sign in. Type at host-b: `claude auth login`", "next line", who="Oliver") == "" and SC.command_problem("type at HOST-B: `claude auth login`") == "",
+          SC.command_problem("Type at host-b: `claude auth login`"))
+    check("16 console: the label is `Type at <host>` and no shell, whatever the command; without the cue it is as before",
+          SC.runs_on("claude auth login", "Type at host-b: run it") == ("Type at host-b", False) and SC.runs_on("ssh host-b id", "Type at host-b:") == ("Type at host-b", False)
+          and SC.runs_on("claude auth login", "On host-b run it") == ("Runs on host-a", True) and SC.runs_on("claude auth login") == ("Runs on host-a", True), SC.runs_on("claude auth login", "Type at host-b: run it"))
+    check("16 console: only the one form counts (no colon: no console form)", SC.command_problem("Type at host-b `claude auth login`").startswith("step: ") and SC.console_hosts("Type at host-b `x`") == [], SC.command_problem("Type at host-b `claude auth login`"))
+    LIST16.unlink()
+    check("16 pass: the list gone: no refusal again", SC.command_problem("On host-b run `claude auth login` and say done") == "", SC.command_problem("On host-b run `claude auth login` and say done"))
+    # end to end: update refuses it, the hop and the console form write through
+    list16(("host-a", "host-a", False), ("host-b", "host-b", False))
     item(99, needs=["team-back"], next="team-back: build it", state="your-step", step="Read the lines in Next and say done")
-    refused_nw("16 next: a Oliver: line that names another machine and has no hop is refused, as `next line: …`", 99, lambda: upd(99, next="Oliver: host-b \ud130\ubbf8\ub110\uc5d0\uc11c `claude auth login` \uc2e4\ud589"), "Refused: next line: ", "ssh -t host-b 'claude auth login'")
-    upd(99, next="Oliver: host-b \ud130\ubbf8\ub110\uc5d0\uc11c `ssh -t host-b 'claude auth login'` \uc2e4\ud589")
-    check("16 next: …and the hop writes through", "ssh -t host-b" in mt(99)["next"], mt(99))
+    refused_nw("16 next: a Oliver: line that names another machine and has no hop is refused, as `next line: ...`", 99, lambda: upd(99, next="Oliver: on host-b run `claude auth login` and say done"), "Refused: next line: ", "ssh -t host-b 'claude auth login'", "Type at host-b:")
+    upd(99, next="Oliver: on host-b run `ssh -t host-b 'claude auth login'` and say done")
+    check("16 next: ...and the hop writes through", "ssh -t host-b" in mt(99)["next"], mt(99))
+    upd(99, next="Oliver: Type at host-b: run `claude auth login` and say done")
+    check("16 next: ...and so does the console form", "Type at host-b:" in mt(99)["next"], mt(99))
 finally:
     STEPS.clear(); STEPS.update(WAS16)
+    LIST16.unlink(missing_ok=True)
 
 # the text: a fresh process on a config of each kind
 TEXT15 = ("import asyncio, json, logging, sys\nlogging.disable(logging.WARNING)\nfrom stackshot.web import server; from stackshot.fleet import client\n"
