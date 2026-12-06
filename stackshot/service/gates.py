@@ -1973,7 +1973,7 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
                 raise ToolError(f"Refused: said: no message of {_model.member_word()}'s own in the transcript of {_session_label(c) or sess or 'the sender'} holds that text (whitespace aside), "
                                 f"and no answer or comment of his own on this item holds it; cut his sentences verbatim from his message or from his answer on the item "
                                 f"(the item shows an answer as '<button> — <note>': quote the note alone or that whole line; an answer already stored as the words of an earlier wait is not counted twice), "
-                                f"or pass said as a list of objects, {_said.FORM}. For a wait or a park, his answer on the item needs no said entry: send the call without it")
+                                f"or pass said as a list of objects, {_said.FORM}" + (". For a wait or a park, his answer on the item needs no said entry: send the call without it" if item is not None else ""))
             break
     if board and not msg:               # no transcript to read, or one that cannot be read: his answer on the item is the checked basis, not an unchecked entry
         return [board]
@@ -2021,7 +2021,7 @@ def gate_said(said: Any, default_session: str, by: str, dry: bool = False, item:
             return vouched
         specs = _said_plain(quote, default_session, root, prefixes, phrases, marker, dry, item)
     else:
-        specs, shape = _said.parse_all(said)      # every entry that is not well formed is a fault of its own; the well formed ones are still checked against the transcript
+        specs, shape = _said.parse_all(said, on_item=item is not None)      # every entry that is not well formed is a fault of its own; the well formed ones are still checked against the transcript
         faults.extend(f"Refused: {e}" for e in shape)
     out: list[dict[str, Any]] = []
     for i, s in enumerate(specs):

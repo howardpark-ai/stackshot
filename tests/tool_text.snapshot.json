@@ -248,7 +248,7 @@
         },
         "reason": {
           "default": "",
-          "description": "One line, at most 120 characters (longer is refused; the refusal shows your own reason cut at the limit as reason=\"…\", to send as it is): the end state reached and why. Goes with outcome on a close.",
+          "description": "One line, at most 120 characters (longer is refused; the refusal names your own reason cut at the limit when it can): the end state reached and why. Goes with outcome on a close.",
           "required": false,
           "type": "string"
         },
@@ -1111,7 +1111,7 @@
         },
         "reason": {
           "default": "",
-          "description": "One line, at most 120 characters (longer is refused; the refusal shows your own reason cut at the limit as reason=\"…\", to send as it is): the end state reached and why. Goes with outcome on a close.",
+          "description": "One line, at most 120 characters (longer is refused; the refusal names your own reason cut at the limit when it can): the end state reached and why. Goes with outcome on a close.",
           "required": false,
           "type": "string"
         },

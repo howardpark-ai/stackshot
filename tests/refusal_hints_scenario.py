@@ -623,10 +623,17 @@ cut_r = (re.search(r'Send reason="([^"]*)"', m_r) or [0, None])[1]
 check("e reason: the refusal sends the writer's own reason cut at the limit", isinstance(res, ToolError) and cut_r is not None and 0 < len(cut_r) <= LIM and RS.startswith(cut_r) and cut_r.endswith("word"), m_r[-300:])
 res, made = upd(470, status="completed", done=[1, 2], outcome="done", reason=cut_r, outcome_text="- It shipped")
 check("e reason: …and that reason sent as shown goes through", not isinstance(res, ToolError), str(res)[:300])
-e0 = SAID.parse_all([{"tag": "Acked-by", "quote": "go on"}])[1][0]
-e1 = SAID.parse_all([{"tag": "Acked-by", "quote": "go on", "msg": "nope"}])[1][0]
-e2 = SAID.parse_all([{"kind": "acted", "quote": "go on"}])[1][0]
-check("e said: a missing or malformed msg says his answer on the item needs no said entry", all("his answer on the item needs no said entry: send the call without it" in x for x in (e0, e1)), (e0, e1))
+e0 = SAID.parse_all([{"tag": "Acked-by", "quote": "go on"}], on_item=True)[1][0]
+e1 = SAID.parse_all([{"tag": "Acked-by", "quote": "go on", "msg": "nope"}], on_item=True)[1][0]
+e2 = SAID.parse_all([{"kind": "acted", "quote": "go on"}], on_item=True)[1][0]
+check("e said: on an item a missing or malformed msg says his answer on the item needs no said entry", all("his answer on the item needs no said entry: send the call without it" in x for x in (e0, e1)), (e0, e1))
 check("e said: an acted entry (proof of steps, not his words) gets no such line", "needs no said entry" not in e2, e2)
+c0 = SAID.parse_all([{"tag": "Acked-by", "quote": "go on"}])[1][0]
+c1 = SAID.parse_all([{"tag": "Acked-by", "quote": "go on", "msg": "nope"}])[1][0]
+check("e said: on a create (no item, so no answer of his to stand on) the form alone is said", "msg is required" in c0 and "msg must be" in c1 and all("needs no said entry" not in x and "answer on the item" not in x for x in (c0, c1)), (c0, c1))
+fenced_desc = "\n".join(["- Goal: a thing", "```", "x" * (MAXC + 40), "```", LONG, LONG + " and more"])
+named = _fg._longest_over(fenced_desc, MAXC)
+check("e bullet: a long line inside a closed fence is not named as a bullet over the limit", "x" * 30 not in named and f"({len(LONG)} characters)" in named and f"({len(LONG) + 9} characters)" in named, named)
+check("e bullet: an unclosed fence is no fence, as for the gate: its long line is named", "x" * 30 in _fg._longest_over("- Goal: a thing\n```\n" + "x" * (MAXC + 40), MAXC), None)
 
 print(("ok" if not fails else "FAILED") + f": refusal hints scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
