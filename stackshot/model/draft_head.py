@@ -1,7 +1,7 @@
 """draft_head.py — the header facts of a drafted message: from, to, cc, subject and attachments (a pure module, no config and no store).
 
 An item whose draft is an email can carry `metadata.draft_head`: the facts the owner reads before he pastes or sends the text, in a field of their own. The item page, the home row and the brief draw them
-above the draft's box (ui/render.py `draft_head_html`), never inside it, so the box and its Copy hold the body alone. An absent key means none; an item without it is drawn as it always was.
+above the draft's box (ui/render_state.py `draft_head_html`), never inside it, so the box and its Copy hold the body alone. An absent key means none; an item without it is drawn as it always was.
 
 Keys, all optional but one at least: `from`, `to`, `cc`, `subject` (one line each, at most LINE_MAX characters), `attachments` (1 to ATT_MAX file names, one line each of at most ATT_LINE_MAX characters)
 and `in_gmail_draft` (true: the text is already in the Gmail draft that `links` names, so the box would only repeat it and is not drawn; the head still is). `in_gmail_draft` is refused when `links` holds no

@@ -71,7 +71,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 LIB = pathlib.Path(STACK, "shared", "colortool.js").read_text(encoding="utf-8")
-SRCT = {p: pathlib.Path(STACK, p).read_text(encoding="utf-8") for p in ("stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py", "stackshot/web/ui/render_css.py", "stackshot/web/ui/render_js.py", "deploy.sh")}
+SRCT = {p: pathlib.Path(STACK, p).read_text(encoding="utf-8") for p in ("stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_css.py", "stackshot/web/ui/render_js.py", "deploy.sh")}
 m_css = re.search(r"var CSS = \[(.*?)\]\.join\('\\n'\);", LIB, re.S)
 CSS_LIB = "\n".join(re.findall(r"'((?:[^'\\]|\\.)*)'", m_css.group(1))) if m_css else ""
 
@@ -107,7 +107,7 @@ for nm, pg in PAGES.items():
           and pg.find('<aside id="panel"') < pg.find('id="panel-colors"') < pg.find("</aside>", pg.find('id="panel-colors"')) and pg.find('id="panel-colors"') > pg.rfind("<section", 0, pg.find('id="panel-colors"')), pg.count('id="panel-colors"'))
     check(f"{nm}: with the tool's script blocks cut out no trace of the tool is left in the page", "ColorTool" not in C.without_colortool(pg) and "stackshotColors" not in C.without_colortool(pg) and "colortool" not in C.without_colortool(pg), None)
 check("the hooks in ui/render.py: the import, _APP_HEAD += HEAD, _FAB_PAIR += BODY, the mount in _panel_frame, and the panel keeps its peek open while the tool's panel is open",
-      "from stackshot.web.ui import colortool as _ct" in SRCT["stackshot/web/ui/render_js.py"] and "_APP_HEAD += _ct.HEAD" in SRCT["stackshot/web/ui/render_js.py"] and "_FAB_PAIR += _ct.BODY" in SRCT["stackshot/web/ui/render.py"] and 'id="panel-colors"' in SRCT["stackshot/web/ui/render.py"]
+      "from stackshot.web.ui import colortool as _ct" in SRCT["stackshot/web/ui/render_js.py"] and "_APP_HEAD += _ct.HEAD" in SRCT["stackshot/web/ui/render_js.py"] and "_FAB_PAIR += _ct.BODY" in SRCT["stackshot/web/ui/render_chrome.py"] and 'id="panel-colors"' in SRCT["stackshot/web/ui/render_chrome.py"]
       and "document.querySelector('.ct-pop:not([hidden])')" in SRCT["stackshot/web/ui/render_js.py"], None)
 
 # ---- 3. the requests
