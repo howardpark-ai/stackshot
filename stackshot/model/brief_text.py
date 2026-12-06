@@ -153,13 +153,15 @@ def _step_text(item: dict[str, Any] | None) -> str:
 
 def stale(item: dict[str, Any], was: dict[str, Any] | None, touched: bool) -> bool:
     """Does this write leave the item's brief behind a step it changed? The item is open and holds a brief, the call passes none (`touched`: it sets or clears the brief), and the call changes the step
-    text to another text or changes his next lines to other lines (a cleared step or line is no new step). Nothing records which step a brief was written for, so a changed step is the whole rule: a write
+    text to another text or adds or rewrites a next line of his (a cleared step or line, and a line that leaves the list with the others as they were, are no new step). Nothing records which step a brief was written for, so a changed step is the whole rule: a write
     that leaves the step text as it was is never judged."""
     if touched or item.get("status") != "open" or not kept(item):
         return False
     step, step_was = _step_text(item), _step_text(was)
     nxt, nxt_was = _owner_next(item), _owner_next(was)
-    return bool(step and step != step_was) or bool(nxt and nxt != nxt_was)
+    it = iter(nxt_was)
+    taken_off = all(line in it for line in nxt)      # every line of his now is one of the old, in order (a line marked done or dropped left the list): no new step text
+    return bool(step and step != step_was) or bool(nxt and not taken_off)
 
 
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
