@@ -1651,6 +1651,7 @@ def update_unlocked(
         if next_touch or state_st or state_given.get("step") or needs_set or clear_needs or ask or "mover" in model_set or "mover" in model_drop:      # several members: a decision, a step or a `you:` line names which member (no check with one)
             fc.call(_mgates.gate_members, meta)
         fc.call(_gates.gate_brief_owed, item_now, item_was, sender)      # a decision this write sets (the need is new, or its ask changes) carries its brief
+        fc.call(_gates.gate_brief_stale, item_now, item_was, sender, bool(brief_set or clear_brief))      # a changed step over a brief this write leaves alone: the brief was for the earlier step
         step_draft = bool(state_st or state_given.get("step") or "mover" in model_set or "mover" in model_drop or draft_set or clear_draft)      # the draft guard reads a write that sets the state, the step, the mover or the draft, never an unrelated one
         asked_draft = _draft.question(item_now) != _draft.question(item_was)                        # …and its guard on a decision, a write that changes the question
         if step_draft or asked_draft:
@@ -1850,13 +1851,22 @@ def update_unlocked(
     if dropped_hold:
         hint += (f"\n(note: {_gh.shown(gid)} waits on {_mgates.asked_member(meta)}'s call (needs decision), so it is never parked: the park is dropped"
                  + (f"; its date {_wt.wake_value(meta)} stays" if _wt.wake_value(meta) else "") + ")")
-    return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + _brief_text.hint(item) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
+    return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + _brief_text.hint(item) + _language_mix_note(item, item_was, sender) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
                                                                  cmd=item.get("status") == "open" and bool(ask or next_judged or needs_set),
                                                                  ext="external" in _needs_kinds(meta) and "external" not in [str(x).lower() for x in was_needs]) + desc_note + stale_wait + cue_note + dropped_note + goal_note + wait_note + machine_note + offer_note + (_doing_wait_note(meta, next_judged, busy=busy_note) if item.get("status") == "open" else "") + (_wait_tells(sender, [wait_basis, wait_event, wait_reason], [next_judged], bool(not backstop and (hold or wake or until_wait or after_set or wait_kind.strip() or str(wait_basis or "").strip() or waits))) if item.get("status") == "open" else "") + _retired_note(expected_by, expected_reason) + ((h.wake_window_note(_uw.unfolded(meta) if kept_legacy_wake else meta) if wake and not backstop else "") or (h.wake_step_note({**item, "gid": gid}, (sender, debtor), legacy_wake=kept_legacy_wake) if wake or next_touch else "") if item.get("status") == "open" else "")
             + answered_note + named + told + owing + h.nag(debtor) + _size_notice.note(gid, item, keeper_was))
 
 
 _UPDATE_PARAMS = frozenset(inspect.signature(update_unlocked).parameters)      # the arguments of the write (close_extra_args reads these, never another local)
+
+
+def _language_mix_note(item: dict[str, Any], was: dict[str, Any], sender: str) -> str:
+    """The reply line of a session's write whose step, his next lines and brief are not in one language (brief_text.language_note): a note, never a refusal; a failed note is a stderr line."""
+    try:
+        return _brief_text.language_note(item, was) if _writes.session_next() and not sender.strip().startswith("a script on ") else ""
+    except Exception as e:  # noqa: BLE001  — the write is saved and published
+        print(f"update: language mix note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
 
 
 def _draft_note(was: dict[str, Any], item: dict[str, Any]) -> str:

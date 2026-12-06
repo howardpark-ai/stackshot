@@ -173,6 +173,15 @@ def _hooks() -> Hooks:
 
 
 @_faults.collected
+def _language_mix_note(item: dict[str, Any], session: bool, gid: str) -> str:
+    """The reply line of a session's create whose step, his next lines and brief are not in one language (brief_text.language_note): a note, never a refusal; a failed note is a stderr line."""
+    try:
+        return _brief_text.language_note(item) if session else ""
+    except Exception as e:  # noqa: BLE001  — the item is filed
+        print(f"create: {gid} language mix note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
+
+
 def create_item(
     subject: str,
     description: str,
@@ -471,5 +480,5 @@ def create_item(
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
     return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + offer_note + title_note
-                 + _brief_text.hint(item) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
+                 + _brief_text.hint(item) + _language_mix_note(item, goal_judged, gid) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
 
