@@ -217,9 +217,9 @@ for _name, _cls in (("root", root_render.Board), ("ui", render.Board)):
 # Last 14 days section, still uncleared, so in New), a close with no outcome, an open item's stale record, a cleared one.
 from stackshot.service import landed as _ld; from stackshot.notify import landed as _ld_rules
 try:
-    _ld.record("a30", now - 2 * D, "done", by="team-back", project="projects/alpha"); _ld.record("a32", now - 20 * D, "done", by="team-back", project="projects/alpha")
-    _ld.record("a31", now - 3 * D, "done", by="team-back", project="projects/alpha"); _ld.record("a1", now - 1 * D, "done", by="team-back", project="projects/alpha")
-    _ld.record("a33", now - 4 * D, "done", by="team-back", project="projects/alpha"); _ld.clear([_ld_rules.key("a33", now - 4 * D)], now=now)
+    _ld.record("a30", now - 2 * D, "done", by="team-back", project="projects/alpha", now=now); _ld.record("a32", now - 20 * D, "done", by="team-back", project="projects/alpha", now=now)
+    _ld.record("a31", now - 3 * D, "done", by="team-back", project="projects/alpha", now=now); _ld.record("a1", now - 1 * D, "done", by="team-back", project="projects/alpha", now=now)
+    _ld.record("a33", now - 4 * D, "done", by="team-back", project="projects/alpha", now=now); _ld.clear([_ld_rules.key("a33", now - 4 * D)], now=now)
     def landed_both():
         bb = render.Board(str(T / "store"), now=NOW); hh = bb.html(); cc = hh[hh.find('<nav class="hcards"'):hh.find("</nav>", hh.find('<nav class="hcards"'))]
         new = re.findall(r'<i class="hnew[^"]*">(\d+)<em> new</em></i>', cc)
@@ -230,8 +230,16 @@ try:
     _ld.clear([_ld_rules.key("a30", now - 2 * D)], now=now); n_card, n_lines, cc = landed_both()
     check("cards: after one Clear both read 1; after Clear all both read 0 and the badge is gone", n_card == n_lines == 1 and (_ld.clear(None, now=now), landed_both())[1][:2] == (0, 0)
           and "hnew" not in landed_both()[2] and cards_of(landed_both()[2])[-1] == ("/closed", str(ND), "Closed"))
+    # the list reads the clock it is given, not today's date: with the real clock 400 days past the scenario's, the 20-day-old close still records and stays
+    _real_time = _ld.time.time
+    try:
+        _ld.time.time = lambda: _real_time() + 400 * D
+        _ld.record("a34", now - 20 * D, "done", by="team-back", project="projects/alpha", now=now)
+        _kept = [r["gid"] for r in _ld.records(now=now)]
+    finally: _ld.time.time = _real_time
+    check("cards: a close 20 days before the scenario clock is kept when the real clock is 400 days later (the list does not depend on today's date)", _kept == ["a34"], _kept)
 finally:
-    for _g in ("a30", "a31", "a32", "a33", "a1"): _ld.forget(_g)
+    for _g in ("a30", "a31", "a32", "a33", "a34", "a1"): _ld.forget(_g)
 check("cards: the header runs title, the rendered line, the cards, the search bar; the lists follow the header",
       h.find("<header") < h.find('<h1 class="site">') < h.find('<p class="rline">') < h.find('<nav class="hcards"') < h.find("</nav>") < h.find('class="sbox"') < h.find("</header>") < h.find('<section id="your-move">') < h.find('<section id="agents-at-work">') < h.find('<section id="queued-release">') < h.find('<section id="waiting-list">'), cn)
 check("cards: the old plain count links are gone (nav.hcounts, a.hcount)", 'class="hcounts"' not in h and "a.hcount" not in h and "nav.hcounts" not in h)
