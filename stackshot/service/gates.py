@@ -627,6 +627,15 @@ def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, wri
         raise ToolError(_brief_text.REFUSAL.format(what=_brief_text.what(item), max=_brief_text.MAX) + (_brief_text.CLEAR_NOTE if _brief_text.clears_ask(item, was) else ""))
 
 
+def gate_brief_stale(item: dict[str, Any], was: dict[str, Any] | None, writer: str = "", touched: bool = False) -> None:
+    """A session's update that changes the step text (or his next lines) of an item that holds a brief, and passes no brief and no clear (`touched`), is refused (brief_text.stale): the brief was written for the
+    earlier step, and he would read the new one over it. Names both fixes, nothing written. Scripts, the router and the server's own writes are not judged; [model] guards = false skips it."""
+    if not _writes.session_next() or not _hooks().model_guards_on() or _ho.is_script(writer):
+        return
+    if _brief_text.stale(item, was, touched):
+        raise ToolError(_brief_text.STALE)
+
+
 def gate_draft(item: dict[str, Any], gid: str = "", saved: dict[str, Any] | None = None) -> None:
     """The draft guard (draft.py): an item this write leaves in state your-step with the owner as the mover, whose step names text to post, send or paste, carries the text as a draft or
     links the document that holds it. Refused with one line naming the draft field and the link alternative. The caller runs it only for a write that sets the step, the state, the mover

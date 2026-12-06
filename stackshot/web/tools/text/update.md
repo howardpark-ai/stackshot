@@ -340,10 +340,10 @@ no, or hold a sentence that asks nothing (or a part set off by a semicolon or a 
 Re-files the item under this page, as `(filed on X)` shows it, never the shown top-level key.
 
 ## param brief
-The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required on a write that puts a decision or a step to him (needs=decision, a changed ask or options, or a new or changed step=) when the item has none: that write is refused without it. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it.
+The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required on a write that puts a decision or a step to him (needs=decision, a changed ask or options, or a new or changed step=) when the item has none: that write is refused without it. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it. A write that changes the step text (or his next line) while the item holds a brief and this call passes none, nor a clear, is refused as stale: pass a brief for the new step, or clear_brief=true. The reply notes when the step, his next lines and the brief are not in one language (Korean or English); never a refusal.
 
 ## param clear_brief
-Remove the item's brief (the field, not the `brief` tool); the same as brief="none". Does not go with a new brief.
+Remove the item's brief (the field, not the `brief` tool); the same as brief="none". Does not go with a new brief. One of the two fixes for a step change refused because the kept brief was written for the earlier step.
 
 ## param wait_reason
 What the step waits on that is not available now (a reply, a build or test still running, a window the work needs, a
