@@ -834,8 +834,8 @@ def part_item_brief():
     except Exception as e:
         msg8 = str(e)
     check("8 create: two faults in one create are refused together, the brief among them", msg8.startswith("Refused") and "needs a brief" in msg8 and msg8.count("Refused") >= 1 and msg8 != "not refused", msg8[:500])
-    out = sess(lambda: screate(subject="[home] mixed languages on a create", mover="team-back", next=f"{_cfg.owner()}: {STEP_EN}", brief=BRIEF_KO))
-    check("8 create: an English step of his over a Korean brief is filed, and the reply carries the language note", out.startswith("created") and "his next line is English" in out and "the brief is Korean" in out and "nothing was refused" in out, out[-500:])
+    out = sess(lambda: screate(subject="[home] mixed languages on a create", needs=["decision"], ask=ASK, next=f"{_cfg.owner()}: {STEP_EN}", brief=BRIEF_KO))
+    check("8 create: an English step of his over a Korean brief is filed, and the reply carries the language note", out.startswith("created") and "his next lines are English" in out and "the brief is Korean" in out and "nothing was refused" in out, out[-500:])
 
     return ran, fails
 
