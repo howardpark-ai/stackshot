@@ -1092,8 +1092,13 @@ KO_SHORT = _ko(45236, 51068, 32, 50724, 51204, 50640, 32, 48337, 50896, 50640, 3
 KO_MSG = "bbbbbbbb-bbbb-4bbb-8bbb-000000000001"
 EN_MSG = "bbbbbbbb-bbbb-4bbb-8bbb-000000000002"
 _now_z = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-(T / f"transcripts/-home-x/{U['home-front']}.jsonl").write_text("\n".join(json.dumps({"type": "user", "uuid": u, "timestamp": _now_z, "origin": {"kind": "human"}, "message": {"role": "user", "content": c}})
-    for u, c in ((KO_MSG, KO_QUOTE), (EN_MSG, "park it until tomorrow"))) + "\n", encoding="utf-8")
+KO_THU = _ko(50724, 52992, 51060, 44, 32, 51060, 44148, 32, 51068, 45800, 32, 47785, 50836, 51068, 32, 50724, 54980, 32, 49, 49884, 50640, 32, 45796, 49884, 32, 45436, 51032, 54616, 51088)      # "ok, let us discuss this again Thursday at 1 pm": a weekday and an hour, no other date word
+KO_WEEKDAY, KO_HOUR = _ko(50836, 51068), _ko(49884)      # the word ending of a weekday name, and the word after an hour number
+KO_MSG2 = "bbbbbbbb-bbbb-4bbb-8bbb-000000000003"
+KO_OLD = "bbbbbbbb-bbbb-4bbb-8bbb-000000000004"
+_old_z = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%S.000Z")      # a message older than the cap's days
+(T / f"transcripts/-home-x/{U['home-front']}.jsonl").write_text("\n".join(json.dumps({"type": "user", "uuid": u, "timestamp": z, "origin": {"kind": "human"}, "message": {"role": "user", "content": c}})
+    for u, c, z in ((KO_MSG, KO_QUOTE, _now_z), (EN_MSG, "park it until tomorrow", _now_z), (KO_MSG2, KO_THU, _now_z), (KO_OLD, "park it until tomorrow", _old_z))) + "\n", encoding="utf-8")
 from stackshot.web.tools import update as _wt_update_
 def said_park(i, quote, msg):
     item(i, needs=[BACK])
@@ -1113,6 +1118,40 @@ try:
     check("3b snooze: …and the shorter quote of the same sentence too", said_park(904, KO_SHORT, KO_MSG) == "" and mt(904)["cap_ok"]["quote"] == KO_SHORT, mt(904))
     item(906, needs=[BACK])
     refused_nw("3b snooze: …a park by wait_kind=time and until with no words of his is still refused", 906, lambda: _wt_update_.stackshot_update("a906", sender="home-front", wait_kind="time", until=day(1) + "T09:00"), "no reason")
+    # the park of "ok, let us discuss this again Thursday at 1 pm" (a weekday and an hour: no date, no word of tomorrow), until three days out, on his checked words
+    def thu_park(i, msg=KO_MSG2, quote=KO_THU, until=3):
+        item(i, needs=[BACK])
+        try:
+            _wt_update_.stackshot_update(f"a{i}", sender="home-front", wait_kind="time", until=day(until) + "T13:00", wait_basis=f"he said so, {day(until)}", said=[{"tag": "Acked-by", "quote": quote, "msg": msg, "session": U["home-front"]}]); return ""
+        except Exception as e_:
+            return str(e_)
+    _cfg.CFG["keywords"] = {}
+    thu0 = thu_park(910)
+    check("3b snooze: a Korean weekday-and-hour quote with no [keywords.dates] weekday_suffix or hour_suffix is refused, and says his words were recorded but name no wait or date, with an excerpt of them",
+          "with no reason" in thu0 and "were found, but they name no wait or date" in thu0 and KO_THU[:20] in thu0 and "weekday" in thu0 and "were not recorded" not in thu0, thu0[:700])
+    _cfg.CFG["keywords"] = {"dates": {"weekday_suffix": [KO_WEEKDAY]}}
+    check("3b snooze: ...with weekday_suffix set, a word that ends with it is a date word: the park goes through and records the quote", thu_park(911) == "" and mt(911)["cap_ok"]["quote"] == KO_THU, mt(911))
+    _cfg.CFG["keywords"] = {"dates": {"hour_suffix": [KO_HOUR]}}
+    check("3b snooze: ...and hour_suffix alone does too (a number then the hour word)", thu_park(912) == "" and mt(912)["cap_ok"]["quote"] == KO_THU, mt(912))
+    check("3b snooze: ...the hour word with no number before it is no date word, nor a weekday ending with nothing before it",
+          not mg.has_wait_words(KO_HOUR + " " + _ko(45796, 49884)) and not mg.has_wait_words(KO_WEEKDAY) and mg.has_wait_words("3 " + KO_HOUR), None)
+    _cfg.CFG["keywords"] = {"dates": {"weekday_suffix": [KO_WEEKDAY], "hour_suffix": [KO_HOUR], "week_suffix": ["zzw"], "day_after_tomorrow": ["zzdat"]}}
+    check("3b snooze: ...week_suffix after a number and day_after_tomorrow reach the quote check as parse_date reads them", mg.has_wait_words("in 2zzw") and mg.has_wait_words("let us see zzdat") and not mg.has_wait_words("zzw"), None)
+    old_msg = thu_park(913, msg=KO_OLD, quote="park it until tomorrow")
+    check("3b snooze: a said entry whose message is older than the cap's days is not recorded: the refusal says the entry was not recorded as his words and why, and what to pass",
+          "with no reason" in old_msg and "were not recorded as his words" in old_msg and "older than" in old_msg and "msg: the uuid of his typed message" in old_msg and "were found, but" not in old_msg, old_msg[:700])
+    check("3b snooze: ...an entry stored unchecked, one with another tag and one of kind acted each get their own reason",
+          all(w in mg._no_words_cause("", [e]) for e, w in (({"tag": "Acked-by", "checked": False, "why": "no such box"}, "stored unchecked (no such box)"), ({"tag": "Done-by", "checked": True}, "only Acked-by records"), ({"tag": "Acked-by", "kind": "acted", "checked": True}, "kind acted"))), None)
+    item(914, needs=[BACK])
+    no_said = ""
+    try: _wt_update_.stackshot_update("a914", sender="home-front", wait_kind="time", until=day(3) + "T13:00")
+    except Exception as e_: no_said = str(e_)
+    check("3b snooze: ...a call with no said at all keeps the refusal as it was, with neither of the two new sentences", "with no reason" in no_said and "were found, but" not in no_said and "were not recorded" not in no_said, no_said[:500])
+    _cfg.CFG["keywords"] = {}
+    en_ok = ("park it until Thursday at 1 pm", "Thursday at 1 pm", "tomorrow at 3", "next Tuesday", "in two days", "in 2 days", "in a few days", "a week from now", "3 days from now", "the day after tomorrow", "in a week")
+    check("3b snooze: the English forms of the same words are date words without any configured key (" + ", ".join(en_ok[1:]) + ")", all(mg.has_wait_words(x) for x in en_ok), [x for x in en_ok if not mg.has_wait_words(x)])
+    en_no = ("ok, sounds good", "I looked at 3 of them", "a day like any other", "from now on it works")
+    check("3b snooze: ...and a quote with no wait or date in it is still none", not any(mg.has_wait_words(x) for x in en_no), [x for x in en_no if mg.has_wait_words(x)])
 finally:
     if _was_kw is None: _cfg.CFG.pop("keywords", None)
     else: _cfg.CFG["keywords"] = _was_kw

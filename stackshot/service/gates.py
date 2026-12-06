@@ -991,7 +991,7 @@ def _wait_end_fill(item: dict[str, Any], meta: dict[str, Any], gid: str, creatin
     return line
 
 
-def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None", gid: str = "", needs: list[str] | None = None, hold: bool | None = None, desc_set: bool = True, strict: bool = False, next_text: str | None = None, windows_text: str | None = None, creating: bool = False, defers_text: str | None = None, until_wait: bool = False, date_given: bool = False, hold_given: bool = False, basis_kept: bool = False, old_end_ok: bool = False, date_ends: bool = False, before: dict[str, Any] | None = None, end_default: bool = True) -> str:
+def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None", gid: str = "", needs: list[str] | None = None, hold: bool | None = None, desc_set: bool = True, strict: bool = False, next_text: str | None = None, windows_text: str | None = None, creating: bool = False, defers_text: str | None = None, until_wait: bool = False, date_given: bool = False, hold_given: bool = False, basis_kept: bool = False, old_end_ok: bool = False, date_ends: bool = False, before: dict[str, Any] | None = None, end_default: bool = True, said_in: "list[dict[str, Any]] | None" = None) -> str:
     """The item model's write guards (model_guards.py) on the item as a create or update leaves it: refuse, with what is wrong and the fix, a write that
     leaves an alive item with no valid mover, a wait without its input, post-wake mover, reason or end, a second mover in needs, a decision with a hold, a placeholder, a next line with
     no name or one that reads as a wait, or an alarming word. `touched` = the fields the write sets (None: a create or a reopen, every field is judged): a guard on a field runs
@@ -1004,7 +1004,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
     `next_text`: the lines of next this write set (the sender's own), when other sessions' lines stand beside them: the text guards on next judge these only.
     `windows_text`: the lines of next the shell-place guard on his lines judges: an update passes the lines it sets, or "" when it leaves next alone (a whole-item judgement, the switchover's or a reopen's, never rejudges a stored line); None (a create) judges all of next.
     `defers_text`: the same for the next_defers guard (a line that defers on another open item in words while `after` does not name it): the lines the write sets, "" when it leaves next alone, None on a create.
-    `old_end_ok`, `date_ends`: what an ask_by stored with no wait_kind counts for (model_guards.check).
+    `old_end_ok`, `date_ends`: what an ask_by stored with no wait_kind counts for (model_guards.check). `said_in`: the write's checked `said` entries, which the snooze refusal reads to say why none of them is his recorded words.
     `before`: an update's metadata as the item stood before the write, for the default end's test of a wait on the owner (_default_wait_end). `end_default` = False: the call gave a date of its
     own or "none" for one, cleared or dropped a wait or its end, or the item held an end or waited on the owner before it, so a wait it leaves with no end is refused as before and no
     default end is made."""
@@ -1018,7 +1018,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
                          after_open=lambda i_: h.after_open(i_.get("metadata") or {}),
                          anchored=lambda i_: bool(gid and h.scoped_anchors(project, gid)),
                          needs=needs, hold=hold, one_mover=bool(_cfg.get("model", "one_mover", default=True)), next_text=next_text, windows_text=windows_text, creating=creating,
-                         defers_text=defers_text, named_open=h.open_item_named, canon=_gh.resolve, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends)[0]
+                         defers_text=defers_text, named_open=h.open_item_named, canon=_gh.resolve, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in)[0]
     try:
         probs = _run()
         if not strict and end_default and any(p.key in ("no_end", "wait_input") for p in probs) and _default_wait_end(item, gid, creating, before):      # where the check would refuse a wait with no end (a time wait: no date), the default backstop day is stored (the line goes to the reply through call_log.fixed) and the item is judged again with it; a wait whose input is missing for another reason stays refused for that
