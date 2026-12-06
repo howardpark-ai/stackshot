@@ -6,7 +6,7 @@ the decision cards, the note box with its Send, the Done chip, the item link. To
 
   1. the header (routes/my_boards.py): the five count cards, each the sum of what the boards that answered counted: four a link to their list on this page, Closed (with its "N new") a link to the review page, since this page holds no
      closed rows (`closed_body` draws that page's two sections, New and Last 14 days, for a combination, a sub-section per board in each); then the row of board links (`chips`);
-  2. one section per state in the home page's order (Your move, On agent, Queued for release, Waiting), each with the home page's own heading (ui/render.py `state_fold`: the h2, the chevron, the count, which is the sum over the
+  2. one section per state in the home page's order (Your move, On agent, Queued for release, Waiting), each with the home page's own heading (ui/render_chrome.py `state_fold`: the h2, the chevron, the count, which is the sum over the
      boards shown) and, inside it, one foldable sub-section per board that has rows in that state (ui/groups.py `fold_block`, the h3 a scope group uses: the board's name and its count in that state, key `home.<state>.<board>`), the
      rows of the board's own list in the list's own order. A board with nothing in a state has no sub-section there. A page of one board draws the rows under the state heading with no board sub-section;
   3. a board that did not answer is a grey section after the states, with its name and a short reason, no count and no rows.
@@ -226,7 +226,7 @@ def _clear_all(rd: _ab.Read, rows: list[str], own: bool) -> str:
 
 def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of: Callable[[str], str], heading: str = "") -> str:
     """The review page's main content for the boards of a combination (`/closed?board=a,b`): the sections of one board's own Closed page, New (its count, a Clear form per close, Clear all, Undo from the page's script) and
-    Last 14 days (the Completed list), the heading of each the board page's own (ui/render.py `new_head`, `completed_head`), and inside each one foldable sub-section per board that holds rows there (fold_block, key
+    Last 14 days (the Completed list), the heading of each the board page's own (ui/render_chrome.py `new_head`, `completed_head`), and inside each one foldable sub-section per board that holds rows there (fold_block, key
     `closed.new.<board>`, `closed.completed.<board>`), as the state sections of `body` nest boards. The rows are the board's own (home_rows.py `landed` and `closed` lists), placed as `place` places a home row; each
     close's Clear form posts to that close's board (`own_of`: this server's `/landed/clear`, another board's `/<name>/landed/clear` at the edge), and a board's Clear all carries that board's keys only. A board that sends
     no New rows (an older release) or more closes than it sent keeps a link to its own Closed page (`closed_of(name)`), where the rest is; a board that did not answer is its grey section with the same link."""

@@ -225,7 +225,7 @@ ALLOWED = {
     ("stackshot/tools/migrate_model.py", "main"): "one run's own maps: every key and every lookup is made by the same shown() in the same run",
     ("stackshot/tools/migrate_model.py", "<lambda>"): "the same run's sets, as main",
     ("stackshot/web/render.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
-    ("stackshot/web/ui/render.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
+    ("stackshot/web/ui/render_state.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
     ("stackshot/web/plan_steps.py", "refs"): "the ids a step line names, written as shown() writes them and handed to ghsync.norm (render.plan_state), which reads either word",
     ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_run, ghsync.as_shown)",
 }
