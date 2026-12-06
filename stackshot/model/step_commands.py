@@ -20,7 +20,10 @@ and no `! ` line outside a fenced block (judged on what the write adds); an agen
   0. step / next  a `! ` line (or a backticked `! cmd`) is refused first, in a step and in a "<owner>:" line of next, whatever else it says: the board takes no pane form, the command is "In PowerShell:" `ssh -t <host> '<command>'` (or, with [steps] owner_shell = "sala-shell", as typed in sala's Shell)
   2b. step        a step a write SETS that carries a command: it goes in a "<owner>:" line of next, with the place it runs; the step is a one-line summary that says so
 Where he runs a command is [steps] owner_shell (shell_mode): "powershell" (the rules above), "sala-shell" (a command is bash as typed in sala's Shell, which runs on [steps] bash_host, or `ssh <host> '<command>'` for another
-machine: no place is asked for, and a PowerShell or Windows-only command outside ssh is refused: windows_only), or "" (no place asked).
+machine: no place is asked for, and a PowerShell or Windows-only command outside ssh is refused: windows_only), or "" (no place asked). In sala's Shell a command that is no ssh hop runs on the bash_host, so its box says
+"Runs on <bash_host>" and an ssh hop's says "<bash_host> \u2192 <target>" (runs_on); and a step whose text names another machine of the fleet (a whole word) while no command of it is an ssh hop to a machine
+it names is refused, with the hop form to use (other_machine_problem): `claude auth login` under "on host-x" would sign in on the bash_host. The machines are those of the fleet's machine list (core/machine_names.py), never the bash host.
+The other way to say it: `Type at <host>:` before the command (a command typed at that machine's own console) is accepted, and its box says "Type at <host>" with no shell link (runs_on `context`).
 Pure functions of a text and an item: no server import, so the server, the renderer and the guard share one copy."""
 from __future__ import annotations
 
@@ -31,6 +34,7 @@ from typing import Any
 
 from stackshot.core import members as _members
 from stackshot.core import config as _cfg
+from stackshot.core import machine_names as _machine_names
 from stackshot.model import draft as _draft
 from stackshot.model import model as _model
 
@@ -883,22 +887,83 @@ def ssh_target(cmd: str) -> str:
     return "" if not s or is_pane_line(s) else _ssh_host(cmd)[1]
 
 
-def runs_on(cmd: str) -> tuple[str, bool]:
+def runs_on(cmd: str, context: Any = "") -> tuple[str, bool]:
     """(the place a command box names, whether it is typed in the owner's sala Shell), for the box a command is drawn in, read from its first command line (blank lines and `#` comments skipped). With
-    [steps] owner_shell = "sala-shell": "Runs on <host>", the ssh target of an ssh command, else [steps] bash_host (empty when none is named). With "powershell": "In PowerShell", and "Runs on <host>" for an ssh command.
+    [steps] owner_shell = "sala-shell": "Runs on <bash_host>" for a command that is no ssh hop (empty when no bash_host is named); an ssh hop is typed in the Shell and runs on its target, so the label names both ends,
+    "<bash_host> \u2192 <target>" ("Runs on <target>" when no bash_host is named); a `context` (the text around the command) that holds `Type at <host>:` makes it "Type at <host>" with no shell (console_hosts). With "powershell": "In PowerShell", and "Runs on <host>" for an ssh command.
     An ssh command whose host cannot be read names no place (the local shell is not where it runs). With none: ("", False): no place is named. A `! ` pane line and a bare link are no shell command: ("", False)."""
     mode = shell_mode()
     s = command_line(cmd)
     if not mode or not s or is_pane_line(s) or re.match(r"^https?://\S+$", s):
         return "", False
+    if mode == "sala-shell" and (at := console_hosts(context)):
+        return f"Type at {at[0]}", False      # `Type at <host>:` in the text around the command: it is typed at that machine's own console, not in the Shell, so no shell link
     is_ssh, host = _ssh_host(cmd)
     if is_ssh:
-        place = f"Runs on {host}" if host else ""
+        # In sala's Shell an ssh hop is typed on the bash_host and runs on the host it logs in to: the label names both ends ("host-a → host-x"); with no bash_host named it says "Runs on <host>".
+        place = (f"{bash_host()} \u2192 {host}" if mode == "sala-shell" and bash_host() else f"Runs on {host}") if host else ""
     elif mode == "powershell":
         place = "In PowerShell"
     else:
         place = f"Runs on {bash_host()}" if bash_host() else ""
     return place, mode == "sala-shell"
+
+
+_HOSTLIKE_RX = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_CONSOLE_RX = re.compile(r"(?<![A-Za-z0-9_])Type at ([A-Za-z0-9][A-Za-z0-9._-]*?):(?![A-Za-z0-9])", re.I)      # `Type at <host>:` before a command: the one form that says it is typed at that machine's own console
+
+
+def console_hosts(text: Any) -> list[str]:
+    """The machines a text says a command is typed at the console of, in the one form `Type at <host>:` before the command (case does not matter), in the order written."""
+    return _CONSOLE_RX.findall(str(text))
+
+
+def fleet_machines() -> list[tuple[str, ...]]:
+    """The machines of the fleet that a step's text may name, from the machine list a fleet manager posts (core/machine_names.py): one tuple of names (name, hostname) per machine that is not retired and is not the bash host
+    ([steps] bash_host, which is never "another machine"). A name counts only when it reads as a host name with a hyphen, underscore, dot or digit in it (`host-a`, `box2`), so a plain word that may also be a machine's name
+    (`main`) never matches the prose. [] when no list can be read."""
+    me = bash_host().lower()
+    out = []
+    for names in _machine_names.groups():
+        low = [n.lower() for n in names]
+        if me and any(n == me or n.startswith(me + ".") or me.startswith(n + ".") for n in low):
+            continue
+        ok = tuple(n for n in names if len(n) >= 3 and _HOSTLIKE_RX.fullmatch(n) and re.search(r"[-_.0-9]", n))
+        if ok:
+            out.append(ok)
+    return out
+
+
+def names_machine(text: Any, name: str) -> bool:
+    """Does the text name the machine as a whole word (`host-x`, `host-x.`, `host-x:/x`, `host-x` with a Korean particle glued on), not as a part of a longer name (`host-x-foo`, `host-x2`, `a-host-x`, `host-x.local`)? Case does not matter."""
+    return bool(name) and re.search(r"(?<![A-Za-z0-9_.-])" + re.escape(name) + r"(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9])", str(text), re.I) is not None
+
+
+def _hops_to(cmd: str, name: str) -> bool:
+    """Is the command an ssh hop to the machine (its ssh target is the name or a domain name of it), or does the command itself name it (scp, rsync: it addresses that machine)?"""
+    t = ssh_target(cmd).lower()
+    n = name.lower()
+    return t == n or t.startswith(n + ".") or names_machine(cmd, name)
+
+
+def other_machine_problem(step: Any, where: str, who: str, cmds: list[str]) -> str:
+    """In sala's Shell: why a step that names a machine of the fleet other than the bash host, with no command that is an ssh hop to a machine it names and no `Type at <host>:` for one, is refused ("" = fine). The Shell
+    runs a command on the bash host, so `claude auth login` under "on host-x" would sign in on the wrong machine. The machines are those of the fleet's machine list (fleet_machines; none listed: never refused); a
+    name counts as a whole word of the prose; a step that names the bash host or no machine passes; one hop (or one console cue) for any machine it names is enough (a command inside the hop is that machine's: the lines of a quote
+    or heredoc the ssh line opened are not judged). The line names both fixes: the ssh hop form, and `Type at <host>:` before a command typed at that machine's own console."""
+    prose = prose_of(step)
+    named = [n for names in fleet_machines() for n in names if names_machine(prose, n)]
+    plain = [c for c in cmds if not is_pane_line(c)]
+    if not named or not plain:
+        return ""
+    at = {h.lower() for h in console_hosts(prose)}
+    if any(h.lower() in at or any(_hops_to(c, h) for c in plain) for h in named):
+        return ""
+    h, c = named[0], plain[0]
+    form = f"ssh -t {h} '{c.strip().replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'"
+    bh = bash_host() or "the Linux host"
+    return (f"{where}: `{_clip(c)}` is typed in {shell_place()}, which is bash on {bh}, but the text names {h}; write it as `{form}` (the command in quotes is {h}'s), "
+            f"or, if it is typed at {h}'s own console, write `Type at {h}:` before the command; or leave {h} out of the text if it runs on {bh}")
 
 
 # What a sala Shell (bash) cannot run on its own: a PowerShell cmdlet, a call operator, a drive path, a Windows-only program. Inside `ssh <host> '…'` the command is the other machine's, so it passes.
@@ -1071,7 +1136,7 @@ def command_problem(step: Any, where: str = "step", roster: "set[str] | None" = 
             if windows_only(c):
                 return (f"{where}: `{_clip(c)}` is PowerShell or Windows, and {_who(who)}'s steps run in {shell_place()}, which is bash on {host}; write it as a bash command, "
                         f"or for another machine as `{other_host_form()}` (the command in quotes is that machine's); a button or menu label is not a command: use bold or quotes, not backticks")
-        return ""
+        return other_machine_problem(step, where, who, step_commands(step, bodies=False))
     if not shell_rule():
         return ""
     for c in cmds:

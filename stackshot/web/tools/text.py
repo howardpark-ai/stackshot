@@ -49,13 +49,15 @@ elif _sc.sala_shell():
     # The owner types his commands in sala's Shell (a terminal in the sala web UI): bash on the host, `ssh <host> '<command>'` for another machine, Shift+Insert to paste.
     _PLACE = _sc.shell_place()
     _OTHER = _sc.other_host_form()
-    _P_RUN = (f", as typed in {_PLACE}, bash on {_HOST}: a command for {_HOST} is written as it stands, one for another machine as `{_OTHER}` (`ssh -t` when it asks for input); "
+    _NAMES = (f"; a text that names another machine of the fleet needs the ssh form for that machine, or `Type at <machine>:` before a command typed at that machine's own console (its box then says "
+              f"\"Type at <machine>\" and has no shell link), since a command typed in the Shell runs on {_HOST}")
+    _P_RUN = (f", as typed in {_PLACE}, bash on {_HOST}: a command for {_HOST} is written as it stands, one for another machine as `{_OTHER}` (`ssh -t` when it asks for input){_NAMES}; "
               "a PowerShell or Windows-only command outside ssh is refused, and no line saying where it runs is asked for")
     _P_BANG = f"write it in backticks as typed in {_PLACE}"
     _P_CHK = f" (bash as typed in {_PLACE}, the ssh form for another machine)"
     _P_EX = '"In sala\'s Shell:"'
     _P_EX2 = '"In sala\'s Shell: ls -la"'
-    _P_PLACE_STEP = (f"as typed in {_PLACE}, a terminal in the sala web UI that runs bash on {_HOST} (a command for {_HOST} is written as it stands, one for another machine as `{_OTHER}`; "
+    _P_PLACE_STEP = (f"as typed in {_PLACE}, a terminal in the sala web UI that runs bash on {_HOST} (a command for {_HOST} is written as it stands, one for another machine as `{_OTHER}`{_NAMES}; "
                      f"he pastes there with Shift+Insert, not Ctrl+V); never a `! ` line, the pane form, which is refused in a step and in a next line that starts {_STARTS}, whatever else the line says. ")
     _P_OLD = ""
     _P_BARE = ""
