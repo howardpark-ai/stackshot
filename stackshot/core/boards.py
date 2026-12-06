@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import tomllib
 from dataclasses import dataclass
@@ -207,6 +208,41 @@ def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, st
             if isinstance(gid, dict) and isinstance(gid.get(name), str):
                 ids[name] = gid[name]
     return sessions, ids
+
+
+PROJECTS_FILE = "projects-own.json"   # projects/projects.py sync(): this board's own published entries, none merged in (the same reason as ROLES_FILE)
+
+
+def other_projects(now: float | None = None) -> list[dict]:
+    """The project entries ({id, key, ...} as `projects.json` holds them) read from the `projects-own.json` of each other board of `listing()`, then the one `[board_create] main_state` names,
+    in that order (the caller lets an earlier entry win a key). Only the `projects` map is read. A board with no state folder, no file, one last modified over `ROLES_MAX_AGE` seconds ago
+    (a retired board's), one that is not JSON or holds no `projects` object adds nothing (a line to stderr names the malformed ones), and an entry with no string `id` and `key` is left out:
+    this never raises, and one broken board never stops the others."""
+    out: list[dict] = []
+    try:
+        boards = listing()[0]
+    except OSError:
+        return out
+    now = time.time() if now is None else now
+    extra = main_state_board()
+    for b in [x for x in boards if not x.main] + ([extra] if extra else []):
+        if b.state is None:
+            continue
+        f = b.state / PROJECTS_FILE
+        try:
+            if now - f.stat().st_mtime > ROLES_MAX_AGE:
+                continue
+        except OSError:
+            continue
+        try:
+            got = json.loads(f.read_text(encoding="utf-8"))["projects"]
+            if not isinstance(got, dict):
+                raise TypeError("projects is not an object")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            print(f"projects-own.json of board {b.name}: skipped ({e!r})", file=sys.stderr, flush=True)
+            continue
+        out.extend(e for e in got.values() if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("key"), str))
+    return out
 
 
 def other_board_of(name: str) -> tuple[str, str] | None:
