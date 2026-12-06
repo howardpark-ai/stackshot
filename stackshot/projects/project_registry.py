@@ -683,6 +683,7 @@ def _roles_sync_safe(now: float | None = None, rows_of: Any = None) -> None:
 # phase A: the project record's published file, <state>/projects.json ({schema, generated, projects: {<id>: {id, key, keeper,
 # agents}}, by_key}), kept as roles.json is: rewritten when a record changed and at least every projects.EVERY (3 min) seconds, so a
 # reader treats a file over 10 minutes old as stale. Ids are minted in <store>/project-record.json (projects.py), once and for good.
+# <state>/projects-own.json is written beside it: this board's own entries only, none merged in, which the other boards read for their projects.json.
 PROJECTS = _cfg.state("projects.json")
 
 
