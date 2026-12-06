@@ -134,3 +134,66 @@ def owed(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
         return False
     now, before = _put(item), _put(was)
     return any(n is not None and n != b for n, b in zip(now, before))
+
+
+# ----------------------------------------------------------------------------- a step that changes over a brief written for the earlier one; one language for the step, his lines and the brief
+STALE = ("Refused: the item's brief was written for an earlier step, and this write changes the step (or his next line) and leaves the brief as it is, so he would read the new step over the old brief. "
+         "Fix it in this same call, either way: write a brief for the new step (brief=<text>), or clear the old one (clear_brief=true). Nothing was written.")
+
+
+def _owner_next(item: dict[str, Any] | None) -> tuple[str, ...]:
+    """The texts of the item's next lines that are his (model_guards.owner_next_lines), imported at call time: that module reads this one's neighbours."""
+    from stackshot.model import model_guards as _mg
+    return tuple(" ".join(t.split()) for _, t in _mg.owner_next_lines(((item or {}).get("metadata") or {}).get("next")))
+
+
+def _step_text(item: dict[str, Any] | None) -> str:
+    return " ".join(str(((item or {}).get("metadata") or {}).get("step") or "").split())
+
+
+def stale(item: dict[str, Any], was: dict[str, Any] | None, touched: bool) -> bool:
+    """Does this write leave the item's brief behind a step it changed? The item is open and holds a brief, the call passes none (`touched`: it sets or clears the brief), and the call changes the step
+    text to another text or adds or rewrites a next line of his (a cleared step or line, and a line that leaves the list with the others as they were, are no new step). Nothing records which step a brief was written for, so a changed step is the whole rule: a write
+    that leaves the step text as it was is never judged."""
+    if touched or item.get("status") != "open" or not kept(item):
+        return False
+    step, step_was = _step_text(item), _step_text(was)
+    nxt, nxt_was = _owner_next(item), _owner_next(was)
+    it = iter(nxt_was)
+    taken_off = all(line in it for line in nxt)      # every line of his now is one of the old, in order (a line marked done or dropped left the list): no new step text
+    return bool(step and step != step_was) or bool(nxt and not taken_off)
+
+
+_CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+_URL = re.compile(r"https?://\S+|\[[^\]]*\]\([^)]*\)")
+_ID = re.compile(r"\b[\w-]*#\d+\b|#\d+")
+_HANGUL = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
+_WORD = re.compile(r"(?<![\w./@#-])[A-Za-z][A-Za-z']+(?![\w@#/-]|\.\w)")      # a plain word: a machine name (box-a), a file, a tool name with a mark in it or an id is no word
+_ENGLISH_WORDS = 2
+
+
+def language_of(text: Any) -> str:
+    """"Korean" when the text holds Hangul outside backtick spans, links and ids; "English" when it holds none and at least two plain Latin words; "" (neutral) otherwise, a text with no letters outside
+    backticks and one of ASCII names and ids included."""
+    t = _ID.sub(" ", _URL.sub(" ", _CODE.sub(" ", str(text or ""))))
+    if _HANGUL.search(t):
+        return "Korean"
+    return "English" if len(_WORD.findall(t)) >= _ENGLISH_WORDS else ""
+
+
+def language_note(item: dict[str, Any], was: dict[str, Any] | None = None) -> str:
+    """The reply line of a write on an open item whose step, next lines of his and brief are not all in one language (language_of; a neutral text agrees with any): which part is in which. Only a write that changes
+    one of the three (`was`: the item before, none for a create). "" when they agree. A note, never a refusal."""
+    if item.get("status") != "open":
+        return ""
+    was = was or {}
+    parts = [("the step", _step_text(item), _step_text(was)), ("his next line" if len(_owner_next(item)) < 2 else "his next lines", "\n".join(_owner_next(item)), "\n".join(_owner_next(was))), ("the brief", kept(item), kept(was))]
+    if all(now == before for _, now, before in parts):
+        return ""
+    langs = [(name, language_of(now)) for name, now, _ in parts if now]
+    langs = [(n, v) for n, v in langs if v]
+    if len({v for _, v in langs}) < 2:
+        return ""
+    from stackshot.core import config as _cfg
+    return (f"\n(note: {_cfg.owner()} reads one language, and these differ: {', '.join(f'{n} {"are" if n.endswith("lines") else "is"} {v}' for n, v in langs)}; write the step, his lines and the brief in the language he reads, "
+            "so he does not read one over another; nothing was refused)")
