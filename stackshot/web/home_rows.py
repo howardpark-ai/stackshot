@@ -1,6 +1,6 @@
 """home_rows.py (web): this board's home rows for one person, drawn by the board's own renderer, for the all-boards page at the address root (web/all_boards.py reads them, routes/door_home.py answers with them).
 
-`read(viewer)` draws the four lists of the home page (Your move, On agent, Queued for release, Waiting) the way `ui/render.py` `Board.home_row` draws a row of the home page: the same card, with
+`read(viewer)` draws the four lists of the home page (Your move, On agent, Queued for release, Waiting) the way `ui/render_home.py` `Board.home_row` draws a row of the home page: the same card, with
 the decision cards, the note box and its Send, the Done chip and the item link. It returns the lists' counts (the lists' own lengths, never the length of the cut rows) and each list's first rows as
 markup, and the address prefix the markup was drawn with (`prefix`: the `[web] path_prefix` of this board, "" for none), which the page that places the rows needs to point their addresses at this
 board. The rows hold no token: the form is drawn hidden and the page's script asks the board's own `/answer-tokens` for it, as on the home page. The answer is kept for CACHE_SECONDS per viewer and language, so a
@@ -33,7 +33,7 @@ CLOSED_ROWS = 50             # its rows kept; its count is the whole list's
 LANDED = "landed"            # the sixth list, in `lists` only: the closes not cleared yet (the New section of the board's Closed page), each with its own Clear form; its count is `new`. A board of an older release sends none
 LISTS = ("your-move", "agents", "release", "waiting")      # the home page's four lists (web/home.py YOUR_MOVE, AGENTS, ui/render.py RELEASE_LIST, web/home.py WAITING)
 VERSION = 2
-# What a row may hold: the tags and attributes the board's own home rows emit (ui/render.py home_row, ui/kit.py row, the decision cards, the note box, the step block, the Done chip, the item link) and nothing else.
+# What a row may hold: the tags and attributes the board's own home rows emit (ui/render_home.py home_row, ui/kit.py row, the decision cards, the note box, the step block, the Done chip, the item link) and nothing else.
 # A row is checked, not cleaned: one thing outside this list refuses the whole row (and so the board's answer), so the page never holds markup that a browser could read differently from this scan.
 _TAGS = frozenset({"li", "div", "span", "a", "p", "b", "i", "em", "strong", "small", "br", "ul", "ol", "details", "summary", "label", "form", "input", "textarea", "button", "pre", "code", "svg", "path"})
 _VOID = frozenset({"input", "br", "path"})      # path is written `<path .../>`

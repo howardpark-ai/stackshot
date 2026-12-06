@@ -1,7 +1,7 @@
 """landing_live.py (web): what keeps the landing page (`/`, `/?board=a,b`, `/<board>`) current, as the board's own home keeps itself current.
 
 The page is drawn per request from the boards the person is on, so there is no render stamp of its own to poll. The page carries a fingerprint of what it shows (`fingerprint`: the count cards, the
-chips and the body, with the per-render age texts taken out as the board home's block fingerprints do, `ui/render.py _blk_fp`); the script fetches the page's own address (uncached, with the
+chips and the body, with the per-render age texts taken out as the board home's block fingerprints do, `ui/render_parts.py _blk_fp`); the script fetches the page's own address (uncached, with the
 person's own sign-in, so the answer is what a reload would show: only boards they are on, and the same 404 for any other) every 60 s while the tab is visible and when it comes back (focus,
 visibility, online, a page restored from the back-forward cache), and compares the fingerprint of the answer with its own. A different one swaps the changed parts in place; while the guard of the
 board home (`ui/render.py _BUSY_JS`: a popover open, a field focused, text selected, an answer form holding a picked card or a typed note) holds, or a fold is open in a part, it shows the home's
@@ -46,7 +46,7 @@ timer=setTimeout(poll,60000)})();"""
 
 
 def fingerprint(*parts: str) -> str:
-    """The meta tag holding the fingerprint of the page's changing parts (as `ui/render.py _blk_fp` makes it for a block of the board home)."""
+    """The meta tag holding the fingerprint of the page's changing parts (as `ui/render_parts.py _blk_fp` makes it for a block of the board home)."""
     from stackshot.web.ui import render as R
     return f'<meta name="stackshot-landing" content="{R._blk_fp("".join(parts))}">'
 

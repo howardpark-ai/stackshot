@@ -1,4 +1,4 @@
-"""Scenario test for the plan steps on a project's details page (web/plan_steps.py, ui/render.py plan_html, routing_html) — made-up data, a temp folder, no live store, no network.
+"""Scenario test for the plan steps on a project's details page (web/plan_steps.py, ui/render_panel.py plan_html, routing_html) — made-up data, a temp folder, no live store, no network.
 
 Covers:
   * the parser: a `Plan` heading's list items and sub-headings are steps, a step names its items as board#N, prose, nested details, fenced code and other sections are not steps;

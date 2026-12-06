@@ -1,4 +1,4 @@
-"""Scenario test for History over a store whose old commits keep the old needs value (legacy_owner.py, ui/render.py Board.item_versions) — made-up data in a temp git repo, no live store, no network.
+"""Scenario test for History over a store whose old commits keep the old needs value (legacy_owner.py, ui/render_item.py Board.item_versions) — made-up data in a temp git repo, no live store, no network.
 
 A legacy owner label stays supported: an item that waited on the owner may have stored the owner's first name in lower case as its `needs` value. The live files hold `decision`, but the store's git keeps every old commit, and History diffs those commits (item_versions → item_log). Read as they are, an item whose first commit says needs [<legacy name>] and
 whose second says ["decision"] showed a move that never happened: "created as … · On agent" and "whose move: On agent → Your move". The old version is read as `decision`

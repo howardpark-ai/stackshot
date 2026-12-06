@@ -1,5 +1,5 @@
 """Scenario test for an item whose own next line says it waits (model/said_wait.py): the board counts it under Waiting, with the line as the wait's name, and never on an agent; and an item whose
-release runs is under Queued for release whether it read on an agent or waiting (ui/render.py home_lists, state_kind). Fixture items in a temporary store, a fixed clock, no network, no message sent.
+release runs is under Queued for release whether it read on an agent or waiting (ui/render_home.py home_lists, state_kind). Fixture items in a temporary store, a fixed clock, no network, no message sent.
 
   1  the reading (said_wait.said / overlay): a next line that waits for, waits on, is waiting on or for, or is until a thing merges or after one releases reads as a wait and is named by the line (the `<name>: `
      opener cut, long lines shortened); a negation, a code span, a plain action and a line for the owner pass; the first next line decides

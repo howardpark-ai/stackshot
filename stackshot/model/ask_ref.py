@@ -9,7 +9,7 @@ The reference is read from what is stored, never from a drawn page, so the reade
   * the ask line, and each stored option's label, line and recommended mark, in the stored order (three or more options are lettered by it), with whitespace collapsed;
   * the stored draft, character for character (the page shows it under the ask with its line breaks and spaces as written, and an option may send it);
   * the reference links (metadata.links: label and url, in the stored order), when the item has any;
-  * the mockup link the page draws beside the question, wherever the item names it (the caller reads it: which link counts is the page's rule, ui/render.py `question_ref`).
+  * the mockup link the page draws beside the question, wherever the item names it (the caller reads it: which link counts is the page's rule, ui/render_parts.py `question_ref`).
 
 Nothing else counts: not who wrote the ask or when (metadata.ask_rec), not any other field or time, not the order the metadata's keys are written in. Left out although a page shows them: the title,
 the goal, the state line and the sidebar, the wait and woke lines, the Next list, the Background text apart from its mockup link, the History and comments, the draft's label, and what stands

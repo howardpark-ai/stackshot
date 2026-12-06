@@ -315,7 +315,7 @@ async def landed_page(request: Request):
 
 
 async def projects_page(request: Request):
-    """The Projects page: each project with its live agents and its items (ui/render.py Board.projects_html), the project index that left the home. Behind the board's sign-in, drawn on request."""
+    """The Projects page: each project with its live agents and its items (ui/render_panel.py Board.projects_html), the project index that left the home. Behind the board's sign-in, drawn on request."""
     g = _ui_guard(request)
     if g is not None:
         return g
@@ -487,7 +487,7 @@ async def audit_now(request: Request):
 
 
 async def audits_page(request: Request):
-    """The Audits page: the paces the audits run at, the audit groups with their audits, the latest findings and the recent runs (ui/render.py Board.audits_html, from audit_overview). Behind the board's sign-in,
+    """The Audits page: the paces the audits run at, the audit groups with their audits, the latest findings and the recent runs (ui/render_panel.py Board.audits_html, from audit_overview). Behind the board's sign-in,
     drawn on request; its Audit now button posts to /audit/now, like the side panel card's."""
     g = _admin.guard(request)
     if g is not None:

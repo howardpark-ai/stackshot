@@ -83,7 +83,7 @@ and a project whose last agent is retired shows in the group once its page says 
 
 Part `home_step` - the Your step block on the home page:
 
-Scenario test for the Your step block on the home page's Your move rows (ui/render.py: Board.home_step) — fixture data, no live store, no network, no server.
+Scenario test for the Your step block on the home page's Your move rows (ui/render_home.py: Board.home_step) — fixture data, no live store, no network, no server.
 
 Covers:
   * a your-step item whose Next holds two open lines of the owner's, each with a command: the home row draws both lines in one numbered list and no summary line, without their

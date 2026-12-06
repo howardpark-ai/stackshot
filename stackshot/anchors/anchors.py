@@ -507,7 +507,7 @@ def scope_ctx() -> tuple[dict, dict, dict]:
 
 def item_group(it: dict[str, Any], sc: tuple[dict, dict, dict] | None = None) -> str:
     """An item's group alone, from its project (item_scope); "" for an item with no group to show, and "" on a single-scope instance too (projects.scopes() < 2: there is nothing to tell one
-    group from another, the same rule projects.label_scope and web/ui/render.py's item_group use for their own surfaces). `sc` is scope_ctx(), read once by a caller that lists many items.
+    group from another, the same rule projects.label_scope and web/ui/render_home.py's item_group use for their own surfaces). `sc` is scope_ctx(), read once by a caller that lists many items.
     group_title puts this beside the title; a caller that shows its own line about the item (not the bare title) and still wants the group beside it (a decision row's own decide text) reads
     this directly. A client row (service/client_reads.py's items/involved/item-facts rows, and the board-hook rows built from them) carries its group ready-made as `scope` and no `metadata`
     at all (the project is not sent to a hook or a client): read that straight off, rather than falling to item_scope's no-project default, which is a different project's group, not "no group"."""

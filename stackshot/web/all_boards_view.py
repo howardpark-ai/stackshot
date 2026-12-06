@@ -46,7 +46,7 @@ section.bsec.empty>.bhead h2.bname{color:var(--mut);font-weight:400}section.bsec
 section.bsec.off{opacity:.78}section.bsec.off h2.bname{color:var(--mut)}section.bsec.off p.why{margin:0 0 4px;color:var(--mut);font-size:13px}
 #boards details.sfold>summary>h3.iscope{border-bottom-color:var(--line)}
 """
-CSS = HEADER_CSS + _BODY_CSS      # the all-boards page adds all of it to its own head; the other pages that draw the shell header carry HEADER_CSS alone (ui/render.py page_header)
+CSS = HEADER_CSS + _BODY_CSS      # the all-boards page adds all of it to its own head; the other pages that draw the shell header carry HEADER_CSS alone (ui/render_panel.py page_header)
 
 # A tap on a count card opens that state's section (the page's folds keep their own state otherwise) and brings it into view.
 JS = ("<script>(function(){function go(id,e){var s=document.getElementById(id),d=s&&s.querySelector(':scope>details.fold');if(!d)return false;d.open=true;"

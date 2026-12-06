@@ -4,7 +4,7 @@ Beside it, `metadata.last_pr_event` (the same shape) keeps the newest event on a
 state change, which takes the record over, does not hide it from the readers that judge an item by those events (`pr_event`; the hourly audit line, audit/hourly.py). `apply` stores both.
 
 The pure half: no server import, no clock read, no file. Part A of the rule that no item an agent moves goes more than an hour without visible activity: this records the
-last visible activity. The home page's On agent rows and the item page show it (ui/render.py `act_parts`); no flag and no notice read it yet, a later part does.
+last visible activity. The home page's On agent rows and the item page show it (ui/render_home.py `act_parts`); no flag and no notice read it yet, a later part does.
 
 The one definition of activity. Something visible happened to the item when:
 

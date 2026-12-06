@@ -637,7 +637,7 @@ check("13 legacy: …and one that names its place goes through on a write that l
 refused_nw("13 legacy: rewriting its step still holding the command is refused (it moves to a line of next)", 92, lambda: upd(91, step="In PowerShell run `ssh -t box-a 'ls'` and say done"), "step: it carries a command")
 check("13 legacy: command_problem is still the check for a stored step with no place named", "does not say where it runs" in SC.command_problem("Run `ssh -t box-a 'ls'`") and SC.command_problem("In PowerShell run `ssh -t box-a 'ls'`") == "", None)
 check("13 text: nowhere in the step's own words, the guards or the page does a pointer 'numbered below' appear",
-      "numbered below" not in pathlib.Path(STACK, "stackshot/model/step_commands.py").read_text(encoding="utf-8") + pathlib.Path(STACK, "stackshot/model/states.py").read_text(encoding="utf-8") + pathlib.Path(STACK, "stackshot", "web", "ui", "render.py").read_text(encoding="utf-8") + pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"), None)
+      "numbered below" not in pathlib.Path(STACK, "stackshot/model/step_commands.py").read_text(encoding="utf-8") + pathlib.Path(STACK, "stackshot/model/states.py").read_text(encoding="utf-8") + "".join(pathlib.Path(STACK, "stackshot", "web", "ui", f).read_text(encoding="utf-8") for f in ("render.py", "render_parts.py", "render_lookup.py", "render_item.py", "render_brief.py", "render_home.py", "render_panel.py")) + pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"), None)
 
 # ================================================================ 14. no pane form on the board: a `! ` line in a step or in a Oliver: line of next is refused; the fix is the ssh form
 PANE_FIX = "\"In PowerShell:\" `ssh -t box-a '<command>'`"

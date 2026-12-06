@@ -40,7 +40,7 @@ Notes on keys that the JSON file cannot hold (it takes no comments):
 
   * home.new_fmt / home.new_word: the Closed card's "N new" badge. new_fmt puts the count and the word together ({word} is new_word, drawn in the badge's <em>); new_word carries its own leading space, which is the gap
     after the count (the card's width rules read the word without it). A language that writes the word before the count or with no gap changes these two together.
-  * age.label.* and age.dur_*: a card's age says what it counts (ui/render.py home_row, Board.stamp, the page scripts' tick and lact); the duration is `{age}`: a span as age.dur_* writes it, or the activity's own (age.span_*, in i18n.py).
+  * age.label.* and age.dur_*: a card's age says what it counts (ui/render_home.py home_row, ui/render_lookup.py Board.stamp, the page scripts' tick and lact); the duration is `{age}`: a span as age.dur_* writes it, or the activity's own (age.span_*, in i18n.py).
     The age.* keys are in the table every page carries.
   * js.attach.*: the words of the attachment module (shared/attach.js) in a note box: the module's own keys after "js.attach.".
 

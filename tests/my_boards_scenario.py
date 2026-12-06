@@ -1,5 +1,5 @@
 """Scenario test for the list of boards at `/`  (stackshot/web/routes/my_boards.py, core/behind_door_members.py boards_of, core/frontdoor_config.py,
-web/auth/signin.py _ui_signed_address and _landing, web/ui/render.py page_header) — made-up members and boards, a temp folder, the routes through Starlette's test client, no network.
+web/auth/signin.py _ui_signed_address and _landing, web/ui/render_panel.py page_header) — made-up members and boards, a temp folder, the routes through Starlette's test client, no network.
 
 Covers:
   * signed in at `/`: a member of several boards sees exactly the boards the members file lists for the signing-in address: each a link labelled with the board's one name, in the file's order, a

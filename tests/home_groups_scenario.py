@@ -1,4 +1,4 @@
-"""Scenario test for the home page's foldable scope subsections (Board.scope_groups, Board.scope_sections and Board.home_section in ui/render.py, with ui/groups.py) — fixture data, no live store, no network, no server.
+"""Scenario test for the home page's foldable scope subsections (Board.scope_groups, Board.scope_sections and Board.home_section in ui/render_home.py, with ui/groups.py) — fixture data, no live store, no network, no server.
 
 Each of the home page's four lists (Your move, On agent, Queued for release, Waiting) draws its rows in one group per scope, under the scope's name and row count (the Closed page's
 h3.iscope heading), the scopes in [project_scopes] order (work, home, ops here), a row's scope the Closed page's (Board.landed_scope). Covers:

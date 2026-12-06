@@ -1,4 +1,4 @@
-"""Scenario test for the last activity an On agent row shows (ui/render.py act_parts, home_row and item_html; ui/kit.py row; model/last_activity.py age_s and band; web/i18n.py fmt_span) — fixture data, no live store, no network, no server.
+"""Scenario test for the last activity an On agent row shows (ui/render_home.py act_parts and home_row, ui/render_item.py item_html; ui/kit.py row; model/last_activity.py age_s and band; web/i18n.py fmt_span) — fixture data, no live store, no network, no server.
 
 An On agent row on the home page shows, in place of the age since the row's state began, the time since the item's last activity (the record `metadata.last_activity`, model/last_activity.py), under the mover a line with a pill and what it was:
 "46m" · "quiet" · "Last: CI failed on PR 124 at 11:02". The same age and line stand beside the state on the item page. Covers:
