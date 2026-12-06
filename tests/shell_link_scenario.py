@@ -3,7 +3,7 @@
 A command's copy box, in the Your step block (item page and home row) and anywhere else a command box is drawn, has a line above it that says where the command runs, and, for the owner who works in
 sala's Shell, an "Open shell" link to the page that opens that shell. Stackshot holds no keys to any machine and has no shell of its own: this is a label and a link, nothing more.
 
-With [steps] owner_shell = "sala-shell" the line says "Runs on <host>": the ssh target of an `ssh h '...'` or `ssh -t h ...` command, else [steps] bash_host. With "powershell" it says "In PowerShell",
+With [steps] owner_shell = "sala-shell" the line says "Runs on <bash_host>" for a command that is no ssh hop, and "<bash_host> → <h>" for an `ssh h '...'` or `ssh -t h ...` command (typed in the Shell, run on h; with no bash_host named: "Runs on <h>"). With "powershell" it says "In PowerShell",
 and an ssh command still names its host. With "" nothing is named and no link is drawn. [steps] shell_url (an http(s) URL or a path starting with one "/") adds the link, for sala-shell only: one per
 numbered step (on the first box of a step that holds two commands; one for the whole block when the step is not a numbered list), target _blank, rel noopener noreferrer, the address escaped. Any other value, and
 a value set with an owner_shell other than sala-shell, draws no link and the config check (config.notes) names it. An ssh command whose host cannot be read ($HOST, $(...), a line continuation, an IPv6 scope)
@@ -113,14 +113,14 @@ try:
     b = {i: block(i) for i in range(1, 6)}
     check("1 the blocks are found", all(b.values()), {i: bool(v) for i, v in b.items()})
     check("1 a plain command: the box says it runs on the bash_host, one Open shell link", places(b[1]) == ["Runs on example-host"] and links(b[1]) == [LINK], b[1])
-    check("1 ssh h '...': the host it logs in to, not the bash_host", places(b[2]) == ["Runs on other-host"] and "example-host" not in b[2] and links(b[2]) == [LINK], b[2])
-    check("1 ssh -t h ...: the same", places(b[3]) == ["Runs on other-host"] and links(b[3]) == [LINK], b[3])
+    check("1 ssh h '...': both ends, the bash_host it is typed on and the host it logs in to", places(b[2]) == ["example-host → other-host"] and "Runs on" not in b[2] and links(b[2]) == [LINK], b[2])
+    check("1 ssh -t h ...: the same", places(b[3]) == ["example-host → other-host"] and links(b[3]) == [LINK], b[3])
     check("1 the line sits right above its box and the link is on that line",
           re.search(r'<div class="cplace"><span>Runs on example-host</span>' + re.escape(LINK) + r'</div><div class="cmd"><pre>', b[1]) is not None, b[1])
     check("1 the link opens a new tab with noopener noreferrer", 'target="_blank"' in links(b[1])[0] and 'rel="noopener noreferrer"' in links(b[1])[0], links(b[1]))
     check("1 a step with two commands: both boxes name the machine, one link (on the first box)", places(b[4]) == ["Runs on example-host"] * 2 and len(links(b[4])) == 1
           and b[4].index("Open shell") < b[4].index("uv run b.py"), b[4])
-    check("1 two steps with a command each: one link for each step", len(links(b[5])) == 2 and places(b[5]) == ["Runs on example-host", "Runs on other-host"], b[5])
+    check("1 two steps with a command each: one link for each step", len(links(b[5])) == 2 and places(b[5]) == ["Runs on example-host", "example-host → other-host"], b[5])
     check("1 the Copy button is still in every box", all(v.count('class="b copy"') == v.count('<div class="cmd">') > 0 for v in b.values()), b[4])
 
     # ---- 2. the ssh target
@@ -139,13 +139,13 @@ try:
     conf("sala-shell", shell_url=URL)
     check("2 runs_on: `# systemctl restart x` names the bash_host and has the shell; the same line with ssh h on the next line names no place (a later line logs in elsewhere); prose then ssh h names h",
           SC.runs_on("# systemctl restart x") == ("Runs on example-host", True) and SC.runs_on("# systemctl restart x\nssh h ls") == ("", True)
-          and SC.runs_on("# restart it\nssh h ls") == ("Runs on h", True), (SC.runs_on("# systemctl restart x"), SC.runs_on("# systemctl restart x\nssh h ls"), SC.runs_on("# restart it\nssh h ls")))
+          and SC.runs_on("# restart it\nssh h ls") == ("example-host → h", True), (SC.runs_on("# systemctl restart x"), SC.runs_on("# systemctl restart x\nssh h ls"), SC.runs_on("# restart it\nssh h ls")))
     check("2 runs_on: an unclosed quote on an ssh command names no place (no bash_host) and keeps the shell; a quoted env value reads its host",
-          SC.runs_on('ssh -i "~/my key h ls') == ("", True) and SC.runs_on("ssh -o 'A b h ls") == ("", True) and SC.runs_on("FOO='a b' ssh h ls") == ("Runs on h", True)
-          and SC.runs_on('FOO=1 BAR="x y" ssh h ls') == ("Runs on h", True), (SC.runs_on('ssh -i "~/my key h ls'), SC.runs_on("FOO='a b' ssh h ls")))
+          SC.runs_on('ssh -i "~/my key h ls') == ("", True) and SC.runs_on("ssh -o 'A b h ls") == ("", True) and SC.runs_on("FOO='a b' ssh h ls") == ("example-host → h", True)
+          and SC.runs_on('FOO=1 BAR="x y" ssh h ls') == ("example-host → h", True), (SC.runs_on('ssh -i "~/my key h ls'), SC.runs_on("FOO='a b' ssh h ls")))
     check("2 runs_on: wrapped ssh names no place (never the bash_host) and keeps the shell; scp and ssh-keygen keep the bash_host; /usr/bin/ssh h reads h",
           all(SC.runs_on(c) == ("", True) for c in ("sudo ssh h", "env X=1 ssh h", "time -p ssh h", "cmd && ssh h", "echo | ssh h cat", "ssh -- -evil"))
-          and SC.runs_on("/usr/bin/ssh h") == ("Runs on h", True) and all(SC.runs_on(c) == ("Runs on example-host", True) for c in ("scp a h:b", "ssh-keygen -t x", "ssh-copy-id h")),
+          and SC.runs_on("/usr/bin/ssh h") == ("example-host → h", True) and all(SC.runs_on(c) == ("Runs on example-host", True) for c in ("scp a h:b", "ssh-keygen -t x", "ssh-copy-id h")),
           [(c, SC.runs_on(c)) for c in ("sudo ssh h", "cmd && ssh h", "/usr/bin/ssh h", "scp a h:b", "ssh-keygen -t x")])
     # The rule: a box whose text has an ssh-like word (ssh, ssh.exe, autossh, mosh; comments and quoted strings count) names a machine only when its first command line starts with ssh itself and the host is read;
     # a box with no such word keeps the default label unless a line starts with a word that is not plain. A missing label on a command that merely mentions ssh is accepted.
@@ -203,11 +203,11 @@ try:
           [(c[:40], SC.runs_on(c)) for c in KEEP if SC.runs_on(c) != ("Runs on example-host", True)])
     check("2 an ssh-like word and a first command that is not ssh with a readable host, or a command that may build one: no machine label, the shell kept and no host", all(SC.runs_on(c) == ("", True) for c in NONE)
           and all(SC.ssh_target(c) == "" for c in NONE), [(c[:40], SC.runs_on(c)) for c in NONE if SC.runs_on(c) != ("", True)])
-    check("2 an ssh first command reads its host, whatever follows it", all(SC.runs_on(c) == ("Runs on h", True) for c in READ) and all(SC.ssh_target(c) == "h" for c in READ),
-          [(c[:40], SC.runs_on(c)) for c in READ if SC.runs_on(c) != ("Runs on h", True)])
+    check("2 an ssh first command reads its host, whatever follows it", all(SC.runs_on(c) == ("example-host → h", True) for c in READ) and all(SC.ssh_target(c) == "h" for c in READ),
+          [(c[:40], SC.runs_on(c)) for c in READ if SC.runs_on(c) != ("example-host → h", True)])
     import time as _time
     _t0 = _time.time()
-    check("2 a word over 20000 characters is read fast and the same way", SC.runs_on("ssh h " + "a" * 300000) == ("Runs on h", True) and _time.time() - _t0 < 3, _time.time() - _t0)
+    check("2 a word over 20000 characters is read fast and the same way", SC.runs_on("ssh h " + "a" * 300000) == ("example-host → h", True) and _time.time() - _t0 < 3, _time.time() - _t0)
     for cmd, want in (("ssh -o 'StrictHostKeyChecking no' other-host uptime", "other-host"), ('ssh -i "~/my key" h ls', "h"), ('ssh -o "ProxyCommand ssh jump -W %h:%p" h ls', "h"),
                       ("ssh -tl bob h", "h"), ("ssh -tp 22 h", "h"), ("ssh ssh://u@h:2222 ls", "h"), ("ssh ssh://h ls", "h"), ("ssh ssh://u@[::1]:22 ls", "[::1]"), ("ssh -tl", ""),
                       ("ssh -t $HOST uptime", ""), ("ssh $(pick) uptime", ""), ("ssh -t \\\nh cmd", ""), ("ssh fe80::1%eth0 uptime", ""), ("ssh -o 'unterminated h x", ""),
@@ -281,7 +281,7 @@ try:
     r = {i: row(i) for i in (1, 2, 4, 5)}
     check("7 home: the rows are found", all(r.values()), {i: bool(v) for i, v in r.items()})
     check("7 home: a plain command names the bash_host, one link", places(r[1]) == ["Runs on example-host"] and links(r[1]) == [LINK], r[1][:900])
-    check("7 home: an ssh command names its host, one link", places(r[2]) == ["Runs on other-host"] and links(r[2]) == [LINK], r[2][:900])
+    check("7 home: an ssh command names its host, one link", places(r[2]) == ["example-host → other-host"] and links(r[2]) == [LINK], r[2][:900])
     check("7 home: a step with two commands has one link", places(r[4]) == ["Runs on example-host"] * 2 and len(links(r[4])) == 1, r[4][:1200])
     check("7 home: two steps, a link each", len(links(r[5])) == 2, r[5][:1200])
     conf("sala-shell")
@@ -301,12 +301,12 @@ try:
     conf("powershell", shell_url=URL)
     check("3b powershell: an ssh command with no readable host does not say In PowerShell", all("In PowerShell" not in block(i) for i in (10, 11, 12, 13)), block(10))
     conf("sala-shell", shell_url=URL)
-    check("3b a comment line, then ssh h cmd: the label reads host h", places(block(14)) == ["Runs on h"] and links(block(14)) == [LINK], block(14))
+    check("3b a comment line, then ssh h cmd: the label reads host h", places(block(14)) == ["example-host → h"] and links(block(14)) == [LINK], block(14))
 
     check("3b a `# cmd` root-prompt line above ssh h: the first line is a command and a later line logs in to h, so the box names no machine (never h or the bash_host); the link stays",
           places(block(16)) == [] and "Runs on" not in block(16) and links(block(16)) == [LINK], block(16))
     check("3b an unclosed quote: no machine label (not key, not the bash_host), the link stays", places(block(17)) == [] and links(block(17)) == [LINK] and "Runs on" not in block(17), block(17))
-    check("3b an env prefix with a quoted value: the host is read", places(block(18)) == ["Runs on h"] and places(row(18)) == ["Runs on h"], (block(18), row(18)[:600]))
+    check("3b an env prefix with a quoted value: the host is read", places(block(18)) == ["example-host → h"] and places(row(18)) == ["example-host → h"], (block(18), row(18)[:600]))
 
     # ---- 8. how many links
     check("8 three numbered steps with a command each: 3 links, one on each step's first box", len(links(block(6))) == 3 and len(places(block(6))) == 3
