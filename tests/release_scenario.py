@@ -274,9 +274,9 @@ ENQ_H1 = f"id=PRNODE23 h={H1}"
 s = scenario("regen-first", merge="ok", mergeable="CONFLICTING,UNKNOWN,MERGEABLE", prheads=f"{HEADSHA},{H1},{H1}", regen=f"pushed {H1}", checks="pass,pending,pass", extra=RGX)
 check("CONFLICTING at the first look and the helper pushes a merge: the helper ran once with the repo, the PR's branch and the head it was given, then the PR's tests on the new head, then the enqueue on the new head",
       s["rc"] == 0 and s["deployed"] and regen_calls(s) == [f"--repo {s['dir']}/box --branch=agent/topic --head {HEADSHA}"] and enqueues(s) == [ENQ_H1] and "FAILED" not in s["log"] and not red(s)
-      and at(s["log"], "the PR conflicts with main; looking for a conflict in tests/tool_text.snapshot.json alone (regeneration 1 of 1)",
-             f"the only conflicted path was tests/tool_text.snapshot.json: took main's, regenerated it (tool_text.py update, check passed), and pushed the merge {H1} to agent/topic",
-             "mergeable: after the snapshot regeneration GitHub says MERGEABLE (head d00d100)", "the PR's tests pass on the pushed head d00d100", "enqueued: the merge queue accepted the head d00d100"), (s["rc"], regen_calls(s), s["log"], s["gh"]))
+      and at(s["log"], "the PR conflicts with main; looking for a conflict in generated files alone (regeneration 1 of 1)",
+             f"the only conflicted paths were generated files: took main's, regenerated them (each generator, then its check, passed), and pushed the merge {H1} to agent/topic",
+             "mergeable: after the regeneration GitHub says MERGEABLE (head d00d100)", "the PR's tests pass on the pushed head d00d100", "enqueued: the merge queue accepted the head d00d100"), (s["rc"], regen_calls(s), s["log"], s["gh"]))
 check("the regeneration costs no GitHub call of its own: only pr, api and run calls, no update-branch", all(l.split()[0] in ("pr", "api", "run") for l in gl(s)) and "update-branch" not in s["gh"] and "snapshot" not in s["gh"], s["gh"])
 check("the helper's details (its stderr) reach the log", "snapshot_regen: stub details on stderr" in s["log"], s["log"])
 s = scenario("regen-first-quiet", merge="ok", mergeable="CONFLICTING,UNKNOWN,MERGEABLE", prheads=f"{HEADSHA},{H1},{H1}", regen=f"pushed {H1}", checks="lint,lint,pass", extra=RGX)
@@ -286,7 +286,7 @@ check("pushed, but GitHub still says CONFLICTING after the time it is given: FAI
 s = scenario("regen-declined", merge="ok", mergeable="CONFLICTING", regen="declined: the conflict is not only the snapshot: src/server.py", extra=RGX)
 check("CONFLICTING and the helper declines: the failure is the one of a conflict without the helper (same words, red report, nothing enqueued), the helper's reason in the log",
       s["rc"] == 1 and "PR #23 FAILED at mergeable: GitHub says CONFLICTING: the PR has a conflict with main" in s["msg"] and not enqueues(s) and len(regen_calls(s)) == 1
-      and "the snapshot is not regenerated: declined: the conflict is not only the snapshot: src/server.py" in s["log"] and s["sleeps"] == [], (s["rc"], s["log"]))
+      and "the generated files are not regenerated: declined: the conflict is not only the snapshot: src/server.py" in s["log"] and s["sleeps"] == [], (s["rc"], s["log"]))
 s = scenario("regen-nohelper", merge="ok", mergeable="CONFLICTING")
 check("CONFLICTING and no helper file (a checkout from before it): the same failure, the log says so", s["rc"] == 1 and "FAILED at mergeable: GitHub says CONFLICTING" in s["msg"] and "snapshot_regen.py is missing" in s["log"], (s["rc"], s["log"]))
 s = scenario("regen-cross", merge="ok", mergeable="CONFLICTING", cross="1", regen=f"pushed {H1}", extra=RGX)
@@ -296,7 +296,7 @@ check("the fetch of main and the PR head fails: the helper is not run, the failu
 # [snapshot_mend] enabled = false (release.toml, read through tools/release_config.py): the same conflict, with a helper that WOULD push, fails as any other conflict does: the words and the exit of a declined mend,
 # no helper run, no fetch, no mend line in the log or the trace. A file without the key keeps the mend on (today's behavior).
 import difflib
-MEND_LINES = ("fn regen_snapshot", "fn fetch_retry", "git fetch", "python3 snapshot_regen.py", "say start: the PR conflicts with main; looking for", "say start: the snapshot is not regenerated")
+MEND_LINES = ("fn regen_snapshot", "fn fetch_retry", "git fetch", "python3 snapshot_regen.py", "say start: the PR conflicts with main; looking for", "say start: the generated files are not regenerated")
 s_dec = scenario("regen-declined-ref", merge="ok", mergeable="CONFLICTING", regen="declined: the conflict is not only the snapshot: src/server.py", extra=RGX)
 s = scenario("regen-off", merge="ok", mergeable="CONFLICTING", regen=f"pushed {H1}", snapshot_off=True, extra=RGX)
 check("[snapshot_mend] enabled = false and a conflict on the snapshot: FAILED at mergeable with a plain conflict's words and exit, nothing enqueued, no helper run, no wait, no mend line in the log",
@@ -317,7 +317,7 @@ s = scenario("regen-removed", merge="ok", gq="queued,open,open,open,open,open,qu
              regen=f"pushed {H1}", checks="pass,pass,pending,pass", extra=RGX)
 check("removed from the queue and the PR now conflicts only on the snapshot: mended, the PR's tests waited for on the new head, enqueued again on that head, merged, deployed",
       s["rc"] == 0 and s["deployed"] and enqueues(s) == [ENQUEUE, ENQ_H1] and s["mq_reads"] == 2 and len(regen_calls(s)) == 1 and "FAILED" not in s["log"] and not red(s)
-      and at(s["log"], "removed from the merge queue: a merge conflict with main", "the PR conflicts with main; looking for a conflict in tests/tool_text.snapshot.json alone (regeneration 1 of 1)",
+      and at(s["log"], "removed from the merge queue: a merge conflict with main", "the PR conflicts with main; looking for a conflict in generated files alone (regeneration 1 of 1)",
              "the PR's tests pass on the regenerated head d00d100", "enqueueing the PR again on the regenerated head d00d100", "enqueued: the merge queue accepted the head d00d100", "merged by the merge queue as 0106c0d"), (s["rc"], s["log"], enqueues(s)))
 s = scenario("regen-removed-declined", merge="ok", gq="queued,open,open", gq_reason="a merge conflict with main", mergeable="MERGEABLE,CONFLICTING", regen="declined: the conflict is not only the snapshot: src/server.py", extra=RGX)
 check("removed for a conflict the helper declines: FAILED at merge queue with GitHub's reason and the conflict, nothing deployed",
@@ -325,7 +325,7 @@ check("removed for a conflict the helper declines: FAILED at merge queue with Gi
 s = scenario("regen-removed-bound", merge="ok", gq="queued,open,open,queued,open,open", gq_reason="a merge conflict with main", mergeable="MERGEABLE,CONFLICTING,MERGEABLE,CONFLICTING",
              prheads=f"{HEADSHA},{HEADSHA},{H1},{H1}", regen=f"pushed {H1}", extra=RGX)
 check("removed for a conflict a second time: the helper is not asked again (once per release), FAILED at merge queue naming the bound",
-      s["rc"] == 1 and len(regen_calls(s)) == 1 and len(enqueues(s)) == 2 and "was regenerated 1 time(s) in this release already (RELEASE_REGEN_MAX=1); not again" in s["log"] and "FAILED at merge queue" in s["msg"], (s["rc"], s["log"]))
+      s["rc"] == 1 and len(regen_calls(s)) == 1 and len(enqueues(s)) == 2 and "were regenerated 1 time(s) in this release already (RELEASE_REGEN_MAX=1); not again" in s["log"] and "FAILED at merge queue" in s["msg"], (s["rc"], s["log"]))
 s = scenario("regen-removed-checks-fail", merge="ok", gq="queued,open,open", gq_reason="a merge conflict with main", mergeable="MERGEABLE,CONFLICTING,MERGEABLE", prheads=f"{HEADSHA},{HEADSHA},{H1}",
              regen=f"pushed {H1}", checks="pass,fail", extra=RGX)
 check("the PR's tests fail on the regenerated head: FAILED at pr tests, no second enqueue", s["rc"] == 1 and "FAILED at pr tests: a check failed: suites=fail" in s["msg"] and len(enqueues(s)) == 1, (s["rc"], s["msg"]))
