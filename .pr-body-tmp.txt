@@ -1,8 +1,0 @@
-Why
-An update that rewrote a step left the brief written for the earlier step under it, and the step, his next lines and the brief could be in two languages.
-
-Scope
-update refuses a changed step text (or his next line) over a kept brief the call neither sets nor clears; update and create note mixed languages. Tool text, item-model docs and the snapshot follow.
-
-Verification
-brief suite (both parts) passes; the push gate runs the picked suites.
