@@ -10,6 +10,9 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
   5  skipped    a missing file, one that is not JSON, one with no `projects` or one that is not an object, an entry with no string id or key, a file over an hour old, and a board whose
                 folder is broken add nothing and raise nothing (the malformed ones log a line)
   6  three      a third board's projects are merged beside the second's; where both hold a key the board listed first wins
+  7  retired    where the entry held so far for a key is retired and a later board's is live, the live one replaces it (own or another board's, one entry per key, no dangling slot, a
+                `<id>@<key>` slot when its id is held); live against live and retired against anything else keep the first
+  8  files      the same through real pages and files, the own file written again when it is missing while projects.json is unchanged, and the `[board_create] main_state` board
 
     tests/run-suite projects_all_boards       → exit 0 / 1"""
 import contextlib, io, json, os, re, sys, pathlib, logging, time
@@ -131,6 +134,86 @@ first = [b.name for b in __import__("stackshot.core.boards", fromlist=["x"]).lis
 check("6: where two boards hold a key the one listed first wins", P6["by_key"]["projects/sala"] == ("prj_dev00001" if first == "dev" else "prj_two00002"), (first, P6["by_key"]["projects/sala"]))
 check("6: the published file holds no entry twice for one key", sorted(r["key"] for r in P6["projects"].values()) == sorted(P6["by_key"]), P6["by_key"])
 check("6: the own file still holds this board's entries only", own_file()["by_key"] == OWNB["by_key"], own_file()["by_key"])
+
+# ---- 7. retired against live (merge_others on its own: the rule, by entries)
+def own_of(*entries):
+    ps = {e["id"]: e for e in entries}
+    return {"projects": ps, "by_key": {e["key"]: e["id"] for e in entries}}
+def ret(e): return {**e, "retired": True}
+def merged(own, *others):
+    with contextlib.redirect_stderr(io.StringIO()): return P.merge_others(own, list(others))
+def one_per_key(m): return sorted(r["key"] for r in m["projects"].values()) == sorted(m["by_key"]) and all(m["projects"][i]["key"] == k for k, i in m["by_key"].items())
+K = "projects/gamma"
+B_live, B_ret = ent("prj_dev10002", K, keeper="new"), ret(ent("prj_dev10002", K))
+o = own_of(ret(ent("prj_dev10001", K)), ent("prj_dev10003", "projects/x")); before = json.dumps(o, sort_keys=True)
+m = merged(o, B_live)
+check("7: own retired + other live → the other board's entry is published, with its own id", m["by_key"][K] == "prj_dev10002" and m["projects"]["prj_dev10002"] == B_live, m["by_key"])
+check("7: …and the replaced entry's slot is gone: one entry for the key, no dangling slot", "prj_dev10001" not in m["projects"] and one_per_key(m) and len(m["projects"]) == 2, list(m["projects"]))
+check("7: …and the other entries are as they were; `own` is not changed", m["projects"]["prj_dev10003"] == o["projects"]["prj_dev10003"] and json.dumps(o, sort_keys=True) == before, m["by_key"])
+m = merged(own_of(ent("prj_dev10001", K)), B_ret)
+check("7: own live + other retired → own wins", m["by_key"][K] == "prj_dev10001" and m["projects"]["prj_dev10001"] == ent("prj_dev10001", K) and len(m["projects"]) == 1, m["by_key"])
+m = merged(own_of(ret(ent("prj_dev10001", K))), B_ret)
+check("7: both retired → own wins", m["by_key"][K] == "prj_dev10001" and m["projects"]["prj_dev10001"].get("retired") is True and len(m["projects"]) == 1, m["by_key"])
+m = merged(own_of(ent("prj_dev10001", K)), B_live)
+check("7: both live → own wins (the rule did not change)", m["by_key"][K] == "prj_dev10001" and "prj_dev10002" not in m["projects"], m["by_key"])
+m = merged(own_of(ent("prj_dev10003", "projects/x")), ret(ent("prj_dev10002", K)), ent("prj_dev10004", K, keeper="third"))
+check("7: of two other boards, an earlier retired entry gives way to a later live one", m["by_key"][K] == "prj_dev10004" and "prj_dev10002" not in m["projects"] and one_per_key(m), m["by_key"])
+m = merged(own_of(ent("prj_dev10003", "projects/x")), ent("prj_dev10002", K), ent("prj_dev10004", K))
+check("7: …and an earlier live one still wins over a later live one", m["by_key"][K] == "prj_dev10002" and "prj_dev10004" not in m["projects"], m["by_key"])
+m = merged(own_of(ret(ent("prj_dev10001", K))), ret(ent("prj_dev10002", K)), ent("prj_dev10004", K))
+check("7: own retired, first other board retired, later one live → the live one is published alone", m["by_key"][K] == "prj_dev10004" and sorted(m["projects"]) == ["prj_dev10004"], m["by_key"])
+m = merged(own_of(ret(ent("prj_dev10001", K))), ent("prj_dev10001", K, keeper="same-id"))
+check("7: the replacing entry has the same id → it takes the slot, one entry", m["projects"] == {"prj_dev10001": ent("prj_dev10001", K, keeper="same-id")} and m["by_key"] == {K: "prj_dev10001"}, m)
+# slot-name collision: the replacing entry's id is held by another page of this board → `<id>@<key>`, the retired slot is still removed
+own = own_of(ret(ent("prj_dev10001", K)), ent("prj_dev10002", "projects/holder"))
+err = io.StringIO()
+with contextlib.redirect_stderr(err): m = P.merge_others(own, [ent("prj_dev10002", K, keeper="clash")])
+slot = m["by_key"][K]
+check("7: the replacing entry's id held by another page → kept under `<id>@<key>`, with its id field untouched", slot == f"prj_dev10002@{K}" and m["projects"][slot]["id"] == "prj_dev10002" and m["projects"][slot]["keeper"] == "clash", m["by_key"])
+check("7: …the holder keeps its slot, the retired one is gone, a line names the clash", m["by_key"]["projects/holder"] == "prj_dev10002" and "prj_dev10001" not in m["projects"] and one_per_key(m) and "prj_dev10002" in err.getvalue() and K in err.getvalue(), (m["by_key"], err.getvalue()))
+# the retired entry sat in an `<id>@<key>` slot itself (its id clashed with an earlier page): the slot goes with it
+own = own_of(ent("prj_dev10001", "projects/first"))
+own["projects"][f"prj_dev10001@{K}"] = ret(ent("prj_dev10001", K)); own["by_key"][K] = f"prj_dev10001@{K}"
+m = merged(own, ent("prj_dev10002", K))
+check("7: a retired entry kept under `<id>@<key>` is removed with its slot when replaced", m["by_key"][K] == "prj_dev10002" and f"prj_dev10001@{K}" not in m["projects"] and m["by_key"]["projects/first"] == "prj_dev10001" and one_per_key(m), m["by_key"])
+
+# ---- 8. retired against live through the files (a real page of this board retired; the second board keeps it live), the own file, and the main_state board
+page = main / "brain/projects/mine.md"; live_text = page.read_text(encoding="utf-8")
+page.write_text(live_text.replace("status: active", "status: archived"), encoding="utf-8"); p.cmd_registry(quiet=True)
+OWNR = P.build_own()
+check("8: (setup) this board's page with `status: archived` is an entry with `retired` true", OWNR["projects"][M].get("retired") is True and OWNR["by_key"]["projects/mine"] == M, OWNR["projects"].get(M))
+DJ.unlink(missing_ok=True); n += 10
+r, _ = sync(n); P8 = pub()
+check("8: no other board holds it → the retired entry is published as it is", P8["by_key"]["projects/mine"] == M and P8["projects"][M].get("retired") is True, P8["by_key"])
+theirs(DJ, [ent("prj_dev00009", "projects/mine", keeper="live-on-dev")]); n += 10
+r, _ = sync(n); P8 = pub()
+check("8: the second board holds the page live → its entry (its id, its agents) is in the published file, this board's retired one is not", P8["by_key"]["projects/mine"] == "prj_dev00009" and P8["projects"]["prj_dev00009"]["keeper"] == "live-on-dev" and M not in P8["projects"], P8["by_key"])
+check("8: …exactly one entry for the key, and the other pages are untouched", one_per_key(P8) and all(P8["projects"][i] == OWNR["projects"][i] for k, i in OWNR["by_key"].items() if k != "projects/mine"), list(P8["projects"]))
+check("8: …while the own file still holds this board's retired entry and none of the other board's", own_file()["by_key"] == OWNR["by_key"] and own_file()["projects"][M].get("retired") is True and "prj_dev00009" not in own_file()["projects"], own_file()["by_key"])
+theirs(DJ, [ret(ent("prj_dev00009", "projects/mine", keeper="retired-on-dev"))]); n += 10
+r, _ = sync(n); P8 = pub()
+check("8: the second board's entry is retired too → this board's wins", P8["by_key"]["projects/mine"] == M and "prj_dev00009" not in P8["projects"], P8["by_key"])
+# the own file is gone while the merged file is unchanged: the next sync writes it again (sync's `own_path.exists()` term)
+theirs(DJ, [ent("prj_dev00009", "projects/mine", keeper="live-on-dev")]); n += 10
+sync(n); OWN.unlink(); n += 10
+before_pub = PJ.read_text(); r, _ = sync(n)
+check("8: the own file missing while projects.json is unchanged → the file is written again", r is True and OWN.exists() and own_file()["by_key"] == OWNR["by_key"], r)
+check("8: …with the same projects and by_key in projects.json", pub()["projects"] == json.loads(before_pub)["projects"] and pub()["by_key"] == json.loads(before_pub)["by_key"], pub()["by_key"])
+check("8: …and once both are there nothing is rewritten", sync(n + 10)[0] is False); n += 20
+# the `[board_create] main_state` board (read last, by path) is merged by the same rule
+MS = T / "mainstate/state"; MS.mkdir(parents=True)
+bc = P._boards._cfg.CFG.setdefault("board_create", {}); was = bc.get("main_state"); bc["main_state"] = str(MS)
+try:
+    DJ.unlink(); theirs(MS / "projects-own.json", [ent("prj_ms000001", "projects/mine", keeper="live-on-main-state"), ent("prj_ms000002", "projects/only-ms")]); n += 10
+    r, _ = sync(n); P8 = pub()
+    check("8: main_state board: its live entry replaces this board's retired one, and its other pages are added", P8["by_key"]["projects/mine"] == "prj_ms000001" and M not in P8["projects"] and P8["by_key"].get("projects/only-ms") == "prj_ms000002" and one_per_key(P8), P8["by_key"])
+    theirs(DJ, [ent("prj_dev00009", "projects/mine", keeper="live-on-dev")]); n += 10
+    r, _ = sync(n); P8 = pub()
+    check("8: …a listed board's live entry is ahead of it (the main_state board is read last)", P8["by_key"]["projects/mine"] == "prj_dev00009" and "prj_ms000001" not in P8["projects"] and one_per_key(P8), P8["by_key"])
+finally:
+    if was is None: bc.pop("main_state", None)
+    else: bc["main_state"] = was
+page.write_text(live_text, encoding="utf-8"); p.cmd_registry(quiet=True)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
