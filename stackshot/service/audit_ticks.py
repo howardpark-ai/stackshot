@@ -14,6 +14,8 @@ Imports point down only: this module imports the domain, core and the services b
 from __future__ import annotations
 
 import datetime as dt
+import json
+import os
 import sys
 import threading
 import time
@@ -172,6 +174,10 @@ def _silence_tick() -> "dict[str, Any] | None":
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
     try:
+        _stale_feed_tick()
+    except Exception as e:  # noqa: BLE001  — the hourly line below still runs
+        print(f"audit: the stale-feed notice not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
         _hourly_tick()
     except Exception as e:  # noqa: BLE001  — the idle hand-over below still runs
         print(f"audit: hourly line not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -205,6 +211,82 @@ def _silence_tick() -> "dict[str, Any] | None":
     except Exception as e:  # noqa: BLE001  — the lines above have run
         print(f"audit: the daily twin check not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return None
+
+
+STALE_FEED = "agent-state-stale.json"      # <state>/agent-state-stale.json: the outage the builder was told of (since, told, why, to); present while the push is quiet, removed when it is back
+_NOSNAP: Any = object()
+
+
+def _stale_marker() -> "dict[str, Any] | None":
+    """The marker of the outage told, None when there is none or the file cannot be read (then the next quiet tick tells again, once, and writes the marker whole)."""
+    try:
+        d = json.loads(_cfg.state(STALE_FEED).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def _stale_words(why: str, snap: Any, now: float) -> str:
+    """How long the push has been quiet, in plain words: minutes from the snapshot's `written`, or that none was read."""
+    written = snap.get("written") if isinstance(snap, dict) else None
+    if isinstance(written, (int, float)) and not isinstance(written, bool) and 0 < written <= now:
+        return f"The last snapshot the server read was written {int((now - written) // 60)} minutes ago ({why})."
+    if isinstance(snap, dict):
+        return f"The snapshot the server holds cannot be used ({why})."
+    return f"No snapshot could be read by the server ({why})."
+
+
+def _stale_feed_tick(now: "float | None" = None, snap: Any = _NOSNAP, send: "Callable[[str, str], Any] | None" = None) -> "dict[str, Any] | None":
+    """ONE notice when the fleet's agent-state push goes quiet (audit/agent_state.py `feed_why`: no snapshot the server can read, one with no time, one older than 15 minutes or one dated ahead of the clock), to the builder of the project named in `[audit] stale_feed_project`
+    (`_agents._builder_for(<that project>)`; unset = nobody is told, a stderr line only), who checks that the push reaches this board (docs/agents-box.md). The text says how long the push has been quiet and that the hourly audit's per-item "could not be read" lines are held back while it lasts
+    (`_hourly_tick` counts none of them toward `_unread_alarm` and `_unread_mover_tell`). The outage is kept in `<state>/agent-state-stale.json`, written only AFTER the message was delivered, so a failed delivery is tried again at the next tick and a delivered one
+    is never repeated; the file is removed when the snapshot reads and is fresh again, so the next outage tells again. With no builder found the notice is a stderr line and no marker. Stands still in a read-only copy and never raises.
+    `now`, `snap` (a snapshot already read; unset reads the file once), `send(to, text)` -> (delivered, the answer) are for tests and the tick. -> {"why", "to", "delivered"} when a notice was tried, None when it did nothing."""
+    try:
+        if _ro.is_read_only():
+            return None
+        _as = _hooks().audit_mod("agent_state")
+        now = time.time() if now is None else float(now)
+        snap = _as.snapshot() if snap is _NOSNAP else snap
+        why = _as.feed_why(now, snap)
+        path = _cfg.state(STALE_FEED)
+        if not why:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+            return None
+        if _stale_marker() is not None:
+            return None
+        project = _cfg.audit_stale_feed_project()
+        if not project:
+            print(f"audit: the agent-state push is quiet ({why}); [audit] stale_feed_project is not set, so nobody is told", file=sys.stderr, flush=True)
+            return None
+        to = _agents._builder_for(project)
+        if not to:
+            print(f"audit: the agent-state push is quiet ({why}) and no builder is found to be told", file=sys.stderr, flush=True)
+            return None
+        text = ("[stackshot] The fleet's agent-state push has gone quiet. " + _stale_words(why, snap, now)
+                + " Until it is back the hourly audit cannot read any mover's state, so its per-item \"could not be read\" lines and alarms are held back and this one notice stands for them. "
+                "Please check that the session manager's push reaches this board (docs/agents-box.md, \"The audit's agent state\"). You are told once per outage.")
+        deliver = send or (lambda to_, text_: _wait_gates._filing_deliver(to_, text_, False))
+        try:
+            got = deliver(to, text)
+        except Exception as e:  # noqa: BLE001  — a send that raised is a failed delivery: no marker, the next tick tries again
+            got = (False, f"{e.__class__.__name__}: {e}")
+        ok = got[0] if isinstance(got, tuple) else bool(got)
+        if not ok:
+            print(f"audit: the stale-feed notice to {to} was not delivered, the next tick tries again: {str(got[1] if isinstance(got, tuple) and len(got) > 1 else got)[:120]}", file=sys.stderr, flush=True)
+            return {"why": why, "to": to, "delivered": False}
+        os.makedirs(path.parent, exist_ok=True)
+        tmp = path.with_name("." + path.name + ".tmp")
+        tmp.write_text(json.dumps({"since": now, "told": now, "why": why, "to": to}), encoding="utf-8")
+        os.replace(tmp, path)
+        print(f"audit: the agent-state push is quiet ({why}); {to} told once", file=sys.stderr, flush=True)
+        return {"why": why, "to": to, "delivered": True}
+    except Exception as e:  # noqa: BLE001  — extra: never raises into the tick
+        print(f"audit: the stale-feed notice not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return None
 
 
 def _agent_state(who: str, now: float | None = None, snap: Any = None) -> Any:
@@ -244,7 +326,7 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
                  subagents: "Callable[[str], list[dict[str, Any]]] | None" = None, anchored: "dict[str, Any] | None" = None) -> list[str]:
     """The hourly audit line (audit/hourly.py, `[audit] hourly_line`, on by default), run from the ten-minute audit tick: an open item on an agent with no activity for 45 minutes (`hourly.EVERY`, so the line lands inside the hour), and no audit line in the last
     45 minutes, gets ONE History line, `Audit hh:mm: verified …` or `Audit hh:mm: idle, nothing verified`, one every 45 minutes (`hourly.FAST_GAP`) for the first 24 hours of silence and then one every 6 hours (an entry of `metadata.hourly_audit.log`, kept apart from the stall ladder's
-    `metadata.stall.log`; kind `audit`, `audit_idle` or `audit_unknown`: a line for an item the audit could not tell about, because a running subagent of the mover is tied to no item or the mover's subagents could not be read). The "could not be read" line is the audit's own fault: twice in a row on an item, or on most of one mover's items in a pass, it is told to the project's lead (`_unread_alarm`), once per run, and written into no History; and an item idle over an hour with such a line tells its mover (`_unread_mover_tell`), once per run.
+    `metadata.stall.log`; kind `audit`, `audit_idle` or `audit_unknown`: a line for an item the audit could not tell about, because a running subagent of the mover is tied to no item or the mover's subagents could not be read). The "could not be read" line is the audit's own fault: twice in a row on an item, or on most of one mover's items in a pass, it is told to the project's lead (`_unread_alarm`), once per run, and written into no History; and an item idle over an hour with such a line tells its mover (`_unread_mover_tell`), once per run. This holds for a per-agent cause (the mover is not in a fresh snapshot, or its state was not read); when the whole push is quiet (no snapshot, an old one, one with no time or one dated ahead: `agent_state.feed_fault`) the line is still written, as an unknown one, but it is no `unread` entry and no row for either alarm: `_stale_feed_tick` tells the builder of the project named in `[audit] stale_feed_project` once per outage instead.
     What is verified is recorded data: the mover's pane in a turn and the subagents it has running, as the fleet's session manager last pushed them (audit/agent_state.py, `POST /client/agent-state`; this server reads no pane registry and no transcript of its own: a mover the snapshot cannot give, because it is stale, missing or unread, is unknown), a running subagent of the mover whose description or brief names THIS item or a pull request anchored to it (`_mover_subagents`, audit/subagent_tie.py: a step status in progress is only the mover's claim and is not read), and a tied pull
     request's CI result, review, comment, merge or commit in `metadata.last_activity`; nothing is read from GitHub. A line that rests on live states alone (a busy pane, a subagent) says so. A line that verified something is stamped as the item's last-activity record (kind `audit`, `hourly.stamp_signal`: it is the hourly update, so the On agent row shows it;
     newest wins), one that verified nothing is not, and neither is one that rests on a recorded event alone (the event is in the record already). The save is
@@ -292,8 +374,9 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
                 meta = item.setdefault("metadata", {})
                 before, told = _hourly.unread_run(meta, now)      # the run of "could not be read" lines this one continues
                 _n, mover_told = _hourly.unread_run(meta, now, "mover_told")      # …and whether its mover was told already
-                _hlog.note(meta, now, line["text"], line["kind"], pane_only=_hourly.pane_only(line), unread="unread" in line)
-                rows.append({"gid": gid, "mover": str(line.get("mover") or ""), "project": str(meta.get("project") or ""), "unread": "unread" in line, "why": str(line.get("unread") or ""), "run": before + 1 if "unread" in line else 0, "told": told, "silent": float(line.get("silent") or 0.0), "mover_told": mover_told})
+                unread = "unread" in line and not _hooks().audit_mod("agent_state").feed_fault(str(line.get("unread") or ""))      # a quiet push as a whole is told once by `_stale_feed_tick`: its lines are no per-item fault, count in no run and reach neither alarm
+                _hlog.note(meta, now, line["text"], line["kind"], pane_only=_hourly.pane_only(line), unread=unread)
+                rows.append({"gid": gid, "mover": str(line.get("mover") or ""), "project": str(meta.get("project") or ""), "unread": unread, "why": str(line.get("unread") or ""), "run": before + 1 if unread else 0, "told": told, "silent": float(line.get("silent") or 0.0), "mover_told": mover_told})
                 _hourly.stamp(item, line, now)      # a line that verified something is the hourly update: it is the item's last activity too, newest wins and never backwards (an idle line stamps nothing)
                 _writes.save(gid, item, note="audit: hourly line")
             written.append(gid)
@@ -362,7 +445,7 @@ UNREAD_MOVER_MIN = 3     # …and so is one on more than half (and at least this
 
 
 def _unread_alarm(rows: "list[dict[str, Any]]", items: "dict[str, dict[str, Any]]", now: float) -> "list[str]":
-    """The audit's own fault goes to the project's lead, not into the item's History: a pass wrote the unknown line "the mover's subagents could not be read" (the agent-state snapshot is missing, old or does not name the mover:
+    """The audit's own fault goes to the project's lead, not into the item's History (a quiet push as a whole is not one: `_hourly_tick` leaves those lines out of `rows`, and `_stale_feed_tick` tells the builder once): a pass wrote the unknown line "the mover's subagents could not be read" (the agent-state snapshot is missing, old or does not name the mover:
     audit/agent_state.py) for an item whose newest line before it said the same (`UNREAD_RUN` in a row), or for more than half, and at least `UNREAD_MOVER_MIN`, of the items of one mover that were given a line in this pass. One message
     per project's -main agent (`_agents._main_agent`, as the busy-stretch tell), sent as the busy-stretch tell sends (`telling.tell_woken`), and the run of lines is marked told (`hourly_log.mark_told`, a flag on its newest entry), so a run is told once;
     where no -main agent is found the fault is a stderr line and the run is not marked (the next pass tries again). `rows`: what `_hourly_tick` wrote, one per item ({gid, mover, project, unread, why, run, told}). → the ids told."""
