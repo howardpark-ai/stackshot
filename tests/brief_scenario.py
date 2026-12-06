@@ -837,6 +837,32 @@ def part_item_brief():
     out = sess(lambda: screate(subject="[home] mixed languages on a create", needs=["decision"], ask=ASK, next=f"{_cfg.owner()}: {STEP_EN}", brief=BRIEF_KO))
     check("8 create: an English step of his over a Korean brief is filed, and the reply carries the language note", out.startswith("created") and "his next lines are English" in out and "the brief is Korean" in out and "nothing was refused" in out, out[-500:])
 
+    # ================================================================ 9. two next lines of his: one marked done is no changed step; a reworded one is
+    own = _cfg.owner()
+    s13 = made(create(subject="[home] two lines of his and a brief", mover="team-back", next="team-back: do it"))
+    upd(s13, step=STEP_EN, brief=BRIEF)
+    upd(s13, next=f"{own}: second thing to check on the run page")
+    nx13 = rd(key(s13))["metadata"].get("next", "")
+    check("9 setup: the item holds two next lines of his and a brief", nx13.count(f"{own}:") == 2 and rd(key(s13))["metadata"].get("brief") == BRIEF, nx13)
+    r = sess(lambda: upd(s13, done=[1]))
+    check("9 done=[1] with two lines of his: not refused, the brief kept (no step text changed)", r.startswith("updated") and rd(key(s13))["metadata"].get("brief") == BRIEF, (r[-300:], rd(key(s13))["metadata"].get("next")))
+    s14 = made(create(subject="[home] two lines of his reworded", mover="team-back", next="team-back: do it"))
+    upd(s14, step=STEP_EN, brief=BRIEF)
+    upd(s14, next=f"{own}: second thing to check on the run page")
+    nx14 = rd(key(s14))["metadata"].get("next", "")
+    keep14 = "\n".join(ln for ln in nx14.splitlines() if STEP_EN in ln)
+    refused_nw("9 a line of his reworded to new text is still refused", key(s14), lambda: sess(lambda: upd(s14, next=f"{own}: a different second thing\n" + keep14)), *WANT7)
+    # the two ways the gate stays off: the model guards switched off, and a script's write
+    _cfg.CFG.setdefault("model", {})["guards"] = False
+    r = sess(lambda: upd(s7b, step=STEP_EN + " with the guards off"))
+    check("9 [model] guards = false: a new step over a kept brief is not refused", r.startswith("updated"), r[-300:])
+    del _cfg.CFG["model"]["guards"]
+    r = sess(lambda: upd(s7b, sender="a script on box-a", step=STEP_EN + " from a script sender"))
+    check("9 a script sender: a new step over a kept brief is not refused", r.startswith("updated"), r[-300:])
+    ow = lambda *lines: {"status": "open", "metadata": {"brief": "x", "next": "\n".join(f"{own}: {t}" for t in lines)}}
+    check("9 stale(): lines dropped in order are no change; a changed or added line, or a swap, is",
+          not BT.stale(ow("b"), ow("a", "b"), False) and not BT.stale(ow("a"), ow("a", "b"), False) and BT.stale(ow("c"), ow("a", "b"), False) and BT.stale(ow("a", "b", "c"), ow("a", "b"), False) and BT.stale(ow("b", "a"), ow("a", "b"), False))
+
     return ran, fails
 
 PARTS = {"brief": (part_brief, "brief"), "item_brief": (part_item_brief, "item brief")}
