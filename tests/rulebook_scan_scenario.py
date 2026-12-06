@@ -67,6 +67,12 @@ check("help: a flag quoted inside another section counts for its verb", "--go" i
 check("op help: its own flags, then each verb's", {"--from", "--words", "--plan", "--list"} <= h.op_general and h.op_verbs["retire"] == {"--keep-web", "--force"} and set(h.op_verbs) == {"recycle", "retire", "rename", "lane"}, (h.op_general, h.op_verbs))
 check("tools: the real server.py's @mcp.tool definitions are read with ast", {"update", "create", "message", "get", "complete", "anchors"} <= set(rs.server_tools(pathlib.Path(STACK, "stackshot/web/server.py"))) and "mover" in rs.server_tools(pathlib.Path(STACK, "stackshot/web/server.py"))["update"])
 check("tools: a function's own parameters, never self", all("self" not in v for v in rs.server_tools(pathlib.Path(STACK, "stackshot/web/server.py")).values()))
+_srv = T / "boardsrv"; (_srv / "tools").mkdir(parents=True)
+(_srv / "server.py").write_text("mcp = None\n@mcp.tool(name='alpha')\ndef alpha(item_id, note): pass\n@mcp.tool(name='beta')\ndef beta(item_id, board): pass\n", encoding="utf-8")
+_bt = rs.server_tools(_srv / "server.py")
+check("tools: `board`, which the front door adds to every board tool, is accepted on a tool whose function has no such argument", _bt["alpha"] == ["item_id", "note", "board"] and rs.scan_text("f.md", "`alpha(item_id=\"x\", board=\"b\")`\n", _bt, h) == [], _bt)
+check("tools: a parameter the front door does not add is still a finding", [f.kind for f in rs.scan_text("f.md", "`alpha(item_id=\"x\", nope=\"b\")`\n", _bt, h)] == ["param"], _bt)
+check("tools: `board` is not listed twice when the function declares it", _bt["beta"] == ["item_id", "board"], _bt)
 check("params: name= at the top level only; values, strings, placeholders and nested objects are not read",
       rs._top_params('item_id="board#1", needs=["a", "b=c"], work={"x": 1, y=2}, mover=<the mover=x>, sender="a, owner=b"') == ["item_id", "needs", "work", "mover", "sender"],
       rs._top_params('item_id="board#1", needs=["a", "b=c"], work={"x": 1, y=2}, mover=<the mover=x>, sender="a, owner=b"'))
