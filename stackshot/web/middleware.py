@@ -273,9 +273,23 @@ class _RetiredInputs(_MW):
 _NEAR_ARG = {"id": "item_id", "title": "subject", "canvas_id": "number", "step": "next"}      # a name writers send for a parameter that has another name; offered only when the tool takes the right one and not the name sent (update takes step, so it is no near miss there)
 
 
+_NEXT_LIST_NOTE = "\n(next takes one string, one step per line; the list was joined)"
+
+
+def _append_note(result: Any, note: str) -> None:
+    """Add `note` to the first text of a tool result and to its structured text, as the fix note is added."""
+    for c in getattr(result, "content", None) or []:
+        if getattr(c, "type", "") == "text" and isinstance(getattr(c, "text", None), str):
+            c.text += note
+            break
+    sc = getattr(result, "structured_content", None)
+    if isinstance(sc, dict) and isinstance(sc.get("result"), str):
+        sc["result"] += note
+
+
 class _ArgShape(_MW):
     """A call whose arguments are the wrong shape is refused here, before the tool runs, with a ToolError that says the shape in plain words (the schema check alone answers with a pydantic type error that
-    names no fix): `next` sent as a list (it is one string, one step per line, the lines separated by a newline), `items` of the anchors tool sent as anything but strings, and a keyword the tool does not take (the
+    names no fix): `next` sent as an empty list or a list of anything but strings (a list of strings is joined with newlines and the reply says so), `items` of the anchors tool sent as anything but strings, and a keyword the tool does not take (the
     refusal names the ones it takes). Runs after _RetiredInputs, so a retired input keeps its own refusal. Nothing is written for a refused call."""
     def __init__(self, mcp) -> None:
         self._mcp = mcp
@@ -284,9 +298,13 @@ class _ArgShape(_MW):
         msg = context.message
         args = getattr(msg, "arguments", None)
         name = str(getattr(msg, "name", "") or "")
+        listed = False
         if isinstance(args, dict) and args:
             if isinstance(args.get("next"), (list, tuple)):
-                raise ToolError('Refused: next is one string, one step per line, the lines separated by a newline (\\n), not a list. Right: next="my-x: test it\\nmy-x: open the PR".')
+                if not args["next"] or any(not isinstance(i, str) for i in args["next"]):
+                    raise ToolError('Refused: next is one string, one step per line, the lines separated by a newline (\\n), not a list. Right: next="my-x: test it\\nmy-x: open the PR".')
+                args = msg.arguments = {**args, "next": "\n".join(args["next"])}
+                listed = True
             if name == "anchors" and "items" in args and (not isinstance(args["items"], (list, tuple)) or any(not isinstance(i, str) for i in args["items"])):
                 raise ToolError('Refused: items must be a list of strings such as ["123"] or ["board#N"], not numbers.')
             try:
@@ -299,7 +317,10 @@ class _ArgShape(_MW):
                 near = [f"{k!r} is {_NEAR_ARG[k]!r}" for k in extra if _NEAR_ARG.get(k) in known]
                 hint = f" Did you mean: {'; '.join(near)}?" if near else ""
                 raise ToolError(f"Refused: {name} takes no {', '.join(repr(k) for k in extra)}; it takes only: {', '.join(known)}.{hint}")
-        return await call_next(context)
+        result = await call_next(context)
+        if listed:
+            _append_note(result, _NEXT_LIST_NOTE)
+        return result
 
 
 class _Fingerprint(_MW):

@@ -248,7 +248,7 @@
         },
         "reason": {
           "default": "",
-          "description": "One line, at most 120 characters (longer is refused; the refusal shows your own reason cut at the limit as reason=\"…\", to send as it is): the end state reached and why. Goes with outcome on a close.",
+          "description": "One line, at most 120 characters (longer is refused; the refusal names your own reason cut at the limit when it can): the end state reached and why. Goes with outcome on a close.",
           "required": false,
           "type": "string"
         },
@@ -439,7 +439,7 @@
         },
         "next": {
           "default": "",
-          "description": "The checklist, one step per line, each opening with who takes it: next=\"my-x: open the PR\" (or several lines with \\n; next is one string, never a list). Results and PRs go on the project page, never in next. A line opening with `the owner:` that asks him to open or check something carries the link itself, never \"the link above\". A line opening with `the owner:` over 110 characters with several actions is split into one line per action (a lead-in that ends with a colon before `1) … 2) …` stays one line, its items indented `- ` lines under it; not one over 2000 characters or 20 actions).",
+          "description": "The checklist, one step per line, each opening with who takes it: next=\"my-x: open the PR\" (or several lines with \\n; next is one string, one step per line; a list of strings is joined with newlines and the reply says so). Results and PRs go on the project page, never in next. A line opening with `the owner:` that asks him to open or check something carries the link itself, never \"the link above\". A line opening with `the owner:` over 110 characters with several actions is split into one line per action (a lead-in that ends with a colon before `1) … 2) …` stays one line, its items indented `- ` lines under it; not one over 2000 characters or 20 actions).",
           "required": false,
           "type": "string"
         },
@@ -1051,7 +1051,7 @@
         },
         "next": {
           "default": "",
-          "description": "Your lines of the checklist, one step per line, each opening with who takes it, then a space (a label such as `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next=\"my-x: test it\\nmy-x: open the PR\" (one string, lines separated by \\n, never a list). An item that stays open keeps one open step, a parked one the step its date leads to. Never reword an open step to add progress. next=\"none\" removes your open lines; an empty next is next not passed.",
+          "description": "Your lines of the checklist, one step per line, each opening with who takes it, then a space (a label such as `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next=\"my-x: test it\\nmy-x: open the PR\" (one string, one step per line separated by \\n; a list of strings is joined with newlines and the reply says so). An item that stays open keeps one open step, a parked one the step its date leads to. Never reword an open step to add progress. next=\"none\" removes your open lines; an empty next is next not passed.",
           "required": false,
           "type": "string"
         },
@@ -1111,7 +1111,7 @@
         },
         "reason": {
           "default": "",
-          "description": "One line, at most 120 characters (longer is refused; the refusal shows your own reason cut at the limit as reason=\"…\", to send as it is): the end state reached and why. Goes with outcome on a close.",
+          "description": "One line, at most 120 characters (longer is refused; the refusal names your own reason cut at the limit when it can): the end state reached and why. Goes with outcome on a close.",
           "required": false,
           "type": "string"
         },

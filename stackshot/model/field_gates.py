@@ -504,7 +504,9 @@ def _lines_once_split(desc: str, max_lines: int, line_max: int) -> int:
 
 def _longest_over(desc: str, line_max: int) -> str:
     """The up to three longest lines over line_max as `"start..." (n characters)`, longest first, joined by `; `: the ones the server would split, so the ones to merge or cut."""
-    over = sorted(((n, ln) for ln in desc.splitlines() if ln.strip() and (n := _bt.visible_len(ln)) > line_max), key=lambda t: -t[0])[:3]
+    lines = desc.splitlines()
+    fenced = _bt._fenced(lines)          # a line inside a closed fenced block is judged for no length (bullet_text.judge), so it is never the one named
+    over = sorted(((n, ln) for k, ln in enumerate(lines) if ln.strip() and k not in fenced and (n := _bt.visible_len(ln)) > line_max), key=lambda t: -t[0])[:3]
     return "; ".join(f'"{_clip_line(ln, 40)}" ({n} characters)' for n, ln in over)
 
 

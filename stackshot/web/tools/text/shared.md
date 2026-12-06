@@ -265,7 +265,7 @@ said, done and dropped, one that marks a step of his, one on an item that waits 
 or a done check not passed: there every part of the close is yours to give.
 
 ## param REASON
-One line, at most {{CLOSE_REASON_MAX}} characters (longer is refused; the refusal shows your own reason cut at the limit as reason="…", to send as it is): the end state reached and why. Goes with
+One line, at most {{CLOSE_REASON_MAX}} characters (longer is refused; the refusal names your own reason cut at the limit when it can): the end state reached and why. Goes with
 outcome on a close.
 
 ## param SUBJECT
