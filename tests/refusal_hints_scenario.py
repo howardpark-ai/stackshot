@@ -603,4 +603,30 @@ for name, kw, want in (("a wait_kind of no kind", dict(wait_kind="soon"), "a wai
     res, made = upd(461, **kw)
     check(f"d kinds: {name}", isinstance(res, ToolError) and CL.kind_of(str(res)) == want, (str(res)[:400], CL.kind_of(str(res))))
 
+# e. repeated refusals that now carry the fix: the longest bullets, a close reason cut at the limit, his answer on the item in place of a said entry
+m_ = faults_(FULL)[0]
+check("e bullet: the split would pass the cap: the longest bullet is named with its length", f'the longest: "{_fg._clip_line(LONG, 40)}" ({len(LONG)} characters)' in m_ and "shorten, merge or cut these first" in m_, m_)
+three = faults_("\n".join(["- Goal: a thing", *[f"- fact {i}" for i in range(MAXL - 4)], LONG, LONG + " and more", LONG + " and a good deal more"]))[0]
+shown = re.search(r"the longest: (.*?): shorten, merge or cut", three)
+lens = [int(x) for x in re.findall(r"\((\d+) characters\)", shown.group(1))] if shown else []
+check("e bullet: the longest ones are named, at most three, the longest first", lens == [len(LONG) + 21, len(LONG) + 9, len(LONG)], three)
+check("e bullet: a bullet that cannot be split keeps its old words and names no longest", "the longest:" not in token and "the longest:" not in wall, None)
+LIM = G._fg._close_reason_max()
+check("e reason: cut at the limit at a word boundary, the writer's own words", G._reason_cut("alpha beta gamma delta", 12) == ' Send reason="alpha beta"' and G._reason_cut("alpha beta gamma delta", 16) == ' Send reason="alpha beta gamma"', G._reason_cut("alpha beta gamma delta", 12))
+check("e reason: a first word longer than the limit leaves an empty cut: nothing is offered", G._reason_cut("x" * 50, 10) == "" and G._reason_cut("a" * 30 + " b", 10) == "", None)
+check("e reason: a cut with a double quote in it is not offered", G._reason_cut('say "hello there" now and then please', 20) == "", G._reason_cut('say "hello there" now and then please', 20))
+RS = " ".join(["word"] * 60)
+item(470)
+res, made = upd(470, status="completed", done=[1, 2], outcome="done", reason=RS, outcome_text="- It shipped")
+m_r = str(res)
+cut_r = (re.search(r'Send reason="([^"]*)"', m_r) or [0, None])[1]
+check("e reason: the refusal sends the writer's own reason cut at the limit", isinstance(res, ToolError) and cut_r is not None and 0 < len(cut_r) <= LIM and RS.startswith(cut_r) and cut_r.endswith("word"), m_r[-300:])
+res, made = upd(470, status="completed", done=[1, 2], outcome="done", reason=cut_r, outcome_text="- It shipped")
+check("e reason: …and that reason sent as shown goes through", not isinstance(res, ToolError), str(res)[:300])
+e0 = SAID.parse_all([{"tag": "Acked-by", "quote": "go on"}])[1][0]
+e1 = SAID.parse_all([{"tag": "Acked-by", "quote": "go on", "msg": "nope"}])[1][0]
+e2 = SAID.parse_all([{"kind": "acted", "quote": "go on"}])[1][0]
+check("e said: a missing or malformed msg says his answer on the item needs no said entry", all("his answer on the item needs no said entry: send the call without it" in x for x in (e0, e1)), (e0, e1))
+check("e said: an acted entry (proof of steps, not his words) gets no such line", "needs no said entry" not in e2, e2)
+
 print(("ok" if not fails else "FAILED") + f": refusal hints scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

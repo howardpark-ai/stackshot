@@ -119,6 +119,10 @@ def parse_all(spec: Any) -> tuple[list[dict[str, str]], list[str]]:
     return out, errs
 
 
+# For a wait, a park or a date past the cap the server reads his answer on the item as his words (owner_words._owner_words_on), so a write with no said entry stands on it.
+_BOARD_ANSWER_HINT = ". For a wait or a park, his answer on the item needs no said entry: send the call without it"
+
+
 def _entry(i: int, x: Any) -> dict[str, str]:
     """One entry of a said list, checked for shape; ValueError with the hint when it is not well formed."""
     if not isinstance(x, dict):
@@ -144,10 +148,10 @@ def _entry(i: int, x: Any) -> dict[str, str]:
     msg = str(x.get("msg") or "").strip()
     what = "the attachment entry" if kind == ACTED else "his message"
     if not msg:
-        raise ValueError(f"said[{i}] ({tag}): msg is required: the uuid of {what}, the `uuid` field of its transcript entry")
+        raise ValueError(f"said[{i}] ({tag}): msg is required: the uuid of {what}, the `uuid` field of its transcript entry" + _BOARD_ANSWER_HINT * (kind != ACTED))
     if not _UUID.match(msg):
         whose = "the attachment entry's" if kind == ACTED else "the message's"
-        raise ValueError(f"said[{i}] ({tag}): msg must be {whose} uuid (the `uuid` field of its transcript entry, 36 characters) — got {msg!r}")
+        raise ValueError(f"said[{i}] ({tag}): msg must be {whose} uuid (the `uuid` field of its transcript entry, 36 characters) — got {msg!r}" + _BOARD_ANSWER_HINT * (kind != ACTED))
     return {"tag": tag, "quote": quote.strip(), "msg": msg.lower(), "session": str(x.get("session") or "").strip(), "kind": kind}
 
 

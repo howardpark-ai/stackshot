@@ -66,7 +66,7 @@ settings"); a short whole line of at most {{SUBJECT_MAX}} characters, worded sho
 ending in "..." or "…" (a clipped title), is refused, so reword it, never clip it; the rest goes in the description
 bullets. An update that leaves subject out or sets the stored one is never refused for its length. description: the item's background as `- ` bullets of live state, one fact each: at most {{DESC_MAX_LINES}}
 lines, and every line, `- ` included, at most {{DESC_LINE_MAX}} characters (a link counts by its text); a longer bullet is
-split for you at a sentence end or a space (the reply says so) while the description stays within that many lines; numbered items run together on one bullet line (`1) … 2) …`) are put on lines of their own and a doubled `- - ` mark is made one, the reply says so; prose, a bullet that cannot be split (one unbroken token) and more lines are refused. The first bullet
+split for you at a sentence end or a space (the reply says so) while the description stays within that many lines; numbered items run together on one bullet line (`1) … 2) …`) are put on lines of their own and a doubled `- - ` mark is made one, the reply says so; prose, a bullet that cannot be split (one unbroken token) and more lines are refused. When the split would pass that many lines, the refusal names the longest bullets with their lengths: merge or cut those, then send again. The first bullet
 opens `Goal:` (`goal:` or a bold label is put right) with the finished outcome that work reaches, in a sentence; a symptom,
 cause or trigger goes in a later bullet that opens `Problem:`. Then what the item is and where it lives (his words as
 a bullet such as `- {{OWNER}}: …`; parallel bullets go under one parent bullet, indented two spaces); never steps or
@@ -128,7 +128,7 @@ options' lines. A needs=decision item whose description or next links a mockup (
 a /mockup/<n> page of the fleet tool's web UI (host set in the instance config), or a /canvas/<n> page of the board itself) puts [mockup](<that link>) in the
 ask's Decide part too, or the write is refused: the home row and the item page show it as Mockup ↗ beside the
 question. A mockup link goes in the ask only: an option label or line holding a markdown link or an http(s) URL is
-refused. The link in an ask is a short decision page made for it (an artifact, a document, or a mockup page of the web UI)
+refused. A link's address counts toward the ask's character limit, a mockup link too: keep the words short. The link in an ask is a short decision page made for it (an artifact, a document, or a mockup page of the web UI)
 with the decision, its choices and what is at stake on it, never a long project or notes page: where the instance lists
 such pages, an ask that links one is refused when the write sets it, and so is an option that links one (an option holds no link: the short link goes in the ask's Decide part). options: for a pick between alternatives, one per line, {{OPT_FORM}}; the ask's Recommend
 names the recommended one's label. The server refuses a needs=decision item whose
@@ -265,7 +265,7 @@ said, done and dropped, one that marks a step of his, one on an item that waits 
 or a done check not passed: there every part of the close is yours to give.
 
 ## param REASON
-One line, at most {{CLOSE_REASON_MAX}} characters (longer is refused): the end state reached and why. Goes with
+One line, at most {{CLOSE_REASON_MAX}} characters (longer is refused; the refusal shows your own reason cut at the limit as reason="…", to send as it is): the end state reached and why. Goes with
 outcome on a close.
 
 ## param SUBJECT

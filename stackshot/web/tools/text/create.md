@@ -112,4 +112,4 @@ reply may end with a line listing up to 3 similar open or recently completed ite
 of the `Goal:` sentences (a parked item of another project too): the create always goes through, so check them for a
 duplicate before working the new item. A daily check also reports a parked item and an open one that state the same goal
 in other words. request_id: any random string of yours; a retry with the same
-one returns the item already created.
+one returns the item already created. An argument this tool does not take is refused with its list; a near miss gets "did you mean": title is subject, step is next.

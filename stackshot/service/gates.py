@@ -1796,6 +1796,14 @@ def until_in(item_id: str, status: str, until: str, wake: str, ask_by: str, hold
     return u, "", True, used, given
 
 
+def _reason_cut(reason: str, rmax: int) -> str:
+    """The writer's own reason cut at the limit, at a word boundary, as ` Send reason="<that>"`, or "" when the cut would be empty (or hold a double quote, which the call could not carry)."""
+    flat = " ".join(reason.split())
+    cut = flat[:rmax] if len(flat) <= rmax or flat[rmax] == " " else flat[:rmax].rpartition(" ")[0]
+    cut = cut.rstrip(" ,;:-")
+    return f' Send reason="{cut}"' if cut and '"' not in cut else ""
+
+
 def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, superseded_by: str, outcome_text: str, no_default: str = "") -> str:
     """Refuse a close that does not say how the item ended → the replacing item's id, normalised, or "". Every fault of the close is kept and refused together (model/faults.py)."""
     h = _hooks()
@@ -1818,7 +1826,7 @@ def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, supers
         rmax = _fg._close_reason_max()
         if rmax and len(reason) > rmax:
             faults.append(f"Refused: the reason is {len(reason)} characters and the limit is {rmax}. Shorten it to the end state reached and why the item closed; "
-                          "the detail goes in the outcome_text bullets (and the project page's timeline).")
+                          "the detail goes in the outcome_text bullets (and the project page's timeline)." + _reason_cut(reason, rmax))
     if outcome_text.strip():
         faults.extend(_fg.description_faults(outcome_text, "outcome_text"))
     rep = ""
@@ -1965,7 +1973,7 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
                 raise ToolError(f"Refused: said: no message of {_model.member_word()}'s own in the transcript of {_session_label(c) or sess or 'the sender'} holds that text (whitespace aside), "
                                 f"and no answer or comment of his own on this item holds it; cut his sentences verbatim from his message or from his answer on the item "
                                 f"(the item shows an answer as '<button> — <note>': quote the note alone or that whole line; an answer already stored as the words of an earlier wait is not counted twice), "
-                                f"or pass said as a list of objects, {_said.FORM}")
+                                f"or pass said as a list of objects, {_said.FORM}. For a wait or a park, his answer on the item needs no said entry: send the call without it")
             break
     if board and not msg:               # no transcript to read, or one that cannot be read: his answer on the item is the checked basis, not an unchecked entry
         return [board]

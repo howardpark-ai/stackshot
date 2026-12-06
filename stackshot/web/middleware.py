@@ -270,6 +270,9 @@ class _RetiredInputs(_MW):
         return await call_next(context)
 
 
+_NEAR_ARG = {"id": "item_id", "title": "subject", "canvas_id": "number", "step": "next"}      # a name writers send for a parameter that has another name; offered only when the tool takes the right one and not the name sent (update takes step, so it is no near miss there)
+
+
 class _ArgShape(_MW):
     """A call whose arguments are the wrong shape is refused here, before the tool runs, with a ToolError that says the shape in plain words (the schema check alone answers with a pydantic type error that
     names no fix): `next` sent as a list (it is one string, one step per line, the lines separated by a newline), `items` of the anchors tool sent as anything but strings, and a keyword the tool does not take (the
@@ -293,7 +296,9 @@ class _ArgShape(_MW):
                 known = []
             extra = [k for k in args if known and k not in known]
             if extra:
-                raise ToolError(f"Refused: {name} takes no {', '.join(repr(k) for k in extra)}; it takes only: {', '.join(known)}.")
+                near = [f"{k!r} is {_NEAR_ARG[k]!r}" for k in extra if _NEAR_ARG.get(k) in known]
+                hint = f" Did you mean: {'; '.join(near)}?" if near else ""
+                raise ToolError(f"Refused: {name} takes no {', '.join(repr(k) for k in extra)}; it takes only: {', '.join(known)}.{hint}")
         return await call_next(context)
 
 

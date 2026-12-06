@@ -502,6 +502,12 @@ def _lines_once_split(desc: str, max_lines: int, line_max: int) -> int:
     return made if made > max_lines else 0
 
 
+def _longest_over(desc: str, line_max: int) -> str:
+    """The up to three longest lines over line_max as `"start..." (n characters)`, longest first, joined by `; `: the ones the server would split, so the ones to merge or cut."""
+    over = sorted(((n, ln) for ln in desc.splitlines() if ln.strip() and (n := _bt.visible_len(ln)) > line_max), key=lambda t: -t[0])[:3]
+    return "; ".join(f'"{_clip_line(ln, 40)}" ({n} characters)' for n, ln in over)
+
+
 def description_faults(desc: str, field: str = "description") -> list[str]:
     """Every fault of a description's form, each as the refusal `_gate_description` raises for it alone: the form of its lines (the first bullet or line that breaks it) and, for a description, a forbidden word.
     A description is short `- ` bullets, one fact each, refused at write time and not only noted. Checks the text
@@ -526,7 +532,8 @@ def description_faults(desc: str, field: str = "description") -> list[str]:
             out.append(f"Refused: {field} line is not a `- ` bullet: \"{_clip_line(ln, 60)}\"; {fix}")
         elif made := _lines_once_split(desc, max_lines, line_max):
             out.append(f"Refused: {field} bullet is {n} characters, the limit is {line_max} (a link's URL does not count): \"{_clip_line(ln, 60)}\"; the server splits a long bullet by itself while the result stays within "
-                       f"{max_lines} lines, and here it would make {made}: cut {made - max_lines} line{'' if made - max_lines == 1 else 's'} (merge or drop facts, shorten the long bullets, or move detail to the project page) and send the call again; {fix}")
+                       f"{max_lines} lines, and here it would make {made}: cut {made - max_lines} line{'' if made - max_lines == 1 else 's'} (merge or drop facts, shorten the long bullets, or move detail to the project page) and send the call again; "
+                       f"the longest: {_longest_over(desc, line_max)}: shorten, merge or cut these first; {fix}")
         else:
             out.append(f"Refused: {field} bullet is {n} characters, the limit is {line_max} (a link's URL does not count): \"{_clip_line(ln, 60)}\"; the server splits a long bullet at a sentence end or a space by itself, "
                        f"and could not split this one (no ordinary space to cut at within a line: a word or link longer than a line, or text spaced only with non-breaking or wide spaces; a bullet with lines indented under it, or more than {max_lines} lines once split); {fix}")
