@@ -241,6 +241,11 @@ def audit_builder() -> str:
     return str(_get("audit", "builder") or "").strip() or _c.AUDIT_BUILDER
 
 
+def audit_stale_feed_project() -> str:
+    """[audit] stale_feed_project: the project whose builder is told, once per outage, that the fleet's agent-state push has gone quiet (service/audit_ticks.py `_stale_feed_tick`). Default "" = nobody is told: the tick prints a stderr line and the per-item faults are still held back."""
+    return str(_get("audit", "stale_feed_project") or "").strip()
+
+
 def audit_main() -> str:
     """[audit] main: the -main agent that receives the findings addressed to the owner (marked `[for <owner>]`) and the run's summary. Default "my-main"."""
     return str(_get("audit", "main") or "").strip() or AUDIT_MAIN
