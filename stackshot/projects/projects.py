@@ -16,6 +16,8 @@ key; every API entry point accepts the id or the key.
   <state>/projects.json         the published file (sync): {"schema": 1, "generated": <ISO Z>, "projects": {<id>: {id, key, keeper,
                                 agents: {<name>: {front, role, mandate_line}}}}, "by_key": {<key>: <id>}}; rewritten when it changed and
                                 at least every EVERY seconds, so a reader treats a file older than 10 minutes as stale.
+  <state>/projects-own.json     written beside it with the same stamp: this board's own entries only (build_own), none of the other boards' merged in; the other boards read it
+                                for their published file (merge_others) and treat it as stale the same way.
                                 An agent in the pending table (registered before the project had an entry in the record; the migration folds it into the
                                 entry and clears it, and `post project-agent` now writes the entry) whose page line is still owed is listed with `front` as
                                 it was asked for AND `page_owed: true`: a reader MUST check `page_owed` before it treats the agent as the
@@ -363,13 +365,18 @@ def _others(now: float | None) -> list:
 
 
 def merge_others(own: dict, others: list) -> dict:
-    """`own` with the other boards' entries (boards.other_projects) added, by page key: this board's entry wins a key both hold, and of two other boards the earlier wins. Each board mints its
+    """`own` with the other boards' entries (boards.other_projects) added, by page key: this board's entry wins a key both hold, and of two other boards the earlier wins. The one exception is
+    a retired entry (`retired` true) against a live one: when the entry held so far for a key is retired and a later board's is not, the later one replaces it (a project this board retired and
+    another board keeps live stays published). The replaced entry leaves `projects` and `by_key`, so each key has exactly one entry and no slot is left unreferenced. Each board mints its
     own ids, so every entry keeps the id it has. An id that two different pages hold (a clash between boards) never drops an entry: the later one is kept under `<id>@<key>` in `projects`
     (its `id` field and its `by_key` value say where) and a line to stderr names it. `own` is not changed."""
     projects, by_key = dict(own["projects"]), dict(own["by_key"])
     for e in others:
-        if e["key"] in by_key:
-            continue
+        old = by_key.get(e["key"])
+        if old is not None:
+            if not (projects[old].get("retired") and not e.get("retired")):
+                continue
+            del projects[old]; del by_key[e["key"]]
         slot = e["id"]
         if slot in projects:
             slot = f"{e['id']}@{e['key']}"
