@@ -1148,7 +1148,7 @@ class Board:
             self.__dict__["_scope_ids"] = (ids, _prj.marks())
         return self.__dict__["_scope_ids"]
     def item_scope(self, r):
-        """The group a row's data carries: anchors.item_scope, the reading the client reads and the home page share (the home page in ui/render.py keeps its own copy of the rule, which the
+        """The group a row's data carries: anchors.item_scope, the reading the client reads and the home page share (the home page in ui/render_home.py Board.item_group keeps its own copy of the rule, which the
         your-move scenario compares with this one), never suppressed — a data field for a client to read and strip itself, not a text line a person reads (text_group, below, is that one).
         board.md's own grouping by subsection (proj_scope, [scopes]) is another setting, not this one."""
         return _anc.item_scope(r.get("metadata") or {}, self.proj, *self.scope_ids())

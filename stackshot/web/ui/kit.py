@@ -1,7 +1,7 @@
 """ui/kit.py — the pages' one item system: the state words and their colors, the row every list draws, and the type scale.
 
 Why a module of its own: the redesign of the pages (one row for every list, one set of state words, one color per meaning, five text sizes) is a set of small, pure
-pieces that the page code in ui/render.py, ui/search.py and the Closed page share. Nothing here reads the store or draws a whole page; render.py computes what a row says and
+pieces that the page code in ui/render*.py, ui/search.py and the Closed page share. Nothing here reads the store or draws a whole page; ui/render_home.py computes what a row says and
 this module puts it in the one shape.
 
 The row (every list): a card with a 3px edge on its left in the list's color (home's lists and the Closed page's New section; Last 14 days, Search and the project page's closed items keep the plain edge); above the title, a small quiet
@@ -103,7 +103,7 @@ def rows(lis: list[str], cls: str = "") -> str:
 
 
 # ----------------------------------------------------------------------------- the stylesheet
-# Colors: one meaning each. --t-you is the board's one orange (--orange, defined with the page tokens in ui/render.py, #ad4608 light and #f0a06a dark) and --t-you-bg a 12% tint of it over the card; neither repeats a hex. The pairs below are checked for WCAG 1.4.3 (4.5:1 for small text) by tests/ui_kit_scenario.py, which reads this very string.
+# Colors: one meaning each. --t-you is the board's one orange (--orange, defined with the page tokens in core/theme.css, #ad4608 light and #f0a06a dark) and --t-you-bg a 12% tint of it over the card; neither repeats a hex. The pairs below are checked for WCAG 1.4.3 (4.5:1 for small text) by tests/ui_kit_scenario.py, which reads this very string.
 _LIGHT = ("--t-you:var(--orange);--t-you-bg:color-mix(in srgb,var(--orange) 12%,var(--card));--t-agent:#1f5bc4;--t-agent-bg:#e6eefc;--t-wait:#5f5e5a;--t-wait-bg:#eeede9;--t-release:#6b3fa0;--t-release-bg:#f0e9f9;--t-done:#256e43;--t-done-bg:#e3f2e8;"
           "--t-red:#b42323;--t-red-bg:#f9e1e1;--amber:#8a6100;--red:#b42323")
 _DARK = ("--t-agent:#7fb0ff;--t-agent-bg:#1b2a44;--t-wait:#a3a29d;--t-wait-bg:#2a2a2c;--t-release:#c9aef5;--t-release-bg:#2b2140;--t-done:#6fcf97;--t-done-bg:#183326;"

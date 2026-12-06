@@ -1,4 +1,4 @@
-"""Scenario test for the pages' string table and the second language (stackshot/web/i18n.py, i18n_catalog.json, uiprefs.py lang, the /prefs/lang route in server.py, ui/render.py apply_lang and the
+"""Scenario test for the pages' string table and the second language (stackshot/web/i18n.py, i18n_catalog.json, uiprefs.py lang, the /prefs/lang route in server.py, ui/render_chrome.py apply_lang and the
 side panel's switch): fixture data, the routes through Starlette's test client, no live store, no network. People and addresses are made up. The repository holds no text in another language, so the
 second language here is an ASCII TEST locale written into a temporary folder: every value is the English text wrapped as `[x:...]`, and the date and age forms are ASCII templates that cannot be
 mistaken for English. It proves the mechanism; it says nothing about any real translation.

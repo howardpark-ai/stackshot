@@ -1,4 +1,4 @@
-"""Scenario test for a your-step more than one member has a part in (model/steps.py, ui/render.py, home.py, service/answer.py, service/answer_handover.py) — made-up data, a temp folder, the routes
+"""Scenario test for a your-step more than one member has a part in (model/steps.py, ui/render_home.py, home.py, service/answer.py, service/answer_handover.py) — made-up data, a temp folder, the routes
 through Starlette's test client, no live store, no network.
 
 A board of two members (member-a, member-b), items whose checklist holds an open step of each. Covers:

@@ -7,7 +7,7 @@ The packages come from stackshot.toml [machines_panel]: `installed = "fleet"` (o
 A machine is online while its puller checks in, within [client] online_minutes (machine.json `online`, written by clients.py),
 else "offline since" its last check-in; a machine with no puller on record is offline since it was last seen. The publisher is
 always live; it is the box the server runs on, [fleet] publisher_letter when set, else found from the hostname (fleet.publisher). (The ssh probe of the fleet-state writer, and `[client] liveness`, were removed.)
-A machine with no sala fleet letter has no row here: the Machines panel draws it from the machine list a fleet manager posts (render.py, service/machines_panel.py).
+A machine with no sala fleet letter has no row here: the Machines panel draws it from the machine list a fleet manager posts (ui/render_panel.py, service/machines_panel.py).
 Output: <state>/site/versions.json
 {"checked", "packages": [{name, installed, latest, state, machines?, machine_state?}]}. The latest lookups (network) are cached CACHE_MIN minutes in versions.latest.json;
 write(force=True) refreshes them. Installed versions are read on every call (cheap, no network)."""

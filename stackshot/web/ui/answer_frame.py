@@ -1,6 +1,6 @@
 """answer_frame.py: the page of GET /items/<key>/answer-frame (docs/answer-frame.md is the contract): one item's answer block as the home page's Your move draws it (the question, the option cards,
 the note box, Send), for another site of the instance to show in a frame, and the script that tells that parent page the frame's height and state. The question, the form, the cards, the notices and
-the stylesheet are the board's own (ui/render.py); this module adds the page around them and the states a framed block goes through:
+the stylesheet are the board's own (ui/render_brief.py Board._css, ui/render_css.py); this module adds the page around them and the states a framed block goes through:
 
     open         he can answer (also after a send that failed, which the frame says in words)
     sending      (the script's own, never drawn by the server) a send is under way

@@ -12,7 +12,7 @@ the checklist, or the question that stands on the item), and any other member's 
 waits for). A member whose step stands beside a question asked of another member sees it wait too: its Done is not taken until that pick is in. With no viewer (one member, nobody signed in, board.md and the brief) any member's move is Your move.
 
 This module is the pure half: which list an item is in, the row's immediate next step (the first `next` line, its `<mover>: ` prefix stripped), when its state began, the
-age's colour, who watches a wait, the sorts. The HTML is render.py's (Board.home_html). Pure functions of items, the model's reading and a clock: no server import, so the
+age's colour, who watches a wait, the sorts. The HTML is ui/render_home.py's (Board.home_lists, Board.home_row). Pure functions of items, the model's reading and a clock: no server import, so the
 board, the project pages and the tests share one copy."""
 from __future__ import annotations
 

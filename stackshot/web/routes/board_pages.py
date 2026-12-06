@@ -148,13 +148,13 @@ def _details_page(request: Request, key: str):
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
-# The web app manifest, so the board installs as an app window (Chrome "Install page as app"). render.py's _APP_HEAD links it
+# The web app manifest, so the board installs as an app window (Chrome "Install page as app"). ui/render_js.py's _APP_HEAD links it
 # with crossorigin="use-credentials" so Chrome's fetch carries the Cloudflare Access cookie; in the server's own sign-in it is
 # public like the icons it names: the favicon (icons/favicon.svg, sizes "any") and the PNGs of _APP_ICONS (a launcher
 # or splash screen that rasterises the SVG at a small size and scales it up looks soft). theme_color
 # is the light theme's --bg token, the background of the board's sticky header; background_color, the splash screen's, is the
 # mark's tile colour (#1f1f21), the full-bleed background of every PNG icon, so the splash is the icon's own dark.
-# Each icon's src carries its version (render.py icon_href, read at the start), so a new icon is a new URL to the installer;
+# Each icon's src carries its version (web/render.py icon_href, read at the start), so a new icon is a new URL to the installer;
 # the manifest itself is no-cache, so the next fetch sees the new src.
 _MANIFEST = {"id": "/", "name": "stackshot", "short_name": "stackshot", "start_url": "/", "scope": "/", "display": "standalone",
              "theme_color": "#fafaf8", "background_color": "#1f1f21",
@@ -164,7 +164,7 @@ _IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
 
 
 def _icon_file(request: Request, p: Path, media_type: str) -> FileResponse:
-    """An icon from disk. A request whose ?v= is the version of the bytes on disk now (render.py asset_version) may be kept a
+    """An icon from disk. A request whose ?v= is the version of the bytes on disk now (web/render.py asset_version) may be kept a
     year and never revalidated: that URL can only ever name these bytes. Any other request, the unversioned URL and a stale
     version included, is served exactly as before (no Cache-Control of its own)."""
     v = request.query_params.get("v")

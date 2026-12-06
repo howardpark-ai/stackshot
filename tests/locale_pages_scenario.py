@@ -1,6 +1,6 @@
 """Scenario test for the second language on the pages that came after the home page and the string table: the search page, the CI runners page and the colour tool (stage 4 of the Korean UI:
 stackshot/web/ui/search.py, ui/runners.py, web/runners.py's words, ui/colortool.py), then the Audits page and the side panel's audit card, the routing page (a project's details), Projects, Closed
-(the Completed section's pager and the landed page's script), For you, the sent notices, the said tags and the sessions list (stage 3b: stackshot/web/ui/render.py, with the audit module's English
+(the Completed section's pager and the landed page's script), For you, the sent notices, the said tags and the sessions list (stage 3b: stackshot/web/ui/render.py and its render_*.py modules, with the audit module's English
 words in stackshot/audit/audit_overview.py), and their keys in i18n_catalog.json. Fixture data, the pages through Starlette's test client and straight from their builders, a fake GitHub, no live
 store, no network. People and addresses are made up. The repository holds no text in another language, so the second language here is an ASCII TEST locale written into a temporary folder: every
 value is the English text wrapped as `[x:...]`, and the date and age forms are ASCII templates. It proves the routing; it says nothing about any real translation. (tests/locale_scenario.py is the
@@ -207,7 +207,7 @@ def words_left(h, allowed): return sorted({w for w in re.findall(r"[A-Za-z][A-Za
 def ctx(h, words, n=45):
     t = unmarked(h); return {w: [t[max(0, m.start() - n):m.end() + n] for m in re.finditer(r"\b" + re.escape(w) + r"\b", t)][:2] for w in words}
 # words that stay English on these pages because they are data and not interface: the side panel's organisation names, a machine's name, the product name, the fixture's project page body and the item's own history lines
-DATA_WORDS = {"home", "infra", "work", "box", "stackshot", "current", "state", "agent", "created", "mover", "disabled"}      # "disabled" is the side panel machines list, render.py, its own stage
+DATA_WORDS = {"home", "infra", "work", "box", "stackshot", "current", "state", "agent", "created", "mover", "disabled"}      # "disabled" is the side panel machines list, ui/render_panel.py, its own stage
 
 # the runners fixture: a fake GitHub (as tests/runners_scenario.py has it), a fake ssh, a fixed clock
 T0 = dt.datetime(2026, 10, 27, 12, 0, 0, tzinfo=dt.timezone.utc).timestamp()

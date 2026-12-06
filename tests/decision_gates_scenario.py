@@ -80,7 +80,7 @@ store, no network, no server socket.
   1  the write gate: create and update refuse a needs=decision write whose description or next links a claude.ai artifact page while the
      ask does not, and an option (label or line) that holds a markdown link or a bare http(s) URL, saying the link goes in the ask; the refusal names the link and says to put [mockup](url) in the ask's Decide part, and nothing is written; a decision whose ask
      carries the link is accepted, and so is a decision with no artifact link anywhere; an item that is no decision is never judged
-  2  the pages (ui/render.py): the home row (Your move) and the item page's Ask block draw
+  2  the pages (ui/render_home.py, ui/render_item.py): the home row (Your move) and the item page's Ask block draw
      "Mockup ↗" beside the question, opening the first link (the ask's, then the options', then the description's) in a new tab; an item with no
      artifact link draws none, and neither does a closed item
   3  the tool text: create and update say it in one line

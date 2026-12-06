@@ -1,5 +1,5 @@
 """Scenario test for who may answer on a board of several members, only the member an item asks (model/member_gates.py, service/answer.py, service/handoff.py, service/github_events.py,
-web/routes/answers.py, ui/render.py, ui/answer_frame.py) — made-up data, a temp folder, the routes through Starlette's test client, no live store, no network.
+web/routes/answers.py, ui/render_item.py, ui/render_home.py, ui/answer_frame.py) — made-up data, a temp folder, the routes through Starlette's test client, no live store, no network.
 
 A board of two members (member-a the first, member-b with the alias MB). Covers:
 

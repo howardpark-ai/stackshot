@@ -291,7 +291,7 @@ def fmt_date(ts: Any, lang: str | None = None, clock: bool = True, tz: datetime.
 
 
 def fmt_span(seconds: float, lang: str | None = None) -> str:
-    """How long since, to the minute and with no "ago": "<1m", "46m", "1h 44m" (to a day), "2d 3h". The age of an On agent row's last activity; the page script (render.py _LACT_JS) draws the same forms from the same age.span_* keys."""
+    """How long since, to the minute and with no "ago": "<1m", "46m", "1h 44m" (to a day), "2d 3h". The age of an On agent row's last activity; the page script (ui/render_js.py _LACT_JS) draws the same forms from the same age.span_* keys."""
     m = max(int(seconds), 0) // 60
     if m < 1:
         return t("age.span_now", lang)

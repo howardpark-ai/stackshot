@@ -97,7 +97,7 @@ refused and left as it was, red on its card. A box ahead of the server's commit 
 
 **The machine card is judged by where the box is.** The Machines card shows an update failure for the box's own checkout only
 while the box's reported commit (`facts.stackshot`, kept on `machine.json` as `stackshot`) is not the server's commit
-(`ui.render.machine_alerts`; the box's release version, `facts.stackshot_version`, is kept beside it and never decides anything): red for a failed latest attempt while they differ, clear the moment they match, whoever or whatever put the
+(`ui.render_state.machine_alerts`; the box's release version, `facts.stackshot_version`, is kept beside it and never decides anything): red for a failed latest attempt while they differ, clear the moment they match, whoever or whatever put the
 box there (a later attempt, a swap for a fresh clone, a hand fix). With either commit unknown the last attempt decides, as before; other
 packages' attempts (`what` other than `stackshot checkout`) are judged by their last attempt.
 

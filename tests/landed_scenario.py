@@ -1,4 +1,4 @@
-"""Scenario test for the Landed list (notify/landed.py and service/landed.py, the header count and the page in render.py, GET /landed and POST /landed/clear in server.py) — fixture data, the routes through Starlette's test client, no live store, no network.
+"""Scenario test for the Landed list (notify/landed.py and service/landed.py, the header count and the page in ui/render_home.py, GET /landed and POST /landed/clear in server.py) — fixture data, the routes through Starlette's test client, no live store, no network.
 
 Covers:
   * the set: a close by an agent to done or dropped is a record (a session's close through the complete tool, and the server's own close on a done check); Oliver's own close
@@ -9,7 +9,7 @@ Covers:
   * a landed.json that cannot be read is never written over; a hand-edited ts of inf or nan is a bad record, not an error;
   * the header: the Closed card linking /closed after Waiting (/landed redirects to it), drawn at 0 muted;
   * the board item, scope groups: the top headings are the scopes sala's sidebar has (home, work, ops), read from projects.py (a mark set on purpose, else derive_scope) in [project_scopes] order, each project nested under its scope; counts per scope and per project;
-  * the page (the Closed page, ui/render.py): a New section of uncleared closes above the Last 14 days list; grouped by project (under its scope), newest first within a group, the groups by their newest close; each row the
+  * the page (the Closed page, ui/render_home.py): a New section of uncleared closes above the Last 14 days list; grouped by project (under its scope), newest first within a group, the groups by their newest close; each row the
     outcome tag, the id and subject (a link), the relative close time (exact time on hover), the close reason under it, a Clear button; Clear all at the top; nothing escaped wrongly; behind the sign-in;
   * Clear and Clear all refuse a visitor not signed in and a foreign origin; a close that lands after the page was drawn stays on the list;
   * a reopened item loses its record, and its next close is a new uncleared record whatever the first one's state;

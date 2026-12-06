@@ -3,7 +3,7 @@
 The tool itself is the one shared file shared/colortool.js, which another app pins a verbatim copy of; nothing of it is written here. This module reads that file once, builds stackshot's cfg
 (the header of the file describes each field) and emits:
   HEAD  the library inline, once per page, then the cfg and ColorTool.applyStored(cfg): in the head after the theme script, so the stored look is applied before the first paint
-  BODY  ColorTool.init(cfg): at the end of the body, which builds the button in the side panel's mount (#panel-colors, ui/render.py _panel_frame) and the panel in the body
+  BODY  ColorTool.init(cfg): at the end of the body, which builds the button in the side panel's mount (#panel-colors, ui/render_chrome.py _panel_frame) and the panel in the body
 
 What it does for stackshot. The applied look is kept in THIS browser only (localStorage, the one key KEY); the saved combinations are on the server, one list for the owner shared with the fleet tool's web
 page (GET /colors/combos, POST /colors/combos and POST /colors/combos/delete, colorcombos.py; read when the panel opens and written only by Save and Delete). Dark theme only.
@@ -13,7 +13,7 @@ The 14 fields are the keys of colorcombos.py, one flat map {key: "#rrggbb"}; a k
   ibd button outlines (--ibd) · solid solid fills (--orange-solid) · onsolid text on solid fills (--on-solid) · disbg / disfg disabled fill and text (--dis-bg, --dis-fg) ·
   labbg / labfg / labbd small label fill, text and outline (--lab-bg, --lab-fg, --lab-bd).
 
-How. The shipped dark look is the stylesheet's own (ui/render.py): the dark tokens --orange --on-acc --ibd and the five --lab-bg --lab-fg --lab-bd --dis-bg --dis-fg, with the dark rules that draw the small labels and the disabled buttons from them;
+How. The shipped dark look is the stylesheet's own (core/theme.css, ui/render_brief.py): the dark tokens --orange --on-acc --ibd and the five --lab-bg --lab-fg --lab-bd --dis-bg --dis-fg, with the dark rules that draw the small labels and the disabled buttons from them;
 SHIPPED below repeats the values for the panel. The tool sets custom properties inline on <html> (an inline declaration outranks every theme block), only while the page is
 dark and only for a field that is set: CFG_VARS says which property each field sets, ON_APPLY the ones that need more (the input fill, the properties that read the text orange, the solid fill and its
 label, the small labels' three tokens, the disabled pair). Rules in CSS read some of them: html.ct-on re-points the solid fills (the main button, the live dot, the panel-order drop line and the answer dot of the history) to
@@ -35,8 +35,8 @@ assert LIB.startswith("/* colortool v3 */") and "</" not in LIB and "<!--" not i
 
 KEY = "stackshot-color-trial"             # the one localStorage key: the flat map {key: "#rrggbb"} of the fields that are set; an older {"bg", "text", "solid", "tint"} is read ("text" as "link", "tint" ignored)
 API = _under("/colors/combos")            # the saved list's address (the delete is API + "/delete")
-MOUNT = "#panel-colors"                   # the side panel's mount for the button (ui/render.py _panel_frame)
-# the dark theme as shipped (ui/render.py :root[data-theme=dark], ui/kit.py), the 14 values in use with nothing set: the original orange look (orange text on a dark brown fill for the small labels; tests/ui_guards_scenario.py (its dark_default part) pins it against its own 14 fields).
+MOUNT = "#panel-colors"                   # the side panel's mount for the button (ui/render_chrome.py _panel_frame)
+# the dark theme as shipped (core/theme.css :root[data-theme=dark], ui/kit.py), the 14 values in use with nothing set: the original orange look (orange text on a dark brown fill for the small labels; tests/ui_guards_scenario.py (its dark_default part) pins it against its own 14 fields).
 # The last five follow others once one of those is set (the tool reads them as stackshot's own values until then): the three small-label fields follow the text orange, the page and cards; the disabled pair the solid fill, its label and the page.
 # The stylesheet carries the shipped value of each as a dark token (--lab-bg --lab-fg --lab-bd --dis-bg --dis-fg), and ON_APPLY sets the whole group inline once a field of it, or one it follows, is set. ifill is the input fill (--ifill), which is not a field.
 SHIPPED = {"bg": "#161617", "card": "#1f1f21", "line": "#2c2c2e", "fg": "#ececea", "mut": "#a3a29d", "link": "#f0a06a", "ibd": "#929190", "solid": "#f0a06a", "onsolid": "#1f1f21",

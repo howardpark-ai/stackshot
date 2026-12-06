@@ -643,7 +643,7 @@ def _why_offline(box: str, repo: str, name: str, sw: dict[str, Any], off_for: fl
 
 
 def _publish_s() -> float:
-    """[publish] every_minutes in seconds (10 minutes when absent or unreadable), the interval of the timer publish whose board render asks the side panel for a rebuild (render.py's _every_m reads the same key)."""
+    """[publish] every_minutes in seconds (10 minutes when absent or unreadable), the interval of the timer publish whose board render asks the side panel for a rebuild (ui/render_chrome.py's _every_m reads the same key)."""
     try:
         m = float(_cfg.get("publish", "every_minutes", default=10) or 10)
     except (TypeError, ValueError):
@@ -654,7 +654,7 @@ def _publish_s() -> float:
 def _carry_s() -> float:
     """How old the previous snapshot may be for an offline mark to be carried from it: 3 times the slowest real rebuild interval, never less than OFFLINE_GRACE_S. Snapshots are rebuilt only when
     something asks: a viewer of /runners (cache_s, 25 s), the side panel at a board render (panel_refresh_s, 120 s, but renders come from the timer publish, [publish] every_minutes, 10 minutes, so
-    with nobody viewing /runners the previous snapshot is about 10 minutes old at each rebuild). Like render.py's "last read at" note, the bound is 3 x the largest of these (30 minutes with the
+    with nobody viewing /runners the previous snapshot is about 10 minutes old at each rebuild). Like the "last read at" note (ui/render_parts.py _run_stale_s), the bound is 3 x the largest of these (30 minutes with the
     defaults): a rebuild every 10 minutes carries its marks, so a runner offline for good reaches the fault after OFFLINE_GRACE_S whether or not anyone views the page. A mark from a snapshot older
     than that is dropped and the clock starts again: the runner may have been back online unseen (a page nobody opened for hours, a long restart)."""
     return max(OFFLINE_GRACE_S, 3.0 * max(float(conf("cache_s")), float(conf("panel_refresh_s")), _publish_s()))

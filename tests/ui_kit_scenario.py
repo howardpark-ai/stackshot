@@ -1,4 +1,4 @@
-"""Scenario test for the board pages' one item system (ui/kit.py and its use in ui/render.py): fixture store, the Board's own page methods, no network.
+"""Scenario test for the board pages' one item system (ui/kit.py and its use in ui/render.py and the ui/render_*.py modules): fixture store, the Board's own page methods, no network.
 
 Covers:
   * the colors: every tag pair and every text color reaches 4.5:1 (WCAG 1.4.3) on the surfaces it sits on, in light and dark;
