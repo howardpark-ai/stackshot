@@ -39,6 +39,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.core import store as cstore
 from stackshot.service import gates, telling, update, writes
 from stackshot.service import update_hooks as update_hooks_mod
+from stackshot.service import update_notes as update_notes_mod, update_waits as update_waits_mod
 from stackshot.service import foryou_events as fyev
 cstore.STORE = T / "store"
 
@@ -549,19 +550,25 @@ src = pathlib.Path(STACK, "stackshot/service/update.py").read_text(encoding="utf
 tree = ast.parse(src)
 imps = [n.module if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in (n.names if isinstance(n, ast.Import) else [n])]
 check("11 service/update.py imports nothing from web/", not [m for m in imps if m and m.startswith("stackshot.web")], [m for m in imps if m and m.startswith("stackshot.web")])
-for _mod in ("update_hooks", "update_close"):
+for _mod in ("update_hooks", "update_close", "update_waits", "update_notes"):
     _mimps = [n.module if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(ast.parse(pathlib.Path(STACK, f"stackshot/service/{_mod}.py").read_text(encoding="utf-8"))) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in (n.names if isinstance(n, ast.Import) else [n])]
     _bad = [m for m in _mimps if m and (m.startswith("stackshot.web") or m == "stackshot.service.update" or m.startswith("stackshot.service.update."))]
     check(f"11 service/{_mod}.py (moved out of update.py) imports nothing from web/ and never imports update", not _bad, _bad)
 check("11 update.py re-exports what moved, and the hooks holder is update_hooks' alone", all(hasattr(update, n) for n in ("Hooks", "install", "_hooks", "_arg_passed", "close_extra_args", "_close_default", "CLOSE_DEFAULT_ARGS", "SERVER_ARGS"))
       and update._hooks_ is update_hooks_mod._hooks_ and "_hooks_" not in vars(update), None)
+WAITS_MOVED = ("_wait_is_bare", "_parked", "_wait_as_stored", "_parked_with_end", "_old_holder_goes", "_wait_refs", "_list_end_words", "_list_plan", "_list_note", "_stale_wait_notes", "_STALE_WAIT_NOTE_MAX",
+               "_doing_wait_note", "_wait_tells", "_fix_loose_reason", "_reads_time_wait", "_basis_frame", "_basis_end_day")
+NOTES_MOVED = ("RETIRED_NOTE", "_retired_note", "_dropped_line_shown", "_dropped_lines_note", "_DROPPED_NOTE_MAX", "_DROPPED_NOTE_LINE_MAX", "_DROPPED_NOTE_LINK_MAX", "_goal_moved_note", "_answered_since_note", "_draft_note",
+               "_handover_by_hand", "_contact_after_move", "_next_names_session", "_mark_next_stale", "_server_step_reworded", "_left_out", "_with_lines", "_handoff_to")
+for _mod, _mod_names in ((update_waits_mod, WAITS_MOVED), (update_notes_mod, NOTES_MOVED)):
+    check(f"11 update.py re-exports every name that moved to {_mod.__name__.rsplit('.', 1)[1]}, each the very object defined there", all(getattr(update, n) is getattr(_mod, n) for n in _mod_names), [n for n in _mod_names if getattr(update, n, None) is not getattr(_mod, n)])
 srv = ast.parse(pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"))
 defs = {n.name for n in srv.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
 MOVED = ("_update_unlocked", "_update_locked", "_handover_by_hand", "_wait_is_bare", "_hands_on", "_retired_note", "_next_names_session", "_wait_refs",
          "_stale_wait_notes", "_mark_next_stale", "_handoff_to", "_contact_after_move", "_doing_wait_note", "_fix_loose_reason", "_reads_time_wait")
 check("11 web/server.py defines none of the moved bodies and keeps no copy under their old names", not (defs & set(MOVED)), sorted(defs & set(MOVED)))
-here = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
-check("11 each of them is defined once, in service/update.py (with the public names for the three writes)", {"update_unlocked", "_handover_by_hand", "_wait_is_bare", "_hands_on", "_retired_note", "_next_names_session", "_wait_refs", "_stale_wait_notes",
+here = {n.name for _rel in ("update", "update_waits", "update_notes") for n in ast.parse(pathlib.Path(STACK, f"stackshot/service/{_rel}.py").read_text(encoding="utf-8")).body if isinstance(n, ast.FunctionDef)}
+check("11 each of them is defined once, in service/update.py or the two modules it moved wait helpers and note builders to (with the public names for the three writes)", {"update_unlocked", "_handover_by_hand", "_wait_is_bare", "_hands_on", "_retired_note", "_next_names_session", "_wait_refs", "_stale_wait_notes",
       "_mark_next_stale", "_handoff_to", "_contact_after_move", "_doing_wait_note", "_fix_loose_reason", "_reads_time_wait", "update_item", "complete_item", "confirm_item"} <= here, sorted(here))
 _tool_src = {rel: pathlib.Path(STACK, rel).read_text(encoding="utf-8") for rel in ("stackshot/web/server.py", "stackshot/web/tools/complete.py", "stackshot/web/tools/update.py")}
 _tool_src_of = {}

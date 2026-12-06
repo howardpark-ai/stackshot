@@ -546,9 +546,10 @@ _, d8f = create("- Goal: Keep the thing running\n- Same fact\n- Same fact")
 o8f = upd_desc(d8f, "- Goal: Keep the thing running")
 check("dropped: a duplicate line counts once", len(dropped_lines(o8f)) == 1 and "dropped 1 line of" in o8f and o8f.count('"Same fact"') == 1, o8f)
 _, d8b = create("- Goal: Keep the thing running\n- " + "word " * 12 + "end")
-_cap_was = _update_svc._DROPPED_NOTE_LINE_MAX; _update_svc._DROPPED_NOTE_LINE_MAX = 30
+from stackshot.service import update_notes as _update_notes_svc      # the cap is read where the note is built
+_cap_was = _update_notes_svc._DROPPED_NOTE_LINE_MAX; _update_notes_svc._DROPPED_NOTE_LINE_MAX = 30
 try: n8b = dropped_lines(upd_desc(d8b, "- Goal: Keep the thing running"))
-finally: _update_svc._DROPPED_NOTE_LINE_MAX = _cap_was
+finally: _update_notes_svc._DROPPED_NOTE_LINE_MAX = _cap_was
 check("dropped: …the length each old line is cut to is the named constant", len(n8b) == 1 and '"word word word word word word …"' in n8b[0] and "end" not in n8b[0], n8b)
 _, d9 = create(OLD)
 check("dropped: the constants for the cap are named in the service", _update_svc._DROPPED_NOTE_MAX == 5 and _update_svc._DROPPED_NOTE_LINE_MAX == 120)
