@@ -172,7 +172,6 @@ def _hooks() -> Hooks:
     return _hooks_
 
 
-@_faults.collected
 def _language_mix_note(item: dict[str, Any], session: bool, gid: str) -> str:
     """The reply line of a session's create whose step, his next lines and brief are not in one language (brief_text.language_note): a note, never a refusal; a failed note is a stderr line."""
     try:
@@ -182,6 +181,7 @@ def _language_mix_note(item: dict[str, Any], session: bool, gid: str) -> str:
         return ""
 
 
+@_faults.collected
 def create_item(
     subject: str,
     description: str,

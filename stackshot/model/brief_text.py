@@ -193,5 +193,5 @@ def language_note(item: dict[str, Any], was: dict[str, Any] | None = None) -> st
     if len({v for _, v in langs}) < 2:
         return ""
     from stackshot.core import config as _cfg
-    return (f"\n(note: {_cfg.owner()} reads one language, and these differ: {', '.join(f'{n} is {v}' for n, v in langs)}; write the step, his lines and the brief in the language he reads, "
+    return (f"\n(note: {_cfg.owner()} reads one language, and these differ: {', '.join(f'{n} {"are" if n.endswith("lines") else "is"} {v}' for n, v in langs)}; write the step, his lines and the brief in the language he reads, "
             "so he does not read one over another; nothing was refused)")
