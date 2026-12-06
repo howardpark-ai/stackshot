@@ -157,5 +157,17 @@ check("update: the same park on another member's comment is not stored as his wo
 put(33, ans(ts=now0 - 3600)); out, why = upd(33, "park it until Friday")
 check("update: a quote his answers do not hold is not stored as his words", not ((rd(33).get("metadata") or {}).get("said") or [{}])[0].get("checked"), (out, why, rd(33).get("metadata")))
 
+# ---- the hint that his answer on the item needs no said entry: worded for a write on an item, absent on a create (item None), through gate_said itself
+HINT = "his answer on the item needs no said entry: send the call without it"
+got, why = gate("park it until Friday", item_of(ans()), sess=SESS)
+check("hint, plain quote refused on an existing item: the refusal ends with the no-said-entry line", got is None and why.endswith(". For a wait or a park, " + HINT), why[-200:])
+got, why = gate("park it until Friday", None, sess=SESS)
+check("hint, plain quote refused on a create (no item): the refusal is the form alone, no such line", got is None and "holds that text" in why and "needs no said entry" not in why, why[-200:])
+for what, spec in (("missing msg", [{"tag": "Acked-by", "quote": "go on"}]), ("malformed msg", [{"tag": "Acked-by", "quote": "go on", "msg": "nope"}])):
+    got, why = gate(spec, item_of(ans()), sess=SESS)
+    check(f"hint, structured entry with a {what} on an existing item: the refusal carries the no-said-entry line", got is None and why.endswith(". For a wait or a park, " + HINT), why[-200:])
+    got, why = gate(spec, None, sess=SESS)
+    check(f"hint, structured entry with a {what} on a create (no item): the refusal carries the form alone", got is None and "said[0]" in why and "needs no said entry" not in why, why[-200:])
+
 print(f"{len(ran) - len(fails)}/{len(ran)} ok")
 sys.exit(1 if fails else 0)
