@@ -535,8 +535,10 @@ reset6()
 
 # ================================================================ 7. a repeated "could not tell" is the audit's fault
 def tells(): return [x for x in sent if x[0] == "tell_woken" and "Idle over an hour" not in x[1][2]]      # the lead's alarm only: the mover's own tell (audit_hourly_scenario 28) is a separate message
-def pass_at(k, *ids, mover="home-peer"):
-    """The hourly pass k * 50 minutes after now0 on items `ids` that exist already (no snapshot of any kind: the mover's subagents cannot be read)."""
+def pass_at(k, *ids, mover="home-peer", agents=None):
+    """The hourly pass k * 50 minutes after now0 on items `ids` that exist already. The snapshot is fresh at that time and names `agents` (default: somebody else only), so the mover is "not in the agent-state snapshot": the per-agent cause
+    of an unread line. A snapshot that is missing or old is the whole feed being quiet, which tells the builder once and is no fault of an item (tests/stale_feed_scenario.py)."""
+    snap_file(FILE, {"somebody-else": ag()} if agents is None else agents, written=now0 + k * 50 * MIN)
     return audit_ticks_svc._hourly_tick(now=now0 + k * 50 * MIN)
 def setup7(*ids, mover="home-peer"):
     reset6(); clear()
@@ -563,9 +565,7 @@ def _no_break(meta, now=None, key="told"):
 def p_new_run():
     setup7(1)
     pass_at(0); pass_at(1)                                              # told: a run of two
-    snap_file(FILE, {"home-peer": ag("idle", "idle")}, written=now0 + 2 * 50 * MIN)
-    pass_at(2); r_idle = lines(1)[-1]["kind"] == "audit_idle"           # the feed is back: the run ends
-    FILE.unlink()
+    pass_at(2, agents={"home-peer": ag("idle", "idle")}); r_idle = lines(1)[-1]["kind"] == "audit_idle"           # the mover is read: the run ends
     pass_at(3); pass_at(4); n_mid = len(tells())                        # one unread line (no alarm), then a second one: a new run, told again
     return (r_idle and n_mid == 2) or (r_idle, n_mid)
 rule("7 a read line ends the run: the next two unread lines are a new run and tell again", p_new_run, [(HR, "unread_run", _no_break)])

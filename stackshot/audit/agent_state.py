@@ -6,6 +6,8 @@ transcript of its own: the machine that runs the panes pushes one snapshot of th
   state_of(name, now, snap, aliases)   -> AgentState(state, why, pane, since, subagents): `busy` or `idle` only when a FRESH snapshot names the agent, says it was read and says so itself; else `unknown` and why
   pane_of(st)                          the pane word the hourly line reads: "busy" for a pane in a turn, the pane's own word otherwise, "" when the state is unknown
   subagents_of(st)                     the subagent entries of a busy agent as the audit ties them: {"id", "description", "brief", "text", "at", "quiet"?, "unreadable"?}
+  feed_why(now, snap)                  "" when the snapshot reads and is fresh, else the feed-level reason (absent or torn, no time, older than `MAX_AGE_S`, dated ahead): the whole push is quiet, whatever the agent
+  feed_fault(why)                      True for exactly those four reasons (the audit tells the builder of the project named in `[audit] stale_feed_project` ONCE per outage, service/audit_ticks.py `_stale_feed_tick`, and writes no fault per item or mover while it lasts)
   snapshot()                           the stored snapshot, else the shared one (`[agent_state] shared_path`, for a board whose box gets the push on another board), None when there is none that reads
 
 FAIL CLOSED. A snapshot that is absent, torn, of another schema, older than `MAX_AGE_S` (15 minutes: three missed pushes) or dated ahead of the clock by more than `SKEW_S`, an agent the snapshot does not name, an entry whose
@@ -28,6 +30,10 @@ NO_PANE = "no live pane of this session on this box"      # the sender's own `wh
 TURN = "turn"                # the snapshot's word for a pane in a turn
 NUMBER_MAX = 1e12            # a time is epoch seconds: a number past this, or not finite, is no time (a hand-edited file may hold -Infinity or a huge integer; reading one never raises)
 _UNSET: Any = object()
+FEED_NONE = "the fleet's session manager has sent no agent state the server can read"      # the four reasons the whole feed is quiet (`feed_why`): the same words reach every agent's `why`
+FEED_NO_TIME = "the agent-state snapshot has no time"
+FEED_OLD_HEAD, FEED_OLD_TAIL = "the agent-state snapshot is ", " minutes old (over "
+FEED_AHEAD = "the agent-state snapshot is dated ahead of the clock"
 
 
 class AgentState(NamedTuple):
@@ -73,21 +79,38 @@ def _find(agents: dict[str, Any], names: Iterable[str]) -> Any:
     return None
 
 
+def feed_why(now: float, snap: Any = _UNSET) -> str:
+    """Why the snapshot (`snap`, read from the file when not given) says nothing about ANY agent at `now`: "" when it is readable, has a time and is neither older than `MAX_AGE_S` nor dated ahead of the clock by more than `SKEW_S`; else
+    the reason, in the words `state_of` gives every agent. The one place those four feed-level reasons are written (`feed_fault` knows them again)."""
+    if snap is _UNSET:
+        snap = snapshot()
+    if not isinstance(snap, dict) or not isinstance(snap.get("agents"), dict):
+        return FEED_NONE
+    written = _finite(snap.get("written"))
+    if written is None:
+        return FEED_NO_TIME
+    age = now - written
+    if age > MAX_AGE_S:
+        return f"{FEED_OLD_HEAD}{int(age // 60)}{FEED_OLD_TAIL}{int(MAX_AGE_S // 60)})"
+    if age < -SKEW_S:
+        return FEED_AHEAD
+    return ""
+
+
+def feed_fault(why: str) -> bool:
+    """True when `why` is one of the four reasons of `feed_why`: the push as a whole is quiet, which is the feed's fault and no one agent's (an agent the snapshot does not name, or whose state was not read, is not)."""
+    why = str(why or "").strip()
+    return why in (FEED_NONE, FEED_NO_TIME, FEED_AHEAD) or (why.startswith(FEED_OLD_HEAD) and FEED_OLD_TAIL in why)
+
+
 def state_of(name: str, now: float, snap: Any = _UNSET, aliases: Iterable[str] = ()) -> AgentState:
     """The state of the registered agent `name` at `now` (epoch seconds) by the last snapshot (`snap`, read from the file when not given). `aliases` are other names of the same agent, tried when `name` is not in
     the snapshot. Unknown, with the reason, for everything the module doc lists; busy or idle only for a fresh snapshot whose entry for the agent was read and says so."""
     if snap is _UNSET:
         snap = snapshot()
-    if not isinstance(snap, dict) or not isinstance(snap.get("agents"), dict):
-        return _unknown("the fleet's session manager has sent no agent state the server can read")
-    written = _finite(snap.get("written"))
-    if written is None:
-        return _unknown("the agent-state snapshot has no time")
-    age = now - written
-    if age > MAX_AGE_S:
-        return _unknown(f"the agent-state snapshot is {int(age // 60)} minutes old (over {int(MAX_AGE_S // 60)})")
-    if age < -SKEW_S:
-        return _unknown("the agent-state snapshot is dated ahead of the clock")
+    why = feed_why(now, snap)
+    if why:
+        return _unknown(why)
     a = _find(snap["agents"], (name, *aliases))
     if a is None:
         return _unknown("the agent is not in the agent-state snapshot")
