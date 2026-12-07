@@ -106,9 +106,9 @@ def part_brief():
     ask_(1, draft="draftword to send as it is", draft_label="Reply", answers=PAST)
     item("a", 2, needs=["decision"], ask=ASK)                                   # no stored options: Yes and No
     item("a", 3, description=f"{SUBJECT} a3")                                   # on an agent; its description only repeats the subject
-    item("a", 4, status="completed", outcome="done", reason="it worked", outcome_text="outcomeword shipped")
+    item("a", 4, status="completed", outcome="done", reason="reasonword it worked", outcome_text="- outcomebulletword shipped\n- second outcomebullet", description="- Goal: goalword reached\n" + DESC)
     ask_(5, until="2099-01-01")                                                  # on hold
-    item("a", 6, needs=["decision"], ask="Decide: whether to plainword · Recommend: nothing recoword · Stakes: none · By: 2099-03-04",
+    item("a", 6, description="- Goal: askgoalword of six\n" + DESC, needs=["decision"], ask="Decide: whether to plainword · Recommend: nothing recoword · Stakes: none · By: 2099-03-04",
          options=[{"label": "Left", "line": "go left", "recommended": False}, {"label": "Right", "line": "go right", "recommended": False}])
     item("a", 7, description="\n".join(BULLETS[:6]))
     item("a", 9, state="your-step", step="run the one line `true`", needs=["home-here"])      # a step of his: nothing to pick
@@ -339,7 +339,12 @@ def part_brief():
         r3, d3 = brief("a3"); a3 = article(r3.text)
         check("an item that asks nothing shows its state line; one with only its subject to add has no ? but the panel's own", re.search(r'<div class="bbody"><p class="bstate">.+?</p><form', a3) and set(d3.tips) == {"xp-brief-help-a3"} and 'class="iask"' not in a3, a3)
         r4, d4 = brief("a4"); a4 = article(r4.text)
-        check("a closed item shows its state, no outcome and no answer box", 'class="bstate"' in a4 and "outcomeword" not in a4 and not d4.forms and "zebraword" not in a4 and "pointone" not in a4 and set(d4.tips) == {"xp-brief-help-a4"}, a4)
+        check("a closed item shows its state, its goal, its reason and its outcome, no other background and no answer box", 'class="bstate"' in a4 and not d4.forms and "zebraword" not in a4 and "pointone" not in a4 and set(d4.tips) == {"xp-brief-help-a4"}, a4)
+        shown4 = d4.shown(); pg4 = Doc(get("/items/a4/brief", headers=NAV).text).shown()
+        for what, d_text in (("the article", shown4), ("the page", pg4)):
+            check(f"a completed item's brief ({what}) says its goal, its reason and its outcome bullets", all(w in d_text for w in ("goalword reached", "reasonword it worked", "outcomebulletword shipped", "second outcomebullet")) and "Goal:" not in d_text, d_text)
+        check("the goal comes under the state line and the outcome after it, as lines of their own", re.search(r'<p class="bstate">.+?</p><p class="bgoal">goalword reached</p><p class="breason">reasonword it worked</p><div class="boutcome desc md"><ul>', a4), a4)
+        check("an item that asks something keeps its drawing: no goal line, no outcome, no reason", "askgoalword" not in a6 and 'class="bgoal"' not in a6 and 'class="breason"' not in a6 and 'class="boutcome' not in a6, a6[:1500])
         r5w, d5w = brief("a5"); a5 = article(r5w.text)
         check("an item on hold that asks shows its question and choices, and no waiting block", 'class="bq"' in a5 and 'class="iwait"' not in a5 and 'name="choice"' in a5, a5[:3000])
         import datetime as _dt
