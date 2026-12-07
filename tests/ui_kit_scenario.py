@@ -759,9 +759,10 @@ for nm, pg in ALLPG.items():
     check(f"header: {nm} page: the title row is as tall as the buttons and keeps clear of both (padding for two buttons and the gap), so the cards start below them",
           "header.top h1,header.top p.site{display:flex;align-items:center;min-height:var(--ico);padding-right:calc(24px + 2 * var(--ico))}" in sheet
           and "header.top .theme{position:absolute;top:12px;right:16px}header.top .pbtn{position:absolute;top:12px;right:calc(24px + var(--ico))}" in sheet)
-    check(f"header: {nm} page: on a phone the buttons sit at the header's top padding, so they line up with the title row, and the connection notice keeps clear of them",
+    check(f"header: {nm} page: on a phone the buttons sit at the header's top padding, so they line up with the title row, and the connection strip is a full-width row of its own under them (it wraps its text, reserves no room beside the buttons, and never says nowrap)",
           "header.top{position:relative;margin:0 0 32px;padding:16px 0 0;border:0;box-shadow:none}header.top .theme{top:16px;right:0}header.top .pbtn{top:16px;right:calc(8px + var(--ico))}" in sheet
-          and ".conn{display:flex;align-items:center;gap:8px;margin:0 calc(24px + 2 * var(--ico, 32px)) 8px 0;" in sheet)
+          and ".conn{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 8px;" in sheet and "overflow-wrap:anywhere}" in sheet[sheet.find(".conn{"):sheet.find(".conn{") + 300]
+          and "white-space:nowrap" not in sheet[sheet.find(".conn{"):sheet.find("}", sheet.find(".conn{"))] and "--ico" not in sheet[sheet.find(".conn{"):sheet.find("}", sheet.find(".conn{"))])
     check(f"header: {nm} page: the search box's input is as tall as its button (the row stretches; the input has a minimum, never a fixed height)",
           ".sbox{display:flex;align-items:stretch;" in sheet and re.search(r"\.sbox input\{[^}]*min-height:32px", sheet) is not None and re.search(r"\.sbox input\{[^}]*[^-]height:", sheet) is None, sheet[sheet.find(".sbox{"):sheet.find(".sbox{") + 300])
     if nm != "home":
@@ -805,7 +806,7 @@ for nm, pg in GAP_PAGES.items():
 hc = header_of(ALLPG["home"])
 check("header: home's cards keep their own #anchors and the click that filters in place", [c[0] for c in HOME_CARDS] == ["#" + x[0] for x in LISTS] + ["/closed"]
       and "a.hcard[href^=\"#\"]" in ALLPG["home"] and "go(location.hash,false)" in ALLPG["home"] and "go(h,true)" in ALLPG["home"], [c[0] for c in HOME_CARDS])
-check("header: home's header runs buttons, connection notice, title (the h1) with the rendered line beside it, cards, search box", hc.find("<header") < hc.find('id="theme"') < hc.find('id="conn"') < hc.find('<h1 class="site">') < hc.find('<p class="rline">') < hc.find('<nav class="hcards"')
+check("header: home's header runs buttons, title (the h1) with the rendered line beside it, connection strip, cards, search box", hc.find("<header") < hc.find('id="theme"') < hc.find('<h1 class="site">') < hc.find('<p class="rline">') < hc.find('id="conn"') < hc.find('<nav class="hcards"')
       < hc.find('class="sbox"') < hc.find("</header>") and '<p class="sub">rendered' not in hc, hc[:200])
 # the rendered line is one helper's markup on every page with the header: in the header's title row (beside the title, before the cards), the stale threshold and the title text on it, and the age kept by the page: home's tick, every other page's _STAMP_JS
 _RL = re.compile(r'<div class="hbar">(<(?:h1|p) class="site">.*?</(?:h1|p)>)(<p class="rline"><span class="rw">rendered </span><span id="rendered" data-stale="(\d+)" title="([^"]*)" data-xt-also>(.*?)</span></p>)</div>', re.S)
@@ -896,9 +897,21 @@ check("the home page carries its render stamp in the head, before the shell fing
       and he.find('<meta name="stackshot-rendered"') < he.find('<meta name="stackshot-shell"') < 900, he[:900])
 check("the 'rendered' line carries the stale threshold (1.5 times the publish period) and the page script marks it old", f'<span id="rendered" data-stale="{r2._stale_s()}"' in he and r2._stale_s() == 900
       and "g.classList.toggle('old',n-(+gs.getAttribute('data-ts'))>+g.getAttribute('data-stale'))" in he and "#rendered.old{color:var(--warn)" in he, r2._stale_s())
-check("the unreachable banner is hidden and names the render time in the board's zone; the newer-board banner has its reload button",
+check("the unreachable banner is hidden and names the render time in the board's zone; the newer-board notice is the sentence in the live region (no button inside it: the floating #reload carries the action)",
       '<div id="conn" class="conn" role="status" aria-live="polite" hidden>' in he and f"Can't reach stackshot — showing the board as of {bd13.when(t13)}. Retrying…" in he
-      and 'The board changed while you were working. <button type="button" id="conn-reload" class="b warn">Reload</button> to see it.' in he)
+      and '<span class="c-new">The board changed while you were working. Reload to see it.</span>' in he and "conn-reload" not in he)
+_ld = re.search(r'<button type="button" class="fab" id="reload"[^>]*>.*?</button>', he, re.S).group(0) if re.search(r'<button type="button" class="fab" id="reload"', he) else ""
+check("the floating #reload carries the pill's dot and label (hidden until it has the class new), the page script puts the class new on it exactly while the notice shows `new`, and sets the whole sentence as its aria-label, put back when it clears",
+      '<span class="fab-d"></span><span class="fab-l">New</span>' in _ld and ".fab .fab-d,.fab .fab-l{display:none}" in he and ".fab.new .fab-d,.fab.new .fab-l{display:block}" in he
+      and "F.className=k==='new'?'fab new':'fab'" in r2._LIVE_JS and "N.textContent.trim():F.getAttribute('data-l0')" in r2._LIVE_JS and "getElementById('reload')" in r2._LIVE_JS
+      and "conn-reload" not in r2._LIVE_JS, _ld)
+_pill = re.search(r"\.fab\.new\{([^}]*)\}", he)
+check("the pill is the accent fill with the on-accent label, grows to the left (auto width, the right edge stays), keeps the page's tokens (no color literal), and #totop is untouched",
+      _pill is not None and all(x in _pill.group(1) for x in ("width:auto", "background:var(--acc)", "color:var(--on-acc)", "border-radius:22px")) and "#" not in _pill.group(1) and "right:" not in _pill.group(1)
+      and "bottom:calc(74px + env(safe-area-inset-bottom))" in he, _pill and _pill.group(1))
+check("the live region keeps the sentence while the strip is out of sight: .conn.new is clipped (sr style) where the floating button is on the page, and no rule of .conn says nowrap",
+      "body:has(#reload) .conn.new{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);border:0}" in he
+      and ".conn.down .c-down,.conn.new .c-new,.conn.out .c-out{display:inline}" in he and not re.search(r"\.conn[^{}]*\{[^}]*nowrap", he), None)
 ids13 = [p.split("=")[0] for p in bm(he).split()]
 check("the block fingerprints list the page's blocks by id in page order: counts and status first, then the lists, then the panel's blocks", ids13[:2] == ["counts", "status"]
       and [x for x in ids13 if x in ("your-move", "agents-at-work", "queued-release", "waiting-list")] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and {"machines", "runners", "audit-panel"} <= set(ids13), ids13)
@@ -921,8 +934,8 @@ check("a changed stylesheet changes the shell, so the open page reloads instead 
 L13 = r2._LIVE_JS
 check("the live script is on the page; it polls the stamp uncached, every 60 s, and again on focus, online, visibility and a restored page",
       L13 in he and "/render-stamp',{cache:'no-store'" in L13 and "setTimeout(poll,down?15000:60000)" in L13 and all(f"addEventListener('{e}'" in L13 for e in ("focus", "online", "offline", "visibilitychange", "pageshow")), L13[:300])
-check("the live script reloads only through reload(), only from the fallback or the banner's button; a redirect or a non-OK answer reads as unreachable",
-      L13.count("location.reload") == 1 and "function reload(){ss(KY,String(window.scrollY||0));location.reload()}" in L13 and L13.count("addEventListener('click',reload)") == 1
+check("the live script reloads only through reload(), only from the fallback; the floating Reload has its own listener; a redirect or a non-OK answer reads as unreachable",
+      L13.count("location.reload") == 1 and "function reload(){ss(KY,String(window.scrollY||0));location.reload()}" in L13 and L13.count("addEventListener('click',reload)") == 0
       and "if(k==='fail')fallback(ts)" in L13 and "if(!r.ok||r.redirected)throw 0" in L13 and "try{k=apply(t)}catch(e){k='fail'}" in L13)
 check("the in-place swap: a different shell or block set falls back to the reload; only a changed block is swapped; folds, the live audit card and the scroll position are kept; the stamp moves after the last block",
       "if(!SH||!sh||sh.content!==SH.content){if(busy())return 'busy';throw 0}" in L13 and "K.join(' ')!==Object.keys(V).join(' ')" in L13 and "if(V[k]===W[k])return;" in L13 and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in L13

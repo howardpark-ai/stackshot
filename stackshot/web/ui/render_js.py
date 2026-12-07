@@ -386,7 +386,7 @@ var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.queryS
 function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 var y=ss(KY);if(y!==null){ss(KY,null);window.addEventListener('load',function(){window.scrollTo(0,+y)})}
 @BUSY@
-function draw(){var k=out?'out':down?'down':newer?'new':'';if(out&&!told){told=true;var a=B.querySelector('#conn-signin');if(a)a.setAttribute('href',location.pathname+location.search);document.dispatchEvent(new Event('stackshot:signedout'))}B.className='conn'+(k?' '+k:'');B.hidden=!k}
+function draw(){var k=out?'out':down?'down':newer?'new':'';if(out&&!told){told=true;var a=B.querySelector('#conn-signin');if(a)a.setAttribute('href',location.pathname+location.search);document.dispatchEvent(new Event('stackshot:signedout'))}B.className='conn'+(k?' '+k:'');B.hidden=!k;var F=document.getElementById('reload'),N=B.querySelector('.c-new');if(F){if(!F.hasAttribute('data-l0'))F.setAttribute('data-l0',F.getAttribute('aria-label')||'');F.className=k==='new'?'fab new':'fab';F.setAttribute('aria-label',k==='new'&&N?N.textContent.trim():F.getAttribute('data-l0'))}}
 function reload(){ss(KY,String(window.scrollY||0));location.reload()}
 function fallback(ts){if(window.ssBrief&&ssBrief.draft()){newer=true;return}if(ss(KF)!==String(ts)){ss(KF,String(ts));reload()}else newer=true}
 function bl(d){var m=d.querySelector('meta[name="stackshot-blocks"]'),o={};if(m)String(m.content).split(' ').forEach(function(p){var i=p.indexOf('=');if(i>0)o[p.slice(0,i)]=p.slice(i+1)});return o}
@@ -430,7 +430,6 @@ function hang(){if(out||held||document.hidden)return;var a=Math.max(R,lastts),t=
 fetch('@ROOT@/render-stamp?after='+a,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'},signal:c?c.signal:undefined}).then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.json()})
 .then(function(d){if(!d||typeof d.ts!=='number')throw 0;if(held===me)held=null;down=false;lastts=d.ts;var m=d.ts>a||Date.now()-t>=5000;return Promise.resolve(seen(d.ts)).catch(function(){}).then(function(){draw();if(m)hang()})}).catch(function(){if(held===me)held=null;draw()})}
 document.addEventListener('visibilitychange',function(){if(document.hidden&&held){var c=held;held=null;try{c.abort()}catch(e){}}})
-document.getElementById('conn-reload').addEventListener('click',reload);
 window.addEventListener('focus',poll);window.addEventListener('online',poll);
 window.addEventListener('offline',function(){down=true;draw()});
 document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()});

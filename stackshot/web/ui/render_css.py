@@ -16,7 +16,7 @@ _ABOX_MAX_VH = 40
 #   toward --fg; busy keeps the fill; disabled is the same fill at 50% in the light theme (a flat --dis-bg fill in the dark one), still visible.
 # --acc is the one accent of the board: --orange (#ad4608 light, #f0a06a dark), the one orange of every page; --acc, --call (the "your call" markers), --t-you (ui/kit.py) and the tints --t-you-bg and --selbg all read it, none repeats the hex. The main button, the text links, the focus rings and the selected card read --acc. Status colours keep their own tokens (--run the status blue of running and live, --warn the amber, --p1, --ok). tests/ui_guards_scenario.py (its orange part) fails on any other orange.
 # No button is told from another by a colour other than the main one: a destructive action is told by its wording, and red (--p1) is held for state words, never a button.
-# Modifiers: .on a pressed state (aria-pressed: the outline and a light tint turn --acc), .warn a warn-colored edge (the newer-board strip's Reload overrides it with the solid accent look, in the page sheet beside .conn), .busy a request in flight, .ico a square icon button of the title bar.
+# Modifiers: .on a pressed state (aria-pressed: the outline and a light tint turn --acc), .warn a warn-colored edge, .busy a request in flight, .ico a square icon button of the title bar.
 #   DONE (`.b.done`): a step form's Done chip, the same solid --acc fill and --on-acc label as the main one (the orange it had until 9b9ad3b3 made it a plain .b), hover, pressed and busy as the main's; it is no composer's Send, so the one-main-per-form rule does not count it.
 # The option cards (the answer box), the tags, the filter chips and the round .fab / #totop pair keep their own looks, styled beside them.
 _BTN_CSS = """

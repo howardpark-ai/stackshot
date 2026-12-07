@@ -232,7 +232,7 @@ class PanelMixin:
               else _rendered_line(rstamp))         # a page drawn per request says when it was drawn; home's line is about the published board
         css = f"<style>{_abv.HEADER_CSS}</style>" if chips and chips_css else ""      # the look of the shell's header (chips, account title, log-out dialog): a page that draws the chips carries the rules for them (the all-boards page has them in its head: chips_css=False)
         acct = (chips or account) and _account_title(icon_href("favicon.svg"))      # the title of a page with chips or of an account page (`account`: Runners, Audits): the account; every page of a shell server holds the Log out button in its icon group (my_boards.logout_ui)
-        return (f'{css}<header class="top">\n{_theme_btn()}{_panel_btn()}{_logout_ui()}\n{conn}<div class="hbar">{acct or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{rl}</div>\n{counts}\n{'' if self.no_board else _search.box(q, in_place=search_page)}\n{chips}</header>')
+        return (f'{css}<header class="top">\n{_theme_btn()}{_panel_btn()}{_logout_ui()}\n<div class="hbar">{acct or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{rl}</div>\n{conn}{counts}\n{'' if self.no_board else _search.box(q, in_place=search_page)}\n{chips}</header>')
 
     def account_header(self) -> str:
         """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot: <name>`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""

@@ -342,8 +342,8 @@ def part_button_set():
           all(c(home, nv) for nv in ("=",)) and all(x >= {"b", "ico"} for x in [b[0] for b in buttons(home) if 'id="panel-open"' in b[3] or 'id="panel-close"' in b[3] or 'id="theme"' in b[3]])
           and len([1 for b in buttons(home) if 'id="panel-open"' in b[3] or 'id="panel-close"' in b[3] or 'id="theme"' in b[3]]) == 3
           and 'class="b ico" aria-label="Search"' in srch and 'class="b ico" aria-label="Search"' in home, srch)
-    check("the newer-board banner's button reads Reload and has the warn edge; Audit now is a text link, a button with no .b class (a link look in _RUN_CSS, not a secondary button)",
-          one(home, "Reload", lambda cl, nv, a: "conn-reload" in a) == {"b", "warn"} and one(home, "Audit now") == set(), (one(home, "Reload", lambda cl, nv, a: "conn-reload" in a), one(home, "Audit now")))
+    check("the newer-board notice has no button of its own (the floating Reload is its button); Audit now is a text link, a button with no .b class (a link look in _RUN_CSS, not a secondary button)",
+          "conn-reload" not in home and one(home, "Audit now") == set(), one(home, "Audit now"))
     fab = re.search(r'<button[^>]*id="reload"[^>]*>', home)
     check("the round reload button keeps its own .fab class (a fixed overlay beside Back to top)", fab and 'class="fab"' in fab.group(0), fab and fab.group(0))
 
@@ -424,26 +424,25 @@ def part_button_set():
     check("a busy main button keeps its fill and label (the busy fill of the secondary would hide the white label), and the focus ring is the accent",
           all(x in css for x in (".b.main.busy,.b.main[aria-busy=true],form[aria-busy] .b.main{background:var(--acc)", "color:var(--on-acc);opacity:.75}")) and ".b:focus-visible{outline:2px solid var(--acc);outline-offset:2px}" in css, None)
     check("the old blue is left only as the status token --run (and the tags' own --t-agent): no page rule reads it as --acc", "--acc:#2f6fdd" not in css and "--acc:#7fb0ff" not in css and css.count("--run:#2f6fdd") == 1 and css.count("--run:#7fb0ff") == 2 and "#eef3fc" not in css and "#1c2534" not in css, None)
-    # ---- 6. the connection strip (the newer-board notice with its Reload button): a calm panel strip, the button the solid accent
+    # ---- 6. the connection strip (the unreachable and signed-out notices; the newer-board notice is the floating Reload as a pill): a calm panel strip
     strip = rule(".conn") or ""
     check("the strip is a --card panel with a 1 px --line bottom border only, no accent or warn color mixed into its background or edge",
           "background:var(--card)" in strip and "border-bottom:1px solid var(--line)" in strip and "border:0" in strip and "color-mix" not in strip and "--warn" not in strip and "--acc" not in strip, strip)
-    reload_rule = rule(".conn .b.warn") or ""
-    check("the strip's Reload is a solid --acc fill with the --on-acc label, no border, 8 px corners, weight 600, padding 4px 12px",
-          all(x in reload_rule for x in ("background:var(--acc)", "color:var(--on-acc)", "border:0", "border-radius:8px", "font-weight:600", "padding:4px 12px")), reload_rule)
-    check("the strip's Reload keeps the shared keyboard focus ring (no outline rule of its own) and shifts its fill toward --fg under the pointer and when pressed (darker in light, lighter in dark), keeping its label color",
-          "outline" not in reload_rule and ".b:focus-visible{outline:2px solid var(--acc);outline-offset:2px}" in css
-          and "@media(hover:hover){.conn .b.warn:hover:not(:disabled){background:color-mix(in srgb,var(--fg) 14%,var(--acc));color:var(--on-acc)}}" in css
-          and ".conn .b.warn:active:not(:disabled){background:color-mix(in srgb,var(--fg) 24%,var(--acc));color:var(--on-acc)}" in css, reload_rule)
-    new_rule = rule(".conn.new") or ""
+    pill = rule(".fab.new") or ""
+    check("the newer-board notice's button is the floating Reload grown into a pill: a solid --acc fill with the --on-acc label, an --acc edge, 22 px corners, weight 600, an auto width (the right edge stays, so it grows to the left), tokens only",
+          all(x in pill for x in ("background:var(--acc)", "color:var(--on-acc)", "border-color:var(--acc)", "border-radius:22px", "font-weight:600", "width:auto")) and "#" not in pill and "right:" not in pill, pill)
+    check("the pill keeps the shared keyboard focus ring (no outline rule of its own) and shifts its fill toward --fg under the pointer, keeping its label color; its dot is the --on-acc color",
+          "outline" not in pill and ".fab:focus-visible,#totop:focus-visible{outline:2px solid var(--acc);outline-offset:2px}" in css
+          and ".fab.new:hover{border-color:var(--acc);background:color-mix(in srgb,var(--fg) 14%,var(--acc))}" in css and ".fab-d{width:8px;height:8px;border-radius:50%;background:var(--on-acc)}" in css, pill)
+    new_rule = (re.search(r"\.conn\.new\{([^}]*)\}", css) or [0, ""])[1]
     check("the unreachable and signed-out states carry the warn color on their text (one rule, .conn.down and .conn.out); the Reload state (.conn.new) carries none", re.search(r"\.conn\.down,\.conn\.out\{color:var\(--warn\)\}", css) is not None
           and "--warn" not in new_rule and not re.search(r"\.conn\.new[^{]*\{[^}]*--warn", css) and "--warn" not in strip, (new_rule, strip))
     for theme, t in THEMES.items():
         r = ratio(t["--warn"], t["--card"]); check(f"{theme}: the warn text of the unreachable and signed-out strips (--warn on --card) is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
         r = ratio(t["--fg"], t["--card"]); check(f"{theme}: the strip's text (--fg) on its --card fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
-        r = ratio(t["--on-acc"], t["--acc"]); check(f"{theme}: the strip's Reload label (--on-acc) on its --acc fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
+        r = ratio(t["--on-acc"], t["--acc"]); check(f"{theme}: the pill's label (--on-acc) on its --acc fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
         for nm, pct in (("hover", 14), ("pressed", 24)):
-            r = ratio(t["--on-acc"], mix(t["--fg"], t["--acc"], pct)); check(f"{theme}: the strip's Reload label on its {nm} fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
+            r = ratio(t["--on-acc"], mix(t["--fg"], t["--acc"], pct)); check(f"{theme}: the pill's label on its {nm} fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
 
     return ran, fails
 

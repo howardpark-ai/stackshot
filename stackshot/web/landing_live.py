@@ -19,7 +19,7 @@ _JS = r"""(function(){var B=document.getElementById('conn'),M=document.querySele
 var H=M.content,S=@SWAPPED@,KF='stackshot.landing.for',down=false,newer=false,out=false,told=false,timer=null,last=0,inflight=null;
 @BUSY@
 function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
-function draw(){var k=out?'out':down?'down':newer?'new':'';if(out&&!told){told=true;var a=B.querySelector('#conn-signin');if(a)a.setAttribute('href',location.pathname+location.search);document.dispatchEvent(new Event('stackshot:signedout'))}B.className='conn'+(k?' '+k:'');B.hidden=!k}
+function draw(){var k=out?'out':down?'down':newer?'new':'';if(out&&!told){told=true;var a=B.querySelector('#conn-signin');if(a)a.setAttribute('href',location.pathname+location.search);document.dispatchEvent(new Event('stackshot:signedout'))}B.className='conn'+(k?' '+k:'');B.hidden=!k;var F=document.getElementById('reload'),N=B.querySelector('.c-new');if(F){if(!F.hasAttribute('data-l0'))F.setAttribute('data-l0',F.getAttribute('aria-label')||'');F.className=k==='new'?'fab new':'fab';F.setAttribute('aria-label',k==='new'&&N?N.textContent.trim():F.getAttribute('data-l0'))}}
 function reload(){location.reload()}
 function apply(t){var D=new DOMParser().parseFromString(t,'text/html'),m=D.querySelector('meta[name="stackshot-landing"]');if(!m)throw 0;if(m.content===H)return 'same';
 var P=[];S.forEach(function(q){var o=document.querySelector(q),n=D.querySelector(q);if(!o!==!n)P.push(0);else if(o)P.push([o,n])});
@@ -37,7 +37,6 @@ if(k==='fail'){if(ss(KF)!==H&&!busy()){ss(KF,H);reload()}else newer=true}else if
 function poll(){if(out)return;if(document.hidden){clearTimeout(timer);timer=setTimeout(poll,60000);return}var t=Date.now();if(t-last<2000)return;last=t;clearTimeout(timer);
 document.dispatchEvent(new Event('stackshot:poll'));
 check().catch(function(){if(!out)down=true}).then(function(){draw();if(!out)timer=setTimeout(poll,down?15000:60000)})}
-document.getElementById('conn-reload').addEventListener('click',reload);
 window.addEventListener('focus',poll);window.addEventListener('online',poll);
 window.addEventListener('offline',function(){down=true;draw()});
 document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()});
@@ -54,7 +53,7 @@ def fingerprint(*parts: str) -> str:
 def banner(as_of: str) -> str:
     """The home's connection notice (its `home.conn.*` texts and its ids), hidden until the script shows one of its three messages."""
     t = _i18n.t
-    reload_btn = f'<button type="button" id="conn-reload" class="b warn">{html.escape(t("home.conn.reload"))}</button>'
+    reload_btn = html.escape(t("home.conn.reload"))      # plain words: the button is the page's floating #reload, which grows into a pill while the board is newer
     signin = f'<a href="/" id="conn-signin">{html.escape(t("home.conn.signin"))}</a>'
     return (f'<div id="conn" class="conn" role="status" aria-live="polite" hidden><span class="c-down">{t("home.conn.down", as_of=html.escape(as_of))}</span>'
             f'<span class="c-new">{t("home.conn.new", btn=reload_btn)}</span><span class="c-out">{t("home.conn.out", link=signin)}</span></div>\n')
