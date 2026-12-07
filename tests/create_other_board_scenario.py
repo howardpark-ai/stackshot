@@ -28,7 +28,7 @@ pj["pages"]["projects/moved"] = {**pj["pages"]["projects/alpha"], "title": "Move
 (T / "store/projects.json").write_text(json.dumps(pj))
 BOARD_TEXT = lambda key: f'project {key} is on board side-board: pass board="side-board"'
 
-boards_dir(True); side(("projects/moved", False), ("projects/onlyside", False), ("projects/alpha", False), ("projects/dead", True))
+boards_dir(True); side(("projects/moved", False), ("projects/onlyside", False), ("projects/alpha", False), ("projects/dead", True), ("ops/opsonly", False))
 out, e = attempt(lambda: mk(project="projects/moved"))
 check("create for a project this board archived and another board holds: refused, naming the board", not created(out) and BOARD_TEXT("projects/moved") in e, e or out[-300:])
 n_before = nfiles()
@@ -38,6 +38,12 @@ out, e = attempt(lambda: mk(project="projects/onlyside"))
 check("create for a project this board has no page for and another board holds: refused, naming the board", BOARD_TEXT("projects/onlyside") in e, e or out[-300:])
 out, e = attempt(lambda: mk(project="projects/onlyside/design"))
 check("create for a sub-page of such a project: refused, naming the project", BOARD_TEXT("projects/onlyside") in e, e or out[-300:])
+out, e = attempt(lambda: mk(project="projects/onlyside.md"))
+check("a page key with .md: refused the same, naming the board", BOARD_TEXT("projects/onlyside") in e, e or out[-300:])
+out, e = attempt(lambda: mk(project="onlyside/design.md"))
+check("a bare sub-page with .md: refused, naming the project (the .md is stripped before the match patterns fill in)", BOARD_TEXT("projects/onlyside") in e, e or out[-300:])
+out, e = attempt(lambda: mk(project="opsonly.md"))
+check("a bare slug with .md that only a later match pattern (ops/{value}) resolves: refused, naming the page", BOARD_TEXT("ops/opsonly") in e, e or out[-300:])
 check("a refused create writes no item", nfiles() == n_before, (n_before, nfiles()))
 out, e = attempt(lambda: mk(project="projects/alpha"))
 check("create for this board's own live project: accepted, though the other board holds the key too", created(out), e or out[-300:])
@@ -53,6 +59,9 @@ check("update that moves an item to a project of another board: refused, naming 
 check("the refused update changed nothing", rd(1)["metadata"]["project"] == "projects/alpha", rd(1)["metadata"])
 out, e = attempt(lambda: upd(2, project="projects/moved", priority="p2"))
 check("update that names the project the item is already filed under: not judged", "is on board" not in e, e or out[-300:])
+for spelling in ("moved", "projects/moved/", "projects/moved.md", "moved.md"):
+    out, e = attempt(lambda: upd(2, project=spelling, priority="p2"))
+    check(f"update that names the filed project as {spelling!r}: the same page, not judged", "is on board" not in e, e or out[-300:])
 out, e = attempt(lambda: upd(2, priority="p3"))
 check("update that leaves the project alone: not judged", "is on board" not in e, e or out[-300:])
 out, e = attempt(lambda: upd(1, project="projects/alpha", priority="p2"))
@@ -68,6 +77,20 @@ check("and a line on stderr says the check was not made", "projects-own.json of 
 OWN.unlink()
 out, e = attempt(lambda: mk(project="projects/moved"))
 check("the other board has no record file: the call goes through", "is on board" not in e, e or out[-300:])
+
+# a record file not rewritten for over an hour is a retired board's: nobody holds the page
+import os
+side(("projects/onlyside", False))
+out, e = attempt(lambda: mk(project="projects/onlyside"))
+check("a fresh record file: the page is held, refused", BOARD_TEXT("projects/onlyside") in e, e or out[-300:])
+old = time.time() - 3601
+os.utime(OWN, (old, old))
+out, e = attempt(lambda: mk(project="projects/onlyside"))
+check("a record file older than 3600 seconds is skipped: the page is read as not held (its own 'names no page')", "is on board" not in e and "names no page" in e, e or out[-300:])
+recent = time.time() - 3500
+os.utime(OWN, (recent, recent))
+out, e = attempt(lambda: mk(project="projects/onlyside"))
+check("a file just under that age still counts", BOARD_TEXT("projects/onlyside") in e, e or out[-300:])
 
 # one board only
 side(("projects/moved", False)); boards_dir(False)

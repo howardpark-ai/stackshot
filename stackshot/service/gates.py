@@ -2227,7 +2227,8 @@ def other_board_refusal(value: str) -> str:
         if not v or _prj.is_id(v):
             return ""
         pats = (_cfg.CFG.get("registries", {}).get("projects", {}) or {}).get("match") or ["{value}"]
-        keys = list(dict.fromkeys([v] + [p.format(value=str(value).strip().strip("/")) for p in pats]))
+        raw = str(value).strip().strip("/").removesuffix(".md")      # the way pages.norm reads a key: no slash around it, no .md
+        keys = list(dict.fromkeys([v] + [p.format(value=raw) for p in pats]))
         reg = _prj.with_made(_prj.registry())        # a read of the page registry: _prj.ref would mint the id of a page that has none, and a check stores nothing
         live = lambda k: isinstance(reg.get(k), dict) and _prj.page_status(reg[k]) not in _prj.retired_statuses()
         for k in keys:       # this board's own live record for the project (or the project a sub-page belongs to) wins: nothing is refused
