@@ -2,7 +2,7 @@
 in the step rather than the description, and the steps are a numbered list, not bullets).
 
 The step (metadata.step, states.py) is one line, or, when it has a numbered line (`1.` or `1)` at the start of a line) or a fenced block, a few lines kept as written. parse() reads it into the
-parts the item page and the home row draw: plain lines, an ordered list whose items hold their commands, and a command block standing alone. A command is a backticked span with a space in it that reads as one (_is_span_command: a flag, a NAME=value, a path separator, a cmdlet or a known command name first; a label such as `Open Settings` or `read only`, and a lone word, stay inline) or a fenced ``` block; each is drawn in a code block with a Copy button.
+parts the item page and the home row draw: plain lines, an ordered list whose items hold their commands, and a command block standing alone. A command is a backticked span with a space in it that reads as one (_is_span_command: a flag, a NAME=value, a path separator, a cmdlet or a known command name first; a label such as `Open Settings` or `read only`, and a lone word, stay inline) or a fenced ``` block; a value he is told to paste (a URL, an address, a path or a pasted token, span_kind) is drawn the same way and a name to click (`sala gate` after "click the client named") stays inline; each box is drawn in a code block with a Copy button.
 
 The step is a ONE-LINE SUMMARY of what he does, and what he runs
 goes in the "<owner>:" lines of next, which his Your step block draws in full with their copy boxes (render.step_nexts_html). A step that carries a command (a backticked span that looks like a shell command,
@@ -210,35 +210,101 @@ def _is_span_command(span: str) -> bool:
     return is_pane_line(span) or env_cmd or _reads_as_command(_words(span), lenient=True)
 
 
+# What a backticked span in a step is, decided once for every place that draws or counts a step's boxes (split_spans, home.copyables, the Next list's cmd_step): a COMMAND (_is_span_command: the rule above, unchanged), a PASTE
+# VALUE (no space in it, and URL-shaped, an e-mail address, an absolute or home path, or a token the same clause tells him to paste, enter, type or copy), a NAME (a command word, a label or a path that sits after a pick cue: click,
+# tap, press, select, choose, open, named, called, labelled; no run, paste or type word in the clause) or plain TEXT. A command and a paste value are drawn in a copy box; a name and text stay inline code.
+_URL_RX = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://\S+$")
+_EMAIL_RX = re.compile(r"^[^\s@/\\]+@[^\s@/\\]+\.[A-Za-z]{2,}$")
+_ABS_PATH_RX = re.compile(r"^(?:/[^\s/]{2}\S*|~/\S+|[A-Za-z]:[\\/]\S+)$")
+_PICK_RX = re.compile(r"(?<![A-Za-z])(?:click|clicks|clicking|tap|taps|tapping|press|presses|pressing|select|selects|selecting|choose|chooses|choosing|open|opens|opening|named|called|labell?ed)(?![A-Za-z])", re.I)
+_PUT_RX = re.compile(r"(?<![A-Za-z])(?:paste|pastes|pasting|enter|enters|entering|type|types|typing|copy|copies|copying)(?![A-Za-z])", re.I)      # he puts the value somewhere, or takes it with him
+_VALUE_LIKE_RX = re.compile(r"[0-9]|[-_.:@/#+=%~$]")      # a token that is no plain word: an id, a key, a name with a dash or a dot (`yes`, `default` and `Enter` are words he types, not values to copy)
+_DO_RX = re.compile(r"(?<![A-Za-z])(?:run|runs|running|execute|executes|executing)(?![A-Za-z])", re.I)
+_CLAUSE_STOP = re.compile(r"[.;:!?](?=\s|$)|,(?=\s)|(?<![A-Za-z])(?:and|then|but|or)(?![A-Za-z])", re.I)
+_JOIN_ONLY = re.compile(r"\s*(?:,|&|\b(?:and|or)\b)?\s*", re.I)
+
+
+def _clause(before: str) -> str:
+    """The words of the clause that ends where a span begins (`before`: the line's text up to the span): back to the last sentence stop, comma or and / then / but / or, and no further back than the span before it. Two
+    spans joined by a bare `and`, `or` or a comma share the clause ("paste `a` and `b`")."""
+    t = before
+    while True:
+        last = None
+        for last in SPAN_RX.finditer(t):
+            pass
+        if last is None:
+            break
+        if _JOIN_ONLY.fullmatch(t[last.end():]):
+            t = t[:last.start()]
+            continue
+        t = t[last.end():]
+        break
+    return _CLAUSE_STOP.split(t)[-1]
+
+
+def span_kind(span: str, before: str = "") -> str:
+    """What a backticked span is: "command", "value", "name" or "text". `before` is the line's text up to the span (the clause it sits in is read from it). The one rule: a span with a space is a command by
+    _is_span_command, unless it sits after a pick cue (a client NAME to click, `sala gate`) with no run, paste or type word in the clause, takes no flag, path, assignment or file name after its first word, and so is a name; a span
+    with no space is a value when it is URL-shaped, an e-mail address or an absolute or home path (whatever the clause says), or the clause tells him to paste, enter,
+    type or copy it and it is no plain word (an id or key: it has a digit or a dash, dot, slash and the like; `yes` and `default` stay inline); every other span is text."""
+    s = span.strip()
+    if not s:
+        return "text"
+    clause = _clause(before)
+    putting = bool(_PUT_RX.search(clause))
+    named = bool(_PICK_RX.search(clause)) and not putting and not _DO_RX.search(clause)
+    if " " not in s:
+        if _URL_RX.match(s) or _EMAIL_RX.match(s) or _ABS_PATH_RX.match(s) or (putting and _VALUE_LIKE_RX.search(s)):
+            return "value"
+        return "name" if named else "text"
+    if not _is_span_command(s):
+        return "text"
+    if named and not is_pane_line(s) and not argshaped(_words(s)[1:]):
+        return "name"
+    return "command"
+
+
+def is_boxed(span: str, before: str = "") -> bool:
+    """Does the span get a copy box: a command or a paste value (span_kind)?"""
+    return span_kind(span, before) in ("command", "value")
+
+
 def split_spans(text: str) -> tuple[str, list[str]]:
-    """(the line with each command span out of it, the commands). A span is a command by the rule of _is_span_command (a flag, an assignment, a path separator, a cmdlet or a known command name; a label or a lone word stays inline). The line says "the command below" ("command 1 below" …) where
-    a command was, except where the span ended the line after a colon (it is dropped: "In PowerShell:" then the block) and when nothing but commands was on the line (no text at all)."""
-    spans = [m for m in SPAN_RX.finditer(text) if _is_span_command(m.group(1))]
+    """(the line with each boxed span out of it, the boxed texts). A span is boxed by span_kind: a command (_is_span_command: a flag, an assignment, a path separator, a cmdlet or a known command name) or a paste value (a URL,
+    an e-mail address, a path, a token he is told to paste or type); a label, a name to click or a lone word stays inline. The line says "the command below" / "the value below" ("command 1 below", "value 2 below" …) where a box was,
+    except where the span ended the line after a colon (it is dropped: "In PowerShell:" then the block) and when nothing but boxes was on the line (no text at all)."""
+    spans = [(m, k) for m in SPAN_RX.finditer(text) if (k := span_kind(m.group(1), text[:m.start()])) in ("command", "value")]
     if not spans:
         return text, []
-    cmds = [m.group(1).strip() for m in spans]
+    cmds = [m.group(1).strip() for m, _k in spans]
     out: list[str] = []
     pos = 0
-    for k, m in enumerate(spans):
+    for k, (m, kind) in enumerate(spans):
         out.append(text[pos:m.start()])
         last = k == len(spans) - 1
         if last and text[m.end():].strip() == "" and re.search(r":\s*$", "".join(out)):
             pass                                              # "In PowerShell:" + the block: no placeholder after the colon
         else:
-            out.append("the command below" if len(cmds) == 1 else f"command {k + 1} below")
+            out.append(box_words(kind, k + 1, len(cmds)))
         pos = m.end()
     out.append(text[pos:])
     line = "".join(out)
-    if _SEP_ONLY.match(re.sub(r"(?:the command|command \d+) below", "", line)):
+    if _SEP_ONLY.match(re.sub(r"(?:the (?:command|value)|(?:command|value) \d+) below", "", line)):
         return "", cmds
     return " ".join(line.split()), cmds
 
 
+def box_words(kind: str, n: int, total: int) -> str:
+    """What a line says where a box was: "the command below" or "the value below" for the only box of the line, else "command 2 below" / "value 2 below" (n counts every box of the line, commands and values together)."""
+    word = "value" if kind == "value" else "command"
+    return f"the {word} below" if total == 1 else f"{word} {n} below"
+
+
 def commands_of(text: Any) -> list[str]:
-    """Every command in the step, in order: the spans that are commands (_is_span_command), and the fenced blocks (each whole). A legacy whole-step `! cmd` is one command."""
+    """Every box of the step, in order: the spans that are commands or paste values (span_kind), and the fenced blocks (each whole). A legacy whole-step `! cmd` is one command."""
     t = str(text or "").strip()
     if not structured(t):
-        return [t] if t.startswith("!") else [m.group(1).strip() for m in SPAN_RX.finditer(t) if _is_span_command(m.group(1))]
+        return [t] if t.startswith("!") else split_spans(t)[1]
     out: list[str] = []
     for p in parse(t):
         if p.kind == "cmd":
@@ -887,14 +953,20 @@ def ssh_target(cmd: str) -> str:
     return "" if not s or is_pane_line(s) else _ssh_host(cmd)[1]
 
 
+def _lone_value(cmd: str, s: str) -> bool:
+    """Is the box one word that is no command (a value to paste: a URL, an address, a path or an id), so that no shell place is named for it? A one-line box with no space whose word is value-shaped
+    (span_kind's shapes) or is a plain word or id that is no command even in a fenced block (a word with a shell character in it, `{ls,x}`, stays a command)."""
+    return "\n" not in str(cmd).strip() and " " not in s and bool(_URL_RX.match(s) or _EMAIL_RX.match(s) or _ABS_PATH_RX.match(s) or (re.fullmatch(r"[A-Za-z0-9._-]+", s) is not None and not looks_like_command(s, fenced=True)))
+
+
 def runs_on(cmd: str, context: Any = "") -> tuple[str, bool]:
     """(the place a command box names, whether it is typed in the owner's sala Shell), for the box a command is drawn in, read from its first command line (blank lines and `#` comments skipped). With
     [steps] owner_shell = "sala-shell": "Runs on <bash_host>" for a command that is no ssh hop (empty when no bash_host is named); an ssh hop is typed in the Shell and runs on its target, so the label names both ends,
     "<bash_host> \u2192 <target>" ("Runs on <target>" when no bash_host is named); a `context` (the text around the command) that holds `Type at <host>:` makes it "Type at <host>" with no shell (console_hosts). With "powershell": "In PowerShell", and "Runs on <host>" for an ssh command.
-    An ssh command whose host cannot be read names no place (the local shell is not where it runs). With none: ("", False): no place is named. A `! ` pane line and a bare link are no shell command: ("", False)."""
+    An ssh command whose host cannot be read names no place (the local shell is not where it runs). With none: ("", False): no place is named. A `! ` pane line, a bare link and a value to paste (a lone word that is no command) are no shell command: ("", False)."""
     mode = shell_mode()
     s = command_line(cmd)
-    if not mode or not s or is_pane_line(s) or re.match(r"^https?://\S+$", s):
+    if not mode or not s or is_pane_line(s) or re.match(r"^https?://\S+$", s) or _lone_value(cmd, s):
         return "", False
     if mode == "sala-shell" and (at := console_hosts(context)):
         return f"Type at {at[0]}", False      # `Type at <host>:` in the text around the command: it is typed at that machine's own console, not in the Shell, so no shell link
@@ -1030,6 +1102,47 @@ def pane_problem(text: Any, where: str = "step", who: str = "") -> str:
                 "(or a fenced block), never as a `! ` line")
     return (f"{where}: a `! ` line (`{_clip(cmds[0])}`) is a command typed into a session's pane, and the board takes none; a command for {_who(who)} is written \"In PowerShell:\" "
             f"`{bash_fix()}` (the owner's Windows machine, the default; for another host `ssh <host> '<command>'`), never as a `! ` line")
+
+
+# A value he is told to paste, enter or type must stand alone in backticks, so the board draws it in a copy box (span_kind). The guard reads the text outside code (blank_code), after the verb, to the end of its clause: a URL
+# (scheme://), an e-mail address, an absolute or home path, or an id (8 or more letters and digits with both kinds in it, or a UUID) written bare. A value inside backticks, a word, a link's own address ([label](url)) and a
+# verb that is a noun or someone else's ("press Enter", "I will paste", "the paste") are not judged.
+_PUT_VERB_RX = re.compile(r"(?<![A-Za-z])(?:paste|pastes|pasting|enter|enters|entering|type|types|typing)(?![A-Za-z])", re.I)
+_MD_LINK_RX = re.compile(r"\[[^\]]*\]\([^)]*\)")
+_ID_RX = re.compile(r"^(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{8,}$|^[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$")
+_NOT_PUT = frozenset("press hit pressing hitting the a an this that i we will next nightly".split())      # "press Enter", "the paste", "I will paste": no ask to put a value somewhere
+_CLAUSE_WORDS = frozenset("and then but or".split())
+
+
+def unboxed_value(text: Any) -> str:
+    """The first value of a text that is written bare after a paste, enter or type verb ("" when none): a URL, an address, a path or an id outside backticks, in the verb's own clause (it ends at a word that closes a clause: and, then,
+    but, or, or a word with a stop after it). Code spans, fenced blocks and a link's address are no part of the text read."""
+    blank = _MD_LINK_RX.sub(lambda m: " " * len(m.group(0)), blank_code(text))
+    for ln in blank.split("\n"):
+        for cue in _PUT_VERB_RX.finditer(ln):
+            prev = re.search(r"([A-Za-z0-9_'\u2019-]+)\W*$", ln[:cue.start()])
+            w = prev.group(1).lower().replace("\u2019", "'") if prev else ""
+            if w in _NOT_PUT or w.endswith("'ll"):
+                continue
+            for tok in ln[cue.end():].split():
+                core = tok.rstrip(".,;:!?)")
+                if tok.lower() in _CLAUSE_WORDS:
+                    break
+                if _URL_RX.match(core) or _EMAIL_RX.match(core) or _ABS_PATH_RX.match(core) or _ID_RX.match(core):
+                    return core
+                if core != tok:
+                    break
+    return ""
+
+
+def paste_problem(text: Any, where: str = "next line", who: str = "") -> str:
+    """Why a text is refused for a value he is told to paste, enter or type that is not alone in backticks ("" = fine): the board draws a backticked value in a copy box, and a bare one has none. One line that names the field,
+    the value and the fix."""
+    v = unboxed_value(text)
+    if not v:
+        return ""
+    return (f"{where}: `{_clip(v)}` is a value {_who(who)} is told to paste, enter or type, and it is not alone in backticks; put the value alone in backticks so it shows as a copy box "
+            "(a name to click is not a value: write it in bold or plain, without backticks)")
 
 
 def points_elsewhere(step: Any) -> str:

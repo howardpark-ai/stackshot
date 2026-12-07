@@ -877,5 +877,63 @@ from stackshot.web.tools import text as _wt_text
 check("stage 5 text: with one member the members note is empty and no placeholder is left in the tools' text",
       _wt_text._MEMBERS_NOTE == "" and "MEMBERS_NOTE" not in json.dumps(named15["tools"]) and "several members" not in json.dumps(named15["tools"]), None)
 
+# ================================================================ 16. a value he pastes is a copy box, a name he clicks is no command
+from stackshot.web import home as _home16
+URL16 = "https://stackshot.example.org/auth/callback"
+L795 = f"under Authorized redirect URIs click Add URI, paste `{URL16}`, click Save"
+SALA16 = "open the client named `sala gate` in the list and check its ID starts with `3dqp`"
+t16, c16 = SC.split_spans(L795)
+check("16 span: a URL in backticks in running text is a box and the line says 'the value below'", (t16, c16) == ("under Authorized redirect URIs click Add URI, paste the value below, click Save", [URL16]), (t16, c16))
+check("16 span: a whole step that is one URL is a box with no text", SC.split_spans(f"`{URL16}`") == ("", [URL16]), SC.split_spans(f"`{URL16}`"))
+check("16 span: a URL at the end of the line is a box", SC.split_spans(f"open the console and paste `{URL16}`") == ("open the console and paste the value below", [URL16]), SC.split_spans(f"open the console and paste `{URL16}`"))
+check("16 span: a URL after a colon at the end of the line is dropped from the text like a command", SC.split_spans(f"Paste this: `{URL16}`") == ("Paste this:", [URL16]), SC.split_spans(f"Paste this: `{URL16}`"))
+check("16 name: `sala gate` after 'named' stays inline, the sentence untouched, and `3dqp` (an ID he checks, no paste cue) stays inline too", SC.split_spans(SALA16) == (SALA16, []), SC.split_spans(SALA16))
+check("16 name: after click, select, tap, choose, open, called and labelled a known command word is a name", all(SC.split_spans(f"{cue} `sala gate` now")[1] == [] for cue in ("click", "select", "tap", "choose", "open the client called", "the button labelled", "press")), None)
+check("16 command: after a run cue `ls -la /tmp` and `ssh box-a uptime` and `sala gate` are still commands",
+      SC.split_spans("run `ls -la /tmp` now") == ("run the command below now", ["ls -la /tmp"]) and SC.split_spans("run `ssh box-a uptime` now")[1] == ["ssh box-a uptime"] and SC.split_spans("run `sala gate`")[1] == ["sala gate"]
+      and SC.split_spans("open a shell and run `sala gate`")[1] == ["sala gate"], None)
+check("16 command: a command with a flag stays a command after 'open'", SC.split_spans("open the shell: `ls -la /tmp`")[1] == ["ls -la /tmp"] and SC.split_spans("open `ls -la /tmp`")[1] == ["ls -la /tmp"], None)
+check("16 name: capitalised names and controls stay inline, as before", SC.split_spans("click `Add URI` and `Sala Gate`") == ("click `Add URI` and `Sala Gate`", []) and SC.split_spans("click `Save`") == ("click `Save`", []), None)
+check("16 value: an e-mail address, an absolute path and a home path are boxes", SC.split_spans("send it to `a@example.org`")[1] == ["a@example.org"] and SC.split_spans("the file is `/etc/hosts`")[1] == ["/etc/hosts"] and SC.split_spans("open `~/notes/x.md`")[1] == ["~/notes/x.md"], None)
+check("16 value: a token the clause tells him to paste, enter, type or copy is a box; the same token with no such cue, or after a pick cue, is not",
+      SC.split_spans("paste `3dqp7x` into the field")[1] == ["3dqp7x"] and SC.split_spans("type `abc123` and press Enter")[1] == ["abc123"] and SC.split_spans("enter `abc123`")[1] == ["abc123"] and SC.split_spans("copy `abc123`")[1] == ["abc123"]
+      and SC.split_spans("check `abc123`")[1] == [] and SC.split_spans("click `abc123`")[1] == [] and SC.split_spans("click Add, paste `abc123`")[1] == ["abc123"], None)
+check("16 value: only the span the cue is for is a box ('paste `x` into `Field`')", SC.split_spans("paste `3dqp7x` into `field`") == ("paste the value below into `field`", ["3dqp7x"]), SC.split_spans("paste `3dqp7x` into `field`"))
+check("16 value: two values after one paste cue are both boxes, numbered", SC.split_spans("paste `a1b2c3` and `d4e5f6`") == ("paste value 1 below and value 2 below", ["a1b2c3", "d4e5f6"]), SC.split_spans("paste `a1b2c3` and `d4e5f6`"))
+check("16 value: a command and a value in one line are numbered together, each by its own word", SC.split_spans("run `git a b`, then paste `https://x.example/a`") == ("run command 1 below, then paste value 2 below", ["git a b", "https://x.example/a"]), SC.split_spans("run `git a b`, then paste `https://x.example/a`"))
+check("16 value: one URL in running text with no cue is a box (the shape is the cue); a spaced span that is no command stays inline", SC.split_spans("open `https://x.example/a` now")[1] == ["https://x.example/a"] and SC.split_spans("paste `read only` now")[1] == [], None)
+check("16 kind: span_kind says command, value, name or text, the one answer every call site uses",
+      [SC.span_kind("ls -la /tmp", "run "), SC.span_kind(URL16, ""), SC.span_kind("sala gate", "click the client named "), SC.span_kind("Add URI", "click "), SC.span_kind("3dqp", "check its ID starts with ")] == ["command", "value", "name", "text", "text"],
+      [SC.span_kind("ls -la /tmp", "run "), SC.span_kind(URL16, ""), SC.span_kind("sala gate", "click the client named "), SC.span_kind("Add URI", "click "), SC.span_kind("3dqp", "check its ID starts with ")])
+check("16 home.copyables: the same decision (the item page's step field and the home row), with the catalog's words",
+      _home16.copyables(f"Paste `{URL16}` into the console") == ("Paste the value below into the console", [URL16]) and _home16.copyables("click the client named `sala gate`") == ("click the client named `sala gate`", [])
+      and _home16.copyables("run `git a b` then `git c d`") == ("run command 1 below then command 2 below", ["git a b", "git c d"]), _home16.copyables(f"Paste `{URL16}` into the console"))
+check("16 commands_of: a value box counts as a box of the step, a name does not", SC.commands_of(f"paste `{URL16}`") == [URL16] and SC.commands_of(SALA16) == [] and SC.commands_of(f"1. paste `{URL16}`\n2. click the client named `sala gate`") == [URL16], None)
+# the stored 795 step and the sala-gate step, drawn on the item page (Next list: cmd_step) and in the Your step block (step_parts_html)
+item(165, needs=["team-back"], next=f"Oliver: {L795}\nOliver: {SALA16}\nteam-back: check it", state="your-step", step="Set up the redirect URI")
+p165 = page(165)
+check("16 page: the 795 line has a box holding the URL with a Copy button, and its sentence says 'the value below' (the Your step block and the Next list)",
+      p165.count(f'<div class="cmd"><pre><code>{URL16}</code></pre><button type="button" class="b copy"') == 2 and p165.count("click Add URI, paste the value below, click Save") == 2 and "paste <code>https:" not in p165, p165[p165.find("Your step") - 100:][:1500])
+check("16 page: the sala-gate line draws the name as inline code with no box, in both places, and says no 'command below'",
+      p165.count("named <code>sala gate</code> in the list") == 2 and "<pre><code>sala gate" not in p165 and "named the command below" not in p165 and "<code>3dqp</code>" in p165 and "the command below" not in p165, p165[p165.find("Your step") - 100:][:1500])
+# ---- the guard: a value he is told to paste stands alone in backticks
+item(160, needs=["team-back"], next="team-back: build it", state="your-step", step="Read the lines in Next and say done")
+refused_nw("16 guard: a bare URL after 'paste' is refused at write, naming the fix", 160, lambda: upd(160, next=f"Oliver: click Add URI, paste {URL16}, click Save"), "next line:", "alone in backticks so it shows as a copy box")
+upd(160, next=f"Oliver: click Add URI, paste `{URL16}`, click Save")
+check("16 guard: the same line with the URL alone in backticks is stored", f"paste `{URL16}`" in mt(160)["next"], mt(160)["next"])
+upd(160, next=f"Oliver: open {URL16} and say done")
+check("16 guard: a bare URL with no paste cue passes", f"open {URL16}" in mt(160)["next"], mt(160)["next"])
+refused_nw("16 guard: a bare path after 'enter' and a bare id after 'type' are refused", 160, lambda: upd(160, next="Oliver: enter ~/.config/tool/key.txt in the field"), "alone in backticks")
+refused_nw("16 guard: …an id", 160, lambda: upd(160, next="Oliver: type 3dqp7x9a2b in the field"), "alone in backticks")
+upd(160, sender="team-back", next=f"team-back: paste {URL16}")
+check("16 guard: another session's own line is not judged", f"team-back: paste {URL16}" in mt(160)["next"], mt(160)["next"])
+item(161, needs=["team-back"], next=f"Oliver: paste {URL16}\nteam-back: look", state="your-step", step="Read the lines in Next and say done")
+upd(161, priority="p1")
+check("16 guard: a stored bad line of his never holds up a write that leaves next alone", mt(161).get("priority") == "p1", mt(161))
+upd(161, sender="team-back", next="team-back: look again")
+check("16 guard: …nor a write of another session's own lines", "look again" in mt(161)["next"], mt(161)["next"])
+rep16 = mg.check({"status": "open", "subject": "[home] x", "metadata": {"project": "projects/alpha", "owner": U["home-front"], "next": f"Oliver: paste {URL16}"}}, mg.Ctx(), touched={"next"})[0]
+check("16 guard: it is a key of GUARDS with a label, and check names it", "paste_unboxed" in mg.GUARDS and "paste_unboxed" in mg.LABELS and [p.key for p in rep16] == ["paste_unboxed"], rep16)
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": step scenario,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

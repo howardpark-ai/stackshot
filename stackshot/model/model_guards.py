@@ -24,6 +24,9 @@ The guards, each a key of GUARDS:
                  "In PowerShell:") passes the same command check as the step (step_commands.command_problem): a command is in backticks or a fence, a command bash for the host is written
                  `ssh -t <host> '<command>'`, a shell command says where it runs (PowerShell); with [steps] owner_shell = "sala-shell" a command is bash as typed in sala's Shell or `ssh <host> '<command>'`, no place is
                  asked for, and a PowerShell or Windows-only command outside ssh is refused; a `! ` line (pane form) is refused whatever the line says. A line that only mentions a command, and lines for other sessions, are not judged; only the lines a write sets are
+  paste_unboxed  a next line that starts with the owner's name and tells him to paste, enter or type a value (a URL, an address, a path or an id) written bare, outside backticks: the board draws a value alone in backticks in a copy box
+                 (step_commands.span_kind), so the line is refused with "put the value alone in backticks so it shows as a copy box". A value already in backticks, a line with no such verb, a name to click and lines for other
+                 sessions are not judged; only the lines a write sets (`windows_text`), so a line already stored never holds up a read or an unrelated update (the report counts it)
   next_wait      on an alive item a next line that reads as a wait (the precise list: wait for/on/until, waits for, waiting, blocked on/by, until <date or item>, until X merges/releases,
                  after X merges/releases, once X lands/merges/replies, on hold, and the instance's own [keywords.model_guards] wait_words) is refused; a negation passes; the broad list (when, once, after, until) is accepted and flagged (nothing is stored: audit_checks.wait_words reads the words from next)
   next_defers    a next line that defers on another open item in words (once / after / when / until / before, then a board#N) while `after` does not name that item: nothing would wake the mover when it
@@ -56,9 +59,9 @@ from stackshot.model import states as _states
 from stackshot.model import step_commands as _sc
 from stackshot.waits import waiting as _wt
 
-GUARDS = ("mover", "wait_input", "post_wake", "snooze", "filler", "no_end", "decision_hold", "mover_state", "owner_mover", "second_mover", "next_unnamed", "next_wait", "next_windows", "alarm", "description")
+GUARDS = ("mover", "wait_input", "post_wake", "snooze", "filler", "no_end", "decision_hold", "mover_state", "owner_mover", "second_mover", "next_unnamed", "next_wait", "next_windows", "paste_unboxed", "alarm", "description")
 LABELS = {"mover": "mover", "wait_input": "wait input", "post_wake": "post-wake mover", "snooze": "snooze", "filler": "filler", "no_end": "wait with no end",
-          "decision_hold": "decision that is parked", "mover_state": "agent mover on his state", "owner_mover": f"{_cfg.owner()} as mover with no step or ask", "second_mover": "second mover", "next_unnamed": "next line with no name", "next_wait": "wait in next", "next_windows": "his next line with a command that is not in backticks, does not say where it runs, runs on the wrong machine or is a `! ` line", "alarm": "alarming word", "description": "description not in bullets"}
+          "decision_hold": "decision that is parked", "mover_state": "agent mover on his state", "owner_mover": f"{_cfg.owner()} as mover with no step or ask", "second_mover": "second mover", "next_unnamed": "next line with no name", "next_wait": "wait in next", "next_windows": "his next line with a command that is not in backticks, does not say where it runs, runs on the wrong machine or is a `! ` line", "paste_unboxed": "his next line with a value to paste that is not alone in backticks", "alarm": "alarming word", "description": "description not in bullets"}
 CLOSED_NO_OUTCOME = "closed_no_outcome"
 STATE_FIELDS = frozenset({"needs", "hold", "wake", "after", "state", "mover", "then", "wait_kind", "wait_anchor", "wait_event", "ask_by", "cap_ok", "wait_basis", "waits", "wait_mode"})
 WAIT_SETTING = STATE_FIELDS - {"mover", "then", "cap_ok"}      # the fields that make or restate a wait: an update that sets none of them leaves an old ask_by with no kind standing as the wait's end (no_end)
@@ -1049,6 +1052,11 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             why_ = _sc.pane_problem(body, "next line", who_) or (_sc.command_problem(scoped, "next line", ctx.roster(), who_) if scoped else "")      # a `! ` line is refused with no run cue needed
             if why_:
                 add("next_windows", why_)
+                break
+        for _line, body in owner_next_lines(wtext, ctx.roster()):      # …and a value he is told to paste stands alone in backticks, where the board draws it in a copy box
+            why_ = _sc.paste_problem(body, "next line", _model.item_name(m))
+            if why_:
+                add("paste_unboxed", why_)
                 break
     if nxt and runs("next"):
         stepped = False      # a line with a name stands above: a bare `- ` or numbered line under it is a sub-line of that step
