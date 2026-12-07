@@ -7,10 +7,10 @@ local port from fixture data (no live store, no network) and measures the five c
   - the label "Queued for release" is shown in full where the cards' column is wide enough and as "Queued" where it is not, by the column's width (a container query on the
     cards' nav), not the window's; the column, the cards' size and the wording are the same with the panel closed as with it pinned (a closed panel's column is capped to the pinned one's);
   - the fifth card is Closed: the items closed in the last 14 days, the number alone on the top line and, on the label line right after the word "Closed", the count of closes not cleared yet
-    as green text "N new" (where the label line is too narrow for it, beside the number instead, the word never dropped; nothing at 0), also 60 px tall, with the count inside the card and not cut, in four cases (3 new of 40 closed, 12 new of 123,
+    as green text "N new" (always on the label line, never beside the number, cut with an ellipsis where the line is too narrow; nothing at 0), also 60 px tall, with the count inside the card and not cut, in four cases (3 new of 40 closed, 12 new of 123,
     123 new of 130, none new), at 1280, 800 and 390 px and in a 120 px card;
-  - the word "new" is never dropped: at 360, 480, 640, 768, 960, 1024, 1280 and 1440 px windows in 100, 110 and 125% zoom (the window's CSS width is the width over the zoom), the panel open and closed, with a closed count and a
-    new count of one to four digits each way, and again with a long invented stand-in for the word (the catalog's home.new_word), the Closed card shows the word whole (not display:none, not clipped, nothing over it), the badge inside the card
+  - the count never leaves the label line and the number keeps its 22 px: at 360, 480, 640, 768, 960, 1024, 1280 and 1440 px windows in 100, 110 and 125% zoom (the window's CSS width is the width over the zoom), the panel open and closed, with a closed count and a
+    new count of one to four digits each way, and again with a long invented stand-in for the word (the catalog's home.new_word), the Closed card shows the count on the label line, whole or cut with an ellipsis where the line is too narrow, the badge
     and clear of the number and the label, every card 60 px tall; HCARD_ONLY_NEWWORD=1 runs this part alone;
   - nothing runs past the screen's width;
   - the header and panel layout of every page (home, an item, a project, Projects, Closed, Search, runners, Audits), at 1280, 1010, 1000 and 390 px (1010: with a classic scrollbar a pinned panel's column is under 680 px and a closed one's over it), with the panel pinned and closed, without and with a classic
@@ -116,7 +116,6 @@ MEASURE = """() => {
               inNum: !!a.querySelector('b i'), cw: r.width - 2 * parseFloat(getComputedStyle(a).borderLeftWidth) - 2 * parseFloat(getComputedStyle(a).paddingLeft), badge: bd ? {text: bd.textContent, word: em.width > 1, left: br.left, right: br.right, top: br.top, bottom: br.bottom, cut: br.right > r.right - 1 || br.left < r.left || br.top < r.top || br.bottom > r.bottom || em.width <= 1, color: getComputedStyle(bd).color, border: getComputedStyle(bd).borderTopWidth, lblRight: tn ? lr.getBoundingClientRect().right : null, lblTop: tn ? lr.getBoundingClientRect().top : null, lblBottom: tn ? lr.getBoundingClientRect().bottom : null, numRight: b.right, numTop: b.top, numBottom: b.bottom} : null}; })};
 }"""
 SHORT_PX = 680     # the column width (the cards' nav) under which the card says "Queued": the same number as the container query in ui/render_brief.py (Board._css)
-WORD_PX = (79, 85, 92, 98)  # the card's content width up to which the count "3 new" moves up beside the number, by the count's digits (one, two, three, four or more): the same numbers as the container queries in ui/render_chrome.py (_hnew_css)
 def png_px(path, pts):
     """The (r, g, b) of the screenshot's pixels at pts [(x, y)] (an 8-bit PNG as Chromium writes it; no image library on the box)."""
     d = open(path, "rb").read(); pos = 8; idat = b""
@@ -164,7 +163,8 @@ try:
                     m = pg.evaluate(MEASURE); cs = m["cards"]; seen[tag] = m
                     hs = [c["h"] for c in cs]
                     check(f"{tag}: five cards, every one 60 px tall", len(cs) == 5 and all(abs(h - 60) < 0.01 for h in hs), hs)
-                    check(f"{tag}: no label wraps or is cut", all(c["lines"] == 1 and not c["cut"] for c in cs), [(c["label"], c["lines"], c["cut"]) for c in cs])
+                    check(f"{tag}: no label wraps, and none is cut but the Closed card's, whose label line holds the count and is cut with an ellipsis where it is too narrow", all(c["lines"] == 1 and (not c["cut"] or c is cs[4]) for c in cs), [(c["label"], c["lines"], c["cut"]) for c in cs])
+                    check(f"{tag}: the number has one size on all five cards", len({c["bfs"] for c in cs}) == 1 and cs[0]["bfs"] == "22px", [c["bfs"] for c in cs])
                     q, cl = cs[2], cs[4]; full = m["navw"] > SHORT_PX
                     check(f"{tag}: Queued for release is {'in full' if full else 'the short form'} at a column of {m['navw']} px", q["label"] == "Queued for release" and q["short"] == (not full), q)
                     check(f"{tag}: nothing runs past the screen", m["sw"] <= m["vw"] and all(c["right"] <= w + 0.5 for c in cs), (m["sw"], m["vw"]))
@@ -172,11 +172,10 @@ try:
                     check(f"{tag}: the last card is Closed with the 14-day count {n_closed}", cl["label"] == "Closed" and cl["num"] == str(n_closed), cl)
                     if n_new:
                         inner = cl["cw"]                                          # the card's content width, which the container queries measure
-                        up = inner <= WORD_PX[min(len(str(n_new)), 4) - 1]          # the label line is too narrow for the count: it sits on the number line, beside the number
-                        check(f"{tag}: the count reads '{n_new} new' in green text, whole, the word with it, inside the card and not cut, {'beside the number (the label line is too narrow)' if up else 'on the label line, right after Closed'} (content {inner:.0f} px)",
-                              bd and not cl["inNum"] and bd["text"] == f"{n_new} new" and bd["word"] and not bd["cut"] and bd["right"] <= cl["right"] - 1 and bd["left"] >= cl["left"] and bd["border"] == "0px" and bd["color"] != "rgba(0, 0, 0, 0)"
-                              and ((bd["left"] >= bd["numRight"] - 0.5 and bd["bottom"] <= bd["numBottom"] + 3 and bd["top"] >= cl["top"]) if up else
-                                   (bd["left"] >= bd["lblRight"] - 0.5 and bd["top"] >= bd["numBottom"] - 1 and abs(bd["top"] - bd["lblTop"]) <= 3)), cl)
+                        check(f"{tag}: the count reads '{n_new} new' in green text on the label line, right after Closed and under the number at every width, never beside the number, inside the card or cut with an ellipsis where the line is too narrow (content {inner:.0f} px)",
+                              bd and not cl["inNum"] and bd["text"] == f"{n_new} new" and bd["border"] == "0px" and bd["color"] != "rgba(0, 0, 0, 0)" and cl["bfs"] == "22px"
+                              and (bd["cut"] or cl["cut"] or (bd["word"] and bd["right"] <= cl["right"] - 1 and bd["left"] >= cl["left"]))
+                              and bd["left"] >= bd["lblRight"] - 0.5 and bd["top"] >= bd["numBottom"] - 1 and abs(bd["top"] - bd["lblTop"]) <= 3, cl)
                     else:
                         check(f"{tag}: no badge when no close is new", bd is None, cl)
                     print(f"  {tag}: column {m['navw']} px, card {cl['right'] - cl['left']:.0f} px (content {cl['cw']:.0f}), line {cl['nat']} px, heights {hs}, rows at {sorted({c['top'] for c in cs})}, queued {'Queued' if q['short'] else 'Queued for release'}, closed {cl['num']} ({cl['bfs']}) count {bd and bd['text']} (word {bd and bd['word']})")
@@ -196,7 +195,7 @@ try:
       const probe = [[re.left + 1, re.top + re.height / 2], [re.left + re.width / 2, re.top + re.height / 2], [re.right - 1, re.top + re.height / 2]].map(p => hit(document.elementFromPoint(p[0], p[1]))); hide.forEach(x => x[0].style.visibility = x[1]);
       const meet = (p, q) => p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5;
       return {...base, hnew: true, text: i.textContent, word: em.textContent.trim(), display: ci.display, visibility: ci.visibility, opacity: ci.opacity, eDisplay: ce.display, eVisibility: ce.visibility, eClip: ce.clipPath, eW: re.width, eH: re.height,
-              up: ci.position === 'absolute', inside: ri.left >= r.left && ri.right <= r.right - 1 && ri.top >= r.top && ri.bottom <= r.bottom, inView: ri.left >= 0 && ri.right <= base.vw, probe: probe,
+              up: ci.position === 'absolute', inside: ri.left >= r.left && ri.right <= r.right - 1 && ri.top >= r.top && ri.bottom <= r.bottom, inView: r.left >= 0 && r.right <= base.vw && Math.max(ri.left, R(sp).left) >= 0 && Math.min(ri.right, R(sp).right) <= base.vw, probe: probe,
               clearOfNumber: !meet(ri, rb), clearOfLabel: !meet(ri, l), labelLines: Math.round(l.height / 14) , labelCut: sp.scrollWidth > sp.clientWidth + 0.5, numCut: rb.right > r.right - 1 || rb.left < r.left, fs: ci.fontSize, bfs: getComputedStyle(b).fontSize,
               side: ci.position === 'absolute' ? (ri.left >= rb.right - 0.5 ? 'beside the number' : 'overlaps') : (ri.left >= l.right - 0.5 && Math.abs(ri.top - l.top) <= 3 ? 'on the label line' : 'misplaced')};
     }"""
@@ -220,17 +219,17 @@ try:
                             if panel == "closed": pg.click("#panel-open"); pg.mouse.move(cssw // 2, 500); settle(pg, 400)
                         elif panel == "open": pg.click("#panel-open"); settle(pg, 350)
                         m = pg.evaluate(NEWWORD); nw_seen[tag] = m
-                        want = {"text": m["text"] == f"{n_new} {word}", "word": m["word"] == word, "shown": m["display"] != "none" and m["visibility"] == "visible" and m["opacity"] == "1", "em shown": m["eDisplay"] != "none" and m["eVisibility"] == "visible" and m["eClip"] == "none",
-                                "em size": m["eW"] > 1 and m["eH"] > 1, "nothing covers or clips it": all(m["probe"]), "inside the card": m["inside"], "inside the screen": m["inView"], "clear of the number": m["clearOfNumber"], "clear of the label": m["clearOfLabel"],
-                                "number whole": not m["numCut"], "label whole": not m["labelCut"], "badge at least 9 px": float(m["fs"][:-2]) >= 8.99 or word != "new", "place": m["side"] in ("beside the number", "on the label line"), "one label line": m["labelLines"] <= 1} if m["hnew"] else {"badge drawn": False}
-                        check(f"{tag}: the word is shown, whole, inside the card ({m.get('side')}), clear of the number and the label", all(want.values()), ([k for k, v in want.items() if not v], m.get("fs"), m.get("bfs"), m.get("probe")))
+                        want = {"text": m["text"] == f"{n_new} {word}", "word": m["word"] == word, "shown": m["display"] != "none" and m["visibility"] == "visible" and m["opacity"] == "1",
+                                "whole inside the card, or cut by the label line's ellipsis": m["labelCut"] or (m["inside"] and all(m["probe"]) and m["eW"] > 1), "inside the screen": m["inView"], "clear of the number": m["clearOfNumber"],
+                                "number whole": not m["numCut"], "number 22 px": m["bfs"] == "22px", "badge 12 px": m["fs"] == "12px", "place": m["side"] == "on the label line", "one label line": m["labelLines"] <= 1} if m["hnew"] else {"badge drawn": False}
+                        check(f"{tag}: the count is on the label line ({m.get('side')}), the number 22 px, the badge 12 px, whole or cut with an ellipsis", all(want.values()), ([k for k, v in want.items() if not v], m.get("fs"), m.get("bfs"), m.get("probe")))
                         check(f"{tag}: five cards, every one 60 px tall, nothing past the screen", m["n"] == 5 and all(abs(h - 60) < 0.01 for h in m["heights"]) and m["sw"] <= m["vw"], (m["heights"], m["sw"], m["vw"]))
                         if SHOTS and word == "new" and (n_closed, n_new) == (40, 2) and w == 960 and z == 1.1 and panel == "closed":
                             pg.locator("header.top").screenshot(path=str(pathlib.Path(SHOTS) / "closed-card-960-110.png"))
                         ctx.close()
     ui_i18n.EN["home.new_word"] = NEW_WORD0
     n_up = sum(1 for m in nw_seen.values() if m.get("side") == "beside the number"); n_line = sum(1 for m in nw_seen.values() if m.get("side") == "on the label line")
-    check("the matrix reaches both arrangements: the count beside the number where the label line is too narrow and on the label line where it fits", n_up > 0 and n_line > 0, (n_up, n_line))
+    check("the matrix never puts the count beside the number: it is on the label line in every window", n_up == 0 and n_line == len(nw_seen), (n_up, n_line))
     print(f"  new word matrix: {len(nw_seen)} windows, {n_up} with the count beside the number, {n_line} on the label line")
     if os.environ.get("HCARD_ONLY_NEWWORD"):      # a quick run of this part alone
         print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); srv.should_exit = True; sys.exit(1 if fails else 0)
