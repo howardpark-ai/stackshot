@@ -1043,7 +1043,8 @@ def update_unlocked(
         wait_note += "\n(a relay or event wait stores no park flag: the wait is itself the park, until its day " + (_uw._dated(ask_by) or _uw._dated(meta.get("ask_by"))) + "; it ends when the notice arrives or on that day)"
     fc.call(_gates.gate_ask_on_wait, gid, item, meta, was_needs, closing)           # a decision asked of the owner on an item that still waits: the clear_wait hint
     watch_note = fc.call(h.watch_on_write, gid, item_was, meta, model_set, model_drop, debtor, sender.strip(), default="")   # the wait's record, the arrival that was shown
-    fc.call(_gates.gate_metadata, meta, creating=False)
+    refiled = bool(project) and project.strip().strip("/") != str((item_was.get("metadata") or {}).get("project") or "").strip().strip("/")      # a project change: judged against the boards (an item already filed there is not)
+    fc.call(_gates.gate_metadata, meta, creating=False, refile=refiled)
     lifted = "" if (ask or clear_ask or item.get("status") == "completed") else h.lift_ask(meta, refresh=bool(next), writer=next_writer, keeper=keeper_was)   # a client without the ask parameter
     if lifted and own_links and meta.get("ask") != ask_was:                  # the ask this call sets by the first line of next is judged as an ask given as a parameter is
         fc.call(_dg._gate_ask_links, meta.get("ask"), meta)

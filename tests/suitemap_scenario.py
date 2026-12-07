@@ -2541,6 +2541,7 @@ DOCUSE_ALLOW = {
     ("tests/create_mockup_number_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
     ("tests/create_by_no_date_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
     ("tests/create_one_pass_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
+    ("tests/create_other_board_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
     ("tests/create_page_notice_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
     ("tests/release_queue_scenario.py", "import *"): (1, "the release harness's own helpers; no function of the checkout is read through them by a docstring"),
     ("tests/release_scenario.py", "import *"): (1, "the release harness's own helpers; no function of the checkout is read through them by a docstring"),

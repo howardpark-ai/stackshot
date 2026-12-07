@@ -88,7 +88,7 @@ false}]; a step that waits on another item: next="my-x: ship the export once <bo
 until="<day, within {{CAP_DAYS}} days>"; work for the project's builder: leave mover out. subject: the work that closes the
 item, as a task, never a symptom, a statement, a should sentence or a question; the reply names one that reads so; no tag is asked for (the item's group comes from its project; a tag typed at the
 start of a subject anyway is stored as written and hidden wherever the title is shown). project must exist (create the page first; a page in a second brain is looked up in that brain's own
-copy, and taken unchecked while that copy cannot be read); a sub-page counts and shows on its hub's row. sender: your
+copy, and taken unchecked while that copy cannot be read); a project that lives on another of your boards is refused, naming that board (`project projects/x is on board b: pass board="b"`): pass that board; a sub-page counts and shows on its hub's row. sender: your
 own session (a cloud/Cowork session's cse_… id, or a pane's name or transcript UUID); the server records it as the
 item's creator (a background agent may create items too). mover: who moves the item now (and then= after his answer or
 step, kept only while he is the mover: on an item a session moves it is dropped, with a note in the reply); a front agent gets no hand-off notice, so a create from another session that sets mover or then to a front agent gets the project's builder instead (the reply and History say so; send it again
