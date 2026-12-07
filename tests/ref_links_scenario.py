@@ -133,6 +133,14 @@ for what, bad in BAD.items():
     refused_nw(f"1 update: {what} is refused, the refusal names links and shows the form", 3, lambda bad=bad: upd(3, links=bad), "Refused", "links", FIX)
     refused(f"1 create: {what} is refused", lambda bad=bad: _wt_create._create(subject="[home] bad links", description=DESC, project="projects/alpha", owner="home-front", next="team-back: build it", needs=["team-back"], links=bad), "Refused", "links")
 refused("1 update: a bad value that is no JSON string is refused", lambda: upd(3, links="not json"), "links must be a list")
+G = "https://mail.google.com/mail/"
+for what, url in {"the API draft id (compose=r- in the query)": G + "u/0/?compose=r-123456789#inbox", "the API draft id (compose=r- in the fragment)": G + "u/0/#drafts?compose=r-123456789",
+                  "the email address in the path": G + "u/me@example.com/#drafts/FMfcgzQbcGxyz", "the email address in the path, escaped": G + "u/me%40example.com/#all/FMfcgzQbcGxyz"}.items():
+    refused_nw(f"1 update: a Gmail address with {what} is refused and names the working forms", 3, lambda url=url: upd(3, links=[{"label": "Gmail draft", "url": url}]),
+               "Refused", "links", "404", "https://mail.google.com/mail/?authuser=<email address>#drafts/<message id>", "#all/<thread id>")
+for what, url in {"authuser and #drafts": G + "?authuser=me@example.com#drafts/FMfcgzQbcGxyz", "authuser and #all": G + "?authuser=me%40example.com#all/FMfcgzQbcGxyz", "a numeric account index and #all": G + "u/0/#all/FMfcgzQbcGxyz",
+                  "a numeric account index and #drafts": GMAIL, "a compose that is no draft id": G + "u/0/?compose=new#inbox", "another host that holds the same words": "https://example.com/mail/u/me@example.com/?compose=r-1"}.items():
+    check(f"1 update: a Gmail address with {what} passes", upd(3, links=[{"label": "Gmail draft", "url": url}]) is not None and mt(3).get("links") == [{"label": "Gmail draft", "url": url}], mt(3))
 check("1 update: five links and a 40-character label pass", upd(3, links=[{"label": "x" * 40, "url": f"https://example.com/{i}"} for i in range(5)]) is not None and len(mt(3)["links"]) == 5, mt(3))
 try:
     upd(3, links=[{"label": "a", "url": "http://x"}, {"label": "", "url": CANVAS}]); check("1 update: two faults are both named", False)
@@ -161,6 +169,8 @@ item(6, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-ba
 ref_before = ui_render.question_ref(rd(6) | {"gid": "a6"})
 out = _wt_update.stackshot_update(item_id="a6", sender="home-front", links=LINKS)
 check("3 update: changing the links of a decision on his move takes it off his move in the same call, as a draft or options change does", "this write changed its links" in out and "ask" not in mt(6) and "links" not in mt(6), out[-700:])
+check("3 update: ...the ask, its options, the new links and `decision` in needs all go, and the mover is no longer him (reproduction of the reported write)",
+      all(k not in mt(6) for k in ("ask", "options", "links")) and "decision" not in mt(6).get("needs", []) and mt(6).get("mover") != "Oliver", mt(6))
 item(8, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back", links=LINKS)
 check("3 form: a form drawn before the links changed carries another reference than the card as it stands now", ref_before != ui_render.question_ref(rd(8) | {"gid": "a8"}), None)
 a8 = json.loads(raw(8)); a8["metadata"].pop("links")
