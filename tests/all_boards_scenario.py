@@ -396,8 +396,12 @@ try:
         want = sel.group(1).split(".")[1:] if sel and sel.group(1).startswith("li.") else None
         rows_of = lambda html_: re.findall(r'<li class="([^"]*)"[^>]*>(?:(?!</li>).)*?<a class="ir-link"', html_, re.S)
         every = [c for b in (*NB.values(), *DB.values()) for c in rows_of(b)]
+        # the document-level list click handler's own text (up to the panel's own click handler): its row lookup, not any other use of ROW in the script
+        h0 = rp.find("document.addEventListener('click',function(e){if(e.defaultPrevented")
+        h1 = rp.find("P.addEventListener('click'", h0)
+        handler = rp[h0:h1] if h0 >= 0 and h1 > h0 else ""
         check("... the panel's click handler and its row helpers read one row selector (ROW), and every New and Last 14 days row with an item link, this board's and another's, matches it: its title opens the panel on this page, never a page of its own",
-              want is not None and "a.closest(ROW)" in rp and len(every) == 6 and all(set(want) <= set(c.split()) for c in every), (sel and sel.group(1), every))
+              want is not None and "a.closest(ROW)" in handler and "li.irow.hrow" not in handler and len(every) == 6 and all(set(want) <= set(c.split()) for c in every), (sel and sel.group(1), every))
         check("... a board that did not answer is grey with its reason and still a link to its own Closed page", 'class="bsec off"' in section(rp, "lag") and 'href="/closed?board=lag"' in section(rp, "lag") and 'href="/closed?board=gone"' in section(rp, "gone") and 'href="/closed?board=bad"' in section(rp, "bad") and "board-lag" in rp and "lag" not in NB and "lag" not in DB, section(rp, "lag")[:300])
         # a board of an older release sends no New rows: its New close is a link to its own page, never a Clear that cannot work
         _was = DATA["side"]
