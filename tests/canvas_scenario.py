@@ -72,11 +72,11 @@ CANVAS_STORE = T / "state/canvas"
 
 
 def tree(*roots):
-    """{path: hash} of every file under the instance's folders; lock files and the request log (a line for every request) left out."""
+    """{path: hash} of every file under the instance's folders; lock files and the request logs (state/requests, state/arrivals: a line for every request, GET included, kept as a record of requests and not as the board's state; a standby writes neither, which the requestlog and arrivals suites check) left out."""
     out = {}
     for base in roots or ("state", "store", "secrets", "brain"):
         for p in sorted((T / base).rglob("*")):
-            if p.is_file() and not p.name.endswith(".lock") and not str(p.relative_to(T)).startswith(("state/requests/", "state/access/")):
+            if p.is_file() and not p.name.endswith(".lock") and not str(p.relative_to(T)).startswith(("state/requests/", "state/arrivals/", "state/access/")):
                 out[str(p.relative_to(T))] = hashlib.sha256(p.read_bytes()).hexdigest()
     return out
 
