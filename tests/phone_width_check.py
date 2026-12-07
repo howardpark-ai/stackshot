@@ -502,11 +502,11 @@ with sync_playwright() as p:
       if (c.textContent.split('\\n').length < 6) o.push('lines lost');
       const k = document.querySelector('li.hrow .cmd pre code'); if (k && !/mono/i.test(getComputedStyle(k).fontFamily)) o.push('a command block is not monospace: ' + getComputedStyle(k).fontFamily);
       return o; }"""
-    NEW_WORD_PX = 79          # the card's content width up to which the Closed card's one-digit count "5 new" moves up beside the number (the label line is too narrow for it): the number of the container query in ui/render_chrome.py _hnew_css (ui_kit_scenario checks it)
     CARDS_JS = """[...document.querySelectorAll('#counts a.hcard')].map(a => { const r = a.getBoundingClientRect(), bb = a.querySelector('b'), b = bb.getBoundingClientRect(), sp = a.querySelector('span'), spr = sp.getBoundingClientRect(), nw = a.querySelector('i.hnew'),
         nr = nw ? nw.getBoundingClientRect() : null, em = nw ? nw.querySelector('em').getBoundingClientRect() : null, tn = [...sp.childNodes].find(x => x.nodeType === 3), lr = document.createRange(); if (tn) lr.selectNodeContents(tn);
         const label = [...sp.childNodes].filter(x => !(x.nodeType === 1 && x.matches('i.hnew'))).map(x => x.textContent).join('').trim(), cs = nw ? getComputedStyle(nw) : null, cw = r.width - 2 * parseFloat(getComputedStyle(a).borderLeftWidth) - 2 * parseFloat(getComputedStyle(a).paddingLeft);
         return {href: a.getAttribute('href'), n: bb.textContent, label: label, top: Math.round(r.top), w: Math.round(r.width), cw: Math.round(cw * 10) / 10, h: Math.round(r.height), bh: Math.round(b.height), new: nw ? nw.textContent : '', hdr: !!a.closest('header.top'),
+                bfs: getComputedStyle(bb).fontSize, sfs: getComputedStyle(sp).fontSize, ltop: Math.round(lr.getBoundingClientRect().top * 10) / 10, ntop: nw ? Math.round(nr.top * 10) / 10 : null,
                 numOnly: !!nw && !bb.querySelector('i') && bb.textContent === a.querySelector('b').textContent, onLabelLine: !!nw && cs.position !== 'absolute' && nr.top >= b.bottom - 1 && nr.left >= lr.getBoundingClientRect().right - 0.5 && Math.abs(nr.top - lr.getBoundingClientRect().top) <= 3,
                 inside: !!nw && nr.right <= r.right - 1 && nr.left >= r.left && nr.top >= r.top && nr.bottom <= r.bottom, up: !!nw && cs.position === 'absolute', beside: !!nw && nr.left >= b.right - 0.5 && nr.bottom <= b.bottom + 3 && nr.top >= r.top, cut: !!nw && (sp.scrollWidth > sp.clientWidth + 0.5 || nr.width < 5), word: !!nw && em.width > 1,
                 plain: !!nw && cs.borderTopWidth === '0px' && cs.backgroundColor === 'rgba(0, 0, 0, 0)', green: !!nw && cs.color !== getComputedStyle(sp).color}; })"""
@@ -603,8 +603,10 @@ with sync_playwright() as p:
             check(f"{tag}: the cards in order, each the number over its label and a link: #your-move, #agents-at-work, #queued-release, #waiting-list, /closed (with its 5 new closes); each 60 px tall, the number on one line",
                   [(c['href'], c['label']) for c in cd] == [('#your-move', 'Your move'), ('#agents-at-work', 'On agent'), ('#queued-release', 'Queued for release'), ('#waiting-list', 'Waiting'), ('/closed', 'Closed')]
                   and cd[4]['new'] == '5 new' and all(c['hdr'] and c['h'] == 60 and c['bh'] <= 32 for c in cd), cd)
-            check(f"{tag}: the Closed card's count is green text, whole inside the card, never clipped, and the word 'new' always with it: on the label line, right after the word Closed and under the number, where the card's content is over {NEW_WORD_PX} px, beside the number above the label under it ({cd[4]['cw']} px here)",
-                  cd[4]['numOnly'] and cd[4]['inside'] and not cd[4]['cut'] and cd[4]['plain'] and cd[4]['green'] and cd[4]['word'] and cd[4]['up'] == (cd[4]['cw'] <= NEW_WORD_PX) and (cd[4]['beside'] if cd[4]['up'] else cd[4]['onLabelLine']), cd[4])
+            check(f"{tag}: the Closed card's count is green text, always on the label line right after the word Closed and under the number (never beside the number, never moved up: {cd[4]['cw']} px of room here), whole inside the card or cut with an ellipsis where the line is too narrow for it",
+                  cd[4]['numOnly'] and (cd[4]['inside'] or cd[4]['cut']) and cd[4]['plain'] and cd[4]['green'] and not cd[4]['up'] and cd[4]['onLabelLine'], cd[4])
+            check(f"{tag}: the Closed card has the type sizes of the other four: the number {sorted({c['bfs'] for c in cd})} and the label {sorted({c['sfs'] for c in cd})} are one size across the five cards",
+                  len({c['bfs'] for c in cd}) == 1 and len({c['sfs'] for c in cd}) == 1, cd)
             check(f"{tag}: the cards are one width, on one row (two rows of three and two on a phone), and the header holds title, rendered line, cards and search in that order",
                   len({c['w'] for c in cd}) == 1 and len({c['top'] for c in cd}) == (2 if w < 481 else 1) and pg.evaluate("(() => { const t = s => document.querySelector(s).getBoundingClientRect().top; return t('header.top .site') <= t('header.top .rline') && t('header.top .rline') < t('#counts') && t('#counts') < t('header.top .sbox'); })()"), cd)
             pg.click('#counts a[href="#waiting-list"]'); pg.wait_for_timeout(100)
@@ -735,6 +737,14 @@ with sync_playwright() as p:
           and c120[4]['new'] == '5 new' and c120[4]['word'] and c120[4]['numOnly'] and c120[4]['onLabelLine'] and c120[4]['inside'] and not c120[4]['cut'] and c120[4]['plain'] and c120[4]['green']
           and all(not c['new'] for c in c120[:4]), c120)
     ctx.close()
+    # ---- the Closed card keeps the type sizes of the other four cards, and its "N new" stays on the label line, at a desktop width with the side panel open and at a phone's 390 px ----
+    for w in (1280, 900, 390):
+        ctx = br.new_context(viewport={"width": w, "height": 900}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.wait_for_timeout(150)
+        cs = pg.evaluate(CARDS_JS)
+        check(f"closed card sizes {w}: the panel is {'open' if w >= 800 else 'a closed drawer'}; the number and the label have one font size across the five cards ({sorted({c['bfs'] for c in cs})}, {sorted({c['sfs'] for c in cs})}), and the 'new' count has the label's top ({cs[4]['ntop']} and {cs[4]['ltop']}), not the number's",
+              len(cs) == 5 and pg.evaluate("document.body.classList.contains('panel-pin')") == (w >= 800) and len({c['bfs'] for c in cs}) == 1 and len({c['sfs'] for c in cs}) == 1 and cs[4]['bfs'] == '22px' and cs[4]['sfs'] == '12px'
+              and cs[4]['new'] == '5 new' and cs[4]['ntop'] is not None and abs(cs[4]['ntop'] - cs[4]['ltop']) <= 3 and cs[4]['onLabelLine'] and not cs[4]['up'], cs)
+        ctx.close()
     # ---- an answer sent from the home page stays on it: the server's redirect brings ?sent=<code>&item=&name= back to the board; the page shows the item page's notice naming the item,
     # then drops the query from the address; the form's `back` is the page's own path and the row's id as the form is sent ----
     for w in (360, 1440):

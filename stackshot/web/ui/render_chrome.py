@@ -1,6 +1,7 @@
 """The panel, header and chrome helpers of ui/render.py: the title bar buttons, the folds and section heads, the site title, the side panel frame, its order and open state, the language switch and the
 answer-box pieces every page shares. render.py imports every name below back, so `render.apply_lang` and the rest keep working. This module imports render_text and render_state, never render.py."""
 import json, re
+from urllib.parse import quote
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import explain as _xp   # the "?" control that holds a page's explainer text (explain.py)
 from stackshot.web.ui import colortool as _ct   # the shared color tool's settings and script blocks (ui/colortool.py, shared/colortool.js)
@@ -81,6 +82,12 @@ def _landing() -> str:
     """Where the logo goes: `/`, the page of every board the person is on, on a server that offers one (routes/my_boards.py enabled); else this board's own home."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return "/" if _mb.enabled() else under("/")
+def _back_to_panel(key: str) -> str:
+    """The button that goes from an item's own page to the same item open in the home page's side panel: `/?item=<board>/<key>` in the `/` shell (routes/my_boards_links.py item_at), `<board's home>?item=<key>` on a
+    server that offers no shell (the board's own home draws the panel there too, and the panel's Full screen is what leads here)."""
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    href = _mb.item_at(key) if _mb.enabled() else under("/") + "?item=" + quote(key, safe="")
+    return f'<div class="bback"><a class="b" href="{esc(href)}">{esc(_t("brief.back"))}</a></div>'
 def _view(path: str) -> str:
     """The address of a view the side panel, the count cards and a project's name link to (`/audits`, `/runners`, `/projects`, `/<page key>`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
@@ -177,39 +184,8 @@ def apply_panel_order(page: str, order) -> str:
     it = iter(want)
     return _PSEC_RX.sub(lambda m: secs[next(it)].group(0), page)
 
-# The Closed card's "N new" sits on the label line, right after the word Closed. Where that line is too narrow for it (the card's content width, which a container query on the card measures,
-# is at or under a limit that grows with the count's digits), "N new" moves up to the number line, beside the number: never clipped, never cut to the bare count. The word is the
-# page's own, the string catalog's "home.new_word" in the person's language (_new_word); the limits below are the English word's (79 px for a count of one digit, 6 more for each digit up to four) plus the room a longer word needs, estimated
-# per character at the badge's size (a wide character, as east-asian text has, takes 12 px, any other 7: the English word's 21 px is within the limits as they were), so a longer word
-# only moves up sooner. The row then needs the number's width, the count and the word (the card's --need, estimated in px at the full sizes: 22 px digits, 12 px badge); where the card's
-# content (and the 6 px of its side padding the badge may use) is narrower than that, both shrink in that proportion (the badge never under 9 px unless the word is so long that the number would then fall under its 6 px; the number then takes what the badge leaves, --nk and --bk), so the whole stays inside the card. The card is 60 px tall and its label one line either way.
-def _new_word():
-    """The word after the Closed card's count as the page says it, in the request's language: the catalog's "home.new_word" without its leading space."""
-    return _t("home.new_word").strip()
-_HNEW_LIMITS = (79, 85, 92, 98)
-_HNEW_DIGIT_PX, _HNEW_SMALL_DIGIT_PX, _HNEW_SPACE_PX, _HNEW_CHAR_PX, _HNEW_WIDE_PX = 15.4, 7.2, 3.4, 7, 12
-def _word_px(word):
-    """The room a word takes in the badge, estimated: 7 px a character, 12 for a wide (east-asian) one."""
-    import unicodedata
-    return sum(_HNEW_WIDE_PX if unicodedata.east_asian_width(c) in "WF" else _HNEW_CHAR_PX for c in word)
-def _hnew_need(n, new, word=None):
-    """The number line's need in px, for the Closed number `n` and the count `new`, at the full sizes, without the 4 px between them: the card's --need."""
-    return round(_HNEW_DIGIT_PX * len(str(n)) + _HNEW_SMALL_DIGIT_PX * len(str(new)) + _HNEW_SPACE_PX + _word_px(_new_word() if word is None else word))
-def _hnew_parts(n, new, word=None):
-    """The card's --nk (the number's width in px at its full 22 px size) and --bk (the badge's width per px of its font size: its digits, the space and the word at the full 12 px, over 12), for the narrow rules."""
-    full = _HNEW_SMALL_DIGIT_PX * len(str(new)) + _HNEW_SPACE_PX + _word_px(_new_word() if word is None else word)
-    return round(_HNEW_DIGIT_PX * len(str(n)), 1), round(full / 12, 2)
-_HNEW_BF = "min(max(9px,min(12px,calc((100cqw + 2px) * 12 / var(--need,1)))),calc((100cqw + 2px - var(--nk,0) * 6px / 22) / var(--bk,1)))"      # the badge's font size: shrinks with the card as the number does, but never under 9 px, so a big count stays readable; the last term lets a very long word go under 9 px rather than leave the number under its own 6 px floor (the pair must fit)
-_HNEW_UP = ("a.hcard i.hnew{position:absolute;top:9px;right:12px;margin:0;font-size:" + _HNEW_BF + "}"
-            "@supports (left:anchor(--hcn right)){a.hcard i.hnew{position-anchor:--hcn;left:calc(anchor(right) + 4px);right:auto;top:auto;bottom:calc(anchor(bottom) + 2px)}}"
-            "a.hcard:has(i.hnew) b{font-size:min(22px,max(6px,calc((100cqw + 2px - var(--bk,0) * " + _HNEW_BF + ") * 22 / var(--nk,1))))}")      # the number takes what the badge at its own size leaves, so the pair stays inside the card
-def _hnew_css(word=None):
-    """The rules that move the Closed card's "N new" up beside the number where the label line is too narrow for it, for the word `word` (default: the catalog's, _new_word)."""
-    extra = max(0, _word_px(_new_word() if word is None else word) - 21)
-    out = []
-    for lim, cls in zip(_HNEW_LIMITS, ("", ".w2", ".w3", ".w4")):
-        out.append(f"@container hcard (max-width:{lim + extra}px){{{_HNEW_UP.replace('a.hcard i.hnew', 'a.hcard i.hnew' + cls).replace('a.hcard:has(i.hnew)', 'a.hcard:has(i.hnew' + cls + ')')}}}")
-    return "".join(out)
+# The Closed card's "N new" sits on the label line, right after the word Closed, at every width. A label line too narrow for it is cut with an ellipsis (a.hcard span); the count never moves up beside the number
+# and the number keeps the 22 px every card has.
 def _scoped(css: str, prefix: str) -> str:
     """css (plain rules, no at-rules) with `prefix` put before every selector."""
     return re.sub(r"([^{}]+)\{([^{}]*)\}", lambda m: ",".join(prefix + x.strip() for x in m.group(1).split(",")) + "{" + m.group(2) + "}", css)

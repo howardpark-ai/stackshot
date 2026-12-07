@@ -660,6 +660,7 @@ def update_unlocked(
         for i in bad_rw:
             reword_ix.pop(i, None)
         his_added: list[str] = []
+        his_at: dict[str, list[str]] = {}      # the old line of his a reword replaces, by its key: the new words, to stand where it stood
         for i, text in his_rw.items():      # the old step is dropped by this write (its History line says so) and the new words are a step at the end of the sender's lines; the front-agent check reads them as any new step
             reword_ix.pop(i, None)
             new_lines = _fg.fix_long_owner_lines(text, open_keys, _model.item_name(meta)) if _writes.session_next() else text
@@ -669,12 +670,15 @@ def update_unlocked(
                 continue
             drop_ix.append(i)
             his_added.extend(_steps.split(new_lines))
-            _calls.fixed("step-reworded", f"the reword of {_model.item_name(meta)}'s step {i + 1} was done as drop plus add: the old step is dropped and shows as dropped, and the new words are a new step at the end "
+            his_at[_steps.key(steps_old[i]["text"])] = _steps.split(new_lines)
+            _calls.fixed("step-reworded", f"the reword of {_model.item_name(meta)}'s step {i + 1} was done as drop plus add: the old step is dropped and shows as dropped, and the new words are a new step with a new number, drawn where the old line stood (at the end when the call gives next) "
                          f"(\"{_clip_line(_steps.first_line(steps_old[i]['text']), 70)}\" → \"{_clip_line(_steps.first_line(new_lines), 70)}\")", fields=["reword"])
         if his_added:
             gone_k = {_steps.key(steps_old[i]["text"]) for i in drop_ix}
-            own_kept = "\n".join(e for e in _steps.split(_nl.text_of(meta, next_writer, keeper_was, _handoff.ho_same)) if _steps.key(e) not in gone_k)
-            next = _with_lines(next, own_kept, his_added, (open_keys - gone_k) | {_steps.key(x) for x in _steps.split(next)}, next_drop or clear_next)
+            own_all = _steps.split(_nl.text_of(meta, next_writer, keeper_was, _handoff.ho_same))
+            in_place = not (next.strip() or next_drop or clear_next) and any(_steps.key(e) in his_at for e in own_all[1:]) and _steps.key(own_all[0]) not in his_at      # the call gives no next, and the old line is not the first (his step first in next is the gate's to allow, so that case stays as it was, at the end): the new words stand where the old line stood among the sender's own lines (a next the call gives has its own order, and they go at its end)
+            own_kept = "\n".join(x for e in own_all for x in (his_at[_steps.key(e)] if in_place and _steps.key(e) in his_at else ([] if _steps.key(e) in gone_k else [e])))
+            next = own_kept if in_place else _with_lines(next, own_kept, his_added, (open_keys - gone_k) | {_steps.key(x) for x in _steps.split(next)}, next_drop or clear_next)
             next_drop = False
         proofs = dict(meta["step_proof"]) if isinstance(meta.get("step_proof"), dict) else {}
         for i, text in reword_ix.items():
