@@ -173,10 +173,18 @@ _SENT = re.compile(r"[A-Za-z0-9_-]{1,40}")      # an answer's notice code (`deci
 
 
 def item_at(key: str, sent: str = "") -> str:
-    """Where this server's board's item `key` is in the shell: `/?board=<name>&item=<key>`, the board's page with the item's brief open on load (`_item_query`). With the `sent` code of an answer it is where an answer sent from
-    a row returns to, `/?sent=<code>&item=<key>&scope=<name>`: the page keeps the board as its scope and names the item in its notice (`asked` reads `scope` once a `sent` is there)."""
+    """Where this server's board's item `key` is in the shell: `/?item=<name>/<key>`, the page of every board with that board's item open in its brief panel on load. It names the board in the item, never in `board=`, so
+    following it leaves the home page's board chip as it was (the chip is the person's click or a `?board=` they wrote). With the `sent` code of an answer it is where an answer sent from a row returns to,
+    `/?sent=<code>&item=<key>&scope=<name>`: the page keeps the board it was sent from as its scope and names the item in its notice (`asked` reads `scope` once a `sent` is there)."""
     n = quote(own_name(), safe="")
-    return f"/?sent={quote(sent, safe='')}&item={quote(key, safe='')}&scope={n}" if sent else f"/?board={n}&item={quote(key, safe='')}"
+    return f"/?sent={quote(sent, safe='')}&item={quote(key, safe='')}&scope={n}" if sent else f"/?item={n}/{quote(key, safe='')}"
+
+
+def item_open(key: str, sent: str = "") -> str:
+    """Where an old item link `/<board>/items/<key>` (or the root's `/items/<key>`) goes: `item_at`, and with the `sent` code of an answer its notice, `/?sent=<code>&item=<name>/<key>`, with no `scope`: an address someone
+    opens sets no board chip."""
+    n = quote(own_name(), safe="")
+    return f"/?sent={quote(sent, safe='')}&item={n}/{quote(key, safe='')}" if sent else item_at(key)
 
 
 def sent_at(request: Request, key: str, sent: str) -> str:
@@ -204,14 +212,15 @@ def own_home() -> str:
 
 
 def item_redirect(request: Request, key: str) -> Response | None:
-    """The answer of an item's page `/<board>/items/<key>` on a server that offers the shell: a 302 to `item_at` (its `?sent=<code>`, an answer's notice, kept), one hop, to a page that carries no mark and so never comes back. None where
-    the page is drawn: no shell, or an address that is not the board's own (`/items/<key>` at the root). Only a GET gets here; the item's `/brief`, `/answer-frame` and every POST are other routes and are never moved."""
+    """The answer of an item's page on a server that offers the shell: a 302 to `item_open` (its `?sent=<code>`, an answer's notice, kept), one hop, to a page that carries no mark and so never comes back, and sets no board chip.
+    `/<board>/items/<key>` and the root's `/items/<key>` alike: a bare number at the root is this server's own board's, as `own_name` is for every bare id here. None where the page is drawn: no shell, or `/items/<key>?board=<name>`
+    (the item's own page, for the board it names; any other name is the one 404). Only a GET gets here; the item's `/brief`, `/answer-frame` and every POST are other routes and are never moved."""
     if not enabled():
         return None
-    if not request.scope.get("board_own_address"):
-        return needs_board(request)      # `/items/<key>` at the root: drawn for `?board=<name>`, else every board
+    if not request.scope.get("board_own_address") and named_boards(request):
+        return needs_board(request)      # `/items/<key>?board=<name>`: drawn for that board, another name is a 404
     sent = request.query_params.get("sent") or ""
-    return RedirectResponse(item_at(key, sent if _SENT.fullmatch(sent) else ""), status_code=302, headers=_HEADERS)
+    return RedirectResponse(item_open(key, sent if _SENT.fullmatch(sent) else ""), status_code=302, headers=_HEADERS)
 
 
 def canvas_at(number: int | str, version: str | None = None) -> str:

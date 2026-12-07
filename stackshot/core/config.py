@@ -1454,7 +1454,7 @@ RESTART_ONLY: dict[str, str] = {
     "instance.owner_aliases": "",
     "members": "",                                # the members are read into the tool texts at start (and a sign-in address is a person's: the list is as restart-only as the keys it replaces)
     "steps": "",                                  # the shell rule is written into the create and update descriptions at start
-    "instance.board_url": "",                     # with [web] path_prefix set, it carries the prefix too (https://host/<name>): every link a tool text, a mail or a GitHub issue holds starts there
+    "instance.board_url": "",                     # the site root (https://host), no board name after it: every item link a tool text, a mail or a GitHub issue holds is <it>/?item=<board name>/<n> (ghsync.item_link); an old value ending in the name is read the same
     "web.path_prefix": "",                        # the pages' address prefix is read once, when the web package is imported
     "instance.machine": "",                       # written into a temporary id (board-tmp-<machine>#<n>) and its page address
     "instance.timezone": "after ./install.sh units",   # (and anchor-hub's unit TZ)

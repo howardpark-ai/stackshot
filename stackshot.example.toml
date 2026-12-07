@@ -10,7 +10,7 @@
 name = "stackshot"                       # the product, written lowercase in prose; the claude.ai connector's display name is set on claude.ai, not read from here
 title = "stackshot"                      # the board page's title and heading
 timezone = "UTC"                         # an IANA zone name (e.g. "Europe/Berlin", "America/New_York"): every time the board, the hub or a notice prints, and the zone every date and clock check reads. UTC when unset
-board_url = "https://stackshot.example.com"
+board_url = "https://stackshot.example.com"       # the site root, no board name after it: an item link is written <board_url>/?item=<board name>/<n>
 machine = ""                             # the server box's name, e.g. "main-box": an item created while GitHub was down reads board-tmp-<machine>#<n>
                                          # until it takes its issue number. Lowercase letters, digits and hyphens; "" = "local". Restart-only
 font_css = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"

@@ -399,7 +399,8 @@ def _audiences() -> set[str]:
     u = urlsplit(url)
     if not (u.scheme and u.netloc):
         return set()
-    return {url, f"{u.scheme.lower()}://{u.netloc.lower()}"}
+    from stackshot.github import ghsync as _gh
+    return {url, f"{u.scheme.lower()}://{u.netloc.lower()}", _gh.board_base(url)}      # the address as written, the origin, and the board's address with its name (the old board_url form): a claim signed with any of them holds
 
 
 def _refuse(why: str, status: int = 401) -> tuple[int, dict[str, Any]]:

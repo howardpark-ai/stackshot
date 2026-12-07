@@ -117,7 +117,7 @@ MW._path = lambda gid: _Exists()
 BASE = "https://board.example.org"
 with named("zebra"):
     out = MW._link_ids(f"see zebra#7, {BW}#8 and other#9")
-    check("link: both forms are linked as written, another name is left", out == f"see [zebra#7]({BASE}/items/7), [{BW}#8]({BASE}/items/8) and other#9", out)
+    check("link: both forms are linked as written, another name is left", out == f"see [zebra#7]({BASE}/?item=zebra/7), [{BW}#8]({BASE}/?item=zebra/8) and other#9", out)
     check("unlink: a pasted [zebra#N] link unlinks to plain", MW._unlink_ids(f"a [zebra#7]({BASE}/items/7) b") == "a zebra#7 b", MW._unlink_ids(f"a [zebra#7]({BASE}/items/7) b"))
     check(f"unlink: a pasted [{BW}#N] link unlinks to plain", MW._unlink_ids(f"a [{BW}#7]({BASE}/items/7) b [{BW}#8]({BASE}/items/g8)") == f"a {BW}#7 b {BW}#8")
     check("unlink: another name's link and a number that differs stay", MW._unlink_ids(f"[other#7]({BASE}/items/7) [zebra#7]({BASE}/items/8)") == f"[other#7]({BASE}/items/7) [zebra#7]({BASE}/items/8)")
