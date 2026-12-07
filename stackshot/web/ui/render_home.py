@@ -535,6 +535,12 @@ class HomeMixin:
                else f'<span class="tip ir-age" data-at="{int(rec["at"])}" data-b="{b}" data-tip="{tip}" title="">{esc(_i18n.fmt_span(sec))}</span>')
         line = (f'<span class="ir-pill" data-at="{int(rec["at"])}" data-b="{b}" data-w-ok="{esc(words[_lastact.OK])}" data-w-warn="{esc(words[_lastact.WARN])}" data-w-bad="{esc(words[_lastact.BAD])}">{esc(words[b])}</span>'
                 f'<span class="ir-lwhat">{esc(_t("home.last", what=rec["what"], time=clock))}</span>')
+        try: ct = float(r.get("confirmed") or 0)      # a confirm is no activity, but its time shows after the row's own when it is later
+        except (TypeError, ValueError): ct = 0.0
+        if rec["at"] < ct <= self.now.timestamp() + _lastact.SKEW_S:
+            try: cc = datetime.datetime.fromtimestamp(ct, self.now.tzinfo)
+            except (ValueError, OverflowError, OSError): return age, line
+            line += f'<span class="ir-lwhat ir-lconf"> · {esc(_t("home.confirmed", time=f"{cc:%H:%M}" if cc.date() == self.now.date() else self.when(ct)))}</span>'
         return age, line
     def home_row(self, r, mod, which, flags=False, named=False):
         """One row of Your move (which = home.YOUR_MOVE), On agent or Waiting: the one row (ui/kit.py). Line one: `#id title` (wrapping, never cut) and the age since the row's state began at the right (a stamp the page

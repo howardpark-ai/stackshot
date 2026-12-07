@@ -48,6 +48,7 @@ from stackshot.service import recycle as _recycle_svc
 from stackshot.service import merge_progress as _merge_progress
 from stackshot.web import home as _home
 from stackshot.web import search as _search
+from stackshot.web.tools import anchors as _tool_anchors
 from stackshot.web.tools import get as _tool_get
 from stackshot.web.tools import notes as _tool_notes
 from stackshot.web.tools import text as _wttext
@@ -487,6 +488,7 @@ def install_late() -> None:
         gate_options=_late_in(_wait_gates, "_gate_options"),
         lift_ask=_late_in(_asks, "_lift_ask"),
         machine_note=_late_in(_wait_gates, "_machine_note"),
+        pr_anchor_note=_late_in(_tool_anchors, "_pr_anchor_note"),
         model_guards_on=_late_in(_item_read, "_model_guards_on"),
         nag=lambda *a, **k: _pdebts._nag(*a, **k),      # the owner module's own function, looked up at each call: a suite that replaces it in page_debts reaches the create and the update
         next_put=_late_in(_asks, "_next_put"),
@@ -579,6 +581,7 @@ def install_late() -> None:
         is_held=_late_in(_holders, "_is_held"),
         lift_ask=_late_in(_asks, "_lift_ask"),
         machine_note=_late_in(_wait_gates, "_machine_note"),
+        pr_anchor_note=_late_in(_tool_anchors, "_pr_anchor_note"),
         contact_main=_late_in(_agents, "_contact_main"),
         model_apply=_late_in(_holders, "_model_apply"),
         model_guards_on=_late_in(_item_read, "_model_guards_on"),

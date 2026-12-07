@@ -98,8 +98,12 @@ def _fetch() -> Read:
         got = _bounded(s)
     except Exception as e:      # noqa: BLE001  (a refusal, a timeout, a missing driver, a bad password file, a missing table: all "down")
         if not _failing:
-            log.warning("registry database: not readable (%s); the last-good copy, then the files, stand in",
-                        str(e) if isinstance(e, _connect.PasswordError) else type(e).__name__)
+            if isinstance(e, ImportError):       # the interpreter has no database driver (the system python, not the `server` extra's environment)
+                why = ("the database driver is not installed for this python" + (f" (module {e.name})" if e.name else "")
+                       ) + '; run the tool through "uv run --project <checkout> --extra server python <tool>"'
+            else:
+                why = str(e) if isinstance(e, _connect.PasswordError) else type(e).__name__
+            log.warning("registry database: not readable (%s); the last-good copy, then the files, stand in", why)
         _failing = True
         return Read("down")
     if _failing:

@@ -306,9 +306,11 @@ def _when(t: float) -> str:
 
 
 def times_line(gid: str, tm: _item_times.Times | None = None) -> str:
-    """`times: created <t> · completed <t> · last progress <t>` from the item's History (service/item_times.py), "" when none can be read. A time shows only when known; `completed` only for a closed item."""
+    """`times: created <t> · completed <t> · last progress <t> · confirmed <t>` from the item's History (service/item_times.py), "" when none can be read. A time shows only when known; `completed` only for a closed item, `confirmed` only when a confirm is newer than the last progress."""
     tm = tm or _item_times.of(gid, time.time())
     parts = [f"{w} {_when(t)}" for w, t in (("created", tm.created), ("completed", tm.completed), ("last progress", tm.progress)) if t]
+    if tm.confirmed and tm.confirmed > (tm.progress or 0):      # a confirm is not progress, but a live item reads stalled without its time
+        parts.append(f"confirmed {_when(tm.confirmed)}")
     return "times: " + " · ".join(parts) if parts else ""
 
 

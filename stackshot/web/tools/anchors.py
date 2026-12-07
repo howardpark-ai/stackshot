@@ -10,6 +10,7 @@ from pydantic import Field
 from stackshot.anchors import anchors as _anc, machine_anchor as _ma
 from stackshot.core import config as _cfg
 from stackshot.model.ids import _norm_id
+from stackshot.service import pr_anchor_auto as _pr_auto
 from stackshot.service import telling as _telling
 from stackshot.web.auth import oauth as _oauth
 from stackshot.service import gates as _gates
@@ -32,6 +33,11 @@ def stackshot_anchors(project: Annotated[str, Field(description=_T.param("projec
                       items: Annotated[list[str] | None, Field(description=_T.param("items"))] = None,
                       remove: Annotated[list[str] | None, Field(description=_T.param("remove"))] = None) -> str:
     return _anchors(project, add, items, remove, _oauth._who())
+
+
+def _pr_anchor_note(gid: str, item: dict[str, Any], keeper: str = "") -> str:
+    """The reply lines of a create or update that leaves a pull URL in an open step or work line with no anchor: the add is this tool's own, scoped to the item (service/pr_anchor_auto.py)."""
+    return _pr_auto.note(gid, item, lambda project, urls, items: _anchors(project, urls, items, None, "the board, from a pull URL in an open step"), keeper)
 
 
 def _gmail_boxes() -> dict[str, str]:

@@ -11,6 +11,9 @@ socket. The "secret" in every item is an obviously fake literal.
   6  a line the checklist does not have, a missing item, a missing board, a --replace that holds the --match text, no line named: refused, nothing written
   7  the item lock held by another process: nothing written, exit 2 and how to retry
   8  `--match` with the literal still in another field of the item: the read-back fails (exit 1) and names the field path, never the text
+  9+ the literal from stdin or a file (a literal that starts with a dash too; a file readable by group or others is refused); the exact message for a stored-open line that left next; the whole-line scrub
+     whose old text is still elsewhere (a note, exit 0); two scrubs of one line each leave a History line; a literal that is too short; a store that cannot be read (exit 2); a dry-run refusal's exit
+     code; the literal in no refusal line
 
     tests/run-suite scrub_step         -> exit 0 / 1"""
 import contextlib, fcntl, io, json, os, pathlib, re, sys, time
@@ -61,10 +64,14 @@ def rd(i): return json.loads((A / f"store/s/{i}.json").read_text())
 def raw(i): return (A / f"store/s/{i}.json").read_text()
 def snap(): return {str(p.relative_to(A)): p.read_bytes() for d in ("store", "state") for p in sorted((A / d).rglob("*")) if p.is_file()}      # the store and the state folder (lock file, ledger, any log)
 (A / "state/item.lock").write_bytes(b"")      # the lock file exists before the first snapshot: taking the lock then changes nothing under state
-def run(*argv):
-    buf = io.StringIO(); err = io.StringIO()
-    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
-        rc = S.main(["--boards-dir", str(BOARDS), "--board", "alpha", *argv])
+def run(*argv, stdin=None):
+    buf = io.StringIO(); err = io.StringIO(); old = sys.stdin
+    if stdin is not None: sys.stdin = io.StringIO(stdin)
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+            rc = S.main(["--boards-dir", str(BOARDS), "--board", "alpha", *argv])
+    finally:
+        sys.stdin = old
     return rc, buf.getvalue() + err.getvalue()
 
 OPEN_TEXT = "home-peer: review the thing"
@@ -224,6 +231,86 @@ put(10, L, OPEN_TEXT)
 d10 = rd(10); d10["description"] = "tok\nen-FAKE"; (A / "store/s/10.json").write_text(json.dumps(d10, indent=1))
 rc, out = run("--item", "10", "--line", "3", "--match", ESC, "--apply")
 check("raw: the literal left only as an escaped form in the stored file fails the read-back", rc == 1 and "FAILED" in out and "raw file" in out and "literal left: 1" in out, (rc, out))
+
+outs = []      # every refusal's output, to look for the literal in all of them at the end
+def refuse(name, want, *argv, stdin=None):
+    b = snap(); rc, out = run(*argv, stdin=stdin); outs.append(out)
+    check(f"refusal {name}: exit {want}, nothing written", rc == want and snap() == b, (rc, out))
+    return out
+
+# ---- 15 the literal from stdin or a file, never argv; a literal that starts with a dash
+DASH = "-FAKE-DASH-2222-not-real"
+D = steps_a(); D[2]["text"] = f"home-peer: key {DASH} and {DASH} twice"
+put(11, D, OPEN_TEXT); put(12, D, OPEN_TEXT); put(13, D, OPEN_TEXT)
+rc, out = run("--item", "11", "--line", "3", "--match-stdin", "--apply", stdin=DASH + "\n")
+check("stdin: a dash-first literal works, the trailing newline is dropped, read-back OK, no text printed", rc == 0 and "literal left: 0" in out and "matches 2" in out and DASH not in raw(11) and DASH not in out, (rc, out))
+check("stdin: only the literal changed", rd(11)["metadata"]["steps"][2]["text"] == "home-peer: key [removed] and [removed] twice", rd(11)["metadata"]["steps"][2])
+kf = T / "match.txt"; kf.write_text(DASH + "\n", encoding="utf-8"); os.chmod(kf, 0o600)
+rc, out = run("--item", "12", "--line", "3", "--match-file", str(kf), "--apply")
+check("file: a mode 600 file works, a dash-first literal too, read-back OK", rc == 0 and "literal left: 0" in out and DASH not in raw(12) and DASH not in out, (rc, out))
+os.chmod(kf, 0o644)
+out = refuse("a group-readable --match-file", 2, "--item", "13", "--line", "3", "--match-file", str(kf), "--apply")
+check("file: a group-readable file is refused with its mode and nothing read", "group or others" in out and "644" in out and DASH not in out, out)
+os.chmod(kf, 0o600)
+check("refusal: no such file", "cannot be opened" in refuse("a missing --match-file", 2, "--item", "13", "--line", "3", "--match-file", str(T / "none.txt"), "--apply"))
+refuse("an empty stdin", 2, "--item", "13", "--line", "3", "--match-stdin", "--apply", stdin="\n")
+refuse("--match and --match-stdin together", 2, "--item", "13", "--line", "3", "--match=" + DASH, "--match-stdin", "--apply", stdin=DASH + "\n")
+check("--match still works for plain text", run("--item", "13", "--line", "3", "--match", "twice", "--replace", "[x]", "--apply")[0] == 0 and rd(13)["metadata"]["steps"][2]["text"].endswith("and " + DASH + " [x]"))
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    try: S.main(["--help"])
+    except SystemExit: pass
+check("usage: --match-stdin and --match-file are named, and --match is said not to be for a secret", "--match-stdin" in buf.getvalue() and "--match-file" in buf.getvalue() and "NOT for a secret" in buf.getvalue(), buf.getvalue())
+
+# ---- 16 a stored-open step that left next: the exact message
+G = steps_a() + [{"text": f"home-peer: gone step with {SECRET}", "status": "open"}]
+put(14, G, OPEN_TEXT)
+out = refuse("a stored-open line that left next", 1, "--item", "14", "--line", "5", "--apply")
+want = "REFUSED, this line is open on the item (stored as open, though get lists it as dropped because its text has left next); scrub is for dropped or done lines; use update's reword on an open line"
+check("gone: the exact message", want in out and "edited through update" not in out, out)
+out = refuse("an open line", 1, "--item", "14", "--line", "2", "--apply")
+check("open: the exact message", "REFUSED, this line is open on the item; scrub is for dropped or done lines; use update's reword on an open line" in out, out)
+
+# ---- 17 a whole-line scrub whose old text is still elsewhere: a note, exit 0 (the docs say so)
+W = steps_a(); put(15, W, OPEN_TEXT)
+d15 = rd(15); d15["description"] = W[2]["text"]; (A / "store/s/15.json").write_text(json.dumps(d15, indent=1))
+rc, out = run("--item", "15", "--line", "3", "--apply")
+check("leftover: exit 0, a note names the field path and rerun with --match, no text", rc == 0 and "note:" in out and "description" in out and "--match" in out and SECRET not in out, (rc, out))
+
+# ---- 18 each scrub that changed something leaves its own History line
+H = steps_a(); put(16, H, OPEN_TEXT)
+run("--item", "16", "--line", "3", "--match", SECRET, "--replace", "[one]", "--apply")
+rc, out = run("--item", "16", "--line", "3", "--match", "password", "--replace", "[two]", "--apply")
+log = rd(16)["metadata"]["front_quiet"]["log"]
+check("history: two scrubs of line 3 in a row leave two History lines, with their own times", rc == 0 and len(log) == 2 and log[0]["text"] == log[1]["text"] and log[0]["at"] < log[1]["at"], (rc, out, log))
+check("history: a run that changed nothing adds none", run("--item", "16", "--line", "3", "--match", "password", "--apply")[0] == 0 and len(rd(16)["metadata"]["front_quiet"]["log"]) == 2)
+
+# ---- 19 a literal that is too short
+out = refuse("a short literal", 2, "--item", "4", "--line", "3", "--match", "zq9", "--apply")
+check("short: a plain message, no literal", "shorter than 4 characters" in out and "zq9" not in out, out)
+out = refuse("a short literal in a dry run", 2, "--item", "4", "--line", "3", "--match", "zq9")
+check("short: a dry run refuses too", "shorter than 4 characters" in out, out)
+
+# ---- 20 a store that cannot be read: one plain line, exit 2, no path, no literal
+real_read = S.M.read_item
+def boom(exc):
+    def f(path): raise exc
+    return f
+for exc in (OSError(13, "Permission denied", f"/x/{SECRET}/s/4.json"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, f"bad {SECRET}")):
+    S.M.read_item = boom(exc)
+    try: rc, out = run("--item", "4", "--line", "3", "--apply")
+    finally: S.M.read_item = real_read
+    outs.append(out)
+    check(f"unreadable store ({type(exc).__name__}): exit 2, one plain line, no path, no literal, no traceback", rc == 2 and len(out.strip().splitlines()) == 1 and "could not be read" in out and SECRET not in out and "/x/" not in out and "Traceback" not in out, (rc, out))
+
+# ---- 21 dry-run refusals: exit 1, and the literal in no refusal line
+rc, out = run("--item", "4", "--line", "2"); outs.append(out)
+check("dry-run refusal: an open line exits 1 and writes nothing", rc == 1 and "REFUSED" in out, (rc, out))
+rc, out = run("--item", "4", "--line", "9", "--dry-run"); outs.append(out)
+check("dry-run refusal: a line the checklist lacks exits 1", rc == 1 and "REFUSED" in out, (rc, out))
+rc, out = run("--item", "14", "--line", "5", "--match", SECRET); outs.append(out)
+check("dry-run refusal: a stored-open line that left next exits 1", rc == 1 and "REFUSED" in out, (rc, out))
+check("no refusal line holds the literal", all(SECRET not in o and DASH not in o for o in outs), [o for o in outs if SECRET in o or DASH in o])
 
 print(f"\n{len(ran)} checks, {len(fails)} failed")
 sys.exit(1 if fails else 0)

@@ -139,6 +139,7 @@ class Hooks:
     gate_options: Callable[..., Any]
     lift_ask: Callable[..., Any]
     machine_note: Callable[..., Any]
+    pr_anchor_note: Callable[..., Any]
     model_guards_on: Callable[..., Any]
     nag: Callable[..., Any]
     next_put: Callable[..., Any]
@@ -477,6 +478,7 @@ def create_item(
     told += _telling.handoff_notify(gid, item)     # step 2: the hand-off at creation is told, unless the notice above did
     h.publish()
     item["gid"] = gid
+    pr_note = h.pr_anchor_note(gid, item, owner)      # a pull URL an open step or work line names that no anchor lists is added scoped to this item, and said: a note, never a refusal
     machine_note = h.machine_note(gid, item, owner)      # an open step names an offline machine and no machine anchor tells the mover when it is back: a note, never a refusal
     offer_note = _anchor_offers.item_line(gid, item)      # a relay wait or a source link in the description that no anchor watches: one line with the ready anchors call, never a refusal
     title_note = ""
@@ -494,6 +496,6 @@ def create_item(
         why_ = f"GitHub is taking no new write right now ({local[:120]})" if local_held else f"GitHub did not answer ({local[:120]})"
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
-    return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + offer_note + title_note
+    return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + pr_note + offer_note + title_note
                  + _brief_text.hint(item) + _language_mix_note(item, goal_judged, gid) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
 
