@@ -15,6 +15,7 @@ from starlette.responses import PlainTextResponse, RedirectResponse, Response
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
 from stackshot.github import ghsync as _gh
+from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import i18n as _i18n
 from stackshot.web import ui as _ui
 from stackshot.web.auth import signin as _signin
@@ -185,6 +186,14 @@ def item_open(key: str, sent: str = "") -> str:
     opens sets no board chip."""
     n = quote(own_name(), safe="")
     return f"/?sent={quote(sent, safe='')}&item={n}/{quote(key, safe='')}" if sent else item_at(key)
+
+
+def own_item(request: Request) -> str:
+    """Where `/<name>?item=<name>/<key>` (the canonical item address, its path the board's) goes: `item_at(key)`, `/?item=<name>/<key>`, which opens the item and sets no board chip; "" for any other `item` (a bare key is `_item_query`'s),
+    another board's name, a key the panel would not take, or an answer's `sent` marker (the panel opens no item then)."""
+    q = request.query_params
+    name, _, key = (q.get("item") or "").partition("/")
+    return item_at(key) if name == own_name() and "sent" not in q and re.fullmatch(_ITEM_KEY, key) else ""
 
 
 def sent_at(request: Request, key: str, sent: str) -> str:

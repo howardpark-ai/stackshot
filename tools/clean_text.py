@@ -6,7 +6,7 @@ commit-msg hook can run it on a message file or a branch name. CONTRIBUTING.md (
 
 What is checked, line by line:
   * generic patterns built in (they are no one's data): a board item id (board#N, board-tmp-<name>#N, and <board name>#N for the names in board_names()), a link to a
-    board site's items/<n> path (a URL with a host);
+    board site's items/<n> path or its `/?item=<board>/<n>` address (a URL with a host);
   * attribution lines, which this public repository refuses (a push cannot be taken back, and GitHub keeps every pull
     request ref): a `Co-Authored-By:` trailer of any author, a `Claude-Session:` trailer, a claude.ai/claude.com session
     URL, and the "Generated with/by/using Claude" footer. A hit prints its kind and line number and does not repeat the line;
@@ -43,7 +43,7 @@ import argparse, os, re, subprocess, sys, urllib.parse, warnings
 GENERIC = [
     ("board item id (board#N)", re.compile(r"board#\d+", re.I)),                     # no left boundary: _board#N and xboard#N count
     ("board item id (board-tmp-<name>#N)", re.compile(r"board-tmp-[a-z0-9-]+#\d+", re.I)),
-    ("link to a board item (host/items/N)", re.compile(r"https?://[^\s/]+/items/\d+", re.I)),
+    ("link to a board item (host/items/N, host/?item=<board>/N)", re.compile(r"https?://[^\s/]+/(?:items/\d+|\?item=[^\s/]+/\d+)", re.I)),
 ]
 
 _BOARD_NAME_OK = re.compile(r"[a-z][a-z0-9-]{1,31}")          # a board's name (stackshot/core/board_names.py)
