@@ -95,7 +95,7 @@ def _gate_recommend_stance(meta: dict[str, Any]) -> None:
 # background: the home row and the item page draw "Mockup \u2197" beside the question (render.mockup_url), and an ask with no link leaves him to hunt for it.
 _MOCKUP_ASK = "[mockup](<the mockup link>)"
 _MOCKUP_WORD_RX = re.compile(r"(?<![\w/])(canvas|mockup)\s+#?(\d+)(?![\w/])(?!\s+of\s+\d)", re.I)      # "canvas 296", "mockup 12": a design named by its number, which the owner cannot open; "canvas 3 of 5" and "canvas 3/5" are counts
-_MD_LINK_RX = re.compile(r"\[[^\]]*\]\([^)]*\)|`[^`]*`")      # a markdown link (its words and address) or a backtick code span: a mention inside one is the link's own or literal text, not a bare mention
+_MD_LINK_RX = re.compile(r"\[[^\]]*\]\([^)]*\)|`[^`\n]*`")      # a markdown link (its words and address) or a backtick code span (one line): a mention inside one is the link's own or literal text, not a bare mention
 
 
 def _gate_mockup(meta: dict[str, Any], description: str) -> None:
