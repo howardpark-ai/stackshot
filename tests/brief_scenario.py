@@ -449,7 +449,7 @@ def part_brief():
             return (len(buttons) == 1 and "xp-b" in buttons[0].get("class", "").split() and buttons[0].get("type") == "button" and buttons[0].get("aria-label") == about and "name" not in buttons[0]
                     and len(popup) == 1 and popup[0].get("role") == "tooltip" and "hidden" in popup[0]
                     and doc.tips.get(tid, "").startswith(words) and words not in doc.shown() and not [a for _, a in doc.tags if words in (a.get("title") or "")])
-        check("how to send a pick is behind a ? button, not inline", tooltip_ok(d, "xp-brief-pick-a1", "Pick an option or write a note", "Help: Send"), (d.tips, d.shown()[-600:]))
+        check("how to send a pick is behind a ? button, not inline", tooltip_ok(d, "xp-brief-pick-a1", "Pick an option or write a note", "Help: Confirm"), (d.tips, d.shown()[-600:]))
         check("the panel has its own ? and the pick's, and no ? for the item's matter", tooltip_ok(d, "xp-brief-help-a1", _CAT["brief.help"][:30], "Help: About this panel") and set(d.tips) == {"xp-brief-help-a1", "xp-brief-pick-a1"}, d.tips)
         r9, d9 = brief("a9"); a9 = article(r9.text)
         check("what the Done chip does is behind its ? button, with no hover title left", tooltip_ok(d9, "xp-step-done-a9", "Finishes the step with nothing to say", "Help: Done") and "data-hint" not in a9 and "data-needs-text" in a9, (d9.tips, a9[-1500:]))
@@ -559,7 +559,7 @@ def part_brief():
         uiprefs.set_lang(EMAIL, "ko"); uiprefs.set_lang(EMAIL2, "en")      # the other viewer chose English: with no choice they would read the board's default (ko)
         r, d = brief("a1", cookie=ME)
         check("the brief is drawn in the viewer's language, the ? included", "XX-reco" in d.shown() and "XX-stakes: " in d.shown() and 'aria-label="XX-about XX-panel"' in r.text
-              and 'aria-label="XX-about Send"' in r.text, (d.shown()[:600], d.tips))
+              and 'aria-label="XX-about Confirm"' in r.text, (d.shown()[:600], d.tips))
         check("another viewer's stays English", "XX-" not in article(brief("a1", cookie=SECOND)[0].text))
         home2 = get("/", cookie=ME, headers=NAV).text
         check("the home panel's bar words follow it too, and the rows carry no button", 'aria-label="XX-close"' in home2 and "item contents" not in home2, [x for x in re.findall(r'aria-label="[^"]*"', home2.split('<aside id="brief"', 1)[-1][:900])])

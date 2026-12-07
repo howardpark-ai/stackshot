@@ -437,6 +437,7 @@
   "home.step_done": "Done",
   "home.step_done_hint": "Finishes the step with nothing to say. To say something, write it in the box and press the arrow: the note goes to the next mover, who decides whether the step is finished.",
   "home.send": "Send",
+  "home.confirm": "Confirm",
   "home.note_optional": "Note (optional)",
   "home.write_answer": "Write your answer",
   "home.pick_hint": "Pick an option or write a note",

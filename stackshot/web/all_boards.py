@@ -30,6 +30,7 @@ from stackshot.core import behind_door_members as _members
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import frontdoor_config as _fc
 from stackshot.web import home_rows as _rows
+from stackshot.web import i18n as _i18n
 
 log = logging.getLogger("stackshot.all_boards")
 TIMEOUT_SECONDS = 3.0
@@ -38,7 +39,7 @@ CACHE_MAX = 256
 PATH = "/frontdoor/home-rows"      # routes/door_home.py PATH (not imported: that module needs the server)
 OK, SLOW, CLOSED, REFUSED, AWAY, ERROR = "ok", "slow", "closed", "refused", "away", "error"
 
-_cache: dict[tuple[str, str, int], tuple[float, "Read"]] = {}
+_cache: dict[tuple[str, str, int, str], tuple[float, "Read"]] = {}      # (member, board, page, language): the rows hold the words of the draw, so a read in one language is never served to a viewer of another
 
 
 @dataclass(frozen=True)
@@ -57,12 +58,13 @@ def clear() -> None:
     _cache.clear()
 
 
-async def _over_http(settings: Any, backend: Any, member: str, page: int = 1) -> Read:
+async def _over_http(settings: Any, backend: Any, member: str, page: int = 1, lang: str = "en") -> Read:
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
     from stackshot.frontdoor.backend import Backends
     hdr, auth = Backends(settings).http_headers(backend.name, member)
     u = urllib.parse.urlsplit(backend.url)
-    url = f"{u.scheme}://{u.netloc}{PATH}" + (f"?page={page}" if page > 1 else "")
+    q = urllib.parse.urlencode(([("page", page)] if page > 1 else []) + ([("lang", lang)] if lang != "en" else []))      # the viewer's language rides along: the board draws its rows in it (a board of an older release ignores it and draws English)
+    url = f"{u.scheme}://{u.netloc}{PATH}" + (f"?{q}" if q else "")
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(TIMEOUT_SECONDS), headers=hdr, auth=auth) as c:
         r = await c.get(url)
     if r.status_code in (401, 403):
@@ -73,7 +75,7 @@ async def _over_http(settings: Any, backend: Any, member: str, page: int = 1) ->
     return Read(backend.name, "", OK, data) if data is not None else Read(backend.name, "", ERROR)
 
 
-async def _one(bid: str, name: str, address: str, member: str, own: str, page: int = 1) -> Read:
+async def _one(bid: str, name: str, address: str, member: str, own: str, page: int = 1, lang: str | None = None) -> Read:
     """The read of one board, never raising."""
     try:
         if bid == own:
@@ -83,7 +85,7 @@ async def _one(bid: str, name: str, address: str, member: str, own: str, page: i
         backend = next((b for b in settings.backends if b.name == bid and b.kind == "board"), None)
         if backend is None or not settings.identity_secret_file or not member:
             return Read(bid, name, AWAY)
-        got = await asyncio.wait_for(_over_http(settings, backend, member, page), TIMEOUT_SECONDS)
+        got = await asyncio.wait_for(_over_http(settings, backend, member, page, lang or _i18n.current()), TIMEOUT_SECONDS)
         return Read(bid, name, got.state, got.data)
     except (asyncio.TimeoutError, TimeoutError):
         return Read(bid, name, SLOW)
@@ -101,14 +103,15 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
     boards = tuple(b for b in (_members.board_ids_of(address) or ()) if only is None or b[0] in only)
     member = _members.member_key_of(address)
     own = _door.settings().board
+    lang = _i18n.current()      # the viewer's language: the own board draws in it (in-process), every other board is asked for it
     now = time.monotonic()
 
     async def one(bid: str, name: str) -> Read:
-        key = (member, bid, page)
+        key = (member, bid, page, lang)
         have = _cache.get(key)
         if have and now - have[0] < CACHE_SECONDS:
             return Read(bid, name, have[1].state, have[1].data)
-        got = await _one(bid, name, address, member, own, page)
+        got = await _one(bid, name, address, member, own, page, lang)
         _cache[key] = (time.monotonic(), got)
         while len(_cache) > CACHE_MAX:
             _cache.pop(min(_cache, key=lambda k: _cache[k][0]))

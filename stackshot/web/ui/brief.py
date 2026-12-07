@@ -89,7 +89,7 @@ def _box(form: str, key: str) -> str:
     cards = " data-cards " in form
     if not cards:
         return form
-    why = _xp.explain(f"brief-pick-{key}", _t("home.pick_hint"), _t("home.send"))
+    why = _xp.explain(f"brief-pick-{key}", _t("home.pick_hint"), _t("home.confirm"))
     form = form.replace('<p class="isent warn aerr"', why + '<p class="isent warn aerr"', 1)
     head, mark, tail = form.partition('<label class="anote avh"')
     if not mark or not tail.endswith("</form>"):

@@ -1,7 +1,7 @@
 """home_rows.py (web): this board's home rows for one person, drawn by the board's own renderer, for the all-boards page at the address root (web/all_boards.py reads them, routes/door_home.py answers with them).
 
 `read(viewer)` draws the four lists of the home page (Your move, On agent, Queued for release, Waiting) the way `ui/render_home.py` `Board.home_row` draws a row of the home page: the same card, with
-the decision cards, the note box and its Send, the Done chip and the item link. It returns the lists' counts (the lists' own lengths, never the length of the cut rows) and each list's first rows as
+the decision cards, the note box and its Confirm, the Done chip and the item link. It returns the lists' counts (the lists' own lengths, never the length of the cut rows) and each list's first rows as
 markup, and the address prefix the markup was drawn with (`prefix`: the `[web] path_prefix` of this board, "" for none), which the page that places the rows needs to point their addresses at this
 board. The rows hold no token: the form is drawn hidden and the page's script asks the board's own `/answer-tokens` for it, as on the home page. The answer is kept for CACHE_SECONDS per viewer and language, so a
 burst of page loads draws the board once. Read only: nothing is written.

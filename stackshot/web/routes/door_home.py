@@ -5,7 +5,7 @@ does there. The route exists only on a board that checks a front door's identity
   * the signed identity (`behind_door.check`, the same secret, window and refusal sentences as the guard of the MCP path): a request with none, or one that does not verify, is HTTP 403 and the sentence;
   * the board's own bearer check (`mcp.auth.verify_token`, the check `/mcp` makes; none when the board's sign-in is off): a token the board does not take is 401 `invalid_token`;
   * membership, as `oauth._who` asks it of a tool call: the identity must be a member this board's members file lists. A person it does not list is 403 `not_member` and nothing of the board.
-The answer is `home_rows.read` for that member (the home drawn for them): the counts of Your move, On agent, Queued for release and Waiting and each list's first rows, drawn by this board's own row renderer as markup, JSON, `no-store`. It reads and writes nothing else, and no
+The answer is `home_rows.read` for that member (the home drawn for them, in the language the query `lang` names when this board has its catalog, else English): the counts of Your move, On agent, Queued for release and Waiting and each list's first rows, drawn by this board's own row renderer as markup, JSON, `no-store`. It reads and writes nothing else, and no
 answer holds the token, the secret or the identity. A failure is 503 `unavailable`, with no detail."""
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from stackshot.core import behind_door_settings as _door_settings
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import members as _members
 from stackshot.web import home_rows as _rows
+from stackshot.web import i18n as _i18n
 
 PATH = "/frontdoor/home-rows"
 _NO_STORE = {"Cache-Control": "no-store"}
@@ -57,7 +58,11 @@ def make(mcp: Any):
                 return refused
             viewer = who if len(_members.members()) > 1 else ""
             page = request.query_params.get("page", "")      # the page of the Last 14 days rows (home_rows.CLOSED_ROWS to a page); anything but a whole number is the first
-            return JSONResponse(await run_in_threadpool(_rows.read, viewer, int(page) if page.isdecimal() and len(page) < 9 else 1), headers=_NO_STORE)
+            lang = _i18n.norm(request.query_params.get("lang", ""))      # the viewer's language, asked by the all-boards page (web/all_boards.py): one this board has a catalog for, else English
+            def draw() -> dict[str, Any]:
+                with _i18n.use(lang):
+                    return _rows.read(viewer, int(page) if page.isdecimal() and len(page) < 9 else 1)
+            return JSONResponse(await run_in_threadpool(draw), headers=_NO_STORE)
         except Exception as e:  # noqa: BLE001  (a read that failed says so and nothing more)
             print(f"home lists read failed: {e.__class__.__name__}", file=sys.stderr, flush=True)
             return JSONResponse({"error": "unavailable"}, status_code=503, headers=_NO_STORE)

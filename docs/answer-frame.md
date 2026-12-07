@@ -24,7 +24,7 @@ answer_frame_origins = ["https://chat.example.com"]
 - `lang` is a language the board can draw (`en`, and the one in `[ui] locale_dir`). Without it, or with another value, the frame is in the signed-in person's board language; signed out, English.
 - `theme` sets the colors. Without it, or with another value, the frame follows the device.
 
-The page is the answer block alone, as the home page's Your move draws it: the question, the item's draft if it has one, the option cards, the note box and Send. It draws no title and no link to the item; the page that holds it knows both. It is as tall as its content and fits a width of 390 px without scrolling.
+The page is the answer block alone, as the home page's Your move draws it: the question, the item's draft if it has one, the option cards, the note box and Confirm. It draws no title and no link to the item; the page that holds it knows both. It is as tall as its content and fits a width of 390 px without scrolling.
 
 ## What it shows
 
@@ -77,7 +77,7 @@ Send posts the form to the board's one answer route, `POST /items/<key>/answer`,
 - Only this route's responses say who else may show them: `Content-Security-Policy: frame-ancestors 'self' <the configured origins>` and no `X-Frame-Options`, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Every other response keeps what `stackshot/web/frame_guard.py` gives it. `frame-ancestors` is checked against every page above the frame, so a configured origin that is itself framed by another site shows nothing.
 - A GET writes nothing to the board's data. Loading the frame counts as a visit for the length of the sign-in, as opening any board page does.
 - What an item says is escaped, and the page's script reads its data from escaped attributes, never from text written into the script.
-- Clicks. A page that may frame the board could try to place something over the frame, or move it, so that a person presses what they did not mean to. Answering takes two presses at two places (a card, then Send), nothing is picked beforehand, Send stays off until there is a pick or a note, and the parent can only ask for a refresh or a theme. It cannot read the frame, pick, type or send. These lower the risk and do not remove it: list only origins you run and trust as you trust the board.
+- Clicks. A page that may frame the board could try to place something over the frame, or move it, so that a person presses what they did not mean to. Answering takes two presses at two places (a card, then Confirm), nothing is picked beforehand, Confirm stays off until there is a pick or a note, and the parent can only ask for a refresh or a theme. It cannot read the frame, pick, type or send. These lower the risk and do not remove it: list only origins you run and trust as you trust the board.
 
 ## Known limit: an installed web app
 
