@@ -42,13 +42,15 @@ for d in ("store/a", "fleet/a", "brain/projects"): (T / d).mkdir(parents=True)
 for d in (".claude/sessions", ".claude/projects/-home-x", ".local/bin", ".local/state/fleet-store/a", ".local/state/lanes", ".local/state/stackshot/prompts"): (BOX / d).mkdir(parents=True)
 
 # ---- the stub ssh: the "agents box" is this machine with HOME = BOX
-MODE = T / "ssh-mode"; CALLS = T / "ssh-calls.log"; MODE.write_text("ok")
+MODE = T / "ssh-mode"; CALLS = T / "ssh-calls.log"; MODE.write_text("ok"); GATE = T / "ssh-gate"      # the "gated" mode answers (refused) once this file exists; _idle() creates it
 STUB = T / "stubbin"; STUB.mkdir()
 (STUB / "ssh").write_text(f'''#!/bin/sh
+M="$(cat "{MODE}")"      # the mode is read first, and only then is the call logged: a test that waits for the log knows the call has its mode
 for a in "$@"; do printf '%s\\n' "$a" >> "{CALLS}"; done; echo "--END--" >> "{CALLS}"
-case "$(cat "{MODE}")" in
+case "$M" in
   down) echo "ssh: connect to host agents-box port 22: Connection refused" >&2; exit 255;;
   hang) exec sleep 30;;
+  gated) while [ ! -e "{GATE}" ]; do sleep 0.05; done; echo "ssh: connect to host agents-box port 22: Connection refused" >&2; exit 255;;
   slowdown) sleep 1; echo "ssh: connect to host agents-box port 22: Connection refused" >&2; exit 255;;
   slow) sleep 1;;
 esac
@@ -95,6 +97,7 @@ FAST = dict(cache_seconds=0.3, retry_seconds=0.3, timeout=4, connect_timeout=2, 
 import threading
 def _idle(timeout=6.0):
     """Wait until no refresh runs: no copy's lock is held and no background copy thread is alive (a thread of the state `fresh()` forgets would otherwise land its failure in the next section's)."""
+    GATE.touch()      # a stub held by the "gated" mode lets go when something waits for the copies to end
     def busy(): return any(sp.lock.locked() for sp in list(ab._SPECS.values())) or any(t.name == "agentbox-refresh" for t in threading.enumerate())
     end = time.monotonic() + timeout
     while time.monotonic() < end and busy(): time.sleep(0.05)
@@ -380,8 +383,12 @@ check("the store, the lane record and the stamps of a box that refuses: no file,
 
 # ================================================================ 6. the commands
 # a background copy of the section before, still on its way when the next section starts, must not land its failure in that section (the box counted as down, sala_rows None under load)
-fresh(); mode("slowdown"); ab.mirror_dir(regd, PATS, keep=True); ab._SPECS.clear(); fresh()      # the copy thread fails a second after it started; fresh() waits for it
-check("fresh() waits for the copy thread of the state it forgets: the box is not counted as down by it afterwards", not ab.down() and not any(t.name == "agentbox-refresh" for t in threading.enumerate()), (ab._DOWN[0] - time.monotonic(), logs))
+_idle(); fresh(); GATE.unlink(missing_ok=True); mode("gated"); ab.mirror_dir(regd, PATS, keep=True)      # _idle() first: a copy of the section before must not land its failure here (it would count the box as down, and no copy would start)
+_end = time.monotonic() + 10
+while ncalls() < 1 and time.monotonic() < _end: time.sleep(0.01)      # the stub has read "gated": fresh() below sets the mode back, and a stub that started after that would answer at once and leave no thread to wait for; the copy then lasts until fresh() waits for it (_idle opens the gate), not for a time
+_started = ncalls() >= 1      # fresh() empties the call log
+ab._SPECS.clear(); fresh()      # the copy thread fails a second after it started; fresh() waits for it
+check("fresh() waits for the copy thread of the state it forgets: the box is not counted as down by it afterwards", _started and not ab.down() and not any(t.name == "agentbox-refresh" for t in threading.enumerate()), (ab._DOWN[0] - time.monotonic(), logs))
 fresh()
 script(".local/bin/sala", 'case "$1" in sessions) echo \'{"sessions": [{"name": "agent-one", "aliases": ["old-one"]}, {"name": "agent-two"}]}\';; *) echo "unknown $*" >&2; exit 2;; esac\n')
 clients._LINKS.update(dir=None, sig=None, map={})
