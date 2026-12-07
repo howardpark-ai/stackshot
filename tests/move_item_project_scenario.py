@@ -9,6 +9,9 @@ Two throwaway boards (each its own config, store, state and counter) in one scra
   6  a second run says already moved, writes nothing and exits 0
   7  a hand-picked run that leaves an open item on the same page warns (`missed:`), and the report lists it under `still on the old board:`
   8  --page KEY=NEW files the project on NEW and its sub-pages on NEW/...; a bad --project is refused with exit 2
+  9  a project run interrupted after some copies and before their stubs: the rerun finishes every item once (no duplicate copy, the numbers the first run took are the ones used, the ledger is reused);
+     a completed item that aged out of --done-within-days in between is finished too
+ 10  a dry run changes neither the store folder nor the target's number ledger nor any other file of the state folder (the access-log lines it writes are expected, and left out of the comparison)
 
     tests/run-suite move_item_project         -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, sys, time
@@ -65,7 +68,8 @@ def run(*argv):
         rc = M.main(["--boards-dir", str(BOARDS), *argv])
     return rc, buf.getvalue() + err.getvalue()
 FB = ["--from-board", "alpha", "--to-board", "beta"]
-def counts_line(out): m = re.search(r"^counts .*$", out, re.M); return m.group(0) if m else ""
+def counts_line(out): m = re.search(r"^counts .*$", out, re.M); return re.sub(r"^counts \([^)]*\)", "counts", m.group(0)) if m else ""
+def counts_label(out): m = re.search(r"^counts \(([^)]*)\)", out, re.M); return m.group(1) if m else ""
 def table(out): return dict(re.findall(r"^  (alpha#s\d+) -> (beta#s\d+)$", out, re.M))
 
 put(1, "projects/proj")
@@ -88,6 +92,7 @@ check("preflight: the wait on an item that is not selected names it and the item
 check("preflight: the dry run writes nothing", snap(A) == before_a and snap(B) == before_b)
 rc, out = run(*FB, "--project", "projects/proj", "--apply")
 check("preflight: an apply of a project with a failed check writes nothing and says so", rc == 1 and "apply blocked" in out and "whole or not at all" in out and snap(A) == before_a and snap(B) == before_b, out)
+check("preflight: the blocked apply's counts line says nothing was written", counts_label(out) == "nothing was written, so unchanged", counts_label(out))
 check("preflight: the blocked apply still prints the report, read-back not run", "report: alpha -> beta, project projects/proj (apply blocked" in out and "read-back: not run" in out, out)
 
 # ---- 3 a page key the target lacks
@@ -104,6 +109,7 @@ check("dry: exit 0 with the wait now inside the selection", rc == 0, dry)
 check("dry: nothing is written", snap(A) == before_a and snap(B) == before_b)
 check("dry: the preflight says the page is held and nothing is missed", "page projects/proj: beta holds it" in dry and "page projects/proj/sub: beta holds it" in dry and "missed: none" in dry, dry)
 check("dry: the report block is complete", all(x in dry for x in ("report: alpha -> beta, project projects/proj (dry run)", "old -> new:", "dropped: nothing", "refused: none", "still on the old board: nothing", "read-back: not run (a dry run writes nothing)")), dry)
+check("dry: the counts line is labelled as the counts after the move, if applied", counts_label(dry) == "after the move, if applied", counts_label(dry))
 check("dry: the counts say what the apply will give", "alpha: open 10 -> 5, completed 2 -> 1, stubs 0 -> 6" in dry and "beta: open 0 -> 5, completed 0 -> 1, stubs 0 -> 0" in dry, counts_line(dry))
 check("dry: the table gives six numbers from the target's counter", sorted(table(dry).values()) == sorted(f"beta#s{n}" for n in range(40, 46)), table(dry))
 
@@ -111,6 +117,7 @@ check("dry: the table gives six numbers from the target's counter", sorted(table
 rc, app = run(*FB, "--project", "projects/proj", "--item", "6", "--apply")
 check("apply: exit 0, every copy read back", rc == 0 and app.count(": ok") == 6 and "FAILED" not in app and "read-back: OK (6 item(s)" in app, app)
 check("apply: the report counts are the dry run's and the stores'", counts_line(app) == counts_line(dry) and M.counts_of(M.resolve_board("alpha", str(BOARDS))) == (5, 1, 6) and M.counts_of(M.resolve_board("beta", str(BOARDS))) == (5, 1, 0), (counts_line(app), counts_line(dry)))
+check("apply: the counts line says they are the counts after the move", counts_label(app) == "after the move", counts_label(app))
 tab = table(app)
 check("apply: the table names each old number and the copy that carries it", len(tab) == 6 and all(rd(B, int(new.split("#s")[1]))["metadata"]["moved_from"]["gid"] == old.split("#")[1] for old, new in tab.items()), tab)
 check("apply: the dry run's table was the apply's", table(dry) == tab, (table(dry), tab))
@@ -143,6 +150,50 @@ n12 = next(rd(B, int(n.split("#s")[1])) for o, n in table(mp).items() if o == "a
 check("page: --page KEY=NEW files the project on NEW and its sub-page on NEW/...", rc == 0 and n12["metadata"]["project"] == "projects/mapped" and n13["metadata"]["project"] == "projects/mapped/x", (mp, n12["metadata"].get("project"), n13["metadata"].get("project")))
 rc, bad = run(*FB, "--project", "", "--apply")
 check("refused: an empty --project is an argument error, exit 2", rc == 2 and "move_item:" in bad, (rc, bad))
+
+# ---- 9 + 10 a project run that stops after some copies, before their stubs
+for bd in (A, B):
+    d = json.loads((bd / "store/projects.json").read_text()); d["pages"]["projects/intr"] = PAGE; (bd / "store/projects.json").write_text(json.dumps(d))
+put(30, "projects/intr"); put(31, "projects/intr", status="completed", ago=3 * DAY, outcome="done", reason="done", outcome_text="- shipped"); put(32, "projects/intr"); put(33, "projects/intr")
+orig = {i: (A / f"store/s/{i}.json").read_bytes() for i in (30, 31)}
+real_stub = M.stub_of
+def stopping_stub(src, tgt, j, now):
+    if j.gid == "s32": raise RuntimeError("the process stopped before the stub of s32")
+    return real_stub(src, tgt, j, now)
+M.stub_of = stopping_stub
+try: rc, cut = run(*FB, "--project", "projects/intr", "--apply")
+except RuntimeError as e: rc, cut = None, str(e)                   # main re-raises a crash
+finally: M.stub_of = real_stub
+for i in (30, 31): (A / f"store/s/{i}.json").write_bytes(orig[i])        # their stub writes never reached the disk: the copies of s30, s31 and s32 are there, no stub
+@contextlib.contextmanager
+def later(days):                                                    # the clock the tool reads runs on: s31 closed 3 days ago, so it is out of the 14 days after 40 more
+    real = time.time; M.time.time = lambda: real() + days * DAY
+    try: yield
+    finally: M.time.time = real
+LEDGER = B / "state" / M.LEDGER
+ledger1 = {k: v for k, v in json.loads(LEDGER.read_text()).items() if k in [f"alpha/s{n}" for n in (30, 31, 32, 33)]}
+def copies(): return sorted((p.stem, json.loads(p.read_text())["metadata"]["moved_from"]["gid"]) for p in (B / "store/s").glob("*.json") if json.loads(p.read_text())["metadata"].get("moved_from", {}).get("gid") in ("s30", "s31", "s32", "s33"))
+mid = copies()
+check("interrupt: the run stopped, the ledger holds the four numbers it took, three items have a copy and no stub, the fourth has only its number",
+      rc is None and sorted(ledger1) == [f"alpha/s{n}" for n in (30, 31, 32, 33)] and [g for _n, g in mid] == ["s30", "s31", "s32"] and not any(rd(A, i)["metadata"].get("moved_to") for i in (30, 31, 32, 33)), (rc, ledger1, mid, cut[-300:]))
+
+# the dry run: the store folders, the ledger and the rest of the state folder stay as they were (its access-log lines, under state/access of the old board, are expected and left out)
+def state_of(bd): return {str(p.relative_to(bd / "state")): p.read_bytes() for p in sorted((bd / "state").rglob("*")) if p.is_file() and "access" not in p.relative_to(bd / "state").parts}
+shot = (snap(A), snap(B), state_of(A), state_of(B)); ledger_bytes = LEDGER.read_bytes()
+with later(40): rc, dry = run(*FB, "--project", "projects/intr")
+check("dry after the stop: exit 0, the half-moved items are named as finishing with the number they have, the old completed one too", rc == 0 and dry.count("its copy is already there") == 3 and "alpha#s31" in dry and "a number an earlier run took is used again" in dry, dry)
+check("dry run: the store folders, the target's number ledger and the rest of the state folders are as they were", (snap(A), snap(B), state_of(A), state_of(B)) == shot and LEDGER.read_bytes() == ledger_bytes, None)
+
+# the rerun
+next_before = (B / "store/next-id").read_text()
+with later(40): rc, again = run(*FB, "--project", "projects/intr", "--apply")
+done = copies()
+check("rerun: exit 0, four items read back", rc == 0 and "FAILED" not in again and "read-back: OK (4 item(s)" in again, again)
+check("rerun: every item has its stub and exactly one copy, no duplicate", all(rd(A, i)["metadata"].get("moved_to") for i in (30, 31, 32, 33)) and [g for _n, g in done] == ["s30", "s31", "s32", "s33"], done)
+check("rerun: the copies carry the numbers the first run took, the ledger is the one it was and the counter took no new number", {f"alpha/{g}": f"s{n}" for n, g in done} == ledger1 and all(json.loads(LEDGER.read_text()).get(k) == v for k, v in ledger1.items()) and (B / "store/next-id").read_text() == next_before, (done, ledger1, next_before))
+check("rerun: the completed item that aged out of the window is finished, not left half moved", rd(A, 31)["metadata"]["outcome"] == "moved" and rd(A, 31)["metadata"]["moved_to"]["gid"] == next(f"s{n}" for n, g in done if g == "s31"), rd(A, 31)["metadata"])
+rc, third = run(*FB, "--project", "projects/intr", "--apply")
+check("rerun: a third run moves nothing", rc == 0 and "0 to move" in third and copies() == done, third)
 
 print(f"\n{len(ran)} checks, {len(fails)} failed")
 sys.exit(1 if fails else 0)
