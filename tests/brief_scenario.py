@@ -529,7 +529,7 @@ def part_brief():
         check("the installed app's link rule leaves a title the panel takes, and the panel's script reads the address before the home script clears it",
               0 <= at["ssBrief.takes(a)"] < at["window.ssBrief={"] < at["SK='ss-home-scroll'"] and "takes:function(a)" in scripts[0], at)
         check("the panel opens from a row's title link alone: no click elsewhere on the row, no button, a modifier click left to the link", "e.target.closest('a.ir-link')" in scripts[0] and "e.ctrlKey||e.metaKey||e.shiftKey||e.altKey" in scripts[0] and "bopen" not in scripts[0] and "pills" not in scripts[0])
-        check("the box script takes a form put in by the script (the send-key script listens on the document, so it needs no re-run)", sum(s.count("addEventListener('stackshot:inserted'") for s in hd.scripts) == 1, [s.count("stackshot:inserted") for s in hd.scripts])
+        check("the box script and the attach script (the paperclip) take a form put in by the script (the send-key script listens on the document, so it needs no re-run)", sum(s.count("addEventListener('stackshot:inserted'") for s in hd.scripts) == 2 and sum("document.addEventListener('stackshot:inserted',all)" in s for s in hd.scripts) == 1, [s.count("stackshot:inserted") for s in hd.scripts])
         links = [a.get("href") for t, a in hd.tags if t == "a" and "ir-link" in (a.get("class") or "").split()]
         check("every row's link is still the item's own page", links and all(re.fullmatch(r"/items/" + _ids._ITEM_KEY, h) for h in links), links)
         ipage = get("/items/a1", headers=NAV).text
@@ -538,8 +538,8 @@ def part_brief():
         full = get("/items/a1/brief", headers=NAV).text
         fd = Doc(full)
         hrefs = [a.get("href") for t, a in fd.tags if t == "a"]
-        check("the full page: the board's header (the way home), then the view alone, with one link to the item's page and no panel", '<div id="brief-page"><article class="bitem"' in full and full.count('<article class="bitem"') == 1
-              and "/" in hrefs and hrefs.count("/items/a1") == 1 and 'class="bpbar"' not in full and 'id="brief"' not in full and 'id="brief-main"' not in full, hrefs[:20])
+        check("the full page: the board's header (the way home), then the view alone, with one link to the item's page and no panel", '<div id="brief-page"><div class="bback"><a class="b" href="/?item=a1">Back to panel</a></div><article class="bitem"' in full and full.count('<article class="bitem"') == 1
+              and hrefs.count("/?item=a1") == 1 and "/" in hrefs and hrefs.count("/items/a1") == 1 and 'class="bpbar"' not in full and 'id="brief"' not in full and 'id="brief-main"' not in full, hrefs[:20])
         from stackshot.web.i18n_catalog import CATALOG
         named = [k for k, v in CATALOG.items() if "brief" in v.lower() and ("brief" in k) and k != "brief.help"]      # the panel's own "?" is the one place that says who writes the brief
         seen = lambda doc, tags: [doc.shown()] + list(doc.tips.values()) + [a.get(n, "") for _, a in tags for n in ("aria-label", "title", "placeholder", "alt")]

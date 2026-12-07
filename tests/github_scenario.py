@@ -973,6 +973,9 @@ check("free text on the item page: board#<n> and a bare g<n> link to /items/<n> 
       re.findall(r'<ul class="desc">.*?</ul>', p4))
 check("superseded by an issue-numbered item: the close names board#1 and links /items/1",
       '<span class="tag t-superseded">Superseded</span>' in p7 and ' · by <a href="/items/1">#1</a>' in p7, re.findall(r'<p class="istate">.*?</p>', p7))
+_bb = {k: re.findall(r'<div class="bback"><a class="b" href="([^"]*)"', pg) for k, pg in (("4", p4), ("a7", p7))}
+check("the item page's Back to panel link carries the bare item key (/?item=4 for board#4, /?item=a7 for an old id), never the page's own /items/ path",
+      _bb == {"4": ["/?item=4"], "a7": ["/?item=a7"]} and not any("%2Fitems%2F" in x for v in _bb.values() for x in v), _bb)
 check("the details page lists the items a session owns as board#<n> at /items/<n>", '<a href="/items/1">#1</a>' in U.routing_html("projects/alpha"),
       re.findall(r'<span class="own">.*?</span>', U.routing_html("projects/alpha")))
 from starlette.testclient import TestClient

@@ -21,6 +21,7 @@ from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
 from stackshot.web.ui import canvas as _ui_canvas, kit as _ui
+from stackshot.web.ui.render_chrome import _back_to_panel
 
 esc = _r.esc
 
@@ -178,5 +179,5 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "") -
             + (f'<link rel="stylesheet" href="{esc(font)}">' if font else "")
             + _r._THEME_HEAD + _r._FOLD_HEAD + _r._APP_HEAD + f'<style>{board._css()}</style></head>'
             + _r._PANEL_BODY + '<div id="layout"><main class="briefpage" id="top">' + board.page_header(chips=chips)
-            + f'<div id="brief-page">{drawn}</div></main>' + board.panel_tail() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
+            + f'<div id="brief-page">{_back_to_panel(_gh.href_id(r["gid"]))}{drawn}</div></main>' + board.panel_tail() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
             + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_assets.JS}</script></body></html>')

@@ -6,11 +6,11 @@ import re
 import subprocess
 from stackshot.web.ui.render_js import (_ABOX_JS, _ANSWER_JS, _APP_HEAD, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _LACT_JS, _RELOAD_JS, _SAID_JS, _SENDKEY_JS,
     _THEME_HEAD, _THEME_JS, _TOTOP_JS)
-from stackshot.web.ui.render_chrome import _FAB_PAIR, _PANEL_BODY, _abox, _send_btn, _step_done_chip, _top_fold, _view
+from stackshot.web.ui.render_chrome import _FAB_PAIR, _PANEL_BODY, _abox, _back_to_panel, _send_btn, _step_done_chip, _top_fold, _view
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, under
 from stackshot.core import config as _cfg, legacy_owner as _lo, members as _members
-from stackshot.service import foryou as _fy, memo_files as _memo_files
+from stackshot.service import foryou as _fy, memo_files as _memo_files, watching as _watching
 from stackshot.github import ghsync as _gh
 from stackshot.waits import handoff as _hand, handover as _hov, quiet as _quiet, stall as _stall, watchers as _wat, waiting as _wt
 from stackshot.audit import hourly_log as _hlog
@@ -471,8 +471,8 @@ class ItemMixin:
         # Next is the item's checklist: open ones with an empty box, done ones checked and dimmed with who checked them and when, dropped ones struck through
         # drawn with the finished steps first, in the order they were marked, then the open ones in their planned order (steps.drawn_order); the stored order and the positions in get are unchanged
         # his decisions on the board (option picks, Approve/Decline/Yes/No/Done) are drawn among the finished rows by time, as rows of their own: not steps, nothing stored, no position in get
-        sl = _steps.view(m, closed=done)
-        checklist = _steps.drawn_order(sl, self.decision_rows(r, sl))
+        sl, sl_at = _steps.view_rows(m, closed=done)
+        checklist = _steps.drawn_order(sl, self.decision_rows(r, sl), sl_at)      # the open steps in the order of their lines in next
         def cli(x):
             if x["status"] == "decided":
                 return (f'<li class="cl-decided"><span class="cb" aria-hidden="true">✓</span><div class="cl-b"><span class="sr">{_t("item.sr", word=_t("item.step.decided"))}</span><span class="cl-t">{self.md_line(x["text"], r["gid"])}</span>'
@@ -609,7 +609,7 @@ class ItemMixin:
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
                 f'<title>{e(rid(r))} · {e(title)}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_PANEL_BODY}<div id="layout"><main class="itempage" id="top">' + self.page_header(chips=chips) +
-                f'<h1><span class="hid">{e(rid(r))}</span> {self.mentions(e(title), r["gid"])}</h1>{goal_html}{self.sent_html(answer, who_text(mod.mover) if alive else "")}'
+                _back_to_panel(_gh.href_id(r["gid"])) + f'<h1><span class="hid">{e(rid(r))}</span> {self.mentions(e(title), r["gid"])}</h1>{goal_html}{self.sent_html(answer, who_text(mod.mover) if alive else "")}'
                 # the sidebar comes first in the source; from 768px wide the grid puts it in the right-hand column. On a phone
                 # (one column) the CSS orders it after the state line, the Ask and the answer box and before Next (the Ask first, not a screen below the fields as on GitHub's mobile page)
                 f'<div class="ilayout"><aside class="iside" aria-label="{e(_t("item.details"))}">{side}</aside><div class="imain">'
@@ -626,6 +626,16 @@ class ItemMixin:
             if "T" in t: return self.when(datetime.datetime.fromisoformat(t[:16]).replace(tzinfo=self.now.tzinfo))
             return self.when(datetime.date.fromisoformat(t[:10]))
         except ValueError: return str(v or "")
+    def matches_rows(self, r, w) -> list:
+        """The row of an open anchor wait that says how the watch is going: the notices logged for its anchor since the wait's own stamp (service/watching.anchor_matches), "none since <day>" when there are none; [] for any other wait."""
+        if w.kind != "anchor" or r.get("status") != "open": return []
+        try: got = _watching.anchor_matches(r, getattr(self, "anchors", None))
+        except Exception: return []      # the page never fails over a count
+        if got is None: return []
+        n, last, floor = got
+        since = esc(self.when(floor))
+        text = _t("wait.matches_n", n=n, since=since, last=esc(self.when(last))) if n else _t("wait.matches_none", since=since)
+        return [(_t("wait.matches"), text + " " + _xp.explain("wait-matches", _t("wait.matches_help"), _t("wait.matches")))]
     def wait_html(self, r, mod, wtext, end, post, who_html) -> str:
         """The wait line and the chases of a waiting item: what it waits on in full (an anchor's link and event, the items it waits after and whether each is
         open, the party a relay waits on, a time's basis or his words), who watches, until when, who takes it after, and every chase logged on it."""
@@ -644,7 +654,7 @@ class ItemMixin:
         elif w.kind == "relay": what = self.mentions(e(_wat.subject_of(m)), r["gid"]) + f' <span class="dim">{_t("wait.relay_note", who=e(_model.wait_owner(mod)))}</span>'
         else:
             what = e(wtext) if wtext and wtext != _t("wait.a_date") else _t("wait.a_date")
-        rows += [(_t("wait.waits_on"), what), (_t("wait.watched_by"), e(_ip.watched_by(w.kind)))] + ([(e(end[0]), e(end[1]) + (f' <span class="dim">({e(_t("wait.end_by_server"))})</span>' if by_server else ""))] if end else []) + [(_t("wait.picks_up"), f'<b>{who_html(post)}</b>')] + ([(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else [])
+        rows += [(_t("wait.waits_on"), what), (_t("wait.watched_by"), e(_ip.watched_by(w.kind)))] + self.matches_rows(r, w) + ([(e(end[0]), e(end[1]) + (f' <span class="dim">({e(_t("wait.end_by_server"))})</span>' if by_server else ""))] if end else []) + [(_t("wait.picks_up"), f'<b>{who_html(post)}</b>')] + ([(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else [])
         wwords = _wt.words_of(m)
         if wwords.get("quote"):
             rows.append((_t(self.words_key()), f'{e(wwords["quote"])}' + (f' <span class="dim">({e(wwords["source"])})</span>' if wwords.get("source") else "")))

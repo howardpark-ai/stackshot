@@ -836,6 +836,35 @@ def _no_item_line(text: str, sender: str, origin: str, fyi: bool) -> str:
         return ""
 
 
+_UNMARKED_ASK_LINE = ("note: not marked question=true, so it is no ask to the router: a reply goes to the project's lead, not to you. "
+                      "Send the ask with question=true to get the answer back.")
+
+
+def _unmarked_ask_line(to: str, text: str, sender: str, origin: str, fyi: bool, question: bool, reply_to: str, out: str) -> str:
+    """The one line a front agent's reply ends with (before the message id) when its message looks like an ask but is no ask to the router: it went to a specific session (not a front agent, not a project) that is live or queued
+    (`out` starts as the push's outcome does, `_reached`), it is no `question=true` and no fyi, it is no answer (`asked_by`: `reply_to` names a marked question the recipient put to the sender) and its text has a question mark.
+    Only a marked, delivered question makes the session's reply an answer (`asked_by`), so without the mark the reply goes to the project's lead. Changes no routing; "" otherwise. Never raises."""
+    try:
+        if origin or fyi or question or "?" not in text or not out.startswith(("delivered", "queued", "inbox")) or out.startswith("queued (retired"):
+            return ""
+        sender, to = sender.strip(), _sr.delivery(_prj.to_key(to.strip()))      # the address the send itself resolves
+        if not sender or _members.is_member(sender) or re.match(_cfg.page_dirs_re() + "/", to):
+            return ""
+        roles, idx = _anc.session_roles(), _sr._sessions_index()
+        sname = _sr._role_name(roles, sender, str((idx.get(sender) or {}).get("name") or ""))
+        if not sname or roles[sname].get("role") != "front":
+            return ""
+        tname = _sr._role_name(roles, to, str((idx.get(to) or {}).get("name") or ""))
+        if tname and roles[tname].get("role") == "front":
+            return ""
+        if (reply_to or "").strip() and asked_by(to, sender, idx, reply_to=reply_to):
+            return ""
+        return _UNMARKED_ASK_LINE
+    except Exception as e:  # noqa: BLE001  — the line is an extra: a failure in it leaves the reply as it was
+        print(f"message: unmarked-ask line not added: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
+
+
 def answer_route(front: str, project: str, sender: str, raw: str, idx: dict[str, dict[str, Any]], roles: dict[str, Any], via: str = "", nid: str = "") -> tuple[str, str]:
     """What becomes of a message with no need of the person that comes from `sender` to the front agent `front`, when it is an answer to a question the front agent itself put to the sender (asked_by):
     ("deliver", "") the person is in that conversation (his last message to the front agent within [presence] minutes, 30 by default: telling.presence_here), so it goes back to the agent, unmarked;
@@ -1353,6 +1382,8 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
         tail = " ".join(n if n.rstrip().endswith((".", "!", "?")) else n.rstrip() + "." for n in notes)
         out += (" " if out.rstrip().endswith((".", "!", "?", ")")) else ". ") + tail
     line = _no_item_line(text, sender, origin, fyi) if outer else ""
+    out = f"{out}\n{line}" if line else out
+    line = _unmarked_ask_line(to, text, sender, origin, fyi, question, reply_to, out) if outer else ""
     out = f"{out}\n{line}" if line else out
     return out + f"\nmessage id {mid} (a reply to it passes reply_to={mid!r})" if outer and mid else out      # a line of the reply after the others, so a sender finds it where it always was (the tool may append a note after it)
 

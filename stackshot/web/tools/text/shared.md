@@ -79,7 +79,10 @@ and <= {{NEXT_LINE_FULL}} in all (a link counts by its text); only the text you 
 remembers the session whose write put it there, and a later update changes only its own sender's lines. A command
 {{OWNER}} runs goes in a next line that starts `{{OWNER}}:`, whole in backticks, never in the description or in the
 step (step=…: a one-line summary, see step below); his item page shows it in Your step as its own block with a copy
-button. A next line that starts `{{OWNER}}:`{{ALIAS_PAREN}} and asks him to run something (an imperative run cue such
+button. A value he pastes (a URL, a URI, an id or a command) stands alone in backticks and shows as a copy box (`paste
+`https://…``); a name he clicks is written without backticks or in bold and stays inline, never a box. A line that starts
+`{{OWNER}}:` and tells him to paste, enter or type a URL, path or id outside backticks is refused as `next line: …`: put the
+value alone in backticks so it shows as a copy box. A next line that starts `{{OWNER}}:`{{ALIAS_PAREN}} and asks him to run something (an imperative run cue such
 as run, type, execute, enter, or a place phrase such as {{P_EX}}; a line where someone else runs it, "say go and I
 will run …", is not a cue) gets the command check{{P_CHK}} on create and update, refused as `next line: …`, and only
 for the lines the call sets: the command goes in backticks or a fence{{P_RUN}}. A line that only mentions a command,

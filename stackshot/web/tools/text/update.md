@@ -81,14 +81,14 @@ his answer is refused unless the ask changed. A reply names his answer given sin
 
 ## text CHECKLIST_FORM lead trail
 next is a checklist: the item keeps every step in the order written, open, done or dropped, and next holds the open
-steps. A step of yours leaves next only by being marked in the same update: done=[…] when the work was finished,
+steps. Write next in the order you want: a new step, or one written again after it was dropped, is placed by where its line stands among your open lines in next (not after every open step), takes a new number after the last one (no step's number changes for it), and the page and next show it in your order; get's checklist lists by number. A step of yours leaves next only by being marked in the same update: done=[…] when the work was finished,
 dropped=[…] when it is no longer wanted, each entry a step's 1-based position (marked steps count; get lists them
 under `checklist:`) or the exact text of its first line (the call example is in the description above). An update that
 replaces or removes (next="none") your lines of next and leaves one out unmarked keeps that step open as written and the reply names it (end it with done=[n] or dropped=[n]); another session's lines are never touched by your next. Parameter reword (map, position or
 first-line text → new text) gives an open step of yours new words and keeps its number, place and open state (leave
 next out and the line is changed for you); a line reworded in next alone is a new step, and the old one stays open. A reword is the same action in other words, never the old text with progress added. A reword of a step of his
 (a line opening with `{{OWNER}}:`) is done as drop plus add, and the reply says so: the old step is dropped and shows as
-dropped, and the new words are a new step at the end (a long text is split into one line per action, as for step=); a reword of the
+dropped, and the new words are a new step with a new number, drawn where the old line stood in next (at the end when the call gives next) (a long text is split into one line per action, as for step=); a reword of the
 line the server made from step= is taken as the new step text, and one of the line made from an ask is refused with the field to change (ask=). Refused: a step of
 another session, one already done or dropped, one also in done or dropped, a text of several steps or one
 another open step reads; a different action is a new line of next. done and dropped mark any open step, whoever wrote
@@ -106,9 +106,9 @@ the item to mark done.
 
 ## param REWORD
 New words for open steps of your own next: a mapping from a step (1-based position, or the exact text of its first
-line, as done takes them) to its new text, e.g. {"3": "my-x: wait for the new build"}; the step keeps its number and
+line, as done takes them) to its new text, e.g. {"3": "my-x: wait for the new build"}; the step keeps its number, place and
 stays open, and the new text is one step that opens with who takes it (the rules are under Parameter reword in the
-description). A step of his is reworded as drop plus add, and the reply says so.
+description). A step of his is reworded as drop plus add: the old step stays dropped with its number, the new words are a new step with a new number, drawn where the old line stood.
 
 ## param WORK
 The status of your open step, one line per call: {"text": "PR 83 up", "state": "in progress"}. It replaces the status
@@ -157,7 +157,8 @@ Your lines of the checklist, one step per line, each opening with who takes it, 
 `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the
 others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next="my-x:
 test it\nmy-x: open the PR" (one string, one step per line separated by \n; a list of strings is joined with newlines and the reply says so). An item that stays open keeps one open step, a parked one the step its date leads to. Never
-reword an open step to add progress. next="none" removes your open lines; an empty next is next not passed.
+reword an open step to add progress. The order of your lines is the order of the steps: a new line stands where you write it among your open lines. next="none" removes your open lines; an empty next is next not passed. A value he pastes (URL, URI, id, command) stands alone in
+backticks (a copy box); a name he clicks goes without backticks or in bold.
 
 ## param ASK
 The one line a needs=decision item carries, all four parts in this order, each opening with its label and a colon,

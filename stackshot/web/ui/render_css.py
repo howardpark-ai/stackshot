@@ -21,6 +21,7 @@ _ABOX_MAX_VH = 40
 # The option cards (the answer box), the tags, the filter chips and the round .fab / #totop pair keep their own looks, styled beside them.
 _BTN_CSS = """
 .b{font:inherit;font-size:13px;line-height:1.2;min-height:32px;padding:5px 12px;border:1px solid var(--ibd,var(--mut));border-radius:8px;background:transparent;color:var(--fg);font-weight:400;display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;cursor:pointer;text-align:left;text-decoration:none;transition:background-color .12s,border-color .12s,color .12s}
+.bback{margin:0 0 8px}.bback .b{max-width:100%;white-space:nowrap;text-decoration:none}
 .b:hover{text-decoration:none}.b:focus-visible{outline:2px solid var(--acc);outline-offset:2px}.b:disabled{opacity:.45;cursor:default}
 @media(hover:hover){.b:hover:not(:disabled){color:var(--fg);border-color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}.b.warn:hover:not(:disabled){border-color:var(--warn)}}
 .b:active:not(:disabled){background:color-mix(in srgb,var(--fg) 12%,transparent)}
@@ -68,7 +69,7 @@ form.ianswer label+.abox{margin-top:0}
 /* a field's name for a screen reader, not drawn: the composer has no helper text, no placeholder and no label (an instruction is a click-open "?" or nothing) */
 form.hanswer .avh,form.ianswer .avh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* a step form: the step's chip (and its ?) sits at the LEFT of the box in the box's row, bottom-aligned with it, and the box is shortened to make room (it follows the box in the markup, so the box's Send is the form's first act button).
-   A grid: the chip is column 1 and the box column 2 of row 1; the error line and the file chips take a full row under. Where the form is under 560 px wide the input would be under 60% of the row, so the chip stacks above-left of the box instead. */
+   A grid: the chip is column 1 and the box column 2 of row 1; the error line and the file chips take a full row under. Only where the form is under 300 px wide would the input be too narrow (a phone's form is about 318 px at 390 px wide, with the input about 40% of it, and the panel's default about 528 px, both keep the chip at the left), so the chip stacks above-left of the box instead. */
 form[data-step]{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end;column-gap:8px;container-type:inline-size}
 form[data-step]>*{grid-column:1/-1}
 form[data-step]>.abox{grid-column:2;grid-row:1}
@@ -76,10 +77,10 @@ form[data-step]>.astepdone{grid-column:1;grid-row:1;align-self:stretch}
 /* the side button of a composer row (the step's chip, a decision's Send): a plain .b of normal height (32 px, 44 on a coarse pointer, as the copy button and the chips), centred on the row (the holder spans the box's height), its label never wrapping */
 .aside{display:flex;align-items:center;gap:4px;margin-top:8px;flex:none}
 .aside>.b{white-space:nowrap;flex:none}
-/* a decision form: [Send] [box] in one row (.alead) under the cards, the chip after the box in the markup (so the box's arrow stays the form's first act button) and drawn at its left, stacked the same way under 560 px as the step form's */
+/* a decision form: [Send] [box] in one row (.alead) under the cards, the chip after the box in the markup (so the box's arrow stays the form's first act button) and drawn at its left, stacked the same way under 300 px as the step form's */
 form.hanswer{container-type:inline-size}
 .alead{display:flex;align-items:stretch;gap:8px}.alead>.abox{flex:1;min-width:0}.alead>.aside{order:-1}
-@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{grid-column:1/-1;grid-row:1;justify-self:start;align-self:start}form.hanswer .alead{flex-direction:column;gap:0}form.hanswer .alead>.aside{align-self:flex-start}}
+@container (max-width:299px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{grid-column:1/-1;grid-row:1;justify-self:start;align-self:start}form.hanswer .alead{flex-direction:column;gap:0}form.hanswer .alead>.aside{align-self:flex-start}}
 """.replace("__MVH__", str(_ABOX_MAX_VH))
 _MFILES_CSS = ".mfiles{margin-top:4px}.mfile{margin-right:10px;display:inline-block}.mimg img{display:block;max-height:160px;max-width:min(100%,320px);border:1px solid var(--line);border-radius:6px}"      # the files under a note in the History (Board.files_html)
 # The answer box's option cards (board answer box rebuilt on the root UI only, from the approved mockup v3). One card per option, a radio input styled as a card, so the form posts the same

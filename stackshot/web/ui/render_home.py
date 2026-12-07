@@ -7,7 +7,7 @@ from stackshot.web.ui.render_state import (RELEASE_LIST, after_open, anchor, ans
     mockup_link, open_ask, open_options, outcome_of, proj_key, proj_top, ref_links, rid, same_ref, shown, shown_ref, sort_key, stale_tip, waits_recycle, wake_of,
     yesno_options)
 from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _LANDED_JS, _RELOAD_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS
-from stackshot.web.ui.render_chrome import (_FAB_PAIR, _PANEL_BODY, _abox, _decision_send_chip, _hnew_need, _hnew_parts, _send_btn, _step_done_chip, _view,
+from stackshot.web.ui.render_chrome import (_FAB_PAIR, _PANEL_BODY, _abox, _decision_send_chip, _send_btn, _step_done_chip, _view,
     completed_head, decide_words, new_head, state_fold)
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.core import config as _cfg, members as _members
@@ -672,7 +672,7 @@ class HomeMixin:
         """The count cards at the top of the page, in the header between the title and the rendered line (page_header draws the same cards on every other page):
         one card per count, the number over its label, each a link: Your move, On agent, Queued for release and Waiting to their lists, Closed to the Closed page (/closed, the Landed page renamed).
         Closed: the number is the items closed in the last 14 days, done, dropped and superseded alike (len(self.done), the Last 14 days section's count), and on the label line, right after the word "Closed", the count
-        "N new" as green text (the number stands alone above it where the line has room; where the label line is too narrow for it, "N new" moves up beside the number, never clipped), N the closes of agents that he has not cleared (landed_count, the New section's count, which reaches back over all the days landed.py keeps a close, not only the 14); no count at 0. The card look is the board's old state tiles (.stat). Closed is drawn at 0 too, number muted: the row keeps one shape.
+        "N new" as green text (the number stands alone above it at every width; a label line too narrow for the count is cut with an ellipsis, the count never moves beside the number), N the closes of agents that he has not cleared (landed_count, the New section's count, which reaches back over all the days landed.py keeps a close, not only the 14); no count at 0. The card look is the board's old state tiles (.stat). Closed is drawn at 0 too, number muted: the row keeps one shape.
         Every card is 60 px tall at every width (a label never wraps; Queued for release says "Queued" where the column is narrow); the count is part of that. The column is the same with the side panel closed as with it pinned (the CSS caps the column to the pinned one's in every state),
         so the cards' size and that wording never follow the panel.
         `totals` (the all-boards page at `/`: {your-move, agents, release, waiting, closed, new} -> the count over every board the person is on) draws the five cards from those numbers (plus `closed` and `new`): the four lists link to their own list on that page, Closed to `closed_href`, the review page of the boards the page shows
@@ -685,10 +685,8 @@ class HomeMixin:
         def card(href, cls, label, n, tip="", short="", new=0):
             t = f' title="{esc(tip)}"' if tip else ""
             if short and label.startswith(short): label = f'{short}<span class="more">{label[len(short):]}</span>'      # the short form is the label's start: narrow, the rest is clipped away but stays for a screen reader
-            badge = f' <i class="hnew{f" w{min(len(str(new)), 4)}" if new > 9 else ""}">{_t("home.new_fmt", n=new, word="<em>" + esc(_t("home.new_word")) + "</em>")}</i>' if new else ""        # in the label line, right after the label; where that line is too narrow for it (the card's content under 80 px for one digit, 86, 93 and 99 for two, three and four or more; a class w2, w3, w4 says which, _hnew_css) it moves up beside the number: the word is never cut away
-            nk, bk = _hnew_parts(n, new)
-            need = f' style="--need:{_hnew_need(n, new)};--nk:{nk:g};--bk:{bk:g}"' if new else ""      # the number line's width in px with the count beside the number, for the narrow rules (_hnew_css)
-            return f'<a class="hcard{cls}" href="{href}"{t}{need}><b>{n}</b><span>{label}{badge}</span></a>'
+            badge = f' <i class="hnew">{_t("home.new_fmt", n=new, word="<em>" + esc(_t("home.new_word")) + "</em>")}</i>' if new else ""        # in the label line, right after the label, at every width (a line too narrow for it is cut with an ellipsis, never moved beside the number)
+            return f'<a class="hcard{cls}" href="{href}"{t}><b>{n}</b><span>{label}{badge}</span></a>'
         if totals is not None:
             return (f'<nav class="hcards" id="counts" aria-label="{esc(_t("home.counts"))}">'
                     + card(home_href + "#your-move", " call", _ui.title(_ui.YOUR_MOVE), totals[_home.YOUR_MOVE])

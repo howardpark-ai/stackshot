@@ -488,15 +488,20 @@ check("Closed card (count beside the label): the label line is the word Closed t
 check("Closed card (count beside the label): the other four cards are unchanged: the number, then the label alone in its span (Queued for release with its short form), no count",
       len(_rest) == 4 and all(re.fullmatch(r'<a class="hcard[^"]*" href="[^"]+"[^>]*><b>\d+</b><span>[^<]*(?:<span class="more">[^<]*</span>)?</span></a>', x) for x in _rest) and _rest[2].count('class="more"') == 1, _rest)
 _pill = re.search(r"a\.hcard i\.hnew\{([^}]*)\}", css)
-_q = re.findall(r"@container hcard \(max-width:(\d+)px\)\{a\.hcard i\.hnew(\.w\d|)\{position:absolute;[^}]*\}@supports \(left:anchor\(--hcn right\)\)\{a\.hcard i\.hnew\2\{position-anchor:--hcn;left:calc\(anchor\(right\) \+ 4px\);[^}]*\}\}a\.hcard:has\(i\.hnew\2\) b\{font-size:min\(22px,max\(6px,calc\(\(100cqw \+ 2px - var\(--bk,0\) \* " + re.escape(r2._HNEW_BF) + r"\) \* 22 / var\(--nk,1\)\)\)\)\}\}", css)
-check("Closed card (count beside the label): the count's CSS is plain green text (no border, padding or grid cell of its own); where the card's content is too narrow for the label line to hold it (a container query on the card, one width for a count of one digit and one each for two, three and four digits or more) it moves up beside the number (anchored to the number), the word is never clipped away, and the card keeps measuring its own width",
-      _pill and "color:var(--ok)" in _pill.group(1) and not re.search(r"border|padding|grid-area|background", _pill.group(1)) and [(int(x[0]), x[1]) for x in _q] == [(79, ""), (85, ".w2"), (92, ".w3"), (98, ".w4")]
-      and not re.search(r"@container hcard \(max-width:\d+px\)\{a\.hcard i\.hnew[^@]*clip-path", css) and ".hnew.wide" not in css and ".hnew.wide) b" not in css and "container:hcard/inline-size" in css and re.search(r"a\.hcard b\{anchor-name:--hcn;grid-area:1/1;", css), (_pill and _pill.group(1), _q))
-# a big count in a narrow card (the 481 to 600 px band, where five cards share the row): the badge keeps a floor of 9 px and the number takes what the badge leaves, so the pair stays inside the card
-_bsz = r2._hnew_parts(1234, 1234)
-check("Closed card (a big count in a narrow card): the badge's font size never goes under 9 px, the card carries the number's width at 22 px (--nk) and the badge's width per px of font (--bk), and at the 61 px content of a card at 481 to 600 px the number and the badge at its floor still fit",
-      ("font-size:" + r2._HNEW_BF) in css and ";--nk:" in _cn and ";--bk:" in _cn and _bsz[0] == 61.6 and _bsz[1] > 4
-      and "max(9px,min(12px," in r2._HNEW_BF and (61 + 2) - _bsz[1] * 9 > 0 and r2._hnew_parts(40, 2) == (30.8, round((7.2 + 3.4 + 21) / 12, 2)), _bsz)
+check("Closed card (count beside the label): the count's CSS is plain green text (no border, padding, grid cell or position of its own); no rule moves it up beside the number or sizes the Closed card's number on its own (no container query on i.hnew, no :has(i.hnew) rule, no anchor), and the card keeps measuring its own width",
+      _pill and "color:var(--ok)" in _pill.group(1) and not re.search(r"border|padding|grid-area|background|position", _pill.group(1))
+      and not re.search(r"i\.hnew[^{}]*\{[^}]*position:absolute", css) and not re.search(r":has\(i\.hnew", css) and not re.search(r"anchor-name|anchor-scope|position-anchor|anchor\(", css) and "--hcn" not in css
+      and not re.search(r"@container hcard \([^)]*\)\{a\.hcard i\.hnew", css) and "container:hcard/inline-size" in css, (_pill and _pill.group(1)))
+# the Closed card keeps the type sizes of the other four at every width: the number is 22 px in every state (one rule, the same for each card), the label 12 px, and the card carries no per-card size (no --need, --nk, --bk)
+_sizes = re.findall(r"a\.hcard b\{[^}]*font-size:(\d+px)", css)
+check("Closed card (same sizes as the others): every rule that sets the number's size is for all cards alike at 22 px, the label line is 12 px and one line cut with an ellipsis, and the card's markup carries no per-card size variables",
+      _sizes and set(_sizes) == {"22px"} and re.search(r"a\.hcard span\{[^}]*font-size:12px[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis", css)
+      and "--need" not in _cn and "--nk" not in _cn and "--bk" not in _cn and "--need" not in css and "--nk" not in css and "--bk" not in css, (_sizes, _cn))
+_wide = {}
+for _k in (9, 10, 123, 4567, 12345):
+    _bk = Bd(); _bk.landed_count = lambda _k=_k: _k; _wide[_k] = re.findall(r'<span>Closed( <i class="hnew[^"]*">\d+<em> new</em></i>)</span></a>', _nav(_bk.html()))
+check("Closed card (count beside the label): the count is the same plain <i class=hnew> whatever its digits (no width class), on the label line",
+      _wide == {_k: [f' <i class="hnew">{_k}<em> new</em></i>'] for _k in (9, 10, 123, 4567, 12345)}, _wide)
 # the language default: a person with no saved language reads English, and so does everyone on a board where English is the only language (no locale folder: no switch, a stored or asked-for "ko" reads English)
 from stackshot.web import i18n as _i18n, uiprefs as _uip
 class _Req:      # a bare request: what _request_lang reads is the method, the state it keeps its answer on, and the signed-in person (_signin._ui_email)
@@ -513,17 +518,6 @@ finally:
 check("language default: with no locale folder English is the only language (no switch drawn), a person with no saved language and a visitor read English, and a code that is not available reads English too",
       _i18n.available() == ["en"] and r2._lang_toggle() == "" and _uip.lang_of("nobody-saved@example.org") == "en" and _uip.lang_of("") == "en" and _lang_nosaved == "en" and _lang_anon == "en"
       and _i18n.norm("ko") == "en" and _i18n.norm(None) == "en" and _i18n.norm("") == "en" and _i18n.current() == "en", (_i18n.available(), _lang_nosaved, _lang_anon))
-# a longer word for "new" (a catalog string) moves up sooner and still never clips: the limits grow with the word's estimated width, the English word's stay as they were
-_long_css = re.findall(r"@container hcard \(max-width:(\d+)px\)\{a\.hcard i\.hnew", r2._hnew_css("an invented longer word"))
-check("Closed card (a longer word): a word of 23 characters moves the count up beside the number at wider cards (limits 79, 85, 92 and 98 plus the room the word needs), the English word keeps its limits, and a short word takes no more room than the English one",
-      [int(x) for x in re.findall(r"@container hcard \(max-width:(\d+)px\)\{a\.hcard i\.hnew", r2._hnew_css("new"))] == [79, 85, 92, 98] and [int(x) for x in _long_css] == [x + 140 for x in (79, 85, 92, 98)]
-      and r2._hnew_css("no") == r2._hnew_css("new") and r2._hnew_need(40, 2, "new") == 62 and r2._hnew_need(40, 2, "an invented longer word") > 62 + 100, _long_css)
-_wide = {}
-for _k in (9, 10, 123, 4567, 12345):
-    _bk = Bd(); _bk.landed_count = lambda _k=_k: _k; _wide[_k] = re.findall(r'<span>Closed( <i class="hnew[^"]*">\d+<em> new</em></i>)</span></a>', _nav(_bk.html()))
-check("Closed card (count beside the label): the count's class says its digits so the card can keep the word 'new' for as long as it fits: none for one digit, w2, w3, w4 for two, three, four or more",
-      _wide == {9: [' <i class="hnew">9<em> new</em></i>'], 10: [' <i class="hnew w2">10<em> new</em></i>'], 123: [' <i class="hnew w3">123<em> new</em></i>'], 4567: [' <i class="hnew w4">4567<em> new</em></i>'],
-                12345: [' <i class="hnew w4">12345<em> new</em></i>']}, _wide)
 ld.clear(_keys)
 try:
     _c0 = closed_card(Bd()); _h0 = Bd().html()
@@ -787,7 +781,8 @@ for nm, pg in ALLPG.items():
     if nm == "home": continue       # home's room is its first section's own 32 px (the h2 margin below); the browser check (the page script of this change's report) measures it
     sp = re.search(r'</header>\s*(?:<div class="xp-head xp-h1">)?(<[^>]+>)', pg)      # a title with a "?" sits in the line that takes over its margins
     check(f"title spacing: {nm} page: the page's title block (its h1, alone or in its line with a \"?\"; on a project page the small back link just above it, then the h1) follows the header directly and takes the 32 px margin above it that home has above its first section",
-          bool(sp) and (sp.group(1) == "<h1>" or sp.group(1).startswith("<h1 ") or (sp.group(1) == '<p class="pjback">' and re.match(r'</header>\s*<p class="pjback"><a [^>]*>[^<]*</a></p>\s*<h1[ >]', pg[sp.start():]) is not None)), sp.group(1) if sp else None)
+          bool(sp) and (sp.group(1) == "<h1>" or sp.group(1).startswith("<h1 ") or (sp.group(1) == '<p class="pjback">' and re.match(r'</header>\s*<p class="pjback"><a [^>]*>[^<]*</a></p>\s*<h1[ >]', pg[sp.start():]) is not None)
+                        or (sp.group(1) == '<div class="bback">' and re.match(r'</header>\s*<div class="bback"><a class="b" href="[^"]*">[^<]*</a></div>\s*<h1[ >]', pg[sp.start():]) is not None)), sp.group(1) if sp else None)
 check("title spacing: the gap under the header is one rule, the header's own bottom margin (32 px), for every page; the item page's own h1 margin (6px 0 8px) is smaller, so it collapses into the gap and never adds to it, and home's section margin it matches is 32 px",
       re.search(r"(?:^|[};\s])header\.top\{[^}]*margin:0 -16px 32px;", _sheet) is not None and "main.itempage h1{font-size:22px;line-height:1.3;margin:6px 0 8px}" in "".join(re.findall(r"<style>(.*?)</style>", ALLPG["item"], re.S)) and re.search(r"(?:^|[};])h2\{[^}]*;margin:32px 0 12px;", _sheet) is not None, "")
 # ---- the gap under the header is set once, on the header: every page kind the UI draws (the pages above and the Audits page too) has no rule that keys on the element under the header

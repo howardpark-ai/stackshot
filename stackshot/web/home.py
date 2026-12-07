@@ -218,11 +218,15 @@ def sort_waiting(pairs: list[tuple[dict[str, Any], "_model.Model"]], tie: Callab
 
 
 def copyables(step: str) -> tuple[str, list[str]]:
-    """(the step's text, the blocks to copy) for a step only the owner takes: each backticked command (a span _is_span_command reads as one: a flag, an assignment, a path separator, a cmdlet or a known command name; a label or a lone word stays inline) leaves the line for a block
-    of its own, the text saying "the command below". With no command the text comes back whole and no block: a link stays in the line, drawn as a link like any other. The text is returned with its markdown as written."""
-    cmds = [m.group(1) for m in re.finditer(r"`([^`\n]+)`", step) if _sc._is_span_command(m.group(1))]
-    if cmds:
-        n = iter(range(1, len(cmds) + 1))
-        text = re.sub(r"`([^`\n]+)`", lambda m: (_i18n.t("home.cmd_below") if len(cmds) == 1 else _i18n.t("home.cmd_n_below", n=next(n))) if _sc._is_span_command(m.group(1)) else m.group(0), step)
-        return text, [c.strip() for c in cmds]
-    return step, []
+    """(the step's text, the blocks to copy) for a step only the owner takes: each backticked box (a span _sc.span_kind reads as a command, a flag, an assignment, a path separator, a cmdlet or a known command name, or as a value to paste, a URL,
+    an address, a path, an id he is told to paste; a label, a name to click or a lone word stays inline) leaves the line for a block of its own, the text saying "the command below" or "the value below".
+    With no box the text comes back whole and no block: a link stays in the line, drawn as a link like any other. The text is returned with its markdown as written."""
+    boxes = [(m, k) for m in re.finditer(r"`([^`\n]+)`", step) if (k := _sc.span_kind(m.group(1), step[:m.start()])) in ("command", "value")]
+    if not boxes:
+        return step, []
+    marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
+    def word(k, n):
+        one = len(boxes) == 1
+        return (_i18n.t("home.value_below") if one else _i18n.t("home.value_n_below", n=n)) if k == "value" else (_i18n.t("home.cmd_below") if one else _i18n.t("home.cmd_n_below", n=n))
+    text = re.sub(r"`([^`\n]+)`", lambda m: word(*marks[m.start()]) if m.start() in marks else m.group(0), step)
+    return text, [m.group(1).strip() for m, _k in boxes]

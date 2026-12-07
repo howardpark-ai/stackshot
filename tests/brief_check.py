@@ -198,6 +198,9 @@ def visible(pg, sel):
     return pg.evaluate("(s) => { const e = document.querySelector(s); return !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible' ? 'visible' : 'hidden' }", sel)
 
 
+PANEL_FORM = """() => { const f = document.querySelector('#brief form.ianswer'), b = f && f.querySelector('.abox'), c = f && f.querySelector('.astepdone > button, .alead > .aside > button, button[value=done]'), a = f && f.querySelector('.attach-btn');
+    if (!f || !b || !c) return null; const x = b.getBoundingClientRect(), y = c.getBoundingClientRect(), s = getComputedStyle(f);
+    return {attach: !!a, cw: f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), left: y.right <= x.left + 1, above: y.bottom <= x.top + 1} }"""
 def desktop(br, errors):
     ctx = br.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 800}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
     pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -339,7 +342,11 @@ def desktop(br, errors):
 
     # a send
     home(pg); open_(pg, 7); shot(pg, "desktop-step")
-    open_(pg, 2); pg.click("#brief .acard:has-text('Drop')")
+    pf = pg.evaluate(PANEL_FORM)
+    check(f"the panel's step form has the paperclip, and Done sits left of the composer on the same row at the default width ({(pf or {}).get('cw', 0):.0f} px)", bool(pf) and pf["attach"] and pf["left"] and not pf["above"], pf)
+    open_(pg, 2)
+    check("the panel's decision form has the paperclip", pg.evaluate("() => !!document.querySelector('#brief form.ianswer .abox .attach-btn')"), None)
+    pg.click("#brief .acard:has-text('Drop')")
     pg.fill("#brief textarea", "sent from the panel"); pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent .bnext", timeout=10000); s = state(pg)
     check("one answer is recorded, from one click", len(answers(2)) == 1 and "Drop" in str(answers(2)[0].get("choice")) and answers(2)[0].get("text") == "sent from the panel", answers(2))
     ok, r = row_put_away(pg, 2)
@@ -400,6 +407,16 @@ def fullpage(br, errors):
     pg.click("#brief-page button[name=act]"); pg.wait_for_selector("#brief-page .bsent .isent.ok")
     check("a send on the full page records one answer and says so there, in the same page", len(answers(40)) == 1 and answers(40)[0].get("text") == "carried to the full page"
           and pg.url == BOARD + "/items/a40/brief" and pg.evaluate("() => window.sameDocument === true"), (answers(40), pg.url))
+    back = pg.query_selector("#brief-page > .bback a.b")
+    check("the full page has one back button, above the item, to the panel", back is not None and back.inner_text() == "Back to panel" and back.get_attribute("href") == "/?item=a40"
+          and len(pg.query_selector_all("#brief-page .bback")) == 1 and pg.evaluate("() => document.querySelector('.bback').compareDocumentPosition(document.querySelector('#brief-page article')) & 4") != 0, back and back.get_attribute("href"))
+    pg.click("#brief-page .bback a.b"); pg.wait_for_url(BOARD + "/?item=a40"); loaded(pg, 40)
+    check("Back to panel lands on the home page with the item open in the panel", state(pg)["open"] and state(pg)["url"] == "/?item=a40", state(pg))
+    pg.goto(BOARD + "/items/a40"); pg.wait_for_selector("main.itempage h1")
+    check("the item's own page has the same back button, above the title", pg.get_attribute("main.itempage > .bback a.b", "href") == "/?item=a40"
+          and pg.evaluate("() => document.querySelector('.bback').compareDocumentPosition(document.querySelector('main.itempage h1')) & 4") != 0)
+    pg.click("main.itempage > .bback a.b"); pg.wait_for_url(BOARD + "/?item=a40"); loaded(pg, 40)
+    check("…and it too lands on the panel", state(pg)["open"], state(pg))
     item(42, **LONG_ITEM); git("add", "-A"); git("commit", "-q", "-m", "a42"); board_home._board_home_drop()
     pg.goto(BOARD + "/items/a42/brief"); pg.wait_for_selector("#brief-page article")
     check("long unbroken text does not widen the full page", pg.evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth")); ctx.close()
@@ -438,6 +455,9 @@ def phone(br, errors, scheme, w=390, h=844):
         .map(e => { const r = e.getBoundingClientRect(); return [e.textContent, r.left, r.right, r.top, r.bottom] }).filter(x => x[1] < -0.5 || x[2] > innerWidth + 0.5 || x[3] < -0.5 || x[4] > innerHeight + 0.5)""")
     check(f"{tag}: the bar's buttons and Send are wholly on the screen", off == [], off)
     shot(pg, f"phone-sheet-{tag}")
+    pg.keyboard.press("Escape"); closed(pg); pg.tap(f"{row(n + 5)} a.ir-link"); loaded(pg, n + 5); pf = pg.evaluate(PANEL_FORM)
+    check(f"{tag}: the panel's step form has the paperclip, and Done stays left of the composer on a phone too ({(pf or {}).get('cw', 0):.0f} px form)", bool(pf) and pf["attach"] and pf["left"] and not pf["above"], pf)
+    pg.keyboard.press("Escape"); closed(pg); pg.tap(f"{row(n)} a.ir-link"); loaded(pg, n)
     q = pg.evaluate("""() => { const p = document.querySelector('#brief .bq'), t = p.querySelector(':scope > span').getBoundingClientRect(), line = parseFloat(getComputedStyle(p).lineHeight); return {lines: t.height / line} }""")
     check(f"{tag}: the question's lines stay close", abs(q["lines"] - round(q["lines"])) < 0.05, q)
     side = pg.evaluate("() => ['#brief .abox', '#brief textarea', '#brief button[name=act]'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom] })")
@@ -494,7 +514,9 @@ def phone(br, errors, scheme, w=390, h=844):
     shot(pg, f"phone-long-{tag}")
     pg.goto(BOARD + "/items/a42/brief"); pg.wait_for_selector("#brief-page article")
     check(f"{tag}: long unbroken text does not widen the full page", pg.evaluate("() => document.documentElement.scrollWidth") <= w, pg.evaluate("() => document.documentElement.scrollWidth"))
-    pg.goto(BOARD + f"/items/a{n}/brief"); pg.wait_for_selector("#brief-page article"); shot(pg, f"phone-full-{tag}"); ctx.close()
+    pg.goto(BOARD + f"/items/a{n}/brief"); pg.wait_for_selector("#brief-page article"); shot(pg, f"phone-full-{tag}")
+    bb = pg.eval_on_selector("#brief-page .bback a.b", "e => { const r = e.getBoundingClientRect(), t = document.querySelector('#brief-page h1').getBoundingClientRect(); return [r.left, r.right, r.height, r.bottom, t.top, e.scrollWidth, e.clientWidth] }")
+    check(f"{tag}: the back button is on one line, inside the screen and above the title", bb[0] >= 0 and bb[1] <= w and bb[2] <= 48 and bb[3] <= bb[4] and bb[5] <= bb[6], bb); ctx.close()
 
 
 def noscript(br):
