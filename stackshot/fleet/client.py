@@ -215,7 +215,7 @@ runs on every box.
   client.py post question --project <key|id|slug> --ask "<ask line>" --subject "<subject>" --request-id <token>
                                 [--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>] [--test] [--board <name>]
                                 for a script that has hit a question only @MEMBER@ can answer: file it as an open board item that needs
-                                his decision, and print its id. The question's text is read from stdin and becomes the item's
+                                his decision, and print its id (refused, exit 1, when the project lives on another board: the text names that board, pass it as --board). The question's text is read from stdin and becomes the item's
                                 description, one "- " bullet per line (each clipped as it reads to [description] line_max characters, and a line empty after its marker skipped), followed by the
                                 bullet "- Filed by <label> (a script on <machine>)", which the item page and
                                 the GitHub issue show @MEMBER@. More lines than the description takes
