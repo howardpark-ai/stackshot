@@ -14,6 +14,7 @@ check("create: the ask's form fault is listed", "ask must read" in e and "the pa
 check("create: the mockup mention is listed", ART in e and "[mockup](" in e, e)
 check("create: the alternatives with no options are listed", "names alternatives" in e, e)
 check("create: only the checks of the ask's own parts wait for the ask to be fixed, none of the item as stored", "the checks of the item as this create would store it" not in e and e.count("Not checked yet") <= 1 and "other checks of the decision" not in e, e)
+check("create: the unchecked parts come after one header, one short line each", "\nNot checked yet (" in e and all(l.startswith("- ") for l in e.split("\nNot checked yet (")[1].split("\n")[1:]), e)
 check("create: nothing is written", nfiles() == 0, nfiles())
 
 out, e = attempt(lambda: mk(ask=NOASK))

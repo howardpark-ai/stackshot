@@ -401,7 +401,8 @@ def part_option_label_letter():
     # ---- 9. the cold call's rubric tells the model its labels carry no letter, since its options go through the same gate
     from stackshot.model import cold_call as _cc
     check("the cold call's rubric says a label is a name with no letter in front", "A label is a name with no letter in front" in _cc.RUBRIC, _cc.RUBRIC[-300:])
-    check("…and the stall call, which never asks, is unchanged", "A label is a name" not in _cc.STALL_RUBRIC)
+    check("the cold call's rubric teaches the same By as the create tool: a real date from outside, never a buffer, else `By: no date`", "never a buffer you made up; with none, write" in _cc.RUBRIC and "By: no date" in _cc.RUBRIC and "<a date or" not in _cc.RUBRIC, _cc.RUBRIC[-900:])
+    check("…and the stall call, which never asks, is unchanged","A label is a name" not in _cc.STALL_RUBRIC)
     return ran, fails
 
 

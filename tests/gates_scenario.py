@@ -700,7 +700,7 @@ def part_form():
     res, made = upd(5, said='[{"tag": "Nope", "quote": "x"}]', description=NOGOAL, hold=True, wake=local_day(400), wait_basis="a long wait")
     fl, skipped = parts(res)
     check("4 a said with a tag the rule does not know, a description with no goal and a wake past the cap: three faults in one refusal", msg(res).startswith(HEAD.format(n=3)) and fl[0].startswith("said[0]: tag must be one of") and fl[1].startswith("the description must open with its goal") and fl[2].startswith("wait_basis stands for a wake at most"), msg(res)[:500])
-    check("4 …the cap on how far out a wake may be reads the said and the wait_basis, so it is named as not made, with the checks of the item as it would be stored", skipped.startswith("Not checked yet, because they read what the faults above leave out: the cap on how far out a wake may be") and "the wait's reason and end" in skipped and skipped.endswith("once these are fixed."), skipped)
+    check("4 …the cap on how far out a wake may be reads the said and the wait_basis, so it is named as not made, with the checks of the item as it would be stored", skipped.startswith("Not checked yet (they read what the faults above leave out; they run on the next send, once these are fixed):\n- the cap on how far out a wake may be") and "the wait's reason and end" in skipped and all(l.startswith("- ") for l in skipped.split("\n")[1:]), skipped)
     check("4 …nothing was stored", unchanged(5, was), rd(5))
     res, made = upd(5, said='[{"tag": "Nope", "quote": "z", "msg": "w"}, {"tag": "Also", "quote": "q"}]')
     fl, skipped = parts(res)
